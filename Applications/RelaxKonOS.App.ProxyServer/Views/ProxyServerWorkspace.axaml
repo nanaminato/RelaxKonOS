@@ -346,6 +346,7 @@
                   <ListBox.ItemTemplate><DataTemplate x:DataType="protocol:ProxyServerSubscription">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                       <StackPanel Spacing="1">
+                        <TextBlock Text="{Binding Id}" FontFamily="Consolas" FontSize="11" />
                         <TextBlock Text="{Binding CredentialId}" FontFamily="Consolas" FontSize="11" />
                         <TextBlock Text="{Binding ExpiresAt}" FontSize="11" Foreground="{DynamicResource TextTertiaryBrush}" />
                       </StackPanel>
@@ -355,6 +356,9 @@
                   </DataTemplate></ListBox.ItemTemplate>
                 </ListBox>
                 <Button Content="{loc:Loc proxy_server.subscription_revoke}" Command="{Binding RevokeSubscriptionCommand}"
+                        IsVisible="{Binding !HasRevokedSubscription}" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Left" />
+                <Button Content="{loc:Loc proxy_server.delete_subscription}" Command="{Binding DeleteSubscriptionCommand}"
+                        IsVisible="{Binding HasRevokedSubscription}"
                         IsEnabled="{Binding CanEdit}" HorizontalAlignment="Left" />
               </StackPanel>
             </Border>

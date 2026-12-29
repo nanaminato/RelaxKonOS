@@ -71,6 +71,7 @@ internal fun proxyServerServiceWire(status: ProxyServerStatus) = when {
         R.string.proxy_server_problem_helper
     code.startsWith("proxy_server.idempotency_") || code == "proxy_server.operation_limit" ->
         R.string.proxy_server_problem_idempotency
+    code == "proxy_server.subscription_changed" -> R.string.proxy_server_problem_subscription_changed
     code.startsWith("proxy_server.export_") || code.startsWith("proxy_server.subscription_") ->
         R.string.proxy_server_problem_export
     code == "proxy_server.permission_denied" -> R.string.proxy_server_problem_permission

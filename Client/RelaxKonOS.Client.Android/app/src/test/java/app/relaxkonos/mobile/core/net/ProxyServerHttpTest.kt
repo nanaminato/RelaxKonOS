@@ -33,6 +33,14 @@ class ProxyServerHttpTest {
             assertEquals(true, body.getBoolean("confirmed"))
             assertEquals("C".repeat(64), body.getString("expectedRevision"))
             assertEquals(operation, (result as ApiResult.Success).value)
+            val removed = RelaxKonApi("test", "test").proxyServerDeleteSubscription(
+                "http://127.0.0.1:${server.address.port}", "fixture", id, DeleteProxyServerRecord("D".repeat(64)), "discard")
+            assertEquals(Triple("POST", "/api/v1.0/proxy-server/subscriptions/$id/removal/apply", "discard"), requests[1])
+            val confirm = org.json.JSONObject(bodies[1])
+            assertEquals(2, confirm.length())
+            assertEquals(true, confirm.getBoolean("confirmed"))
+            assertEquals("D".repeat(64), confirm.getString("expectedRevision"))
+            assertEquals(operation, (removed as ApiResult.Success).value)
         } finally {
             server.stop(0)
         }

@@ -518,6 +518,10 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 `DELETE /api/v1.0/proxy-server/principals/{id}` 需要 `ProxyManage`、幂等键和 `DeleteProxyServerRecord`。与删除单条凭据相同，必须提交 `confirmed=true` 和当前记录的 `removalRevision` 作为 `expectedRevision`（64 位大写十六进制）。缺失或无效请求返回 400。202 表示已入队，执行时复核 ID、名称和关联账户，拒绝重复 ID 和任何仍有凭据的代理用户。
 
+`ProxyServerSubscription` 必须包含 `removalRevision`。快照和订阅列表中可删除的已撤销订阅返回 64 位大写十六进制修订，其余情况（包括签发响应）返回空字符串。修订不包含可重用的链接或令牌摘要。
+
+`DELETE /api/v1.0/proxy-server/subscriptions/{id}` 撤销访问并保留记录。`POST /api/v1.0/proxy-server/subscriptions/{id}/removal/apply` 只删除已撤销的单条记录。两者均要求 `ProxyManage` 和幂等键。删除还要求无查询参数，正文严格为 `DeleteProxyServerRecord`，包含 `confirmed=true` 和当前的 `expectedRevision`。无效确认返回 400。202 返回操作号，须查询最终结果。执行时记录不再符合条件返回操作失败 `proxy_server.subscription_changed`，已不存在为 `proxy_server.subscription_not_found`。原签发回执仍然约束同键请求。
+
 以下相对路由以 `/api/v1.0/proxy-server/credentials` 为根，要求 `ProxyManage`。卸载交接只开放给系统版控制端。授权、撤销和回执均不经运行时操作队列。
 
 | 方法 | 路径 | 请求 | 结果 |

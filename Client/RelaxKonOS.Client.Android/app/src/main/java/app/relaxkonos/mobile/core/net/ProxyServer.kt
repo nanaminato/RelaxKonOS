@@ -68,6 +68,7 @@ data class ProxyServerSubscription(
     val createdAtMillis: Long?,
     val expiresAtMillis: Long?,
     val revoked: Boolean,
+    val removalRevision: String,
 )
 
 /** The raw token appears exactly once, in the issuing response. */
@@ -298,7 +299,8 @@ object ProxyServerWire {
         id(j, "id"), id(j, "credentialId"),
         j.getJSONArray("formats").let { a -> require(a.length() <= 8); List(a.length()) { a.getString(it) } },
         j.text("createdAt")?.let(IsoInstant::requireEpochMillis),
-        j.text("expiresAt")?.let(IsoInstant::requireEpochMillis), j.getBoolean("revoked"))
+        j.text("expiresAt")?.let(IsoInstant::requireEpochMillis), j.get("revoked") as Boolean,
+        (j.get("removalRevision") as String).also { require(it.isEmpty() || removalRevisionPattern.matches(it)) })
 
     fun subscriptions(payload: String) = array(payload) { subscription(it) }
 

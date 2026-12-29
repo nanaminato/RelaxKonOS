@@ -374,7 +374,11 @@ try
     var revokedState = await store.ReadAsync(default);
     var revokedRow = revokedState.Subscriptions.Single(s => s.Id == issued.Subscription.Id);
     var retired = revokedState.Subscriptions.Single(s => s.Id == liveRow.Id);
-    var deleteSubscription = new DeleteProxyServerRecord(true, ProxyServerService.SubscriptionRevision(revokedRow));
+    var deleteSubscription = new DeleteProxyServerRecord(true,
+        (await service.ReadAsync(default)).Subscriptions.Single(s => s.Id == revokedRow.Id).RemovalRevision);
+    Check(deleteSubscription.Valid() && listed.Single().RemovalRevision == "" &&
+        (await service.SubscriptionsAsync(default)).Single(s => s.Id == revokedRow.Id).RemovalRevision == deleteSubscription.ExpectedRevision,
+        "Only the current reviewed revoked subscription can be removed");
     Check(await service.DeleteSubscriptionAsync(retired.Id, new(true, liveRevision), default) == "proxy_server.subscription_changed" &&
         await service.DeleteSubscriptionAsync(retired.Id, deleteSubscription, default) == "proxy_server.subscription_changed" &&
         await service.DeleteSubscriptionAsync(revokedRow.Id, deleteSubscription with { Confirmed = false }, default) == "proxy_server.request_invalid",

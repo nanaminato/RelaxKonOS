@@ -82,6 +82,7 @@ interface RelaxKonProxyGateway {
     suspend fun proxyServerSaveConfiguration(serverUrl: String, accessToken: String, request: SaveProxyServerConfiguration, idempotencyKey: String): ApiResult<String>
     suspend fun proxyServerSavePrincipal(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerPrincipal, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerDeletePrincipal(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
+    suspend fun proxyServerDeleteSubscription(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget): ApiResult<InboundUninstallReview> = ProxyServerUnavailable
@@ -207,6 +208,8 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
             id?.let(ProxyServerRoutes::principal) ?: ProxyServerRoutes.PRINCIPALS, accessToken, request.body(), idempotencyKey)
     override suspend fun proxyServerDeletePrincipal(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> =
         proxyServerMutation("DELETE", serverUrl, ProxyServerRoutes.principal(id), accessToken, request.body(), idempotencyKey)
+    override suspend fun proxyServerDeleteSubscription(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> =
+        proxyServerMutation("POST", serverUrl, ProxyServerRoutes.subscription(id) + "/removal/apply", accessToken, request.body(), idempotencyKey)
     override suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> =
         proxyServerMutation(if (id == null) "POST" else "PUT", serverUrl,
             id?.let(ProxyServerRoutes::credential) ?: ProxyServerRoutes.CREDENTIALS, accessToken, request.body(), idempotencyKey)

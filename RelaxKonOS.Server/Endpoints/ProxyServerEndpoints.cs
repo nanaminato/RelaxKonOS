@@ -217,6 +217,15 @@ public static class ProxyServerEndpoints
                 });
             })
             .RequireAuthorization(ExportPolicy).WithTags("Proxy Server");
+        app.MapPost(Route(ProxyServerRoutes.SubscriptionRemovalPattern), (Guid id,
+                DeleteProxyServerRecord? request, HttpContext context, ProxyServerOperationQueue queue,
+                ProxyOperationStore operations, CancellationToken ct) =>
+                id == Guid.Empty || request is null || !request.Valid() || context.Request.QueryString.HasValue
+                    ? Task.FromResult(BadRequest("proxy_server.request_invalid"))
+                    : QueueAsync(context, queue, operations, "subscription.delete", new { id, request },
+                        (execution, token) => execution.DeleteSubscriptionAsync(id, request, token), ct))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024))
+            .RequireAuthorization(ManagePolicy).WithTags("Proxy Server");
         app.MapDelete(Route(ProxyServerRoutes.SubscriptionPattern), (Guid id, HttpContext context, ProxyServerOperationQueue queue,
                 ProxyOperationStore operations, CancellationToken ct) =>
                 QueueAsync(context, queue, operations, "subscription.revoke", new { id },

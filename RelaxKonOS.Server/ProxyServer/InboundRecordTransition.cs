@@ -68,7 +68,7 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
         return Hash(Encoding.UTF8.GetBytes(Bind(ledger, MaxLedger) + Bind(head, MaxHead)));
     }
 
-    private static bool Settled(ProxyServerState state) =>
+    internal static bool Settled(ProxyServerState state) =>
         state.PendingPublication == null && state.PendingPublicationOperationId == null && state.PendingPreviousHash == null &&
         !state.PendingRollback && !state.PendingQueuedPublication;
 

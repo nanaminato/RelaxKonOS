@@ -103,6 +103,9 @@ class ProxyServerRepository(private val gateway: RelaxKonGateway, private val se
             read(owner) { u, t -> gateway.proxyServerIssueSubscription(u, t, request, newKey()) }
         }
 
+    suspend fun deleteSubscription(owner: SessionState.Active, id: String, request: DeleteProxyServerRecord): ApiResult<ProxyOperation> =
+        queued(owner, KIND_SUBSCRIPTION) { u, t, k -> gateway.proxyServerDeleteSubscription(u, t, id, request, k) }
+
     suspend fun revokeSubscription(owner: SessionState.Active, id: String): ApiResult<ProxyOperation> =
         queued(owner, KIND_SUBSCRIPTION) { u, t, k -> gateway.proxyServerRevokeSubscription(u, t, id, k) }
 

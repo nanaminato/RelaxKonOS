@@ -116,6 +116,10 @@
     <string name="proxy_server_subscription_issue_for">为 %1$s 签发</string>
     <string name="proxy_server_subscription_list">已签发订阅</string>
     <string name="proxy_server_subscription_revoke">撤销</string>
+    <string name="proxy_server_delete_subscription">删除已撤销的订阅</string>
+    <string name="proxy_server_delete_subscription_warning">删除已撤销的订阅 %1$s？凭据 %2$s 和其他订阅将保留。</string>
+    <string name="proxy_server_revoke_subscription_warning">撤销订阅 %1$s？链接将失效，订阅记录仍会保留。</string>
+    <string name="proxy_server_problem_subscription_changed">订阅已变化或不可删除。请刷新后重新核对。</string>
     <string name="proxy_server_subscription_revoked">已撤销</string>
     <string name="proxy_server_subscription_token_note">请立即复制令牌，它不会再次显示。</string>
     <string name="proxy_server_subscription_token_once">令牌</string>

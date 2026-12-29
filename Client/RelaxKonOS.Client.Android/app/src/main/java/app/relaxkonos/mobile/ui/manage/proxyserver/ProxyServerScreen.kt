@@ -34,6 +34,7 @@ import java.util.Date
 private data class ProxyServerConfirmation(
     val credential: ProxyServerCredential? = null,
     val principal: ProxyServerPrincipal? = null,
+    val subscription: ProxyServerSubscription? = null,
     val action: () -> Unit
 )
 private data class CredentialDraft(val credential: ProxyServerCredential?)
@@ -367,14 +368,23 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                 if (subscriptions.isEmpty()) Text(stringResource(R.string.proxy_server_subscription_empty))
                 subscriptions.forEach { subscription ->
                     HorizontalDivider()
+                    Text(subscription.id, style = MaterialTheme.typography.bodyMedium)
                     Text(subscription.credentialId, style = MaterialTheme.typography.bodySmall)
                     Text(subscription.expiresAtMillis?.let {
                         stringResource(R.string.proxy_server_subscription_expires, DateFormat.getDateInstance().format(Date(it)))
                     } ?: stringResource(R.string.proxy_server_credential_no_expiry), style = MaterialTheme.typography.bodySmall)
                     if (subscription.revoked) Text(stringResource(R.string.proxy_server_subscription_revoked), color = MaterialTheme.colorScheme.error)
-                    if (canManage && !subscription.revoked) TextButton(enabled = state.ready, onClick = {
-                        confirm = ProxyServerConfirmation { model.revokeSubscription(subscription.id) }
-                    }) { Text(stringResource(R.string.proxy_server_subscription_revoke)) }
+                    if (canManage) TextButton(
+                        enabled = state.ready && (!subscription.revoked || subscription.removalRevision.isNotEmpty()),
+                        onClick = {
+                            confirm = ProxyServerConfirmation(subscription = subscription) {
+                                owner?.let { model.manageSubscription(it, subscription) }
+                            }
+                        }
+                    ) {
+                        ActionLabel(if (subscription.revoked) R.string.proxy_server_delete_subscription
+                            else R.string.proxy_server_subscription_revoke)
+                    }
                 }
             }
         }
@@ -432,7 +442,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
             text = {
                 val credential = request.credential
                 val principal = request.principal
+                val subscription = request.subscription
                 Text(when {
+                    subscription?.revoked == true -> stringResource(R.string.proxy_server_delete_subscription_warning,
+                        subscription.id, subscription.credentialId)
+                    subscription != null -> stringResource(R.string.proxy_server_revoke_subscription_warning, subscription.id)
                     principal != null -> stringResource(R.string.proxy_server_delete_principal_warning,
                         principal.displayName, principal.id, principal.userId ?: "—")
                     credential != null -> stringResource(R.string.proxy_server_delete_credential_warning,

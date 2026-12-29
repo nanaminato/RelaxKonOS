@@ -202,7 +202,7 @@ class ProxyServerRepositoryTest {
                 "enabled":true,"expiresAt":"2027-01-15T00:00:00Z","applied":false,
                 "removalRevision":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","subscriptionsToRevoke":0}],
              "subscriptions":[{"id":"3c4d5e6f-7a8b-4c9d-8e1f-3a4b5c6d7e8f","credentialId":"$CREDENTIAL_ID",
-                "formats":["uri"],"createdAt":"2026-10-01T10:00:00Z","expiresAt":null,"revoked":true}],
+                "formats":["uri"],"createdAt":"2026-10-01T10:00:00Z","expiresAt":null,"revoked":true,"removalRevision":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}],
              "status":{"supported":true,"installed":true,"running":true,"recoveryRequired":false,"version":"1.14.3",
                 "configurationHash":"abc","applied":false,"problemCode":"","statisticsSupported":false,"bootEnabled":null},
              "capabilities":{"supported":true,"platform":"linux","architecture":"x64","kernelVersion":"1.14.3",

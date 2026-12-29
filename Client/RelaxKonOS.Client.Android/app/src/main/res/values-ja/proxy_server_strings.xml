@@ -116,6 +116,10 @@
     <string name="proxy_server_subscription_issue_for">%1$s に発行</string>
     <string name="proxy_server_subscription_list">発行済みサブスクリプション</string>
     <string name="proxy_server_subscription_revoke">失効</string>
+    <string name="proxy_server_delete_subscription">失効済みの購読を削除</string>
+    <string name="proxy_server_delete_subscription_warning">失効済みの購読 %1$s を削除しますか？資格情報 %2$s と他の購読は保持されます。</string>
+    <string name="proxy_server_revoke_subscription_warning">購読 %1$s を失効させますか？リンクは無効になり、記録は残ります。</string>
+    <string name="proxy_server_problem_subscription_changed">購読が変更されたか削除できません。更新して確認してください。</string>
     <string name="proxy_server_subscription_revoked">失効済み</string>
     <string name="proxy_server_subscription_token_note">トークンは再表示されません。今すぐコピーしてください。</string>
     <string name="proxy_server_subscription_token_once">トークン</string>

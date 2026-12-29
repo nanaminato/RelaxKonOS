@@ -62,8 +62,7 @@ public sealed class ProxyServerService(
             var principals = state.Principals.Select(p => new ProxyServerPrincipal(p.Id, p.DisplayName, p.RelaxKonOSUserId,
                 owned[p.Id].Count(), p.Id == Guid.Empty || ambiguous.Contains(p.Id)
                     ? "" : PrincipalRevision(p, owned[p.Id]))).ToArray();
-            var subscriptions = state.Subscriptions.Select(s => new ProxyServerSubscription(s.Id, s.CredentialId,
-                s.Formats, s.CreatedAt, s.ExpiresAt, s.Revoked)).ToArray();
+            var subscriptions = SubscriptionRows(state);
             return new ProxyServerSnapshot(state.Configuration, principals, credentials, subscriptions,
                 status with { Applied = applied }, Capabilities(), state.Published?.Configuration.Revision,
                 state.PreviousPublished?.Configuration.Revision);
@@ -458,7 +457,7 @@ public sealed class ProxyServerService(
         try
         {
             var state = await _publication.ReadStateAsync(ct);
-            return state.Subscriptions.Select(s => new ProxyServerSubscription(s.Id, s.CredentialId, s.Formats, s.CreatedAt, s.ExpiresAt, s.Revoked)).ToArray();
+            return SubscriptionRows(state);
         }
         finally { store.Gate.Release(); }
     }
@@ -478,7 +477,7 @@ public sealed class ProxyServerService(
                     throw new ProxyServerException("proxy_server.idempotency_conflict");
                 var prior = state.Subscriptions.SingleOrDefault(s => s.Id == receipt.ResourceId)
                     ?? throw new ProxyServerException("proxy_server.subscription_not_found");
-                return new ProxyServerSubscriptionIssued(new ProxyServerSubscription(prior.Id, prior.CredentialId, prior.Formats, prior.CreatedAt, prior.ExpiresAt, prior.Revoked), "", []);
+                return new ProxyServerSubscriptionIssued(SubscriptionRow(prior, ""), "", []);
             }
             if (state.Receipts.Count >= 10000) throw new ProxyServerException("proxy_server.operation_limit");
             if (!SingBoxConfiguration.BaseUrl(state.Configuration.SubscriptionBaseUrl) || state.Configuration.SubscriptionBaseUrl is null)
@@ -498,10 +497,21 @@ public sealed class ProxyServerService(
             await store.WriteAsync(state with { Subscriptions = state.Subscriptions.Append(subscription).ToArray() }, ct);
             var baseUrl = state.Configuration.SubscriptionBaseUrl.TrimEnd('/');
             var urls = formats.Select(format => $"{baseUrl}{ProxyServerRoutes.PublicSubscriptionRoot}/{token}/{format}").ToArray();
-            return new ProxyServerSubscriptionIssued(new ProxyServerSubscription(subscription.Id, subscription.CredentialId, subscription.Formats,
-                subscription.CreatedAt, subscription.ExpiresAt, false), token, urls);
+            return new ProxyServerSubscriptionIssued(SubscriptionRow(subscription, ""), token, urls);
         }
         finally { store.Gate.Release(); }
+    }
+
+    private static ProxyServerSubscription SubscriptionRow(StoredSubscription row, string revision) =>
+        new(row.Id, row.CredentialId, row.Formats, row.CreatedAt, row.ExpiresAt, row.Revoked, revision);
+
+    private static ProxyServerSubscription[] SubscriptionRows(ProxyServerState state)
+    {
+        var ids = state.Subscriptions.ToLookup(s => s.Id);
+        var hashes = state.Subscriptions.ToLookup(s => s.TokenHash, StringComparer.Ordinal);
+        return state.Subscriptions.Select(row => SubscriptionRow(row,
+            row.Revoked && row.Id != Guid.Empty && ids[row.Id].Count() == 1 && hashes[row.TokenHash].Count() == 1 &&
+            InboundRecordTransition.Settled(state) ? SubscriptionRevision(row) : "")).ToArray();
     }
 
     internal static string SubscriptionRevision(StoredSubscription row)

@@ -51,6 +51,27 @@ class ProxyServerViewModelTest {
         session.login(ServerConnectionIdentityRules.direct("https://proxy-server-review.invalid"), "review", "synthetic".toCharArray()) {}
         runCurrent(); model.refresh(); advanceUntilIdle()
     }
+    @Test fun revokedSubscriptionRemovalNeedsTheCurrentSessionAndRevision() = runTest {
+        val row = ProxyServerSubscription(b, a, listOf("uri"), 1, null, true, "A".repeat(64))
+        gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(subscriptions = listOf(row))) }
+        start()
+        val owner = session.state.value as SessionState.Active
+        var calls = 0
+        gateway.onProxyServerDeleteSubscription = { id, request, _ ->
+            assertEquals(row.id, id)
+            assertEquals(row.removalRevision, request.expectedRevision)
+            calls++
+            ApiResult.Problem(409, "proxy_server.subscription_changed", "trace")
+        }
+        model.manageSubscription(owner, row.copy(removalRevision = "B".repeat(64)))
+        model.manageSubscription(owner, row.copy(revoked = false))
+        advanceUntilIdle()
+        assertEquals(0, calls)
+        assertEquals("proxy_server.subscription_changed", model.state.problemCode)
+        model.manageSubscription(owner, row)
+        advanceUntilIdle()
+        assertEquals(1, calls)
+    }
     @Test fun stalePrincipalConfirmationCannotDelete() = runTest {
         start()
         val owner = session.state.value as SessionState.Active
@@ -189,7 +210,7 @@ class ProxyServerViewModelTest {
         gateway.onProxyServerIssueSubscription = { _, _ -> suspendCoroutine { reply = it } }
         model.issueSubscription(session.state.value as SessionState.Active, model.disclosureVersion, a, listOf("uri"), null); runCurrent(); assertTrue(model.state.busy)
         model.clearIssued()
-        val subscription = ProxyServerSubscription("33333333-3333-3333-3333-333333333333", a, listOf("uri"), 1, null, false)
+        val subscription = ProxyServerSubscription("33333333-3333-3333-3333-333333333333", a, listOf("uri"), 1, null, false, "")
         reply.resume(ApiResult.Success(ProxyServerSubscriptionIssued(subscription, "synthetic-once-token", emptyList())))
         advanceUntilIdle(); assertNull(model.state.issued); assertFalse(model.state.busy)
     }

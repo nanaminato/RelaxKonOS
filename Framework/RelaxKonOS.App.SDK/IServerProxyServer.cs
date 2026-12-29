@@ -15,6 +15,7 @@ public interface IServerProxyServer
     Task<ProxyOperationAcceptedDto> SaveConfigurationAsync(SaveProxyServerConfiguration request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> SavePrincipalAsync(SaveProxyServerPrincipal request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> DeletePrincipalAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken cancellationToken);
+    Task<ProxyOperationAcceptedDto> DeleteSubscriptionAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> SaveCredentialAsync(ProxyServerCredentialRequest request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> RotateCredentialAsync(Guid id, ProxyServerCredentialRotation request, string key, CancellationToken cancellationToken);
     Task<InboundCredentialReview> ReviewCredentialUninstallAsync(Guid id, CancellationToken ct);

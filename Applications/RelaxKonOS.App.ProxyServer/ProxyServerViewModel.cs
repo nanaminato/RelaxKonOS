@@ -74,7 +74,10 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     [ObservableProperty] private ProxyServerPrincipal? _selectedPrincipal;
     [ObservableProperty] private ProxyServerCredential? _selectedCredential;
     [ObservableProperty] private ProxyServerPrincipal? _credentialOwner;
-    [ObservableProperty] private ProxyServerSubscription? _selectedSubscription;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasRevokedSubscription))]
+    private ProxyServerSubscription? _selectedSubscription;
+    public bool HasRevokedSubscription => SelectedSubscription is { Revoked: true };
 
     [ObservableProperty] private int _protocolIndex;
     [ObservableProperty] private string _inboundName = "";
@@ -642,9 +645,27 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     [RelayCommand] private Task RevokeSubscriptionAsync() => RunAsync(async () =>
     {
-        if (SelectedSubscription is null) return;
-        if (!await ConfirmDestructiveAsync("proxy_server.revoke", "proxy_server.revoke_warning")) return;
-        await SubmitAsync(key => client.RevokeSubscriptionAsync(SelectedSubscription.Id, key, _lifetime.Token), "proxy_server.subscription_revoke_done");
+        if (SelectedSubscription is not { Revoked: false } selected) return;
+        if (!await ConfirmDestructiveAsync("proxy_server.revoke", "proxy_server.revoke_warning") ||
+            _invalidated || !ReferenceEquals(selected, SelectedSubscription)) return;
+        RequireManage();
+        await SubmitAsync(key => client.RevokeSubscriptionAsync(selected.Id, key, _lifetime.Token), "proxy_server.subscription_revoke_done");
+    });
+
+    [RelayCommand] private Task DeleteSubscriptionAsync() => RunAsync(async () =>
+    {
+        RequireManage();
+        if (SelectedSubscription is not { Revoked: true } selected || ConfirmAsync is not { } confirm) return;
+        var request = new DeleteProxyServerRecord(true, selected.RemovalRevision);
+        if (!request.Valid() || selected.Id == Guid.Empty)
+        {
+            OutcomeText = ProblemText("proxy_server.subscription_changed");
+            return;
+        }
+        if (!await confirm(Key("proxy_server.delete_subscription"), Format("proxy_server.delete_subscription_warning",
+                selected.Id, selected.CredentialId)) || _invalidated || !ReferenceEquals(selected, SelectedSubscription)) return;
+        RequireManage();
+        await SubmitAsync(key => client.DeleteSubscriptionAsync(selected.Id, request, key, _lifetime.Token), "proxy_server.saved");
     });
 
     private async Task SubmitAsync(Func<string, Task<ProxyOperationAcceptedDto>> submit, string successKey)

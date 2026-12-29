@@ -48,6 +48,7 @@ public static class ProxyServerRoutes
 
     public const string Subscriptions = Root + "/subscriptions";
     public const string SubscriptionPattern = Subscriptions + "/{id:guid}";
+    public const string SubscriptionRemovalPattern = SubscriptionPattern + "/removal/apply";
 
     public const string OperationPattern = Root + "/operations/{id:guid}";
 
@@ -183,7 +184,8 @@ public sealed record ProxyServerSubscription(
     IReadOnlyList<string> Formats,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ExpiresAt,
-    bool Revoked);
+    bool Revoked,
+    string RemovalRevision);
 
 /// <summary>The raw token appears exactly once, in the issuing response.</summary>
 public sealed record IssueProxyServerSubscription(

@@ -116,6 +116,10 @@
     <string name="proxy_server_subscription_issue_for">Issue for %1$s</string>
     <string name="proxy_server_subscription_list">Issued subscriptions</string>
     <string name="proxy_server_subscription_revoke">Revoke</string>
+    <string name="proxy_server_delete_subscription">Delete revoked subscription</string>
+    <string name="proxy_server_delete_subscription_warning">Delete revoked subscription %1$s? Credential %2$s and other subscriptions will be kept.</string>
+    <string name="proxy_server_revoke_subscription_warning">Revoke subscription %1$s? The link will stop working. The record will remain.</string>
+    <string name="proxy_server_problem_subscription_changed">The subscription changed or cannot be removed. Refresh and review it.</string>
     <string name="proxy_server_subscription_revoked">Revoked</string>
     <string name="proxy_server_subscription_token_note">Copy the token now: it is not shown again.</string>
     <string name="proxy_server_subscription_token_once">Token</string>

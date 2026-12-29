@@ -46,6 +46,8 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
 
     public Task<ProxyOperationAcceptedDto> DeletePrincipalAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken ct) =>
         SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Delete, WithId(ProxyServerRoutes.PrincipalPattern, id), request, key, ct);
+    public Task<ProxyOperationAcceptedDto> DeleteSubscriptionAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken ct) =>
+        SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, WithId(ProxyServerRoutes.SubscriptionRemovalPattern, id), request, key, ct);
 
     public Task<ProxyOperationAcceptedDto> SaveCredentialAsync(ProxyServerCredentialRequest request, string key, CancellationToken ct) =>
         request.Id is { } id

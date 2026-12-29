@@ -301,7 +301,18 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
         state = state.copy(export = null, issued = null, exportOptions = emptyList(), exporting = false)
     }
 
-    fun revokeSubscription(id: String) = operation { active -> repository.revokeSubscription(active, id) }
+    fun manageSubscription(expected: SessionState.Active, reviewed: ProxyServerSubscription) {
+        if (owner !== expected || activeSession !== expected || !state.ready) return
+        if (state.facts?.subscriptions?.singleOrNull { it.id == reviewed.id } != reviewed ||
+            (reviewed.revoked && reviewed.removalRevision.isEmpty())) {
+            state = state.copy(problemCode = "proxy_server.subscription_changed")
+            return
+        }
+        operation {
+            if (reviewed.revoked) repository.deleteSubscription(expected, reviewed.id, DeleteProxyServerRecord(reviewed.removalRevision))
+            else repository.revokeSubscription(expected, reviewed.id)
+        }
+    }
 
     fun clearIssued() {
         disclosureVersion++
