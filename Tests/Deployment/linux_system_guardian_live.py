@@ -559,6 +559,28 @@ if certificate_removal:
         if certificate:
             remove(*certificate, expect=66)
         exercise('--inbound-receipt')
+        if 'keptInbound' in approved:
+            import hashlib
+            state = data/'proxy/state'
+            archive = state/'proxy-server.receipts'
+            seal = data/'proxy/config/proxy-server.receipts.seal'
+            def retired():
+                assert not list(state.glob('proxy-server.protected*'))
+                assert not list(Path('/etc/relaxkonos/proxy').glob('proxy-server.head*'))
+                assert archive.is_file() and seal.is_file() and seal.read_bytes() == hashlib.sha256(archive.read_bytes()).digest()
+            retired()
+            remove()
+            assert not program.exists() and data.exists()
+            retired()
+            identity = install(tls=True)
+            assert identity == first_identity
+            exercise('--inbound-retired')
+            retired()
+            control.unlink()
+            remove('--remove-data')
+            assert not program.exists() and not data.exists()
+            print('PASS LinuxSystem receipt pair only, original identity, empty ledger retirement and final platform purge')
+            raise SystemExit(0)
         if certificate:
             approved = json.loads(control.read_bytes())
             grant = approved['principal']['authorizationId']

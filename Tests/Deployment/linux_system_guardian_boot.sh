@@ -285,7 +285,11 @@ else
             install -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
             touch "$root/opt/test-certificate-removal"
             success='PASS LinuxSystem certificate removal and final purge'
-            if [[ -f $root/opt/test-inbound-uninstall ]]; then success='PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall'; fi
+            if [[ -f $root/opt/test-inbound-draft ]]; then
+                success='PASS LinuxSystem receipt pair only, original identity, empty ledger retirement and final platform purge'
+            elif [[ -f $root/opt/test-inbound-uninstall ]]; then
+                success='PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall'
+            fi
             if [[ -f $root/opt/test-certificate-uninstall ]]; then success='PASS LinuxSystem certificate handoff and cleanup'; fi
         fi
         if [[ $4 == --tailscale-disable ]]; then

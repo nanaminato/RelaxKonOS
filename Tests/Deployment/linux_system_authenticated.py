@@ -51,7 +51,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if ("/uninstall/" in route or route.startswith("browser/history/removal/")) and 200 <= resp.status < 300:
+        if ("/uninstall/" in route or route.startswith(("browser/history/removal/", "proxy-server/ledger/retirement/"))) and 200 <= resp.status < 300:
             assert "no-store" in resp.getheader("Cache-Control", "").lower().split(",")
             assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
@@ -137,7 +137,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -910,7 +910,7 @@ if sys.argv[3:] == ["--certificate-import"]:
     raise SystemExit(0)
 
 
-if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
+if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
     import hashlib
     import socket
     import ssl
@@ -958,12 +958,29 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
                 print("FAIL inbound", method, path.split("/")[-1] if method != "DELETE" else "reviewed",
                       code if re.fullmatch(r"[a-z0-9_.]{1,80}", code) else "unknown", flush=True)
                 raise AssertionError("Unexpected inbound operation outcome")
+            return operation
 
         if sys.argv[3] == "--inbound-orphan":
             draft_key = str(uuid.uuid4())
             api(credentials, expected=409, expected_problem="proxy_server.recovery_required")
             api(base + "principals", dict(displayName="Rejected"), 409, expected_problem="proxy_server.recovery_required")
             print("PASS LinuxSystem isolated authority refused reads and queued changes", flush=True)
+            raise SystemExit(0)
+
+        retirement = base + "ledger/retirement/"
+        if sys.argv[3] == "--inbound-retired":
+            expected = json.loads(record.read_bytes())
+            receipt = expected["retirement"]
+            assert api(retirement + "receipts/" + receipt["planId"]) == receipt
+            assert api(base + "drafts/uninstall/receipts/" + expected["plan"])["draftId"] == expected["removed"]
+            draft_key = expected["saveKey"]
+            replay = api(base + "configuration", expected["saveRequest"], 202, "PUT")
+            assert replay["operationId"] == expected["saveOperation"]
+            assert not api(credentials) and not api(principals)
+            config = api(base + "configuration")["configuration"]
+            assert not config["inbounds"] and config["revision"] == receipt["configurationRevision"]
+            api(retirement + "review", expected=409, method="POST")
+            print("PASS LinuxSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state", flush=True)
             raise SystemExit(0)
 
         if sys.argv[3] == "--inbound-receipt":
@@ -986,6 +1003,43 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
                     leaf = api("certificates/" + expected["leaf"])
                     assert leaf["deletionReview"] and leaf["fingerprintSha256"] == expected["fingerprint"]
                     print("PASS LinuxSystem client draft receipt, revision advanced, sibling and both access records preserved, certificate intact and released", flush=True)
+                    api(retirement + "review", expected=409, method="POST")
+                    leaf_route = "certificates/" + leaf["id"]
+                    revision = leaf["deletionReview"]["revision"]
+                    assert api("privileged/elevation", dict(capability="CertificateDelete",
+                               target=leaf_route + "/delete/" + revision, password=password))["elevated"]
+                    draft_key = str(uuid.uuid4())
+                    terminal(api(leaf_route, dict(confirmed=True, expectedRevision=revision), 202, "DELETE"))
+                    api(leaf_route, expected=404)
+                    for row in rows:
+                        if row["enabled"]:
+                            mutation(credentials + "/" + row["id"] + "/rotate", dict(enabled=False))
+                    for row in api(credentials):
+                        mutation(credentials + "/" + row["id"], dict(confirmed=True, expectedRevision=row["removalRevision"]), "DELETE")
+                    current, = api(principals)
+                    mutation(principals + "/" + current["id"], dict(confirmed=True, expectedRevision=current["removalRevision"]), "DELETE")
+                    assert not api(credentials) and not api(principals)
+                    api(retirement + "review", expected=409, method="POST")
+                    mutation(base + "configuration", dict(expectedRevision=config["revision"], inbounds=[]), "PUT")
+                    old = api(retirement + "review", method="POST")
+                    save = dict(expectedRevision=old["configurationRevision"], inbounds=[])
+                    operation = mutation(base + "configuration", save, "PUT")
+                    expected.update(saveKey=draft_key, saveRequest=save, saveOperation=operation)
+                    api(retirement + "confirm", dict(review=old, confirmed=True), 409)
+                    offer = api(retirement + "review", method="POST")
+                    assert offer["retainedReceiptCount"] > 0 and offer["configurationRevision"] == config["revision"] + 2
+                    api(retirement + "confirm", dict(review=offer, confirmed=False), 400)
+                    api(retirement + "confirm", dict(review=dict(offer, retainedReceiptCount=0), confirmed=True), 400)
+                    confirmed = dict(review=offer, confirmed=True)
+                    result = api(retirement + "confirm", confirmed)
+                    assert result == dict(planId=offer["planId"], configurationRevision=offer["configurationRevision"] + 1,
+                                          retainedReceiptCount=offer["retainedReceiptCount"])
+                    api(retirement + "confirm", confirmed, 409)
+                    assert api(retirement + "receipts/" + offer["planId"]) == result
+                    api(retirement + "receipts/" + old["planId"], expected=404)
+                    expected.update(retirement=result)
+                    record.write_text(json.dumps(expected))
+                    print("PASS LinuxSystem nonempty, stale, altered, unconfirmed and reused retirement denied, empty ledger retired after independent record removals", flush=True)
                     raise SystemExit(0)
                 if "keptSubscription" in expected:
                     subscriptions = base + "subscriptions"
