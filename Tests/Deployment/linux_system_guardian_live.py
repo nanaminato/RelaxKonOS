@@ -484,6 +484,21 @@ if certificate_removal:
             roles = ('server', 'guardian', 'privileged-helper', 'proxy-expiry')
             before = [pid(role) for role in roles]
             assert all(before)
+            # Use synthetic IDs and a missing state directory. Exit 64 means
+            # invalid selection, 66 means the parser reached inventory review.
+            coordinator = Path(f'/proc/{before[0]}/exe').resolve(strict=True)
+            probe = Path('/opt/uninstall-order-probe')
+            assert not probe.exists()
+            suffix = '-' + 'a' * 32 + '-' + 'b' * 64
+            for order, expected in ((('crt', 'inc'), 66), (('inc', 'crt'), 64),
+                                    (('tdf', 'sub'), 64), (('sub', 'sub'), 64)):
+                selection = ','.join(kind + suffix for kind in order)[:-1] + 'c'
+                result = subprocess.run([coordinator, 'coordinate-system-uninstall', 'a' * 64, 'retain',
+                                         'absent', probe/'program', probe/'data', 'none', selection],
+                                        input=b'', capture_output=True, timeout=15)
+                assert result.returncode == expected and not result.stdout and not result.stderr
+            assert not probe.exists() and [pid(role) for role in roles] == before
+            print('PASS LinuxSystem coordinator refused category inversions and repeated record before inventory or stop')
             head = Path('/etc/relaxkonos/proxy/proxy-server.head')
             ledger = data/'proxy/state/proxy-server.protected'
             assert not head.exists() and not ledger.exists()

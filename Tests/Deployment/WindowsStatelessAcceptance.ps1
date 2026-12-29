@@ -2000,7 +2000,40 @@ function New-TestCertificate([string[]]$domains) {
     return Invoke-CertificateFixtureRequest GET "certificates/$($issued.certificateId)"
 }
 
+function Test-BusinessOrder {
+    # No live grants, installation paths or replies reach this protocol check.
+    $coordinator = Join-Path $program ('versions\' + (Read-Record).version + '\server\RelaxKonOS.Server.exe')
+    $probe = Join-Path $PSScriptRoot 'uninstall-order-probe'
+    if (Test-Path -LiteralPath $probe) { throw 'Order test directory occupied.' }
+    $suffix = '-' + ('a'*32) + '-' + ('b'*63)
+    $before = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
+    foreach ($case in @(@('crt','inc',66), @('inc','crt',64), @('tdf','sub',64), @('sub','sub',64))) {
+        $start = [Diagnostics.ProcessStartInfo]::new($coordinator)
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
+        $selection = $case[0] + $suffix + 'b,' + $case[1] + $suffix + 'c'
+        foreach ($part in @('coordinate-system-uninstall',('a'*64),'retain','absent',"$probe\program","$probe\data",'none',$selection)) {
+            $start.ArgumentList.Add($part)
+        }
+        $child = [Diagnostics.Process]::Start($start)
+        try {
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(15000) -or $child.ExitCode -ne $case[2] -or
+                $child.StandardOutput.ReadToEnd() -or $child.StandardError.ReadToEnd()) {
+                throw 'Unexpected coordinator order check result.'
+            }
+        } finally {
+            if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
+            $child.Dispose()
+        }
+    }
+    $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
+    if ((Test-Path -LiteralPath $probe) -or (Compare-Object $before $after)) { throw 'Coordinator changed the host.' }
+    Write-Output 'PASS WindowsSystem coordinator refused category inversions and repeated record before inventory or stop'
+}
 function Test-InboundCredentialUninstall {
+    if ($ExerciseInboundUninstallOnly) { Test-BusinessOrder }
     function Invoke-Draft([string]$method, [string]$route, [hashtable]$body, [string]$problem = '') {
         $job = Invoke-CertificateFixtureRequest $method $route $body 202 ([guid]::NewGuid())
         for ($i=0; $i -lt 80; $i++) {
