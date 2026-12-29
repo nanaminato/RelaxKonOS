@@ -43,9 +43,10 @@ internal static class InboundUninstallHandoffChecks
                 : !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") ||
                     password.Length != 44 || !password.StartsWith("Aa1!", StringComparison.Ordinal))) return 64;
             var retirement = rawId == "retire:1";
+            var deferred = rawId == "retire-uninstall:1";
             var id = Guid.Empty;
             if (pin is not { Length: 64 } || !pin.All(char.IsAsciiHexDigitUpper) ||
-                !retirement && (!Guid.TryParseExact(rawId, "D", out id) || id == Guid.Empty)) return 64;
+                !retirement && !deferred && (!Guid.TryParseExact(rawId, "D", out id) || id == Guid.Empty)) return 64;
             using var http = new HttpClient(new HttpClientHandler
             {
                 UseProxy = false, AllowAutoRedirect = false,
@@ -127,11 +128,18 @@ internal static class InboundUninstallHandoffChecks
                 }
                 return 0;
             }
-            if (vm.Credentials.Count != 2) return 176;
+            if (vm.Credentials.Count != (deferred ? 0 : 2)) return 176;
             var principal = vm.Principals.SingleOrDefault(row => row.Id == id);
             var subscription = vm.Subscriptions.SingleOrDefault(row => row.Id == id);
             var draft = vm.Inbounds.SingleOrDefault(row => row.Id == id);
-            if (draft != null)
+            if (deferred)
+            {
+                var workspace = (ProxyServerWorkspace)windows.Windows.Single().View.Content!;
+                var action = workspace.FindControl<Button>("RetirementHandoff");
+                if (action is not { IsEnabled: true, IsVisible: true } || action.Command != vm.AuthorizeRetirementUninstallCommand ||
+                    !vm.ShowRetirement || vm.Snapshot?.Configuration.Revision != 1 || vm.Inbounds.Count != 0) return 177;
+            }
+            else if (draft != null)
             {
                 vm.SelectedInbound = draft;
                 host.UpdateLayout();
@@ -165,6 +173,13 @@ internal static class InboundUninstallHandoffChecks
             {
                 var message = prompt.Resolve();
                 plan = Regex.Match(message, "uplan-[0-9a-f]{32}").Value;
+                if (deferred)
+                {
+                    if (!BrowserApiRoutes.IsRemovalPlanId(plan) || !Guid.TryParseExact(plan.AsSpan(6), "N", out id) ||
+                        message != string.Format(ProxyServerLocalization.Resolve(language, "proxy_server.retire_handoff_confirm", ""), 1, 1, plan))
+                        return Task.FromResult(false);
+                    return Task.FromResult(++count > 1);
+                }
                 if (!message.Contains(draft?.Name ?? subscription?.CredentialId.ToString("D") ?? principal?.DisplayName ?? "offline") || !message.Contains(id.ToString("D")) ||
                     principal != null && !message.Contains("linked") ||
                     draft != null && !message.Contains(draft.CertificateId!.Value.ToString("D")) ||
@@ -172,7 +187,7 @@ internal static class InboundUninstallHandoffChecks
                 return Task.FromResult(++count > 1);
             };
             stage = 178;
-            var command = draft != null ? vm.AuthorizeDraftUninstallCommand : subscription != null ? vm.AuthorizeSubscriptionUninstallCommand :
+            var command = deferred ? vm.AuthorizeRetirementUninstallCommand : draft != null ? vm.AuthorizeDraftUninstallCommand : subscription != null ? vm.AuthorizeSubscriptionUninstallCommand :
                 principal == null ? vm.AuthorizeCredentialUninstallCommand : vm.AuthorizePrincipalUninstallCommand;
             if (!command.CanExecute(null)) return stage;
             await command.ExecuteAsync(null).WaitAsync(ct);
@@ -196,7 +211,8 @@ internal static class InboundUninstallHandoffChecks
                 if (field.IsVisible || !string.IsNullOrEmpty(field.Text)) return stage;
                 view.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
                 var code = field.Text;
-                if (!field.IsVisible || !(draft != null ? ProxyServerRoutes.IsDraftAuthorization(code)
+                if (!field.IsVisible || !(deferred ? ProxyServerRoutes.IsRetirementAuthorization(code)
+                    : draft != null ? ProxyServerRoutes.IsDraftAuthorization(code)
                     : subscription != null ? ProxyServerRoutes.IsSubscriptionAuthorization(code)
                     : principal == null ? ProxyServerRoutes.IsCredentialAuthorization(code)
                     : ProxyServerRoutes.IsPrincipalAuthorization(code)) || code![4..36] != id.ToString("N")) return stage;
