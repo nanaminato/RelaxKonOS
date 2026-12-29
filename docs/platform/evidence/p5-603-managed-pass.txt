@@ -1,0 +1,2 @@
+PASS fixed publication receipts bind operation, outcome, published identity and retained file independently
+PASS fixed publication rejects malformed, inconsistent and unknown evidence

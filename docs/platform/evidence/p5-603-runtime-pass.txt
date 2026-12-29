@@ -1,0 +1,13 @@
+PASS LinuxSystem initial publication rejected, no prior hash, original failure recovered
+PASS LinuxSystem Core stopped before expiry, worker removed one native grant, Core rejoined without restarting sing-box
+PASS LinuxSystem native TLS publication, runtime uninstall, draft, grant, owner and referenced leaf retained, keep files True
+PASS LinuxSystem Core killed during fixed publication, Helper committed and original operation recovered without republishing
+PASS LinuxSystem interrupted fixed switch compensated by original ID, prior bytes restored with service and boot stopped
+PASS LinuxSystem native TLS publication, runtime uninstall, draft, grant, owner and referenced leaf retained, keep files False
+PASS LinuxSystem separate grant, owner, configuration and certificate removal, ledger retired with queue history
+PASS LinuxSystem committed, rejected and compensated operations and both removals replayed original outcomes after platform reinstall
+PASS LinuxSystem only the fixed runtime instance lock remains after explicit file removal
+PASS LinuxSystem held lock, retained runtime configuration, extra state link and shared lock blocked before stop
+PASS LinuxSystem published ledger retirement, identity, retained replay history and platform purge
+PASS host Nginx, Squid, Docker and monitored services kept original PIDs, no host sing-box started
+PASS verified uploads and isolated staging directory removed

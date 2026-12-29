@@ -141,7 +141,7 @@ MR-02、MR-03 桌面权限边界已补充本地修订校验。旧授权下发起
 
 实现顺序为 MR-01 → MR-02 → MR-03/04/05 → 软件包适配和其余盘点。每项交付同时更新本表、应用设计、当前契约与所有调用者，记录支持的平台、源类型和版本范围；不因公共接口存在就把全部应用标记完成。
 
-MR-02 固定版本 sing-box 在 Helper 原有实例锁内记录最近一次入站发布。固定目录下的 `publication.json` 只含原操作号、摘要、原运行状态和结果，替代仅能标识在途候选的文件。原生切换前落盘，拒绝、提交和补偿分别结案。恢复必须匹配原操作号和原配置，补偿保持服务停止并关闭开机启动。未结案时拒绝更新、启动和卸载，允许停止。固定运行时卸载同时移除本地发布记录，Server 保留业务回执。受管归档仍由原事务独立持有证据。
+MR-02 固定版本 sing-box 在 Helper 原有实例锁内记录最近一次入站发布。固定目录下的 `publication.json` 只含原操作号、摘要、原运行状态和结果，替代仅能标识在途候选的文件。原生切换前落盘，拒绝、提交和补偿分别结案。恢复必须匹配原操作号和原配置，补偿保持服务停止并关闭开机启动。未结案时拒绝更新、启动和卸载，允许停止。固定运行时卸载同时移除本地发布记录，Server 保留业务回执。受管归档仍由原事务独立持有证据。[第 517 轮 Linux 系统版](RelaxKonOS.StatelessApplications.Acceptance.md#fixed-publication-517)已验证拒绝、丢失响应后的提交恢复和补偿。
 
 MR-02 固定版本 sing-box 卸载的 `keepData` 只控制 Helper 所拥有的运行时文件。确认运行时已移除后，Server 解除当前和回滚发布引用，保留入站草稿、密钥、凭据、订阅、到期交接历史及操作回执。业务移除需单独评审。[第 514 轮 Linux 系统版实机](RelaxKonOS.StatelessApplications.Acceptance.md#runtime-retirement-514)和[第 516 轮 Windows 系统版实机](RelaxKonOS.StatelessApplications.Acceptance.md#windows-runtime-retirement-516)已验证两种文件选项及保留重装后的操作重放。受管归档卸载事务需独立验收。
 
