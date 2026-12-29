@@ -1,0 +1,22 @@
+PASS LinuxSystem unmarked Nginx site blocked purge before any service stopped
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS unapproved purge, revoked and changed bookmark sets blocked before stop
+PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal
+PASS protected tunnel review, grant and POST revoke with malformed, query and repeated approval refused
+PASS protected tunnel review, grant and POST revoke with malformed, query and repeated approval refused
+PASS live tunnel review purpose, replay and non-empty profile refusal
+PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop
+PASS tunnel duplicate, omitted or incomplete purge refused before stop
+PASS system uninstall uplan-13571caf28664bde8b971034325f8cce steps 10 keep False purge False
+PASS per-record proxy audit started and succeeded in retained installation
+PASS reinstalled Core read exact content-free step 6 receipt
+PASS reinstalled LinuxSystem verified both proxy receipts
+PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal
+PASS protected tunnel review, grant and POST revoke with malformed, query and repeated approval refused
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop
+PASS tunnel duplicate, omitted or incomplete purge refused before stop
+PASS system uninstall uplan-bcda903d589c4efd8aaa043002a56912 steps 12 keep False purge True
+PASS LinuxSystem account bookmark uninstall and cleanup
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0

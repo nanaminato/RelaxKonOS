@@ -1,0 +1,4 @@
+PASS app.relaxkonos.mobile.core.net.TunnelHttpTest tests=5 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.core.net.TunnelWireTest tests=5 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.data.TunnelRepositoryTest tests=8 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.ui.manage.tunnels.TunnelUninstallTest tests=2 skipped=0 failures=0 errors=0

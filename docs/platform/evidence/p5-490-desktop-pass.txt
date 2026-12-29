@@ -1,0 +1,4 @@
+PASS frpc SDK permissions, independent reads, supersession, detail drift and single-use binding receipts.
+PASS frpc narrow UI, three languages, explicit review, scope loss and close during inspection.
+PASS Tunnel uninstall UI: stopped candidates, ordered grants, refusal, stale review, loss, redaction and revocation
+PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only
