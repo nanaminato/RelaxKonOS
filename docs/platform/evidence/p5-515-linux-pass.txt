@@ -1,0 +1,20 @@
+PASS verified systemd runner
+PASS LinuxSystem unmarked Nginx site blocked purge before any service stopped
+PASS browser/bookmarks private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS browser/history private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS LinuxSystem same URL visit invalidated history review, retired DELETE and purpose checks
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS LinuxSystem stale history uninstall grant blocked before stop
+PASS unapproved purge, revoked and changed bookmark sets blocked before stop
+PASS LinuxSystem omitted history or bookmarks blocked purge with unchanged service PIDs
+PASS system uninstall uplan-dd3ab453c62845958202e9bfb008df82 steps 7 keep False purge False
+PASS reinstalled Core read exact content-free step 6 receipt
+PASS browser/bookmarks private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS LinuxSystem restored identity read history receipt and empty history
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS LinuxSystem omitted history or bookmarks blocked purge with unchanged service PIDs
+PASS system uninstall uplan-82ef8c633a1447f9a0da2fb03470d795 steps 10 keep False purge True
+PASS LinuxSystem account bookmark uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS upload removed

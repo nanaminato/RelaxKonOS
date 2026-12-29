@@ -481,3 +481,5 @@ p5-510-local.txt -text whitespace=cr-at-eol
 p5-510-server-pass.txt -text whitespace=cr-at-eol
 p5-513-live.txt -text whitespace=cr-at-eol
 p5-511-history-pass.txt -text whitespace=cr-at-eol
+p5-514-live-pass.txt -text whitespace=cr-at-eol
+p5-515-linux-pass.txt -text whitespace=cr-at-eol
