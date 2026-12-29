@@ -34,15 +34,15 @@ internal static class CatalogUpdateChecks
         Console.WriteLine("Generated acceptance manifests loaded through the production catalog reader.");
     }
 
-    public static async Task RunAsync()
+    public static async Task RunAsync(string? retainedFixture = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "relaxkonos-catalog-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        try { await VerifyAsync(root); }
+        try { await VerifyAsync(root, retainedFixture); }
         finally { Directory.Delete(root, recursive: true); }
     }
 
-    private static async Task VerifyAsync(string root)
+    private static async Task VerifyAsync(string root, string? retainedFixture)
     {
         var id = new string('d', 64);
         Check(DockerContainerCreation.FromOutput(id + "\r\n") is { Success: true, ContainerId: var createdId } && createdId == id,
@@ -283,6 +283,22 @@ internal static class CatalogUpdateChecks
         Expect(() => coordinator.Start(new(retention.Id, DeploymentOperationKind.Start), "catalog-test", "start-retained"),
             ApplicationDeploymentProblemCodes.NotSupported);
 
+        if (retainedFixture != null)
+        {
+            // Windows cannot install Linux-only catalog templates. Export only synthetic state
+            // produced by the retention service. No protection keys or materialized secrets.
+            var source = ApplicationDeploymentSecretStore.CatalogRoot(environment, options);
+            operations.RequireSnapshot(source);
+            using var output = new FileStream(retainedFixture, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            using var archive = new System.IO.Compression.ZipArchive(output, System.IO.Compression.ZipArchiveMode.Create);
+            foreach (var leaf in new[] { "catalog.json", "operations.json", "secrets.json" })
+            {
+                using var input = File.OpenRead(Path.Combine(source, leaf));
+                using var entry = archive.CreateEntry(leaf).Open();
+                input.CopyTo(entry);
+            }
+            Console.WriteLine("PASS exported synthetic retained catalog, operation history and ciphertext without keys.");
+        }
         await DeploymentRemovalChecks.RetainedAsync(manager, catalog, secrets, retained, retainedRevision, environment, options);
         var reinstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Reinstall, RevisionId: retainedRevision.Id);
         var pending = operations.Create(retention.Id, retention.Name, reinstall.Kind, "catalog-test", "original-reinstall",

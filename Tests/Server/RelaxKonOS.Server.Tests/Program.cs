@@ -805,6 +805,11 @@ if (args is ["--catalog-fixtures-only", var fixtureCatalog])
     CatalogUpdateChecks.VerifyGeneratedFixtures(fixtureCatalog);
     return;
 }
+if (args is ["--export-retained-deployment", var retainedFixture])
+{
+    await CatalogUpdateChecks.RunAsync(retainedFixture);
+    return;
+}
 if (args.Contains("--catalog-update-only"))
 {
     try { await CatalogUpdateChecks.RunAsync(); }
