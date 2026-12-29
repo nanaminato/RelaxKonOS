@@ -121,6 +121,34 @@ internal static class BookmarkUninstallChecks
                 repo.InspectBookmarks(scope.UserId).Count == 0 && repo.InspectBookmarks(foreign).Count == 1 &&
                 repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, plan) == new BookmarkRemovalReceipt(plan, "browser.bookmarks", 2),
                 "Consume single-account approval once and preserve the other account.");
+            repo.UpsertBookmark(scope.UserId, "keep", "https://conflict.example/");
+            var before = repo.InspectBookmarks(scope.UserId);
+            var other = repo.InspectBookmarks(foreign);
+            var conflict = Handoff(false);
+            var failedPlan = conflict.Inspect(true)!.Single().PlanId;
+            // The real DELETE runs before its receipt INSERT. Force the INSERT to
+            // conflict with this user's prior receipt, then verify the full rollback.
+            db.Database.ExecuteSqlRaw("CREATE UNIQUE INDEX receipt_conflict ON bookmark_removal_receipts(user_id)");
+            try
+            {
+                TestAssert.True(!conflict.Apply("browser.bookmarks", null, default) &&
+                    repo.InspectBookmarks(scope.UserId) == before && repo.InspectBookmarks(foreign) == other &&
+                    repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, failedPlan) == null &&
+                    repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, plan)?.Removed == 2 &&
+                    conflict.Inspect(true)?.Single().PlanId == failedPlan,
+                    "A receipt conflict must preserve both accounts, the sealed grant and the previous receipt.");
+            }
+            finally { db.Database.ExecuteSqlRaw("DROP INDEX receipt_conflict"); }
+
+            var recovery = Handoff(false);
+            var freshPlan = recovery.Inspect(true)!.Single().PlanId;
+            TestAssert.True(freshPlan != failedPlan && !conflict.Apply("browser.bookmarks", null, default) &&
+                recovery.Apply("browser.bookmarks", null, default) &&
+                repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, freshPlan)?.Removed == 1 &&
+                repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, failedPlan) == null &&
+                repo.InspectBookmarks(scope.UserId).Count == 0 && repo.InspectBookmarks(foreign) == other,
+                "Restart must invalidate the old grant and leave only the fresh plan's receipt for this bookmark.");
+            Console.WriteLine("PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.");
             CheckTunnels(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
             var state = Directory.CreateDirectory(ProxyUninstallEvidence.StateDirectory(directory)).FullName;
             var audit = Path.Combine(state, "proxy-audit.jsonl");
