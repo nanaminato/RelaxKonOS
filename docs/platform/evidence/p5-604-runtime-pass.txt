@@ -1,0 +1,12 @@
+PASS Windows 604 fresh VM, verified Server, runtime fixture, script and sing-box
+PASS WindowsSystem first publication rejected with absent baseline and original failure recovered
+PASS WindowsSystem pinned TLS publication, runtime removed, grant, draft, owner and referenced leaf retained, keep files True
+PASS WindowsSystem Core exited during switch, recovered original commit with stable component and pinned TLS
+PASS WindowsSystem interrupted switch restored original configuration and confirmed manual stopped SCM service
+PASS WindowsSystem pinned TLS publication, runtime removed, grant, draft, owner and referenced leaf retained, keep files False
+PASS WindowsSystem separately removed grant, principal, configuration and certificate and retired empty ledger
+PASS WindowsSystem draft, committed, rejected and compensated publications and both removals replayed original outcomes after reinstall
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS WindowsSystem separately cleaned the new component test tree
+PASS removed temporary Windows account and profile
+PASS nanami removed verified staging tree

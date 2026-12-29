@@ -577,3 +577,4 @@ p5-602-runtime-pass.txt -text whitespace=cr-at-eol
 p5-603-runtime-pass.txt -text whitespace=cr-at-eol
 p5-603-managed-pass.txt -text whitespace=cr-at-eol
 p5-603-proxy-pass.txt -text whitespace=cr-at-eol
+p5-604-runtime-pass.txt -text whitespace=cr-at-eol
