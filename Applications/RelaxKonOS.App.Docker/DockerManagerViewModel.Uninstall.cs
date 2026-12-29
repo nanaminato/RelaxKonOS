@@ -30,28 +30,32 @@ public sealed partial class DockerManagerViewModel
         try
         {
             var review = await resources.ReviewSourceUninstallAsync(name, WorkspaceLifetime);
+            // Allow small host clock differences without extending the local five-minute window.
+            var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
             if (!Current() || review.ProjectName != name || !BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
                 review.Revision is not { Length: 64 } || !review.Revision.All(char.IsAsciiHexDigitUpper) ||
                 review.ReviewId is not { Length: 75 } proof || proof[10] != '.' || !proof[11..].All(char.IsAsciiHexDigitUpper) ||
                 proof[..10] != review.ExpiresAt.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture) ||
-                review.ExpiresAt <= DateTimeOffset.UtcNow || review.ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5)) return;
+                review.ExpiresAt <= DateTimeOffset.UtcNow || review.ExpiresAt > deadline.AddSeconds(5)) return;
             if (!await confirm(text.Format("docker.uninstall_confirm", name, review.Revision[..12], review.PlanId),
                 text.Get("docker.uninstall_source")))
             {
                 status = null;
                 return;
             }
-            if (!Current() || review.ExpiresAt <= DateTimeOffset.UtcNow) return;
+            if (review.ExpiresAt < deadline) deadline = review.ExpiresAt;
+            if (!Current() || deadline <= DateTimeOffset.UtcNow) return;
             status = "docker.uninstall_uncertain";
             var grant = await resources.AuthorizeSourceUninstallAsync(name, new(review, true), WorkspaceLifetime);
             var project = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(name)))[..32];
             if (!DockerApiRoutes.IsSourceAuthorization(grant.AuthorizationId) ||
                 grant.AuthorizationId[4..36] != project) return;
             revoke = grant.AuthorizationId;
-            bool Valid() => Current() && grant.ExpiresAt > DateTimeOffset.UtcNow;
+            if (grant.ExpiresAt < deadline) deadline = grant.ExpiresAt;
+            bool Valid() => Current() && deadline > DateTimeOffset.UtcNow;
             if (!Valid() || grant.PlanId != review.PlanId || grant.ProjectName != name ||
                 grant.ExpiresAt > review.ExpiresAt) return;
-            await show(grant, Valid);
+            await show(grant with { ExpiresAt = deadline }, Valid);
         }
         catch (Exception)
         {

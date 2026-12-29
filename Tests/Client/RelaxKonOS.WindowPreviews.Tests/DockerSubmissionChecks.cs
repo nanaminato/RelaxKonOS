@@ -133,7 +133,8 @@ internal static class DockerSubmissionChecks
         var shown = 0;
         restartModel.ShowSourceAuthorizationAsync = (grant, current) =>
         {
-            if (current() && grant.AuthorizationId == DockerSubmissionStub.SourceId) shown++;
+            if (current() && grant.AuthorizationId == DockerSubmissionStub.SourceId &&
+                grant.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(5)) shown++;
             restartModel.DiscardProject = "changed";
             if (!current()) restartStub.Invalidated = true;
             restartModel.DiscardProject = "other";
@@ -151,6 +152,10 @@ internal static class DockerSubmissionChecks
         Check(shown == 1 && restartStub.Invalidated && restartStub.Revocations == 1 &&
             reviews.Last().Message.Contains("other") && reviews.Last().Message.Contains("uplan-") &&
             restartModel.StatusText.Resolve() == vm.Labels.Get("docker.uninstall_closed"), "Grant binding or close failed.");
+        restartStub.GrantFault = "long";
+        Authorize().GetAwaiter().GetResult();
+        Check(restartStub.Authorizations == 1, "Excessive review lifetime was accepted.");
+        Console.WriteLine("PASS Desktop Compose small clock offset, local five-minute display cap and excessive lifetime refusal.");
         restartStub.GrantFault = "plan";
         Authorize().GetAwaiter().GetResult();
         restartStub.GrantFault = "expired";
@@ -752,7 +757,7 @@ public class DockerSubmissionStub : DispatchProxy
         if (method.Name == "ListStacksAsync") return Task.FromResult(Stacks);
         if (method.Name == "ReviewSourceUninstallAsync")
         {
-            var expiry = DateTimeOffset.UtcNow.AddMinutes(4).ToUnixTimeSeconds();
+            var expiry = DateTimeOffset.UtcNow.AddSeconds(GrantFault == "long" ? 310 : 302).ToUnixTimeSeconds();
             return Task.FromResult(new DockerSourceUninstallReview("other", "uplan-" + new string('a', 32),
                 new string('A', 64), expiry + "." + new string('B', 64), DateTimeOffset.FromUnixTimeSeconds(expiry)));
         }

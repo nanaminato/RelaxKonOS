@@ -97,7 +97,7 @@ class DockerRepository(
 
     suspend fun issueUninstall(owner: SessionState.Active, review: ComposeUninstallReview) =
         uninstall(owner) { url, token ->
-            if (review.expiry <= Instant.now()) ApiResult.Transport(null)
+            if (review.localDeadline <= Instant.now()) ApiResult.Transport(null)
             else gateway.authorizeComposeUninstall(url, token, review)
         }
 

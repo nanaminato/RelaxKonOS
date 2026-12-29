@@ -146,11 +146,11 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
                 val review = (repository.reviewUninstall(owner, name) as? ApiResult.Success)?.value ?: return@launch
                 if (!current() || review.project != name) return@launch
                 uninstallReview = review
-                val confirmed = withTimeoutOrNull(review.expiry.toEpochMilli() - System.currentTimeMillis()) {
+                val confirmed = withTimeoutOrNull(review.localDeadline.toEpochMilli() - System.currentTimeMillis()) {
                     flow.decision.await()
                 } ?: return@launch
                 if (!confirmed) { message = null; return@launch }
-                if (!current() || review.expiry <= Instant.now()) return@launch
+                if (!current() || review.localDeadline <= Instant.now()) return@launch
                 message = R.string.docker_uninstall_uncertain
                 val grant = (repository.issueUninstall(owner, review) as? ApiResult.Success)?.value ?: return@launch
                 issued = grant

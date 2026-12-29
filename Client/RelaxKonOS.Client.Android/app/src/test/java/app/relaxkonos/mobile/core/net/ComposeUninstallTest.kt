@@ -9,6 +9,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ComposeUninstallTest {
+    @Test fun slightlyAheadServerClockKeepsOriginalProofButRejectsLongLifetimes() {
+        val now = Instant.now()
+        fun response(seconds: Long): String {
+            val expiry = Instant.ofEpochSecond(now.epochSecond + seconds)
+            return JSONObject().put("projectName", "shop").put("planId", "uplan-" + "a".repeat(32))
+                .put("revision", "A".repeat(64)).put("reviewId", expiry.epochSecond.toString() + "." + "B".repeat(64))
+                .put("expiresAt", expiry.toString().replace("Z", "+00:00")).toString()
+        }
+        val review = ComposeUninstallWire.review(response(302), "shop")
+        assertEquals(now.epochSecond + 302, review.expiry.epochSecond)
+        assertTrue(review.localDeadline <= Instant.now().plusSeconds(300))
+        val grant = JSONObject().put("projectName", "shop").put("planId", review.plan)
+            .put("authorizationId", "cps-8d9001d32c6a703d95921a77115050f3-" + "b".repeat(64))
+            .put("expiresAt", review.expiry.toString())
+        assertEquals(review.localDeadline, ComposeUninstallWire.grant(grant.toString(), review).expiry)
+        assertTrue(runCatching { ComposeUninstallWire.review(response(310), "shop") }.isFailure)
+        assertTrue(runCatching { ComposeUninstallWire.review(response(-1), "shop") }.isFailure)
+    }
+
     @Test fun scopedPostRequiresPrivateResponseAndExplicitNoContent() = runTest {
         val plan = "uplan-" + "a".repeat(32)
         val code = "cps-8d9001d32c6a703d95921a77115050f3-" + "b".repeat(64)

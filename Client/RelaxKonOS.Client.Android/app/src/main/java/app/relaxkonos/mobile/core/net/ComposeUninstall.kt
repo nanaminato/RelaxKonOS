@@ -6,6 +6,8 @@ import org.json.JSONObject
 
 class ComposeUninstallReview internal constructor(val project: String, val plan: String, val revision: String,
     val expiry: Instant, private val proof: String) {
+    // Keep the server timestamp intact for confirmation. Clock skew must not increase local exposure.
+    val localDeadline = minOf(expiry, Instant.now().plusSeconds(300))
     internal fun request() = JsonBody().raw("review", JSONObject().put("projectName", project).put("planId", plan)
         .put("revision", revision).put("reviewId", proof).put("expiresAt", expiry.toString()).toString()).bool("confirmed", true)
     override fun toString() = "ComposeUninstallReview(redacted)"
@@ -31,7 +33,7 @@ internal object ComposeUninstallWire {
         require(json.get("projectName") == project && plan.matches(Regex("uplan-[a-f0-9]{32}")) &&
             plan != "uplan-" + "0".repeat(32) && revision.matches(Regex("[0-9A-F]{64}")) &&
             proof.matches(Regex("[0-9]{10}[.][A-F0-9]{64}")) && expiry == Instant.ofEpochSecond(proof.take(10).toLong()) &&
-            expiry > Instant.now() && expiry <= Instant.now().plusSeconds(300))
+            expiry > Instant.now() && expiry <= Instant.now().plusSeconds(305))
         return ComposeUninstallReview(project, plan, revision, expiry, proof)
     }
 
@@ -43,6 +45,6 @@ internal object ComposeUninstallWire {
             .joinToString("") { "%02x".format(it) }
         require(json.get("planId") == review.plan && json.get("projectName") == review.project &&
             id.matches(Regex("cps-$prefix-[a-f0-9]{64}")) && expiry <= review.expiry && expiry > Instant.now())
-        return ComposeUninstallGrant(review, id, expiry)
+        return ComposeUninstallGrant(review, id, minOf(expiry, review.localDeadline))
     }
 }
