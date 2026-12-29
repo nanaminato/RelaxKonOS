@@ -23,6 +23,9 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private BusinessUninstall.Grant[]? grants;
     private bool Committed => next == ids.Length;
     internal bool AuditIncomplete { get; private set; }
+    private string? _backupPath;
+    internal string ResourcePath(BusinessUninstall.Grant grant) =>
+        grant.Backup == null ? DatabasePath : _backupPath ?? throw new InvalidDataException();
     internal string DatabasePath => Path.Combine(directory, "relaxkonos.db");
 
     internal static bool ValidSelection(string list, bool system)
@@ -75,7 +78,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         for (var i = next; i < ids.Length; i++)
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
-            if (value == null || grants != null && grants[i] != value || !value.Matches(db)) return false;
+            if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path)) return false;
             current[i] = value;
         }
         if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
@@ -166,7 +169,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             if (grant.Backup is { } backup)
             {
                 using var tx = db.Database.BeginTransaction();
-                if (!Safe() || !BackupRecoveryManifestStore.CheckUninstall(directory, backup, grant.Scope,
+                if (!Safe() || !BackupRecoveryManifestStore.CheckUninstall(db, directory, backup, grant.Scope,
                     StillApproved, () => AuditIncomplete = true) || !BusinessUninstall.Consume(db, id)) return false;
                 tx.Commit();
                 AuditIncomplete = false;

@@ -48,9 +48,9 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         internal string Resource => RecordId is Guid id ? $"{Kind}.{id:N}" : Kind;
         internal string Key => RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
         internal string Revision => Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
-        internal bool Matches(RelaxKonOsDbContext db)
+        internal bool Matches(RelaxKonOsDbContext db, Action<string>? bindBackup = null)
         {
-            if (Backup != null) return BackupRecoveryManifestStore.CheckUninstall(DirectoryOf(db), Backup);
+            if (Backup != null) return BackupRecoveryManifestStore.CheckUninstall(db, DirectoryOf(db), Backup, bindPath: bindBackup);
             if (Tunnel != null)
                 return new FrpcAccessStore(db, TimeProvider.System).MatchesAsync(Tunnel, default).GetAwaiter().GetResult();
             if (Proxy != null)
@@ -68,6 +68,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             {
                 if (Inventory != null || Proxy != null || Evidence != null || Tunnel != null ||
                     Backup.BackupId == Guid.Empty || Backup.PlanId != PlanId || ExpiresAt > Backup.ExpiresAt ||
+                    Backup.RootDigest is not { Length: 64 } || !Backup.RootDigest.All(char.IsAsciiHexDigit) ||
                     Backup.Revision is not { Length: 64 } || !Backup.Revision.All(char.IsAsciiHexDigit)) return false;
             }
             else if (Tunnel != null)

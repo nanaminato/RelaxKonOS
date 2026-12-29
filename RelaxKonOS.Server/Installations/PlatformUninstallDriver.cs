@@ -63,7 +63,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             : system ? "relaxkonos-guardian.service" : data + "/guardian/program";
         var inventory = new UninstallHostInventory(revision, windows, mode == ServerInstallMode.LinuxUser ? data + "/server" : data, state,
             guardian == "absent" ? [] : [new("guardian", guardianService, "relaxkonos.guardian", false, [])],
-            [], grants?.Select(g => new UninstallBusinessDataDescriptor(g.Resource, g.Backup?.PathAt(directory) ?? removal!.DatabasePath,
+            [], grants?.Select(g => new UninstallBusinessDataDescriptor(g.Resource, removal!.ResourcePath(g),
                 g.Backup != null ? "relaxkonos.application-deployments" : g.Tunnel != null ? "relaxkonos.tunnels" : g.Proxy == null ? "relaxkonos.browser" : "relaxkonos.proxy",
                 g.Revision, g.Revision, false, true, [])).ToArray() ?? [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory, removal);

@@ -96,6 +96,7 @@ internal static class BookmarkUninstallChecks
             }
 
             CheckBackups(db, factory, validity, scope, user, directory).GetAwaiter().GetResult();
+            CheckBackups(db, factory, validity, scope, user, directory, custom: true).GetAwaiter().GetResult();
             var interrupted = Handoff(false, timeout: true);
             TestAssert.True(interrupted.Inspect(true) == null, "Interrupted shutdown must not seal.");
             var loggedOut = Handoff(true);
@@ -177,12 +178,12 @@ internal static class BookmarkUninstallChecks
     }
 
     private static async Task CheckBackups(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
-        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
+        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory, bool custom = false)
     {
         var environment = new TestHostEnvironment(directory);
         var options = new BackupRecoveryOptions
         {
-            RootDirectory = BackupRecoveryOptions.DefaultDirectoryName,
+            RootDirectory = custom ? Path.Combine("custom", "backups") : BackupRecoveryOptions.DefaultDirectoryName,
             KeyEncryptionKeyBase64 = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
         };
         var manifests = new BackupRecoveryManifestStore(environment, options);
@@ -196,6 +197,17 @@ internal static class BookmarkUninstallChecks
             var review = manifests.ReviewRemoval(id, owner, objects, uninstall: true);
             return manifests.UninstallSelection(id, owner, new(review, id), objects);
         }
+        var relative = Path.Combine(Path.GetFileName(directory), options.RootDirectory);
+        void Register() => db.Database.ExecuteSqlInterpolated($"INSERT INTO application_deployment_roots VALUES ({relative})");
+        if (custom)
+        {
+            db.Database.ExecuteSqlRaw("CREATE TABLE IF NOT EXISTS application_deployment_roots(relative_path TEXT NOT NULL PRIMARY KEY) STRICT");
+            TestAssert.True(service.AuthorizeBackup(principal, Select(), default) == null, "Unregistered location accepted.");
+            var sibling = Path.Combine("other", options.RootDirectory);
+            db.Database.ExecuteSqlInterpolated($"INSERT INTO application_deployment_roots VALUES ({sibling})");
+            TestAssert.True(service.AuthorizeBackup(principal, Select(), default) == null, "Sibling registration accepted.");
+            Register();
+        }
         var revoked = service.AuthorizeBackup(principal, Select(), default)!;
         TestAssert.True(service.Revoke(owner, principal, revoked.AuthorizationId) &&
             new OfflineBusinessRemoval(directory, revoked.AuthorizationId, false).Inspect(false) == null, "Revocation lost.");
@@ -208,7 +220,17 @@ internal static class BookmarkUninstallChecks
             offline.Inspect(false)?.Single().Resource == target && !offline.Apply(target, null, default),
             "Personal mode, purge or unsealed approval allowed backup removal.");
         await service.StoppedAsync(default);
-        var path = selection.PathAt(directory);
+        var path = Path.Combine(directory, options.RootDirectory, "objects", id.ToString("N"), "definition.rkbr");
+        TestAssert.True(offline.ResourcePath(offline.Inspect(true)!.Single()) == path, "Wrong inventory path.");
+        if (custom)
+        {
+            db.Database.ExecuteSqlInterpolated($"DELETE FROM application_deployment_roots WHERE relative_path={relative}");
+            TestAssert.True(!offline.Apply(target, null, default) && File.Exists(path), "Revoked root still authorized.");
+            Register();
+            db.Database.ExecuteSqlRaw("INSERT INTO application_deployment_roots VALUES ('..')");
+            TestAssert.True(offline.Inspect(true) == null && File.Exists(path), "Unsafe inventory accepted.");
+            db.Database.ExecuteSqlRaw("DELETE FROM application_deployment_roots WHERE relative_path='..'");
+        }
         File.Move(path, path + ".original");
         File.Copy(path + ".original", path);
         TestAssert.True(!offline.Apply(target, null, default) && File.Exists(path), "Backup replacement accepted.");
@@ -218,7 +240,8 @@ internal static class BookmarkUninstallChecks
             new OfflineBusinessRemoval(directory, approval.AuthorizationId, false).Inspect(true) == null &&
             new BackupRecoveryManifestStore(environment, options).RemovalReceipt(id, selection.PlanId, owner)
                 is { CleanupPending: false }, "Offline removal failed, repeated or lost receipt.");
-        Console.WriteLine("PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.");
+        if (custom) Console.WriteLine("PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.");
+        else Console.WriteLine("PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.");
     }
 
     private static async Task CheckTunnels(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,

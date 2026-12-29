@@ -103,7 +103,7 @@ public sealed record DefinitionBackupRemovalReceipt(
     [property: JsonPropertyName("committedAt")] DateTimeOffset CommittedAt,
     [property: JsonPropertyName("cleanupPending")] bool CleanupPending);
 
-/// <summary>One sealed-at-shutdown approval for the default local definition store.</summary>
+/// <summary>One sealed-at-shutdown approval for a verified local definition store.</summary>
 public sealed record DefinitionBackupUninstallAuthorization(
     [property: JsonPropertyName("planId")] string PlanId,
     [property: JsonPropertyName("backupId")] Guid BackupId,

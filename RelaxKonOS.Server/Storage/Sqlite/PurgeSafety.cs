@@ -379,6 +379,13 @@ internal static class PurgeSafety
         }
     }
 
+    internal static string[] ReadDeploymentRoots(SqliteTransaction transaction)
+    {
+        using var check = transaction.Connection!.CreateCommand();
+        check.Transaction = transaction;
+        return ReadRoots(check, "main.application_deployment_roots").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+
     private static string ReadRoots(SqliteCommand check, string table)
     {
         check.CommandText = $"""
