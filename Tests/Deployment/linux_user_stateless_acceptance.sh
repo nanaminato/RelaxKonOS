@@ -243,12 +243,17 @@ if [[ ${4:-} == --partial-data || ${4:-} == --partial-database ]]; then
 import pathlib, sqlite3, sys
 path, identity, action = sys.argv[1:]
 mode = "rw" if action == "seed" else "ro"
-with sqlite3.connect(pathlib.Path(path).as_uri()+"?mode="+mode, uri=True) as db:
-    if action == "seed":
-        db.execute("CREATE TABLE acceptance_purge_marker(value TEXT NOT NULL)")
-        db.execute("INSERT INTO acceptance_purge_marker VALUES (?)", (identity,))
-    assert db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
-    assert db.execute("SELECT value FROM acceptance_purge_marker").fetchall() == [(identity,)]
+for name in ("relaxkonos.db", "security-audit.db", "event-alerts.db"):
+    target = pathlib.Path(path).with_name(name)
+    assert target.is_file() and not target.is_symlink(), name
+    with sqlite3.connect(target.as_uri()+"?mode="+mode, uri=True) as db:
+        marker = identity + "/" + name
+        if action == "seed":
+            db.execute("CREATE TABLE acceptance_purge_marker(value TEXT NOT NULL)")
+            db.execute("INSERT INTO acceptance_purge_marker VALUES (?)", (marker,))
+        assert db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+        assert db.execute("SELECT value FROM acceptance_purge_marker").fetchall() == [(marker,)]
+    db.close()
 PY
         }
         database_probe seed
@@ -333,8 +338,14 @@ PY
         done
         [[ $(sha256sum "$db") == "$db_hash" && $(sha256sum "$recovery") == "$recovery_hash" ]]
         echo "PASS LinuxUser missing database with absent or truncated recovery refused, existing changes to database and journals never overwritten"
-        rm -- "$db"
-        [[ ! -e $db && -f $recovery ]]
+        audit="$state/server/security-audit.db"
+        events="$state/server/event-alerts.db"
+        rm -- "$db" "$audit" "$events"
+        printf conflict > "$events"
+        verify_refusal "$mismatch"
+        [[ ! -e $db && ! -e $audit && $(cat "$events") == conflict && $(sha256sum "$recovery") == "$recovery_hash" ]]
+        rm -- "$events"
+        echo "PASS LinuxUser event database conflict refused before restoring main and audit databases"
     else
         [[ ! -e $state/.purge-sqlite ]]
         echo "PASS LinuxUser real cache unlink denied after data approval, program gone, recovery unconfirmed, database hash, identity and keys intact $plan"
@@ -342,8 +353,11 @@ PY
     install_candidate
     if [[ $4 == --partial-database ]]; then
         database_probe check
-        [[ ! -e $recovery && $(stat -c '%a:%h' "$db") == 600:1 ]]
-        echo "PASS LinuxUser missing main database recovered, private snapshot removed, quick_check and marker verified after reinstall"
+        [[ ! -e $recovery ]]
+        for member in "$db" "$audit" "$events"; do
+            [[ $(stat -c '%a:%h' "$member") == 600:1 ]]
+        done
+        echo "PASS LinuxUser main, audit and event databases recovered, private snapshot removed, quick_check and distinct markers verified after reinstall"
         "$engine" uninstall --retain-data > retained
         install_candidate
         [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]

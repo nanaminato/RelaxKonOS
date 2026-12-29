@@ -208,9 +208,10 @@ def read(path):
             raise ValueError()
         return stream.read()
 
-# The index (-shm) can be rebuilt. Preserve exactly the stopped main file
-# and nonempty logs, including a WAL which has not been checkpointed.
-members = ("relaxkonos.db", "relaxkonos.db-wal", "relaxkonos.db-journal")
+# Capture every stopped database and its nonempty logs in a fixed order.
+# The shared memory index (-shm) can be rebuilt.
+databases = ("relaxkonos.db", "security-audit.db", "event-alerts.db")
+members = tuple(name + suffix for name in databases for suffix in ("", "-wal", "-journal"))
 server = state + "/server"
 recovery = state + "/.purge-sqlite"
 dirflags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -263,7 +264,7 @@ def files(output=None):
 def database_digest(parts):
     digest = hashlib.sha256()
     for name, (size, part) in parts.items():
-        if name == members[0] or size:
+        if name in databases or size:
             digest.update(name.encode("ascii") + b"\0" + part)
     return digest.hexdigest()
 
@@ -275,7 +276,7 @@ def sync_directory(path):
         os.close(fd)
 
 def header(saved):
-    return b"RKSQL1" + saved["installationId"].encode("ascii") + bytes.fromhex(saved["retainedIdentitySha256"])
+    return b"RKSQL2" + saved["installationId"].encode("ascii") + bytes.fromhex(saved["retainedIdentitySha256"])
 
 def discard(info):
     current = os.lstat(recovery)
@@ -346,7 +347,7 @@ def restore(saved, recorded):
         parts, offsets = unpack(source, saved)
         existing = files()
         for name, value in existing.items():
-            if (value[0] or name == members[0] or name in parts) and parts.get(name) != value:
+            if (value[0] or name in databases or name in parts) and parts.get(name) != value:
                 raise ValueError()
         os.makedirs(server, mode=0o700, exist_ok=True)
         root = os.open(server, dirflags)
@@ -356,7 +357,7 @@ def restore(saved, recorded):
                     not same_mount(root, fd) or not same_mount(root, 9)):
                 raise ValueError()
             for name, (size, expected) in parts.items():
-                if name in existing or (not size and name != members[0]):
+                if name in existing or (not size and name not in databases):
                     continue
                 source.seek(offsets[name])
                 # Link a fully synced anonymous inode, with no overwrite

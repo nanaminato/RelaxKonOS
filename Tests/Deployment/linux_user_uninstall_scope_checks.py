@@ -329,6 +329,29 @@ echo purge-check-ok
         finally:
             db.close()
 
+    def test_all_stopped_databases_verified_before_any_recovery(self):
+        root = self.home / "state/server"
+        root.mkdir(mode=0o700)
+        members = ["relaxkonos.db", "security-audit.db", "security-audit.db-journal",
+                   "event-alerts.db", "event-alerts.db-wal"]
+        for name in members:
+            (root/name).write_bytes(name.encode())
+        snapshot = self.interrupt_server_removal()
+        for name in members:
+            (root/name).unlink()
+        for name in ("event-alerts.db-wal", "security-audit.db-journal", "event-alerts.db"):
+            (root/name).write_bytes(b"unrelated")
+            self.check_reinstall()
+            self.assertEqual(list(root.iterdir()), [root/name])
+            self.assertEqual((root/name).read_bytes(), b"unrelated")
+            (root/name).unlink()
+        self.check_reinstall(restored=True)
+        self.assertFalse(snapshot.exists())
+        for name in members:
+            path = root/name
+            self.assertEqual(path.read_bytes(), name.encode())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_recovery_rejects_malformed_stream_and_aliases(self):
         root = self.home / "state/server"
         root.mkdir(mode=0o700)
