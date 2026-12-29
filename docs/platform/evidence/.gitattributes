@@ -642,3 +642,6 @@ p5-636-catalog1-pass.txt -text whitespace=cr-at-eol
 p5-636-selection-pass.txt -text whitespace=cr-at-eol
 p5-636-clean-pass.txt -text whitespace=cr-at-eol
 p5-637-private-pass.txt -text whitespace=cr-at-eol
+p5-638-private-pass.txt -text whitespace=cr-at-eol
+p5-638-catalog-pass.txt -text whitespace=cr-at-eol
+p5-638-server-pass.txt -text whitespace=cr-at-eol

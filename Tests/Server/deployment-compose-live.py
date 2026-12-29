@@ -157,15 +157,75 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         assert not db['HostConfig']['PortBindings'] and not any((db['NetworkSettings']['Ports'] or {}).values())
         volume, = (v['Name'] for v in db['Mounts'] if v['Type'] == 'volume' and v['Destination'] == '/state')
         assert password not in (data/'application-deployments/secrets.json').read_text()
-        return path, revision, volume, marker, ids
+        return path, revision, volume, marker, ids, start['operation']
 
     restart(offline=setup)
     print('PASS private managed engine', docker('version', '--format', '{{.Server.Version}}'),
           'Compose', docker('compose', 'version', '--short'), 'image', digest, flush=True)
-    path, revision, volume, marker, ids = install('managed-duo', 18089)
+    path, revision, volume, marker, ids, operation = install('managed-duo', 18089)
     print('PASS managed two-service template stored a marker through HTTP in an unpublished database', flush=True)
     restart()
     assert api(path)['application']['currentRevisionId'] == revision
     assert visit(18089) == marker and docker('volume', 'ls', '-q') == volume
     assert sorted(ids) == sorted(docker('ps', '-q', '--no-trunc').splitlines())
     print('PASS managed database marker and original revision recovered after Core restart', flush=True)
+
+    root = data/'application-deployments'
+
+    def proof():
+        rows = json.loads((root/'catalog.json').read_bytes())['applications']
+        row, = (row for row in rows if row['id'] == operation['applicationId'])
+        value = row['managedComposeProof']
+        assert len(value) > 64 and value not in json.dumps(api(path))
+        return value
+
+    def before_completion():
+        # Reopen only the application ledger at the activation boundary. The Docker
+        # receipt, verified catalog and actual resources remain as installed.
+        ledger = root/'operations.json'
+        state = json.loads(ledger.read_bytes())
+        item, = (entry for entry in state['entries'] if entry['operation']['operationId'] == operation['operationId'])
+        op = item['operation']
+        assert op['state'].lower() == 'succeeded' and item['compose']['receiptId']
+        op.update(state='running', stage='activating')
+        if 'completedAt' in op:
+            op['completedAt'] = None
+        ledger.write_text(json.dumps(state))
+
+    original = proof()
+    restart(offline=before_completion)
+    assert wait(operation)['targetRevisionId'] == revision and proof() == original
+    assert sorted(ids) == sorted(docker('ps', '-q', '--no-trunc').splitlines()) and visit(18089) == marker
+    print('PASS managed activation replay confirmed original engine resources and kept encrypted proof', flush=True)
+
+    def replace_database():
+        before_completion()
+        rows = json.loads(docker('inspect', *ids))
+        db, = (r for r in rows if r['Config']['Labels']['com.docker.compose.service'] == 'db')
+        network, = db['NetworkSettings']['Networks']
+        name = db['Name'].lstrip('/')
+        key, = (v.split('=', 1)[1] for v in db['Config']['Env'] if v.startswith('DB_KEY='))
+        assert db['Id'] in ids and db['Mounts'][0]['Name'] == volume and db['Config']['Image'] == image
+        assert docker('stop', '-t', '2', db['Id']) == db['Id']
+        assert docker('rm', db['Id']) == db['Id']
+        args = ['docker', 'run', '--detach', '--name', name, '--network', network, '--network-alias', 'db',
+                '--volume', volume+':/state', '--env', 'DB_KEY']
+        for label, value in db['Config']['Labels'].items():
+            args += ['--label', label+'='+value]
+        replacement = subprocess.check_output([*args, image], env=dict(os.environ, DB_KEY=key), timeout=25, text=True).strip()
+        assert replacement not in ids and docker('inspect', '-f', '{{.Id}}', name) == replacement
+        for _ in range(20):
+            try:
+                if visit(18089) == marker:
+                    return
+            except (OSError, http.client.HTTPException):
+                pass
+            time.sleep(.25)
+        raise AssertionError('replacement must serve the original marker before recovery')
+
+    restart(offline=replace_database)
+    outcome = wait(operation, 'interrupted')
+    assert outcome['recoveryProblemCode'] == 'application-deployment.managed_compose_outcome_unknown'
+    assert proof() == original and visit(18089) == marker
+    assert len(set(ids) & set(docker('ps', '-q', '--no-trunc').splitlines())) == 1
+    print('PASS healthy same-name database replacement left the original Compose receipt fenced and marker intact', flush=True)
