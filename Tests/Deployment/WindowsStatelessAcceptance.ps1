@@ -30,6 +30,7 @@ param(
     [switch] $ExerciseNginxOnly,
     [switch] $ExerciseRunningNginxOnly,
     [switch] $ExerciseNginxBookmarkOnly,
+    [switch] $ExerciseNginxBookmarkConflictOnly,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
@@ -42,7 +43,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $desktopRecords = $ExerciseComposeDesktopOnly -or $ExerciseBookmarkDesktopOnly -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
-$runningNginx = $ExerciseRunningNginxOnly -or $ExerciseNginxBookmarkOnly
+$nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
+$runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
@@ -1291,6 +1293,37 @@ function Test-ManagedNginxUninstall {
         return $result
     }
 
+    function Set-ReceiptConflict([bool]$enable) {
+        # A prior online removal owns the only receipt. Force the next INSERT (after DELETE)
+        # to fail inside the real repository transaction without changing any production path.
+        Assert-NginxIdentity
+        $path = Join-Path $data 'server\relaxkonos.db'
+        foreach ($entry in $data,"$data\server",$path) {
+            if ((Get-Item -LiteralPath $entry -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected linked fixture.'
+            }
+        }
+        $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$path;Mode=ReadWrite;Pooling=False")
+        try {
+            $db.Open()
+            $tx = $db.BeginTransaction()
+            try {
+                $sql = $db.CreateCommand()
+                $sql.Transaction = $tx
+                $sql.CommandText = 'SELECT COUNT(*) FROM bookmark_removal_receipts'
+                if ($sql.ExecuteScalar() -ne 1) { throw 'Unexpected number of completed removals.' }
+                $ddl = 'CREATE UNIQUE INDEX rk_acceptance_bookmark_conflict ON bookmark_removal_receipts(user_id)'
+                if ($enable) { $sql.CommandText = $ddl }
+                else {
+                    $sql.CommandText = "SELECT sql FROM sqlite_schema WHERE type='index' AND name='rk_acceptance_bookmark_conflict'"
+                    if ($sql.ExecuteScalar() -cne $ddl) { throw 'Test constraint changed.' }
+                    $sql.CommandText = 'DROP INDEX rk_acceptance_bookmark_conflict'
+                }
+                [void]$sql.ExecuteNonQuery()
+                $tx.Commit()
+            } finally { $tx.Dispose() }
+        } finally { $db.Dispose() }
+    }
     function Connect-NginxTest {
         $headers.Clear()
         $body = @{identifier=$accountName; password=$secret; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
@@ -1383,7 +1416,15 @@ function Test-ManagedNginxUninstall {
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='nginx'} 'purge-blocked retained=webserver.nginx. Data was preserved.'
     Write-Output 'PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals'
     $route = 'browser/bookmarks'
-    if ($ExerciseNginxBookmarkOnly) {
+    if ($ExerciseNginxBookmarkConflictOnly) {
+        Invoke-BookmarkTest $route '{"title":"Prior","url":"https://prior.example/"}' 201
+        $review = Invoke-BookmarkTest "$route/removal/review" ''
+        $body = '{"review":' + $review + ',"confirmedDataId":"browser.bookmarks"}'
+        $seed = Invoke-BookmarkTest "$route/removal/apply" $body | ConvertFrom-Json
+        if ($seed.planId -cne ($review | ConvertFrom-Json).planId -or $seed.removed -ne 1 -or
+            (Invoke-BookmarkTest $route '' 200 GET) -cne '[]') { throw 'Prior removal missing.' }
+    }
+    if ($nginxBookmark) {
         Invoke-BookmarkTest $route '{"title":"Combined","url":"https://combined.example/"}' 201
         $savedBookmark = Invoke-BookmarkTest $route '' 200 GET
         if (@($savedBookmark | ConvertFrom-Json).Count -ne 1) { throw 'Expected one bookmark.' }
@@ -1404,7 +1445,7 @@ function Test-ManagedNginxUninstall {
         Write-Output 'PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall'
     }
     $selection = @{RemoveComponents='nginx'}
-    if ($ExerciseNginxBookmarkOnly) {
+    if ($nginxBookmark) {
         Connect-NginxTest
         if ((Invoke-BookmarkTest $route '' 200 GET) -cne $savedBookmark) { throw 'Implicit bookmark change.' }
         function New-BookmarkApproval {
@@ -1429,7 +1470,40 @@ function Test-ManagedNginxUninstall {
         $selection.BookmarkAuthorization = $grant.authorizationId
         Write-Output 'PASS WindowsSystem revoked grant and unapproved site purge refused before stop with unchanged service, site, bookmark and no component receipt'
     }
-    $second = Invoke-Removal $selection
+    if ($ExerciseNginxBookmarkConflictOnly) {
+        Import-AcceptanceSqlite
+        Set-ReceiptConflict $true
+        try {
+            $records = [Collections.Generic.List[string]]::new()
+            $failure = $null
+            try {
+                & $uninstall @options @selection -ExpectedInstallationId $original[0] | ForEach-Object {
+                    if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
+                }
+            } catch { $failure = $_ }
+            if ($failure.Exception.Message -cne 'Business removal failed. Check the execution and record receipts.' -or $records.Count -ne 1) {
+                if ($failure) { throw $failure }
+                throw 'Expected a single failed removal receipt.'
+            }
+            $second = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+            if ($second.succeeded -or !$second.recoveryMaterialPreserved -or $second.completed.Count -ne 5 -or
+                $second.failed.Count -ne 1 -or $second.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
+                $second.failed[0].targetId -cne 'browser.bookmarks' -or $second.failed[0].errorCode -cne 'uninstall.system_business_conflict' -or
+                $second.notExecuted.Count -ne 2 -or ($second.notExecuted.targetId -join ',') -cne 'executor.guardian,platform.binaries' -or
+                (Test-Path "$program\uninstall-retry.dpapi")) { throw 'Unexpected bookmark failure boundary.' }
+            foreach ($service in $services) {
+                if ((Get-Service -Name $service).Status -ne 'Stopped') { throw 'Expected stopped service registrations.' }
+            }
+            $dbFile = 'server\relaxkonos.db'
+            if ((Read-GuardianScalar $dbFile 'SELECT COUNT(*) FROM bookmarks') -ne 1 -or
+                (Read-GuardianScalar $dbFile 'SELECT COUNT(*) FROM bookmark_removal_receipts') -ne 1 -or
+                (Read-GuardianScalar $dbFile 'SELECT COUNT(*) FROM business_uninstall_grants WHERE state=1') -ne 1) {
+                throw 'Expected intact bookmark, original receipt and unconsumed sealed grant.'
+            }
+            Write-Output "PASS WindowsSystem five completed steps, bookmark conflict, Guardian and platform not executed, no retry grant $($second.planId)"
+            Write-Output 'PASS offline transaction preserved one bookmark, one prior receipt and one unconsumed sealed grant'
+        } finally { Set-ReceiptConflict $false }
+    } else { $second = Invoke-Removal $selection }
     if ($ExerciseNginxBookmarkOnly) {
         if ($second.completed.Count -ne 8 -or $second.completed[5].stage -cne 'ProcessExplicitBusinessData' -or
             $second.completed[5].targetId -cne 'browser.bookmarks' -or $second.completed[6].stage -cne 'RemovePrograms' -or
@@ -1456,9 +1530,39 @@ function Test-ManagedNginxUninstall {
     $retained = $folders[0].FullName
     Check-Site $retained $false
     Write-Output 'PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact'
+    if ($ExerciseNginxBookmarkConflictOnly) {
+        $archiveDigest = (Get-FileHash -LiteralPath $external).Hash
+        foreach ($service in $services) { Start-Service -Name $service }
+        for ($i=0; $i -lt 60; $i++) {
+            try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+        }
+        Assert-Health
+        Assert-NginxIdentity
+        Connect-NginxTest
+        $priorReceipt = Invoke-BookmarkTest "$route/removal/receipts/$($seed.planId)" '' 200 GET | ConvertFrom-Json
+        if ($priorReceipt.planId -cne $seed.planId -or $priorReceipt.removed -ne 1 -or
+            (Invoke-BookmarkTest $route '' 200 GET) -cne $savedBookmark -or
+            (Read-GuardianScalar $dbFile 'SELECT COUNT(*) FROM business_uninstall_grants') -ne 0) { throw 'Failed recovery checks.' }
+        Invoke-BookmarkTest "$route/removal/receipts/$($grant.planId)" '' 404 GET
+        Assert-Blocked @{BookmarkAuthorization=$grant.authorizationId} 'Business approval or purge blocked.'
+        Write-Output 'PASS restarted original services, prior receipt and bookmark intact, failed receipt absent, sealed grant retired and reuse refused'
+        $failedPlan = $grant.planId
+        $grant = New-BookmarkApproval
+        if ($failedPlan -ceq $grant.planId) { throw 'Expected a new bookmark plan.' }
+        $fresh = Invoke-Removal @{BookmarkAuthorization=$grant.authorizationId}
+        if ($fresh.planId -ceq $second.planId -or $fresh.completed.Count -ne 6 -or
+            $fresh.completed[3].stage -cne 'ProcessExplicitBusinessData' -or $fresh.completed[3].targetId -cne 'browser.bookmarks' -or
+            $fresh.completed.stage -contains 'ProcessExplicitComponents' -or
+            (Get-FileHash -LiteralPath $external).Hash -cne $archiveDigest -or
+            (Get-FileHash -LiteralPath "$data\server\deployment\component-cleanup.json").Hash -cne $archiveDigest) {
+            throw 'Unexpected recovery removal.'
+        }
+        Check-Site $retained $false
+        Write-Output "PASS new bookmark-only plan succeeded, component receipts unchanged and site preserved $($fresh.planId)"
+    }
     Install-Candidate
     Assert-NginxIdentity
-    if ($ExerciseNginxBookmarkOnly) {
+    if ($nginxBookmark) {
         Connect-NginxTest
         $receipt = Invoke-BookmarkTest "$route/removal/receipts/$($grant.planId)" '' 200 GET | ConvertFrom-Json
         if ($receipt.planId -cne $grant.planId -or $receipt.removed -ne 1 -or $receipt.dataId -cne 'browser.bookmarks' -or

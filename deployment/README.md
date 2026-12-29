@@ -537,6 +537,10 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 
 同样条件下改用 `-ExerciseNginxBookmarkOnly`，用真实运行的回环站点和一条临时账号书签检查联合卸载。先默认卸载并重装，核对站点与书签均保留。然后撤销一份授权，确认即使显式选中 Nginx 也不得进入停服。另签一份授权，验证站点保留仍阻止平台清空。使用有效授权和 `-RemoveComponents nginx` 保留卸载，核对第 4、5 阶段处理软件并核实回执后才进入第 6 阶段。重装后验证书签回执、内容、重放拒绝及保留站点。
 
+`-ExerciseNginxBookmarkConflictOnly` 使用同一隔离环境，额外通过正常接口预先生成回执，并在本次新建的测试数据库上临时限制同一账号只能写一条书签回执。在组件核验后让书签回执写入失败，核对执行回执的已完成、失败及未执行项，检查停服数据库后撤除测试索引。仅用于一次性测试库。
+
+实际恢复时先读 `uninstall-execution`。若 Nginx 的组件处理和回执核实已经完成，书签步骤报告 `uninstall.system_business_conflict` 且 Guardian、平台程序均未执行，先核实组件回执、保留站点和原安装身份。排除数据库故障后启动原服务，核对健康状态、账号书签和回执。需要继续时重新评审并签发授权，使用新计划处理剩余目标，无需再次选中 Nginx。原计划不提供 `-ResumePlan` 续跑凭据。
+
 Linux 两种模式的书签卸载验收还会放入无归属标记的模拟站点文件，验证清空被拒绝且服务进程不变。
 
 要核对卸载时删除隧道记录，Linux 系统版可传入 `--tunnel-uninstall`，Windows 系统版可单独使用 `-ExerciseTunnelUninstallOnly`。脚本通过 HTTP 创建停用定义和带测试令牌的档案。先保留数据卸载，再重装核对定义回执和令牌，最后单独授权删除空档案并清空。
