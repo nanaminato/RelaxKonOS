@@ -145,6 +145,7 @@
 
             <WrapPanel Orientation="Horizontal">
                 <Button Content="{loc:Loc proxy_server.inbound_editor}" Tag="InboundEditor" Click="EditorButton_Click" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Left" />
+                <Button x:Name="RetireLedger" Content="{loc:Loc proxy_server.retire}" Command="{Binding RetireLedgerCommand}" IsVisible="{Binding ShowRetirement}" IsEnabled="{Binding CanEdit}" />
                 <Button x:Name="DraftHandoff" Content="{loc:Loc proxy_server.draft_handoff}" Command="{Binding AuthorizeDraftUninstallCommand}" IsEnabled="{Binding CanHandOffDraft}" />
             </WrapPanel>
 <StackPanel x:Name="InboundEditor" IsVisible="False" Spacing="12">

@@ -48,7 +48,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     private static readonly string[] DerivedProperties =
     [
-        nameof(CanEdit), nameof(CanHandOffCredential), nameof(CanHandOffPrincipal), nameof(CanHandOffSubscription), nameof(CanHandOffDraft), nameof(IsSupported), nameof(IsInstalled), nameof(IsRunning), nameof(IsRecoveryRequired),
+        nameof(CanEdit), nameof(CanHandOffCredential), nameof(CanHandOffPrincipal), nameof(CanHandOffSubscription), nameof(CanHandOffDraft), nameof(ShowRetirement), nameof(IsSupported), nameof(IsInstalled), nameof(IsRunning), nameof(IsRecoveryRequired),
         nameof(ShowInstall), nameof(ShowUninstall), nameof(ShowRuntimeActions), nameof(ShowRecovery), nameof(ShowRollback),
         nameof(HasExport), nameof(HasIssuedToken), nameof(HasPrincipals), nameof(HasCredentials), nameof(HasSubscriptions),
         nameof(HasInbounds), nameof(Protocol), nameof(ShowCertificateField), nameof(ShowRealityFields), nameof(ShowWebSocketField),
@@ -182,6 +182,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             OnPropertyChanged(nameof(CanHandOffDraft));
         }
         if (e.PropertyName is nameof(HasEditorChanges) or nameof(SelectedInbound)) OnPropertyChanged(nameof(CanHandOffDraft));
+        if (e.PropertyName is nameof(HasEditorChanges) or nameof(CanManage)) OnPropertyChanged(nameof(ShowRetirement));
         if (e.PropertyName == nameof(ProtocolIndex))
         {
             NotifyDerived();
@@ -445,6 +446,55 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     private bool DraftSelected(ProxyServerInbound item) => !HasEditorChanges && !item.Enabled &&
         _snapshot is { } snapshot && snapshot.Configuration.Inbounds.Count(i => i.Id == item.Id) == 1 &&
         snapshot.Configuration.Inbounds.Contains(item) && !snapshot.Credentials.Any(c => c.InboundIds.Contains(item.Id));
+    private long? _retiredRevision;
+    public bool ShowRetirement => CanManage && !HasEditorChanges && !HasEditorConflict && IsSupported && !IsRecoveryRequired &&
+        _snapshot is { Configuration: { Inbounds.Count: 0, SubscriptionBaseUrl: null }, Principals.Count: 0,
+            Credentials.Count: 0, Subscriptions.Count: 0, PublishedRevision: null, PreviousRevision: null } snapshot &&
+        snapshot.Configuration.Revision != _retiredRevision;
+
+    [RelayCommand]
+    private Task RetireLedgerAsync() => RunAsync(async () =>
+    {
+        RequireManage();
+        if (!ShowRetirement || _snapshot is not { } snapshot || ConfirmAsync is not { } confirm) return;
+        bool Current() => !_invalidated && ReferenceEquals(snapshot, _snapshot) && ShowRetirement;
+        var message = Key("proxy_server.retire_unavailable");
+        try
+        {
+            var review = await client.ReviewRetirementAsync(_lifetime.Token);
+            if (!Current() || review.ConfigurationRevision != snapshot.Configuration.Revision ||
+                review.ConfigurationRevision is < 0 or long.MaxValue || review.RetainedReceiptCount is < 0 or > 10000 ||
+                !RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
+                review.Generation is not { Length: 64 } || !review.Generation.All(char.IsAsciiHexDigitUpper) ||
+                review.Proof is not { Length: 64 } || !review.Proof.All(char.IsAsciiHexDigitUpper)) return;
+            var expires = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);
+            if (expires <= DateTimeOffset.UtcNow || expires > DateTimeOffset.UtcNow.AddMinutes(5).AddSeconds(5)) return;
+            if (!await confirm(Key("proxy_server.retire"), Format("proxy_server.retire_confirm",
+                    review.ConfigurationRevision, review.RetainedReceiptCount, review.PlanId)))
+            {
+                message = ApplicationMessage.Literal("");
+                return;
+            }
+            if (!Current() || expires <= DateTimeOffset.UtcNow) return;
+            message = Format("proxy_server.retire_unknown", review.PlanId);
+            InboundRetirementReceipt receipt;
+            try { receipt = await client.ConfirmRetirementAsync(new(review, true), _lifetime.Token); }
+            catch (Exception) when (Current() && !_lifetime.IsCancellationRequested)
+            {
+                // An interrupted response never authorizes a second submission.
+                receipt = await client.ReadRetirementReceiptAsync(review.PlanId, _lifetime.Token);
+            }
+            if (!Current() || receipt != new InboundRetirementReceipt(review.PlanId,
+                    review.ConfigurationRevision + 1, review.RetainedReceiptCount)) return;
+            _retiredRevision = receipt.ConfigurationRevision;
+            await LoadAsync();
+            if (_snapshot?.Configuration.Revision == _retiredRevision)
+                message = Format("proxy_server.retire_done", receipt.ConfigurationRevision, receipt.RetainedReceiptCount);
+        }
+        catch (Exception) { /* Never expose the signed review or an untrusted error body. */ }
+        finally { if (!_invalidated) OutcomeText = message; }
+    });
+
     public bool CanHandOffDraft => CanEdit && SelectedInbound is { } draft && DraftSelected(draft);
     public bool CanHandOffSubscription => CanEdit && SelectedSubscription is { Revoked: true, RemovalRevision.Length: 64 };
     public bool CanHandOffPrincipal => CanEdit && SelectedPrincipal is { CredentialCount: 0, RemovalRevision.Length: 64 };

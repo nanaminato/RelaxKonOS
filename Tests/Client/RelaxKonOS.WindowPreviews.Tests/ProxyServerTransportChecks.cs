@@ -31,6 +31,7 @@ internal static class ProxyServerTransportChecks
         await VerifyPrincipalHandoffAsync(session);
         await VerifySubscriptionHandoffAsync(session);
         await VerifyDraftHandoffAsync(session);
+        await VerifyRetirementAsync(session);
         await client.SavePrincipalAsync(new(null, "New", null), "create", default);
         await client.SavePrincipalAsync(new(id, "Updated", null), "update", default);
         await client.RunLifecycleAsync(ProxyServerAction.Restart, "restart", default);
@@ -82,6 +83,8 @@ internal static class ProxyServerTransportChecks
         await scoped.ReadAsync(default);
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ApplyAsync("key", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ExportAsync(credential, "uri", default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewRetirementAsync(default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.ReadRetirementReceiptAsync("test", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewDraftUninstallAsync(credential, default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokeDraftUninstallAsync(new("private"), default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewSubscriptionUninstallAsync(credential, default));
@@ -321,6 +324,77 @@ internal static class ProxyServerTransportChecks
             if (calls == 2) response.RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://other.invalid/export");
             if (calls == 3) auth.Endpoint = "https://other.invalid/";
             return Task.FromResult(response);
+        }
+    }
+
+    private static async Task VerifyRetirementAsync(IAuthSession session)
+    {
+        foreach (var interruption in new[] { false, true })
+        {
+            using var handler = new RetirementHandler(interruption);
+            using var http = new HttpClient(handler);
+            var client = new RemoteProxyServerClient(http, session);
+            await RejectAsync<ArgumentException>(() => client.ReadRetirementReceiptAsync("../invalid", default));
+            using var model = new ProxyServerViewModel(client, (key, _) => key) { CanManage = true };
+            await model.RefreshCommand.ExecuteAsync(null);
+            if (!model.ShowRetirement) throw new InvalidOperationException("Empty ledger hidden.");
+            model.ConfirmAsync = (_, _) => Task.FromResult(false);
+            await model.RetireLedgerCommand.ExecuteAsync(null);
+            model.ConfirmAsync = (_, _) => Task.FromResult(true);
+            handler.Stale = true;
+            await model.RetireLedgerCommand.ExecuteAsync(null);
+            if (handler.Reviews != 2 || handler.Submissions != 0) throw new InvalidOperationException("Stale retirement.");
+            handler.Stale = false;
+            model.ConfirmAsync = (_, _) => { model.CanManage = false; return Task.FromResult(true); };
+            await model.RetireLedgerCommand.ExecuteAsync(null);
+            if (handler.Submissions != 0) throw new InvalidOperationException("Lost controller retired a ledger.");
+            model.CanManage = true;
+            model.ConfirmAsync = (_, _) => Task.FromResult(true);
+            await model.RetireLedgerCommand.ExecuteAsync(null);
+            if (handler.Submissions != 1 || handler.Lookups != (interruption ? 1 : 0) ||
+                model.Snapshot?.Configuration.Revision != 5 || model.ShowRetirement ||
+                model.OutcomeText.Resolve() != "proxy_server.retire_done") throw new InvalidOperationException("Unverified retirement.");
+        }
+        Console.WriteLine("PASS desktop retirement checks cancellation, drift, revoked access and lost response recovery without resubmission.");
+    }
+
+    private sealed class RetirementHandler(bool interruption) : HttpMessageHandler
+    {
+        public bool Stale;
+        public int Reviews, Submissions, Lookups;
+        private InboundRetirementReview? _review;
+        private InboundRetirementReceipt? _receipt;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri?.Host != "fixture.invalid" || request.Headers.Authorization?.Parameter != "fixture-access" ||
+                request.Headers.Contains("Idempotency-Key")) throw new InvalidOperationException();
+            var path = request.RequestUri.PathAndQuery;
+            if (request.Method == HttpMethod.Get && path == ProxyServerRoutes.Configuration)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ProxyServerSnapshot(new(_receipt == null ? 4 : 5, []), [], [], [],
+                    new(true, true, true, false, "fixture", null, true, null),
+                    new(true, "linux", "x64", "fixture", [], false, false, true, true, true, true), null, null)) };
+            if (request.Method == HttpMethod.Post && path == ProxyServerRoutes.RetirementReview && request.Content == null)
+            {
+                Reviews++;
+                _review = new($"uplan-{Guid.NewGuid():N}", Stale ? 3 : 4, 7, new string('A', 64),
+                    DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('B', 64));
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_review) };
+            }
+            if (request.Method == HttpMethod.Post && path == ProxyServerRoutes.RetirementConfirm && _review != null &&
+                request.Content != null && await request.Content.ReadFromJsonAsync<ConfirmInboundRetirement>(ct) == new ConfirmInboundRetirement(_review, true))
+            {
+                Submissions++;
+                _receipt = new(_review.PlanId, 5, 7);
+                if (interruption) throw new HttpRequestException("Disconnected after commit.");
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_receipt) };
+            }
+            if (_receipt != null && request.Method == HttpMethod.Get &&
+                path == ProxyServerRoutes.Retirement + "/receipts/" + _receipt.PlanId)
+            {
+                Lookups++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_receipt) };
+            }
+            throw new InvalidOperationException();
         }
     }
 

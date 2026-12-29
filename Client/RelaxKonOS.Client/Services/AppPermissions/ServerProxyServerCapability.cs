@@ -78,6 +78,15 @@ internal sealed class ServerProxyServerCapability(AppId appId, IAppPermissionMan
     public Task<bool> RevokeSubscriptionUninstallAsync(RevokeInboundSubscription request, CancellationToken ct) =>
         InvokeAsync((client, token) => client.RevokeSubscriptionUninstallAsync(request, token), CoreAppPermissions.ServerProxyServerManage, ct);
 
+    public Task<InboundRetirementReview> ReviewRetirementAsync(CancellationToken ct) =>
+        InvokeAsync((client, token) => client.ReviewRetirementAsync(token), CoreAppPermissions.ServerProxyServerManage, ct);
+
+    public Task<InboundRetirementReceipt> ConfirmRetirementAsync(ConfirmInboundRetirement request, CancellationToken ct) =>
+        InvokeAsync((client, token) => client.ConfirmRetirementAsync(request, token), CoreAppPermissions.ServerProxyServerManage, ct);
+
+    public Task<InboundRetirementReceipt> ReadRetirementReceiptAsync(string planId, CancellationToken ct) =>
+        InvokeAsync((client, token) => client.ReadRetirementReceiptAsync(planId, token), CoreAppPermissions.ServerProxyServerManage, ct);
+
     public Task<InboundDraftReview> ReviewDraftUninstallAsync(Guid id, CancellationToken ct) =>
         InvokeAsync((client, token) => client.ReviewDraftUninstallAsync(id, token), CoreAppPermissions.ServerProxyServerManage, ct);
 

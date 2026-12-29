@@ -90,6 +90,18 @@ public sealed class RemoteProxyServerClient(HttpClient http, IAuthSession sessio
     public Task<bool> RevokeSubscriptionUninstallAsync(RevokeInboundSubscription request, CancellationToken ct) =>
         SendAsync<bool>(HttpMethod.Post, ProxyServerRoutes.Subscriptions + ProxyServerRoutes.UninstallRevokePattern, request, null, ct);
 
+    public Task<InboundRetirementReview> ReviewRetirementAsync(CancellationToken ct) =>
+        SendAsync<InboundRetirementReview>(HttpMethod.Post, ProxyServerRoutes.RetirementReview, null, null, ct);
+
+    public Task<InboundRetirementReceipt> ConfirmRetirementAsync(ConfirmInboundRetirement request, CancellationToken ct) =>
+        SendAsync<InboundRetirementReceipt>(HttpMethod.Post, ProxyServerRoutes.RetirementConfirm, request, null, ct);
+
+    public Task<InboundRetirementReceipt> ReadRetirementReceiptAsync(string planId, CancellationToken ct) =>
+        RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(planId)
+            ? SendAsync<InboundRetirementReceipt>(HttpMethod.Get,
+                ProxyServerRoutes.RetirementReceipt.Replace("{planId}", planId, StringComparison.Ordinal), null, null, ct)
+            : throw new ArgumentException("Invalid retirement plan.", nameof(planId));
+
     public Task<InboundDraftReview> ReviewDraftUninstallAsync(Guid id, CancellationToken ct) =>
         SendAsync<InboundDraftReview>(HttpMethod.Post,
             WithId(ProxyServerRoutes.Drafts + ProxyServerRoutes.UninstallReviewPattern, id), null, null, ct);

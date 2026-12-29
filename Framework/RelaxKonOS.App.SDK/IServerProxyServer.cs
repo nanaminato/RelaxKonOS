@@ -29,6 +29,9 @@ public interface IServerProxyServer
     Task<InboundSubscriptionAuthorization> AuthorizeSubscriptionUninstallAsync(AuthorizeInboundSubscription request, CancellationToken ct);
     Task<bool> RevokeSubscriptionUninstallAsync(RevokeInboundSubscription request, CancellationToken ct);
 
+    Task<InboundRetirementReview> ReviewRetirementAsync(CancellationToken ct);
+    Task<InboundRetirementReceipt> ConfirmRetirementAsync(ConfirmInboundRetirement request, CancellationToken ct);
+    Task<InboundRetirementReceipt> ReadRetirementReceiptAsync(string planId, CancellationToken ct);
     Task<InboundDraftReview> ReviewDraftUninstallAsync(Guid id, CancellationToken ct);
     Task<InboundDraftAuthorization> AuthorizeDraftUninstallAsync(AuthorizeInboundDraft request, CancellationToken ct);
     Task<bool> RevokeDraftUninstallAsync(RevokeInboundDraft request, CancellationToken ct);
