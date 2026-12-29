@@ -10535,7 +10535,7 @@ Windows 11 Home 虚拟机首次安装 0.3.0-dev.stateless619。清单入口属�
 <a id="deployment-template-528"></a>
 ### 第 528 轮 Ubuntu 独立 Docker 引擎的单服务模板保留卸载
 
-沿用第 527 轮的 620 linux-x64 整包。使用 `run-container-interruption-linux.sh --private-deployment-template`，在私有系统的 Core 副本中新增一个仅供验收的单服务模板，镜像固定为回环仓库中现场构建的 HTTP 工作负载摘要。未改动发行目录中的正式模板，未连接宿主引擎。
+沿用[第 527 轮的 620 linux-x64 整包及构建记录](#deployment-mount-527)。使用 `run-container-interruption-linux.sh --private-deployment-template`，在私有系统的 Core 副本中新增一个仅供验收的单服务模板，镜像固定为回环仓库中现场构建的 HTTP 工作负载摘要。未改动发行目录中的正式模板，未连接宿主引擎。
 
 - 通过目录安装接口部署一个含秘密字段与命名卷的模板。首次运行误把管理会话按契约读回配置值判作失败。修正测试后分别核对授权会话的原值与版本、Docker 检查结果不含明文、只读挂载与文件权限。
 - 分别加入陌生文件、等长改写秘密内容，两次卸载均以资源冲突结束。检查原容器 ID、PID、启动时间、文件身份和现场内容未变。恢复输入后正常卸载，容器和挂载修订目录消失，命名卷及标记内容保留。
@@ -10551,7 +10551,6 @@ Windows 11 Home 虚拟机首次安装 0.3.0-dev.stateless619。清单入口属�
 | --- | --- |
 | p5-621-private1.log | `7dbce9dc1b43c60ed2f83d32fc75b4896f1cbfddb2213664541d7d4069ad6b5e` |
 | p5-621-private2.log | `ba21c7c02e0962a279ff97b7291a4a1ae771e140bbf73574c5979319cf8c4c0f` |
-| p5-620-pack.log | `25ad0d42c5baff84550ccc63307b536da9a93a5a81fd7e65da7e27dcec650ae4` |
 
 <a id="deployment-input-529"></a>
 ### 第 529 轮 重装前的挂载目录冲突与普通应用回归
