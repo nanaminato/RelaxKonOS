@@ -13,7 +13,8 @@ internal static class DockerNativeInventoryChecks
     internal static void Layout(ISystemLanguage language)
     {
         var dialog = DockerPackageApp.SourceGrantDialog(
-            new("plan", "retired", "private-fixture", DateTimeOffset.UtcNow.AddMinutes(2)),
+            [new("plan", "retired", "private-fixture", DateTimeOffset.UtcNow.AddMinutes(2)),
+             new("next", "another", "second-fixture", DateTimeOffset.UtcNow.AddMinutes(1))],
             DockerLocalization.ForLanguage(language), () => true, () => { });
         var preview = new Window { Width = 440, Height = 465, Content = dialog };
         preview.Show();
@@ -25,6 +26,12 @@ internal static class DockerNativeInventoryChecks
             var code = dialog.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
             if (!options.IsEffectivelyVisible || options.Text?.Contains("-ComposeAuthorizations") != true ||
                 code.IsVisible || !string.IsNullOrEmpty(code.Text)) throw new Exception("Unexpected Compose grant dialog.");
+            var reveal = dialog.GetVisualDescendants().OfType<CheckBox>().Single();
+            reveal.IsChecked = true;
+            if (code.Text != "private-fixture,second-fixture") throw new Exception("Unexpected Compose code order.");
+            reveal.IsChecked = false;
+            if (code.IsVisible || !string.IsNullOrEmpty(code.Text)) throw new Exception("Compose codes not cleared.");
+            Console.WriteLine("PASS Desktop Compose batch dialog reveals codes in order and clears both on hide.");
             Console.WriteLine("PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.");
         }
         finally { preview.Close(); }

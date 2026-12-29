@@ -154,6 +154,7 @@
     "docker.stack.impact": "Project inventory · {0} containers · {1} networks · {2} volumes\nRevision {3}",
     "docker.stack.stop_confirmation": "Stop all services in Compose project “{0}”. They will be unavailable until started again.",
     "docker.stack.restart_confirmation": "Restarting all services in Compose project “{0}” will briefly interrupt connections.",
+    "docker.uninstall_projects": "Delete one project now, or enter up to 16 distinct names in removal order, separated by commas, for system uninstall. Codes are issued only after all confirmations.",
     "docker.uninstall_source": "Authorize deletion during system uninstall",
     "docker.uninstall_confirm": "Allow the system uninstaller to permanently delete the saved source, resolved configuration and ownership receipt for “{0}” (revision {1})? Nothing is deleted now. Containers, networks and volumes are excluded. Plan {2}",
     "docker.uninstall_instructions": "Keep this window open. Before {0}, pass the code to the uninstaller using the option for your operating system. Only new plans that retain platform data are eligible. Keep the code out of logs and shell history.",

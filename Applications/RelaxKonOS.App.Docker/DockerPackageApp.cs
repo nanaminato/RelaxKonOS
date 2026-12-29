@@ -20,10 +20,11 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Docker]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
-    internal static Control SourceGrantDialog(DockerSourceUninstallAuthorization grant, DockerText text,
+    internal static Control SourceGrantDialog(IReadOnlyList<DockerSourceUninstallAuthorization> grants, DockerText text,
         Func<bool> current, Action close) =>
-        Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --compose-authorizations\nWindows    -ComposeAuthorizations",
-            [$"{grant.ProjectName}\n{grant.PlanId}"], () => grant.AuthorizationId,
+        Shared.UninstallDialogs.Codes(grants.Min(g => g.ExpiresAt), "Linux    --compose-authorizations\nWindows    -ComposeAuthorizations",
+            grants.Select((g, i) => $"{i + 1}.  {g.ProjectName}\n{g.PlanId}"),
+            () => string.Join(",", grants.Select(g => g.AuthorizationId)),
             key => text.Get("docker." + key), current, close);
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)
@@ -107,11 +108,11 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             owner.ConfirmAsync(text.Get("common.delete"), message, text.Get("common.delete"));
         model.RequestStackConfirmationAsync = (message, action) =>
             owner.ConfirmAsync(text.Get("docker.stacks"), message, action);
-        model.ShowSourceAuthorizationAsync = async (grant, current) =>
+        model.ShowSourceAuthorizationAsync = async (grants, current) =>
         {
             if (!current()) throw new OperationCanceledException();
             await owner.ShowDialogAsync<bool>(text.Get("docker.uninstall_source"), dialog =>
-                SourceGrantDialog(grant, text, current, () => dialog.Close(false)), new Size(610, 472));
+                SourceGrantDialog(grants, text, current, () => dialog.Close(false)), new Size(610, 472));
         };
         model.RequestResolutionConfirmationAsync = (message, action) =>
             owner.ConfirmAsync(text.Get("docker.resolution.review"), message, action);

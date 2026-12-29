@@ -131,8 +131,9 @@ internal static class DockerSubmissionChecks
         Console.WriteLine("PASS Desktop Compose source discard, edited target invalidation and independent confirmation.");
         restartModel.ManagementAccess = () => true;
         var shown = 0;
-        restartModel.ShowSourceAuthorizationAsync = (grant, current) =>
+        restartModel.ShowSourceAuthorizationAsync = (grants, current) =>
         {
+            var grant = grants.Single();
             if (current() && grant.AuthorizationId == DockerSubmissionStub.SourceId &&
                 grant.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(5)) shown++;
             restartModel.DiscardProject = "changed";
@@ -172,6 +173,61 @@ internal static class DockerSubmissionChecks
         Check(shown == 2 && restartStub.Authorizations == 6 && restartStub.Revocations == 4 &&
             restartModel.StatusText.Resolve() == vm.Labels.Get("docker.uninstall_uncertain"), "Lost revoke was retried or misreported.");
         Console.WriteLine("PASS Desktop Compose uninstall target edits, project binding, expiry, close and ambiguous issue/revoke.");
+        restartStub.GrantFault = "";
+        var issued = restartStub.Authorizations;
+        var confirmations = 0;
+        var batches = 0;
+        var acceptLast = false;
+        restartModel.RequestStackConfirmationAsync = (message, _) =>
+        {
+            confirmations++;
+            Check(restartStub.Authorizations == issued && message.Contains(confirmations == 1 ? "other" : "second") &&
+                message.StartsWith($"({confirmations}/2)"), "All reviews must precede issuance.");
+            return Task.FromResult(confirmations == 1 || acceptLast);
+        };
+        restartModel.ShowSourceAuthorizationAsync = (grants, current) =>
+        {
+            if (current() && grants.Select(g => g.ProjectName).SequenceEqual(["other", "second"]) &&
+                grants.Select(g => g.ExpiresAt).Distinct().Count() == 1) batches++;
+            return Task.CompletedTask;
+        };
+        var sixteen = string.Join(",", Enumerable.Range(1, 16).Select(i => $"project{i}"));
+        restartModel.DiscardProject = sixteen;
+        Check(restartModel.AuthorizeSourceUninstallCommand.CanExecute(null), "Sixteen unique names rejected.");
+        foreach (var invalid in new[] { sixteen + ",extra", "other, other", "other,", ",other", "other,,second", "other,Oops", "other," + new string('a', 64) })
+        {
+            restartModel.DiscardProject = invalid;
+            Check(!restartModel.AuthorizeSourceUninstallCommand.CanExecute(null), "Bad project list enabled.");
+            Authorize().GetAwaiter().GetResult();
+        }
+        Check(confirmations == 0 && restartStub.Authorizations == issued, "Bad batch reached confirmation.");
+        restartModel.DiscardProject = "other, second";
+        Check(!restartModel.DiscardSourceCommand.CanExecute(null) && restartModel.AuthorizeSourceUninstallCommand.CanExecute(null),
+            "Batch must be restricted to system uninstall.");
+        Authorize().GetAwaiter().GetResult();
+        Check(confirmations == 2 && issued == restartStub.Authorizations && batches == 0, "Cancelled batch issued codes.");
+        acceptLast = true;
+        confirmations = 0;
+        restartStub.RevokedIds.Clear();
+        restartStub.GrantFault = "lost-second";
+        Authorize().GetAwaiter().GetResult();
+        Check(restartStub.Authorizations == issued + 2 && batches == 0 &&
+            restartStub.RevokedIds.SequenceEqual([DockerSubmissionStub.SourceId]) &&
+            restartModel.StatusText.Resolve() == vm.Labels.Get("docker.uninstall_uncertain"), "Lost second grant leaked first code.");
+        foreach (var fault in new[] { "", "revoke" })
+        {
+            confirmations = 0;
+            issued = restartStub.Authorizations;
+            restartStub.RevokedIds.Clear();
+            restartStub.GrantFault = fault;
+            Authorize().GetAwaiter().GetResult();
+            Check(restartStub.Authorizations == issued + 2 && confirmations == 2 &&
+                restartStub.RevokedIds.SequenceEqual([DockerSubmissionStub.SourceId, DockerSubmissionStub.SourceFor("second")]) &&
+                restartModel.StatusText.Resolve() == vm.Labels.Get(fault == "" ? "docker.uninstall_closed" : "docker.uninstall_uncertain"),
+                "A failed revoke suppressed a remaining request or reported success.");
+        }
+        Check(batches == 2, "Unexpected number of complete batches.");
+        Console.WriteLine("PASS Desktop Compose ordered batch, cancel before issue, lost second grant and independent revocations.");
         Console.WriteLine("Compose project review, cancellation, refresh invalidation and independent restarts passed.");
         var actions = new DockerManagerViewModel(client, vm.Labels)
         {
@@ -642,9 +698,11 @@ internal static class DockerSubmissionChecks
 
 public class DockerSubmissionStub : DispatchProxy
 {
-    public static readonly string SourceId = "cps-" + Convert.ToHexStringLower(
-        System.Security.Cryptography.SHA256.HashData("other"u8))[..32] + "-" + new string('b', 64);
+    public static readonly string SourceId = SourceFor("other");
+    public static string SourceFor(string name) => "cps-" + Convert.ToHexStringLower(
+        System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(name)))[..32] + "-" + new string('b', 64);
     public int Authorizations, Revocations;
+    public List<string> RevokedIds = [];
     public bool Invalidated;
     public string GrantFault = "";
     public TaskCompletionSource<DockerStackOperationDto> Pending = new();
@@ -758,22 +816,27 @@ public class DockerSubmissionStub : DispatchProxy
         if (method.Name == "ReviewSourceUninstallAsync")
         {
             var expiry = DateTimeOffset.UtcNow.AddSeconds(GrantFault == "long" ? 310 : 302).ToUnixTimeSeconds();
-            return Task.FromResult(new DockerSourceUninstallReview("other", "uplan-" + new string('a', 32),
+            var name = (string)args![0]!;
+            return Task.FromResult(new DockerSourceUninstallReview(name, "uplan-" + SourceFor(name)[4..36],
                 new string('A', 64), expiry + "." + new string('B', 64), DateTimeOffset.FromUnixTimeSeconds(expiry)));
         }
         if (method.Name == "AuthorizeSourceUninstallAsync")
         {
             Authorizations++;
             var request = (DockerSourceUninstallRequest)args![1]!;
-            if (!request.Confirmed || GrantFault == "lost") throw new IOException(SourceId);
+            var name = (string)args[0]!;
+            if (name != request.Review.ProjectName || !request.Confirmed || GrantFault == "lost" ||
+                GrantFault == "lost-second" && name == "second") throw new IOException(SourceId);
             return Task.FromResult(new DockerSourceUninstallAuthorization(GrantFault == "plan" ? "" : request.Review.PlanId,
-                "other", GrantFault == "project" ? "cps-" + new string('0', 32) + SourceId[36..] : SourceId,
+                name, GrantFault == "project" ? "cps-" + new string('0', 32) + SourceId[36..] : SourceFor(name),
                 GrantFault == "expired" ? DateTimeOffset.UtcNow.AddSeconds(-1) : request.Review.ExpiresAt));
         }
         if (method.Name == "RevokeSourceUninstallAsync")
         {
             Revocations++;
-            if ((string)args![0]! != SourceId || GrantFault == "revoke") throw new IOException(SourceId);
+            var id = (string)args![0]!;
+            RevokedIds.Add(id);
+            if (id == SourceId && GrantFault == "revoke") throw new IOException(SourceId);
             return Task.CompletedTask;
         }
         if (method.Name == "ReviewStackActionAsync")

@@ -246,9 +246,12 @@ public sealed partial class DockerManagerViewModel
     [NotifyCanExecuteChangedFor(nameof(DiscardSourceCommand))]
     private string _discardProject = string.Empty;
 
-    private bool CanDiscardSource => IsDockerAvailable && !IsLoading && !IsEngineActionRunning && !_reviewingStack &&
-        DiscardProject is { Length: > 0 and <= 63 } && char.IsAsciiLetterOrDigit(DiscardProject[0]) &&
-        DiscardProject.All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterLower(c) || c is '_' or '-');
+    private bool CanReviewSources => IsDockerAvailable && !IsLoading && !IsEngineActionRunning && !_reviewingStack;
+    private bool CanDiscardSource => CanReviewSources && ValidSourceProject(DiscardProject);
+
+    private static bool ValidSourceProject(string name) =>
+        name is { Length: > 0 and <= 63 } && char.IsAsciiLetterOrDigit(name[0]) &&
+        name.All(c => char.IsAsciiDigit(c) || char.IsAsciiLetterLower(c) || c is '_' or '-');
 
     [RelayCommand(CanExecute = nameof(CanDiscardSource))]
     private Task DiscardSourceAsync() => CanDiscardSource

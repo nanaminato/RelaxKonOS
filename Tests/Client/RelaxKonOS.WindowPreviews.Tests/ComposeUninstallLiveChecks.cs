@@ -54,11 +54,12 @@ internal static class ComposeUninstallLiveChecks
         var released = false;
         model.RequestStackConfirmationAsync = (message, label) => Task.FromResult(Current() &&
             label == text.Get("docker.uninstall_source") && message.Contains(project) && message.Contains("uplan-"));
-        model.ShowSourceAuthorizationAsync = async (grant, current) =>
+        model.ShowSourceAuthorizationAsync = async (grants, current) =>
         {
+            var grant = grants.Single();
             if (grant.ProjectName != project || !current()) return;
             var closed = false;
-            var view = DockerPackageApp.SourceGrantDialog(grant, text, current, () => closed = true);
+            var view = DockerPackageApp.SourceGrantDialog(grants, text, current, () => closed = true);
             var window = new Window { Width = 610, Height = 472, Content = view };
             window.Show();
             try
