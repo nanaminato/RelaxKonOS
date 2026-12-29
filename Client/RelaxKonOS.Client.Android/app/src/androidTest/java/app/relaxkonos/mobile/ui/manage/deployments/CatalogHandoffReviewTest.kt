@@ -1,0 +1,108 @@
+package app.relaxkonos.mobile.ui.manage.deployments
+
+import android.net.LocalServerSocket
+import android.net.LocalSocket
+import java.util.UUID
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.RelaxKonApplication
+import app.relaxkonos.mobile.core.auth.*
+import app.relaxkonos.mobile.core.net.*
+import app.relaxkonos.mobile.data.*
+import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
+import kotlinx.coroutines.*
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+
+/** Disposable emulator only. Raw codes and credentials never enter instrumentation arguments or results. */
+class CatalogHandoffReviewTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(rule.activity.getString(id)))
+
+    @After fun close() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun linuxSystem() {
+        val name = InstrumentationRegistry.getArguments().getString("deploymentPipe")
+        org.junit.Assume.assumeTrue(name != null)
+        require(name != null && name.matches(Regex("rk-deployment-[a-f0-9]{32}")))
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
+        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val socket = LocalServerSocket(name)
+        try {
+            socket.accept().use { client ->
+                require(client.peerCredentials.uid in setOf(0, 2000))
+                client.soTimeout = 110_000
+                exercise(app, client, name)
+            }
+        } finally { socket.close() }
+    }
+
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String) {
+        val input = client.inputStream.bufferedReader()
+        val output = client.outputStream.bufferedWriter()
+        fun send(line: String) { output.write(line); output.newLine(); output.flush() }
+        send(name)
+        val host = input.readLine().split(' ')
+        require(host.size == 4 && host[0].toInt() in 1024..65535 && host[1] == "rktest" &&
+            host[3].matches(Regex("[A-Za-z0-9_-]{43}")))
+        val applicationId = UUID.fromString(host[2]).toString()
+        val session = app.container.session
+        val logged = runBlocking {
+            session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), host[1], host[3].toCharArray()) {}
+        }
+        check(logged is ApiResult.Success)
+        val owner = session.state.value as SessionState.Active
+        check(owner.controller)
+        send("LOGIN")
+        lateinit var browser: DeploymentBrowser
+        rule.runOnUiThread {
+            browser = DeploymentBrowser(app.container.deployments, session, scope)
+            browser.select(applicationId)
+        }
+        rule.waitUntil(15_000) { browser.state.value.detail is ApiResult.Success }
+        val snapshot = (browser.state.value.detail as ApiResult.Success).value
+        check(snapshot.application.id == applicationId && snapshot.application.desiredState == "retained")
+        val revision = snapshot.revisions.single { it.isCurrent }.id
+        val editor = CatalogUninstall(browser, owner, applicationId, revision, scope)
+        rule.setContent { MaterialTheme { Column { CatalogUninstallAction(editor, true) } } }
+        send("INVENTORY")
+        fun open(): CatalogUninstallGrant {
+            action(R.string.catalog_grant).performClick()
+            rule.waitUntil(12_000) { editor.review != null }
+            check(editor.review?.applicationId == applicationId && editor.review?.revisionId == revision)
+            rule.onNodeWithText(applicationId, substring = true).assertExists()
+            action(R.string.backup_uninstall_issue).performClick()
+            rule.waitUntil(12_000) { editor.grant != null }
+            return requireNotNull(editor.grant).also { check(it.applicationId == applicationId) }
+        }
+
+        val previous = open()
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.waitUntil(12_000) { editor.message == R.string.backup_uninstall_revoked && editor.grant == null }
+        send("REVOKED")
+        val issued = open()
+        check(issued.planId != previous.planId && issued.authorizationId != previous.authorizationId)
+        action(R.string.backup_uninstall_show).performScrollTo().performClick()
+        action(R.string.backup_uninstall_hide).assertExists()
+        check(editor.grant === issued)
+        send(issued.planId + " " + issued.authorizationId)
+        check(input.readLine() == "REMOVED")
+        check(editor.grant === issued)
+        action(R.string.common_close).performClick()
+        rule.waitUntil(12_000) { editor.grant == null && !editor.busy }
+        check(editor.message == R.string.backup_uninstall_uncertain)
+        send("CLOSED")
+    }
+}

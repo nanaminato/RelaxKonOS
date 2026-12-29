@@ -49,6 +49,10 @@ def android_client(stack, device, port, target, password, kind):
         case = "app.relaxkonos.mobile.ui.manage.tunnels.TunnelUninstallHandoffReviewTest"
         pipe = "tunnelPipe"
         target = b"rktest " + target
+    elif kind == "deployment":
+        case = "app.relaxkonos.mobile.ui.manage.deployments.CatalogHandoffReviewTest#linuxSystem"
+        pipe = "deploymentPipe"
+        target = b"rktest " + target
     elif kind == "backup":
         case = "app.relaxkonos.mobile.ui.manage.deployments.BackupHandoffReviewTest#linuxSystem"
         pipe = "linuxBackupPipe"
@@ -61,7 +65,7 @@ def android_client(stack, device, port, target, password, kind):
 
     def report_frames(report):
         # A UI failure can include the complete text tree. Emit only source line numbers.
-        frames = re.findall(rb"((?:Backup|Compose|Certificate|Inbound|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel)\.kt:(\d+)", report)
+        frames = re.findall(rb"((?:Catalog|Backup|Compose|Certificate|Inbound|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel)\.kt:(\d+)", report)
         if frames:
             print("FAIL Android test frames", [(name.decode("ascii"), int(line)) for name, line in frames[:6]], flush=True)
 
@@ -154,8 +158,8 @@ def desktop_client(stack, assembly, port, target, password, kind):
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
-            or (kind in ("bookmark", "history", "deployment") and desktop is not None), "Missing handoff type")
+    require(kind in ("compose", "deployment", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
+            or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)
