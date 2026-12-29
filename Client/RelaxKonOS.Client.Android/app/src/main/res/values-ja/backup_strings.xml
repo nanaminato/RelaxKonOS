@@ -33,6 +33,9 @@
     <string name="backup_remove_check">削除結果を確認</string>
     <string name="backup_uninstall">システム版のアンインストール時に削除</string>
     <string name="backup_uninstall_note">バックアップ %1$s（検証日時 %2$s、%3$d バイト）の削除を許可しますか？今は削除されません。アンインストール時はプラットフォームのデータを保持してください。</string>
+    <string name="backup_uninstall_pick">削除順にバックアップを最大 16 件選択</string>
+    <string name="backup_uninstall_review">選択内容を確認</string>
+    <string name="backup_uninstall_next">確認して次へ</string>
     <string name="backup_uninstall_issue">コードを発行</string>
     <string name="backup_uninstall_code">アンインストール認証コード</string>
     <string name="backup_uninstall_instruction">バックアップ %1$s のコードは対象サーバーの信頼できるアンインストーラーだけに入力してください。有効期限は %2$s です。画面を閉じるか離れると取り消しを試みます。</string>

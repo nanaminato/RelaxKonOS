@@ -26,6 +26,9 @@ class BackupRecoveryEditorTest {
     private fun reviewedForUninstall() = BackupRemovalReview("uplan-" + "2".repeat(32), manifest.backupId, applicationId,
         "2026-01-01T00:00:00Z", 90, java.time.Instant.now().plusSeconds(115).toString(), "uninstall-proof")
     private val grant = BackupUninstallGrant(uninstall.planId, manifest.backupId, "private-code", uninstall.expiresAt)
+    private val other = uninstall.copy(planId = "uplan-" + "3".repeat(32), backupId = "another")
+    private val otherGrant = BackupUninstallGrant(other.planId, other.backupId, "private-second", other.expiresAt)
+    private val revoked = mutableListOf<String>()
     private var issues = 0
     private var revocations = 0
     private var authorize: suspend () -> ApiResult<BackupUninstallGrant> = { ApiResult.Success(grant) }
@@ -36,14 +39,16 @@ class BackupRecoveryEditorTest {
         "2026-01-01T00:00:00Z", 90, "2026-01-01T00:02:00Z", "private-proof")
     private val gateway = object : RelaxKonGateway by authentication {
         override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String) =
-            ApiResult.Success(uninstall)
+            ApiResult.Success(if (id == other.backupId) other else uninstall)
         override suspend fun authorizeBackupUninstall(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupUninstallGrant> {
-            assertSame(uninstall, review)
             issues++
+            if (review === other) return ApiResult.Success(otherGrant)
+            assertSame(uninstall, review)
             return authorize()
         }
         override suspend fun revokeBackupUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit> {
-            assertEquals(grant.authorizationId, authorizationId)
+            assertTrue(authorizationId in listOf(grant.authorizationId, otherGrant.authorizationId))
+            revoked.add(authorizationId)
             revocations++
             return revoke()
         }
@@ -88,10 +93,73 @@ class BackupRecoveryEditorTest {
         onManifests = { ApiResult.Success(listOf(manifest.copy(state = "verified"))) }
         editor.load()
         runCurrent()
-        editor.reviewUninstall(manifest.backupId)
+        editor.reviewUninstall(listOf(manifest.backupId))
         runCurrent()
         assertSame(uninstall, editor.state.uninstallReview)
         return editor
+    }
+
+    private suspend fun TestScope.batchEditor(): BackupRecoveryEditor {
+        val editor = reviewForUninstall()
+        editor.dismissUninstall()
+        val first = manifest.copy(state = "verified")
+        onManifests = { ApiResult.Success(listOf(first, first.copy(backupId = other.backupId))) }
+        editor.load()
+        runCurrent()
+        return editor
+    }
+
+    @Test fun batchRequiresEveryConfirmationBeforeIssuingAndRevokesIndependently() = runTest {
+        val editor = batchEditor()
+        try {
+            val selected = listOf(other.backupId, uninstall.backupId)
+            editor.reviewUninstall(listOf(other.backupId, other.backupId))
+            runCurrent()
+            assertNull(editor.state.uninstallReview)
+            editor.reviewUninstall(selected)
+            runCurrent()
+            editor.confirmUninstall(other)
+            assertSame(uninstall, editor.state.uninstallReview)
+            editor.dismissUninstall()
+            editor.confirmUninstall(uninstall)
+            runCurrent()
+            assertEquals(0, issues)
+            editor.reviewUninstall(selected)
+            runCurrent()
+            editor.confirmUninstall(other)
+            editor.confirmUninstall(uninstall)
+            runCurrent()
+            assertEquals(listOf(otherGrant, grant), editor.state.grants)
+            assertFalse(editor.state.toString().contains("private-second"))
+            revoke = { if (revocations == 1) ApiResult.Transport(null) else ApiResult.Success(Unit) }
+            editor.dismissUninstall()
+            assertTrue(editor.state.grants.isEmpty())
+            advanceUntilIdle()
+            assertEquals(listOf(otherGrant.authorizationId, grant.authorizationId), revoked)
+            assertEquals(BackupHandoffResult.Uncertain, editor.state.handoff)
+            assertEquals(0, deletes)
+        } finally { editor.close() }
+    }
+
+    @Test fun lostFinalReplyRevokesKnownGrantWithoutShowingPartialBatch() = runTest {
+        val editor = batchEditor()
+        try {
+            val reply = kotlinx.coroutines.CompletableDeferred<Unit>()
+            authorize = { reply.await(); ApiResult.Transport(null) }
+            editor.reviewUninstall(listOf(other.backupId, uninstall.backupId))
+            runCurrent()
+            editor.confirmUninstall(other)
+            editor.confirmUninstall(uninstall)
+            runCurrent()
+            assertTrue(editor.state.grants.isEmpty())
+            assertEquals(2, issues)
+            reply.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(listOf(otherGrant.authorizationId), revoked)
+            assertEquals(BackupHandoffResult.Uncertain, editor.state.handoff)
+            assertTrue(editor.state.grants.isEmpty())
+            assertEquals(0, deletes)
+        } finally { editor.close() }
     }
 
     @Test fun handoffCannotApplyOnlineOrAcceptCopiedReviewAndExpires() = runTest {
@@ -104,14 +172,14 @@ class BackupRecoveryEditorTest {
             editor.confirmUninstall(uninstall)
             editor.confirmUninstall(uninstall)
             runCurrent()
-            assertSame(grant, editor.state.grant)
+            assertSame(grant, editor.state.grants.singleOrNull())
             assertFalse(editor.state.toString().contains("private-code"))
             editor.reviewRemoval(manifest.backupId)
             editor.create()
             assertEquals(0, sends)
             assertEquals(0, deletes)
             advanceUntilIdle()
-            assertNull(editor.state.grant)
+            assertNull(editor.state.grants.singleOrNull())
             assertEquals(1, issues)
             assertEquals(1, revocations)
             assertEquals(BackupHandoffResult.Revoked, editor.state.handoff)
@@ -129,7 +197,7 @@ class BackupRecoveryEditorTest {
         reply.complete(Unit)
         advanceUntilIdle()
         assertEquals(1, revocations)
-        assertNull(editor.state.grant)
+        assertNull(editor.state.grants.singleOrNull())
     }
 
     @Test fun lostAuthorizationOrRevokeResponseDoesNotRetryOrDelete() = runTest {
@@ -138,7 +206,7 @@ class BackupRecoveryEditorTest {
             authorize = { ApiResult.Transport(null) }
             editor.confirmUninstall(uninstall)
             advanceUntilIdle()
-            assertNull(editor.state.grant)
+            assertNull(editor.state.grants.singleOrNull())
             assertEquals(BackupHandoffResult.Uncertain, editor.state.handoff)
             assertEquals(1, issues)
             assertEquals(0, revocations)
@@ -152,9 +220,9 @@ class BackupRecoveryEditorTest {
             revoke = { ApiResult.Problem(404, "", null) }
             editor.confirmUninstall(uninstall)
             runCurrent()
-            assertSame(grant, editor.state.grant)
+            assertSame(grant, editor.state.grants.singleOrNull())
             editor.dismissUninstall()
-            assertNull(editor.state.grant)
+            assertNull(editor.state.grants.singleOrNull())
             advanceUntilIdle()
             assertEquals(BackupHandoffResult.Uncertain, editor.state.handoff)
             assertEquals(1, revocations)
@@ -166,10 +234,10 @@ class BackupRecoveryEditorTest {
         try {
             editor.confirmUninstall(uninstall)
             runCurrent()
-            assertSame(grant, editor.state.grant)
+            assertSame(grant, editor.state.grants.singleOrNull())
             session.login(ServerConnectionIdentityRules.direct("https://other.invalid"), "other", "test".toCharArray()) {}
             runCurrent()
-            assertNull(editor.state.grant)
+            assertNull(editor.state.grants.singleOrNull())
             assertEquals(0, revocations)
         } finally { editor.close() }
     }

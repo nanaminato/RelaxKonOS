@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.manage.deployments
 
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,7 @@ class BackupRecoveryFlowTest {
     private var deletes = 0
     private var lookupCount = 0
     private var grants = 0
-    private var revocations = 0
+    private val revocations = java.util.concurrent.atomic.AtomicInteger()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(text(id)))
     private fun show() {
@@ -49,15 +50,15 @@ class BackupRecoveryFlowTest {
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.BACKUP_RECOVERY, ServerCapabilities.APPLICATION_DEPLOYMENTS), privilegedOperations = true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
             override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String) =
-                ApiResult.Success(BackupRemovalReview("uplan-" + "7".repeat(32), id, application,
+                ApiResult.Success(BackupRemovalReview("uplan-" + (if (id == manifest.backupId) "7" else "8").repeat(32), id, application,
                     "2026-12-01T00:00:00Z", 128, java.time.Instant.now().plusSeconds(115).toString(), "private-review"))
             override suspend fun authorizeBackupUninstall(serverUrl: String, accessToken: String, review: BackupRemovalReview): ApiResult<BackupUninstallGrant> {
                 grants++
-                return ApiResult.Success(BackupUninstallGrant(review.planId, review.backupId, "code-not-for-accessibility", review.expiresAt))
+                return ApiResult.Success(BackupUninstallGrant(review.planId, review.backupId, "code-not-for-accessibility-" + review.backupId, review.expiresAt))
             }
             override suspend fun revokeBackupUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit> {
-                assertEquals("code-not-for-accessibility", authorizationId)
-                revocations++
+                assertTrue(authorizationId.startsWith("code-not-for-accessibility-"))
+                revocations.incrementAndGet()
                 return ApiResult.Success(Unit)
             }
             override suspend fun reviewBackupRemoval(serverUrl: String, accessToken: String, application: String, id: String) =
@@ -115,7 +116,7 @@ class BackupRecoveryFlowTest {
         action(R.string.backup_uninstall).performScrollTo().performClick()
         rule.waitUntil(5_000) { editor.state.uninstallReview != null }
         action(R.string.backup_uninstall_issue).performClick()
-        rule.waitUntil(5_000) { editor.state.grant != null }
+        rule.waitUntil(5_000) { editor.state.grants.size == 1 }
         action(R.string.backup_uninstall_show).assertIsDisplayed().performClick()
         action(R.string.backup_uninstall_hide).assertIsDisplayed()
         rule.onNodeWithText("code-not-for-accessibility", substring = true).assertDoesNotExist()
@@ -123,9 +124,41 @@ class BackupRecoveryFlowTest {
         rule.waitUntil(5_000) { editor.state.handoff == BackupHandoffResult.Revoked }
         rule.runOnIdle {
             assertEquals(1, grants)
-            assertEquals(1, revocations)
+            assertEquals(1, revocations.get())
             assertEquals(0, deletes)
-            assertNull(editor.state.grant)
+            assertTrue(editor.state.grants.isEmpty())
+        }
+    }
+
+    @Test fun uninstallBatchFollowsSelectionOrderAndRevokesBothOnPause() {
+        val first = manifest.copy(state = "verified")
+        val second = first.copy(backupId = "other-backup")
+        onManifests = { ApiResult.Success(listOf(first, second)) }
+        onReconcile = { ApiResult.Success(null) }
+        show()
+        action(R.string.backup_uninstall).performScrollTo().performClick()
+        action(R.string.backup_uninstall_review).assertIsNotEnabled()
+        for (id in listOf(second.backupId, first.backupId))
+            rule.onNode(hasText(id) and isToggleable()).assertIsOff().performScrollTo().performClick()
+        action(R.string.backup_uninstall_review).performClick()
+        rule.waitUntil(5_000) { editor.state.uninstallReview?.backupId == second.backupId }
+        action(R.string.backup_uninstall_next).performClick()
+        rule.runOnIdle {
+            assertEquals(0, grants)
+            assertEquals(first.backupId, editor.state.uninstallReview?.backupId)
+        }
+        action(R.string.backup_uninstall_issue).performClick()
+        rule.waitUntil(5_000) { editor.state.grants.size == 2 }
+        action(R.string.backup_uninstall_show).performScrollTo().performClick()
+        rule.onNodeWithText("code-not-for-accessibility", substring = true).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(listOf(second.backupId, first.backupId), editor.state.grants.map { it.backupId }) }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.waitUntil(5_000) { editor.state.handoff == BackupHandoffResult.Revoked }
+        rule.runOnIdle {
+            assertEquals(2, revocations.get())
+            assertEquals(0, deletes)
+            assertTrue(editor.state.grants.isEmpty())
         }
     }
 

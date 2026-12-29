@@ -62,7 +62,8 @@ class BackupHandoffReviewTest {
         if (linux) require(host[1] == "rktest" && host[4].matches(Regex("[A-Za-z0-9_-]{43}")))
         else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")))
         val applicationId = UUID.fromString(host[2]).toString()
-        val backupId = UUID.fromString(host[3]).toString()
+        val ids = host[3].split(',').map { UUID.fromString(it).toString() }
+        require(ids.size in 1..(if (linux) 2 else 1) && ids.distinct().size == ids.size)
         val session = app.container.session
         val logged = runBlocking {
             session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), host[1], host[4].toCharArray()) {}
@@ -78,33 +79,41 @@ class BackupHandoffReviewTest {
             val manifests = (editor.state.manifests as ApiResult.Success).value
             check(linux || manifests.size == 1)
             check(manifests.all { it.applicationId == applicationId && it.state.equals("verified", true) })
-            val selected = manifests.indices.single { manifests[it].backupId == backupId }
+            check(ids.all { id -> manifests.count { it.backupId == id } == 1 })
+            check(ids.size == 1 || manifests.size == 3)
             send("INVENTORY")
-            fun open(): BackupUninstallGrant {
-                val options = rule.onAllNodes(hasClickAction() and hasText(rule.activity.getString(R.string.backup_uninstall)))
-                options.assertCountEquals(manifests.size)
-                options[selected].performScrollTo().performClick()
-                rule.waitUntil(10_000) { editor.state.uninstallReview != null }
-                check(editor.state.uninstallReview?.backupId == backupId)
-                rule.onNodeWithText(backupId, substring = true).assertExists()
-                action(R.string.backup_uninstall_issue).performClick()
-                rule.waitUntil(10_000) { editor.state.grant != null }
-                return requireNotNull(editor.state.grant).also { check(it.backupId == backupId) }
+            fun open(): List<BackupUninstallGrant> {
+                action(R.string.backup_uninstall).performScrollTo().performClick()
+                if (manifests.size > 1) {
+                    ids.forEach { id ->
+                        rule.onNode(hasText(id) and isToggleable()).assertIsOff().performScrollTo().performClick()
+                    }
+                    action(R.string.backup_uninstall_review).performClick()
+                }
+                ids.forEachIndexed { index, id ->
+                    rule.waitUntil(10_000) { editor.state.uninstallReview?.backupId == id }
+                    check(editor.state.grants.isEmpty())
+                    rule.onNodeWithText(id, substring = true).assertExists()
+                    action(if (index == ids.lastIndex) R.string.backup_uninstall_issue else
+                        R.string.backup_uninstall_next).performClick()
+                }
+                rule.waitUntil(10_000) { editor.state.grants.size == ids.size }
+                return editor.state.grants.also { check(it.map { grant -> grant.backupId } == ids) }
             }
             val previous = open()
             action(R.string.common_close).performClick()
             rule.waitUntil(10_000) { editor.state.handoff == BackupHandoffResult.Revoked }
             send("REVOKED")
             val issued = open()
-            check(issued.planId != previous.planId && issued.authorizationId != previous.authorizationId)
-            action(R.string.backup_uninstall_show).performClick()
+            check(issued.none { item -> previous.any { it.planId == item.planId || it.authorizationId == item.authorizationId } })
+            action(R.string.backup_uninstall_show).performScrollTo().performClick()
             action(R.string.backup_uninstall_hide).assertExists()
-            check(editor.state.grant === issued)
-            send(issued.planId + " " + issued.authorizationId)
+            check(editor.state.grants == issued)
+            send(issued.joinToString(",") { it.planId } + " " + issued.joinToString(",") { it.authorizationId })
             check(input.readLine() == "REMOVED")
-            check(editor.state.grant === issued)
+            check(editor.state.grants == issued)
             action(R.string.common_close).performClick()
-            rule.waitUntil(10_000) { editor.state.grant == null && !editor.state.removing }
+            rule.waitUntil(10_000) { editor.state.grants.isEmpty() && !editor.state.removing }
             check(editor.state.handoff == BackupHandoffResult.Uncertain)
             send("CLOSED")
         } finally { rule.runOnUiThread { editor.close() } }
