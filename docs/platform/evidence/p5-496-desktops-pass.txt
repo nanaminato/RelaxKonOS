@@ -1,0 +1,13 @@
+PASS WindowsSystem proxy desktop picker reverse order, hidden codes revealed and transferred by pipe, purge False steps 7
+PASS WindowsSystem proxy desktop original identity and replay denied after reinstall
+PASS proxy desktop SDK verified both profile receipts and empty profile list after reinstall
+PASS WindowsSystem proxy desktop picker reverse order, hidden codes revealed and transferred by pipe, purge True steps 10
+PASS removed temporary Windows account and profile
+PASS WindowsSystem ProxyDesktop finished with no remaining installation or test account
+PASS WindowsSystem desktop SDK selected verified backup, closed and revoked first grant, revealed new grant in masked dialog
+PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsSystem sealed backup removed at stage six, platform data retained
+PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsSystem isolated fixture handoff and confirmed purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem BackupDesktop finished with no remaining installation or test account

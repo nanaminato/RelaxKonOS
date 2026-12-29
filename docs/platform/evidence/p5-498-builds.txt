@@ -1,0 +1,4 @@
+PASS Desktop Linux proxy assemblies
+RelaxKonOS.WindowPreviews.Tests.dll db07436feeeb3dc0ac2bfce6b5a4b6d76bbf8cf32cf10a107ace69361f52c3d7
+RelaxKonOS.Client.dll 1bd9bc232f823c9d48fd7916d49fa2e08c2c59808cfd2af7d35402a00c2a6a19
+RelaxKonOS.App.ProxyManager.dll 2e1334c946ae1b785723412e798af4e56fed0387515e1c500b2bf924ac6af42b

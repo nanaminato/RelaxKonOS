@@ -1,0 +1,11 @@
+PASS WindowsSystem fresh fixture ready and prior control session closed
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS WindowsSystem accepted Android selection for the exact verified backup and a fresh plan
+PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem sealed backup removed at stage six, platform data retained
+PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsSystem isolated fixture handoff and confirmed purge
+PASS temporary ADB and SSH forwarding closed
