@@ -302,3 +302,5 @@ p5-452-previewpass.txt -text whitespace=cr-at-eol
 p5-452-linux.txt -text whitespace=cr-at-eol
 p5-453-orphans.txt -text whitespace=cr-at-eol
 p5-453-pass.txt -text whitespace=cr-at-eol
+p5-454-boot3.txt -text whitespace=cr-at-eol
+p5-454-pass.txt -text whitespace=cr-at-eol
