@@ -1441,6 +1441,12 @@ function Test-ManagedNginxUninstall {
         }
     }
     Connect-NginxTest
+    if ($ExerciseNginxRetentionOnly) {
+        $storage = Split-Path -Parent $nginx
+        if ((Test-Path -LiteralPath $storage) -or (Invoke-BookmarkTest 'webservers/nginx/retained' '' 200 GET) -cne '[]' -or
+            (Test-Path -LiteralPath $storage)) { throw 'Expected empty inventory without creating managed storage.' }
+        Write-Output 'PASS WindowsSystem empty authenticated Nginx inventory before the first install, no directory created'
+    }
     $null = Invoke-BookmarkTest 'privileged/elevation' '{"capability":"NginxInstall","target":"nginx"}'
     Assert-TestListener
     $http = @{Headers=$headers;TimeoutSec=60;MaximumRedirection=0;NoProxy=$true;SkipHttpErrorCheck=$true;Method='POST'}

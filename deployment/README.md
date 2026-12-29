@@ -524,7 +524,7 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 空入站账本处置使用独立的系统版用例。Linux 启动参数为 `--retire-desktop` 或 `--retire-android`，驱动使用 `kind="retire"`。Windows 桌面用 `-ExerciseInboundDesktopOnly -InboundRetirement`，Android 驱动用 `--kind retire`。在全新的隔离安装保存一次空配置并确认清空预检仍阻止卸载。客户端核对修订、回执数和计划号，先取消再发起新的评审并确认。保留数据重装后，取消的计划应无回执，已确认的计划应有回执，原保存请求应返回同一操作号且不重建活动账本。最后通过产品卸载入口清空测试安装。
 
-Windows 系统版可在移除 Nginx 程序后，单独选择[一个已核验的保留目录](../docs/applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-系统版保留目录)。取得目录专属授权后传入 `-NginxRetentionAuthorization <authorizationId>`，排在入站目标之后并计入 16 项上限。仅支持保留数据的新卸载计划。请勿将授权写入日志、脚本或工单。隔离机验收用 `-ExerciseNginxRetentionOnly`，旁置固定摘要的 `nginx-1.30.6.zip`。同样的独立环境可另选 `-ExerciseNginxRecoveryOnly`，依次锁定子目录、根目录和恢复记录，验证停服后的部分移除、仅剩空根目录和原回执已提交三个阶段。每次中断后启动原服务，重新登录并申请新授权，按最初计划号查回执。不要用整机清空代替恢复。
+Windows 系统版可在移除 Nginx 程序后，单独选择[一个已核验的保留目录](../docs/applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-系统版保留目录)。取得目录专属授权后传入 `-NginxRetentionAuthorization <authorizationId>`，排在入站目标之后并计入 16 项上限。仅支持保留数据的新卸载计划。请勿将授权写入日志、脚本或工单。隔离机验收用 `-ExerciseNginxRetentionOnly`，首次安装 Nginx 前必须没有 Web Server 存储目录，并验证清单查询不会创建目录。旁置固定摘要的 `nginx-1.30.6.zip`。同样的独立环境可另选 `-ExerciseNginxRecoveryOnly`，依次锁定子目录、根目录和恢复记录，验证停服后的部分移除、仅剩空根目录和原回执已提交三个阶段。每次中断后启动原服务，重新登录并申请新授权，按最初计划号查回执。不要用整机清空代替恢复。
 
 `-ExerciseNginxDesktopOnly` 在同一类隔离虚拟机运行，另需旁置 `WindowsCertificateFixtureClient.ps1`、`desktop` 目录中的自包含 Windows x64 窗口验收程序及其依赖。程序只通过专用管道交接输入，按本次安装的叶证书指纹连接回环 HTTPS。验收覆盖目录选中、取消确认、隐藏和撤销授权、卸载器拒绝旧授权、使用新授权移除、重装后在新窗口查回执。Android 使用 [隔离交接脚本](../Tests/Deployment/android_system_handoff.py) 的 `--kind nginx`，同样需要固定摘要的 Nginx 归档与 HTTPS 夹具。不得把一次性登录材料或授权码写入命令行和日志。
 
