@@ -1,0 +1,14 @@
+PASS desktop LinuxSystem retire-uninstall LOGIN
+PASS desktop LinuxSystem retire-uninstall INVENTORY
+PASS desktop LinuxSystem retire-uninstall REVOKED
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem isolated empty configuration has one original operation
+PASS LinuxSystem desktop retirement grant superseded previous approval
+PASS LinuxSystem cancelled retirement and combined purge blocked before stop, live ledger retained
+PASS LinuxSystem stage six retirement sealed receipt verified, spent grant rejected after reinstall
+PASS LinuxSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS LinuxSystem stage six retirement, retained replay protection and final purge
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

@@ -585,3 +585,6 @@ p5-605-proxy-pass.txt -text whitespace=cr-at-eol
 p5-605-selection-pass.txt -text whitespace=cr-at-eol
 p5-607-win-pass.txt -text whitespace=cr-at-eol
 p5-607-desktop-pass.txt -text whitespace=cr-at-eol
+p5-609-desktop-pass.txt -text whitespace=cr-at-eol
+p5-609-mobile-pass.txt -text whitespace=cr-at-eol
+p5-610-win-pass.txt -text whitespace=cr-at-eol

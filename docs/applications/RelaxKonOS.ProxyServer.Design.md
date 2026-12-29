@@ -236,7 +236,7 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 
 #### 空入站账本的处置
 
-桌面端在同一空账本上分别提供“移除空入站账本”和“授权卸载时移除空账本”。后者显示配置修订、保留回执数和计划号，授权码默认隐藏。检查主机和权限后再交接，关闭窗口时清空显示并尝试撤销。服务已停止或撤销请求失败时显示结果不确定，需要核对原计划回执。[第 520 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-retirement-handoff-520)已核验 Windows 系统版桌面交接及保留重装。
+桌面端在同一空账本上分别提供“移除空入站账本”和“授权卸载时移除空账本”。后者显示配置修订、保留回执数和计划号，授权码默认隐藏。检查主机和权限后再交接，关闭窗口时清空显示并尝试撤销。服务已停止或撤销请求失败时显示结果不确定，需要核对原计划回执。[第 520 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-retirement-handoff-520)已核验 Windows 系统版桌面交接及保留重装。[第 521 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retirement-handoff-521)补验了 Linux 系统版桌面交接和两种系统版的 [Android](../../Client/RelaxKonOS.Client.Android/docs/features/ProxyServer.md) 模拟器交接。
 
 两种系统版在保留平台数据卸载时也可以选择空账本。先申请卸载专用评审，核对修订与保留的回执数，再单独确认授权。签发后仍可撤销，且不会立即处置账本。它与其余入站记录共用一个授权位置。停服时 Core 重新核对控制权、会话、文件代次和队列，封存加密回执及校验摘要。第 6 阶段只在原账本、授权头、到期索引及两个候选文件仍匹配时提交。卸载器没有密钥环。持久化处置意图后进程中断，由重启后的服务继续核对并完成原计划。重装后可使用原计划号查询结果。见[第 519 轮两种系统版实机](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#retirement-uninstall-519)。
 

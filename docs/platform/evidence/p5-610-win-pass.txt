@@ -1,0 +1,16 @@
+PASS Windows 610 fresh VM, verified Server, retirement fixture and script
+PASS WindowsSystem online and uninstall proofs separated, explicit confirmation required, retirement deferred
+PASS WindowsSystem empty configuration still blocked purge before retirement
+PASS WindowsSystem pinned TLS leaf and private Android loopback
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS Windows Android retirement superseded previous selection and revoked first code
+PASS WindowsSystem cancelled retirement blocked before stop and exact stage six target committed
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS Windows Android retirement dialog cleared after shutdown
+PASS WindowsSystem retained receipt pair verified and spent retirement grant rejected after reinstall
+PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS temporary ADB and SSH forwarding closed
+PASS nanami removed verified staging tree
