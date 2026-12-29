@@ -568,7 +568,7 @@ Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsS
 
 测试模板实例交接时，Linux 系统版在[独立引导系统](../Tests/Deployment/linux_system_guardian_boot.sh)中使用 `--deployment-uninstall`（单服务）或 `--deployment-managed-uninstall`（受管多服务）。自定义根分别使用 `--deployment-custom-uninstall` 和 `--deployment-custom-managed-uninstall`。后两项会在临时系统内撤回登记并核对停服前拒绝，恢复登记后检查第 6 阶段、默认目录副本和重装回执。独立秘密目录分别使用 `--deployment-split-uninstall`、`--deployment-split-managed-uninstall`、`--deployment-split-custom-uninstall` 和 `--deployment-split-custom-managed-uninstall`，额外检查秘密根登记、访问权限和同内容文件替换。只在隔离环境执行。
 
-Windows 系统版在没有 Docker 的空白测试虚拟机使用 PowerShell 7.5 或更高版本。先通过 Server.Tests 的 `--export-retained-deployment <新文件路径>` 生成合成台账，命名为 `retained-deployment.zip`，放在[验收脚本](../Tests/Deployment/WindowsStatelessAcceptance.ps1)同级。指定 `-Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges` 后，选择 `-ExerciseDeploymentUninstallOnly`（默认目录）或 `-ExerciseDeploymentCustomOnly`（自定义目录）。脚本会安装、卸载、重装及清除测试数据。两项均使用只读模拟清单与本地管道，不覆盖真实 Docker。
+Windows 系统版在没有 Docker 的空白测试虚拟机使用 PowerShell 7.5 或更高版本。先通过 Server.Tests 的 `--export-retained-deployment <新文件路径>` 生成合成台账，命名为 `retained-deployment.zip`，放在[验收脚本](../Tests/Deployment/WindowsStatelessAcceptance.ps1)同级。指定 `-Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges` 后，选择 `-ExerciseDeploymentUninstallOnly`（默认目录）、`-ExerciseDeploymentCustomOnly`（自定义目录）或 `-ExerciseDeploymentSplitOnly`（分别登记部署根与秘密根）。脚本会安装、卸载、重装及清除测试数据。三项均使用只读模拟清单与本地管道，不覆盖真实 Docker。
 
 Windows 系统版在空白、已配置本地 Docker 管道访问的隔离测试机上，使用 PowerShell 7.5 或以上版本运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)，传入 `-Mode windowsSystem -Bundle <解包目录> -ExerciseComposeUninstallOnly -ConfirmMachineChanges`。只创建测试用的已下线项目源文件。验收会创建临时账号、安装并卸载系统版、执行重装与最终清空。
 

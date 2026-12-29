@@ -31,6 +31,7 @@ param(
     [switch] $ExerciseComposePipeOnly,
     [switch] $ExerciseDeploymentUninstallOnly,
     [switch] $ExerciseDeploymentCustomOnly,
+    [switch] $ExerciseDeploymentSplitOnly,
     [switch] $ExerciseComposeDesktopOnly,
     [switch] $ExerciseComposeAndroidOnly,
     [switch] $ExerciseBackupUninstallOnly,
@@ -80,7 +81,7 @@ $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
-$exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCustomOnly
+$exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCustomOnly -or $ExerciseDeploymentSplitOnly
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
 $personalBrowser = $Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly
@@ -2082,15 +2083,19 @@ public static class ComposeFixturePipe
 function Test-RetainedDeploymentUninstall {
     # These three test ledgers come from --export-retained-deployment. Only the
     # Linux catalog service can perform the original template installation.
-    $leafName = if ($ExerciseDeploymentCustomOnly) { 'registered-deployments' } else { 'application-deployments' }
+    $customCatalog = $ExerciseDeploymentCustomOnly -or $ExerciseDeploymentSplitOnly
+    $leafName = if ($customCatalog) { 'registered-deployments' } else { 'application-deployments' }
     $root = Join-Path $data "server\$leafName"
+    $inputsRoot = if ($ExerciseDeploymentSplitOnly) { Join-Path $data 'server\private-inputs' } else { $root }
+    $inputFile = Join-Path $inputsRoot 'secrets.json'
     $archive = Join-Path $PSScriptRoot 'retained-deployment.zip'
     $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
     if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
     $pipe = Start-ComposePipeFixture
     function Start-DeploymentFixture([string[]] $variables) {
         if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
-        if ($ExerciseDeploymentCustomOnly) { $variables += "ApplicationDeployments__RootDirectory=data/$leafName" }
+        if ($customCatalog) { $variables += "ApplicationDeployments__RootDirectory=data/$leafName" }
+        if ($ExerciseDeploymentSplitOnly) { $variables += "ApplicationDeployments__SecretDirectory=$inputsRoot" }
         New-ItemProperty -Path $service -Name Environment -PropertyType MultiString -Value $variables | Out-Null
         try {
             Start-Service RelaxKonOSServer
@@ -2110,13 +2115,19 @@ function Test-RetainedDeploymentUninstall {
         Stop-Service RelaxKonOSServer
         $null = [IO.Directory]::CreateDirectory($root)
         if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
+        if ($ExerciseDeploymentSplitOnly) {
+            if (Test-Path -LiteralPath $inputsRoot) { throw 'Unexpected secret root.' }
+            $null = [IO.Directory]::CreateDirectory($inputsRoot)
+            if ((Get-Item -LiteralPath $inputsRoot).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
+        }
         $zip = [IO.Compression.ZipFile]::OpenRead($archive)
         try {
             if ($zip.Entries.Count -ne 3) { throw 'Unexpected deployment input.' }
             foreach ($leaf in 'catalog.json','operations.json','secrets.json') {
                 $entry = $zip.GetEntry($leaf)
                 if (!$entry -or $entry.Length -gt 65536) { throw 'Missing fixture ledger.' }
-                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $root $leaf),$false)
+                $file = if ($leaf -eq 'secrets.json') { $inputFile } else { Join-Path $root $leaf }
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$file,$false)
             }
         } finally { $zip.Dispose() }
         $records = [IO.File]::ReadAllText("$root\catalog.json") | ConvertFrom-Json -DateKind String
@@ -2128,7 +2139,7 @@ function Test-RetainedDeploymentUninstall {
         $id = [guid]$instance.id
         $hex = $id.ToString('N')
         $operations = (Get-FileHash "$root\operations.json").Hash
-        $protected = ([IO.File]::ReadAllText("$root\secrets.json") | ConvertFrom-Json).entries
+        $protected = ([IO.File]::ReadAllText($inputFile) | ConvertFrom-Json).entries
         $sibling = ($protected | Where-Object applicationId -EQ $other.id | ConvertTo-Json -Compress)
         if ($protected.Count -ne 2 -or !$sibling) { throw 'Expected two test secrets.' }
         $variables = @('DOCKER_HOST=npipe:////./pipe/docker_engine',("Path=$cli;" + [Environment]::GetEnvironmentVariable('Path','Machine')))
@@ -2156,6 +2167,16 @@ function Test-RetainedDeploymentUninstall {
         $code = $grant.authorizationId
         Assert-Blocked @{DeploymentAuthorization=$code;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid retained deployment approval or uninstall mode.'
         Assert-Blocked @{DeploymentAuthorization=$code;ResumePlan=('uplan-' + ('a'*32))} 'Invalid retained deployment approval or uninstall mode.'
+        if ($ExerciseDeploymentSplitOnly) {
+            $before = (Get-FileHash -LiteralPath $inputFile).Hash
+            $savedInput = Join-Path $inputsRoot 'original'
+            [IO.File]::Move($inputFile,$savedInput)
+            [IO.File]::Copy($savedInput,$inputFile)
+            Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
+            if ($before -cne (Get-FileHash -LiteralPath $inputFile).Hash) { throw 'Changed replacement.' }
+            [IO.File]::Move($savedInput,$inputFile,$true)
+            Write-Output 'PASS WindowsSystem separate secret file replacement with identical ciphertext refused before stop'
+        }
         $pipe.State.Changed = $true
         Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
         if (!$pipe.State.ChangedReads) { throw 'Missing engine observation.' }
@@ -2171,7 +2192,7 @@ function Test-RetainedDeploymentUninstall {
             $result.completed[3].targetId -cne "application-deployments.instances.$hex" -or
             $result.completed[4].stage -cne 'RemovePrograms' -or $pipe.Job.State -ne 'Running') { throw 'Unexpected deployment stages.' }
         $after = [IO.File]::ReadAllText("$root\catalog.json") | ConvertFrom-Json -DateKind String
-        $secrets = ([IO.File]::ReadAllText("$root\secrets.json") | ConvertFrom-Json).entries
+        $secrets = ([IO.File]::ReadAllText($inputFile) | ConvertFrom-Json).entries
         if ($after.applications.Count -ne 1 -or $after.applications[0].id -ne $other.id -or
             $after.revisions.Count -ne 2 -or ($after.revisions | Where-Object applicationId -NE $other.id) -or
             $operations -cne (Get-FileHash "$root\operations.json").Hash -or $secrets.Count -ne 1 -or
@@ -2184,7 +2205,7 @@ function Test-RetainedDeploymentUninstall {
     }
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
-    if ($ExerciseDeploymentCustomOnly) {
+    if ($customCatalog) {
         Stop-Service RelaxKonOSServer
         Start-DeploymentFixture @()
         if (Test-Path -LiteralPath "$data\server\application-deployments\catalog.json") {
@@ -2196,7 +2217,12 @@ function Test-RetainedDeploymentUninstall {
     if ($receipt.applicationId -ne $id -or $receipt.planId -cne $grant.planId) { throw 'Missing deployment receipt.' }
     Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
-    if ($ExerciseDeploymentCustomOnly) {
+    if ($ExerciseDeploymentSplitOnly) {
+        if (Test-Path -LiteralPath "$root\secrets.json") { throw 'Unexpected colocated secrets.' }
+        $remaining = (Get-FileHash -LiteralPath $inputFile).Hash
+        Write-Output 'PASS WindowsSystem restored both registered roots and the original scoped removal receipt'
+    }
+    if ($customCatalog) {
         Write-Output 'PASS WindowsSystem registered custom deployment root and recovered scoped receipt outside the default location'
     }
     Write-Output 'PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data'
@@ -2205,10 +2231,17 @@ function Test-RetainedDeploymentUninstall {
     $saved = Join-Path $PSScriptRoot 'deployment-sibling'
     if ((Test-Path $saved) -or (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected sibling path.' }
     [IO.Directory]::Move($root,$saved)
+    if ($ExerciseDeploymentSplitOnly) {
+        if ((Get-Item -LiteralPath $inputsRoot).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
+        [IO.Directory]::Move($inputsRoot,"$saved\private-inputs")
+    }
     Install-Candidate
     & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
     Assert-Removed
     if ((Test-Path $data) -or $operations -cne (Get-FileHash "$saved\operations.json").Hash) { throw 'Unexpected final purge.' }
+    if ($ExerciseDeploymentSplitOnly -and $remaining -cne (Get-FileHash -LiteralPath "$saved\private-inputs\secrets.json").Hash) {
+        throw 'Detached sibling secret changed.'
+    }
     Remove-Item -LiteralPath $outside
     Write-Output 'PASS WindowsSystem detached sibling retained through final test purge'
 }
