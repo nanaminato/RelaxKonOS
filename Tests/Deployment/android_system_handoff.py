@@ -1,4 +1,4 @@
-"""Run the isolated WindowsSystem backup case from an Android emulator.
+"""Run isolated WindowsSystem backup or tunnel handoffs from an Android emulator.
 
 Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD.
 Neither test credentials nor live authorization codes belong in argv or logs.
@@ -42,6 +42,8 @@ def run(args):
     require(package + ".test/androidx.test.runner.AndroidJUnitRunner" in android("shell", "pm", "list", "instrumentation"),
             "Install the isolated debug APK pair first")
 
+    backup_case = args.kind == "backup"
+    scenario = "-ExerciseBackupAndroidOnly" if backup_case else "-ExerciseTunnelAndroid " + args.kind.split("-")[1]
     test = Path(__file__).with_name("WindowsStatelessAcceptance.ps1")
     digest = hashlib.sha256(test.read_bytes()).hexdigest()
     # The caller uploads the package, extracts it into bundle and verifies the tree on the test VM.
@@ -54,12 +56,15 @@ if((Get-FileHash "$root\WindowsStatelessAcceptance.ps1").Hash -ne 'SCRIPT' -or
    (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint -or
    (Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint)){throw 'Staging changed'}
 try {
-    & "$root\WindowsStatelessAcceptance.ps1" -Mode windowsSystem -Bundle "$root\bundle" -ExerciseBackupAndroidOnly -ConfirmMachineChanges
+    & "$root\WindowsStatelessAcceptance.ps1" -Mode windowsSystem -Bundle "$root\bundle" SCENARIO -ConfirmMachineChanges
 } catch {
+    foreach ($line in $_.ScriptStackTrace.Split([char]10)) {
+        if ($line -match '\.ps1:.*?([0-9]+)\s*$') { [Console]::WriteLine("FIXTURE FRAME " + $Matches[1]) }
+    }
     [Console]::WriteLine("FIXTURE ERROR " + $_.InvocationInfo.ScriptLineNumber)
     exit 1
 }
-""".replace("VERSION", args.release).replace("SCRIPT", digest).replace("ARCHIVE", args.sha256)
+""".replace("VERSION", args.release).replace("SCRIPT", digest).replace("ARCHIVE", args.sha256).replace("SCENARIO", scenario)
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
     with ExitStack() as stack:
         def child(command):
@@ -89,7 +94,7 @@ try {
         passed = set()
 
         def until(marker):
-            deadline = time.monotonic() + 240
+            deadline = time.monotonic() + 420
             while True:
                 line = events.get(timeout=max(1, deadline - time.monotonic()))
                 if line is None:
@@ -97,9 +102,11 @@ try {
                     return
                 if marker and line.startswith(marker):
                     return line
+                if re.fullmatch("FIXTURE FRAME [0-9]+", line):
+                    print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
-                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and "bdf-" not in line:
+                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("bdf-|tpf-|tdf-", line):
                     print(line, flush=True)
                     passed.add(line)
 
@@ -111,7 +118,11 @@ try {
         send(password)
         ready = until("MOBILE ")
         require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [0-9a-f-]{36} [0-9a-f-]{36}", ready), "Invalid mobile fixture")
-        _, remote, user, application, backup = ready.split()
+        _, remote, user, owner, record = ready.split()
+        guid = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        require(re.fullmatch(guid, owner) and re.fullmatch(guid, record), "Invalid handoff target")
+        if not backup_case:
+            require((owner == record) == (args.kind == "tunnel-profile"), "Unexpected tunnel type")
         print("PASS WindowsSystem fresh fixture ready and prior control session closed", flush=True)
 
         with socket.socket() as temp:
@@ -133,12 +144,17 @@ try {
         else:
             raise RuntimeError("No health response")
 
-        name = "rk-backup-" + secrets.token_hex(16)
+        name = ("rk-backup-" if backup_case else "rk-tunnel-") + secrets.token_hex(16)
         local = android("forward", "tcp:0", "localabstract:" + name)
         require(local.isdigit(), "Invalid ADB pipe")
         stack.callback(android, "forward", "--remove", "tcp:" + local)
-        case = "app.relaxkonos.mobile.ui.manage.deployments.BackupHandoffReviewTest#windowsSystem"
-        runner = child(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case, "-e", "backupPipe", name,
+        if backup_case:
+            case = "app.relaxkonos.mobile.ui.manage.deployments.BackupHandoffReviewTest#windowsSystem"
+            pipe = "backupPipe"
+        else:
+            case = "app.relaxkonos.mobile.ui.manage.tunnels.TunnelUninstallHandoffReviewTest#system"
+            pipe = "tunnelPipe"
+        runner = child(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case, "-e", pipe, name,
                              package + ".test/androidx.test.runner.AndroidJUnitRunner"])
         for _ in range(100):
             if runner.poll() is not None:
@@ -158,13 +174,18 @@ try {
         stack.callback(sock.close)
         stack.callback(stream.close)
         sock.settimeout(90)
-        sock.sendall(f"{port} {user} {application} {backup} {password}\n".encode("ascii"))
+        sock.sendall(f"{port} {user} {owner} {record} {password}\n".encode("ascii"))
         for expected in ("LOGIN", "INVENTORY", "REVOKED"):
             require(stream.readline(100).strip() == expected.encode("ascii"), "Android step failed: " + expected)
             print("PASS Android " + expected, flush=True)
-        approval = stream.readline(190).decode("ascii").strip()
-        require(re.fullmatch("uplan-[0-9a-f]{32} bdf-" + backup.replace("-", "") + "-[0-9a-f]{64}", approval),
-                "Invalid Android grant")
+        approval = stream.readline(190 if backup_case else 242).decode("ascii").strip()
+        suffix = record.replace("-", "") + "-[0-9a-f]{64}"
+        if backup_case:
+            require(re.fullmatch("uplan-[0-9a-f]{32} bdf-" + suffix, approval), "Invalid backup grant")
+        else:
+            code = ("tpf-" if owner == record else "tdf-") + suffix
+            require(re.fullmatch(guid + " " + code + " " + code, approval) and len(set(approval.split())) == 3,
+                    "Invalid tunnel grant")
         send(approval)
         require(until("MOBILE ") == "MOBILE REMOVED", "Expected offline removal")
         sock.sendall(b"REMOVED\n")
@@ -175,9 +196,13 @@ try {
                 and b"FAILURES" not in report, "Android instrumentation failed")
         print("PASS Android controller closed handoff after shutdown, 1 instrumentation test", flush=True)
         until(None)
-        require(all(any(prefix in item for item in passed) for prefix in
-                    ("sealed backup removed at stage six", "same identity, receipt and source", "isolated fixture handoff and confirmed purge")),
-                "Missing Windows execution evidence")
+        checks = (("sealed backup removed at stage six", "same identity, receipt and source",
+                   "isolated fixture handoff and confirmed purge") if backup_case else
+                  ("revoked Android code and incomplete purge blocked before stop",
+                   "Android " + args.kind.split("-")[1] + " removed at stage six, retained ciphertext unchanged",
+                   "same identity, receipt and neighbour verified after reinstall, replay refused",
+                   "isolated tunnel cleanup and confirmed purge"))
+        require(all(any(prefix in item for item in passed) for prefix in checks), "Missing Windows execution evidence")
     print("PASS temporary ADB and SSH forwarding closed")
 
 
@@ -185,5 +210,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
+    parser.add_argument("--kind", required=True, choices=("backup", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())

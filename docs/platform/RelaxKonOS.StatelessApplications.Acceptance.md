@@ -8428,7 +8428,7 @@ P5。`294c7c47b` 修改个人版安装与卸载引擎，使用 Linux x64 476 版
 
 ### 第 451 轮 Android 向 Windows 系统版交接单份定义备份
 
-P5。服务端 `2d2442e94`，Android `dd1cb5ce4`，跨机验收 `57a696f12`。涉及 Core 的 HTTP 路由、停服时封存授权与平台卸载引擎，使用完整 Server 包。Linux x64 477 版 SHA-256 为 `0ea33ca5c675be7e18a753091135209161d1af9a007a7e1eae2e664d0114c988`。Windows x64 478 版 SHA-256 为 `89a5d60befb59097b56bd0b16a5f0139cf0ad72d87ab4518de6d8ff43714b380`。使用[跨机验收驱动](../../Tests/Deployment/android_backup_handoff.py)和[移动端验证要求](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#定义备份卸载交接)。
+P5。服务端 `2d2442e94`，Android `dd1cb5ce4`，跨机验收 `57a696f12`。涉及 Core 的 HTTP 路由、停服时封存授权与平台卸载引擎，使用完整 Server 包。Linux x64 477 版 SHA-256 为 `0ea33ca5c675be7e18a753091135209161d1af9a007a7e1eae2e664d0114c988`。Windows x64 478 版 SHA-256 为 `89a5d60befb59097b56bd0b16a5f0139cf0ad72d87ab4518de6d8ff43714b380`。使用[跨机验收驱动](../../Tests/Deployment/android_system_handoff.py)和[移动端验证要求](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#定义备份卸载交接)。
 
 | 环境 | 验收结果 |
 | --- | --- |

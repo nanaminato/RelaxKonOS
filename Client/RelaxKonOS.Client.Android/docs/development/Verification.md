@@ -38,15 +38,17 @@ Tailscale 完整偏好与退出登录验证须包含：偏好未变不生成计�
 
 ## 隧道定义和空档案卸载交接
 
-使用只读、可丢弃的手机模拟器和 `-PrelaxkonIsolatedReview=true` 构建的 debug 应用及 androidTest 包。按[系统版隔离验收](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)分别选择定义和空档案，调用 `linux_uninstall_clients.py` 并设置 `kind="tunnel"`。驱动通过 `tunnelPipe` 启动 `TunnelUninstallHandoffReviewTest.linuxSystem`，凭据和授权码只经临时私有通道传递。不得打印 UI 树、截图或转存原始仪器测试输出。
+使用只读、可丢弃的手机模拟器和 `-PrelaxkonIsolatedReview=true` 构建的 debug 应用及 androidTest 包。按[系统版隔离验收](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)分别选择定义和空档案，调用 `linux_uninstall_clients.py` 并设置 `kind="tunnel"`。驱动通过 `tunnelPipe` 启动 `TunnelUninstallHandoffReviewTest.system`，凭据和授权码只经临时私有通道传递。不得打印 UI 树、截图或转存原始仪器测试输出。
 
-核对 PAM 控制者登录，在[隧道详情](../features/Tunnels.md#在系统版-server-卸载时删除一条记录)检查目标与修订、删除范围和令牌去留。首次签发后关闭并确认撤销。重新评审须生成新的操作编号和授权码，默认隐藏，显式显示后不进入无障碍文本。等待服务端卸载后再关闭，确认不再持有授权码且提示撤销结果未知。应用与测试包的安装、清理仅限指定模拟器及隔离包名。
+Windows 系统版使用同一模拟器和隔离包，按[部署说明](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)调用 `android_system_handoff.py`，分别选择 `--kind tunnel-definition` 和 `--kind tunnel-profile`。测试接受 Linux 的一次性 PAM 账号或 Windows 临时本地账号。
+
+核对控制者登录，在[隧道详情](../features/Tunnels.md#在系统版-server-卸载时删除一条记录)检查目标与修订、删除范围和令牌去留。首次签发后关闭并确认撤销。重新评审须生成新的操作编号和授权码，默认隐藏，显式显示后不进入无障碍文本。等待服务端卸载后再关闭，确认不再持有授权码且提示撤销结果未知。应用与测试包的安装、清理仅限指定模拟器及隔离包名。
 
 ## 定义备份卸载交接
 
 使用独立、只读的 Android 手机模拟器，确认目标机器是允许清空测试数据的空白 Windows 系统版虚拟机。用 `-PrelaxkonIsolatedReview=true` 构建并安装隔离调试包和 AndroidTest 包。执行 `DeploymentHttpTest`、`BackupRecoveryEditorTest` 和 `BackupRecoveryFlowTest`，核对撤销、过期、迟到的签发响应和切换会话。授权码默认隐藏，显示时不得出现在无障碍文本节点中。
 
-Windows 系统版按[部署验收说明](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)运行 `android_backup_handoff.py`。该驱动仅通过测试包内的 `BackupHandoffReviewTest` 连接模拟器。它使用 Android 模拟器的 `10.0.2.2` 访问开发机回环端口，SSH 再连接测试机回环监听。不要在实体设备上运行此脚本。测试套接字只接受 adb 的 shell 或 root 对端。密码、会话令牌、评审凭据及授权码不得出现在命令行、测试结果或截图中。
+Windows 系统版按[部署验收说明](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)运行 `android_system_handoff.py --kind backup`。备份场景通过测试包内的 `BackupHandoffReviewTest` 连接模拟器。它使用 Android 模拟器的 `10.0.2.2` 访问开发机回环端口，SSH 再连接测试机回环监听。不要在实体设备上运行此脚本。测试套接字只接受 adb 的 shell 或 root 对端。密码、会话令牌、评审凭据及授权码不得出现在命令行、测试结果或截图中。
 
 Linux 系统版按相同隔离包和模拟器要求运行 `linux_uninstall_clients.py`，指定 `kind="backup"`。驱动通过 `linuxBackupPipe` 调用 `BackupHandoffReviewTest.linuxSystem`。核对登录为临时 PAM 控制者，目标属于预期应用。自定义目录场景中，同一应用保留两份已验证备份。按目标 ID 找到对应条目，确认弹窗内的完整 ID 一致才允许签发。首次关闭须撤销，第二份授权须在卸载时仍显示。服务端完成删除后关闭弹窗须清除授权并提示撤销状态未知。使用真实服务端的重装回执确认删除结果。
 

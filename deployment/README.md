@@ -481,13 +481,13 @@ Linux 系统版可通过 [Compose 项目卸载授权](../docs/applications/Relax
 
 系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
 
-要用 Android 控制端交接单份备份，先按[移动端验证要求](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#定义备份卸载交接)准备隔离模拟器。仅在已核准安装、重装、清空的空白 Windows 系统版虚拟机上运行。用带已核实主机密钥的 SSH 配置，准备 `C:\rk<编号>`，将本地同一份 `WindowsStatelessAcceptance.ps1` 和已核验的 `server<编号>.zip` 上传到其中，解包到新的 `bundle` 子目录。使用 PowerShell 7 和仅回环转发。不要手工调用内部开关 `-ExerciseBackupAndroidOnly`，该分支需要驱动提供的私有管道。在开发机仓库根目录执行以下命令。
+要用 Android 控制端交接单份备份或单条隧道记录，先按[隧道交接](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#隧道定义和空档案卸载交接)或[备份交接](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#定义备份卸载交接)准备隔离模拟器。仅在已核准安装、重装、清空的空白 Windows 系统版虚拟机上运行。用带已核实主机密钥的 SSH 配置，准备 `C:\rk<编号>`，将本地同一份 `WindowsStatelessAcceptance.ps1` 和已核验的 `server<编号>.zip` 上传到其中，解包到新的 `bundle` 子目录。使用 PowerShell 7 和仅回环转发。不要手工调用内部开关 `-ExerciseBackupAndroidOnly` 或 `-ExerciseTunnelAndroid`，这些分支需要驱动提供的私有管道。在开发机仓库根目录执行以下命令。
 
 ```text
-python Tests/Deployment/android_backup_handoff.py --device emulator-<编号> --host <SSH别名> --ssh-config <配置路径> --release <编号> --sha256 <包摘要> --confirm-machine-changes
+python Tests/Deployment/android_system_handoff.py --kind backup --device emulator-<编号> --host <SSH别名> --ssh-config <配置路径> --release <编号> --sha256 <包摘要> --confirm-machine-changes
 ```
 
-脚本检查模拟器、隔离测试包和安装材料，创建临时普通账号。完成后核对安装目录、服务、测试账号与平台数据均已移除，再清理上传目录。若连接中断先核对机器现状及回执，避免重复卸载。
+隧道场景将 `--kind backup` 改成 `--kind tunnel-definition` 或 `--kind tunnel-profile`，每次从空安装开始。检查撤销后拒绝、保留密文、同身份重装后的原回执和未选记录，以及旧码重放拒绝。脚本检查模拟器、隔离测试包和安装材料，创建临时普通账号。完成后核对安装目录、服务、测试账号与平台数据均已移除，再清理上传目录。若连接中断先核对机器现状及回执，避免重复卸载。
 
 Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseBackupUninstallOnly -ConfirmMachineChanges`。脚本与数据根须在同一卷。使用 `-ExerciseBackupLockedOnly` 会占用已评审的密文，检查清单已提交而文件未删除时第 6 阶段停止、程序保留、无密钥启动清理和旧授权拒绝。改用 `-ExerciseBackupCustomOnly` 时使用 `data/custom-backups` 并在重装后仅配置目录。改用 `-ExerciseBackupDesktopOnly` 时，在脚本旁的 `desktop` 目录放置 win-x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布输出，使用同一套隔离流程。该场景通过生产 SDK 读回目标、关闭并撤销第一笔授权，再从默认隐藏的 Avalonia 授权窗口读取第二笔，经私有管道交给卸载器。使用限时本地账号和临时密钥，核对错误授权拒绝、停服时移除指定备份、保留重装和回执。最终移出两个测试目录再独立清空平台，清理测试账号和夹具。
 
