@@ -622,6 +622,11 @@ internal sealed class ApplicationDeploymentService(
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
             secrets.CheckMaterialized(application.Id, retainedRevision.Id);
             await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken, removable);
+            if (container != null && !application.ManagedCompose)
+            {
+                var bindings = await runtime.CaptureVolumesAsync(application, retainedRevision, cancellationToken);
+                catalog.RememberVolumes(application, bindings, secrets);
+            }
         }
         else
             secrets.CheckRemoval(application);

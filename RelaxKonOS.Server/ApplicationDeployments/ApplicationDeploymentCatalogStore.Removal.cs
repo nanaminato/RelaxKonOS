@@ -44,6 +44,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         {
             Application = _ledger.Applications.Single(a => a.Id == id),
             Revisions = ReadRevisions(id),
+            Volumes = _ledger.Volumes?.Where(v => v.Binding.ApplicationId == id),
             Receipts = _ledger.Receipts.Where(r => r.Application.Id == id)
         }, Json));
     }

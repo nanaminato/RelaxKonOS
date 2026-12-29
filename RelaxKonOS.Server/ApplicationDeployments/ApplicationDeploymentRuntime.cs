@@ -291,6 +291,24 @@ internal sealed class ApplicationDeploymentRuntime(
         string containerId, DockerDeploymentSecretMount? secrets, DockerDeploymentPort? port, CancellationToken ct) =>
         engine.InspectDeploymentMountsAsync(containerId, secrets, port, ct);
 
+    internal async Task<DeploymentVolumeBinding[]> CaptureVolumesAsync(ApplicationRecord app, RevisionRecord revision,
+        CancellationToken ct)
+    {
+        if (revision.Volumes.Length == 0 || engine is not DockerCliEngineService cli) return [];
+        try
+        {
+            var selected = await cli.SelectedLocalEndpointAsync(ct);
+            if (selected is null) return []; // No authority for a later local deletion.
+            using var reader = LocalDockerInventoryReader.Open(selected);
+            return await reader.CaptureVolumesAsync(app, revision, ct);
+        }
+        catch (Exception error) when (error is DockerReadException or IOException or InvalidOperationException
+            or UnauthorizedAccessException or TimeoutException or FormatException or System.Text.Json.JsonException)
+        {
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+        }
+    }
+
     internal async Task RequireRetainedVolumesAsync(Guid applicationId, IReadOnlyList<ApplicationVolumeRecord> volumes,
         CancellationToken cancellationToken, IReadOnlySet<string>? removableContainers = null)
     {

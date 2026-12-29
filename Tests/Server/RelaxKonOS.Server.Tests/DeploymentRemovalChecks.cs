@@ -190,6 +190,7 @@ internal static class DeploymentRemovalChecks
         }
 
         await Refuse(Review);
+        RetainedVolumeChecks.Capture(catalog, secrets, app, published);
         catalog.MarkRetained(id);
         var review = await Review();
         Check(review.RevisionId == published.Id && review.RevisionCount == 1 && review.PreservedVolumeCount == 1

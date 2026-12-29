@@ -42,7 +42,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
                 || _ledger.Receipts is null || _ledger.Receipts.Length > MaximumReceipts
                 || _ledger.Receipts.Any(r => r is null || !r.Valid())
                 || _ledger.Receipts.Select(r => r.Write.KeyReference).Distinct(StringComparer.Ordinal).Count() != _ledger.Receipts.Length
-                || !ValidRemovals()
+                || !ValidRemovals() || !ValidRetainedVolumes()
                 || _ledger.Applications.Select(x => x.Id).Distinct().Count() != _ledger.Applications.Length
                 || _ledger.Applications.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != _ledger.Applications.Length
                 || _ledger.Applications.Any(x => !Valid(x))
@@ -501,5 +501,6 @@ internal sealed partial class ApplicationDeploymentCatalogStore
     private sealed record Ledger(ApplicationRecord[] Applications, RevisionRecord[] Revisions, [property: JsonRequired] DefinitionReceipt[] Receipts,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SecretPublication = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Deletion[]? Deletions = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Removal[]? Removals = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Removal[]? Removals = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RetainedVolume[]? Volumes = null);
 }
