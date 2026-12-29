@@ -710,7 +710,20 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         var volume = host.Volume = new RetainedVolumeDto(application.Id, "content",
             "relaxkonos-ad-" + application.Id.ToString("N")[..12] + "-content",
             $"uplan-{Guid.NewGuid():N}", DateTimeOffset.UtcNow, null);
-        model.SelectRetainedVolumeAsync = rows => Task.FromResult<RetainedVolumeDto?>(rows.Single());
+        var selections = 0;
+        model.SelectRetainedVolumeAsync = rows =>
+        {
+            selections++;
+            return Task.FromResult<RetainedVolumeDto?>(rows.Single());
+        };
+        model.ConfirmAsync = _ => Task.FromResult(false);
+        host.Volume = volume with { Name = $"relaxkonos-ca-{application.Id:N}_foreign" };
+        Volumes();
+        Check(selections == 0 && host.VolumeWrites == 0, "A mismatched Compose key cannot reach the picker.");
+        host.Volume = volume with { Name = $"relaxkonos-ca-{application.Id:N}_content" };
+        Volumes();
+        Check(selections == 1 && host.VolumeWrites == 0, "A database volume must be selectable independently.");
+        host.Volume = volume;
         model.ConfirmAsync = _ => Task.FromResult(false);
         Volumes();
         model.ConfirmAsync = _ => { current = false; return Task.FromResult(true); };

@@ -1,4 +1,5 @@
 using System.Globalization;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Net;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using System.Text.Json;
@@ -60,49 +61,108 @@ internal sealed partial class LocalDockerInventoryReader
         return source.StartsWith(path, StringComparison.Ordinal) || path.StartsWith(source, StringComparison.Ordinal);
     }
 
-    private async Task<string> CheckDetachedVolumeAsync(DeploymentVolumeBinding binding, CancellationToken ct)
+    private static void RequireVolumeIdentity(string engine, DeploymentVolumeBinding binding, JsonElement row)
+    {
+        if (!binding.Valid) throw Invalid();
+        if (binding.ManagedCompose)
+        {
+            ComposeOwner(binding.ApplicationId, row, "volume", binding.Key);
+            if (DeploymentVolumeIdentity(engine, binding.Name, row) != binding.Identity) throw Invalid();
+        }
+        else if (DeploymentVolume(engine, binding.ApplicationId, binding.Key, row) != binding) throw Invalid();
+    }
+
+    internal async Task<string> CheckComposeRetirementAsync(Guid id, DeploymentVolumeBinding[] claims, CancellationToken ct)
+    {
+        var engine = await CheckDetachedVolumesAsync(id, claims, managedCompose: true, complete: true, ct);
+        return Validation.Reference(engine);
+    }
+
+    private Task<string> CheckDetachedVolumeAsync(DeploymentVolumeBinding binding, CancellationToken ct) =>
+        CheckDetachedVolumesAsync(binding.ApplicationId, [binding], binding.ManagedCompose, complete: false, ct);
+
+    // Retirement verifies the complete retained set, including an intentionally empty set.
+    // A later single-volume decision permits the other original volumes to remain or be gone.
+    private async Task<string> CheckDetachedVolumesAsync(Guid id, DeploymentVolumeBinding[] claims,
+        bool managedCompose, bool complete, CancellationToken ct)
     {
         var engine = await ReadIdAsync(endpoint, ct);
-        var path = await MatchAsync();
-        await DetachedDeploymentOnConnectionAsync(binding.ApplicationId, ct, row =>
+        if (string.IsNullOrWhiteSpace(engine) || id == Guid.Empty) throw Invalid();
+        var project = DeploymentVolumeBinding.Project(id);
+        var targets = new Dictionary<string, DeploymentVolumeBinding>(StringComparer.Ordinal);
+        var paths = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var claim in claims)
+        {
+            if (!claim.Valid || claim.ApplicationId != id || claim.ManagedCompose != managedCompose ||
+                !targets.TryAdd(claim.Name, claim)) throw Invalid();
+            paths.Add(claim.Name, await MatchAsync(claim));
+        }
+        if (managedCompose) await CheckNetworksAsync();
+        await DetachedDeploymentOnConnectionAsync(id, ct, row =>
         {
             foreach (var mount in Array(Field(row, "Mounts")))
             {
                 var type = Text(mount, "Type");
                 if (type == "tmpfs") continue;
                 if (type is not ("bind" or "volume") ||
-                    type == "volume" && Text(mount, "Name") == binding.Name ||
-                    Overlaps(Text(mount, "Source"), path)) throw Invalid();
+                    type == "volume" && targets.ContainsKey(Text(mount, "Name")) ||
+                    paths.Values.Any(path => Overlaps(Text(mount, "Source"), path))) throw Invalid();
             }
-        });
+        }, managedCompose);
         using var volumes = await GetAsync(endpoint, "volumes", ct);
         var list = volumes.RootElement;
         if (list.TryGetProperty("Warnings", out var warnings) && warnings.ValueKind != JsonValueKind.Null &&
             Array(warnings).Any()) throw Invalid();
-        int matches = 0;
-        foreach (var row in Array(Field(list, "Volumes")))
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var rows = Field(list, "Volumes");
+        JsonElement[] all = rows.ValueKind == JsonValueKind.Null ? [] : Array(rows).ToArray();
+        foreach (var row in all)
         {
-            if (Text(row, "Name") == binding.Name)
+            var name = Text(row, "Name");
+            if (targets.TryGetValue(name, out var binding))
             {
-                if (DeploymentVolume(engine, binding.ApplicationId, binding.Key, row) != binding) throw Invalid();
-                matches++;
-                continue;
+                RequireVolumeIdentity(engine, binding, row);
+                if (!seen.Add(name)) throw Invalid();
             }
-            if (Overlaps(Text(row, "Mountpoint"), path)) throw Invalid();
+            else if (complete && Related(row)) throw Invalid();
             var options = Field(row, "Options");
-            if (options.ValueKind == JsonValueKind.Null) continue;
-            if (options.ValueKind != JsonValueKind.Object) throw Invalid();
-            if (options.TryGetProperty("device", out var device) && Value(device).StartsWith('/') &&
-                Overlaps(Value(device), path)) throw Invalid();
+            if (options.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null)) throw Invalid();
+            foreach (var (own, path) in paths)
+            {
+                if (name == own) continue;
+                if (Overlaps(Text(row, "Mountpoint"), path) ||
+                    options.ValueKind == JsonValueKind.Object && options.TryGetProperty("device", out var device) &&
+                    Value(device).StartsWith('/') && Overlaps(Value(device), path)) throw Invalid();
+            }
         }
-        if (matches != 1 || await ReadIdAsync(endpoint, ct) != engine || await MatchAsync() != path) throw Invalid();
+        if (seen.Count != targets.Count) throw Invalid();
+        foreach (var claim in claims)
+            if (await MatchAsync(claim) != paths[claim.Name]) throw Invalid();
+        if (managedCompose) await CheckNetworksAsync();
+        if (await ReadIdAsync(endpoint, ct) != engine) throw Invalid();
         return engine;
 
-        async Task<string> MatchAsync()
+        async Task<string> MatchAsync(DeploymentVolumeBinding binding)
         {
             using var doc = await GetAsync(endpoint, "volumes/" + binding.Name, ct);
-            if (DeploymentVolume(engine, binding.ApplicationId, binding.Key, doc.RootElement) != binding) throw Invalid();
+            RequireVolumeIdentity(engine, binding, doc.RootElement);
             return Text(doc.RootElement, "Mountpoint");
+        }
+
+        async Task CheckNetworksAsync()
+        {
+            using var networks = await GetAsync(endpoint, "networks", ct);
+            if (Array(networks.RootElement).Any(Related)) throw Invalid();
+        }
+
+        bool Related(JsonElement row)
+        {
+            if (Text(row, "Name").StartsWith(project, StringComparison.Ordinal)) return true;
+            var labels = Field(row, "Labels");
+            if (labels.ValueKind == JsonValueKind.Null) return false;
+            if (labels.ValueKind != JsonValueKind.Object) throw Invalid();
+            return labels.TryGetProperty(Validation.ApplicationIdLabel, out var app) && Guid.TryParse(Value(app), out var owner) && owner == id ||
+                labels.TryGetProperty(DockerStackValidation.ComposeProjectLabel, out var label) && Value(label) == project;
         }
     }
 

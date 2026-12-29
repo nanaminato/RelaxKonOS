@@ -26,7 +26,7 @@ internal sealed partial class LocalDockerInventoryReader
             Text(network, "Driver") != "bridge" || Text(network, "Scope") != "local" ||
             members.ValueKind != JsonValueKind.Object || members.EnumerateObject().Count() != plan.Services.Count)
             throw Invalid();
-        ComposeOwner(plan, network, "network", "private");
+        ComposeOwner(plan.InstanceId, network, "network", "private");
 
         var containers = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var volumes = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -45,7 +45,7 @@ internal sealed partial class LocalDockerInventoryReader
                 Text(Field(row, "State"), "Status") != "running" ||
                 Text(Field(networks, plan.NetworkName), "NetworkID") != networkId ||
                 networks.EnumerateObject().Count() != 1) throw Invalid();
-            ComposeOwner(plan, config, "service", service.Id);
+            ComposeOwner(plan.InstanceId, config, "service", service.Id);
 
             var mounts = Array(Field(row, "Mounts")).ToArray();
             if (mounts.Length != service.Volumes.Count) throw Invalid();
@@ -69,18 +69,18 @@ internal sealed partial class LocalDockerInventoryReader
         static bool FullId(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigitLower);
     }
 
-    private static void ComposeOwner(ManagedComposePlan plan, JsonElement row, string kind, string key)
+    private static void ComposeOwner(Guid applicationId, JsonElement row, string kind, string key)
     {
         var labels = Field(row, "Labels");
         if (Text(labels, Validation.ManagedLabel) != "true" || Text(labels, Validation.OwnerLabel) != Validation.OwnerValue ||
-            Text(labels, Validation.ApplicationIdLabel) != plan.InstanceId.ToString("D") ||
-            Text(labels, DockerStackValidation.ComposeProjectLabel) != plan.Project ||
+            Text(labels, Validation.ApplicationIdLabel) != applicationId.ToString("D") ||
+            Text(labels, DockerStackValidation.ComposeProjectLabel) != DeploymentVolumeBinding.Project(applicationId) ||
             Text(labels, "com.docker.compose." + kind) != key) throw Invalid();
     }
 
     private static string ComposeVolumeIdentity(string engine, ManagedComposePlan plan, ManagedComposeVolume spec, JsonElement row)
     {
-        ComposeOwner(plan, row, "volume", spec.Name);
+        ComposeOwner(plan.InstanceId, row, "volume", spec.Name);
         return DeploymentVolumeIdentity(engine, plan.VolumeName(spec.Name), row);
     }
 }

@@ -482,7 +482,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                         grant.Scope != BusinessRemovalScope.From(principal)) continue;
                     if (grant.Tunnel is { } tunnel && (probe == null || probe.Profile != tunnel.Target.ProfileId ||
                         !leases.TryGetValue(probe.Profile, out var held) || held.Mode != tunnel.Mode)) continue;
-                    if (grant.Deployment is { } deployment && !deployment.VerifyEngine(ct)) continue;
+                    if (grant.Deployment is { } deployment && !deployment.VerifyEngine(DirectoryOf(db), ct)) continue;
                     if (grant.Certificate != null && validateCertificate?.Invoke() != true) continue;
                     if (grant.Inbound != null && (inbound?.Selection != grant.Inbound || !await inbound.SealAsync(ct))) continue;
                     if (!grant.Matches(db, paths: inbound?.Paths ?? certificatePaths, sealedOnly: true)) continue;

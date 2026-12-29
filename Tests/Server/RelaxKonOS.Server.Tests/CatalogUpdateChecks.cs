@@ -68,8 +68,10 @@ internal static class CatalogUpdateChecks
         var controlled = (CatalogUpdateEngine)(object)engine;
         var clients = new FixtureHttpClientFactory([]);
         var runtime = new ApplicationDeploymentRuntime(engine, options, clients, NullLogger<ApplicationDeploymentRuntime>.Instance);
+        var inventory = new CatalogComposeInventory(controlled);
         var manager = new ApplicationDeploymentManager(catalog, secrets, operations, runtime, new ApplicationContainerObservation(engine), options,
-            new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance));
+            new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance))
+            { OpenRemovalInventory = inventory.OpenAsync };
         var target = ApplicationCatalog.Require("upgrade-fixture", "1.0.0");
         Check(!(target with { UpgradeFrom = [new("0.9.0", target.ImageReference.Replace("registry.example", "mirror.example"))] }).IsValid(),
             "A different repository name for the same digest cannot be declared as an upgrade source.");
@@ -138,7 +140,6 @@ internal static class CatalogUpdateChecks
         using var docker = DockerChecks.NewStackCoordinator(Path.Combine(root, "compose-install"), compose, new TestApplicationLifetime(), 4);
         await docker.StartAsync(default);
         var dispatch = new ApplicationManagedComposeDispatch(operations, docker);
-        var inventory = new CatalogComposeInventory(controlled);
         var install = new ApplicationManagedComposeInstall(catalog, secrets, runtime, dispatch, options) { OpenInventory = inventory.OpenAsync };
         var service = new ApplicationDeploymentService(catalog, secrets, new(environment, options, NullLogger<ApplicationDeploymentStagingStore>.Instance), runtime, null!, options, environment, logs, null!, NullLogger<ApplicationDeploymentService>.Instance,
             ApplicationArchiveExecution.Bundled, install);
@@ -316,7 +317,7 @@ internal static class CatalogUpdateChecks
         Expect(() => coordinator.Start(reinstall, "catalog-test", "new-reinstall"), ApplicationDeploymentProblemCodes.ResourceConflict);
 
         await VerifyManagedInstallAsync(http, coordinator, install, dispatch, options, compose, controlled, clients, catalog, operations, secrets,
-            root);
+            manager, root);
         await coordinator.StopAsync(default); await host.StopAsync(); await docker.StopAsync(default);
         Console.WriteLine("Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.");
     }
@@ -350,7 +351,7 @@ internal static class CatalogUpdateChecks
     private static async Task VerifyManagedInstallAsync(HttpClient http, ApplicationDeploymentCoordinator coordinator,
         ApplicationManagedComposeInstall install, ApplicationManagedComposeDispatch dispatch, ApplicationDeploymentOptions options, FakeComposeService compose, CatalogUpdateEngine engine, FixtureHttpClientFactory clients,
         ApplicationDeploymentCatalogStore catalog, ApplicationDeploymentOperationStore operations, ApplicationDeploymentSecretStore secrets,
-        string root)
+        ApplicationDeploymentManager manager, string root)
     {
         var installReceipts = Path.Combine(root, options.RootDirectory, "catalog.json");
         var release = ApplicationCatalog.Require("fixture-web-db-plan", "1.0.0");
@@ -577,6 +578,38 @@ internal static class CatalogUpdateChecks
             compose.ManagedDeployCalls == 2 && engine.ComposeCommands.Count == 5,
             "Only the current activation receipt may verify after reinstall, even when test IDs are reused.");
         Console.WriteLine("PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.");
+
+        var scope = new RelaxKonOS.Server.Stateless.BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        compose.Observed = [];
+        var final = await RunDelete("compose-retain-again");
+        Check(final.Operation.State == DeploymentOperationState.Succeeded, "New activation must support a second retention.");
+        var review = await manager.ReviewRemovalAsync(application.Id, scope, default);
+        Check(review.PreservedVolumeCount == 1 && review.SecretVersionCount == 1 && review.RevisionId == after.CurrentRevisionId,
+            "Review must count all service volumes, not just web volumes.");
+        var removalRequest = new CatalogRemovalRequest(review, application.Id, application.Name);
+        async Task<CatalogRemovalReceipt> Apply() => await manager.ApplyRemovalAsync(application.Id, scope, removalRequest, () => true, default);
+        var offline = await manager.ReviewRemovalAsync(application.Id, scope, default, uninstall: true);
+        var selected = await manager.ConfirmUninstallAsync(application.Id, scope, removalRequest with { Review = offline }, default);
+        Check(selected.Matches(Path.GetDirectoryName(Path.GetDirectoryName(installReceipts)!)!) &&
+            ApplicationDeploymentCatalogStore.ReadUninstallClaims(Path.GetDirectoryName(installReceipts)!, application.Id)!.Single() == claim,
+            "The sealed snapshot must identify the same original database volume.");
+        engine.ComposeCreated = "2026-04-01T00:00:00Z";
+        try
+        {
+            await Apply();
+            throw new InvalidOperationException("Volume drift after review cannot retire the definition.");
+        }
+        catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.ResourceConflict) { }
+        Check(catalog.Find(application.Id) != null && secrets.Has(application.Id, "password", 1), "A refused write changed the source.");
+        engine.ComposeCreated = created;
+        var receipt = await Apply();
+        var volume = catalog.RetainedVolumes(scope).Single();
+        Check(await Apply() == receipt && catalog.Find(application.Id) == null && !secrets.Has(application.Id, "password", 1) &&
+            catalog.ReadRevisions(application.Id).Length == 0 && volume.Name == claim.Name &&
+            catalog.RetainedVolumes(scope with { WorkspaceId = Guid.NewGuid() }).Length == 0 &&
+            (await manager.ReviewVolumeAsync(application.Id, volume.Key, scope, default)).Name == volume.Name,
+            "Only the original volume and scoped receipt may survive instance retirement.");
+        Console.WriteLine("PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.");
     }
 
     private static async Task VerifyManagedComposeRecoveryAsync(string root)

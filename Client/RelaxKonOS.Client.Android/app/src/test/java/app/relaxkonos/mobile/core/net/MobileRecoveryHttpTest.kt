@@ -72,6 +72,11 @@ class MobileRecoveryHttpTest {
         val fields = """"applicationId":"$targetId","key":"content","name":"$name","instanceRemovalPlanId":"$parent""""
         val raw = """[{$fields,"retiredAt":"$time","lastAttempt":null}]"""
         val row = RetainedVolumes.inventory(raw).single()
+        val compose = "relaxkonos-ca-" + targetId.replace("-", "") + "_content"
+        val managed = raw.replace(name, compose)
+        assertEquals(compose, RetainedVolumes.inventory(managed).single().name)
+        assertTrue(runCatching { RetainedVolumes.inventory(managed.replace("_content", "_foreign")) }.isFailure)
+        assertTrue(runCatching { RetainedVolumes.inventory(raw.dropLast(1) + "," + managed.drop(1)) }.isFailure)
         val path = "/api/v1.0/application-deployments/catalog-removal/volumes"
         val route = "$path/$targetId/content"
         serve(raw) { url, _ -> assertTrue(api.retainedVolumes(url, "test") is ApiResult.Transport) }

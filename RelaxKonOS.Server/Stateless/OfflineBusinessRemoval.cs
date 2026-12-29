@@ -179,7 +179,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             foreach (var grant in grants!.Skip(next))
             {
                 if (grant.Compose is { } selected && !selected.VerifyEngine(ResourcePath(grant), default)) return null;
-                if (grant.Deployment is { } deployment && !deployment.VerifyEngine(default)) return null;
+                if (grant.Deployment is { } deployment && !deployment.VerifyEngine(directory, default)) return null;
             }
             return grants;
         }
@@ -227,7 +227,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             if (grant.Deployment is { } deployment)
             {
                 using var tx = db.Database.BeginTransaction();
-                if (!Safe() || !deployment.VerifyEngine(ct) ||
+                if (!Safe() || !deployment.VerifyEngine(directory, ct) ||
                     !ApplicationDeploymentCatalogStore.CommitUninstall(directory, deployment, grant.Scope,
                         StillApproved, () => DeploymentRemovalUncertain = true) ||
                     !BusinessUninstall.Consume(db, id)) return false;

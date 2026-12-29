@@ -16,7 +16,8 @@ public sealed partial class ApplicationDeploymentsViewModel
     private static bool ValidVolume(RetainedVolumeDto row) =>
         row is { ApplicationId: var id, Key: { Length: >= 1 and <= 32 } key } && id != Guid.Empty
         && char.IsAsciiLetterLower(key[0]) && key.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '-' or '_')
-        && row.Name == "relaxkonos-ad-" + id.ToString("N")[..12] + "-" + key
+        && (row.Name == "relaxkonos-ad-" + id.ToString("N")[..12] + "-" + key
+            || row.Name == $"relaxkonos-ca-{id:N}_{key}")
         && BrowserApiRoutes.IsRemovalPlanId(row.InstanceRemovalPlanId) && row.RetiredAt != default
         && (row.LastAttempt == null || ValidVolumeReceipt(row, row.LastAttempt));
 
@@ -33,7 +34,8 @@ public sealed partial class ApplicationDeploymentsViewModel
             var rows = await _client.ListRetainedVolumesAsync();
             if (!CanTransfer) return;
             if (rows.Count == 0) { StatusText = Message(root + "empty"); return; }
-            if (!rows.All(ValidVolume) || rows.Select(r => r.Name).Distinct().Count() != rows.Count)
+            if (!rows.All(ValidVolume) || rows.Select(r => r.Name).Distinct().Count() != rows.Count ||
+                rows.Select(r => (r.ApplicationId, r.Key)).Distinct().Count() != rows.Count)
                 throw new InvalidDataException();
             var row = await SelectRetainedVolumeAsync(rows);
             if (row == null || !CanTransfer) return;

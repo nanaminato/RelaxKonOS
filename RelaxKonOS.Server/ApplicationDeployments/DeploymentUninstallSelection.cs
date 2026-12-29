@@ -49,9 +49,15 @@ internal sealed record DeploymentUninstallSelection(string PlanId, Guid Applicat
     }
 
     internal bool Matches(string server) => Valid && Fingerprint(Root(server), ApplicationId) == Snapshot;
-    internal bool VerifyEngine(CancellationToken ct)
+    internal bool VerifyEngine(string server, CancellationToken ct)
     {
-        try { return Valid && Docker.LocalDockerInventoryReader.DetachedDeploymentAsync(ApplicationId, ct).GetAwaiter().GetResult() == Engine; }
+        try
+        {
+            if (!Matches(server)) return false;
+            var claims = ApplicationDeploymentCatalogStore.ReadUninstallClaims(Root(server), ApplicationId);
+            return Docker.LocalDockerInventoryReader.DetachedDeploymentAsync(ApplicationId, ct, claims)
+                .GetAwaiter().GetResult() == Engine && Matches(server);
+        }
         catch (Exception) { return false; }
     }
 
@@ -86,6 +92,24 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         return new(review.PlanId, id, review.ExpiresAt, engine, snapshot, ticket);
     }
 
+    // The sealed pre-stop snapshot includes the complete ledger, including all claim
+    // proofs. Offline execution never needs to unlock secrets or accept names from the caller.
+    internal static DeploymentVolumeBinding[]? ReadUninstallClaims(string root, Guid id)
+    {
+        var path = Path.Combine(root, "catalog.json");
+        var current = PinnedJsonLedger.Read<Ledger>(path, Json, out var stamp);
+        if (current is not { SecretPublication: null } || stamp == null ||
+            new PinnedDirectoryReader([root]).Digest(path, stamp) != Stamp(current) ||
+            current.Applications.SingleOrDefault(a => a.Id == id) is not
+                { DesiredState: ApplicationDesiredState.Retained, CatalogTemplateId: not null } app) throw new InvalidDataException();
+        if (!app.ManagedCompose) return null;
+        if (app.ManagedComposeProof is not { Length: > 0 }) throw new InvalidDataException();
+        var claims = (current.Volumes ?? []).Where(v => v.Binding.ApplicationId == id).ToArray();
+        if (claims.Any(v => !v.Binding.ManagedCompose || !v.Binding.Valid || v.Attempts.Length != 0 ||
+            v.Proof is not { Length: > 0 })) throw new InvalidDataException();
+        return [.. claims.Select(v => v.Binding)];
+    }
+
     internal static bool CommitUninstall(string server, DeploymentUninstallSelection selection, BusinessRemovalScope scope,
         Func<bool> approved, Action starting, Action? afterDecision = null)
     {
@@ -96,7 +120,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         var current = PinnedJsonLedger.Read<Ledger>(path, Json, out var stamp);
         if (current is not { SecretPublication: null } || stamp == null ||
             current.Applications.SingleOrDefault(a => a.Id == id) is not
-                { DesiredState: ApplicationDesiredState.Retained, CatalogTemplateId: not null, ManagedCompose: false } ||
+                { DesiredState: ApplicationDesiredState.Retained, CatalogTemplateId: not null } ||
             current.Removals?.Any(r => r.Receipt.ApplicationId == id || r.Receipt.PlanId == selection.PlanId) == true ||
             new PinnedDirectoryReader([root]).Digest(path, stamp) != Stamp(current)) return false;
         var now = DateTimeOffset.UtcNow;

@@ -59,10 +59,15 @@ internal object RetainedVolumes {
             val last = if (json.isNull("lastAttempt")) null else parse(json.getJSONObject("lastAttempt"), id, key)
             val row = RetainedVolume(id, key, json.get("name") as String, json.get("instanceRemovalPlanId") as String, last)
             route(row)
-            require(row.name == "relaxkonos-ad-" + id.replace("-", "").take(12) + "-" + key && plan.matches(row.instancePlan))
+            val compact = id.replace("-", "")
+            require(plan.matches(row.instancePlan) && (row.name == "relaxkonos-ad-" + compact.take(12) + "-" + key ||
+                row.name == "relaxkonos-ca-${compact}_$key"))
             Instant.parse(json.getString("retiredAt"))
             row
-        }.also { require(it.distinctBy { row -> row.name }.size == it.size) }
+        }.also {
+            require(it.distinctBy { row -> row.name }.size == it.size)
+            require(it.distinctBy { row -> row.applicationId to row.key }.size == it.size)
+        }
     }
     fun review(text: String, row: RetainedVolume): VolumeReview {
         val json = JSONObject(text)

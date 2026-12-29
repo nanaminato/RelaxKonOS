@@ -9,6 +9,9 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 
 internal sealed partial class ApplicationDeploymentManager
 {
+    internal Func<CancellationToken, Task<LocalDockerInventoryReader>> OpenRemovalInventory { get; init; } =
+        runtime.OpenRetainedVolumeEngineAsync;
+
     private sealed record VolumeApproval(RetainedVolumeReview Review, ApplicationDeploymentCatalogStore.SelectedVolume Selection);
 
     private static IDataProtector VolumeProofs(BusinessRemovalScope scope) =>
@@ -25,7 +28,7 @@ internal sealed partial class ApplicationDeploymentManager
         budget.CancelAfter(TimeSpan.FromSeconds(20));
         try
         {
-            using var reader = await runtime.OpenRetainedVolumeEngineAsync(budget.Token);
+            using var reader = await OpenRemovalInventory(budget.Token);
             await reader.ReviewVolumeAsync(selection.Binding, budget.Token);
         }
         catch (Exception error) when (!ct.IsCancellationRequested && VolumeReadFailure(error)) { throw RemovalConflict(); }
@@ -69,7 +72,7 @@ internal sealed partial class ApplicationDeploymentManager
             RetainedVolumeOutcome outcome;
             try
             {
-                using var reader = await runtime.OpenRetainedVolumeEngineAsync(budget.Token);
+                using var reader = await OpenRemovalInventory(budget.Token);
                 outcome = await reader.RemoveDetachedVolumeAsync(binding, Reserve, budget.Token);
             }
             catch (Exception error) when (VolumeReadFailure(error))

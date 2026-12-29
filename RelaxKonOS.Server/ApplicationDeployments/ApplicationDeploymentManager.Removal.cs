@@ -25,8 +25,7 @@ internal sealed partial class ApplicationDeploymentManager
     internal async Task<CatalogRemovalReview> ReviewRemovalAsync(Guid id, BusinessRemovalScope scope, CancellationToken ct, bool uninstall = false)
     {
         var app = Retained(id);
-        await runtime.RequireDetachedAsync(id, ct);
-        var engine = uninstall ? await runtime.UninstallEngineAsync(id, ct) : null;
+        var engine = await VerifyRemovalAsync(app, uninstall, ct);
         var approval = InspectRemoval(app, scope, null, null, ct, engine);
         return approval.Review with { Proof = Proofs(scope, uninstall)
             .Protect(JsonSerializer.Serialize(approval)) };
@@ -57,8 +56,7 @@ internal sealed partial class ApplicationDeploymentManager
         var approval = Confirm(id, scope, request, true);
         if (approval.Review.ExpiresAt <= DateTimeOffset.UtcNow) throw RemovalConflict();
         var app = Retained(id);
-        await runtime.RequireDetachedAsync(id, ct);
-        var engine = await runtime.UninstallEngineAsync(id, ct);
+        var engine = await VerifyRemovalAsync(app, true, ct);
         return InspectRemoval(app, scope, approval, null, ct, engine).Selection ?? throw RemovalConflict();
     }
 
@@ -71,7 +69,7 @@ internal sealed partial class ApplicationDeploymentManager
         if (catalog.RemovalReceipt(id, review.PlanId, scope) is { } prior) return prior;
         if (review.ExpiresAt <= DateTimeOffset.UtcNow) throw RemovalConflict();
         var app = Retained(id);
-        await runtime.RequireDetachedAsync(id, ct);
+        await VerifyRemovalAsync(app, false, ct);
         InspectRemoval(app, scope, approval, authorized, ct);
         return catalog.RemovalReceipt(id, review.PlanId, scope) ?? throw RemovalConflict();
     }
@@ -81,10 +79,38 @@ internal sealed partial class ApplicationDeploymentManager
         var app = catalog.Find(id) ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ApplicationNotFound, 404);
         if (app is not { DesiredState: ApplicationDesiredState.Retained, CurrentRevisionId: not null,
             CatalogTemplateId: not null, CatalogTemplateVersion: not null, SourceKind: ApplicationSourceKind.Image,
-            ManagedCompose: false, ContainerId: null, ContainerName: null, SiteId: null, SiteInstanceId: null,
+            ContainerId: null, ContainerName: null, SiteId: null, SiteInstanceId: null,
             Domain: null, PublishedRoute: null } || operations.GetActive(id) is not null || operations.HasUnresolvedOutcome(id))
             throw RemovalConflict();
         return app;
+    }
+
+    private ManagedComposeBinding OriginalBinding(ApplicationRecord app)
+    {
+        if (app.CurrentRevisionId is not { } id || catalog.FindRevision(id) is not { ManagedImages: not null } revision ||
+            secrets.ReadCompose(app, revision) is not { } binding) throw RemovalConflict();
+        return binding;
+    }
+
+    private async Task<string?> VerifyRemovalAsync(ApplicationRecord app, bool uninstall, CancellationToken ct)
+    {
+        if (!app.ManagedCompose)
+        {
+            await runtime.RequireDetachedAsync(app.Id, ct);
+            return uninstall ? await runtime.UninstallEngineAsync(app.Id, ct) : null;
+        }
+        var binding = OriginalBinding(app);
+        var claims = catalog.ComposeClaims(binding, secrets);
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(TimeSpan.FromSeconds(20));
+        try
+        {
+            using var inventory = await OpenRemovalInventory(budget.Token);
+            var engine = await inventory.CheckComposeRetirementAsync(app.Id, claims, budget.Token);
+            if (engine != binding.Engine) throw RemovalConflict();
+            return uninstall ? engine : null;
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested && VolumeReadFailure(error)) { throw RemovalConflict(); }
     }
 
     private Approval InspectRemoval(ApplicationRecord expected, BusinessRemovalScope scope, Approval? approval,
@@ -105,7 +131,9 @@ internal sealed partial class ApplicationDeploymentManager
                         && r.CatalogTemplateVersion == app.CatalogTemplateVersion)
                     || revisions.Any(r => r.SourceKind != ApplicationSourceKind.Image || r.SiteId != null))
                     throw RemovalConflict();
-                var volumes = revisions.SelectMany(r => r.Volumes).Concat(app.Volumes).Select(v => v.Name).Distinct().Count();
+                var volumes = app.ManagedCompose
+                    ? catalog.ComposeClaims(OriginalBinding(app), secrets).Length
+                    : revisions.SelectMany(r => r.Volumes).Concat(app.Volumes).Select(v => v.Name).Distinct().Count();
                 foreach (var field in revisions.SelectMany(r => r.Configuration).Concat(app.Configuration).Where(f => f.IsSecret))
                     if (!secrets.Has(id, field.Name, field.SecretVersion)) throw RemovalConflict();
                 var inputs = secrets.InspectRetained(id);
