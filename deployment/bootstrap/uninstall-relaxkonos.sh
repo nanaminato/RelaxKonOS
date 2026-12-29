@@ -1351,6 +1351,8 @@ remove_system_data() {
   # are already gone. A normal reinstall must be able to reuse this data.
   mark_uninstalled
   confirm_purge_step data
+  # Report the approval even if the first local purge action subsequently fails.
+  printf approved >&3 || exit 66
   check_samba_scope
   check_fixed_proxy remove || exit 70
   # Do not delete the reinstallation identity as a side effect of a
@@ -1561,6 +1563,7 @@ exec {reader}<&"${SYSTEM_PLAN[0]}" {writer}>&"${SYSTEM_PLAN[1]}"
 if [[ -n $resume_plan ]]; then printf '%s\n' "$prior_receipt" >&"$writer"; fi
 status=0
 result=0
+data_approval=
 IFS= read -r -t 30 -n 16384 -u "$reader" line || exit 66
 [[ $line == "plan "* ]] || exit 66
 plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "${REMOVE_COMPONENTS:-none}" "$business_csv" "${line#plan }" <<'PY'
@@ -1601,6 +1604,9 @@ for step in "${steps[@]}"; do
   if [[ $step == components ]]; then
     confirmation=$(set -e; system_uninstall_step "$step")
     result=$?
+  elif [[ $step == data ]]; then
+    data_approval=$(set -e; system_uninstall_step data 3>&1 >&2)
+    result=$?
   else
     (set -e; system_uninstall_step "$step")
     result=$?
@@ -1629,9 +1635,9 @@ if [[ $line != "receipt "* ]]; then
 fi
 wait "$coordinator" || status=$?
 (( (result == 0 && status == 0) || (result != 0 && status == 66) )) || exit 66
-python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$REMOVE_COMPONENTS" "$resume_plan" "$result" "$step" "$business_csv" "${line#receipt }" <<'PY' || exit 66
+python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$REMOVE_COMPONENTS" "$resume_plan" "$result" "$step" "$business_csv" "$data_approval" "${line#receipt }" <<'PY' || exit 66
 import json, sys
-plan, revision, guardian, retention, components, resume, result, last, targets, line = sys.argv[1:]
+plan, revision, guardian, retention, components, resume, result, last, targets, data_approval, line = sys.argv[1:]
 receipt = json.loads(line)
 expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
             ("independence","VerifyRetainedIndependence",plan)]
@@ -1649,6 +1655,8 @@ def require(ok):
     if not ok:
         sys.exit(66)
 require(receipt["planId"] == plan and receipt["planRevision"] == revision and receipt["succeeded"] is (result == "0"))
+require(data_approval in ("", "approved") and receipt.get("recoveryMaterialPreserved") is (not data_approval))
+require(result != "0" or bool(data_approval) == (retention == "delete"))
 groups = {"Completed":[], "Failed":[], "NotExecuted":[]}
 status = "Completed"
 for name, stage, target in expected:

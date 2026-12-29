@@ -1135,7 +1135,7 @@ function Read-RetryGrant {
     return $grant
 }
 
-function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] $Resumed) {
+function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] $Resumed, [switch] $DataApproved) {
     $targets = @{
         freeze = "FreezeConflictingWrites/$($Plan.planId)"
         revision = "ReverifyPlanRevision/$($Plan.revision)"
@@ -1151,6 +1151,8 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] 
         if ($target -cne 'browser.bookmarks') { $targets[$target] = "ProcessExplicitBusinessData/$target" }
     }
     if ($Receipt.planId -cne $Plan.planId -or $Receipt.planRevision -cne $Plan.revision -or
+        ($Completed -eq $Steps.Count -and [bool]$DataApproved -ne ($Steps -ccontains 'data')) -or
+        $Receipt.recoveryMaterialPreserved -isnot [bool] -or $Receipt.recoveryMaterialPreserved -eq [bool]$DataApproved -or
         $Receipt.succeeded -isnot [bool] -or $Receipt.succeeded -ne ($Completed -eq $Steps.Count)) {
         throw 'Mismatched uninstall receipt.'
     }
@@ -1201,6 +1203,7 @@ function Invoke-RemovalPlan($Process) {
     $steps += 'programs'
     if ($RemoveData) { $steps += 'data' }
     $completed = 0
+    $dataApproved = $false
     $failure = $null
     foreach ($step in $steps) {
         $line = Read-PlanLine $Process
@@ -1247,6 +1250,8 @@ function Invoke-RemovalPlan($Process) {
                     if ($RemoveData) {
                         $Process.StandardInput.WriteLine("$step ready")
                         if ((Read-PlanLine $Process) -cne "$step approved") { throw 'Platform purge safety changed.' }
+                        # A subsequent failure cannot undo the approval already received.
+                        if ($step -ceq 'data') { $dataApproved = $true }
                         Assert-RemovalScope $step
                     }
                     switch ($step) {
@@ -1273,7 +1278,7 @@ function Invoke-RemovalPlan($Process) {
     if (-not $line.StartsWith('receipt ') -or -not $Process.WaitForExit(30000) -or
         $Process.ExitCode -ne $expectedCode -or $Process.StandardOutput.ReadToEnd().Length) { throw 'Missing final uninstall receipt.' }
     $receipt = $line.Substring(8) | ConvertFrom-Json
-    Assert-PlanReceipt $receipt $plan $steps $completed -Resumed:([bool]$ResumePlan -and $componentBatch -cne 'none')
+    Assert-PlanReceipt $receipt $plan $steps $completed -DataApproved:$dataApproved -Resumed:([bool]$ResumePlan -and $componentBatch -cne 'none')
     $firstProgram = if ($choice -eq 'remove') { 'guardian' } else { 'programs' }
     $drift = if ($Mode -eq 'windowsSystem') { 'uninstall.system_purge_drift' } else { 'uninstall.user_purge_drift' }
     # A denied approval precedes the first removal. Exceptions during removal

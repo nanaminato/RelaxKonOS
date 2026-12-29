@@ -45,7 +45,7 @@ $verify = $ast.Find({ param($node) $node -is [Management.Automation.Language.Fun
 $plan = @{planId='uplan-' + [guid]::NewGuid().ToString('N');revision='a' * 64}
 $actions = @('freeze','revision','independence','guardian','programs','data')
 $execution = @{
-    planId=$plan.planId; planRevision=$plan.revision; succeeded=$false
+    planId=$plan.planId; planRevision=$plan.revision; succeeded=$false; recoveryMaterialPreserved=$true
     completed=@(
         @{stage='FreezeConflictingWrites';targetId=$plan.planId;status='Completed'}
         @{stage='ReverifyPlanRevision';targetId=$plan.revision;status='Completed'}
@@ -61,6 +61,9 @@ foreach ($mutate in @(
     { param($r) $r.planId = 'other' }
     { param($r) $r.planRevision = 'other' }
     { param($r) $r.succeeded = $true }
+    { param($r) $r.recoveryMaterialPreserved = $false }
+    { param($r) $r.recoveryMaterialPreserved = 'true' }
+    { param($r) $r.PSObject.Properties.Remove('recoveryMaterialPreserved') }
     { param($r) $r.completed[3].errorCode = 'failed' }
     { param($r) $r.failed[0].status = 'Completed' }
     { param($r) $r.failed[0].targetId = 'platform.data' }
@@ -74,14 +77,28 @@ foreach ($mutate in @(
     try { Assert-PlanReceipt $record $plan $actions 4 } catch { $denied = $true }
     if (-not $denied) { throw "Wrong platform receipt accepted ($mutate)" }
 }
-Write-Output 'PASS platform failure receipt and nine refused plan or checkpoint mutations'
+Write-Output 'PASS platform failure receipt and twelve refused plan or checkpoint mutations'
+
+# A failed data action alone cannot tell us whether the coordinator approved it.
+$late = $json | ConvertFrom-Json
+$late.completed += @{stage='RemovePrograms';targetId='platform.binaries';status='Completed'}
+$late.failed = @(@{stage='CleanPlatformData';targetId='platform.data';status='Failed'})
+$late.notExecuted = @()
+foreach ($approved in @($false,$true)) {
+    $late.recoveryMaterialPreserved = !$approved
+    Assert-PlanReceipt $late $plan $actions 5 -DataApproved:$approved
+    $late.recoveryMaterialPreserved = $approved
+    try { Assert-PlanReceipt $late $plan $actions 5 -DataApproved:$approved; throw 'Contradictory purge evidence accepted.' }
+    catch { if ($_.Exception.Message -cne 'Mismatched uninstall receipt.') { throw } }
+}
+Write-Output 'PASS Windows data failure distinguishes denied purge from failure after approval'
 
 # A failed retry still carries a completed, non-replayed action from the prior process.
 $plan.components = 'mihomo'
 $actions = @('freeze','revision','independence','verify-components','programs')
 $skipped = @{stage='ProcessExplicitComponents';targetId='batch.mihomo';status='SkippedAlreadyCompleted';errorCode=$null}
 $early = @{
-    planId=$plan.planId; planRevision=$plan.revision; succeeded=$false
+    planId=$plan.planId; planRevision=$plan.revision; succeeded=$false; recoveryMaterialPreserved=$true
     completed=@($execution.completed[0],$skipped)
     failed=@(@{stage='ReverifyPlanRevision';targetId=$plan.revision;status='Failed'})
     notExecuted=@(

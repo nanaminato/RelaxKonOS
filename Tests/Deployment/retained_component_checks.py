@@ -144,7 +144,7 @@ for name,stage,target in steps:
     else:
         assert result == name+" "+(revision if name=="revision" else "ok")
         done.append(dict(stage=stage,targetId=target,status="Completed"))
-print("receipt",json.dumps(dict(planId=plan,planRevision=revision,succeeded=not failed,recoveryMaterialPreserved=not data_approved,
+print("receipt",json.dumps(dict(planId=plan,planRevision=revision,succeeded=not failed,recoveryMaterialPreserved=data_approved if (root/"invert").exists() else not data_approved,
                                  completed=done,failed=failed,notExecuted=pending)))
 sys.exit(66 if failed else 0)
 """
@@ -371,6 +371,17 @@ echo guardian-uninstall-ok
                         if line.startswith("uninstall-execution ")]
             self.assertEqual(receipt["succeeded"], expected == 0)
             return receipt
+
+    def test_refuse_false_preservation_after_data_denial(self):
+        (self.root / "block-data").touch()
+        (self.root / "invert").touch()
+        self.assertIsNone(self.uninstall("--remove-data", expected=66))
+        self.assertEqual(self.database.read_text(), "ownership")
+
+    def test_refuse_claim_of_preservation_after_purge(self):
+        (self.root / "invert").touch()
+        self.assertIsNone(self.uninstall("--remove-data", expected=66))
+        self.assertFalse(self.data.exists())
 
     def test_coordinator_cannot_request_data_before_freeze(self):
         (self.root / "wrong-step").touch()

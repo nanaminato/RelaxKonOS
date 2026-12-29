@@ -1191,6 +1191,8 @@ user_uninstall_step() {
       [[ $retention == delete && $confirmed == true ]] || return 1
       assert_manifest_scope "$retention" remaining
       confirm_purge_step data || return 1
+      # Preserve the approval signal across a failure in the remaining actions.
+      printf approved >&3 || return 1
       if [[ $choice == remove ]]; then guardian_owned || return 1; fi
       user_identity purge || return 1
       ;;
@@ -1213,7 +1215,7 @@ uninstall() {
     [[ $confirmed == true ]] || fail "deleting data requires explicit confirmation"
   fi
   assert_manifest_scope "$retention"
-  local last_browser=
+  local last_browser= data_approval=
   local -a steps=(freeze revision independence)
   if [[ $bookmark_authorization != none ]]; then steps+=(bookmarks); fi
   if [[ $history_authorization != none ]]; then steps+=(browser.history); fi
@@ -1263,7 +1265,12 @@ PY
       break
     fi
     [[ $line == "$step" ]] || exit 66
-    if (user_uninstall_step "$step"); then
+    if [[ $step == data ]]; then
+      data_approval=$(user_uninstall_step data 3>&1 >&2) || result=66
+    else
+      (user_uninstall_step "$step") || result=66
+    fi
+    if (( result == 0 )); then
       if [[ $step == revision ]]; then
         printf 'revision %s\n' "$removal_revision" >&"$writer"
       else
@@ -1271,7 +1278,6 @@ PY
         printf '%s ok\n' "$step" >&"$writer"
       fi
     else
-      result=66
       printf '%s failed\n' "$step" >&"$writer"
       break
     fi
@@ -1281,9 +1287,9 @@ PY
   fi
   wait "$coordinator" || status=$?
   [[ $status == "$result" ]] || exit 66
-  python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "$browser_selection" "${line#receipt }" <<'PY' || exit 66
+  python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "$browser_selection" "$data_approval" "${line#receipt }" <<'PY' || exit 66
 import json, sys
-plan, revision, guardian, retention, result, last, authorization, line = sys.argv[1:]
+plan, revision, guardian, retention, result, last, authorization, data_approval, line = sys.argv[1:]
 receipt = json.loads(line)
 expected = [("freeze","FreezeConflictingWrites",plan), ("revision","ReverifyPlanRevision",revision),
             ("independence","VerifyRetainedIndependence",plan)]
@@ -1303,6 +1309,8 @@ def require(ok):
     if not ok:
         sys.exit(66)
 require(receipt["planId"] == plan and receipt["planRevision"] == revision and receipt["succeeded"] is (result == "0"))
+require(data_approval in ("", "approved") and receipt.get("recoveryMaterialPreserved") is (not data_approval))
+require(result != "0" or bool(data_approval) == (retention == "delete"))
 groups = {"Completed":[], "Failed":[], "NotExecuted":[]}
 status = "Completed"
 for name, stage, target in expected:

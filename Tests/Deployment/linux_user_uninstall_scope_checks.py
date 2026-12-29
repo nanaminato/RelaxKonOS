@@ -77,7 +77,7 @@ for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision
             failed = dict(stage=stage,targetId=target,status='Failed',errorCode='uninstall.user_purge_drift')
             skipped = dict(stage='CleanPlatformData',targetId='platform.data',status='NotExecuted')
             print('receipt', json.dumps(dict(planId=plan, planRevision=revision, succeeded=False,
-                   recoveryMaterialPreserved=True,completed=completed,failed=[failed],notExecuted=[skipped])))
+                   recoveryMaterialPreserved=not (home/'invert').exists(),completed=completed,failed=[failed],notExecuted=[skipped])))
             sys.exit(66)
         if step == 'programs' and (home/'other-step').exists():
             print('data approved', flush=True)
@@ -89,7 +89,7 @@ for step, stage, target in [('freeze','FreezeConflictingWrites',plan),('revision
     if reply != step+' '+(revision if step == 'revision' else 'ok'):
         sys.exit(66)
     completed.append(dict(stage=stage,targetId=target,status='Completed'))
-print('receipt', json.dumps(dict(planId=plan,planRevision=revision,succeeded=True,recoveryMaterialPreserved=False,completed=completed,failed=[],notExecuted=[])))
+print('receipt', json.dumps(dict(planId=plan,planRevision=revision,succeeded=True,recoveryMaterialPreserved=(home/'invert').exists(),completed=completed,failed=[],notExecuted=[])))
 """)
         self.server.write_text("""#!/bin/bash
 set -eu
@@ -123,6 +123,21 @@ echo purge-check-ok
         self.assertEqual(self.record.exists(), expected != 0)
         self.assertEqual(self.server.exists(), expected != 0)
         return result
+
+    def test_invalid_preservation_refuses_retry(self):
+        (self.home / "deny").touch()
+        (self.home / "invert").touch()
+        result = self.purge(66)
+        self.assertNotIn(b"uninstall-execution ", result.stdout)
+        self.assertFalse((self.home / "state/run/uninstall-retry.json").exists())
+
+    def test_invalid_preservation_after_approval(self):
+        (self.home / "invert").touch()
+        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                capture_output=True, env=self.env, timeout=10)
+        self.assertFalse(self.record.exists())
+        self.assertEqual(result.returncode, 66, result.stderr)
+        self.assertNotIn(b"uninstall-execution ", result.stdout)
 
     def test_retry_requires_the_same_private_receipt(self):
         blocked = self.home / "deny"

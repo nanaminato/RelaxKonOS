@@ -47,7 +47,7 @@ foreach ($bad in @(
 Write-Output 'PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit'
 $plan = @{planId='plan'; revision='revision'}
 $steps = @($prior,$target,'programs')
-$receipt = @{planId='plan'; revision='revision'; planRevision='revision'; succeeded=$true; failed=@(); notExecuted=@()
+$receipt = @{planId='plan'; revision='revision'; planRevision='revision'; succeeded=$true; recoveryMaterialPreserved=$true; failed=@(); notExecuted=@()
     completed=@(
         @{stage='ProcessExplicitBusinessData';targetId=$prior;status='Completed'},
         @{stage='ProcessExplicitBusinessData';targetId=$target;status='Completed'},
