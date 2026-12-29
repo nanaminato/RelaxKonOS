@@ -1,0 +1,4 @@
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal

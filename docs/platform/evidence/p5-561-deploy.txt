@@ -1,0 +1,6 @@
+PASS: the personal server starts without inheriting deployment handles and keeps a verifiable runtime record.
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS: 117 Windows deployment payload checks. No live services changed.
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks

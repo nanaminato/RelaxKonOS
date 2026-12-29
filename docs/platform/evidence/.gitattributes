@@ -516,3 +516,5 @@ p5-558-linux-pass.txt -text whitespace=cr-at-eol
 p5-559-win-pass.txt -text whitespace=cr-at-eol
 p5-560-win-pass.txt -text whitespace=cr-at-eol
 p5-560-personal.txt -text whitespace=cr-at-eol
+p5-561-handoff7.txt -text whitespace=cr-at-eol
+p5-561-deploy.txt -text whitespace=cr-at-eol
