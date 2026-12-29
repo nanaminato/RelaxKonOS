@@ -2111,7 +2111,7 @@ function Test-InboundCredentialUninstall {
         Invoke-Draft DELETE $item @{confirmed=$true;expectedRevision=$live.removalRevision} proxy_server.credential_changed
         $fresh = Invoke-CertificateFixtureRequest GET $base | Where-Object name -ceq online
         Invoke-Draft DELETE $item @{confirmed=$true;expectedRevision=$fresh.removalRevision}
-        Write-Output 'PASS WindowsSystem inbound online delete, bare request and rotated revision refusal'
+        Write-Output 'PASS WindowsSystem inbound online delete of a disabled access record, bare request and rotated revision refusal'
         $route = "$base/$($target.id)/uninstall"
         Invoke-CertificateFixtureRequest POST "$base/$($other.id)/uninstall/review" $null 409
         $review = Invoke-CertificateFixtureRequest POST "$route/review"
@@ -2134,8 +2134,32 @@ function Test-InboundCredentialUninstall {
             $target = @{id=[guid]::NewGuid();name='Retired';protocol='trojan';listenAddress='127.0.0.1';listenPort=24444
                 publicHost='retired.example.com';publicPort=24444;serverName='retired.example.com';certificateId=$leaf.id;enabled=$false}
             $change = @{expectedRevision=$config.revision;subscriptionBaseUrl=$config.subscriptionBaseUrl;inbounds=@($keptInbound,$target)}
+            $temporary = $target.Clone()
+            $temporary.id = [guid]::NewGuid()
+            $temporary.name = 'Temporary'
+            $temporary.listenPort = 24445
+            $initial = $change.Clone()
+            $initial.inbounds = @($keptInbound,$target,$temporary)
+            Invoke-Draft PUT proxy-server/configuration $initial
+            $before = (Invoke-CertificateFixtureRequest GET proxy-server/configuration).configuration
+            if ($before.inbounds.Count -ne 3 -or $before.inbounds[0].id -ne $keptInbound.id -or
+                $before.inbounds[1].id -ne $target.id -or $before.inbounds[2].id -ne $temporary.id) { throw 'Missing temporary draft.' }
+            Invoke-Draft PUT proxy-server/configuration $change proxy_server.revision_conflict
+            $change.expectedRevision = $before.revision
+            $invalid = $change.Clone()
+            $invalid.inbounds = @($target,$temporary)
+            Invoke-Draft PUT proxy-server/configuration $invalid proxy_server.inbound_has_credentials
+            $unchanged = (Invoke-CertificateFixtureRequest GET proxy-server/configuration).configuration
+            if ((ConvertTo-Json $before -Depth 20) -cne (ConvertTo-Json $unchanged -Depth 20)) { throw 'Rejected change mutated configuration.' }
             Invoke-Draft PUT proxy-server/configuration $change
+            $after = (Invoke-CertificateFixtureRequest GET proxy-server/configuration).configuration
+            $before.revision++
+            $before.inbounds = @($before.inbounds[0],$before.inbounds[1])
+            $survivors = @(Invoke-CertificateFixtureRequest GET $base)
+            if ((ConvertTo-Json $before -Depth 20) -cne (ConvertTo-Json $after -Depth 20) -or $survivors.Count -ne 2 -or
+                $draftId -notin $survivors.id -or $other.id -notin $survivors.id) { throw 'Online draft removal changed another record.' }
             if ((Invoke-CertificateFixtureRequest GET "certificates/$($leaf.id)").deletionReview) { throw 'Draft failed to retain certificate.' }
+            Write-Output 'PASS WindowsSystem online draft removal by configuration revision preserved siblings, both access records and certificate reference after stale and linked rejection'
             Invoke-CertificateFixtureRequest POST "proxy-server/drafts/$inbound/uninstall/review" $null 409
             $route = "proxy-server/drafts/$($target.id)/uninstall"
             $review = Invoke-CertificateFixtureRequest POST "$route/review"

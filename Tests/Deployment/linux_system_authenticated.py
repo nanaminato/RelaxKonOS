@@ -1183,7 +1183,7 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
         changed, = [item for item in api(credentials) if item["name"] == "online"]
         mutation(live, dict(confirmed=True, expectedRevision=changed["removalRevision"]), "DELETE")
         assert len(api(credentials)) == 2
-        print("PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one draft", flush=True)
+        print("PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one disabled access record", flush=True)
         selected = rows["offline"]["id"]
         other = rows["retained"]["id"]
         route = credentials + "/" + selected + "/uninstall/"
@@ -1214,8 +1214,21 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
             change = dict(expectedRevision=config["revision"], subscriptionBaseUrl=config["subscriptionBaseUrl"],
                           inbounds=[kept, dict(kept, id=selected, name="Retired", listenPort=24444,
                                     publicHost="retired.example.com", serverName="retired.example.com", certificateId=leaf["id"])])
+            temporary = dict(change["inbounds"][1], id=str(uuid.uuid4()), name="Temporary", listenPort=24445)
+            mutation(base + "configuration", dict(change, inbounds=[*change["inbounds"], temporary]), "PUT")
+            before = api(base + "configuration")["configuration"]
+            assert [row["id"] for row in before["inbounds"]] == [inbound, selected, temporary["id"]]
+            mutation(base + "configuration", change, "PUT", "proxy_server.revision_conflict")
+            change["expectedRevision"] = before["revision"]
+            mutation(base + "configuration", dict(change, inbounds=before["inbounds"][1:]), "PUT",
+                     "proxy_server.inbound_has_credentials")
+            assert api(base + "configuration")["configuration"] == before
             mutation(base + "configuration", change, "PUT")
+            after = api(base + "configuration")["configuration"]
+            assert after == dict(before, revision=before["revision"] + 1, inbounds=before["inbounds"][:2])
+            assert {row["id"] for row in api(credentials)} == {extra["retainedDraft"], other}
             assert api("certificates/" + leaf["id"])["deletionReview"] is None
+            print("PASS LinuxSystem online draft removal by configuration revision preserved siblings, both access records and certificate reference after stale and linked rejection", flush=True)
             api(base + "drafts/" + inbound + "/uninstall/review", expected=409, method="POST")
             route = base + "drafts/" + selected + "/uninstall/"
             review = api(route + "review", method="POST")
