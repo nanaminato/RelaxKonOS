@@ -1,0 +1,2 @@
+PASS WindowsSystem stateless505 bundle, acceptance script and 1434 manifest files verified
+PASS Windows VM test staging removed and system install, services and test accounts absent

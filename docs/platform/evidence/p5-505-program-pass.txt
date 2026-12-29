@@ -1,0 +1,6 @@
+PASS WindowsSystem stateless505 bundle, acceptance script and 1434 manifest files verified
+PASS windowsSystem installed engine refused retain and purge with locked recovery copy, health and state preserved
+PASS windowsSystem real sharing violation after release detachment, platform services absent, data cleanup skipped uplan-dc5f3e6df26f4cf9b0045c81a9c4cd78
+PASS windowsSystem same version replaced incomplete payload, original identity and marker retained
+PASS late data change refused after program removal, original identity reinstalled, change operation
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data uplan-00af796ceee94f688ae8ff5a089f80f1
