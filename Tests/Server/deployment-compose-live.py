@@ -12,6 +12,7 @@ import tarfile
 import time
 import uuid
 
+retirement = Path('/opt/test-catalog-handoff').is_file()
 worker = runpy.run_path('/opt/template-worker.py')
 entrypoint = ['/usr/bin/python3', '-IS', '-c', r'''
 import _socket as sock
@@ -90,12 +91,14 @@ def configure(env):
     compose = Path('/var/lib/relaxkonos/docker-compose')
     compose.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chown(compose, 1101, 1101)
+    if retirement:
+        env.update(Storage__DatabasePath='/opt/state/server/relaxkonos.db')
     env.update(HOME=str(profile), ApplicationDeployments__EnableManagedComposePreview='true',
                ApplicationDeployments__HealthCheckIntervalSeconds='1', ApplicationDeployments__HealthCheckTimeoutSeconds='15')
 
 
 def verify(api, docker, restart, data, repository, calls, env, handoff, *, digest):
-    assert data.resolve() == Path('/opt/server/data')
+    assert data.resolve() == Path('/opt/state/server' if retirement else '/opt/server/data')
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
     assert re.fullmatch(r'127\.0\.0\.1:\d+/demo', repository)
@@ -105,6 +108,8 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
 
     def setup():
         web = dict(id='web', imageReference=image, containerPort=8080, volumes=[], dependsOn=['db'])
+        if retirement:
+            web['volumes'] = [dict(name='content', containerPath='/content', readOnly=False)]
         db = dict(id='db', imageReference=image, containerPort=5432, dependsOn=[],
                   volumes=[dict(name='storage', containerPath='/state', readOnly=False)])
         field = dict(id='password', type='secret', required=True,
@@ -162,6 +167,8 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     restart(offline=setup)
     print('PASS private managed engine', docker('version', '--format', '{{.Server.Version}}'),
           'Compose', docker('compose', 'version', '--short'), 'image', digest, flush=True)
+    if retirement:
+        return verify_retirement(api, docker, restart, data, image, install, wait, visit, handoff)
     path, revision, volume, marker, ids, operation = install('managed-duo', 18089)
     print('PASS managed two-service template stored a marker through HTTP in an unpublished database', flush=True)
     restart()
@@ -275,3 +282,109 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     assert proof() == original and visit(18089) == marker
     assert len(set(ids) & set(docker('ps', '-q', '--no-trunc').splitlines())) == 1
     print('PASS healthy same-name database replacement left the original Compose receipt fenced and marker intact', flush=True)
+
+
+def verify_retirement(api, docker, restart, data, image, install, wait, visit, handoff):
+    assert data.resolve() == Path('/opt/state/server')
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    root = data/'application-deployments'
+    inventory = 'application-deployments/catalog-removal/volumes'
+
+    def retain(path):
+        wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE', expected=202, key=uuid.uuid4().hex))
+        assert api(path)['application']['desiredState'].lower() == 'retained'
+
+    def review(path, name, revision):
+        row = api(path+'/catalog-removal/review', method='POST')
+        assert row['name'] == name and row['revisionId'] == revision and row['applicationId'] == path.split('/')[-1]
+        assert row['secretVersionCount'] == 1 and row['preservedVolumeCount'] == 2 and row['revisionCount'] == 1
+        return dict(review=row, confirmedName=name, confirmedApplicationId=row['applicationId'])
+
+    def location(name):
+        mount = Path(docker('volume', 'inspect', '--format', '{{.Mountpoint}}', name)).resolve(strict=True)
+        assert mount == Path('/var/lib/rk-docker/volumes')/name/'_data'
+        return mount
+
+    def verify_removed(path, receipt, expected):
+        aid = receipt['applicationId']
+        assert receipt == api(path+'/catalog-removal/receipts/'+receipt['planId'])
+        api(path, expected=404)
+        ledger = json.loads((root/'catalog.json').read_bytes())
+        assert not any(row['applicationId'] == aid for row in ledger['revisions'])
+        assert not any(row['application']['id'] == aid for row in ledger['receipts'])
+        assert not any(row['applicationId'] == aid for row in json.loads((root/'secrets.json').read_bytes())['entries'])
+        rows = [r for r in api(inventory) if r['applicationId'] == aid]
+        assert {r['name'] for r in rows} == expected and len(rows) == 2
+        assert all(r['instanceRemovalPlanId'] == receipt['planId'] and not r['lastAttempt'] for r in rows)
+
+    path, revision, db, marker, ids, operation = install('retire-duo', 18089)
+    other, rev2, db2, marker2, live, op2 = install('keep-duo', 18090)
+    aid = operation['applicationId']
+    project = 'relaxkonos-ca-'+uuid.UUID(aid).hex
+    assert db == project+'_storage'
+    web = project+'_content'
+    pids = docker('inspect', '--format', '{{.State.Pid}}', *live)
+    assert visit(18089) == marker and visit(18090) == marker2
+    api(path+'/catalog-removal/review', method='POST', expected=409)
+    retain(path)
+    restart()
+    assert api(inventory) == [] and sorted(docker('ps', '-aq', '--no-trunc').splitlines()) == sorted(live)
+    route = path+'/catalog-removal/'
+    stale = review(path, 'retire-duo', revision)
+    handoff(lambda active: api(route+'apply', stale, expected=409 if active else 403))
+    body = review(path, 'retire-duo', revision)
+    api(route+'apply', dict(body, review=dict(body['review'], preservedVolumeCount=1)), expected=409)
+    for source in (db, str(location(web))):
+        cid = docker('create', '--network=none', '-v', source+':/hold:ro', image)
+        api(route+'apply', body, expected=409)
+        api(route+'review', method='POST', expected=409)
+        assert docker('rm', cid) == cid
+    extra = docker('volume', 'create', '--label', 'com.docker.compose.project='+project, project+'_foreign')
+    assert extra == project+'_foreign'
+    api(route+'apply', body, expected=409)
+    assert docker('volume', 'rm', extra) == extra
+    print('PASS managed retirement blocked stale controller, altered count, stopped volume and bind consumers and additional project volume', flush=True)
+
+    receipt = api(route+'apply', body)
+    assert receipt == api(route+'apply', body)
+    restart()
+    verify_removed(path, receipt, {db, web})
+    assert (location(db)/'marker.db').is_file() and visit(18090) == marker2
+    assert docker('inspect', '--format', '{{.State.Pid}}', *live) == pids
+    print('PASS managed online retirement removed one definition and encrypted versions, preserved both original volumes and live neighbor', flush=True)
+
+    single = inventory+'/'+aid+'/storage/'
+    selected = api(single+'review', method='POST')
+    assert selected['name'] == db and selected['instanceRemovalPlanId'] == receipt['planId']
+    confirm = dict(review=selected, confirmedApplicationId=aid, confirmedVolumeName=db)
+    api(single+'apply', dict(confirm, confirmedVolumeName=web), expected=409)
+    network = docker('network', 'create', '--label', 'com.docker.compose.project='+project, 'retirement-test')
+    api(single+'apply', confirm, expected=409)
+    docker('network', 'rm', network)
+    holder = docker('create', '--network=none', '-v', str(location(db))+':/hold:ro', image)
+    api(single+'apply', confirm, expected=409)
+    assert docker('rm', holder) == holder
+    done = api(single+'apply', confirm)
+    assert done['outcome'].lower() == 'removed' and api(single+'apply', confirm) == done
+    restart()
+    assert api(single+'receipts/'+done['planId']) == done
+    assert db not in docker('volume', 'ls', '-q').splitlines() and location(web).is_dir() and visit(18090) == marker2
+    print('PASS managed storage volume deleted separately after network and bind checks with durable receipt and untouched web volume', flush=True)
+
+    retain(other)
+    second = review(other, 'keep-duo', rev2)
+    second_id = op2['applicationId']
+    web2 = 'relaxkonos-ca-'+uuid.UUID(second_id).hex+'_content'
+
+    def stopped(check):
+        holder = docker('create', '--network=none', '-v', db2+':/hold:ro', image)
+        check(False)
+        assert docker('rm', holder) == holder
+        check(True)
+        print('PASS stopped Core refused managed approval while another container referenced the database volume', flush=True)
+
+    offline = runpy.run_path('/opt/handoff.py')['verify_handoff']
+    receipt2 = offline(api, docker, restart, other+'/catalog-removal/', second, second_id, image, stopped)
+    verify_removed(other, receipt2, {db2, web2})
+    assert (location(db2)/'marker.db').is_file() and location(web2).is_dir() and location(web).is_dir()
+    print('PASS managed offline retirement consumed one approval, preserved both claims and the unrelated retained volume', flush=True)

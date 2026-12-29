@@ -454,7 +454,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     assert marker.read_bytes() == content and secret.read_text() == value
 
 
-def verify_handoff(api, docker, restart, route, immediate, aid, image):
+def verify_handoff(api, docker, restart, route, immediate, aid, image, check_detached=None):
     assert offline_test and root.parent == Path('/opt/state/server')
     authorize = route+'uninstall/authorize'
     revoke = 'application-deployments/catalog-removal/uninstall/revoke'
@@ -497,6 +497,8 @@ def verify_handoff(api, docker, restart, route, immediate, aid, image):
                    '--label', 'relaxkonos.application-id='+aid, image)
     check(code, False)
     assert docker('rm', drift) == drift
+    if check_detached:
+        check_detached(lambda expected: check(code, expected))
     ledger = root/'operations.json'
     original = ledger.read_bytes()
     ledger.write_bytes(original+b' ')

@@ -1,0 +1,15 @@
+PASS verified systemd runner
+PASS starting private managed deployment
+PASS private managed engine 29.8.2 Compose 5.6.0 image sha256:278e6084a9918ea84cb76ee4e43c320b38b4141f28d29985a90d4a22e30022e1
+PASS managed retirement blocked stale controller, altered count, stopped volume and bind consumers and additional project volume
+PASS managed online retirement removed one definition and encrypted versions, preserved both original volumes and live neighbor
+PASS managed storage volume deleted separately after network and bind checks with durable receipt and untouched web volume
+PASS uninstall proofs isolated from online apply, revocation, purge refusal and crash restart invalidation
+PASS stopped Core refused managed approval while another container referenced the database volume
+PASS stopped Core rejected a renamed labeled container and mutation of the operation ledger
+PASS sealed stage six committed once before deliberate program refusal, receipt recovered after restart
+PASS managed offline retirement consumed one approval, preserved both claims and the unrelated retained volume
+PASS private deployment compose recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

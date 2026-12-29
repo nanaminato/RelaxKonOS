@@ -1,0 +1,8 @@
+PASS MobileRecoveryHttpTest topology is read for an exact template version and port
+PASS MobileRecoveryHttpTest ACME recovery reads evidence and sends only the confirmed plan token
+PASS MobileRecoveryHttpTest website recovery uses original operation routes and receipt
+PASS MobileRecoveryHttpTest volumeProofAndScopedReceipt
+PASS MobileRecoveryHttpTest retained removal protects proof and only accepts the exact receipt
+PASS MobileRecoveryHttpTest retained data reinstall submits only revision and confirmation with original key
+PASS MobileRecoveryHttpTest system uninstall binds protected approval to instance plan and expiry
+PASS MobileRecoveryHttpTest Nginx compensation selects only the known original operation kinds
