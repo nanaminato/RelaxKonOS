@@ -59,8 +59,8 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
     val canManage = available && owner?.privilegedOperations == true
     var confirm by remember(owner, epoch, section, state.busy, state.detail, state.operation, state.operationVerified) { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
     val cancellation = model.cancellation?.takeIf { it.owner === owner }
-    WithdrawCertificateConfirmationOnPause(active) { confirm = null; model.dismissCancellation(); model.dismissOrderEvidence() }
-    DisposableEffect(owner, epoch, section, active) { onDispose { model.dismissCancellation(); model.dismissOrderEvidence() } }
+    WithdrawCertificateConfirmationOnPause(active) { confirm = null; model.dismissCancellation(); model.dismissOrderEvidence(); model.dismissUninstall() }
+    DisposableEffect(owner, epoch, section, active) { onDispose { model.dismissCancellation(); model.dismissOrderEvidence(); model.dismissUninstall() } }
     var recovery by remember(owner, epoch) { mutableStateOf(false) }
     var recoverPending by remember(owner, epoch) { mutableStateOf<PendingCertificateRequest?>(null) }
     var recoverId by remember(owner, epoch) { mutableStateOf("") }
@@ -211,6 +211,8 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
             }
         }, confirmButton = { Button(enabled = !state.busy && lifecycleState.isAtLeast(Lifecycle.State.RESUMED), onClick = { confirm = null; request.second() }) { Text(stringResource(R.string.certificates_confirm)) } },
         dismissButton = { TextButton(onClick = { confirm = null }) { Text(stringResource(R.string.common_cancel)) } }) }
+    if (active && canManage && !serverHttpsOnly && lifecycleState.isAtLeast(Lifecycle.State.RESUMED))
+        CertificateUninstallDialogs(model, owner)
     if (active) cancellation?.let { review -> AlertDialog(onDismissRequest = model::dismissCancellation,
         title = { Text(stringResource(R.string.certificates_confirm)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(review.operation.operationId); Text(stringResource(R.string.certificates_cancel_confirm)) } },
@@ -322,9 +324,15 @@ private fun CertificateDetail(state: CertificatesState, model: CertificatesViewM
         if (!serverHttpsOnly) {
             if (certificate.deletionReview == null || certificate.fingerprintSha256.isNullOrBlank())
                 Text(stringResource(R.string.certificates_removal_changed))
-            else TextButton(enabled = enabled, onClick = {
-                confirm(R.string.certificates_delete_confirm) { model.action(owner, certificate, CertificateAction.Delete) }
-            }) { ActionLabel(R.string.common_delete) }
+            else {
+                OutlinedButton(enabled = enabled, onClick = { model.reviewUninstall(owner, certificate) }) {
+                    ActionLabel(R.string.certificates_uninstall_source)
+                }
+                model.uninstallMessage?.let { Text(stringResource(it)) }
+                TextButton(enabled = enabled, onClick = {
+                    confirm(R.string.certificates_delete_confirm) { model.action(owner, certificate, CertificateAction.Delete) }
+                }) { ActionLabel(R.string.common_delete) }
+            }
         }
     }
 }

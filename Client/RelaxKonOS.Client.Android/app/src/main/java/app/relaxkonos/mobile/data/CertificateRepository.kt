@@ -23,6 +23,30 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
     suspend fun preflight(owner: SessionState.Active, domains: List<String>, challenge: CertificateChallenge) =
         read(owner) { url, token -> gateway.certificatePreflight(url, token, domains, challenge) }
 
+    suspend fun reviewUninstall(owner: SessionState.Active, certificate: ManagedCertificate) =
+        read(owner) { url, token ->
+            require(owner.privilegedOperations && certificate.deletionReview != null)
+            gateway.reviewCertificateUninstall(url, token, certificate)
+        }
+
+    suspend fun authorizeUninstall(owner: SessionState.Active, provider: ElevationAnswerProvider,
+        review: CertificateUninstallReview, current: () -> Boolean): ApiResult<CertificateUninstallGrant> = mutations.withLock {
+        verify(owner)
+        require(owner.privilegedOperations && ServerCapabilities.CERTIFICATES in owner.capabilities)
+        val id = InstallationRoutes.canonicalId(review.certificate.id)
+        val revision = requireNotNull(review.certificate.deletionReview).revision
+        val target = "certificates/$id/uninstall/${review.plan}/$revision"
+        elevations.withElevation("certificateDelete", target, provider) { url, token ->
+            verify(owner)
+            if (current() && java.time.Instant.now() < review.localDeadline)
+                gateway.authorizeCertificateUninstall(url, token, review)
+            else ApiResult.Transport(null)
+        }.also { verify(owner) }
+    }
+
+    suspend fun revokeUninstall(owner: SessionState.Active, grant: CertificateUninstallGrant) =
+        read(owner) { url, token -> gateway.revokeCertificateUninstall(url, token, grant) }
+
     suspend fun submit(owner: SessionState.Active, provider: ElevationAnswerProvider, action: CertificateAction,
         target: String?, body: JsonBody): ApiResult<CertificateOperation> {
         require(action != CertificateAction.Delete)

@@ -37,6 +37,9 @@ interface RelaxKonWebPublishingGateway {
     suspend fun certificate(serverUrl: String, accessToken: String, id: String): ApiResult<ManagedCertificate>
     suspend fun kestrelCertificateDeployment(serverUrl: String, accessToken: String, id: String): ApiResult<KestrelCertificateDeployment>
     suspend fun certificatePreflight(serverUrl: String, accessToken: String, domains: List<String>, challenge: CertificateChallenge): ApiResult<CertificatePreflight>
+    suspend fun reviewCertificateUninstall(serverUrl: String, accessToken: String, certificate: ManagedCertificate): ApiResult<CertificateUninstallReview>
+    suspend fun authorizeCertificateUninstall(serverUrl: String, accessToken: String, review: CertificateUninstallReview): ApiResult<CertificateUninstallGrant>
+    suspend fun revokeCertificateUninstall(serverUrl: String, accessToken: String, grant: CertificateUninstallGrant): ApiResult<Unit>
     suspend fun certificateMutation(serverUrl: String, accessToken: String, action: CertificateAction, id: String?, body: JsonBody, idempotencyKey: String): ApiResult<CertificateOperation>
     suspend fun certificateRecovery(serverUrl: String, accessToken: String, operationId: String,
         action: CertificateRecoveryRead): ApiResult<CertificateRecoveryEvidence> = ApiResult.Transport(null)
@@ -61,6 +64,27 @@ internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
     override suspend fun certificatePreflight(serverUrl: String, accessToken: String, domains: List<String>, challenge: CertificateChallenge): ApiResult<CertificatePreflight> =
         webPublishingCall("POST", serverUrl, CertificateRoutes.PREFLIGHT, accessToken,
             JsonBody().raw("domains", org.json.JSONArray(domains).toString()).string("challengeType", challenge.wire), CertificateWire::preflight)
+    private suspend fun <T> uninstall(url: String, token: String, path: String, body: JsonBody?, status: Int,
+        parse: (String) -> T): ApiResult<T> = when (val result = execute("POST", url, path, token, body,
+            sensitive = true, expectedStatus = status)) {
+        is ApiResult.Success -> runCatching { ApiResult.Success(parse(result.value)) }.getOrElse { ApiResult.Transport(null) }
+        is ApiResult.Problem -> ApiResult.Problem(result.status, result.code, null)
+        else -> ApiResult.Transport(null)
+    }
+
+    override suspend fun reviewCertificateUninstall(serverUrl: String, accessToken: String, certificate: ManagedCertificate) =
+        uninstall(serverUrl, accessToken, CertificateRoutes.certificate(certificate.id) + "/uninstall/review", null, 200) {
+            CertificateUninstallWire.review(it, certificate)
+        }
+
+    override suspend fun authorizeCertificateUninstall(serverUrl: String, accessToken: String, review: CertificateUninstallReview) =
+        uninstall(serverUrl, accessToken, CertificateRoutes.certificate(review.certificate.id) + "/uninstall/authorize",
+            review.request(), 200) { CertificateUninstallWire.grant(it, review) }
+
+    override suspend fun revokeCertificateUninstall(serverUrl: String, accessToken: String, grant: CertificateUninstallGrant) =
+        uninstall(serverUrl, accessToken, CertificateRoutes.ROOT + "/uninstall/revoke",
+            JsonBody().string("authorizationId", grant.id), 204) { require(it.isEmpty()) }
+
     override suspend fun certificateMutation(serverUrl: String, accessToken: String, action: CertificateAction, id: String?, body: JsonBody,
         idempotencyKey: String): ApiResult<CertificateOperation> = deploymentMutation(if (action == CertificateAction.Delete) "DELETE" else "POST",
             serverUrl, CertificateRoutes.mutation(action, id), accessToken, body, idempotencyKey, CertificateWire::operation)

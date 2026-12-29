@@ -467,6 +467,12 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun certificates(serverUrl: String, accessToken: String) = onCertificates()
     override suspend fun certificate(serverUrl: String, accessToken: String, id: String) = onCertificate(id)
     override suspend fun certificatePreflight(serverUrl: String, accessToken: String, domains: List<String>, challenge: CertificateChallenge) = onCertificatePreflight(domains, challenge)
+    var onReviewCertificateUninstall: suspend (ManagedCertificate) -> ApiResult<CertificateUninstallReview> = { error("Unexpected certificate uninstall") }
+    override suspend fun reviewCertificateUninstall(serverUrl: String, accessToken: String, certificate: ManagedCertificate) = onReviewCertificateUninstall(certificate)
+    var onAuthorizeCertificateUninstall: suspend (CertificateUninstallReview) -> ApiResult<CertificateUninstallGrant> = { error("Unexpected certificate uninstall") }
+    override suspend fun authorizeCertificateUninstall(serverUrl: String, accessToken: String, review: CertificateUninstallReview) = onAuthorizeCertificateUninstall(review)
+    var onRevokeCertificateUninstall: suspend (CertificateUninstallGrant) -> ApiResult<Unit> = { error("Unexpected certificate uninstall") }
+    override suspend fun revokeCertificateUninstall(serverUrl: String, accessToken: String, grant: CertificateUninstallGrant) = onRevokeCertificateUninstall(grant)
     override suspend fun certificateMutation(serverUrl: String, accessToken: String, action: CertificateAction, id: String?, body: JsonBody, idempotencyKey: String) = onCertificateMutation(action, id, body, idempotencyKey)
     override suspend fun certificateOperation(serverUrl: String, accessToken: String, id: String) = onCertificateOperation(id)
     override suspend fun cancelCertificateOperation(serverUrl: String, accessToken: String, id: String) = onCertificateCancel(id)

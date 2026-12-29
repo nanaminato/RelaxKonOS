@@ -237,6 +237,59 @@ class CertificatesViewModelTest {
     @Test fun `accepted submission reports subsequent list transport failure without losing receipt`() = runTest {
         acceptedSubmissionWithFailedRefresh { ApiResult.Transport(null) }
     }
+    @Test fun `uninstall cancellation expiry late response and session changes clear transient authority`() = runTest {
+        loadCertificate()
+        val original = session.state.value as SessionState.Active
+        val certificate = (model.state.detail as ApiResult.Success).value
+        var grants = 0
+        var revoked = 0
+        val expiry = java.time.Instant.now().plusSeconds(60)
+        gateway.onReviewCertificateUninstall = {
+            ApiResult.Success(CertificateUninstallReview(it, "uplan-" + "a".repeat(32), expiry, "{}"))
+        }
+        var hold: CompletableDeferred<Unit>? = null
+        gateway.onAuthorizeCertificateUninstall = {
+            grants++
+            hold?.await()
+            ApiResult.Success(CertificateUninstallGrant(it, "private", expiry))
+        }
+        gateway.onRevokeCertificateUninstall = { revoked++; ApiResult.Success(Unit) }
+        fun start() {
+            model.reviewUninstall(original, certificate)
+            runCurrent()
+            assertNotNull(model.uninstallReview)
+        }
+        fun confirm() {
+            model.confirmUninstall(requireNotNull(model.uninstallReview))
+            runCurrent()
+        }
+        start()
+        model.dismissUninstall(); runCurrent()
+        assertEquals(0, grants)
+        start(); confirm()
+        assertNotNull(model.uninstallGrant)
+        model.dismissUninstall()
+        assertNull(model.uninstallGrant)
+        runCurrent()
+        assertEquals(1, revoked)
+        start(); confirm(); advanceUntilIdle()
+        assertNull(model.uninstallGrant)
+        assertEquals(2, revoked)
+        hold = CompletableDeferred()
+        start(); confirm()
+        model.dismissUninstall(); hold.complete(Unit); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertEquals(3, revoked)
+        assertTrue(journal.pending(original).isEmpty())
+        start(); confirm()
+        assertNotNull(model.uninstallGrant)
+        login(); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertNull(model.uninstallReview)
+        assertNull(model.uninstallMessage)
+        assertEquals(3, revoked)
+        assertEquals(4, grants)
+    }
     private suspend fun TestScope.loadCertificate() {
         login(); runCurrent()
         val certificate = CertificateWire.certificate(CERTIFICATE_JSON)

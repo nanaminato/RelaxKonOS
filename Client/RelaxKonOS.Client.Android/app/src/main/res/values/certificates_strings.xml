@@ -163,4 +163,14 @@
     <string name="certificates_updated">Updated: %1$s</string>
     <string name="certificates_invalid_domains">Check the names and verification method. Enter up to 100 names.</string>
     <string name="certificates_validity_days">Validity days (1–825)</string>
+    <string name="certificates_uninstall_source">Authorize deletion during system uninstall</string>
+    <string name="certificates_uninstall_confirm">During system uninstall, permanently delete all %1$d versions and their private keys? Nothing is deleted now. The certificate will not be revoked.</string>
+    <string name="certificates_uninstall_instructions">Keep this window open. Before %1$s, pass the code to the uninstaller using the option for your operating system. Only new plans that retain platform data are eligible. Keep the code out of logs and shell history.</string>
+    <string name="certificates_uninstall_reveal">Show one-time code</string>
+    <string name="certificates_uninstall_revoke">Close and revoke unused code</string>
+    <string name="certificates_uninstall_uncertain">Authorization status unknown. Check the uninstall receipt and wait for expiry before trying again.</string>
+    <string name="certificates_uninstall_closed">Unused authorization revoked.</string>
+    <string name="certificates_uninstall_failed">Check the selected certificate and system installation. The review failed or expired.</string>
+    <string name="certificates_uninstall_hide">Hide code</string>
+    <string name="certificates_uninstall_issue">Issue code</string>
 </resources>
