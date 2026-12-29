@@ -11,6 +11,8 @@ param(
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
     [switch] $ExerciseInboundUninstallOnly,
+    [switch] $ExerciseInboundDesktopOnly,
+    [switch] $ExerciseInboundAndroidOnly,
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
@@ -48,8 +50,9 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
-$certificateExercise = $ExerciseInboundUninstallOnly -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
-$desktopRecords = $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
+$inboundExercise = $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
+$certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
+$desktopRecords = $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $runningNginx = $ExerciseRunningNginxOnly -or $nginxBookmark
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
@@ -92,7 +95,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
+if ($ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires the private Android acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -219,7 +222,9 @@ function Read-Identity {
 }
 function Install-Candidate {
     $tls = if ($certificateExercise) { 'self-signed' } else { 'none' }
-    & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls
+    # The app validates the IP SAN even after reviewing the self-signed leaf.
+    $identities = if ($ExerciseInboundAndroidOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
     if ($certificateExercise) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
         $bootstrap = ([IO.File]::ReadAllText($config) | ConvertFrom-Json).Kestrel.Certificates.Default
@@ -1959,16 +1964,64 @@ function Test-InboundCredentialUninstall {
     Assert-Blocked @{InboundAuthorization=$revoked.authorizationId} 'Business approval or purge blocked.'
     Assert-Blocked @{InboundAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound credential approval or uninstall mode.'
     Write-Output 'PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop'
-    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $accepted.authorizationId |
-        Where-Object { "$_" -clike 'uninstall-execution *' })
-    Assert-Removed
-    if ($lines.Count -ne 1 -or $lines[0].Contains('inc-')) { throw 'Invalid uninstall report.' }
-    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-    $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
-    if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "proxy.inbound.$hex") {
-        throw 'Unexpected inbound uninstall scope.'
+    $child = $null
+    try {
+        if ($ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly) {
+            if ($ExerciseInboundAndroidOnly) {
+                Assert-TestListener
+                [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin $($target.id)")
+                $raw = [Console]::ReadLine()
+                if ($raw -cnotmatch '\A(uplan-[a-f0-9]{32}) (inc-[a-f0-9]{32}-[a-f0-9]{64}) (inc-[a-f0-9]{32}-[a-f0-9]{64})\z') {
+                    throw 'Invalid Android inbound reply.'
+                }
+                $choice = @{Plan=$Matches[1]; Revoked=$Matches[2]; Code=$Matches[3]}
+            } else {
+                $handoff = Start-DesktopHandoff 'inbound' $target.id
+                $child = $handoff.Child
+                $choice = $handoff.Selection
+            }
+            $pattern = "\Ainc-$hex-[0-9a-f]{64}\z"
+            if ($choice.Code -cnotmatch $pattern -or $choice.Revoked -cnotmatch $pattern -or
+                $choice.Revoked -ceq $choice.Code -or $choice.Plan -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or
+                $choice.Plan -ceq $accepted.planId -or $choice.Code -ceq $accepted.authorizationId) {
+                throw 'Invalid client inbound selection.'
+            }
+            Assert-Blocked @{InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+            Assert-Blocked @{InboundAuthorization=$choice.Revoked} 'Business approval or purge blocked.'
+            $accepted = @{authorizationId=$choice.Code; planId=$choice.Plan}
+            if ($ExerciseInboundAndroidOnly) {
+                Write-Output 'PASS WindowsSystem Android inbound manager revoked and superseded codes blocked before stop'
+            } else {
+                Write-Output 'PASS Windows native inbound manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
+            }
+        }
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $accepted.authorizationId |
+            Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        if ($lines.Count -ne 1 -or $lines[0].Contains('inc-')) { throw 'Invalid uninstall report.' }
+        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+        if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "proxy.inbound.$hex") {
+            throw 'Unexpected inbound uninstall scope.'
+        }
+        Write-Output "PASS WindowsSystem stage six selected only the reviewed inbound ID $($result.planId)"
+        if ($ExerciseInboundAndroidOnly) {
+            [Console]::WriteLine('MOBILE REMOVED')
+            if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android inbound dialog did not close.' }
+        } elseif ($child) {
+            $child.StandardInput.WriteLine('REMOVED')
+            if (!$child.WaitForExit(25000) -or $child.ExitCode -ne 0 -or $child.StandardOutput.ReadLine() -cne 'CLOSED') {
+                throw 'Inbound dialog did not clear the code after shutdown.'
+            }
+            Write-Output 'PASS Windows native inbound manager cleared code and reported uncertain revocation after shutdown'
+        }
+    } finally {
+        if ($child) {
+            $child.StandardInput.Close()
+            if (!$child.WaitForExit(5000)) { $child.Kill() }
+            $child.Dispose()
+        }
     }
-    Write-Output "PASS WindowsSystem stage six selected only the reviewed inbound ID $($result.planId)"
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
     Assert-Blocked @{InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
@@ -2185,7 +2238,7 @@ if ($exerciseRecords) {
     $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
     if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
     $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-    if ($ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+    if ($ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
     $secure = ConvertTo-SecureString $secret -AsPlainText -Force
     $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     $headers = @{}
@@ -2204,7 +2257,7 @@ if ($exerciseRecords) {
         $start.CreateNoWindow = $true
         $start.RedirectStandardInput = $start.RedirectStandardOutput = $start.RedirectStandardError = $true
         $start.ArgumentList.Add("--$scenario-uninstall-handoff")
-        $scheme = if ($scenario -ceq 'certificate') { 'https' } else { 'http' }
+        $scheme = if ($scenario -cin 'certificate','inbound') { 'https' } else { 'http' }
         $start.ArgumentList.Add("$scheme" + "://127.0.0.1:$port/")
         $child = [Diagnostics.Process]::Start($start)
         try {
@@ -2223,7 +2276,7 @@ if ($exerciseRecords) {
                     if ($line.Result -cne $stage) { throw "Compose desktop failed at $stage." }
                 }
             }
-            if ($scenario -ceq 'certificate') { $child.StandardInput.WriteLine($script:certificatePin) }
+            if ($scenario -cin 'certificate','inbound') { $child.StandardInput.WriteLine($script:certificatePin) }
             $child.StandardInput.WriteLine($previous)
             $pipe = $child.StandardOutput.ReadLineAsync()
             if (!$pipe.Wait(60000)) { throw 'Desktop handoff timeout.' }
@@ -2288,7 +2341,7 @@ if ($exerciseRecords) {
         }
         if ($certificateExercise) {
             Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
-            if ($ExerciseInboundUninstallOnly) { Test-InboundCredentialUninstall }
+            if ($inboundExercise) { Test-InboundCredentialUninstall }
             else { Test-CertificateUninstall }
             return
         }
