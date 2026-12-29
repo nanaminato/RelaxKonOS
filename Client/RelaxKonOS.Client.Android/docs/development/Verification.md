@@ -42,7 +42,7 @@ Tailscale 完整偏好与退出登录验证须包含：偏好未变不生成计�
 
 Windows 系统版按[部署验收说明](../../../../deployment/README.md#在隔离环境验收组件和业务数据卸载)运行 `android_backup_handoff.py`。该驱动仅通过测试包内的 `BackupHandoffReviewTest` 连接模拟器。它使用 Android 模拟器的 `10.0.2.2` 访问开发机回环端口，SSH 再连接测试机回环监听。不要在实体设备上运行此脚本。测试套接字只接受 adb 的 shell 或 root 对端。密码、会话令牌、评审凭据及授权码不得出现在命令行、测试结果或截图中。
 
-Linux 系统版按相同隔离包和模拟器要求运行 `linux_uninstall_clients.py`，指定 `kind="backup"`。驱动通过 `linuxBackupPipe` 调用 `BackupHandoffReviewTest.linuxSystem`。核对登录为临时 PAM 控制者，目标属于预期应用。首次关闭须撤销，第二份授权须在卸载时仍显示。服务端完成删除后关闭弹窗须清除授权并提示撤销状态未知。使用真实服务端的重装回执确认删除结果。
+Linux 系统版按相同隔离包和模拟器要求运行 `linux_uninstall_clients.py`，指定 `kind="backup"`。驱动通过 `linuxBackupPipe` 调用 `BackupHandoffReviewTest.linuxSystem`。核对登录为临时 PAM 控制者，目标属于预期应用。自定义目录场景中，同一应用保留两份已验证备份。按目标 ID 找到对应条目，确认弹窗内的完整 ID 一致才允许签发。首次关闭须撤销，第二份授权须在卸载时仍显示。服务端完成删除后关闭弹窗须清除授权并提示撤销状态未知。使用真实服务端的重装回执确认删除结果。
 
 核对登录和清单来自真实终端，取消第一份授权，第二份授权与选中的备份一致。卸载期间保持对话框开启。停服后关闭，撤销结果应为未知。最终以目标机重装后的持久回执和来源应用核对结果为准。
 

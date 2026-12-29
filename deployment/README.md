@@ -499,7 +499,7 @@ Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_gu
 
 Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。改用 `--backup-custom` 时检查 `data/custom/backups` 登记与卸载，重装只保留目录设置。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断、停服交接、卸载时单份移除及不配置恢复密钥的原身份重装。结束时销毁隔离实例。
 
-客户端交接使用 `--backup-android <私有目录>` 或 `--backup-desktop <私有目录>`。自定义目录改用 `--backup-custom-android` 或 `--backup-custom-desktop`，并传入相同类型的私有目录。按上文 Compose 的方式调用 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py)，将 `kind` 设为 `"backup"`。准备数据的脚本先撤销授权并退出登录。客户端须在新控制会话确认同一应用和备份，主动撤销一次后重新签发。卸载时拒绝已撤销授权和密文变化。重装后校验原身份、旧码拒绝重放、目标不存在、原应用仍可读，并按客户端计划号查询删除回执。
+客户端交接使用 `--backup-android <私有目录>` 或 `--backup-desktop <私有目录>`。自定义目录改用 `--backup-custom-android` 或 `--backup-custom-desktop`，并传入相同类型的私有目录。这两种客户端场景把同一应用的保留上限设为两份，先确认超限轮换，再让客户端选择其中较早的一份。卸载后及无恢复密钥重装后都要检查另一份密文的文件身份和内容，重装后还核对其清单和应用备份列表。按上文 Compose 的方式调用 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py)，将 `kind` 设为 `"backup"`。准备数据的脚本先撤销授权并退出登录。客户端须在新控制会话确认同一应用和备份，主动撤销一次后重新签发。卸载时拒绝已撤销授权和密文变化。重装后校验原身份、旧码拒绝重放、目标不存在、原应用仍可读，并按客户端计划号查询删除回执。
 
 复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
 

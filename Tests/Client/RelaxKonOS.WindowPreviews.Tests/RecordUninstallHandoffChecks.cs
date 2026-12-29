@@ -125,13 +125,14 @@ internal static class RecordUninstallHandoffChecks
         await model.StartAsync();
         if (model.SelectedApplication?.Model.Name != "backup-fixture") return 131;
         await model.RefreshDefinitionBackupsCommand.ExecuteAsync(null);
-        if (model.DefinitionBackups.SingleOrDefault()?.Id != expected) return 132;
+        var selected = model.DefinitionBackups.SingleOrDefault(item => item.Id == expected);
+        if (selected == null || !linuxApplication.HasValue && model.DefinitionBackups.Count != 1) return 132;
         if (linuxApplication.HasValue)
         {
             if (model.SelectedApplication.Id != linuxApplication.Value) return 136;
             Console.WriteLine("INVENTORY");
         }
-        model.SelectedBackup = model.DefinitionBackups.Single();
+        model.SelectedBackup = selected;
         model.ConfirmAsync = message => Task.FromResult(Current() && message.Resolve().Contains(expected.ToString("D")));
 
         string? cancelled = null;

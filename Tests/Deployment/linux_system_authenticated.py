@@ -170,6 +170,7 @@ if sys.argv[3:] == ["--backup-removal"]:
     control = Path("/opt/backup-receipt")
     store = "custom/backups" if Path("/opt/test-backup-custom").is_file() else "backup-recovery"
     api("backup-recovery/backups/" + str(uuid.uuid4()) + "/removal/review", expected=401, method="POST")
+    multiple = Path("/opt/test-backup-custom").is_file() and Path("/opt/test-backup-client").is_file()
     backup_session = sign_in("Definition backup")
     token = backup_session["accessToken"]
     applications = "application-deployments/applications"
@@ -183,6 +184,11 @@ if sys.argv[3:] == ["--backup-removal"]:
         print("PASS LinuxSystem sealed offline removal receipt available after reinstall")
         assert api(applications + "/" + state["application"])["application"]["name"] == "backup-fixture"
         assert not api("backup-recovery/availability")["available"]
+        if multiple:
+            sibling = state["otherManifest"]
+            assert api("backup-recovery/backups/" + sibling["backupId"]) == sibling
+            assert api("backup-recovery/applications/" + state["application"] + "/backups") == [sibling]
+            print("PASS original secondary manifest remained intact and listed alone without the recovery key")
         print("PASS LinuxSystem reinstalled without recovery key, original controller account read receipt and source")
         sys.exit(0)
     assert api("backup-recovery/availability")["available"]
@@ -200,10 +206,11 @@ if sys.argv[3:] == ["--backup-removal"]:
         return Path("/var/lib/relaxkonos/server") / store / "objects" / uuid.UUID(identity).hex / "definition.rkbr"
     first = create_backup()
     assert path(first).read_bytes().startswith(b"RKBR1")
+    interim = [create_backup()] if multiple else []
     selected = create_backup()
     assert not path(first).exists() and b"backup-fixture" not in path(selected).read_bytes()
-    assert [entry["backupId"] for entry in api(base + "/backups")] == [selected]
-    print("PASS LinuxSystem encrypted backup creation and automatic single-object retention")
+    assert sorted(entry["backupId"] for entry in api(base + "/backups")) == sorted([selected] + interim)
+    print("PASS LinuxSystem encrypted backup creation and automatic retention, limit", 1 + len(interim))
     draft_key = None
     route = "backup-recovery/backups/" + selected
     assert api(route + "/restore-preflight")["canRestore"]
@@ -219,8 +226,17 @@ if sys.argv[3:] == ["--backup-removal"]:
     assert api(lookup) == receipt
     api(route + "/removal/apply", request, 409)
     api(route, expected=404)
-    assert api(base + "/backups") == [] and api(applications + "/" + app_id)["application"]["name"] == "backup-fixture"
+    assert [entry["backupId"] for entry in api(base + "/backups")] == interim
+    assert api(applications + "/" + app_id)["application"]["name"] == "backup-fixture"
     offline = create_backup()
+    sibling = None
+    if multiple:
+        newer = create_backup()
+        assert not path(interim[0]).exists() and path(offline).exists()
+        sibling = api("backup-recovery/backups/" + newer)
+        assert sibling["backupId"] == newer and sibling["applicationId"] == app_id
+        assert sorted(entry["backupId"] for entry in api(base + "/backups")) == sorted([offline, newer])
+        print("PASS LinuxSystem two verified backups for the same application, selected older backup")
     draft_key = None
     base = "backup-recovery/backups/" + offline
     immediate = api(base + "/removal/review", method="POST")
@@ -239,9 +255,11 @@ if sys.argv[3:] == ["--backup-removal"]:
     grant = approve()
     print("PASS backup uninstall review, authorize and revoke replies disallow storage and referrer disclosure")
     assert path(offline).exists()
-    control.write_text(json.dumps(dict(lookup=lookup, receipt=receipt, application=app_id,
-        offlineId=offline, offlineLookup=base + "/removal/receipts/" + grant["planId"], offlinePlan=grant["planId"],
-        revoked=revoked, authorization=grant["authorizationId"])))
+    with control.open("x") as saved:
+        os.fchmod(saved.fileno(), 0o600)
+        json.dump(dict(lookup=lookup, receipt=receipt, application=app_id, otherManifest=sibling,
+            offlineId=offline, offlineLookup=base + "/removal/receipts/" + grant["planId"], offlinePlan=grant["planId"],
+            revoked=revoked, authorization=grant["authorizationId"]), saved)
     if Path("/opt/test-backup-client").is_file():
         api("backup-recovery/uninstall/authorizations/" + grant["authorizationId"], method="DELETE", expected=204)
         api("auth/logout", dict(refreshToken=backup_session["refreshToken"]), expected=204)

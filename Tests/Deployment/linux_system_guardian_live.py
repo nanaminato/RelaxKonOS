@@ -639,7 +639,8 @@ if Path('/opt/test-backup-removal').is_file():
             if custom:
                 config.write('BackupRecovery__RootDirectory=data/custom/backups\n')
             if with_key:
-                config.write('BackupRecovery__MaximumVerifiedBackupsPerApplication=1\nBackupRecovery__KeyEncryptionKeyBase64=' +
+                limit = 2 if custom and Path('/opt/test-backup-client').is_file() else 1
+                config.write(f'BackupRecovery__MaximumVerifiedBackupsPerApplication={limit}\nBackupRecovery__KeyEncryptionKeyBase64=' +
                              base64.b64encode(secrets.token_bytes(32)).decode() + '\n')
         override.write_text(f'[Service]\nEnvironmentFile={settings}\n')
         try:
@@ -696,6 +697,12 @@ if Path('/opt/test-backup-removal').is_file():
         assert not (data/'server/backup-recovery/objects'/uuid.UUID(handoff['offlineId']).hex).exists()
         print('PASS LinuxSystem registered custom backup root, no default copy')
     original_bytes = ciphertext.read_bytes()
+    if custom and client_flag.is_file():
+        sibling = data/'server'/store/'objects'/uuid.UUID(handoff['otherManifest']['backupId']).hex/'definition.rkbr'
+        assert not sibling.samefile(ciphertext) and not sibling.is_symlink()
+        untouched = sibling.read_bytes()
+        pinned = sibling.stat().st_ino
+        assert untouched.startswith(b'RKBR1') and untouched != original_bytes and b'backup-fixture' not in untouched
     remove('--backup-authorization', handoff['revoked'], expect=66)
     remove('--backup-authorization', approved, '--remove-data', expect=64)
     ciphertext.write_bytes(original_bytes + b'changed')
@@ -706,6 +713,9 @@ if Path('/opt/test-backup-removal').is_file():
     print('PASS LinuxSystem revoked, purge combination and ciphertext drift refused before shutdown')
     remove('--backup-authorization', approved)
     assert not ciphertext.exists()
+    if custom and client_flag.is_file():
+        assert not sibling.is_symlink() and sibling.stat().st_ino == pinned and sibling.read_bytes() == untouched
+        print('PASS selected older backup removed and adjacent encrypted object retained byte for byte')
     print('PASS LinuxSystem stage six removed selected definition backup before program removal')
     if client_flag.is_file():
         confirm_client_closed()
@@ -717,6 +727,10 @@ if Path('/opt/test-backup-removal').is_file():
         print('PASS LinuxSystem original installation identity and client grant replay refused without stopping Core')
     if custom:
         check_configured_store(False)
+        if client_flag.is_file():
+            assert not ciphertext.exists() and not sibling.is_symlink()
+            assert sibling.stat().st_ino == pinned and sibling.read_bytes() == untouched
+            print('PASS original adjacent ciphertext and file identity survived reinstall without recovery key')
     else:
         verify_backup()
     remove()

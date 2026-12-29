@@ -75,11 +75,17 @@ class BackupHandoffReviewTest {
             send("LOGIN")
             rule.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { BackupRecoveryContent(editor) } } }
             rule.waitUntil(15_000) { !editor.state.loading && editor.state.manifests != null }
-            check((editor.state.manifests as? ApiResult.Success)?.value?.single()?.backupId == backupId)
+            val manifests = (editor.state.manifests as ApiResult.Success).value
+            check(linux || manifests.size == 1)
+            check(manifests.all { it.applicationId == applicationId && it.state.equals("verified", true) })
+            val selected = manifests.indices.single { manifests[it].backupId == backupId }
             send("INVENTORY")
             fun open(): BackupUninstallGrant {
-                action(R.string.backup_uninstall).performScrollTo().performClick()
+                val options = rule.onAllNodes(hasClickAction() and hasText(rule.activity.getString(R.string.backup_uninstall)))
+                options.assertCountEquals(manifests.size)
+                options[selected].performScrollTo().performClick()
                 rule.waitUntil(10_000) { editor.state.uninstallReview != null }
+                check(editor.state.uninstallReview?.backupId == backupId)
                 rule.onNodeWithText(backupId, substring = true).assertExists()
                 action(R.string.backup_uninstall_issue).performClick()
                 rule.waitUntil(10_000) { editor.state.grant != null }
