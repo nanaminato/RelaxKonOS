@@ -661,3 +661,5 @@ p5-648-checks-pass.txt -text whitespace=cr-at-eol
 p5-648-custom-pass.txt -text whitespace=cr-at-eol
 p5-649-custom-pass.txt -text whitespace=cr-at-eol
 p5-651-backup-pass.txt -text whitespace=cr-at-eol
+p5-650-custom-pass.txt -text whitespace=cr-at-eol
+p5-650-clean.txt -text whitespace=cr-at-eol

@@ -566,6 +566,10 @@ python Tests/Deployment/android_system_handoff.py --kind backup --device emulato
 
 Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseBackupUninstallOnly -ConfirmMachineChanges`。脚本与数据根须在同一卷。使用 `-ExerciseBackupLockedOnly` 会占用已评审的密文，检查清单已提交而文件未删除时第 6 阶段停止、程序保留、无密钥启动清理和旧授权拒绝。改用 `-ExerciseBackupCustomOnly` 时使用 `data/custom-backups` 并在重装后仅配置目录。改用 `-ExerciseBackupDesktopOnly` 时，在脚本旁的 `desktop` 目录放置 win-x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布输出，使用同一套隔离流程。该场景通过生产 SDK 读回目标、关闭并撤销第一笔授权，再从默认隐藏的 Avalonia 授权窗口读取第二笔，经私有管道交给卸载器。使用限时本地账号和临时密钥，核对错误授权拒绝、停服时移除指定备份、保留重装和回执。最终移出两个测试目录再独立清空平台，清理测试账号和夹具。
 
+测试模板实例交接时，Linux 系统版在[独立引导系统](../Tests/Deployment/linux_system_guardian_boot.sh)中使用 `--deployment-uninstall`（单服务）或 `--deployment-managed-uninstall`（受管多服务）。自定义根分别使用 `--deployment-custom-uninstall` 和 `--deployment-custom-managed-uninstall`。后两项会在临时系统内撤回登记并核对停服前拒绝，恢复登记后检查第 6 阶段、默认目录副本和重装回执。只在隔离环境执行。
+
+Windows 系统版在没有 Docker 的空白测试虚拟机使用 PowerShell 7.5 或更高版本。先通过 Server.Tests 的 `--export-retained-deployment <新文件路径>` 生成合成台账，命名为 `retained-deployment.zip`，放在[验收脚本](../Tests/Deployment/WindowsStatelessAcceptance.ps1)同级。指定 `-Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges` 后，选择 `-ExerciseDeploymentUninstallOnly`（默认目录）或 `-ExerciseDeploymentCustomOnly`（自定义目录）。脚本会安装、卸载、重装及清除测试数据。两项均使用只读模拟清单与本地管道，不覆盖真实 Docker。
+
 Windows 系统版在空白、已配置本地 Docker 管道访问的隔离测试机上，使用 PowerShell 7.5 或以上版本运行 [Windows 卸载验收](../Tests/Deployment/WindowsStatelessAcceptance.ps1)，传入 `-Mode windowsSystem -Bundle <解包目录> -ExerciseComposeUninstallOnly -ConfirmMachineChanges`。只创建测试用的已下线项目源文件。验收会创建临时账号、安装并卸载系统版、执行重装与最终清空。
 
 在没有安装 Docker 的专用空白虚拟机可改传 `-ExerciseComposePipeOnly`，通过仅允许本机服务与管理员访问的临时只读管道提供固定清单。此场景另行检查项目卷阻止卸载。它只验证协议与平台交接，不能证明真实 Docker Engine 的兼容性。

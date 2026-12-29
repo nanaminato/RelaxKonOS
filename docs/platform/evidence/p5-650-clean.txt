@@ -1,0 +1,2 @@
+PASS staging guard
+PASS Windows test services, program, data and verified 650 staging files removed
