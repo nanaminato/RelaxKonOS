@@ -1,0 +1,7 @@
+PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused
+PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged
+PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact uplan-d778c54e6fa24319bc2134a0c39c2210
+PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified uplan-9a75cdb0706946abbfdd289c49a53a72
+PASS WindowsSystem online deletion by exact review followed by clean purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem services, program and platform data absent
