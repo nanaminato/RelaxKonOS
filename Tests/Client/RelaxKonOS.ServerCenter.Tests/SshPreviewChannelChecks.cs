@@ -26,7 +26,7 @@ internal static class SshPreviewChannelChecks
             cleanupPending = (bool?)null, guardianWorkloads = (bool?)null, guardianScriptsBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
             deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
                 pam = true, pamManaged = false, retained = true },
-            mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
+            mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = true, remnants = false
         });
         UninstallEvidence Parse(string json) => SshNetServerCenterTransport.ParsePreview(Encoding.UTF8.GetBytes(json), binding, "unknown");
         Check(Parse(body).Resources.Single().Resource == ResourceKind.PostgreSql);

@@ -41,8 +41,7 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat", *, owner=None, limit=262144):
             observed.append((path, operation))
-            if path == "/state/.purge-sqlite":
-                self.assertTrue(user)
+            if path == ("/state" if user else "/data") + "/.purge-sqlite":
                 self.assertEqual(operation, "ledger")
                 if recovery is PermissionError:
                     raise PermissionError()
@@ -608,6 +607,16 @@ class PreviewTests(unittest.TestCase):
             self.assertNotIn(".purge-sqlite", json.dumps(result))
         with self.assertRaises(ValueError):
             self.collect(True, recovery="drift")
+
+    def test_system_recovery_scope(self):
+        self.assertIs(self.collect()[0]["manifest"], True)
+        for kind in (stat.S_IFREG, stat.S_IFLNK, PermissionError):
+            result, requests = self.collect(recovery=kind)
+            self.assertIs(result["manifest"], None if kind is PermissionError else False)
+            self.assertEqual(requests.count(("/data/.purge-sqlite", "ledger")), 2)
+            self.assertNotIn(".purge-sqlite", json.dumps(result))
+        with self.assertRaises(ValueError):
+            self.collect(recovery="drift")
 
     def test_user_manifest(self):
         for override in (dict(secretsRoot="/state/secrets"), dict(databaseRoot="/state/../outside"),

@@ -301,7 +301,7 @@ Linux 系统版 SSH 预览还会分别核对 Docker 独立监测服务与代理�
 
 [第 440 轮](RelaxKonOS.StatelessApplications.Acceptance.md#backup-orphans-440)已验 LinuxUser 重装。定义备份的保留策略通过私有账本登记待清理文件，只清理文件身份和密文摘要匹配的单个对象。清单丢失后的启动和重装会保留孤立密文与暂存残留，清空平台时继续按 `application-deployments.state` 阻断。详见[备份恢复契约](../applications/RelaxKonOS.BackupRecovery.Contract.md)。
 
-Linux 个人版的桌面 SSH 预览同时核对状态根的 `.purge-sqlite`。已安装状态下出现这一项时，保留卸载和清空均按范围不符处理。只取元数据，不跟随链接、不传输文件内容或路径。读取失败时标为未知，两次观察结果不一致时放弃本次预览。
+桌面 SSH 卸载预览同时核对 Linux 个人版状态根、系统版数据根的 `.purge-sqlite`。已安装状态下出现这一项时，保留卸载和清空均按范围不符处理。只取元数据，不跟随链接、不传输文件内容或路径。读取失败时标为未知，两次观察结果不一致时放弃本次预览。
 
 桌面卸载预览在 Windows 本机与两种平台的 SSH 采集脚本中检查默认部署、备份、隧道和代理档案存储。目标包括 Server 下的 `application-deployments`、`backup-recovery`、`tunnels/frp`、`tunnels/recovery`、`runtimes/frp/frps`，以及平台数据根下的 `privileged-runtimes/frp`、`runtimes/frp` 和 `proxy/config/profiles`（Windows 的代理目录名为 `Proxy`）。非空时预告清空会被拒绝。预览不打开业务文件，不读取数据库登记的自定义路径。实际卸载仍由引擎复核全部阻断项。
 

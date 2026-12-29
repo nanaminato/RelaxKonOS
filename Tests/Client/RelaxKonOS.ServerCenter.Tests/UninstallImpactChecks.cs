@@ -50,9 +50,15 @@ internal static class UninstallImpactChecks
             UninstallRuleDigests.LinuxSystemEngine,
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, DataShareConflict: Finding.Absent, CleanupPending: Finding.Absent, GuardianWorkloads: Finding.Absent, GuardianScriptsBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
-            ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
+            ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent, ManifestInScope: Finding.Present);
         UninstallReport Evaluate(UninstallEvidence sample, bool delete = true, Removal? components = null) => UninstallImpactEvaluator.Evaluate(
             new(sample.Target, new(delete ? ServerDataRetention.Delete : ServerDataRetention.Retain, components ?? Removal.None, SelectionOrigin.Retention), 1), sample);
+        foreach (var delete in new[] { true, false })
+        {
+            Check(Evaluate(facts with { ManifestInScope = Finding.Absent }, delete).Steps.First().Failure == Failure.ScopeRejected);
+            var unknown = Evaluate(facts with { ManifestInScope = Finding.Unknown }, delete);
+            Check(unknown.Issues.Any(issue => issue.Code == "uninstall.manifest.unknown"));
+        }
         var systemAgent = facts with
         {
             GuardianWorkloads = Finding.Present,

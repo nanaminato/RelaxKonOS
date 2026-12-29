@@ -468,13 +468,16 @@ def main():
             return ""
 
     def manifest():
-        # The user engine refuses any stale database recovery entry while
+        # Both Linux engines refuse any stale database recovery entry while
         # installed, including a broken link. Never open it or expose its path.
         try:
             inspect(state + "/.purge-sqlite", "ledger")
             return False
         except FileNotFoundError:
             pass
+        if not personal:
+            # System roots are checked against the install record in main().
+            return True
         try:
             manifest_doc = metadata(state + "/install-manifest.json", uid)
         except FileNotFoundError:
@@ -715,7 +718,7 @@ def main():
                   unverified=sorted(unverified), truncated=truncated,
                   deployment=None if personal else deployment_files(), windowsConfiguration=None,
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
-                  manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
+                  manifest=optional(manifest), remnants=None if personal else optional(leftovers))
     require(table == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
     require(inspect(current, "link") == pointer and optional(digest) == engine_hash)
     require(root_facts == [fact(k, v) for k, v in locations.items()])
@@ -731,9 +734,8 @@ def main():
     require(output["guardianWorkloads"] == optional(lambda: guardian_busy("workloads.json")) and
             output["guardianScriptsBusy"] == optional(lambda: guardian_busy("scripts.json")) and
             output["dataBlocked"] == optional(data_blocked))
-    if personal:
-        require(output["manifest"] == optional(manifest))
-    else:
+    require(output["manifest"] == optional(manifest))
+    if not personal:
         require(shares == optional(share_conflict))
         require(output["cleanupPending"] == optional(cleanup_pending))
         require(output["nestedMihomo"] == optional(nested_mihomo))
