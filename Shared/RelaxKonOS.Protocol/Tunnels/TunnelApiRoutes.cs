@@ -11,8 +11,11 @@ public static class TunnelApiRoutes
     public const string RevokeAccess = $"{Tunnels}/instance-access/revoke";
     public const string ReviewUninstall = $"{Tunnels}/uninstall/review";
     public const string AuthorizeUninstall = $"{Tunnels}/uninstall/authorize";
-    public const string RevokeUninstall = $"{Tunnels}/uninstall/authorizations/{{authorizationId}}";
-    public static string RevokeUninstallFor(string id) => $"{Tunnels}/uninstall/authorizations/{Uri.EscapeDataString(id)}";
+    public const string RevokeUninstall = $"{Tunnels}/uninstall/revoke";
+    public static bool IsUninstallAuthorizationId(string? id) => id is { Length: 101 } && id[36] == '-' &&
+        (id.StartsWith("tpf-", StringComparison.Ordinal) || id.StartsWith("tdf-", StringComparison.Ordinal)) &&
+        id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
+
     public const string ReviewRemoval = $"{Tunnels}/removals/review";
     public const string ApplyRemoval = $"{Tunnels}/removals/apply";
     public const string RemovalReceipt = $"{Tunnels}/removals/{{operationId:guid}}";

@@ -20,11 +20,12 @@ internal static partial class FrpcObservationEndpoints
             var receipt = path == TunnelApiRoutes.RemovalReceipt;
             var revoke = path == TunnelApiRoutes.RevokeUninstall;
             var uninstall = revoke || path == TunnelApiRoutes.ReviewUninstall || path == TunnelApiRoutes.AuthorizeUninstall;
-            app.MapMethods(path, [receipt ? "GET" : revoke ? "DELETE" : "POST"], async (HttpContext http, ObservationScopeFactory scopes,
+            app.MapMethods(path, [receipt ? "GET" : "POST"], async (HttpContext http, ObservationScopeFactory scopes,
                 IAuthorizationService authorization, FrpcAccessStore store, ITunnelProvider provider, CancellationToken ct) =>
             {
                 http.Response.Headers.CacheControl = "no-store";
-                if (http.Request.Query.Count != 0 || !receipt && !revoke && !http.Request.HasJsonContentType()) return Results.BadRequest();
+                if (uninstall) http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                if (http.Request.Query.Count != 0 || !receipt && !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var policy = ObservationPolicy.Tunnels;
                 var scope = await scopes.CreateAsync(http.User, policy, ct);
                 if (scope?.SessionId == null) return Results.Forbid();
@@ -44,8 +45,10 @@ internal static partial class FrpcObservationEndpoints
                     if (uninstall && handoff == null) return Results.Forbid();
                     if (revoke)
                     {
-                        var id = http.Request.RouteValues["authorizationId"] as string;
-                        return id != null && BusinessUninstall.TunnelId(id) && await Authorized() &&
+                        var body = await http.Request.ReadFromJsonAsync<RevokeTunnelUninstallRequest>(Wire, ct);
+                        if (body?.AuthorizationId is not { } id || !TunnelApiRoutes.IsUninstallAuthorizationId(id))
+                            return Results.BadRequest();
+                        return await Authorized() &&
                             BusinessRemovalScope.From(http.User) is { } owner && handoff!.Revoke(owner, http.User, id)
                             ? Results.NoContent() : Results.NotFound();
                     }

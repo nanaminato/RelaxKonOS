@@ -1,4 +1,8 @@
 using System.Reflection;
+using System.Net;
+using System.Net.Http.Json;
+using RelaxKonOS.Client.Apps.Tunnels;
+using RelaxKonOS.Protocol.Common;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -725,11 +729,72 @@ internal static class TunnelCapabilityChecks
         Console.WriteLine("PASS Tunnel uninstall UI: stopped candidates, ordered grants, refusal, stale review, loss, redaction and revocation");
     }
 
+    private sealed class UninstallTransport : HttpMessageHandler
+    {
+        public readonly Guid Id = Guid.NewGuid();
+        public string Code => $"tpf-{Id:N}-{new string('a', 64)}";
+        public bool Store, Refer;
+        public int Calls;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Calls++;
+            var uri = request.RequestUri!;
+            if (request.Method != HttpMethod.Post || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+                uri.OriginalString.Contains(Code) || request.Headers.ToString().Contains(Code))
+                throw new InvalidOperationException();
+            var response = new HttpResponseMessage(HttpStatusCode.OK);
+            if (!Store) response.Headers.CacheControl = new() { NoStore = true };
+            if (!Refer) response.Headers.Add("Referrer-Policy", "no-referrer");
+            var json = RelaxKonOsJsonOptions.Default;
+            switch (uri.AbsolutePath)
+            {
+                case TunnelApiRoutes.ReviewUninstall:
+                    response.Content = JsonContent.Create(new TunnelRemovalReview(Id, TunnelRemovalReview.Profile,
+                        Id, Id, 1, DateTimeOffset.UtcNow.AddMinutes(1), "proof"), options: json);
+                    break;
+                case TunnelApiRoutes.AuthorizeUninstall:
+                    response.Content = JsonContent.Create(new TunnelUninstallAuthorization(Id,
+                        TunnelRemovalReview.Profile, Id, Code, DateTimeOffset.UtcNow.AddMinutes(1)), options: json);
+                    break;
+                case TunnelApiRoutes.RevokeUninstall:
+                    var body = await request.Content!.ReadFromJsonAsync<RevokeTunnelUninstallRequest>(json, cancellationToken);
+                    if (body?.AuthorizationId != Code || body.ToString().Contains(Code)) throw new InvalidOperationException();
+                    response.StatusCode = HttpStatusCode.NoContent;
+                    break;
+                default: throw new InvalidOperationException();
+            }
+            return response;
+        }
+    }
+
+    private static async Task CheckTransportAsync(IAuthSession session)
+    {
+        var handler = new UninstallTransport();
+        using var http = new HttpClient(handler);
+        var client = new RemoteTunnelClient(http, session, null!);
+        var target = new ReviewTunnelRemovalRequest(handler.Id, handler.Id, 1, TunnelRemovalReview.Profile);
+        var review = await client.ReviewUninstallAsync(target);
+        var apply = new ApplyTunnelRemovalRequest(review, target.DataId);
+        var grant = await client.AuthorizeUninstallAsync(apply);
+        await client.RevokeUninstallAsync(grant.AuthorizationId);
+        await RejectAsync<InvalidDataException>(() => client.RevokeUninstallAsync(handler.Code + "?"));
+        if (handler.Calls != 3) throw new InvalidOperationException();
+        handler.Store = true;
+        await RejectAsync<InvalidDataException>(() => client.ReviewUninstallAsync(target));
+        handler.Store = false;
+        handler.Refer = true;
+        await RejectAsync<InvalidDataException>(() => client.AuthorizeUninstallAsync(apply));
+        await RejectAsync<InvalidDataException>(() => client.RevokeUninstallAsync(handler.Code));
+        Console.WriteLine("PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only");
+    }
+
     public static async Task RunAsync()
     {
         var id = new AppId("relaxkonos.tunnels");
         var permissions = new CertificateCapabilityChecks.Permission(id.Value);
         var session = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        await CheckTransportAsync(session);
         var auth = (EventAlertsAuthFixture)(object)session;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "tunnel-sdk-memory.json"));
         var client = DispatchProxy.Create<IServerTunnels, TunnelCapabilityClient>();
@@ -770,13 +835,13 @@ internal static class TunnelCapabilityChecks
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => tunnels.ListProfilesAsync());
         Console.WriteLine("Tunnel SDK read, edit and lifecycle checks passed.");
+    }
 
-        static async Task RejectAsync<T>(Func<Task> action) where T : Exception
-        {
-            try { await action(); }
-            catch (T) { return; }
-            throw new InvalidOperationException($"Expected {typeof(T).Name}.");
-        }
+    private static async Task RejectAsync<T>(Func<Task> action) where T : Exception
+    {
+        try { await action(); }
+        catch (T) { return; }
+        throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 }
 

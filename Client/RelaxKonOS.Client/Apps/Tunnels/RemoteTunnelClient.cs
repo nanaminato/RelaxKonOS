@@ -28,11 +28,31 @@ public sealed class RemoteTunnelClient(HttpClient http, IAuthSession session, IH
     public Task<TunnelDefinitionDto> CreateTunnelAsync(UpsertTunnelDefinitionRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelDefinitionDto>(HttpMethod.Post, TunnelApiRoutes.Tunnels, request, ct);
     public Task<TunnelDefinitionDto> UpdateTunnelAsync(Guid id, UpsertTunnelDefinitionRequest request, CancellationToken ct = default) => SendRequiredAsync<TunnelDefinitionDto>(HttpMethod.Put, TunnelRoute(id), request, ct);
     public Task<TunnelRemovalReview> ReviewUninstallAsync(ReviewTunnelRemovalRequest target, CancellationToken ct = default) =>
-        SendRequiredAsync<TunnelRemovalReview>(HttpMethod.Post, TunnelApiRoutes.ReviewUninstall, target, ct);
+        UninstallAsync<TunnelRemovalReview>(TunnelApiRoutes.ReviewUninstall, target, ct);
     public Task<TunnelUninstallAuthorization> AuthorizeUninstallAsync(ApplyTunnelRemovalRequest request, CancellationToken ct = default) =>
-        SendRequiredAsync<TunnelUninstallAuthorization>(HttpMethod.Post, TunnelApiRoutes.AuthorizeUninstall, request, ct);
-    public Task RevokeUninstallAsync(string authorizationId, CancellationToken ct = default) =>
-        SendNoContentAsync(HttpMethod.Delete, TunnelApiRoutes.RevokeUninstallFor(authorizationId), null, ct);
+        UninstallAsync<TunnelUninstallAuthorization>(TunnelApiRoutes.AuthorizeUninstall, request, ct);
+    public async Task RevokeUninstallAsync(string authorizationId, CancellationToken ct = default)
+    {
+        if (!TunnelApiRoutes.IsUninstallAuthorizationId(authorizationId)) throw new InvalidDataException();
+        using var response = await SendRawAsync(HttpMethod.Post, TunnelApiRoutes.RevokeUninstall,
+            new RevokeTunnelUninstallRequest(authorizationId), ct);
+        RequireProtected(response, HttpStatusCode.NoContent);
+    }
+
+    private async Task<T> UninstallAsync<T>(string path, object body, CancellationToken ct) where T : class
+    {
+        using var response = await SendRawAsync(HttpMethod.Post, path, body, ct);
+        RequireProtected(response, HttpStatusCode.OK);
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct) ?? throw new InvalidDataException();
+    }
+
+    private static void RequireProtected(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        if (response.StatusCode != expected || response.Headers.CacheControl?.NoStore != true ||
+            !response.Headers.TryGetValues("Referrer-Policy", out var policy) || !policy.SequenceEqual(["no-referrer"]))
+            throw new InvalidDataException();
+    }
+
     public Task<TunnelRemovalReceipt> GetRemovalReceiptAsync(Guid operationId, CancellationToken ct = default) =>
         SendRequiredAsync<TunnelRemovalReceipt>(HttpMethod.Get, TunnelApiRoutes.ReceiptForRemoval(operationId), null, ct);
 

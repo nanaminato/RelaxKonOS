@@ -16,5 +16,10 @@ public sealed record TunnelUninstallAuthorization(Guid OperationId, string DataI
     public override string ToString() => nameof(TunnelUninstallAuthorization);
 }
 
+public sealed record RevokeTunnelUninstallRequest(string AuthorizationId)
+{
+    public override string ToString() => nameof(RevokeTunnelUninstallRequest);
+}
+
 public sealed record ApplyTunnelRemovalRequest(TunnelRemovalReview Review, string ConfirmedDataId);
 public sealed record TunnelRemovalReceipt(Guid OperationId, string DataId, Guid RecordId, long Revision);

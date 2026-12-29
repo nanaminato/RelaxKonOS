@@ -177,7 +177,7 @@ for route, method, payload in (
     ("proxy/profiles/removal/receipts/uplan-" + uuid.uuid4().hex, "GET", None),
     ("tunnels/uninstall/review", "POST", {}),
     ("tunnels/uninstall/authorize", "POST", {}),
-    ("tunnels/uninstall/authorizations/tpf-" + uuid.uuid4().hex + "-" + "0"*64, "DELETE", None),
+    ("tunnels/uninstall/revoke", "POST", {"authorizationId": "tpf-" + uuid.uuid4().hex + "-" + "0"*64}),
     ("proxy/profiles/" + str(uuid.uuid4()) + "/uninstall/review", "POST", None),
     ("proxy/profiles/" + str(uuid.uuid4()) + "/uninstall/authorize", "POST", {}),
     ("proxy/subscriptions/" + str(uuid.uuid4()) + "/uninstall/review", "POST", None),

@@ -39,7 +39,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         return items.Count(DockerApiRoutes.IsSourceAuthorization) <= 1 && items.Count(BusinessUninstall.BackupId) <= 1 && items.Length is > 0 and <= 17 && items.Distinct().Count() == items.Length &&
             items.Skip(BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0).Count() <= 16 &&
             items.Select((id, i) => i == 0 && BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
-                system && (OperatingSystem.IsLinux() && DockerApiRoutes.IsSourceAuthorization(id) || BusinessUninstall.BackupId(id) || BusinessUninstall.ProxyId(id) || BusinessUninstall.TunnelId(id))).All(ok => ok);
+                system && (OperatingSystem.IsLinux() && DockerApiRoutes.IsSourceAuthorization(id) || BusinessUninstall.BackupId(id) || BusinessUninstall.ProxyId(id) || TunnelApiRoutes.IsUninstallAuthorizationId(id))).All(ok => ok);
     }
 
     private RelaxKonOsDbContext Open(bool writable)

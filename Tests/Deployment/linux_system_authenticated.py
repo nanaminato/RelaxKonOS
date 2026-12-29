@@ -51,7 +51,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if route.startswith(("backup-recovery/", "docker/compose/sources/")) and "/uninstall/" in route and 200 <= resp.status < 300:
+        if route.startswith(("backup-recovery/", "docker/compose/sources/", "tunnels/uninstall/")) and "/uninstall/" in route and 200 <= resp.status < 300:
             assert "no-store" in resp.getheader("Cache-Control", "").lower().split(",")
             assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if (route in ("tailscale/status", "tailscale/control", "tunnels/profiles", "tunnels/frps") or route.startswith(("docker/image-imports/", "webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/", "docker/container-creations/"))) and resp.status == 200:
@@ -289,7 +289,12 @@ def tunnel_approvals():
         request = confirm("uninstall")
         api("tunnels/removals/apply", request, 409)
         revoked = api(authorize, request)
-        api("tunnels/uninstall/authorizations/" + revoked["authorizationId"], expected=204, method="DELETE")
+        revoke = "tunnels/uninstall/revoke"
+        api(revoke, dict(authorizationId="invalid"), 400)
+        api(revoke + "?extra=test", dict(authorizationId=revoked["authorizationId"]), 400)
+        api(revoke, dict(authorizationId=revoked["authorizationId"]), 204)
+        api(revoke, dict(authorizationId=revoked["authorizationId"]), 404)
+        print("PASS protected tunnel review, grant and POST revoke with malformed, query and repeated approval refused")
         api(authorize, request, 409)
         grant = api(authorize, confirm("uninstall"))
         prefix = "tdf-" if kind == "tunnels.definitions" else "tpf-"

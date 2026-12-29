@@ -451,7 +451,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 | POST / PUT | `/api/v1.0/tunnels` / `/api/v1.0/tunnels/{tunnelId}` | `UpsertTunnelDefinitionRequest` → definition；创建 201，更新 200，revision 冲突 409 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/uninstall/review` | 系统版，提交 `ReviewTunnelRemovalRequest`。评审限定本次卸载用途，立即删除与卸载的证明不能混用 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/uninstall/authorize` | 系统版，提交原始 `review` 和 `confirmedDataId`，返回 `TunnelUninstallAuthorization`。记录、会话、停止证据或签发状态不符返回 409 | TunnelsManage |
-| DELETE | `/api/v1.0/tunnels/uninstall/authorizations/{authorizationId}` | 当前控制会话在停服前撤销，成功返回 204。目标不存在、已撤销或属于其他会话返回 404 | TunnelsManage |
+| POST | `/api/v1.0/tunnels/uninstall/revoke` | 当前控制会话在停服前以 JSON 正文 `{"authorizationId":"…"}` 撤销，禁止查询参数，格式错误返回 400，成功返回 204。目标不存在、已撤销或属于其他会话返回 404 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/removals/review` | 用 `dataId`、`recordId`、`profileId` 和 `revision` 评审一条记录。要求已停止、未绑定且无待处理发布。返回 `TunnelRemovalReview`，有效期两分钟 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/removals/apply` | 原样提交 `review` 和与目标类别完全相同的 `confirmedDataId`。重查控制权、内容和进程状态，成功返回 `TunnelRemovalReceipt`，过期、冲突、重放或无法证明已停止返回 409 | TunnelsManage |
 | GET | `/api/v1.0/tunnels/removals/{operationId}` | 同主体与工作区查询已提交的收据，包含操作 ID、数据类别、记录 ID 和修订号。无对应收据返回 404 | TunnelsManage |
