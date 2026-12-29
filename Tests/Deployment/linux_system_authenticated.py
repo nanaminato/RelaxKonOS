@@ -66,6 +66,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
         if route.startswith(("browser/bookmarks/removal/", "browser/bookmarks/uninstall/", "tunnels/uninstall/")) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
+        if re.fullmatch("certificates/[0-9a-f-]{36}", route) and method is None and not payload and resp.status == 200:
+            assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if return_wire:
             return resp.status, raw
         if expected_problem:
@@ -133,7 +135,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--certificate-create"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -903,6 +905,127 @@ if sys.argv[3:] == ["--certificate-import"]:
         print("PASS revoked API, no binding, SNI and default bootstrap", hashlib.sha256(bootstrap_der).hexdigest(), flush=True)
     del password
     db.close()
+    raise SystemExit(0)
+
+
+if sys.argv[3:] in (["--certificate-create"], ["--certificate-remove"]):
+    import hashlib
+    import socket
+    import ssl
+    import time
+
+    assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    assert Path("/opt/test-certificate-removal").is_file()
+    cfg = dict(line.split("=", 1) for line in Path("/etc/relaxkonos/server.env").read_text().splitlines() if "=" in line)
+    bootstrap = subprocess.run(["openssl", "pkcs12", "-in", cfg["Kestrel__Certificates__Default__Path"],
+                                "-nokeys", "-clcerts", "-passin", "stdin"], check=True, capture_output=True,
+                               input=cfg["Kestrel__Certificates__Default__Password"] + "\n", text=True).stdout
+    management = ssl.create_default_context(cadata=bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):])
+    token = sign_in("Certificate deletion review")["accessToken"]
+
+    def handshake():
+        with socket.create_connection(("127.0.0.1", 5000), timeout=6) as channel:
+            with management.wrap_socket(channel, server_hostname="127.0.0.1") as tls:
+                return hashlib.sha256(tls.getpeercert(True)).hexdigest().upper()
+
+    def terminal(receipt, problem=""):
+        operation = str(uuid.UUID(receipt["operationId"]))
+        for _ in range(100):
+            result = api("certificates/operations/" + operation)
+            if result["state"] not in ("running", "queued"):
+                break
+            time.sleep(.2)
+        assert result["state"] == ("failed" if problem else "succeeded"), (result["state"], result["problemCode"])
+        assert result["problemCode"] == problem
+        return operation
+
+    baseline = handshake()
+    if sys.argv[3] == "--certificate-create":
+        assert not api("certificates")
+        assert api("privileged/elevation", dict(capability="CertificateCreateSelfSigned",
+                   target="certificates/self-signed", password=password))["elevated"]
+        draft_key = str(uuid.uuid4())
+        issued = api("certificates/self-signed", dict(domains=["localhost", "127.0.0.1"], validityDays=7), 202)
+        terminal(issued)
+        print("PASS LinuxSystem authenticated self-signed issuance under bootstrap HTTPS", flush=True)
+        raise SystemExit(0)
+
+    record, = api("certificates")
+    assert record["kind"] == "selfSigned" and record["deletionReview"] is None
+    cid = str(uuid.UUID(record["id"]))
+    route = "certificates/" + cid
+    root = Path("/var/lib/relaxkonos/server/managed-certificates") / cid
+    fingerprint = record["fingerprintSha256"].replace(":", "")
+    assert fingerprint != baseline
+    management.load_verify_locations(cadata=(root / "nginx-fullchain.pem").read_text())
+    before = api(route)["deletionReview"]
+    assert not before["registered"] and before["versionCount"] == 1
+    assert api("privileged/elevation", dict(capability="CertificateReplaceServerHttps",
+               target=route + "/server-https", password=password))["elevated"]
+    draft_key = str(uuid.uuid4())
+    terminal(api(route + "/deployments/kestrel", method="POST", expected=202))
+    assert handshake() == fingerprint
+    after = api(route)["deletionReview"]
+    assert after["registered"] and after["isDefault"] and after["revision"] != before["revision"]
+    stale = dict(confirmed=True, expectedRevision=before["revision"])
+    draft_key = str(uuid.uuid4())
+    api(route, stale, 403, "DELETE")
+    api("privileged/elevation", dict(capability="CertificateDelete", target=route + "/delete"), 400)
+    def grant(review):
+        assert api("privileged/elevation", dict(capability="CertificateDelete", target=route + "/delete/" + review["revision"],
+                   password=password))["elevated"]
+    grant(before)
+    api(route, dict(confirmed=True), 400, "DELETE")
+    terminal(api(route, stale, 202, "DELETE"), "certificate.removal_changed")
+    assert handshake() == fingerprint and api(route)["deletionReview"] == after
+    print("PASS LinuxSystem missing grant, missing revision and stale pre-deployment review denied, served TLS leaf unchanged", flush=True)
+
+    marker = root / "retain.txt"
+    with marker.open("xb") as out:
+        out.write(b"not certificate material")
+    approved = dict(confirmed=True, expectedRevision=after["revision"])
+    draft_key = str(uuid.uuid4())
+    api(route, approved, 403, "DELETE")
+    grant(after)
+    assert api(route)["deletionReview"] is None
+    terminal(api(route, approved, 202, "DELETE"), "certificate.material_unavailable")
+    assert marker.read_bytes() == b"not certificate material" and handshake() == fingerprint
+    marker.unlink()
+    assert api(route)["deletionReview"] == after
+    print("PASS LinuxSystem unknown material preserved, active HTTPS unchanged", flush=True)
+    draft_key = str(uuid.uuid4())
+    removed = terminal(api(route, approved, 202, "DELETE"))
+    assert handshake() == baseline and not root.exists()
+    api(route, expected=404)
+    assert not api("certificates")
+    assert terminal(api(route, approved, 202, "DELETE")) == removed
+    api(route, stale, 409, "DELETE", "certificate.removal_changed")
+    print("PASS LinuxSystem exact removal and bootstrap TLS restored, receipt replayed, changed review rejected", removed, flush=True)
+
+    executable = Path(f"/proc/{pid}/exe").resolve(strict=True)
+    subprocess.run(["systemctl", "restart", "relaxkonos-server.service"], check=True, timeout=50)
+    for _ in range(150):
+        try:
+            with socket.create_connection(("127.0.0.1", 5000), timeout=1):
+                current = int(subprocess.check_output(["systemctl", "show", "relaxkonos-server", "-p", "MainPID", "--value"]))
+                assert current and current != pid and Path(f"/proc/{current}/exe").samefile(executable)
+                pid = current
+                break
+        except ConnectionRefusedError:
+            time.sleep(.2)
+    else:
+        raise RuntimeError("Core did not return after removal")
+    assert handshake() == baseline
+    token = sign_in("Certificate receipt recovery")["accessToken"]
+    api(route, expected=404)
+    api(route, approved, 403, "DELETE")
+    grant(after)
+    assert terminal(api(route, approved, 202, "DELETE")) == removed
+    grant(before)
+    api(route, stale, 409, "DELETE", "certificate.removal_changed")
+    assert not api("certificates") and not root.exists()
+    print("PASS LinuxSystem fresh login after restart required exact grant, recovered original operation and rejected changed revision", removed, flush=True)
     raise SystemExit(0)
 
 

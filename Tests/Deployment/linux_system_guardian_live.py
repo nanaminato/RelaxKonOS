@@ -453,7 +453,35 @@ def confirm_client_closed():
         time.sleep(.1)
 
 
-identity = install(tls=receiving)
+certificate_removal = Path('/opt/test-certificate-removal').is_file()
+identity = install(tls=receiving or certificate_removal)
+if certificate_removal:
+    import secrets
+    helper = Path(f'/proc/{pid("privileged-helper")}/exe').resolve(strict=True)
+    assert helper.samefile('/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper')
+    with Path('/etc/sudoers').open('x') as policy:
+        os.fchmod(policy.fileno(), 0o440)
+        policy.write(f'rktest ALL=(root) {helper}\n@includedir /etc/sudoers.d\n')
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+
+    def exercise(action):
+        subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', action],
+                       input=password + '\n', text=True, check=True, timeout=100)
+
+    exercise('--certificate-create')
+    original = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    denied = remove('--remove-data', expect=66)
+    assert 'certificates.metadata' in denied and 'certificates.material' in denied
+    assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+    print('PASS LinuxSystem certificate metadata and material blocked purge before stop')
+    exercise('--certificate-remove')
+    assert pid('server') != original[0] and original[1:] == [pid(role) for role in ('guardian', 'privileged-helper')]
+    remove('--remove-data')
+    assert not data.exists() and not program.exists()
+    print('PASS LinuxSystem certificate removal and final purge')
+    raise SystemExit(0)
 if Path('/opt/test-compose-discard').is_file():
     import secrets
     import hashlib

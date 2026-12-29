@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --database-recovery || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --compose-android || $4 == --compose-desktop || $4 == --compose-custom-android || $4 == --compose-custom-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --history-desktop || $4 == --proxy-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --certificate-removal || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --database-recovery || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --compose-android || $4 == --compose-desktop || $4 == --compose-custom-android || $4 == --compose-custom-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --history-desktop || $4 == --proxy-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -165,7 +165,7 @@ else
         if [[ $4 == --backup-custom-* ]]; then touch "$root/opt/test-backup-custom"; fi
         set -- "$1" "$2" "$3" --backup-removal "$5"
     fi
-    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --backup-removal || ${4:-} == --backup-custom || ${4:-} == --compose-discard || ${4:-} == --compose-uninstall || ${4:-} == --compose-uninstall-custom || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
+    if [[ ${4:-} == --tunnel-uninstall || ${4:-} == --proxy-uninstall || ${4:-} == --bookmark-uninstall || ${4:-} == --backup-removal || ${4:-} == --backup-custom || ${4:-} == --compose-discard || ${4:-} == --compose-uninstall || ${4:-} == --compose-uninstall-custom || ${4:-} == --certificate-removal || ${4:-} == --tailscale-disable || ${4:-} == --recovery-roles || ${4:-} == --guardian-mobile || ${4:-} == --certificate-transfer || ${4:-} == --certificate-import ]]; then
         # The installed PAM service includes these files. Only the private
         # boot's rktest account gets a password. No host accounts are mounted.
         echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
@@ -260,6 +260,13 @@ else
             if [[ $4 != --bookmark-uninstall ]]; then touch "$root/opt/test-proxy-uninstall"; fi
             touch "$root/opt/test-bookmark-uninstall"
             success='PASS LinuxSystem account bookmark uninstall and cleanup'
+        fi
+        if [[ $4 == --certificate-removal ]]; then
+            printf '@include common-auth\n@include common-account\n' >"$root/etc/pam.d/sudo"
+            mkdir "$root/etc/ssl"
+            install -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
+            touch "$root/opt/test-certificate-removal"
+            success='PASS LinuxSystem certificate removal and final purge'
         fi
         if [[ $4 == --tailscale-disable ]]; then
             success='PASS LinuxSystem Tailscale disabled startup checks and final purge'
