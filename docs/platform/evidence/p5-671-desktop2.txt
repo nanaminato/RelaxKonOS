@@ -1,0 +1,15 @@
+PASS WindowsSystem nested Compose directory configured with temporary read-only CLI fixture
+PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine
+PASS WindowsSystem fresh Compose fixture ready
+PASS remote desktop LOGIN
+PASS remote desktop INVENTORY
+PASS remote desktop REVOKED
+PASS WindowsSystem remote desktop returned ordered Compose grants
+PASS WindowsSystem duplicate project and revoked final grant blocked the entire Compose batch
+PASS WindowsSystem simulated project volume blocked uninstall before service stop
+PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs
+PASS WindowsSystem removed both Compose sources in order, sibling and ledger intact
+PASS remote desktop closed both grants after shutdown
+PASS WindowsSystem replay of either Compose grant refused after reinstall
+PASS WindowsSystem custom Compose sibling blocked data purge after reinstall with default configuration
+PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling
