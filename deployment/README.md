@@ -493,11 +493,13 @@ Windows 系统版可在空白隔离虚拟机通过 PowerShell 7 运行 `WindowsS
 
 Linux 系统版可向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的三个位置参数后追加 `--compose-discard`。需在允许启动独立 Docker 实例的 Ubuntu 测试机执行，要求本地 `/run/docker.sock`、`docker` 组、Docker CLI、Compose、dockerd 和已缓存且没有隐式卷的 `redis:8-alpine`。验收从宿主导出该镜像，核对配置摘要，在私有网络、PID 和挂载命名空间运行独立引擎。仅将该引擎的套接字绑定到临时系统。安装器开启 `--docker-access`，PAM 用户创建并下线随机项目，确认源文件阻止清空，保留卸载和重装后重新评审删除，再核对平台清空回执。改用 `--compose-uninstall` 时，额外核对撤销、重复、替换、策略撤回及新增卷的拒绝，执行保留数据卸载的第 6 阶段，并在重装后检查拒绝重放。追加选项改为 `--compose-uninstall-custom` 时使用已登记的自定义目录，并在 Core 退出后创建临时项目卷，核对冻结失败、业务步骤未执行及重启后的新授权。验收不会使用宿主的 Server 登录态。工作目录和独立引擎在退出时清理。
 
-跨机验收改用 `--compose-android <私有目录>` 或 `--compose-desktop <私有目录>`。保留仓库内 Tests/Deployment 与 Tests/Server 的相对位置。用已验证的 SSH 会话在 Ubuntu 创建空目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`（归该会话用户所有，权限 0700）。后台执行上述隔离引导，在同一会话调用 [compose_client_handoff.py](../Tests/Deployment/compose_client_handoff.py) 的 `exercise(ssh, root, boot, device=...)` 或 `exercise(ssh, root, boot, desktop=...)`。`boot` 是执行引导的 Future。移动端使用[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)，桌面传入已构建的 `RelaxKonOS.WindowPreviews.Tests.dll`。单次引导只验证一个客户端。退出时检查 Future 的成功状态和引导日志，清理本次创建的私有目录。
+跨机验收改用 `--compose-android <私有目录>` 或 `--compose-desktop <私有目录>`。保留仓库内 Tests/Deployment 与 Tests/Server 的相对位置。用已验证的 SSH 会话在 Ubuntu 创建空目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`（归该会话用户所有，权限 0700）。后台执行上述隔离引导，在同一会话调用 [linux_uninstall_clients.py](../Tests/Deployment/linux_uninstall_clients.py) 的 `exercise(ssh, root, boot, kind="compose", device=...)` 或 `exercise(ssh, root, boot, kind="compose", desktop=...)`。`boot` 是执行引导的 Future。移动端使用[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)，桌面传入已构建的 `RelaxKonOS.WindowPreviews.Tests.dll`。单次引导只验证一个客户端。退出时检查 Future 的成功状态和引导日志，清理本次创建的私有目录。
 
 客户端从真实项目列表核对项目已下线，评审并撤销一次，重新评审并保持窗口到第 6 阶段结束。Linux 端拒绝已撤销的授权，执行另一次授权后核对删除范围、台账、重装身份、拒绝重放与最终清空。凭据经私有通道传递，不打印管道数据或保存客户端原始错误，禁止将套接字暴露在宿主网络。
 
 Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)追加 `--backup-removal`。改用 `--backup-custom` 时检查 `data/custom/backups` 登记与卸载，重装只保留目录设置。仅在一次性实例生成测试密钥，按一个应用保留一份定义备份，测试主动删除、拒绝重复提交、清空阻断、停服交接、卸载时单份移除及不配置恢复密钥的原身份重装。结束时销毁隔离实例。
+
+客户端交接使用 `--backup-android <私有目录>` 或 `--backup-desktop <私有目录>`。自定义目录改用 `--backup-custom-android` 或 `--backup-custom-desktop`，并传入相同类型的私有目录。按上文 Compose 的方式调用 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py)，将 `kind` 设为 `"backup"`。准备数据的脚本先撤销授权并退出登录。客户端须在新控制会话确认同一应用和备份，主动撤销一次后重新签发。卸载时拒绝已撤销授权和密文变化。重装后校验原身份、旧码拒绝重放、目标不存在、原应用仍可读，并按客户端计划号查询删除回执。
 
 复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
 

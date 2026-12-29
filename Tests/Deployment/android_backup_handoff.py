@@ -137,7 +137,7 @@ try {
         local = android("forward", "tcp:0", "localabstract:" + name)
         require(local.isdigit(), "Invalid ADB pipe")
         stack.callback(android, "forward", "--remove", "tcp:" + local)
-        case = "app.relaxkonos.mobile.ui.manage.deployments.BackupHandoffReviewTest"
+        case = "app.relaxkonos.mobile.ui.manage.deployments.BackupHandoffReviewTest#windowsSystem"
         runner = child(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case, "-e", "backupPipe", name,
                              package + ".test/androidx.test.runner.AndroidJUnitRunner"])
         for _ in range(100):

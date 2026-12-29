@@ -8632,7 +8632,7 @@ P5。客户端和仪器测试 `262833eb0`。按[移动端验证要求](../../Cli
 
 ### 第 458 轮 桌面和 Android 向 Linux 系统版交接 Compose 卸载授权
 
-P5。时间边界修正 `fc896ed48`，桌面弹窗验收 `1c834d023`，跨机引导 `d48238c94`。使用[客户端交接驱动](../../Tests/Deployment/compose_client_handoff.py)和[隔离引导](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)。两次在 Ubuntu 临时 systemd 实例内从零安装 Linux x64 Server `0.3.0-dev.stateless483`，SHA-256 为 `1cbe46521b59f160ccedb556b6589d9edcc964aea87a2c6b1305634842142e3d`。本轮修改客户端与验收脚本。复用第 455 轮完整包是为了重走安装、停服与重装，不涉及模块替换。
+P5。时间边界修正 `fc896ed48`，桌面弹窗验收 `1c834d023`，跨机引导 `d48238c94`。使用[客户端交接驱动](../../Tests/Deployment/linux_uninstall_clients.py)和[隔离引导](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)。两次在 Ubuntu 临时 systemd 实例内从零安装 Linux x64 Server `0.3.0-dev.stateless483`，SHA-256 为 `1cbe46521b59f160ccedb556b6589d9edcc964aea87a2c6b1305634842142e3d`。本轮修改客户端与验收脚本。复用第 455 轮完整包是为了重走安装、停服与重装，不涉及模块替换。
 
 | 范围 | 验收与结果 |
 | --- | --- |

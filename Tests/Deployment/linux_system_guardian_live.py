@@ -417,6 +417,39 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     print('PASS LinuxSystem Docker watch upgrade and rollback')
     raise SystemExit(0)
 
+def receive_approval(client_kind, login, size):
+    import runpy
+    import stat
+    channels = Path('/opt/nginx-clients')
+    assert client_kind in ('android', 'desktop')
+    fields = []
+
+    def receive(stage):
+        assert stage == client_kind
+        with open(channels/stage, 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
+            info = os.fstat(stream.fileno())
+            assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+            assert info.st_uid == channels.stat().st_uid and info.st_nlink == 1 and info.st_size == size
+            fields.extend(stream.read(size + 1).decode('ascii').split(' '))
+        assert len(set(fields)) == len(fields) == 2
+
+    runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
+        login, receive, core_port=5000, by_stage=True,
+        android_only=client_kind == 'android', desktop_only=client_kind == 'desktop')
+    return fields
+
+
+def confirm_client_closed():
+    channels = Path('/opt/nginx-clients')
+    assert not pid('server')
+    with (channels/'removed').open('xb'):
+        pass
+    deadline = time.monotonic() + 35
+    while not (channels/'closed').exists():
+        assert time.monotonic() < deadline and not (channels/'abort').exists()
+        time.sleep(.1)
+
+
 identity = install(tls=receiving)
 if Path('/opt/test-compose-discard').is_file():
     import secrets
@@ -490,25 +523,11 @@ if Path('/opt/test-compose-discard').is_file():
         client_kind = client_flag.read_text() if client_flag.is_file() else None
         assert client_kind in (None, 'android', 'desktop')
         if client_kind:
-            import runpy
-            import stat
-            channels = Path('/opt/nginx-clients')
             assert not custom and re.fullmatch('rkhttp[a-f0-9]{32}', project)
             assert (root/project/'compose.source.yaml').is_file() and snapshot() == saved
-            grants = []
-            def receive(stage):
-                assert stage == client_kind
-                with open(channels/stage, 'rb', opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW | os.O_NONBLOCK)) as stream:
-                    info = os.fstat(stream.fileno())
-                    assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
-                    assert info.st_uid == channels.stat().st_uid and info.st_nlink == 1 and info.st_size == 203
-                    pair = stream.read(204).decode('ascii').split(' ')
-                prefix = 'cps-' + hashlib.sha256(project.encode()).hexdigest()[:32] + '-'
-                assert len(set(pair)) == len(pair) == 2 and all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in pair)
-                grants.extend(pair)
-            runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
-                password + ' ' + project, receive, core_port=5000, by_stage=True,
-                android_only=client_kind == 'android', desktop_only=client_kind == 'desktop')
+            grants = receive_approval(client_kind, password + ' ' + project, 203)
+            prefix = 'cps-' + hashlib.sha256(project.encode()).hexdigest()[:32] + '-'
+            assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in grants)
             revoked, active = grants
         else:
             session('--compose-handoff')
@@ -578,13 +597,7 @@ fi
             Path('stack-operations.json'): saved[Path('stack-operations.json')]}
         assert not (root/project).exists()
         if client_kind:
-            assert not pid('server')
-            with (channels/'removed').open('xb'):
-                pass
-            deadline = time.monotonic() + 35
-            while not (channels/'closed').exists():
-                assert time.monotonic() < deadline and not (channels/'abort').exists()
-                time.sleep(.1)
+            confirm_client_closed()
         retained = identity
         identity = install()
         assert identity == retained and snapshot() == {Path('stack-operations.json'): saved[Path('stack-operations.json')]}
@@ -656,8 +669,24 @@ if Path('/opt/test-backup-removal').is_file():
     assert 'purge-blocked retained=application-deployments.state. Data was preserved.' in denial.splitlines()
     assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
     print('PASS LinuxSystem retained application and ledger blocked purge before shutdown')
-    handoff = json.loads(Path('/opt/backup-receipt').read_text())
+    control = Path('/opt/backup-receipt')
+    handoff = json.loads(control.read_text())
     approved = handoff['authorization']
+    client_flag = Path('/opt/test-backup-client')
+    if client_flag.is_file():
+        client_kind = client_flag.read_text()
+        application = str(uuid.UUID(handoff['application']))
+        backup = str(uuid.UUID(handoff['offlineId']))
+        plan, issued = receive_approval(client_kind, password + ' ' + application + ' ' + backup, 140)
+        assert re.fullmatch('uplan-[0-9a-f]{32}', plan) and plan != handoff['offlinePlan']
+        assert re.fullmatch('bdf-' + uuid.UUID(backup).hex + '-[a-f0-9]{64}', issued)
+        assert issued not in (approved, handoff['revoked'])
+        remove('--backup-authorization', approved, expect=66)
+        approved = issued
+        handoff.update(offlinePlan=plan, offlineLookup='backup-recovery/backups/' + backup + '/removal/receipts/' + plan)
+        del handoff['authorization']
+        control.write_text(json.dumps(handoff))
+        print(f'PASS {client_kind} backup handoff replaced revoked fixture grant with a new plan for the retained object')
     ciphertext = data/'server'/store/'objects'/uuid.UUID(handoff['offlineId']).hex/'definition.rkbr'
     if custom:
         import sqlite3
@@ -678,7 +707,14 @@ if Path('/opt/test-backup-removal').is_file():
     remove('--backup-authorization', approved)
     assert not ciphertext.exists()
     print('PASS LinuxSystem stage six removed selected definition backup before program removal')
+    if client_flag.is_file():
+        confirm_client_closed()
     assert install() == identity
+    if client_flag.is_file():
+        running = pid('server')
+        remove('--backup-authorization', approved, expect=66)
+        assert running and running == pid('server')
+        print('PASS LinuxSystem original installation identity and client grant replay refused without stopping Core')
     if custom:
         check_configured_store(False)
     else:

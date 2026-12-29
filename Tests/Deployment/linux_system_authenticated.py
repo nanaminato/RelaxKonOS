@@ -170,7 +170,8 @@ if sys.argv[3:] == ["--backup-removal"]:
     control = Path("/opt/backup-receipt")
     store = "custom/backups" if Path("/opt/test-backup-custom").is_file() else "backup-recovery"
     api("backup-recovery/backups/" + str(uuid.uuid4()) + "/removal/review", expected=401, method="POST")
-    token = sign_in("Definition backup")["accessToken"]
+    backup_session = sign_in("Definition backup")
+    token = backup_session["accessToken"]
     applications = "application-deployments/applications"
     if control.exists():
         state = json.loads(control.read_text())
@@ -241,6 +242,9 @@ if sys.argv[3:] == ["--backup-removal"]:
     control.write_text(json.dumps(dict(lookup=lookup, receipt=receipt, application=app_id,
         offlineId=offline, offlineLookup=base + "/removal/receipts/" + grant["planId"], offlinePlan=grant["planId"],
         revoked=revoked, authorization=grant["authorizationId"])))
+    if Path("/opt/test-backup-client").is_file():
+        api("backup-recovery/uninstall/authorizations/" + grant["authorizationId"], method="DELETE", expected=204)
+        api("auth/logout", dict(refreshToken=backup_session["refreshToken"]), expected=204)
     print("PASS LinuxSystem separate online and uninstall purposes, approval replay refused and authorization revoked")
     print("PASS LinuxSystem preflight, mismatched confirmation rejected, deletion, replay rejected, source preserved")
     sys.exit(0)
