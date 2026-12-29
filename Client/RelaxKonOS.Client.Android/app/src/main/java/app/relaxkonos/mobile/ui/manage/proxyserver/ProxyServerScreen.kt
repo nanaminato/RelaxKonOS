@@ -215,7 +215,13 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                         style = MaterialTheme.typography.bodySmall)
                     if (canManage && facts != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         TextButton(enabled = state.ready, onClick = { inboundDraft = InboundDraft(facts.configuration, inbound) }) { Text(stringResource(R.string.common_edit)) }
-                        TextButton(enabled = state.ready && facts.credentials.none { inbound.id in it.inboundIds }, onClick = {
+                        val unused = facts.credentials.none { inbound.id in it.inboundIds }
+                        if (!inbound.enabled && unused) {
+                            TextButton(enabled = state.ready, onClick = {
+                                owner?.let { model.reviewUninstall(it, InboundDraftTarget(inbound, facts.configuration.revision)) }
+                            }) { Text(stringResource(R.string.proxy_server_uninstall_draft)) }
+                        }
+                        TextButton(enabled = state.ready && unused, onClick = {
                             val config = facts.configuration
                             confirm = ProxyServerConfirmation { model.saveConfiguration(SaveProxyServerConfiguration(config.revision, config.inbounds.filter { it.id != inbound.id }, config.subscriptionBaseUrl)) }
                         }) { Text(stringResource(R.string.common_delete)) }

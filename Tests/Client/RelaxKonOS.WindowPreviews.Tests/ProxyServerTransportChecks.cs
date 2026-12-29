@@ -30,6 +30,7 @@ internal static class ProxyServerTransportChecks
         await VerifyInboundHandoffAsync(session);
         await VerifyPrincipalHandoffAsync(session);
         await VerifySubscriptionHandoffAsync(session);
+        await VerifyDraftHandoffAsync(session);
         await client.SavePrincipalAsync(new(null, "New", null), "create", default);
         await client.SavePrincipalAsync(new(id, "Updated", null), "update", default);
         await client.RunLifecycleAsync(ProxyServerAction.Restart, "restart", default);
@@ -81,6 +82,8 @@ internal static class ProxyServerTransportChecks
         await scoped.ReadAsync(default);
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ApplyAsync("key", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ExportAsync(credential, "uri", default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewDraftUninstallAsync(credential, default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokeDraftUninstallAsync(new("private"), default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewSubscriptionUninstallAsync(credential, default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokeSubscriptionUninstallAsync(new("private"), default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewPrincipalUninstallAsync(credential, default));
@@ -318,6 +321,88 @@ internal static class ProxyServerTransportChecks
             if (calls == 2) response.RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://other.invalid/export");
             if (calls == 3) auth.Endpoint = "https://other.invalid/";
             return Task.FromResult(response);
+        }
+    }
+
+    private static async Task VerifyDraftHandoffAsync(IAuthSession session)
+    {
+        var item = new ProxyServerInbound(Guid.NewGuid(), "Old", ProxyServerProtocol.Trojan,
+            "127.0.0.1", 25443, "a.example.com", 443, "a.example.com", Guid.NewGuid(), Enabled: false);
+        using var handler = new DraftHandoffHandler(item);
+        using var http = new HttpClient(handler);
+        using var model = new ProxyServerViewModel(new RemoteProxyServerClient(http, session), (key, _) => key)
+        {
+            CanManage = true
+        };
+        await model.RefreshCommand.ExecuteAsync(null);
+        model.SelectedInbound = model.Inbounds.Single();
+        var shown = 0;
+        var valid = false;
+        model.ShowInboundCodeAsync = (grant, allowed) =>
+        {
+            shown++;
+            valid = allowed() && grant.AuthorizationId == handler.Code && grant.RecordId == item.Id &&
+                grant.TitleKey == "proxy_server.draft_handoff" && !grant.ToString().Contains(handler.Code);
+            model.SelectedInbound = null;
+            valid &= !allowed();
+            return Task.CompletedTask;
+        };
+        model.ConfirmAsync = (_, _) => Task.FromResult(false);
+        await model.AuthorizeDraftUninstallCommand.ExecuteAsync(null);
+        model.ConfirmAsync = (_, _) => Task.FromResult(true);
+        handler.WrongRevision = true;
+        await model.AuthorizeDraftUninstallCommand.ExecuteAsync(null);
+        model.SelectedInbound = item with { Enabled = true };
+        await model.AuthorizeDraftUninstallCommand.ExecuteAsync(null);
+        if (handler.Reviews != 2 || handler.Authorizations != 0 || shown != 0 || model.CanHandOffDraft)
+            throw new InvalidOperationException("Draft authorization ignored consent, revision binding, or enabled state.");
+        model.SelectedInbound = item;
+        handler.WrongRevision = false;
+        await model.AuthorizeDraftUninstallCommand.ExecuteAsync(null);
+        if (handler.Authorizations != 1 || handler.Revocations != 1 || shown != 1 || !valid ||
+            model.OutcomeText.Resolve() != "proxy_server.uninstall_closed")
+            throw new InvalidOperationException("Unused draft approval was not revoked.");
+        Console.WriteLine("PASS draft HTTPS routing, configuration revision binding, cancellation, selection loss and revoke.");
+    }
+
+    private sealed class DraftHandoffHandler(ProxyServerInbound item) : HttpMessageHandler
+    {
+        public readonly string Code = $"ind-{item.Id:N}-" + new string('a', 64);
+        public int Reviews, Authorizations, Revocations;
+        public bool WrongRevision;
+        private InboundDraftReview? _review;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Get && request.RequestUri?.PathAndQuery == ProxyServerRoutes.Configuration)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new ProxyServerSnapshot(new(2, [item]), [], [], [],
+                    new(true, true, true, false, "fixture", null, true, null),
+                    new(true, "linux", "x64", "fixture", [], false, false, true, true, true, true), null, null)) };
+            if (request.Method != HttpMethod.Post || request.RequestUri?.Host != "fixture.invalid" ||
+                request.Headers.Authorization?.Parameter != "fixture-access" || request.Headers.Contains("Idempotency-Key"))
+                throw new InvalidOperationException();
+            var path = request.RequestUri.PathAndQuery;
+            var root = ProxyServerRoutes.Drafts + $"/{item.Id:D}/uninstall/";
+            if (path == root + "review" && request.Content == null)
+            {
+                Reviews++;
+                _review = new($"uplan-{Guid.NewGuid():N}", item.Id, item.Name, WrongRevision ? 3 : 2, item.CertificateId, false, new string('A', 64),
+                    DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('F', 64));
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_review) };
+            }
+            if (path == root + "authorize" && _review != null && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<AuthorizeInboundDraft>(ct) == new AuthorizeInboundDraft(_review, true))
+            {
+                Authorizations++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new InboundDraftAuthorization(
+                    _review.PlanId, item.Id, Code, DateTimeOffset.UtcNow.AddMinutes(2))) };
+            }
+            if (path == ProxyServerRoutes.Drafts + "/uninstall/revoke" && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<RevokeInboundDraft>(ct) == new RevokeInboundDraft(Code))
+            {
+                Revocations++;
+                return new(HttpStatusCode.NoContent);
+            }
+            throw new InvalidOperationException();
         }
     }
 

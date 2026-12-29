@@ -62,6 +62,31 @@ class ProxyServerRepositoryTest {
         assertEquals(OPERATION_ID, index.forOwner(owner).single { it.domain == OperationDomain.ProxyServer }.operationId)
     }
 
+    @Test fun draftReviewBindsConfigurationCertificateAndKeyDisclosure() {
+        val id = java.util.UUID.randomUUID().toString()
+        val row = ProxyServerInbound(id, "Old", ProxyServerProtocol.VlessReality, "127.0.0.1", 24443, "example.com",
+            443, "example.com", null, "example.com", 443, "/proxy", false)
+        val target = InboundDraftTarget(row, 2)
+        val expiry = java.time.Instant.now().plusSeconds(120)
+        val plan = "uplan-" + "a".repeat(32)
+        val json = org.json.JSONObject().put("draftId", id).put("name", row.name).put("configurationRevision", 2)
+            .put("certificateId", org.json.JSONObject.NULL).put("removesKey", true).put("removalRevision", "B".repeat(64))
+            .put("planId", plan).put("proof", "C".repeat(64)).put("expiresUnixSeconds", expiry.epochSecond)
+        val review = InboundUninstallWire.review(json.toString(), target)
+        assertTrue(review.removesKey)
+        assertEquals(ProxyServerRoutes.DRAFTS + "/" + id, review.target.itemRoute)
+        for (changed in listOf(target.copy(revision = 3), target.copy(draft = row.copy(enabled = true)),
+            target.copy(draft = row.copy(certificateId = id)), target.copy(draft = row.copy(name = "Other")))) {
+            assertTrue(runCatching { InboundUninstallWire.review(json.toString(), changed) }.isFailure)
+        }
+        assertTrue(runCatching { InboundUninstallWire.review(json.put("removesKey", false).toString(), target) }.isFailure)
+        val key = "ind-" + id.replace("-", "") + "-" + "3".repeat(64)
+        val grant = org.json.JSONObject().put("draftId", id).put("authorizationId", key)
+            .put("expiresAt", expiry.minusSeconds(5).toString()).put("planId", plan)
+        assertEquals(key, InboundUninstallWire.grant(grant.toString(), review).id)
+        assertTrue(runCatching { InboundUninstallWire.grant(grant.toString().replace("ind-", "ins-"), review) }.isFailure)
+    }
+
     @Test fun subscriptionHandoffRejectsPrincipalCodeOrChangedCredential() {
         val item = ProxyServerSubscription(java.util.UUID.randomUUID().toString(), java.util.UUID.randomUUID().toString(),
             listOf("uri"), 1, null, true, "A".repeat(64))

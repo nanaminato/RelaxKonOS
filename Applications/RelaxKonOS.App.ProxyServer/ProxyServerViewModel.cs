@@ -48,7 +48,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     private static readonly string[] DerivedProperties =
     [
-        nameof(CanEdit), nameof(CanHandOffCredential), nameof(CanHandOffPrincipal), nameof(CanHandOffSubscription), nameof(IsSupported), nameof(IsInstalled), nameof(IsRunning), nameof(IsRecoveryRequired),
+        nameof(CanEdit), nameof(CanHandOffCredential), nameof(CanHandOffPrincipal), nameof(CanHandOffSubscription), nameof(CanHandOffDraft), nameof(IsSupported), nameof(IsInstalled), nameof(IsRunning), nameof(IsRecoveryRequired),
         nameof(ShowInstall), nameof(ShowUninstall), nameof(ShowRuntimeActions), nameof(ShowRecovery), nameof(ShowRollback),
         nameof(HasExport), nameof(HasIssuedToken), nameof(HasPrincipals), nameof(HasCredentials), nameof(HasSubscriptions),
         nameof(HasInbounds), nameof(Protocol), nameof(ShowCertificateField), nameof(ShowRealityFields), nameof(ShowWebSocketField),
@@ -179,7 +179,9 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             OnPropertyChanged(nameof(CanHandOffPrincipal));
             OnPropertyChanged(nameof(CanHandOffCredential));
             OnPropertyChanged(nameof(CanHandOffSubscription));
+            OnPropertyChanged(nameof(CanHandOffDraft));
         }
+        if (e.PropertyName is nameof(HasEditorChanges) or nameof(SelectedInbound)) OnPropertyChanged(nameof(CanHandOffDraft));
         if (e.PropertyName == nameof(ProtocolIndex))
         {
             NotifyDerived();
@@ -440,11 +442,39 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     public Func<InboundCode, Func<bool>, Task>? ShowInboundCodeAsync { get; set; }
     public bool CanHandOffCredential => CanEdit && SelectedCredential is
         { Enabled: false, Applied: false, SubscriptionsToRevoke: 0, RemovalRevision.Length: 64 };
+    private bool DraftSelected(ProxyServerInbound item) => !HasEditorChanges && !item.Enabled &&
+        _snapshot is { } snapshot && snapshot.Configuration.Inbounds.Count(i => i.Id == item.Id) == 1 &&
+        snapshot.Configuration.Inbounds.Contains(item) && !snapshot.Credentials.Any(c => c.InboundIds.Contains(item.Id));
+    public bool CanHandOffDraft => CanEdit && SelectedInbound is { } draft && DraftSelected(draft);
     public bool CanHandOffSubscription => CanEdit && SelectedSubscription is { Revoked: true, RemovalRevision.Length: 64 };
     public bool CanHandOffPrincipal => CanEdit && SelectedPrincipal is { CredentialCount: 0, RemovalRevision.Length: 64 };
 
-    private sealed record Review(string PlanId, string Proof, long ExpiresUnixSeconds,
+    private sealed record Review(string PlanId, string Proof, long ExpiresUnixSeconds, string RemovalRevision,
         ApplicationMessage Prompt, Func<Task<InboundCode>> Authorize);
+
+    [RelayCommand]
+    private Task AuthorizeDraftUninstallAsync() => RunAsync(async () =>
+    {
+        RequireManage();
+        if (SelectedInbound is not { } selected || _snapshot is not { } snapshot || !DraftSelected(selected)) return;
+        const string title = "proxy_server.draft_handoff";
+        await HandOffAsync(selected.Id, title, "proxy_server.draft_handoff_failed",
+            () => ReferenceEquals(selected, SelectedInbound) && ReferenceEquals(snapshot, _snapshot) && DraftSelected(selected),
+            ProxyServerRoutes.IsDraftAuthorization, (code, ct) => client.RevokeDraftUninstallAsync(new(code), ct), async () =>
+            {
+                var review = await client.ReviewDraftUninstallAsync(selected.Id, _lifetime.Token);
+                if (review.DraftId != selected.Id || review.Name != selected.Name ||
+                    review.CertificateId != selected.CertificateId || review.ConfigurationRevision != snapshot.Configuration.Revision ||
+                    (selected.Protocol == ProxyServerProtocol.VlessReality && !review.RemovesKey)) return null;
+                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds, review.RemovalRevision,
+                    Format(review.RemovesKey ? "proxy_server.draft_handoff_key" : "proxy_server.draft_handoff_confirm",
+                        selected.Name, selected.Id, review.ConfigurationRevision, review.CertificateId?.ToString() ?? "—", review.PlanId), async () =>
+                    {
+                        var grant = await client.AuthorizeDraftUninstallAsync(new(review, true), _lifetime.Token);
+                        return new(title, grant.DraftId, grant.PlanId, grant.AuthorizationId, grant.ExpiresAt);
+                    });
+            });
+    });
 
     [RelayCommand]
     private Task AuthorizeSubscriptionUninstallAsync() => RunAsync(async () =>
@@ -452,14 +482,14 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         RequireManage();
         if (SelectedSubscription is not { Revoked: true } selected) return;
         const string title = "proxy_server.subscription_handoff";
-        await HandOffAsync(selected.Id, selected.RemovalRevision, title, "proxy_server.subscription_handoff_failed",
+        await HandOffAsync(selected.Id, title, "proxy_server.subscription_handoff_failed",
             () => ReferenceEquals(selected, SelectedSubscription), ProxyServerRoutes.IsSubscriptionAuthorization,
             (code, ct) => client.RevokeSubscriptionUninstallAsync(new(code), ct), async () =>
             {
                 var review = await client.ReviewSubscriptionUninstallAsync(selected.Id, _lifetime.Token);
                 if (review.SubscriptionId != selected.Id || review.CredentialId != selected.CredentialId ||
                     selected.CredentialId == Guid.Empty || review.RemovalRevision != selected.RemovalRevision) return null;
-                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds,
+                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds, review.RemovalRevision,
                     Format("proxy_server.subscription_handoff_confirm", selected.Id, selected.CredentialId, review.PlanId), async () =>
                     {
                         var grant = await client.AuthorizeSubscriptionUninstallAsync(new(review, true), _lifetime.Token);
@@ -474,14 +504,14 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         RequireManage();
         if (SelectedPrincipal is not { CredentialCount: 0 } selected) return;
         const string title = "proxy_server.principal_handoff";
-        await HandOffAsync(selected.Id, selected.RemovalRevision, title, "proxy_server.principal_handoff_failed",
+        await HandOffAsync(selected.Id, title, "proxy_server.principal_handoff_failed",
             () => ReferenceEquals(selected, SelectedPrincipal), ProxyServerRoutes.IsPrincipalAuthorization,
             (code, ct) => client.RevokePrincipalUninstallAsync(new(code), ct), async () =>
             {
                 var review = await client.ReviewPrincipalUninstallAsync(selected.Id, _lifetime.Token);
                 if (review.PrincipalId != selected.Id || review.DisplayName != selected.DisplayName ||
                     review.RelaxKonOSUserId != selected.RelaxKonOSUserId || review.RemovalRevision != selected.RemovalRevision) return null;
-                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds,
+                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds, review.RemovalRevision,
                     Format("proxy_server.principal_handoff_confirm", selected.DisplayName, selected.Id,
                         selected.RelaxKonOSUserId ?? "—", review.PlanId), async () =>
                     {
@@ -497,14 +527,14 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         RequireManage();
         if (SelectedCredential is not { Enabled: false, Applied: false, SubscriptionsToRevoke: 0 } selected) return;
         const string title = "proxy_server.credential_handoff";
-        await HandOffAsync(selected.Id, selected.RemovalRevision, title, "proxy_server.handoff_failed",
+        await HandOffAsync(selected.Id, title, "proxy_server.handoff_failed",
             () => ReferenceEquals(selected, SelectedCredential), ProxyServerRoutes.IsCredentialAuthorization,
             (code, ct) => client.RevokeCredentialUninstallAsync(new(code), ct), async () =>
             {
                 var review = await client.ReviewCredentialUninstallAsync(selected.Id, _lifetime.Token);
                 if (review.CredentialId != selected.Id || review.Name != selected.Name ||
                     review.RemovalRevision != selected.RemovalRevision) return null;
-                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds,
+                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds, review.RemovalRevision,
                     Format("proxy_server.handoff_confirm", selected.Name, selected.Id, review.PlanId), async () =>
                     {
                         var grant = await client.AuthorizeCredentialUninstallAsync(new(review, true), _lifetime.Token);
@@ -513,10 +543,10 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             });
     });
 
-    private async Task HandOffAsync(Guid id, string revision, string title, string failure, Func<bool> selected,
+    private async Task HandOffAsync(Guid id, string title, string failure, Func<bool> selected,
         Func<string?, bool> isCode, Func<string, CancellationToken, Task<bool>> cancel, Func<Task<Review?>> inspect)
     {
-        if (id == Guid.Empty || !new DeleteProxyServerRecord(true, revision).Valid() ||
+        if (id == Guid.Empty ||
             ConfirmAsync is not { } confirm || ShowInboundCodeAsync is not { } show) return;
         bool Current() => !_invalidated && CanManage && !HasEditorConflict && selected();
         string? revoke = null;
@@ -525,7 +555,8 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
         {
             var review = await inspect();
             var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
-            if (!Current() || review == null || review.Proof is not { Length: 64 } ||
+            if (!Current() || review == null || !new DeleteProxyServerRecord(true, review.RemovalRevision).Valid() ||
+                review.Proof is not { Length: 64 } ||
                 !review.Proof.All(char.IsAsciiHexDigitUpper) ||
                 !RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(review.PlanId)) return;
             var expiry = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);

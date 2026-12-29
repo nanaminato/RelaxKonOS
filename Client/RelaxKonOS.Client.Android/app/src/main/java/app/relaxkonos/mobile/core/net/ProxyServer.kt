@@ -46,7 +46,7 @@ data class ProxyServerInbound(
 
 data class ProxyServerConfiguration(val revision: Long, val inbounds: List<ProxyServerInbound>, val subscriptionBaseUrl: String?)
 
-data class ProxyServerPrincipal(override val id: String, val displayName: String, val userId: String?, val credentialCount: Int, override val removalRevision: String) : InboundRemovalTarget
+data class ProxyServerPrincipal(override val id: String, val displayName: String, val userId: String?, val credentialCount: Int, override val removalRevision: String) : ReviewedInboundRecord
 
 /** Metadata only. The uuid or password stays behind the export route. */
 data class ProxyServerCredential(
@@ -59,7 +59,7 @@ data class ProxyServerCredential(
     val applied: Boolean,
     override val removalRevision: String,
     val subscriptionsToRevoke: Int,
-) : InboundRemovalTarget
+) : ReviewedInboundRecord
 
 data class ProxyServerSubscription(
     override val id: String,
@@ -69,7 +69,7 @@ data class ProxyServerSubscription(
     val expiresAtMillis: Long?,
     val revoked: Boolean,
     override val removalRevision: String,
-) : InboundRemovalTarget
+) : ReviewedInboundRecord
 
 /** The raw token appears exactly once, in the issuing response. */
 data class ProxyServerSubscriptionIssued(val subscription: ProxyServerSubscription, val token: String, val urls: List<String>)
@@ -228,6 +228,7 @@ object ProxyServerRoutes {
     const val RECOVERY = "$ROOT/recovery"
     const val PRINCIPALS = "$ROOT/principals"
     const val CREDENTIALS = "$ROOT/credentials"
+    const val DRAFTS = "$ROOT/drafts"
     const val SUBSCRIPTIONS = "$ROOT/subscriptions"
 
     fun runtimeAction(action: ProxyServerRuntimeAction) = "$ROOT/runtime/actions/${action.wire}"

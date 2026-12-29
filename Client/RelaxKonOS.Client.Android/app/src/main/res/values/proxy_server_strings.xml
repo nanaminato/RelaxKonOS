@@ -155,6 +155,9 @@
     <string name="proxy_server_principal_edit">Edit proxy user</string>
     <string name="proxy_server_choose_inbound">Select at least one inbound.</string>
     <string name="proxy_server_missing_grant">An authorized inbound is unavailable. Refresh the list before editing.</string>
+    <string name="proxy_server_uninstall_draft">Remove draft during uninstall</string>
+    <string name="proxy_server_uninstall_draft_confirm">Remove disabled inbound draft “%1$s” (%2$s) from revision %3$d during system uninstall? Certificate %4$s and other drafts will stay.</string>
+    <string name="proxy_server_uninstall_draft_key">Its private REALITY key will be deleted.</string>
     <string name="proxy_server_uninstall_subscription">Remove subscription during uninstall</string>
     <string name="proxy_server_uninstall_subscription_confirm">Allow the system uninstaller to remove this revoked subscription? Credential %1$s and other subscriptions will stay.</string>
     <string name="proxy_server_uninstall_principal">Remove user on uninstall</string>

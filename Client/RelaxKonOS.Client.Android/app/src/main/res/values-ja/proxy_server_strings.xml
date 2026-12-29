@@ -155,6 +155,9 @@
     <string name="proxy_server_principal_edit">プロキシユーザーを編集</string>
     <string name="proxy_server_choose_inbound">インバウンドを 1 つ以上選択してください。</string>
     <string name="proxy_server_missing_grant">許可済みのインバウンドが見つかりません。一覧を更新してから編集してください。</string>
+    <string name="proxy_server_uninstall_draft">アンインストール時に受信下書きを削除</string>
+    <string name="proxy_server_uninstall_draft_confirm">システム版のアンインストール時にリビジョン %3$d の無効な受信下書き「%1$s」（%2$s）を削除しますか？ 証明書 %4$s と他の下書きは保持されます。</string>
+    <string name="proxy_server_uninstall_draft_key">この下書き専用の REALITY 秘密鍵も削除されます。</string>
     <string name="proxy_server_uninstall_subscription">アンインストール時に購読を削除</string>
     <string name="proxy_server_uninstall_subscription_confirm">システム版のアンインストール時にこの失効済みの購読を削除しますか？認証情報 %1$s と他の購読は保持されます。</string>
     <string name="proxy_server_uninstall_principal">アンインストール時にユーザーを削除</string>

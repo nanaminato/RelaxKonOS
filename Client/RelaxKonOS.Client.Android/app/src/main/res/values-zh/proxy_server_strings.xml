@@ -155,6 +155,9 @@
     <string name="proxy_server_principal_edit">编辑代理用户</string>
     <string name="proxy_server_choose_inbound">请至少选择一个入站。</string>
     <string name="proxy_server_missing_grant">已授权的入站不可用，请刷新列表后再编辑。</string>
+    <string name="proxy_server_uninstall_draft">卸载时删除入站草稿</string>
+    <string name="proxy_server_uninstall_draft_confirm">允许系统版卸载器删除修订 %3$d 中已禁用的入站草稿「%1$s」（%2$s）吗？ 保留证书 %4$s 和其他草稿。</string>
+    <string name="proxy_server_uninstall_draft_key">同时删除该草稿专属的 REALITY 私钥。</string>
     <string name="proxy_server_uninstall_subscription">卸载时删除订阅</string>
     <string name="proxy_server_uninstall_subscription_confirm">允许系统版卸载器删除这条已撤销的订阅吗？将保留凭据 %1$s 和其他订阅。</string>
     <string name="proxy_server_uninstall_principal">卸载时删除代理用户</string>

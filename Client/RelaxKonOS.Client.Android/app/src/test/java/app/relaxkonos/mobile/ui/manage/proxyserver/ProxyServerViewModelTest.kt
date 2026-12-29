@@ -108,6 +108,31 @@ class ProxyServerViewModelTest {
         assertEquals(1, calls)
     }
 
+    @Test fun draftConsentRemainsBoundToSelectionAndDismissalRevokes() = runTest {
+        val inbound = ProxyServerInbound(b, "Draft", ProxyServerProtocol.Trojan, "127.0.0.1", 24443, "example.com",
+            443, "example.com", a, "", 443, "/proxy", false)
+        val target = InboundDraftTarget(inbound, 2)
+        gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(configuration = ProxyServerConfiguration(2, listOf(inbound), null))) }
+        start()
+        val owner = session.state.value as SessionState.Active
+        val expiry = java.time.Instant.now().plusSeconds(90)
+        val review = InboundUninstallReview(target, "uplan-" + "a".repeat(32), expiry, "{}")
+        val issued = InboundUninstallGrant(review, "ind-synthetic", expiry)
+        var revoked = 0
+        gateway.onReviewInbound = { assertSame(target, it); ApiResult.Success(review) }
+        gateway.onAuthorizeInbound = { assertSame(review, it); ApiResult.Success(issued) }
+        gateway.onRevokeInbound = { assertSame(issued, it); revoked++; ApiResult.Success(Unit) }
+        model.reviewUninstall(owner, target.copy(revision = 1)); runCurrent()
+        assertNull(model.uninstallReview)
+        model.reviewUninstall(owner, target); runCurrent()
+        assertSame(review, model.uninstallReview)
+        model.confirmUninstall(review); runCurrent()
+        assertSame(issued, model.uninstallGrant)
+        model.clearSensitiveOutputs(); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertEquals(1, revoked)
+    }
+
     @Test fun subscriptionConsentRemainsBoundToSelectionAndDismissalRevokes() = runTest {
         val subscription = ProxyServerSubscription(b, a, listOf("uri"), 1, null, true, "A".repeat(64))
         gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(subscriptions = listOf(subscription))) }

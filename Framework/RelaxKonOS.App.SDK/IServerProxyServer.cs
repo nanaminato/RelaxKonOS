@@ -28,6 +28,10 @@ public interface IServerProxyServer
     Task<InboundSubscriptionReview> ReviewSubscriptionUninstallAsync(Guid id, CancellationToken ct);
     Task<InboundSubscriptionAuthorization> AuthorizeSubscriptionUninstallAsync(AuthorizeInboundSubscription request, CancellationToken ct);
     Task<bool> RevokeSubscriptionUninstallAsync(RevokeInboundSubscription request, CancellationToken ct);
+
+    Task<InboundDraftReview> ReviewDraftUninstallAsync(Guid id, CancellationToken ct);
+    Task<InboundDraftAuthorization> AuthorizeDraftUninstallAsync(AuthorizeInboundDraft request, CancellationToken ct);
+    Task<bool> RevokeDraftUninstallAsync(RevokeInboundDraft request, CancellationToken ct);
     Task<ProxyOperationAcceptedDto> DeleteCredentialAsync(Guid id, DeleteProxyServerRecord request, string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> ApplyAsync(string key, CancellationToken cancellationToken);
     Task<ProxyOperationAcceptedDto> RollbackAsync(string key, CancellationToken cancellationToken);

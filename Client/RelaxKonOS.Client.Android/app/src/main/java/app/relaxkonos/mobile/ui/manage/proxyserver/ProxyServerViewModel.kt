@@ -171,6 +171,11 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
     fun reviewUninstall(expectedOwner: SessionState.Active, target: InboundRemovalTarget) {
         fun selected() = isUninstallOwner(expectedOwner) && expectedOwner.privilegedOperations && when (target) {
             is ProxyServerCredential -> state.facts?.credentials?.singleOrNull { it.id == target.id } == target
+            is InboundDraftTarget -> state.facts?.let { facts ->
+                facts.configuration.revision == target.revision &&
+                    facts.configuration.inbounds.singleOrNull { it.id == target.id } == target.draft &&
+                    facts.credentials.none { target.id in it.inboundIds }
+            } == true
             is ProxyServerSubscription -> state.facts?.subscriptions?.singleOrNull { it.id == target.id } == target
             is ProxyServerPrincipal -> state.facts?.principals?.singleOrNull { it.id == target.id } == target
         }

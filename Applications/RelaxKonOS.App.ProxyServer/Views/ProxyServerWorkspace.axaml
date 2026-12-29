@@ -143,7 +143,10 @@
               </StackPanel>
             </Border>
 
-            <Button Content="{loc:Loc proxy_server.inbound_editor}" Tag="InboundEditor" Click="EditorButton_Click" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Left" />
+            <WrapPanel Orientation="Horizontal">
+                <Button Content="{loc:Loc proxy_server.inbound_editor}" Tag="InboundEditor" Click="EditorButton_Click" IsEnabled="{Binding CanEdit}" HorizontalAlignment="Left" />
+                <Button x:Name="DraftHandoff" Content="{loc:Loc proxy_server.draft_handoff}" Command="{Binding AuthorizeDraftUninstallCommand}" IsEnabled="{Binding CanHandOffDraft}" />
+            </WrapPanel>
 <StackPanel x:Name="InboundEditor" IsVisible="False" Spacing="12">
 <Border Classes="app-panel" Padding="18" IsVisible="{Binding CanManage}">
               <StackPanel Spacing="10">
