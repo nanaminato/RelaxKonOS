@@ -73,3 +73,28 @@ $receipt.completed[1].targetId = $target
 try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated certificate accepted.' }
 catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
 Write-Output 'PASS Windows certificate system retain-only selection, order, shared limit and exact stage six receipt'
+
+$inbound = "inc-$index-" + ('d'*64)
+$expected = "proxy.inbound.$index"
+$selection = & $select -ComposeAuthorization $code -InboundAuthorization $inbound
+$businessTargets = $selection.Targets
+if ($selection.Selection -cne "$code,$inbound" -or ($businessTargets -join ',') -cne "$target,$expected") {
+    throw 'Unexpected inbound credential handoff order.'
+}
+foreach ($bad in @(
+    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{InboundAuthorization=$inbound.ToUpperInvariant()}, @{InboundAuthorization="$inbound,$inbound"},
+    @{InboundAuthorization=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
+)) {
+    if (!$bad.InboundAuthorization) { $bad.InboundAuthorization = $inbound }
+    try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
+    catch { if ($_.Exception.Message -notin @('Invalid inbound credential approval or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+$receipt.completed[0].targetId = $target
+$receipt.completed[1].targetId = $expected
+$steps = @($target,$expected,'programs')
+Assert-PlanReceipt $receipt $plan $steps 3
+$receipt.completed[1].targetId = $target
+try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated inbound credential accepted.' }
+catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
+Write-Output 'PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt'

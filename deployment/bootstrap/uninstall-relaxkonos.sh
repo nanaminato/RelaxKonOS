@@ -11,6 +11,7 @@ tunnel_authorizations=
 backup_authorization=
 compose_authorization=
 certificate_authorization=
+inbound_authorization=
 last_business=
 REMOVE_COMPONENTS=
 components_seen=false
@@ -22,7 +23,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorization cps-...] [--certificate-authorization crt-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorization bdf-...] [--compose-authorization cps-...] [--certificate-authorization crt-...] [--inbound-authorization inc-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -33,6 +34,9 @@ while [[ $# -gt 0 ]]; do
     --certificate-authorization)
       [[ -z $certificate_authorization && ${2:-} =~ ^crt-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
       certificate_authorization="$2"; shift 2 ;;
+    --inbound-authorization)
+      [[ -z $inbound_authorization && ${2:-} =~ ^inc-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
+      inbound_authorization="$2"; shift 2 ;;
     --compose-authorization)
       [[ -z $compose_authorization && ${2:-} =~ ^cps-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
       compose_authorization="$2"; shift 2 ;;
@@ -68,7 +72,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z $resume_plan || ( $bookmark_authorization == none && $history_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
-[[ ( -z $backup_authorization && -z $compose_authorization && -z $certificate_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
+[[ ( -z $backup_authorization && -z $compose_authorization && -z $certificate_authorization && -z $inbound_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
@@ -78,7 +82,7 @@ if [[ $history_authorization != none ]]; then
   business_targets+=(browser.history)
 fi
 declare -A selected_records=()
-for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization" "$compose_authorization" "$certificate_authorization"; do
+for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorization" "$compose_authorization" "$certificate_authorization" "$inbound_authorization"; do
   [[ -n $batch ]] || continue
   if [[ $business_selection == none ]]; then business_selection=$batch
   else business_selection+=",$batch"; fi
@@ -92,6 +96,7 @@ for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authoriza
       bdf-*) kind=application-deployments.definition-backup ;;
       cps-*) kind=docker.compose-sources ;;
       crt-*) kind=certificates.leaves ;;
+      inc-*) kind=proxy.inbound ;;
       *) usage ;;
     esac
     target=$kind.${approval:4:32}
@@ -1298,7 +1303,7 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence|bookmarks|browser.history|proxy.profiles.*|proxy.subscriptions.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*|certificates.leaves.*) require_stopped "${frozen_units[@]}"; check_removal ;;
+    independence|bookmarks|browser.history|proxy.profiles.*|proxy.subscriptions.*|proxy.inbound.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*|certificates.leaves.*) require_stopped "${frozen_units[@]}"; check_removal ;;
     components) cleanup_selected_components ;;
     verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;

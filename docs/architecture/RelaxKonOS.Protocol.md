@@ -514,6 +514,20 @@ frps DTO 必需 `revision/appliedRevision`：首次未配置 revision=0；保存
 
 Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 配置读取均返回保存凭据，客户端直接显示；frps 编辑读取保留独立的审计。日志与审计不返回 TOML、受保护密钥载荷或 dashboard 密码。
 
+### 入站代理凭据管理
+
+以下相对路由以 `/api/v1.0/proxy-server/credentials` 为根，要求 `ProxyManage`。卸载交接只开放给系统版控制端。授权、撤销和回执均不经运行时操作队列。
+
+| 方法 | 路径 | 请求 | 结果 |
+|---|---|---|---|
+| DELETE | `/{id}` | `DeleteProxyServerCredential` 与幂等键 | 202，按复核修订删除并撤销其订阅 |
+| POST | `/{id}/uninstall/review` | 无 | `InboundCredentialReview`，确认对象、修订及期限，绑定登录会话 |
+| POST | `/{id}/uninstall/authorize` | `AuthorizeInboundCredential`，完整评审和 `confirmed=true` | `InboundCredentialAuthorization`，最长五分钟 |
+| POST | `/uninstall/revoke` | `RevokeInboundCredential`，仅含 `authorizationId` | 204，限原会话停服前 |
+| GET | `/uninstall/receipts/{planId}` | 无 | `InboundCredentialReceipt`，原账号和工作区的计划 ID 及凭据 ID |
+
+卸载交接仅处理[已禁用、完全脱离发布与订阅的凭据](../applications/RelaxKonOS.ProxyServer.Design.md#停服后的单条入站凭据交接)。确认时提交的评审结构错误或签名失效返回 400，记录变化或计划已消费返回 409。
+
 ### Certificates / WebServers（V1 后端）
 
 证书与 Web Server 的 HostGlobal 后端已实现；具体资源模型见 [`RelaxKonOS.CertificateManager.md`](../applications/RelaxKonOS.CertificateManager.md) 与 [`RelaxKonOS.WebServerManager.Design.md`](../applications/RelaxKonOS.WebServerManager.Design.md)。

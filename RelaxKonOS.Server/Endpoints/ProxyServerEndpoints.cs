@@ -9,7 +9,7 @@ using RelaxKonOS.Server.Residency;
 namespace RelaxKonOS.Server.Endpoints;
 
 /// <summary>
-/// Proxy Server management API. Reads are role-gated, every mutation is queued in the durable host
+/// Proxy Server management API. Reads are role-gated, runtime and configuration mutations are queued in the durable host
 /// ledger with an idempotency key, and only the export endpoints can return connection secrets.
 /// </summary>
 public static class ProxyServerEndpoints
@@ -21,6 +21,7 @@ public static class ProxyServerEndpoints
 
     public static IEndpointRouteBuilder MapProxyServerEndpoints(this IEndpointRouteBuilder app)
     {
+        InboundCredentialUninstallEndpoints.Map(app, ManagePolicy);
         app.MapGet(ProxyServerRoutes.Capabilities, (HttpContext context, ModuleResidencyCoordinator coordinator) =>
             ExecuteAsync(context, coordinator, static (service, _) => Task.FromResult<IResult>(Results.Ok(service.Capabilities()))))
             .RequireAuthorization(ReadPolicy).WithTags("Proxy Server");

@@ -13,6 +13,7 @@ param(
     [string] $BackupAuthorization = '',
     [string] $ComposeAuthorization = '',
     [string] $CertificateAuthorization = '',
+    [string] $InboundAuthorization = '',
     [ValidatePattern('\Abkm-[0-9a-f]{64}\z')][string] $BookmarkAuthorization,
     [ValidatePattern('\Ahst-[0-9a-f]{64}\z')][string] $HistoryAuthorization,
     [ValidatePattern('^uplan-[0-9a-f]{32}$')][string] $ResumePlan,
@@ -106,6 +107,14 @@ if ($CertificateAuthorization) {
     $businessTargets += 'certificates.leaves.' + $CertificateAuthorization.Substring(4,32)
     $approvalIds += $CertificateAuthorization
 }
+if ($InboundAuthorization) {
+    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+        $InboundAuthorization -cnotmatch '\Ainc-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        throw 'Invalid inbound credential approval or uninstall mode.'
+    }
+    $businessTargets += 'proxy.inbound.' + $InboundAuthorization.Substring(4,32)
+    $approvalIds += $InboundAuthorization
+}
 if (@($businessTargets | Where-Object { $_ -cnotin 'browser.bookmarks','browser.history' }).Count -gt 16) {
     throw 'Too many selected records.'
 }
@@ -147,6 +156,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
     if ($CertificateAuthorization) { $elevationArguments += @('-CertificateAuthorization', $CertificateAuthorization) }
+    if ($InboundAuthorization) { $elevationArguments += @('-InboundAuthorization', $InboundAuthorization) }
     if ($ComposeAuthorization) { $elevationArguments += @('-ComposeAuthorization', $ComposeAuthorization) }
     if ($BackupAuthorization) { $elevationArguments += @('-BackupAuthorization', $BackupAuthorization) }
     if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }

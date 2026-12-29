@@ -29,6 +29,11 @@ public static class ProxyServerRoutes
 
     public const string Credentials = Root + "/credentials";
     public const string CredentialPattern = Credentials + "/{id:guid}";
+    public const string UninstallReviewPattern = "/{id:guid}/uninstall/review";
+    public const string UninstallAuthorizePattern = "/{id:guid}/uninstall/authorize";
+    public const string UninstallRevokePattern = "/uninstall/revoke";
+    public const string UninstallReceiptPattern = "/uninstall/receipts/{planId}";
+
     public static bool IsCredentialAuthorization(string? value) =>
         value is { Length: 101 } && value.StartsWith("inc-", StringComparison.Ordinal) && value[36] == '-' &&
         value[4..36].All(char.IsAsciiHexDigitLower) && value[37..].All(char.IsAsciiHexDigitLower);
@@ -136,6 +141,13 @@ public sealed record DeleteProxyServerCredential(bool Confirmed, string Expected
     public bool Valid() => Confirmed && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(char.IsAsciiHexDigitUpper);
 }
 
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record InboundCredentialReview(string PlanId, Guid CredentialId, string Name, string RemovalRevision,
+    long ExpiresUnixSeconds, string Proof);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record AuthorizeInboundCredential(InboundCredentialReview Review, bool Confirmed);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record RevokeInboundCredential(string AuthorizationId);
 public sealed record InboundCredentialReceipt(string PlanId, Guid CredentialId);
 public sealed record InboundCredentialAuthorization(string PlanId, Guid CredentialId, string AuthorizationId, DateTimeOffset ExpiresAt);
 

@@ -1,0 +1,34 @@
+"""Exercise just the selection prefix. No service discovery or uninstall commands run."""
+from pathlib import Path
+import subprocess
+import sys
+
+
+def main():
+    source = (Path(__file__).resolve().parents[2] / "deployment/bootstrap/uninstall-relaxkonos.sh").read_text(encoding="utf-8")
+    prefix, marker, _ = source.partition("pending_selection=$business_selection")
+    assert marker and "business_csv=" in prefix
+    parser = prefix + 'printf "%s\\n%s\\n" "$business_selection" "$business_csv"\n'
+    key = "a" * 32
+    grant = f"inc-{key}-" + "b" * 64
+    cert = f"crt-{key}-" + "c" * 64
+    flag = "--inbound-authorization"
+
+    def parse(*args):
+        return subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "bash", "-s", "--", *args],
+                              input=parser, capture_output=True, text=True, timeout=10)
+
+    valid = parse(flag, grant, "--certificate-authorization", cert)
+    assert valid.returncode == 0, valid.stderr
+    assert valid.stdout.splitlines() == [cert + "," + grant, f"certificates.leaves.{key},proxy.inbound.{key}"]
+    profiles = ",".join(f"prf-{i:032x}-" + "b" * 64 for i in range(16))
+    for options in [(flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key),
+                    ("--proxy-authorizations", profiles)]:
+        assert parse(flag, grant, *options).returncode == 64
+    for malformed in [grant.upper(), grant + "," + grant, cert, grant[:-1]]:
+        assert parse(flag, malformed).returncode == 64
+    print("PASS Linux inbound credential selection, order, grammar, duplicate, shared limit and retention rules.")
+
+
+if __name__ == "__main__":
+    main()

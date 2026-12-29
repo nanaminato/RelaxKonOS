@@ -8,6 +8,7 @@ using RelaxKonOS.Server.ProxyServer;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Storage;
@@ -65,9 +66,16 @@ internal static class InboundCredentialUninstallChecks
                 await store.Gate.WaitAsync();
                 try
                 {
-                    var review = ProxyServerService.RemovalRevision(state, credential, []);
-                    var pending = await InboundCredentialTransition.PrepareAsync(store, credential.Id, review, default);
-                    return issuer.AuthorizeInbound(user, $"uplan-{Guid.NewGuid():N}", now.AddMinutes(3), pending!, default)
+                    var review = InboundCredentialUninstallEndpoints.Review(scope, state, credential.Id)!;
+                    var request = new AuthorizeInboundCredential(review, true);
+                    True(InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, request)
+                        && !InboundCredentialUninstallEndpoints.Verified(scope, Guid.NewGuid(), request)
+                        && !InboundCredentialUninstallEndpoints.Verified(scope with { SessionId = Guid.NewGuid() }, credential.Id, request)
+                        && !InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, request with { Confirmed = false })
+                        && !InboundCredentialUninstallEndpoints.Verified(scope, credential.Id, new(review with { Name = "replacement" }, true)),
+                        "Review failed to bind the original login, target or confirmation.");
+                    var pending = await InboundCredentialTransition.PrepareAsync(store, credential.Id, review.RemovalRevision, default);
+                    return issuer.AuthorizeInbound(user, review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), pending!, default)
                         ?? throw new InvalidOperationException("Authorization denied.");
                 }
                 finally { store.Gate.Release(); }

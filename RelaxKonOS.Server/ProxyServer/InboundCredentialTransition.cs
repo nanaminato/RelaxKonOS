@@ -55,6 +55,18 @@ internal sealed record InboundCredentialTransition(Guid CredentialId, string Rev
         return Hash(Encoding.UTF8.GetBytes(Bind(ledger, MaxLedger) + Bind(head, MaxHead)));
     }
 
+    internal static StoredCredential? Eligible(ProxyServerState state, Guid id)
+    {
+        if (id == Guid.Empty || state.Credentials.Where(c => c.Id == id).ToArray() is not [{ Enabled: false } credential] ||
+            state.PendingPublication != null || state.PendingPublicationOperationId != null || state.PendingPreviousHash != null ||
+            state.PendingRollback || state.PendingQueuedPublication ||
+            state.Published?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
+            state.PreviousPublished?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
+            state.Credentials.Any(c => c.Id != id && c.Value == credential.Value) ||
+            state.Subscriptions.Any(s => s.CredentialId == id && !s.Revoked)) return null;
+        return credential;
+    }
+
     // Called under the publication gate. A disabled draft may be removed
     // only when neither the active nor rollback publication can still use it.
     internal static async Task<Pending?> PrepareAsync(ProxyServerStore store, Guid id, string reviewed, CancellationToken ct)
@@ -62,13 +74,7 @@ internal sealed record InboundCredentialTransition(Guid CredentialId, string Rev
         var paths = store.PlatformPaths;
         var before = Source(paths);
         var state = await store.ReadAsync(ct);
-        if (id == Guid.Empty || state.Credentials.Where(c => c.Id == id).ToArray() is not [{ Enabled: false } credential] ||
-            state.PendingPublication != null || state.PendingPublicationOperationId != null || state.PendingPreviousHash != null ||
-            state.PendingRollback || state.PendingQueuedPublication ||
-            state.Published?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
-            state.PreviousPublished?.Credentials.Any(c => c.Id == id || c.Value == credential.Value) == true ||
-            state.Credentials.Any(c => c.Id != id && c.Value == credential.Value) ||
-            state.Subscriptions.Any(s => s.CredentialId == id && !s.Revoked) ||
+        if (Eligible(state, id) is not { } credential ||
             reviewed != ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id)) ||
             Source(paths) != before) return null;
 

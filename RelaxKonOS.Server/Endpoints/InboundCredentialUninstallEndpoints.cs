@@ -1,0 +1,111 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ProxyServer;
+using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.ProxyServer;
+using RelaxKonOS.Server.Residency;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage.Sqlite;
+
+namespace RelaxKonOS.Server.Endpoints;
+
+internal static class InboundCredentialUninstallEndpoints
+{
+    private static readonly byte[] Key = RandomNumberGenerator.GetBytes(32);
+
+    private static byte[] Proof(BusinessRemovalScope scope, InboundCredentialReview review) =>
+        HMACSHA256.HashData(Key, JsonSerializer.SerializeToUtf8Bytes(new { scope.Binding, Review = review with { Proof = "" } }));
+
+    internal static InboundCredentialReview? Review(BusinessRemovalScope scope, ProxyServerState state, Guid id)
+    {
+        if (InboundCredentialTransition.Eligible(state, id) is not { } credential) return null;
+        var revision = ProxyServerService.RemovalRevision(state, credential, state.Subscriptions.Where(s => s.CredentialId == id));
+        var review = new InboundCredentialReview($"uplan-{Guid.NewGuid():N}", id, credential.Name, revision,
+            DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), "");
+        return review with { Proof = Convert.ToHexString(Proof(scope, review)) };
+    }
+
+    internal static bool Verified(BusinessRemovalScope scope, Guid id, AuthorizeInboundCredential? request)
+    {
+        if (request is not { Confirmed: true, Review: { Proof.Length: 64 } review } || id == Guid.Empty ||
+            id != review.CredentialId || !BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
+            review.ExpiresUnixSeconds <= DateTimeOffset.UtcNow.ToUnixTimeSeconds() ||
+            !review.Proof.All(char.IsAsciiHexDigitUpper)) return false;
+        return CryptographicOperations.FixedTimeEquals(Proof(scope, review), Convert.FromHexString(review.Proof));
+    }
+
+    private static bool Allowed(HttpContext http, out BusinessRemovalScope scope)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        scope = default;
+        if (http.Request.QueryString.HasValue || BusinessRemovalScope.From(http.User) is not { } owner ||
+            http.RequestServices.GetService<IServerModeResolver>()?.Mode != ServerMode.System ||
+            http.RequestServices.GetService<BusinessUninstall>() == null ||
+            http.RequestServices.GetService<SessionValidityService>()?.HasWorkspaceAccess(http.User, true) != true) return false;
+        scope = owner;
+        return true;
+    }
+
+    internal static void Map(IEndpointRouteBuilder app, string policy)
+    {
+        var group = app.MapGroup(ProxyServerRoutes.Credentials).RequireAuthorization(policy).WithTags("Proxy Server")
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
+
+        group.MapPost(ProxyServerRoutes.UninstallReviewPattern, (Guid id, HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+            {
+                var state = await store.ReadAsync(ct);
+                var review = Review(scope, state, id);
+                return review == null ? Results.Conflict() : Results.Ok(review);
+            }));
+
+        group.MapPost(ProxyServerRoutes.UninstallAuthorizePattern, (Guid id, AuthorizeInboundCredential? request,
+            HttpContext http, ModuleResidencyCoordinator coordinator) =>
+            WithStore(http, coordinator, async (store, scope, ct) =>
+            {
+                if (!Verified(scope, id, request)) return Results.BadRequest();
+                var review = request!.Review;
+                var change = await InboundCredentialTransition.PrepareAsync(store, id, review.RemovalRevision, ct);
+                if (change == null) return Results.Conflict();
+                var approved = http.RequestServices.GetRequiredService<BusinessUninstall>().AuthorizeInbound(http.User,
+                    review.PlanId, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), change, ct);
+                return approved == null ? Results.Conflict() : Results.Ok(approved);
+            }));
+
+        group.MapPost(ProxyServerRoutes.UninstallRevokePattern, (RevokeInboundCredential? request, HttpContext http) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            if (request == null || !ProxyServerRoutes.IsCredentialAuthorization(request.AuthorizationId)) return Results.BadRequest();
+            return http.RequestServices.GetRequiredService<BusinessUninstall>().Revoke(scope, http.User, request.AuthorizationId)
+                ? Results.NoContent() : Results.Conflict();
+        });
+
+        group.MapGet(ProxyServerRoutes.UninstallReceiptPattern, (string planId, HttpContext http) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.BadRequest();
+            var db = http.RequestServices.GetRequiredService<RelaxKonOsDbContext>();
+            return InboundCredentialReceipts.Find(db, scope, planId) is { } receipt ? Results.Ok(receipt) : Results.NotFound();
+        });
+    }
+
+    private static Task WithStore(HttpContext http, ModuleResidencyCoordinator coordinator,
+        Func<ProxyServerStore, BusinessRemovalScope, CancellationToken, Task<IResult>> execute) =>
+        ProxyRequestScopeOwner.ExecuteAsync(http, coordinator, async (services, ct) =>
+        {
+            if (!Allowed(http, out var scope)) return Results.Forbid();
+            var store = services.GetRequiredService<ProxyServerStore>();
+            await store.Gate.WaitAsync(ct);
+            try { return await execute(store, scope, ct); }
+            catch (Exception error) when (ProxyServerStore.RequiresRecovery(error) || error is IOException or InvalidDataException
+                or UnauthorizedAccessException or JsonException or RelaxKonOS.ManagedRuntimes.RuntimePolicyException)
+            {
+                return Results.Conflict();
+            }
+            finally { store.Gate.Release(); }
+        });
+}
