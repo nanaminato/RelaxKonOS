@@ -478,9 +478,76 @@ if certificate_removal:
 
     def exercise(action):
         subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', action],
-                       input=password + '\n', text=True, check=True, timeout=100)
+                       input=password + '\n', text=True, check=True, timeout=190 if action == '--inbound-runtime' else 100)
 
     if Path('/opt/test-inbound-uninstall').is_file():
+        if Path('/opt/test-inbound-runtime').is_file():
+            import hashlib
+            runtime = data/'proxy-server'
+            assert not runtime.exists() or (runtime.resolve(strict=True) == runtime and not any(runtime.iterdir()))
+            runtime.mkdir(mode=0o711, exist_ok=True)
+            run_cache = runtime/'runtime.archive'
+            subprocess.run(['install', '-m', '0600', '/opt/test-inbound-runtime', run_cache], check=True)
+            assert hashlib.sha256(run_cache.read_bytes()).hexdigest() == 'e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee'
+            exercise('--inbound-runtime')
+            def pair():
+                state = data/'proxy/state'
+                assert not list(state.glob('proxy-server.protected*'))
+                assert not list(Path('/etc/relaxkonos/proxy').glob('proxy-server.head*'))
+                assert (data/'proxy/config/proxy-server.receipts.seal').read_bytes() == hashlib.sha256(
+                    (state/'proxy-server.receipts').read_bytes()).digest()
+            pair()
+            remove()
+            assert not program.exists() and data.exists()
+            pair()
+            assert identity == install(tls=True)
+            exercise('--inbound-runtime-replay')
+            pair()
+            # Only the fixed runtime's empty, idle instance lock may remain.
+            import fcntl
+            import stat
+            state_dir = runtime/'state'
+            lock_path = state_dir/'instance.lock'
+            assert runtime.resolve(strict=True) == runtime and list(runtime.iterdir()) == [state_dir]
+            assert state_dir.resolve(strict=True) == state_dir and list(state_dir.iterdir()) == [lock_path]
+            stamp = lock_path.lstat()
+            assert stat.S_ISREG(stamp.st_mode) and stamp.st_size == 0 and stamp.st_nlink == 1 and stamp.st_uid == 0
+            print('PASS LinuxSystem only the fixed runtime instance lock remains after explicit file removal', flush=True)
+            roles = ('server', 'privileged-helper', 'proxy-expiry')
+            original_pids = [pid(role) for role in roles]
+            assert all(original_pids)
+
+            def blocked():
+                remove('--remove-data', expect=66)
+                assert [pid(role) for role in roles] == original_pids and os.path.samestat(stamp, lock_path.lstat())
+                pair()
+
+            with lock_path.open('rb') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                blocked()
+            retained = runtime/'config.json'
+            marker_bytes = os.urandom(32)
+            with retained.open('xb') as pending:
+                pending.write(marker_bytes)
+            blocked()
+            assert retained.read_bytes() == marker_bytes
+            retained.unlink()
+            extra = state_dir/'archive-state.json'
+            extra.symlink_to(lock_path)
+            blocked()
+            assert extra.is_symlink() and extra.readlink() == lock_path
+            extra.unlink()
+            link = Path('/opt/test-instance-link')
+            os.link(lock_path, link)
+            blocked()
+            assert link.samefile(lock_path)
+            link.unlink()
+            print('PASS LinuxSystem held lock, retained runtime configuration, extra state link and shared lock blocked before stop', flush=True)
+            Path('/opt/inbound-control').unlink()
+            remove('--remove-data')
+            assert not program.exists() and not data.exists()
+            print('PASS LinuxSystem published ledger retirement, identity, retained replay history and platform purge')
+            raise SystemExit(0)
         if not Path('/opt/test-inbound-client').exists():
             roles = ('server', 'guardian', 'privileged-helper', 'proxy-expiry')
             before = [pid(role) for role in roles]

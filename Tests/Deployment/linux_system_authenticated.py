@@ -137,7 +137,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -910,7 +910,7 @@ if sys.argv[3:] == ["--certificate-import"]:
     raise SystemExit(0)
 
 
-if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
+if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"]):
     import hashlib
     import socket
     import ssl
@@ -968,6 +968,142 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
             raise SystemExit(0)
 
         retirement = base + "ledger/retirement/"
+        if sys.argv[3] in ("--inbound-runtime", "--inbound-runtime-replay"):
+            assert Path("/opt/test-inbound-runtime").is_file()
+            runtime = Path("/var/lib/relaxkonos/proxy-server")
+            unit = Path("/etc/systemd/system/relaxkonos-sing-box.service")
+            uninstall = base + "runtime/uninstall"
+            apply = base + "configuration/apply"
+            if sys.argv[3] == "--inbound-runtime-replay":
+                expected = json.loads(record.read_bytes())
+                assert api(retirement + "receipts/" + expected["receipt"]["planId"]) == expected["receipt"]
+                for path, body, key, operation in expected["requests"]:
+                    draft_key = key
+                    assert api(path, body, 202, "POST")["operationId"] == operation
+                    assert api(base + "operations/" + operation)["state"] == "succeeded"
+                assert api(base + "configuration")["configuration"]["revision"] == 3 and not unit.exists()
+                assert not api(credentials) and not api(principals)
+                print("PASS LinuxSystem publication and both uninstall requests replayed original operation IDs after platform reinstall")
+                raise SystemExit(0)
+
+            assert not unit.exists() and not api(credentials) and not api(principals)
+            assert not api(base + "status")["installed"]
+            leaf_name = "proxy.example.com"
+            assert api("privileged/elevation", dict(capability="CertificateCreateSelfSigned", target="certificates/self-signed",
+                                                     password=password))["elevated"]
+            draft_key = str(uuid.uuid4())
+            issued = api("certificates/self-signed", dict(domains=[leaf_name], validityDays=7), 202)
+            terminal(issued)
+            leaf_route = "certificates/" + issued["certificateId"]
+            inbound = str(uuid.uuid4())
+            mutation(base + "configuration", dict(expectedRevision=0, inbounds=[dict(id=inbound, name="Published",
+                     protocol="trojan", listenAddress="127.0.0.1", listenPort=24443, publicHost=leaf_name,
+                     publicPort=24443, serverName=leaf_name, certificateId=issued["certificateId"], enabled=True)]), "PUT")
+            mutation(principals, dict(displayName="Published owner"))
+            owner, = api(principals)
+            mutation(credentials, dict(principalId=owner["id"], name="Published grant", inboundIds=[inbound], enabled=True))
+            grant, = api(credentials)
+            original = api(base + "configuration")["configuration"]
+            requests = []
+            for keep in (True, False):
+                mutation(base + "runtime/install", None)
+                assert api(base + "status")["installed"] and unit.is_file()
+                if keep:
+                    from datetime import datetime, timedelta, timezone
+                    due = datetime.now(timezone.utc) + timedelta(seconds=15)
+                    mutation(credentials, dict(principalId=owner["id"], name="Temporary grant", inboundIds=[inbound],
+                                               enabled=True, expiresAt=due.isoformat()))
+                    temporary, = [c for c in api(credentials) if c["id"] != grant["id"]]
+                operation = mutation(apply, None)
+                requests.append((apply, None, draft_key, operation))
+                mutation(base + "runtime/actions/start", None)
+                assert api(base + "status")["running"]
+                with socket.create_connection(("127.0.0.1", 24443), timeout=5) as test:
+                    with ssl._create_unverified_context().wrap_socket(test, server_hostname=leaf_name) as channel:
+                        assert hashlib.sha256(channel.getpeercert(True)).hexdigest().upper() == api(leaf_route)["fingerprintSha256"].replace(":", "")
+                if keep:
+                    def service_pid(name):
+                        return int(subprocess.check_output(["systemctl", "show", "relaxkonos-" + name, "-p", "MainPID", "--value"]))
+
+                    def grants():
+                        return json.loads((runtime/"config.json").read_bytes())["inbounds"][0]["users"]
+
+                    worker = service_pid("proxy-expiry")
+                    native = service_pid("sing-box")
+                    assert native and worker and len(grants()) == 2 and all(c["applied"] for c in api(credentials))
+                    subprocess.run(["systemctl", "stop", "relaxkonos-server"], check=True, timeout=25)
+                    assert datetime.now(timezone.utc) < due and not service_pid("server")
+                    for _ in range(240):
+                        if (len(grants()) == 1 and not (runtime/"pending.json").exists() and
+                                service_pid("sing-box") not in (0, native)):
+                            break
+                        time.sleep(.25)
+                    else:
+                        raise AssertionError("No native expiry while Core was offline")
+                    assert service_pid("proxy-expiry") == worker and not service_pid("server")
+                    renewed = service_pid("sing-box")
+                    old_core = pid
+                    subprocess.run(["systemctl", "start", "relaxkonos-server"], check=True, timeout=25)
+                    token = None
+                    for _ in range(100):
+                        time.sleep(.25)
+                        try:
+                            pid = service_pid("server")
+                            if not pid or pid == old_core or not Path(f"/proc/{pid}/exe").samefile(
+                                    f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server"):
+                                continue
+                            # Verify the new process owns the connected socket before sending credentials.
+                            api("proxy-server/status", expected=401)
+                            break
+                        except (OSError, http.client.HTTPException):
+                            continue
+                    else:
+                        raise AssertionError("Core listener did not rejoin")
+                    token = sign_in("Runtime removal after expiry")["accessToken"]
+                    assert service_pid("sing-box") == renewed and len(grants()) == 1
+                    print("PASS LinuxSystem Core stopped before expiry, worker removed one native grant, Core rejoined without restarting sing-box", flush=True)
+                applied = {row["id"]: row["applied"] for row in api(credentials)}
+                assert applied == {grant["id"]: True, temporary["id"]: False} and api(leaf_route)["deletionReview"] is None
+                api(retirement + "review", method="POST", expected=409)
+                body = dict(keepData=keep)
+                operation = mutation(uninstall, body)
+                requests.append((uninstall, body, draft_key, operation))
+                assert api(uninstall, body, 202)["operationId"] == operation
+                assert not api(base + "status")["installed"] and not unit.exists()
+                assert not (runtime / "sing-box").exists() and not (runtime / "installed.json").exists()
+                assert (runtime / "config.json").exists() == keep and (runtime / "runtime.archive").exists() == keep
+                assert api(base + "configuration")["configuration"] == original
+                saved = api(credentials)
+                assert {row["id"] for row in saved} == {grant["id"], temporary["id"]}
+                assert all(row["enabled"] and not row["applied"] for row in saved)
+                assert api(principals)[0]["id"] == owner["id"] and api(leaf_route)["deletionReview"] is None
+                api(retirement + "review", method="POST", expected=409)
+                print("PASS LinuxSystem native TLS publication, runtime uninstall, draft, grant, owner and referenced leaf retained, keep files", keep, flush=True)
+
+            for item in saved:
+                path = credentials + "/" + item["id"]
+                mutation(path + "/rotate", dict(enabled=False))
+                row, = [c for c in api(credentials) if c["id"] == item["id"]]
+                mutation(path, dict(confirmed=True, expectedRevision=row["removalRevision"]), "DELETE")
+            current, = api(principals)
+            mutation(principals + "/" + current["id"], dict(confirmed=True, expectedRevision=current["removalRevision"]), "DELETE")
+            mutation(base + "configuration", dict(expectedRevision=1, inbounds=[]), "PUT")
+            revision = api(leaf_route)["deletionReview"]["revision"]
+            assert api("privileged/elevation", dict(capability="CertificateDelete", target=leaf_route + "/delete/" + revision,
+                                                      password=password))["elevated"]
+            draft_key = str(uuid.uuid4())
+            terminal(api(leaf_route, dict(confirmed=True, expectedRevision=revision), 202, "DELETE"))
+            api(leaf_route, expected=404)
+            offer = api(retirement + "review", method="POST")
+            assert offer["configurationRevision"] == 2 and offer["retainedReceiptCount"] >= len(requests)
+            result = api(retirement + "confirm", dict(review=offer, confirmed=True))
+            assert result == dict(planId=offer["planId"], configurationRevision=3, retainedReceiptCount=offer["retainedReceiptCount"])
+            with record.open("x") as output:
+                os.fchmod(output.fileno(), 0o600)
+                json.dump(dict(receipt=result, requests=requests), output)
+            print("PASS LinuxSystem separate grant, owner, configuration and certificate removal, ledger retired with queue history")
+            raise SystemExit(0)
+
         if sys.argv[3] in ("--inbound-retire-start", "--inbound-retire-check"):
             assert Path("/opt/test-inbound-retire").is_file()
             if sys.argv[3] == "--inbound-retire-start":

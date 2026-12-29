@@ -524,6 +524,8 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 空入站账本处置使用独立的系统版用例。Linux 启动参数为 `--retire-desktop` 或 `--retire-android`，驱动使用 `kind="retire"`。Windows 桌面用 `-ExerciseInboundDesktopOnly -InboundRetirement`，Android 驱动用 `--kind retire`。在全新的隔离安装保存一次空配置并确认清空预检仍阻止卸载。客户端核对修订、回执数和计划号，先取消再发起新的评审并确认。保留数据重装后，取消的计划应无回执，已确认的计划应有回执，原保存请求应返回同一操作号且不重建活动账本。最后通过产品卸载入口清空测试安装。
 
+Linux 系统版已发布入站的处置用 `linux_system_guardian_boot.sh "$nspawn" "$bundle" "$digest" --inbound-runtime "$sing_box_archive"`。仅在全新隔离实例执行，最后清空测试安装。第五个参数是固定 SHA-256 的 sing-box 1.14.3 Linux amd64 归档。用例核对 TLS 叶证书、Core 停服期间独立到期和重启接管，分别验证保留与删除运行时文件时入站业务记录仍在。随后逐项移除业务记录，处置空账本，保留重装并核对原操作号。最后验证锁被占用、配置残留、额外链接和共享锁阻止清空，以及仅余合规空锁时清空成功。
+
 Windows 系统版联合验收在空白隔离虚拟机运行下述脚本的 `-ExerciseInboundUninstallOnly` 场景。Linux 系统版使用隔离引导脚本的 `--inbound-uninstall`。两个场景先用合成授权和不存在的测试数据目录调用包内协调器。核对顺序正确但没有授权记录时退出 66，入站排在证书之前、隧道排在代理之前或同一订阅重复选择时退出 64，均无计划输出且服务进程保持不变。随后生成两张自签名证书和禁用的入站草稿，先检查旧授权和旧删除评审失效，再验证未被引用的证书与一条凭据联合卸载。重装后检查在线删除和关联账户变化，单独授权移除一条无凭据的代理用户，再次重装后核对两类入站回执与保留的归属关系。同一凭据签发三条订阅，其中两条撤销。在线删除第一条，再由卸载器单独移除第二条。第三次重装后核对原签发键失效、第三条订阅和凭据不变，按类型查询三份入站回执。
 
 Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <已解压的完整包> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。同目录放置 `WindowsCertificateFixtureClient.ps1`。该脚本会创建临时本地管理员、安装回环 HTTPS 服务，按指纹校验 Kestrel 换绑，检查旧评审、授权撤销和重放，执行保留卸载并重装。验证回执和另一张证书后，单独在线删除剩余测试证书并清空测试安装。
