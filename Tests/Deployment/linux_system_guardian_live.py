@@ -523,7 +523,13 @@ if Path('/opt/test-compose-discard').is_file():
         client_kind = client_flag.read_text() if client_flag.is_file() else None
         assert client_kind in (None, 'android', 'desktop')
         if client_kind:
-            assert not custom and re.fullmatch('rkhttp[a-f0-9]{32}', project)
+            assert re.fullmatch('rkhttp[a-f0-9]{32}', project)
+            if custom:
+                # Reinstall uses the default configuration. First verify the
+                # retained registration, then serve the same custom root again.
+                configure_root()
+                assert not (data/'docker-compose'/project).exists()
+                print(f'PASS {client_kind} LinuxSystem reactivated registered custom Compose root after default reinstall')
             assert (root/project/'compose.source.yaml').is_file() and snapshot() == saved
             grants = receive_approval(client_kind, password + ' ' + project, 203)
             prefix = 'cps-' + hashlib.sha256(project.encode()).hexdigest()[:32] + '-'
@@ -559,7 +565,7 @@ if Path('/opt/test-compose-discard').is_file():
             print(f'PASS LinuxSystem refused {client_kind} revoked code, conflicting purge, duplicate, lost Docker policy and new volume')
         else:
             print('PASS before freeze refused cancelled and superseded approvals, conflicting purge, duplicate, lost Docker policy and new volume')
-        if custom:
+        if custom and not client_kind:
             # Alter the Engine only after the installed Core has drained and
             # exited. The first post-stop verification must abort the freeze.
             hook = Path('/opt/late-compose-volume')
