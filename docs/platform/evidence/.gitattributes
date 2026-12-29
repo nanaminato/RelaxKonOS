@@ -685,3 +685,7 @@ p5-663-recovery-pass.txt -text whitespace=cr-at-eol
 p5-664-recovery-pass.txt -text whitespace=cr-at-eol
 p5-661-batch-pass.txt -text whitespace=cr-at-eol
 p5-661-clean.txt -text whitespace=cr-at-eol
+p5-665-batch-pass.txt -text whitespace=cr-at-eol
+p5-665-validation-pass.txt -text whitespace=cr-at-eol
+p5-666-batch-pass.txt -text whitespace=cr-at-eol
+p5-666-clean.txt -text whitespace=cr-at-eol

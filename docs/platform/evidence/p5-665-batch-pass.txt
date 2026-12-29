@@ -1,0 +1,28 @@
+PASS verified systemd runner
+PASS starting LinuxSystem multi-project Compose approval and uninstall
+PASS isolated Engine with separate state, socket and verified fixture image
+PASS host container IDs and states unchanged, isolated Engine containers and volumes empty
+PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes
+PASS installed running and stopped discard refused, down retained source and issued separate review
+PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes
+PASS installed running and stopped discard refused, down retained source and issued separate review
+PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes
+PASS system uninstall uplan[id] steps 5 keep False purge False
+PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall
+PASS installed discard rejected equal-content replacement and hardlinked source
+PASS installed discard rejected prior process grant, cross-action ticket, missing consent and folder drift
+PASS installed source uninstall grant rejected missing confirmation and online cross-use, cancelled and superseded grants
+PASS invalid last approval and repeated Compose project refused before stop, three source sets intact
+PASS before freeze refused cancelled and superseded approvals, conflicting purge, duplicate, lost Docker policy and new volume
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS LinuxSystem two Compose removals in caller order, individual replay denied and sibling protected after reinstall
+PASS installed discard rejected equal-content replacement and hardlinked source
+PASS installed discard rejected prior process grant, cross-action ticket, missing consent and folder drift
+PASS PAM controller approved discard, one durable non-cancellable receipt, identical replay and no source
+PASS independent online review required to discard the preserved third project
+PASS discard kept only the terminal ledger and empty preview workspace
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem Compose discard, reinstall and purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

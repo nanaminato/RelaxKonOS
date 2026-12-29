@@ -1,0 +1,19 @@
+PASS Linux Compose batch order, duplicate project and shared limit
+PASS Windows Compose batch keeps caller order for sixteen distinct projects
+PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.
+PASS Docker Compose receipt lookup, invalid IDs, unresolved operation and late reply.
+PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.
+PASS Desktop Compose uninstall SDK permissions, protected POST bodies and no-store checks.
+PASS Desktop Compose source discard, edited target invalidation and independent confirmation.
+PASS Desktop Compose small clock offset, local five-minute display cap and excessive lifetime refusal.
+PASS Desktop Compose uninstall target edits, project binding, expiry, close and ambiguous issue/revoke.
+PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and personal mode.
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose discard locked second file reports partial failure and refuses a new review.
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS Windows Compose private pipe fixture, repeated read-only inventory, 12 refusals and verified unlink.
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+OK (1 test)
+INSTRUMENTATION_CODE: -1
