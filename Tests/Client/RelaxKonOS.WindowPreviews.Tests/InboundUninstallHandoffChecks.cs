@@ -75,7 +75,14 @@ internal static class InboundUninstallHandoffChecks
             if (windows.Windows.Single().View.Content is not ProxyServerWorkspace { DataContext: ProxyServerViewModel vm } ||
                 vm.Credentials.Count != 2) return 176;
             var principal = vm.Principals.SingleOrDefault(row => row.Id == id);
-            if (principal != null)
+            var subscription = vm.Subscriptions.SingleOrDefault(row => row.Id == id);
+            if (subscription != null)
+            {
+                vm.SelectedSubscription = subscription;
+                if (!vm.CanHandOffSubscription || principal != null || vm.Credentials.Any(row => row.Id == id) ||
+                    vm.Credentials.Single(row => row.Id == subscription.CredentialId).Name != "retained") return 177;
+            }
+            else if (principal != null)
             {
                 vm.SelectedPrincipal = principal;
                 if (principal.DisplayName != "Offline" || principal.RelaxKonOSUserId != "linked" ||
@@ -93,13 +100,14 @@ internal static class InboundUninstallHandoffChecks
             {
                 var message = prompt.Resolve();
                 plan = Regex.Match(message, "uplan-[0-9a-f]{32}").Value;
-                if (!message.Contains(principal?.DisplayName ?? "offline") || !message.Contains(id.ToString("D")) ||
+                if (!message.Contains(subscription?.CredentialId.ToString("D") ?? principal?.DisplayName ?? "offline") || !message.Contains(id.ToString("D")) ||
                     principal != null && !message.Contains("linked") ||
                     !BrowserApiRoutes.IsRemovalPlanId(plan)) return Task.FromResult(false);
                 return Task.FromResult(++count > 1);
             };
             stage = 178;
-            var command = principal == null ? vm.AuthorizeCredentialUninstallCommand : vm.AuthorizePrincipalUninstallCommand;
+            var command = subscription != null ? vm.AuthorizeSubscriptionUninstallCommand :
+                principal == null ? vm.AuthorizeCredentialUninstallCommand : vm.AuthorizePrincipalUninstallCommand;
             if (!command.CanExecute(null)) return stage;
             await command.ExecuteAsync(null).WaitAsync(ct);
             if (count != 1 || windows.Windows.Count != 1) return 179;
@@ -110,7 +118,7 @@ internal static class InboundUninstallHandoffChecks
                 var issuing = command.ExecuteAsync(null);
                 while (!issuing.IsCompleted && windows.Windows.Count == 1) await Task.Delay(40, ct);
                 if (count != attempt || issuing.IsCompleted || windows.Windows.Count != 2 ||
-                    (principal == null ? vm.CanHandOffCredential : vm.CanHandOffPrincipal)) return stage;
+                    (vm.CanHandOffSubscription || vm.CanHandOffCredential || vm.CanHandOffPrincipal)) return stage;
                 stage++;
                 host.UpdateLayout();
                 var view = (Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!;
@@ -122,7 +130,8 @@ internal static class InboundUninstallHandoffChecks
                 if (field.IsVisible || !string.IsNullOrEmpty(field.Text)) return stage;
                 view.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
                 var code = field.Text;
-                if (!field.IsVisible || !(principal == null ? ProxyServerRoutes.IsCredentialAuthorization(code)
+                if (!field.IsVisible || !(subscription != null ? ProxyServerRoutes.IsSubscriptionAuthorization(code)
+                    : principal == null ? ProxyServerRoutes.IsCredentialAuthorization(code)
                     : ProxyServerRoutes.IsPrincipalAuthorization(code)) || code![4..36] != id.ToString("N")) return stage;
                 if (attempt == 3)
                 {

@@ -530,7 +530,7 @@ if certificate_removal:
             kind = client.read_text()
             plan, revoked, grant = receive_approval(kind, f"{password} {approved['pin']} {approved['removed']}", 242, count=3)
             assert re.fullmatch('uplan-[a-f0-9]{32}', plan) and plan != approved['plan']
-            prefix = ('inp-' if 'retainedDraft' in approved else 'inc-') + approved['removed'].replace('-', '') + '-'
+            prefix = ('ins-' if 'keptSubscription' in approved else 'inp-' if 'retainedDraft' in approved else 'inc-') + approved['removed'].replace('-', '') + '-'
             assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in (revoked, grant))
             remove(option, approved['grant'], expect=66)
             approved.update(plan=plan, revoked=revoked, grant=grant)
