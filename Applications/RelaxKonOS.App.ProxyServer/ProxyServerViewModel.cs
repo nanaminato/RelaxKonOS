@@ -48,7 +48,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
 
     private static readonly string[] DerivedProperties =
     [
-        nameof(CanEdit), nameof(CanHandOffCredential), nameof(CanHandOffPrincipal), nameof(IsSupported), nameof(IsInstalled), nameof(IsRunning), nameof(IsRecoveryRequired),
+        nameof(CanEdit), nameof(CanHandOffCredential), nameof(CanHandOffPrincipal), nameof(CanHandOffSubscription), nameof(IsSupported), nameof(IsInstalled), nameof(IsRunning), nameof(IsRecoveryRequired),
         nameof(ShowInstall), nameof(ShowUninstall), nameof(ShowRuntimeActions), nameof(ShowRecovery), nameof(ShowRollback),
         nameof(HasExport), nameof(HasIssuedToken), nameof(HasPrincipals), nameof(HasCredentials), nameof(HasSubscriptions),
         nameof(HasInbounds), nameof(Protocol), nameof(ShowCertificateField), nameof(ShowRealityFields), nameof(ShowWebSocketField),
@@ -75,7 +75,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     [ObservableProperty] private ProxyServerCredential? _selectedCredential;
     [ObservableProperty] private ProxyServerPrincipal? _credentialOwner;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasRevokedSubscription))]
+    [NotifyPropertyChangedFor(nameof(HasRevokedSubscription), nameof(CanHandOffSubscription))]
     private ProxyServerSubscription? _selectedSubscription;
     public bool HasRevokedSubscription => SelectedSubscription is { Revoked: true };
 
@@ -178,6 +178,7 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
             NotifyCredentialValidation();
             OnPropertyChanged(nameof(CanHandOffPrincipal));
             OnPropertyChanged(nameof(CanHandOffCredential));
+            OnPropertyChanged(nameof(CanHandOffSubscription));
         }
         if (e.PropertyName == nameof(ProtocolIndex))
         {
@@ -439,10 +440,33 @@ public partial class ProxyServerViewModel(IServerProxyServer client, Func<string
     public Func<InboundCode, Func<bool>, Task>? ShowInboundCodeAsync { get; set; }
     public bool CanHandOffCredential => CanEdit && SelectedCredential is
         { Enabled: false, Applied: false, SubscriptionsToRevoke: 0, RemovalRevision.Length: 64 };
+    public bool CanHandOffSubscription => CanEdit && SelectedSubscription is { Revoked: true, RemovalRevision.Length: 64 };
     public bool CanHandOffPrincipal => CanEdit && SelectedPrincipal is { CredentialCount: 0, RemovalRevision.Length: 64 };
 
     private sealed record Review(string PlanId, string Proof, long ExpiresUnixSeconds,
         ApplicationMessage Prompt, Func<Task<InboundCode>> Authorize);
+
+    [RelayCommand]
+    private Task AuthorizeSubscriptionUninstallAsync() => RunAsync(async () =>
+    {
+        RequireManage();
+        if (SelectedSubscription is not { Revoked: true } selected) return;
+        const string title = "proxy_server.subscription_handoff";
+        await HandOffAsync(selected.Id, selected.RemovalRevision, title, "proxy_server.subscription_handoff_failed",
+            () => ReferenceEquals(selected, SelectedSubscription), ProxyServerRoutes.IsSubscriptionAuthorization,
+            (code, ct) => client.RevokeSubscriptionUninstallAsync(new(code), ct), async () =>
+            {
+                var review = await client.ReviewSubscriptionUninstallAsync(selected.Id, _lifetime.Token);
+                if (review.SubscriptionId != selected.Id || review.CredentialId != selected.CredentialId ||
+                    selected.CredentialId == Guid.Empty || review.RemovalRevision != selected.RemovalRevision) return null;
+                return new Review(review.PlanId, review.Proof, review.ExpiresUnixSeconds,
+                    Format("proxy_server.subscription_handoff_confirm", selected.Id, selected.CredentialId, review.PlanId), async () =>
+                    {
+                        var grant = await client.AuthorizeSubscriptionUninstallAsync(new(review, true), _lifetime.Token);
+                        return new(title, grant.SubscriptionId, grant.PlanId, grant.AuthorizationId, grant.ExpiresAt);
+                    });
+            });
+    });
 
     [RelayCommand]
     private Task AuthorizePrincipalUninstallAsync() => RunAsync(async () =>

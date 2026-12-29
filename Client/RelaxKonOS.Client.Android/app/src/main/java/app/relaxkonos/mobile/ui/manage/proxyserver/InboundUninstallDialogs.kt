@@ -15,6 +15,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.ProxyServerPrincipal
+import app.relaxkonos.mobile.core.net.ProxyServerSubscription
+import app.relaxkonos.mobile.core.net.ProxyServerCredential
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -22,18 +24,24 @@ import java.time.format.DateTimeFormatter
 internal fun InboundUninstallDialogs(model: ProxyServerViewModel, owner: app.relaxkonos.mobile.core.auth.SessionState.Active?) {
     if (!model.isUninstallOwner(owner)) return
     model.uninstallReview?.let { review ->
-        val principal = review.target as? ProxyServerPrincipal
+        val target = review.target
         AlertDialog(
             onDismissRequest = model::dismissUninstall,
-            title = { Text(stringResource(if (principal == null) R.string.proxy_server_uninstall_source
-                else R.string.proxy_server_uninstall_principal)) },
+            title = { Text(stringResource(when (target) {
+                is ProxyServerSubscription -> R.string.proxy_server_uninstall_subscription
+                is ProxyServerPrincipal -> R.string.proxy_server_uninstall_principal
+                is ProxyServerCredential -> R.string.proxy_server_uninstall_source
+            })) },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(review.target.label)
                     Text(review.target.id, fontFamily = FontFamily.Monospace)
-                    Text(if (principal == null) stringResource(R.string.proxy_server_uninstall_confirm)
-                        else stringResource(R.string.proxy_server_uninstall_principal_confirm, principal.userId ?: "—"))
+                    Text(when (target) {
+                        is ProxyServerSubscription -> stringResource(R.string.proxy_server_uninstall_subscription_confirm, target.credentialId)
+                        is ProxyServerPrincipal -> stringResource(R.string.proxy_server_uninstall_principal_confirm, target.userId ?: "—")
+                        is ProxyServerCredential -> stringResource(R.string.proxy_server_uninstall_confirm)
+                    })
                     Text(stringResource(R.string.proxy_server_uninstall_replaces))
                     Text(review.plan)
                 }

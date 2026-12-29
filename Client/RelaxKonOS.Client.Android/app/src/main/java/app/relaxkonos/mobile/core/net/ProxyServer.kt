@@ -62,14 +62,14 @@ data class ProxyServerCredential(
 ) : InboundRemovalTarget
 
 data class ProxyServerSubscription(
-    val id: String,
+    override val id: String,
     val credentialId: String,
     val formats: List<String>,
     val createdAtMillis: Long?,
     val expiresAtMillis: Long?,
     val revoked: Boolean,
-    val removalRevision: String,
-)
+    override val removalRevision: String,
+) : InboundRemovalTarget
 
 /** The raw token appears exactly once, in the issuing response. */
 data class ProxyServerSubscriptionIssued(val subscription: ProxyServerSubscription, val token: String, val urls: List<String>)

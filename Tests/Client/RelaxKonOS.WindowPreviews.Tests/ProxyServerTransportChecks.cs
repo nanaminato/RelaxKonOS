@@ -29,6 +29,7 @@ internal static class ProxyServerTransportChecks
         var id = Guid.NewGuid();
         await VerifyInboundHandoffAsync(session);
         await VerifyPrincipalHandoffAsync(session);
+        await VerifySubscriptionHandoffAsync(session);
         await client.SavePrincipalAsync(new(null, "New", null), "create", default);
         await client.SavePrincipalAsync(new(id, "Updated", null), "update", default);
         await client.RunLifecycleAsync(ProxyServerAction.Restart, "restart", default);
@@ -80,6 +81,8 @@ internal static class ProxyServerTransportChecks
         await scoped.ReadAsync(default);
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ApplyAsync("key", default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ExportAsync(credential, "uri", default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewSubscriptionUninstallAsync(credential, default));
+        await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokeSubscriptionUninstallAsync(new("private"), default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewPrincipalUninstallAsync(credential, default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.RevokePrincipalUninstallAsync(new("private"), default));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.ReviewCredentialUninstallAsync(credential, default));
@@ -315,6 +318,81 @@ internal static class ProxyServerTransportChecks
             if (calls == 2) response.RequestMessage = new HttpRequestMessage(HttpMethod.Post, "https://other.invalid/export");
             if (calls == 3) auth.Endpoint = "https://other.invalid/";
             return Task.FromResult(response);
+        }
+    }
+
+    private static async Task VerifySubscriptionHandoffAsync(IAuthSession session)
+    {
+        var item = new ProxyServerSubscription(Guid.NewGuid(), Guid.NewGuid(), ["uri"], DateTimeOffset.UtcNow, null, true, new string('A', 64));
+        using var handler = new SubscriptionHandoffHandler(item);
+        using var http = new HttpClient(handler);
+        using var model = new ProxyServerViewModel(new RemoteProxyServerClient(http, session), (key, _) => key)
+        {
+            CanManage = true, SelectedSubscription = item
+        };
+        var shown = 0;
+        var valid = false;
+        model.ShowInboundCodeAsync = (grant, allowed) =>
+        {
+            shown++;
+            valid = allowed() && grant.AuthorizationId == handler.Code && grant.RecordId == item.Id &&
+                grant.TitleKey == "proxy_server.subscription_handoff" && !grant.ToString().Contains(handler.Code);
+            model.SelectedSubscription = null;
+            valid &= !allowed();
+            return Task.CompletedTask;
+        };
+        model.ConfirmAsync = (_, _) => Task.FromResult(false);
+        await model.AuthorizeSubscriptionUninstallCommand.ExecuteAsync(null);
+        model.ConfirmAsync = (_, _) => Task.FromResult(true);
+        handler.WrongCredential = true;
+        await model.AuthorizeSubscriptionUninstallCommand.ExecuteAsync(null);
+        model.SelectedSubscription = item with { Revoked = false };
+        await model.AuthorizeSubscriptionUninstallCommand.ExecuteAsync(null);
+        if (handler.Reviews != 2 || handler.Authorizations != 0 || shown != 0 || model.CanHandOffSubscription)
+            throw new InvalidOperationException("Subscription authorization ignored consent, credential binding, or revocation.");
+        model.SelectedSubscription = item;
+        handler.WrongCredential = false;
+        await model.AuthorizeSubscriptionUninstallCommand.ExecuteAsync(null);
+        if (handler.Authorizations != 1 || handler.Revocations != 1 || shown != 1 || !valid ||
+            model.OutcomeText.Resolve() != "proxy_server.uninstall_closed")
+            throw new InvalidOperationException("Unused subscription approval was not revoked.");
+        Console.WriteLine("PASS subscription HTTPS routing, credential binding, cancellation, selection loss and revoke.");
+    }
+
+    private sealed class SubscriptionHandoffHandler(ProxyServerSubscription item) : HttpMessageHandler
+    {
+        public readonly string Code = $"ins-{item.Id:N}-" + new string('a', 64);
+        public int Reviews, Authorizations, Revocations;
+        public bool WrongCredential;
+        private InboundSubscriptionReview? _review;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method != HttpMethod.Post || request.RequestUri?.Host != "fixture.invalid" ||
+                request.Headers.Authorization?.Parameter != "fixture-access" || request.Headers.Contains("Idempotency-Key"))
+                throw new InvalidOperationException();
+            var path = request.RequestUri.PathAndQuery;
+            var root = ProxyServerRoutes.Subscriptions + $"/{item.Id:D}/uninstall/";
+            if (path == root + "review" && request.Content == null)
+            {
+                Reviews++;
+                _review = new($"uplan-{Guid.NewGuid():N}", item.Id, WrongCredential ? Guid.NewGuid() : item.CredentialId, item.RemovalRevision,
+                    DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('F', 64));
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_review) };
+            }
+            if (path == root + "authorize" && _review != null && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<AuthorizeInboundSubscription>(ct) == new AuthorizeInboundSubscription(_review, true))
+            {
+                Authorizations++;
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new InboundSubscriptionAuthorization(
+                    _review.PlanId, item.Id, Code, DateTimeOffset.UtcNow.AddMinutes(2))) };
+            }
+            if (path == ProxyServerRoutes.Subscriptions + "/uninstall/revoke" && request.Content != null &&
+                await request.Content.ReadFromJsonAsync<RevokeInboundSubscription>(ct) == new RevokeInboundSubscription(Code))
+            {
+                Revocations++;
+                return new(HttpStatusCode.NoContent);
+            }
+            throw new InvalidOperationException();
         }
     }
 

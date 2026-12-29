@@ -155,6 +155,8 @@
     <string name="proxy_server_principal_edit">编辑代理用户</string>
     <string name="proxy_server_choose_inbound">请至少选择一个入站。</string>
     <string name="proxy_server_missing_grant">已授权的入站不可用，请刷新列表后再编辑。</string>
+    <string name="proxy_server_uninstall_subscription">卸载时删除订阅</string>
+    <string name="proxy_server_uninstall_subscription_confirm">允许系统版卸载器删除这条已撤销的订阅吗？将保留凭据 %1$s 和其他订阅。</string>
     <string name="proxy_server_uninstall_principal">卸载时删除代理用户</string>
     <string name="proxy_server_uninstall_principal_confirm">允许系统版卸载器删除这个代理用户吗？关联的账户（%1$s）和其他记录将保留。</string>
     <string name="proxy_server_uninstall_replaces">本次授权将使之前的入站授权失效。</string>

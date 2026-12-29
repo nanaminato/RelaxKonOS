@@ -8,14 +8,17 @@ sealed interface InboundRemovalTarget {
     val removalRevision: String
 
     val label get() = when (this) {
+        is ProxyServerSubscription -> formats.joinToString()
         is ProxyServerPrincipal -> displayName
         is ProxyServerCredential -> name
     }
     val eligible get() = removalRevision.matches(Regex("[A-F0-9]{64}")) && when (this) {
+        is ProxyServerSubscription -> revoked
         is ProxyServerPrincipal -> credentialCount == 0
         is ProxyServerCredential -> !enabled && !applied && subscriptionsToRevoke == 0
     }
     val collection get() = when (this) {
+        is ProxyServerSubscription -> ProxyServerRoutes.SUBSCRIPTIONS
         is ProxyServerPrincipal -> ProxyServerRoutes.PRINCIPALS
         is ProxyServerCredential -> ProxyServerRoutes.CREDENTIALS
     }
@@ -41,6 +44,8 @@ internal object InboundUninstallWire {
         val expiry = Instant.ofEpochSecond((json.get("expiresUnixSeconds") as Number).toString().toLong())
         val id = InstallationRoutes.canonicalId(target.id)
         when (target) {
+            is ProxyServerSubscription -> require(json.length() == 6 && json.get("subscriptionId") == id &&
+                json.get("credentialId") == InstallationRoutes.canonicalId(target.credentialId))
             is ProxyServerPrincipal -> require(json.length() == 7 && json.get("principalId") == id &&
                 json.get("displayName") == target.displayName &&
                 json.get("relaxKonOSUserId") == (target.userId ?: JSONObject.NULL))
@@ -61,6 +66,7 @@ internal object InboundUninstallWire {
         val record = InstallationRoutes.canonicalId(review.target.id)
         val (field, kind) = when (review.target) {
             is ProxyServerCredential -> "credentialId" to "inc"
+            is ProxyServerSubscription -> "subscriptionId" to "ins"
             is ProxyServerPrincipal -> "principalId" to "inp"
         }
         val prefix = record.replace("-", "")

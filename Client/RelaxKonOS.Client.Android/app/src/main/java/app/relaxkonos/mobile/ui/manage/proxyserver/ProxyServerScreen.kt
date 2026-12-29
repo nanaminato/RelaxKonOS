@@ -385,6 +385,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                         ActionLabel(if (subscription.revoked) R.string.proxy_server_delete_subscription
                             else R.string.proxy_server_subscription_revoke)
                     }
+                    if (canManage && subscription.eligible) {
+                        TextButton(enabled = state.ready, onClick = {
+                            owner?.let { model.reviewUninstall(it, subscription) }
+                        }) { Text(stringResource(R.string.proxy_server_uninstall_subscription)) }
+                    }
                 }
             }
         }

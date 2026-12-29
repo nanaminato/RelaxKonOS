@@ -63,6 +63,7 @@ class ProxyServerViewModelTest {
             calls++
             ApiResult.Problem(409, "proxy_server.subscription_changed", "trace")
         }
+        model.manageSubscription(owner.copy(), row)
         model.manageSubscription(owner, row.copy(removalRevision = "B".repeat(64)))
         model.manageSubscription(owner, row.copy(revoked = false))
         advanceUntilIdle()
@@ -105,6 +106,29 @@ class ProxyServerViewModelTest {
         model.deleteCredential(owner, credential)
         advanceUntilIdle()
         assertEquals(1, calls)
+    }
+
+    @Test fun subscriptionConsentRemainsBoundToSelectionAndDismissalRevokes() = runTest {
+        val subscription = ProxyServerSubscription(b, a, listOf("uri"), 1, null, true, "A".repeat(64))
+        gateway.onProxyServerSnapshot = { ApiResult.Success(snapshot.copy(subscriptions = listOf(subscription))) }
+        start()
+        val owner = session.state.value as SessionState.Active
+        val expiry = java.time.Instant.now().plusSeconds(90)
+        val review = InboundUninstallReview(subscription, "uplan-" + "a".repeat(32), expiry, "{}")
+        val issued = InboundUninstallGrant(review, "ins-synthetic", expiry)
+        var revoked = 0
+        gateway.onReviewInbound = { assertSame(subscription, it); ApiResult.Success(review) }
+        gateway.onAuthorizeInbound = { assertSame(review, it); ApiResult.Success(issued) }
+        gateway.onRevokeInbound = { assertSame(issued, it); revoked++; ApiResult.Success(Unit) }
+        model.reviewUninstall(owner, subscription.copy(credentialId = b)); runCurrent()
+        assertNull(model.uninstallReview)
+        model.reviewUninstall(owner, subscription); runCurrent()
+        assertSame(review, model.uninstallReview)
+        model.confirmUninstall(review); runCurrent()
+        assertSame(issued, model.uninstallGrant)
+        model.clearSensitiveOutputs(); runCurrent()
+        assertNull(model.uninstallGrant)
+        assertEquals(1, revoked)
     }
 
     @Test fun principalConsentRemainsBoundToSelectionAndDismissalRevokes() = runTest {

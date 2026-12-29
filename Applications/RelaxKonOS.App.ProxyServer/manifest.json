@@ -2,7 +2,7 @@
   "id": "relaxkonos.proxy-server",
   "displayName": "Proxy Server",
   "description": "sing-box proxy server",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.ProxyServer.dll",
   "entryType": "RelaxKonOS.App.ProxyServer.ProxyServerPackageApp",

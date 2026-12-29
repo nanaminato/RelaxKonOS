@@ -13,7 +13,7 @@ public sealed class ProxyServerPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.proxy-server.display_name";
 
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.proxy-server"),
-        "Proxy Server", "1.0.5", "⇄", "sing-box proxy server",
+        "Proxy Server", "1.0.6", "⇄", "sing-box proxy server",
         [AppPermissions.ServerProxyServerRead, AppPermissions.ServerProxyServerManage, AppPermissions.ServerProxyServerExport,
             AppPermissions.ServerComponentsRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.ProxyServer]),

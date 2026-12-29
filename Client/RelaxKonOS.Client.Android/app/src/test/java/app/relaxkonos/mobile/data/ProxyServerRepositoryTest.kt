@@ -62,6 +62,26 @@ class ProxyServerRepositoryTest {
         assertEquals(OPERATION_ID, index.forOwner(owner).single { it.domain == OperationDomain.ProxyServer }.operationId)
     }
 
+    @Test fun subscriptionHandoffRejectsPrincipalCodeOrChangedCredential() {
+        val item = ProxyServerSubscription(java.util.UUID.randomUUID().toString(), java.util.UUID.randomUUID().toString(),
+            listOf("uri"), 1, null, true, "A".repeat(64))
+        val plan = "uplan-" + "a".repeat(32)
+        val expires = java.time.Instant.now().plusSeconds(180)
+        val json = org.json.JSONObject().put("planId", plan).put("subscriptionId", item.id).put("credentialId", item.credentialId)
+            .put("removalRevision", item.removalRevision)
+            .put("proof", "C".repeat(64)).put("expiresUnixSeconds", expires.epochSecond)
+        val review = InboundUninstallWire.review(json.toString(), item)
+        assertEquals(ProxyServerRoutes.subscription(item.id), review.target.itemRoute)
+        for (changed in listOf(item.copy(credentialId = item.id), item.copy(revoked = false), item.copy(removalRevision = ""))) {
+            assertTrue(runCatching { InboundUninstallWire.review(json.toString(), changed) }.isFailure)
+        }
+        val key = "ins-" + item.id.replace("-", "") + "-" + "b".repeat(64)
+        val output = org.json.JSONObject().put("planId", plan).put("subscriptionId", item.id)
+            .put("expiresAt", expires.minusSeconds(5).toString()).put("authorizationId", key)
+        assertEquals(key, InboundUninstallWire.grant(output.toString(), review).id)
+        assertTrue(runCatching { InboundUninstallWire.grant(output.toString().replace("ins-", "inp-"), review) }.isFailure)
+    }
+
     @Test fun principalHandoffRejectsCredentialCodeOrChangedOwner() {
         val item = ProxyServerWire.snapshot(SNAPSHOT_JSON).principals.single().copy(credentialCount = 0)
         val plan = "uplan-" + "a".repeat(32)
