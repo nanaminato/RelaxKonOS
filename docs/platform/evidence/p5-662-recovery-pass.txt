@@ -1,0 +1,26 @@
+PASS verified systemd runner
+PASS starting private LinuxSystem component removal and recovery
+PASS outstanding maintenance blocked before stopping services
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS retained nested receipts and reinstalled with same identity
+PASS system uninstall uplan[id] steps 8 keep False purge True
+PASS failed archive left no temporary receipt
+PASS failed archive preserved platform, changed selection and altered local receipt refused
+PASS system uninstall uplan[id] steps 8 keep False purge True
+PASS same plan and original component operation verified in another process without redispatch
+PASS system uninstall uplan[id] steps 8 keep False purge True
+PASS refused first program approval retained Guardian and Core, changed selection denied, same plan resumed with original receipt
+PASS LinuxSystem injected server directory removal failure after approval, unconfirmed recovery, original database, retained identity and private keys uplan[id]
+PASS LinuxSystem missing and substituted retained identity refused, program absent and record and database unchanged
+PASS LinuxSystem private stopped snapshot, matching owner and database digests ['event-alerts.db', 'relaxkonos.db', 'security-audit.db']
+PASS LinuxSystem missing, shortened, public or aliased snapshot and redirected or changed database refused before publication
+PASS LinuxSystem missing database set restored for the service account, quick_check and health verified, snapshot removed
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem same-identity reinstall and fresh confirmed purge uplan[id]
+PASS LinuxSystem release detached, injected failure after deleting Server assembly, cleanup skipped and database preserved uplan[id]
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem same version and identity replaced incomplete release, healthy install and fresh purge
+PASS LinuxSystem staged component uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

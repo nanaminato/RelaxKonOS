@@ -680,3 +680,6 @@ p5-659-retain1.txt -text whitespace=cr-at-eol
 p5-659-scope1.txt -text whitespace=cr-at-eol
 p5-660-system-pass.txt -text whitespace=cr-at-eol
 p5-660-user-pass.txt -text whitespace=cr-at-eol
+p5-662-recovery-pass.txt -text whitespace=cr-at-eol
+p5-663-recovery-pass.txt -text whitespace=cr-at-eol
+p5-664-recovery-pass.txt -text whitespace=cr-at-eol

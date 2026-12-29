@@ -1,0 +1,10 @@
+PASS LinuxUser committed event only in WAL and uncommitted audit pages on disk before purge
+PASS LinuxUser server directory unlink denied after cache removal, recovery unconfirmed, database hash, marker, identity and keys intact uplan[id]
+PASS LinuxUser missing and substituted JWT, instance and audit files refused, both records and database unchanged
+PASS LinuxUser missing database with absent or truncated recovery refused, existing changes to database and journals never overwritten
+PASS LinuxUser event database conflict refused before restoring main and audit databases
+PASS LinuxUser missing WAL and hot journal recovered, event commit present and 180 audit rows rolled back
+PASS LinuxUser main, audit and event databases recovered, private snapshot removed, quick_check and distinct markers verified after reinstall
+PASS LinuxUser regular retention and reinstall retained the same database and identity files
+PASS LinuxUser same-identity reinstall and fresh confirmed purge uplan[id]
+PASS LinuxUser temporary uploads removed

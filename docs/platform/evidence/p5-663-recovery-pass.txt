@@ -1,0 +1,4 @@
+PASS LinuxUser real program directory unlink denied, launcher and verifier gone, data cleanup skipped uplan[id]
+PASS LinuxUser redirected launcher refused, hard link intact, same-version repair restored launcher, verifier, original identity and healthy service
+PASS repaired LinuxUser launcher completed fresh purge, independent file unchanged
+PASS LinuxUser temporary uploads removed
