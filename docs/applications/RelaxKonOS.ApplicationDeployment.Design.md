@@ -369,7 +369,7 @@ Core 验证请求并打开当前操作者的暂存归档。所选 Application De
 - 取消只在安全边界提供（`Cancellable`）。进入激活/恢复临界区后 `Cancellable = false`，请求取消返回 `not_cancellable`。
 - 取消请求只做三件事：记录 `cancel-requested`、把 `Cancellable` 置假、取消工作者的 `CancellationTokenSource`。
 - **只有工作者**确认取消并释放资源。已请求取消后 `Reporter` 不再写入任何阶段，因此被取消的操作不会在取消记录之后再获得阶段。
-- 取消后清理候选资源，**保留旧版本与数据**。
+- 取消后清理候选资源，**保留旧版本与数据**。只有候选清理与原状态恢复通过才确认取消。如果恢复失败，操作以 `Interrupted` 结束。普通部署和回滚使用 `application-deployment.candidate_unverified`，保留模板重装使用 `application-deployment.retained_outcome_unknown`。处于待核对状态的操作继续阻止后续写入。
 
 ### 7.5 启动核对与恢复
 

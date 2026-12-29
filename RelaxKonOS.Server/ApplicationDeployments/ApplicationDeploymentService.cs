@@ -486,8 +486,10 @@ internal sealed class ApplicationDeploymentService(
             // The caller requested cancellation before activation's critical section. Cleanup must
             // not inherit that cancelled token or it would leave the candidate and a stopped old
             // instance behind.
-            await RestorePreviousAsync(application, previous, previousWasRunning, candidateId, previousRenamed,
+            var recovery = await RestorePreviousAsync(application, previous, previousWasRunning, candidateId, previousRenamed,
                 revision, CancellationToken.None);
+            if (recovery != ApplicationDeploymentProblemCodes.PreviousInstanceRestored)
+                throw new UnverifiedCreationException();
             throw;
         }
         catch (Exception exception) when (IsExpected(exception))
@@ -549,7 +551,7 @@ internal sealed class ApplicationDeploymentService(
                 secrets.ReleaseMaterialized(application.Id, candidateRevision.Id);
             return ApplicationDeploymentProblemCodes.PreviousInstanceRestored;
         }
-        catch (Exception exception) when (IsExpected(exception))
+        catch (Exception exception) when (IsExpected(exception) || exception is DockerReadException)
         {
             logger.LogWarning(exception, "Restoring the previous instance failed. ApplicationId={ApplicationId}", application.Id);
             return ApplicationDeploymentProblemCodes.RecoveryFailed;

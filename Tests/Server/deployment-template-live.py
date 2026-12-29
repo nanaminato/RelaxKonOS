@@ -11,7 +11,11 @@ import uuid
 
 worker = runpy.run_path('/opt/template-worker.py')
 worker_layer = worker['worker_layer']
-entrypoint = worker['entrypoint']
+entrypoint = worker['entrypoint'].copy()
+entrypoint[-1] = '''import os, time
+while os.path.exists('/state/hold-readiness'):
+    time.sleep(1)
+''' + entrypoint[-1]
 root = Path('/opt/template-secrets')
 variable = 'RK_FIXTURE'
 
@@ -22,7 +26,8 @@ def configure(env):
     for directory in (profile, root):
         directory.mkdir(mode=0o700)
         os.chown(directory, 1101, 1101)
-    env.update(HOME=str(profile), ApplicationDeployments__SecretDirectory=str(root))
+    env.update(HOME=str(profile), ApplicationDeployments__SecretDirectory=str(root),
+               ApplicationDeployments__HealthCheckIntervalSeconds='10')
 
 
 def verify(api, docker, restart, data, repository, calls, env, handoff, *, digest):
@@ -155,3 +160,56 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     restored = running(value)
     assert restored[0] != initial[0] and restored[3] == volume and marker.read_bytes() == content
     print('PASS template reinstalled with original secret, revision and named volume data', flush=True)
+
+    remove(uuid.uuid4().hex)
+    assert not directory.exists() and not docker('ps', '-aq')
+    # Keep the next HTTP worker alive but not ready until the fixture ends.
+    (location/'hold-readiness').touch(exist_ok=False)
+
+    def cancel_reinstall(deny_engine):
+        body = dict(revisionId=revision, confirmed=True)
+        operation = api(path+'/catalog-reinstall', body, expected=202, key=uuid.uuid4().hex)
+        query = prefix+'operations/'+operation['operationId']
+        until = time.monotonic()+50
+        while (receipt := api(query))['stage'].lower() != 'healthchecking':
+            assert receipt['state'].lower() in ('queued', 'running') and time.monotonic() < until
+            time.sleep(.2)
+        assert receipt['cancellable']
+        time.sleep(2)  # Between readiness probes, while the worker is waiting on the volume marker.
+        cid, = docker('ps', '-q', '--no-trunc').splitlines()
+        assert secret.read_text() == value
+        inode = secret.stat().st_ino
+        endpoint = Path('/run/docker.sock')
+        assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+        assert endpoint.is_socket() and not endpoint.is_symlink() and endpoint.stat().st_mode & 0o777 == 0o660
+        assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+        try:
+            if deny_engine:
+                # Only the test system's root may reach its disposable engine during compensation.
+                endpoint.chmod(0o600)
+            api(query+'/cancel', method='POST', key=uuid.uuid4().hex)
+            terminal = wait(operation, 'interrupted' if deny_engine else 'cancelled')
+        finally:
+            if deny_engine:
+                endpoint.chmod(0o660)
+        assert marker.read_bytes() == content
+        if not deny_engine:
+            assert not docker('ps', '-aq') and not directory.exists()
+            assert api(path)['application']['desiredState'].lower() == 'retained'
+            print('PASS cancellation removed the candidate and its mount while retaining revision data', flush=True)
+            return
+        assert terminal['recoveryProblemCode'] == 'application-deployment.retained_outcome_unknown'
+        assert docker('ps', '-q', '--no-trunc') == cid
+        assert secret.stat().st_ino == inode and secret.read_text() == value
+        restart()
+        persisted = api(query)
+        assert persisted['state'].lower() == 'interrupted'
+        assert persisted['recoveryProblemCode'] == terminal['recoveryProblemCode']
+        api(path+'/catalog-reinstall', body, expected=409, key=uuid.uuid4().hex,
+            expected_problem='application-deployment.resource_conflict')
+        assert docker('ps', '-q', '--no-trunc') == cid and marker.read_bytes() == content
+        assert secret.stat().st_ino == inode and secret.read_text() == value
+        print('PASS denied candidate cleanup preserved the worker and secret, restart kept the interrupted receipt and write fence', flush=True)
+
+    cancel_reinstall(False)
+    cancel_reinstall(True)
