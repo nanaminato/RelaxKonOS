@@ -1,0 +1,6 @@
+PASS WindowsSystem bookmark desktop cancel, masked reveal, revoke, replay denied and fresh handoff, purge False steps 6
+PASS WindowsSystem bookmark desktop original identity and replay denied after reinstall
+PASS WindowsSystem desktop SDK verified the account receipt for two bookmarks and an empty list after reinstall
+PASS WindowsSystem bookmark desktop cancel, masked reveal, revoke, replay denied and fresh handoff, purge True steps 9
+PASS removed temporary Windows account and profile
+PASS WindowsSystem BookmarkDesktop finished with no remaining installation or test account
