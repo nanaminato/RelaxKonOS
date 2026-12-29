@@ -16,12 +16,13 @@ public static class CertificateFixtureClient {
 '@
 }
 function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body = $null, [int]$Expected = 200,
-                                          [string]$OperationKey, [string]$ExpectedProblem) {
+                                          [string]$OperationKey, [string]$ExpectedProblem, [switch]$RawJson) {
     $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method), $Route)
     $response = $null
     try {
         if ($null -ne $Body) {
-            $request.Content = [Net.Http.StringContent]::new((ConvertTo-Json $Body -Depth 8 -Compress), [Text.Encoding]::UTF8, 'application/json')
+            $payload = if ($RawJson) { [string]$Body } else { ConvertTo-Json $Body -Depth 8 -Compress }
+            $request.Content = [Net.Http.StringContent]::new($payload, [Text.Encoding]::UTF8, 'application/json')
         }
         if ($OperationKey) { $request.Headers.Add('Idempotency-Key', $OperationKey) }
         $response = $http.Send($request)
@@ -30,11 +31,15 @@ function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body
             $problem = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
             if ($problem.problemCode -cne $ExpectedProblem) { throw "Unexpected problem at $Route" }
         }
-        if ($Route -clike '*/uninstall/*' -and $Expected -in 200,204 -and
+        if (($Route -clike '*/uninstall/*' -or $Route -clike 'browser/history/removal/*') -and $Expected -in 200,204 -and
             (!$response.Headers.CacheControl.NoStore -or 'no-referrer' -notin $response.Headers.GetValues('Referrer-Policy'))) {
-            throw 'Missing private certificate response headers.'
+            throw 'Missing private response headers.'
         }
-        if ($Expected -in 200,202) { return $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json }
+        if ($Expected -in 200,202) {
+            $json = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+            if ($RawJson) { return $json }
+            return $json | ConvertFrom-Json
+        }
     } finally {
         if ($response) { $response.Dispose() }
         $request.Dispose()

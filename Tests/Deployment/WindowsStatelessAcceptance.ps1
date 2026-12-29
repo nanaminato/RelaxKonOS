@@ -18,6 +18,7 @@ param(
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
+    [securestring] $PersonalOwnerPassword,
     [switch] $ExerciseBookmarkDesktopOnly,
     [switch] $ExerciseHistoryDesktopOnly,
     [switch] $ExerciseComposeUninstallOnly,
@@ -65,17 +66,22 @@ $clientCompose = $ExerciseComposeDesktopOnly -or $ExerciseComposeAndroidOnly
 $simulateCompose = $ExerciseComposePipeOnly -or $clientCompose
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if ($exerciseCompose -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
-if ($certificateExercise) {
-    if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Certificate checks require PowerShell 7.5 or later.' }
+$personalBrowser = $Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly
+if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalBrowser) {
+    throw 'Owner credentials are only used by the personal browser case.'
+}
+$useHttps = $certificateExercise -or $ExerciseBookmarkUninstallOnly
+if ($useHttps) {
+    if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
 }
 $exerciseRecords = $certificateExercise -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
-if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
+if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalBrowser) -or $PSVersionTable.PSVersion.Major -lt 7 -or
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
-    }).Count -ne 1)) { throw 'Run the account removal case separately on an isolated system VM with pwsh.' }
+    }).Count -ne 1)) { throw 'Run one supported account removal case on an isolated VM with pwsh.' }
 if ($ExercisePartialDatabaseOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialDatabaseOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the locked database test separately.' }
@@ -157,7 +163,7 @@ if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
 }
 function Read-Record { return ([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json) }
 function Assert-Health {
-    if ($certificateExercise) {
+    if ($useHttps) {
         $http = [CertificateFixtureClient]::Open("https://127.0.0.1:$port/",$script:certificatePin)
         try {
             if ((Invoke-CertificateFixtureRequest GET healthz).status -ne 'healthy') { throw 'HTTPS health failed.' }
@@ -225,11 +231,11 @@ function Read-Identity {
     return $identity
 }
 function Install-Candidate {
-    $tls = if ($certificateExercise) { 'self-signed' } else { 'none' }
+    $tls = if ($useHttps) { 'self-signed' } else { 'none' }
     # The app validates the IP SAN even after reviewing the self-signed leaf.
-    $identities = if ($ExerciseInboundAndroidOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    $identities = if ($ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
-    if ($certificateExercise) {
+    if ($useHttps) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
         $bootstrap = ([IO.File]::ReadAllText($config) | ConvertFrom-Json).Kestrel.Certificates.Default
         if ($bootstrap.Path -ne "$data\server\certificates\bootstrap.pfx") { throw 'Unexpected bootstrap certificate.' }
@@ -405,7 +411,31 @@ function Assert-GuardianRestart {
     } while ([DateTime]::UtcNow -lt $until)
     throw 'Server did not recover after a controlled stop.'
 }
+function Get-PersonalBrowserProcess {
+    $record = Read-Record
+    $runtime = Get-Content -LiteralPath (Join-Path $data 'runtime.json') -Raw | ConvertFrom-Json -DateKind String
+    if ($record.installed -ne $true -or $record.installRoot -ne $program -or $record.dataRoot -ne $data -or
+        $record.version -cnotmatch '\A[a-zA-Z0-9][a-zA-Z0-9.+_-]*\z' -or $runtime.pid -isnot [long] -or $runtime.pid -le 0) {
+        throw 'Invalid personal runtime registration.'
+    }
+    $expected = Join-Path $program ('versions\' + $record.version + '\server\RelaxKonOS.Server.exe')
+    $running = Get-Process -Id $runtime.pid -ErrorAction Stop
+    $processInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$($running.Id)" -ErrorAction Stop
+    $owner = Invoke-CimMethod -InputObject $processInfo -MethodName GetOwnerSid -ErrorAction Stop
+    $started = $running.StartTime.ToUniversalTime().ToString('O')
+    if ($record.mode -cne 'windowsUser' -or $record.installationId -cne $original[0] -or
+        $owner.ReturnValue -ne 0 -or $owner.Sid -cne $identity.User.Value -or $running.Id -ne $runtime.pid -or
+        $running.Path -ne $expected -or $runtime.executable -ne $expected -or
+        $started -cne $runtime.startedAtUtc -or $running.SessionId -ne [Diagnostics.Process]::GetCurrentProcess().SessionId) {
+        throw 'Unexpected personal Server process.'
+    }
+    return $running
+}
 function Assert-Blocked([hashtable] $flags,[string] $expected) {
+    if ($personalBrowser) {
+        $core = Get-PersonalBrowserProcess
+        $coreStart = $core.StartTime.ToFileTimeUtc()
+    }
     $before = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     try {
         & $uninstall @options @flags -ExpectedInstallationId $original[0]
@@ -416,6 +446,12 @@ function Assert-Blocked([hashtable] $flags,[string] $expected) {
     Assert-Health
     $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
+    if ($personalBrowser) {
+        $current = Get-PersonalBrowserProcess
+        if ($current.Id -ne $core.Id -or $current.StartTime.ToFileTimeUtc() -ne $coreStart) {
+            throw 'Personal Core restarted during preflight.'
+        }
+    }
 }
 function Import-AcceptanceSqlite {
     $record = Read-Record
@@ -1293,6 +1329,20 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content',
     $after = Read-Identity
     for ($i=0; $i -lt $before.Count; $i++) { if ($before[$i] -cne $after[$i]) { throw 'Identity lost after late refusal.' } }
     Write-Output "PASS late data change refused after program removal, original identity reinstalled, change $LateChangeKind"
+}
+function Assert-PersonalBrowserRemoval($Receipt, [bool]$Purge) {
+    # No Guardian or component removal was requested on the personal installation.
+    $targets = @('browser.bookmarks','browser.history','platform.binaries')
+    if ($Purge) { $targets += 'platform.data' }
+    if (!$Receipt.succeeded -or $Receipt.failed.Count -or $Receipt.notExecuted.Count -or
+        $Receipt.recoveryMaterialPreserved -ne (!$Purge) -or $Receipt.completed.Count -ne (3 + $targets.Count) -or
+        ($Receipt.completed[3..($Receipt.completed.Count-1)].targetId -join ',') -cne ($targets -join ',')) {
+        throw 'Unexpected personal browser removal receipt.'
+    }
+    if ((Test-Path -LiteralPath (Join-Path $data 'runtime.json')) -or
+        (Test-Path -LiteralPath (Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $identity.User.Value)))) {
+        throw 'Personal runtime or Helper survived removal.'
+    }
 }
 function Assert-Removed {
     if ((Test-Path -LiteralPath $program) -or (Test-PersonalStartup)) { throw 'Program or startup survived uninstall.' }
@@ -2458,22 +2508,44 @@ function Test-CertificateUninstall {
     Write-Output 'PASS WindowsSystem online deletion by exact review followed by clean purge'
 }
 
+if ($personalBrowser) {
+    if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { throw 'Use the personal owner desktop.' }
+    $accountName = [Environment]::UserName
+    $ownerAccount = [Security.Principal.NTAccount]::new($env:COMPUTERNAME, $accountName)
+    if ($ownerAccount.Translate([Security.Principal.SecurityIdentifier]).Value -ne $identity.User.Value) {
+        throw 'Use a disposable local Windows account on the isolated desktop.'
+    }
+    if (!$PersonalOwnerPassword) { $PersonalOwnerPassword = Read-Host 'Local test account password' -AsSecureString }
+    if (!$PersonalOwnerPassword.Length) { throw 'A nonempty password is required.' }
+    $credential = [pscredential]::new($accountName, $PersonalOwnerPassword)
+}
+
 Install-Candidate
 $original = Read-Identity
 if ($exerciseRecords) {
-    $accountName = 'rkbook' + [guid]::NewGuid().ToString('N').Substring(0,12)
-    $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
-    if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
-    $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-    if ($ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
-    $secure = ConvertTo-SecureString $secret -AsPlainText -Force
-    $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
+    $modeLabel = if ($personalBrowser) { 'WindowsUser' } else { 'WindowsSystem' }
+    if (!$personalBrowser) {
+        $accountName = 'rkbook' + [guid]::NewGuid().ToString('N').Substring(0,12)
+        $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
+        if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
+        $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
+        if ($ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $ExerciseComposeAndroidOnly -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+        $secure = ConvertTo-SecureString $secret -AsPlainText -Force
+        $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
+    }
+    $browserClient = $null
     $headers = @{}
     function Assert-TestListener {
-        $owner = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+        if ($personalBrowser) {
+            $ownerId = (Get-PersonalBrowserProcess).Id
+        } else {
+            $owner = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+            if ($owner.State -ne 'Running') { throw 'Expected a running Server service.' }
+            $ownerId = $owner.ProcessId
+        }
         $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port)
-        if ($owner.State -ne 'Running' -or !$listeners.Count -or @($listeners | Where-Object {
-            $_.LocalAddress -notin @('127.0.0.1','::1') -or $_.OwningProcess -ne $owner.ProcessId
+        if (!$listeners.Count -or @($listeners | Where-Object {
+            $_.LocalAddress -notin @('127.0.0.1','::1') -or $_.OwningProcess -ne $ownerId
         }).Count) { throw 'Unexpected local listener.' }
     }
     function Start-DesktopHandoff([string]$scenario, [string]$previous) {
@@ -2523,6 +2595,11 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
+        if ($ExerciseBookmarkUninstallOnly) {
+            $http = $browserClient
+            $payload = if ($Json) { $Json } else { $null }
+            return Invoke-CertificateFixtureRequest $Method $Route $payload $Expected -RawJson
+        }
         $argsForRequest = @{Uri="http://127.0.0.1:$port/api/v1.0/$Route"; Method=$Method; Headers=$headers
             TimeoutSec=20; MaximumRedirection=0; NoProxy=$true; SkipHttpErrorCheck=$true}
         if ($Json) { $argsForRequest.ContentType = 'application/json'; $argsForRequest.Body = $Json }
@@ -2549,15 +2626,17 @@ if ($exerciseRecords) {
         Invoke-BookmarkTest $endpoint $payload 204
         Invoke-BookmarkTest $endpoint $payload 404
         Invoke-BookmarkTest $Authorize $Confirmation 409
-        Write-Output "PASS WindowsSystem $Root protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked"
+        Write-Output "PASS $modeLabel $Root protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked"
     }
     try {
-        Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
-        $credential = [pscredential]::new($accountName, $secure)
-        $null = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d','/c','exit 0' `
-            -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
-        $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
-        if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
+        if (!$personalBrowser) {
+            Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
+            $credential = [pscredential]::new($accountName, $secure)
+            $null = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d','/c','exit 0' `
+                -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
+            $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
+            if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
+        }
         if ($exerciseNginx) {
             Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
             Test-ManagedNginxUninstall
@@ -2872,9 +2951,17 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 continue
             }
             $headers.Clear()
-            $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
-            $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
-            $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+            if ($ExerciseBookmarkUninstallOnly) {
+                Assert-TestListener
+                $browserClient = [CertificateFixtureClient]::Open("https://127.0.0.1:$port/api/v1.0/", $script:certificatePin)
+                $http = $browserClient
+                $null = Connect-CertificateFixture $credential
+                Write-Output "PASS $modeLabel local browser controller on verified HTTPS listener"
+            } else {
+                $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
+                $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+                $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+            }
             if ($ExerciseProxyAndroidOnly) {
                 if (!$purge) {
                     $orphan = New-OrphanSubscription
@@ -3058,7 +3145,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                         $readback.dataId -cne 'browser.history' -or (Invoke-BookmarkTest $historyPath '' 200 GET) -cne '[]') {
                         throw 'History removal not durable.'
                     }
-                    Write-Output 'PASS WindowsSystem reinstalled Core read history receipt and empty history'
+                    Write-Output "PASS $modeLabel reinstalled Core read history receipt and empty history"
                 }
                 $visit = '{"title":"First","url":"https://first.example/"}'
                 Invoke-BookmarkTest $historyPath $visit 201
@@ -3080,7 +3167,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                         $lookup.dataId -cne 'browser.history' -or (Invoke-BookmarkTest $historyPath '' 200 GET) -cne '[]') {
                         throw 'Online history removal not committed.'
                     }
-                    Write-Output 'PASS WindowsSystem history blocked purge before stop, retired DELETE, visit drift, wrong purpose, receipt and replay'
+                    Write-Output "PASS $modeLabel history blocked purge before stop, retired DELETE, visit drift, wrong purpose, receipt and replay"
                     Invoke-BookmarkTest $historyPath $visit 201
                 }
                 Invoke-BookmarkTest $historyPath '{"title":"Second","url":"https://second.example/"}' 201
@@ -3194,18 +3281,27 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 Assert-Blocked @{RemoveData=$true; ConfirmRemoveData=$true; BookmarkAuthorization=$approval.authorizationId; ProxyAuthorizations=$items[0].Code} 'Business approval or purge blocked.'
                 $request.ProxyAuthorizations = $items.Code -join ','
             }
-            if ($purge) { $request.RemoveData=$true; $request.ConfirmRemoveData=$true; $request.RemoveComponents='mihomo' }
+            if ($ExerciseBookmarkUninstallOnly) {
+                $browserClient.Dispose()
+                $browserClient = $null
+            }
+            if ($purge) {
+                $request.RemoveData=$true
+                $request.ConfirmRemoveData=$true
+                if (!$personalBrowser) { $request.RemoveComponents='mihomo' }
+            }
             $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
             Assert-Removed
             if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Incomplete uninstall.' }
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-            $index = if ($purge) { 5 } else { 3 }
+            if ($personalBrowser) { Assert-PersonalBrowserRemoval $result $purge }
+            $index = if ($purge -and !$personalBrowser) { 5 } else { 3 }
             $programIndex = $index+1
             if ($ExerciseBookmarkUninstallOnly) {
                 $row = $result.completed[$programIndex++]
                 if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne 'browser.history' -or
                     $lines[0] -cmatch '(hst|bkm)-[0-9a-f]{64}') { throw 'Unexpected browser receipt.' }
-                Write-Output "PASS WindowsSystem incomplete purge refused, bookmarks then history, purge $purge plan $($result.planId)"
+                Write-Output "PASS $modeLabel incomplete purge refused, bookmarks then history, purge $purge plan $($result.planId)"
             }
             if ($ExerciseTunnelUninstallOnly) {
                 $row = $result.completed[$programIndex++]
@@ -3227,37 +3323,52 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             }
             if (!$result.succeeded -or $result.completed[$index].stage -cne 'ProcessExplicitBusinessData' -or
                 $result.completed[$index].targetId -cne 'browser.bookmarks' -or $result.completed[$programIndex].stage -cne 'RemovePrograms' -or
-                ($purge -and ($result.completed[4].stage -cne 'VerifyComponentReceipts' -or $result.completed[-1].stage -cne 'CleanPlatformData'))) {
+                ($purge -and !$personalBrowser -and $result.completed[4].stage -cne 'VerifyComponentReceipts') -or
+                ($purge -and $result.completed[-1].stage -cne 'CleanPlatformData')) {
                 throw 'Unexpected business removal order.'
             }
-            Write-Output "PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge $purge steps $($result.completed.Count)"
-            if (!$purge) { Install-Candidate; $original = Read-Identity }
+            Write-Output "PASS $modeLabel rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge $purge steps $($result.completed.Count)"
+            if (!$purge) {
+                Install-Candidate
+                $reopened = Read-Identity
+                if ($ExerciseBookmarkUninstallOnly) {
+                    if (($original -join '|') -cne ($reopened -join '|')) { throw 'Retained identity changed.' }
+                    Assert-Blocked @{BookmarkAuthorization=$approval.authorizationId;HistoryAuthorization=$historyGrant.authorizationId} 'Business approval or purge blocked.'
+                    Write-Output "PASS $modeLabel same installation and keys after reinstall, spent browser grants denied before stop"
+                }
+                $original = $reopened
+            }
         }
-        Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
-        if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+        if (!$personalBrowser) {
+            Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
+            if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+        }
         Remove-Item -LiteralPath $outside
     } finally {
-        $id = $account.SID
-        if ((Get-LocalUser -SID $id).Name -cne $accountName) { throw 'Test account changed.' }
-        Disable-LocalUser -SID $id
-        try {
-            for ($i = 0; $i -lt 60; $i++) {
-                $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($id.Value)'"
-                if (!$profile.Loaded) { break }
-                Start-Sleep -Milliseconds 250
-            }
-            if ($profile) {
-                if ($profile.Special -or $profile.Loaded -or $profile.LocalPath -ne $profilePath -or
-                    (Get-Item -LiteralPath $profilePath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
-                    throw 'Profile ownership uncertain.'
+        if ($browserClient) { $browserClient.Dispose() }
+        if (!$personalBrowser) {
+            $id = $account.SID
+            if ((Get-LocalUser -SID $id).Name -cne $accountName) { throw 'Test account changed.' }
+            Disable-LocalUser -SID $id
+            try {
+                for ($i = 0; $i -lt 60; $i++) {
+                    $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($id.Value)'"
+                    if (!$profile.Loaded) { break }
+                    Start-Sleep -Milliseconds 250
                 }
-                $profile | Remove-CimInstance
+                if ($profile) {
+                    if ($profile.Special -or $profile.Loaded -or $profile.LocalPath -ne $profilePath -or
+                        (Get-Item -LiteralPath $profilePath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                        throw 'Profile ownership uncertain.'
+                    }
+                    $profile | Remove-CimInstance
+                }
+            } finally { Remove-LocalUser -SID $id }
+            if ((Test-Path -LiteralPath $profilePath) -or (Get-LocalUser -SID $id -ErrorAction SilentlyContinue)) {
+                throw 'Temporary identity remains.'
             }
-        } finally { Remove-LocalUser -SID $id }
-        if ((Test-Path -LiteralPath $profilePath) -or (Get-LocalUser -SID $id -ErrorAction SilentlyContinue)) {
-            throw 'Temporary identity remains.'
+            Write-Output 'PASS removed temporary Windows account and profile'
         }
-        Write-Output 'PASS removed temporary Windows account and profile'
     }
     return
 }
