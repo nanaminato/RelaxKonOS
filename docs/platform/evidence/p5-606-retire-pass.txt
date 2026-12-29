@@ -1,0 +1,9 @@
+PASS Windows 606 fresh VM, verified Server, retirement fixture and script
+PASS WindowsSystem online and uninstall proofs separated, explicit confirmation required, retirement deferred
+PASS WindowsSystem empty configuration still blocked purge before retirement
+PASS WindowsSystem cancelled retirement blocked before stop and exact stage six target committed
+PASS WindowsSystem retained receipt pair verified and spent retirement grant rejected after reinstall
+PASS WindowsSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS removed temporary Windows account and profile
+PASS nanami removed verified staging tree
