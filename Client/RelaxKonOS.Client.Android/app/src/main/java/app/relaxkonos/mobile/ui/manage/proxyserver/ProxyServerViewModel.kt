@@ -75,6 +75,14 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
     }
     fun isUninstallOwner(expected: SessionState.Active?) = expected != null && expected === activeSession && expected === owner
     private var handoff: Handoff? = null
+    var retirementReview by mutableStateOf<InboundRetirementReview?>(null); private set
+    private var retiredRevision by mutableStateOf<Long?>(null)
+    val showRetirement get() = state.facts?.let { facts ->
+        facts.configuration.inbounds.isEmpty() && facts.configuration.subscriptionBaseUrl == null &&
+            facts.principals.isEmpty() && facts.credentials.isEmpty() && facts.subscriptions.isEmpty() &&
+            facts.publishedRevision == null && facts.previousRevision == null && !facts.status.recoveryRequired &&
+            facts.capabilities.supported && facts.configuration.revision != retiredRevision
+    } == true
     var uninstallReview by mutableStateOf<InboundUninstallReview?>(null); private set
     var uninstallGrant by mutableStateOf<InboundUninstallGrant?>(null); private set
     var uninstallMessage by mutableStateOf<Int?>(null); private set
@@ -85,6 +93,7 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
                 if (next !== owner) {
                     clearSensitiveOutputs()
                     handoff = null
+                    retiredRevision = null
                     owner = next as? SessionState.Active
                     state = ProxyServerState()
                     selectedCredentialId = null
@@ -155,7 +164,50 @@ internal class ProxyServerViewModel(private val session: AuthSession, private va
             RotateProxyServerCredential(enabled, expiresAtMillis, clearExpiry = expiresAtMillis == null))
     }
 
+    fun confirmRetirement(review: InboundRetirementReview) {
+        if (retirementReview !== review) return
+        retirementReview = null
+        handoff?.decision?.complete(true)
+    }
+
+    fun reviewRetirement(expected: SessionState.Active) {
+        val snapshot = state.facts ?: return
+        fun selected() = isUninstallOwner(expected) && expected.privilegedOperations && showRetirement && state.facts === snapshot
+        if (!selected() || !state.ready || handoff != null) return
+        clearSensitiveOutputs()
+        val flow = Handoff()
+        handoff = flow
+        fun current() = handoff === flow && !flow.closed.isCompleted && selected()
+        work { active ->
+            var message: Int? = R.string.proxy_server_retire_unavailable
+            try {
+                if (!current()) return@work
+                val review = (repository.reviewRetirement(active, snapshot.configuration.revision)
+                    as? ApiResult.Success)?.value ?: return@work
+                if (!current() || review.revision != snapshot.configuration.revision || review.expiry <= Instant.now()) return@work
+                retirementReview = review
+                val confirmed = withTimeoutOrNull(review.expiry.toEpochMilli() - System.currentTimeMillis()) {
+                    flow.decision.await()
+                } ?: return@work
+                if (!confirmed) { message = null; return@work }
+                if (!current() || review.expiry <= Instant.now()) return@work
+                message = R.string.proxy_server_retire_uncertain
+                if (repository.retire(active, review, ::current) !is ApiResult.Success || !current()) return@work
+                retiredRevision = review.revision + 1
+                load(active)
+                if (state.facts?.configuration?.revision == retiredRevision) message = R.string.proxy_server_retire_done
+            } finally {
+                if (handoff === flow) {
+                    retirementReview = null
+                    if (!flow.closed.isCompleted && isUninstallOwner(active)) uninstallMessage = message
+                    handoff = null
+                }
+            }
+        }
+    }
+
     fun dismissUninstall() {
+        retirementReview = null
         uninstallReview = null
         uninstallGrant = null
         handoff?.decision?.complete(false)

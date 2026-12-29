@@ -404,6 +404,12 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> = onProxyServerSaveCredential(id, request, idempotencyKey)
     var onProxyServerRotateCredential: suspend (String, RotateProxyServerCredential, String) -> ApiResult<String> = { _, _, _ -> error("Unexpected Proxy Server call") }
     override suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> = onProxyServerRotateCredential(id, request, idempotencyKey)
+    var onReviewRetirement: suspend (Long) -> ApiResult<InboundRetirementReview> = { error("Unexpected retirement") }
+    var onConfirmRetirement: suspend (InboundRetirementReview) -> ApiResult<Unit> = { error("Unexpected confirmation") }
+    var onRetirementReceipt: suspend (InboundRetirementReview) -> ApiResult<Unit> = { error("Unexpected receipt") }
+    override suspend fun reviewInboundRetirement(serverUrl: String, accessToken: String, revision: Long) = onReviewRetirement(revision)
+    override suspend fun confirmInboundRetirement(serverUrl: String, accessToken: String, review: InboundRetirementReview) = onConfirmRetirement(review)
+    override suspend fun inboundRetirementReceipt(serverUrl: String, accessToken: String, review: InboundRetirementReview) = onRetirementReceipt(review)
     var onReviewInbound: suspend (InboundRemovalTarget) -> ApiResult<InboundUninstallReview> = { error("Unexpected review") }
     var onAuthorizeInbound: suspend (InboundUninstallReview) -> ApiResult<InboundUninstallGrant> = { error("Unexpected grant") }
     var onRevokeInbound: suspend (InboundUninstallGrant) -> ApiResult<Unit> = { error("Unexpected revocation") }

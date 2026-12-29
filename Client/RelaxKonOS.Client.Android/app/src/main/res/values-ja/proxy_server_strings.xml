@@ -173,4 +173,9 @@
     <string name="proxy_server_uninstall_failed">レコードを更新し、参照と保留中の操作を確認してください。</string>
     <string name="proxy_server_uninstall_hide">コードを隠す</string>
     <string name="proxy_server_uninstall_issue">コードを発行</string>
+    <string name="proxy_server_retire">空の受信台帳を削除</string>
+    <string name="proxy_server_retire_confirm">リビジョン %1$d の空の台帳、認可ヘッドと期限索引を削除しますか？リビジョンを 1 増やし、再実行を防ぐため暗号化済みの記録を %2$d 件保持します。</string>
+    <string name="proxy_server_retire_unavailable">更新して削除できる空の台帳があるか確認してください。</string>
+    <string name="proxy_server_retire_uncertain">処理結果を確認できません。更新してください。</string>
+    <string name="proxy_server_retire_done">空の台帳を削除し、再実行防止の記録を保持しました。</string>
 </resources>

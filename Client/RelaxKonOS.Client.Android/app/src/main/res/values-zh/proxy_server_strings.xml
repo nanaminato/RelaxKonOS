@@ -173,4 +173,9 @@
     <string name="proxy_server_uninstall_failed">请刷新记录并核对引用和待完成的操作。</string>
     <string name="proxy_server_uninstall_hide">隐藏授权码</string>
     <string name="proxy_server_uninstall_issue">签发授权码</string>
+    <string name="proxy_server_retire">移除空入站账本</string>
+    <string name="proxy_server_retire_confirm">移除修订 %1$d 的空账本、授权头和到期索引吗？配置修订将加一，保留 %2$d 条加密回执，防止重复执行。</string>
+    <string name="proxy_server_retire_unavailable">请刷新并检查是否有可移除的空账本。</string>
+    <string name="proxy_server_retire_uncertain">未能核实处置回执，请先刷新。</string>
+    <string name="proxy_server_retire_done">空账本已移除，防重放回执已保留。</string>
 </resources>

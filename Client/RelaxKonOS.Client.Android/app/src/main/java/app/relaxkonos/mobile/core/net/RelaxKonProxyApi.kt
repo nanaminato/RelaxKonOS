@@ -85,6 +85,9 @@ interface RelaxKonProxyGateway {
     suspend fun proxyServerDeleteSubscription(serverUrl: String, accessToken: String, id: String, request: DeleteProxyServerRecord, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerSaveCredential(serverUrl: String, accessToken: String, id: String?, request: SaveProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
     suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
+    suspend fun reviewInboundRetirement(serverUrl: String, accessToken: String, revision: Long): ApiResult<InboundRetirementReview>
+    suspend fun confirmInboundRetirement(serverUrl: String, accessToken: String, review: InboundRetirementReview): ApiResult<Unit>
+    suspend fun inboundRetirementReceipt(serverUrl: String, accessToken: String, review: InboundRetirementReview): ApiResult<Unit>
     suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget): ApiResult<InboundUninstallReview> = ProxyServerUnavailable
     suspend fun authorizeInboundUninstall(serverUrl: String, accessToken: String, review: InboundUninstallReview): ApiResult<InboundUninstallGrant> = ProxyServerUnavailable
     suspend fun revokeInboundUninstall(serverUrl: String, accessToken: String, grant: InboundUninstallGrant): ApiResult<Unit> = ProxyServerUnavailable
@@ -215,6 +218,26 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
             id?.let(ProxyServerRoutes::credential) ?: ProxyServerRoutes.CREDENTIALS, accessToken, request.body(), idempotencyKey)
     override suspend fun proxyServerRotateCredential(serverUrl: String, accessToken: String, id: String, request: RotateProxyServerCredential, idempotencyKey: String): ApiResult<String> =
         proxyServerMutation("POST", serverUrl, ProxyServerRoutes.rotate(id), accessToken, request.body(), idempotencyKey)
+    override suspend fun reviewInboundRetirement(serverUrl: String, accessToken: String, revision: Long) =
+        uninstall(serverUrl, accessToken, ProxyServerRoutes.RETIREMENT + "/review", null, 200) {
+            InboundRetirementWire.review(it, revision)
+        }
+
+    override suspend fun confirmInboundRetirement(serverUrl: String, accessToken: String, review: InboundRetirementReview) =
+        uninstall(serverUrl, accessToken, ProxyServerRoutes.RETIREMENT + "/confirm", review.request(), 200) {
+            InboundRetirementWire.receipt(it, review)
+        }
+
+    override suspend fun inboundRetirementReceipt(serverUrl: String, accessToken: String, review: InboundRetirementReview): ApiResult<Unit> {
+        require(review.plan.matches(Regex("uplan-[a-f0-9]{32}")))
+        return when (val result = execute("GET", serverUrl, ProxyServerRoutes.RETIREMENT + "/receipts/" + review.plan,
+            accessToken, null, sensitive = true, expectedStatus = 200)) {
+            is ApiResult.Success -> runCatching { InboundRetirementWire.receipt(result.value, review); ApiResult.Success(Unit) }
+                .getOrElse { ApiResult.Transport(null) }
+            else -> ApiResult.Transport(null)
+        }
+    }
+
     override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget) =
         uninstall(serverUrl, accessToken, target.itemRoute + "/uninstall/review", null, 200) {
             InboundUninstallWire.review(it, target)

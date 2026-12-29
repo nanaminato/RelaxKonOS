@@ -215,6 +215,7 @@ class ProxyServerExportRequest(val credentialId: String, val format: String) {
 
 object ProxyServerRoutes {
     const val ROOT = "/api/v1.0/proxy-server"
+    const val RETIREMENT = "$ROOT/ledger/retirement"
     const val CAPABILITIES = "$ROOT/capabilities"
     const val STATUS = "$ROOT/status"
     const val RUNTIME_RELEASES = "$ROOT/runtime/releases"

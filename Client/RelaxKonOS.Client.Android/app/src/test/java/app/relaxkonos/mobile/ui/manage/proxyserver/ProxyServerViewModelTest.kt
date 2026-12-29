@@ -108,6 +108,37 @@ class ProxyServerViewModelTest {
         assertEquals(1, calls)
     }
 
+    @Test fun emptyRetirementDismissalAndLostResponseNeverResubmit() = runTest {
+        var empty = snapshot.copy(principals = emptyList(), credentials = emptyList(), publishedRevision = null)
+        gateway.onProxyServerSnapshot = { ApiResult.Success(empty) }
+        start()
+        val owner = session.state.value as SessionState.Active
+        val review = InboundRetirementReview("uplan-" + "a".repeat(32), 1, 2, java.time.Instant.now().plusSeconds(90), "{}")
+        var submissions = 0
+        var reads = 0
+        gateway.onReviewRetirement = { assertEquals(1L, it); ApiResult.Success(review) }
+        gateway.onConfirmRetirement = {
+            assertSame(review, it)
+            submissions++
+            empty = empty.copy(configuration = empty.configuration.copy(revision = 2))
+            ApiResult.Transport(null)
+        }
+        gateway.onRetirementReceipt = { assertSame(review, it); reads++; ApiResult.Success(Unit) }
+        model.reviewRetirement(owner); runCurrent()
+        assertSame(review, model.retirementReview)
+        model.clearSensitiveOutputs(); runCurrent()
+        model.confirmRetirement(review); runCurrent()
+        assertEquals(0, submissions)
+        assertNull(model.retirementReview)
+        model.reviewRetirement(owner); runCurrent()
+        model.confirmRetirement(review); runCurrent()
+        assertEquals(1, submissions)
+        assertEquals(1, reads)
+        assertEquals(2L, model.state.facts?.configuration?.revision)
+        assertFalse(model.showRetirement)
+        assertNull(model.retirementReview)
+    }
+
     @Test fun draftConsentRemainsBoundToSelectionAndDismissalRevokes() = runTest {
         val inbound = ProxyServerInbound(b, "Draft", ProxyServerProtocol.Trojan, "127.0.0.1", 24443, "example.com",
             443, "example.com", a, "", 443, "/proxy", false)

@@ -201,6 +201,11 @@ fun ProxyServerScreen(onBack: () -> Unit, modifier: Modifier = Modifier, onOpenC
                 Text(stringResource(R.string.proxy_server_inbound_draft_note), style = MaterialTheme.typography.bodySmall)
                 if (canManage && facts != null) {
                     TextButton(enabled = state.ready, onClick = { inboundDraft = InboundDraft(facts.configuration, null) }) { Text(stringResource(R.string.proxy_server_inbound_add)) }
+                    if (model.showRetirement) {
+                        TextButton(enabled = state.ready, onClick = { owner?.let(model::reviewRetirement) }) {
+                            Text(stringResource(R.string.proxy_server_retire))
+                        }
+                    }
                     TextButton(enabled = state.ready, onClick = { baseUrlDraft = facts.configuration }) { Text(stringResource(R.string.proxy_server_subscription_base)) }
                 }
                 val inbounds = facts?.configuration?.inbounds.orEmpty()

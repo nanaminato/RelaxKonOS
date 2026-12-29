@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.data
 
+import org.json.JSONObject
+
 import app.relaxkonos.mobile.FakeGateway
 import app.relaxkonos.mobile.loginSession
 import app.relaxkonos.mobile.core.auth.*
@@ -60,6 +62,27 @@ class ProxyServerRepositoryTest {
         // The key is generated per submission and never reused across operations.
         assertNotEquals("", keys.single())
         assertEquals(OPERATION_ID, index.forOwner(owner).single { it.domain == OperationDomain.ProxyServer }.operationId)
+    }
+
+    @Test fun retirementChecksExactRevisionExpiryCountAndReceipt() {
+        val plan = "uplan-" + "a".repeat(32)
+        val json = JSONObject().put("planId", plan).put("configurationRevision", 7).put("retainedReceiptCount", 3)
+            .put("expiresUnixSeconds", java.time.Instant.now().plusSeconds(90).epochSecond)
+            .put("proof", "A".repeat(64)).put("generation", "B".repeat(64))
+        val review = InboundRetirementWire.review(json.toString(), 7)
+        assertFalse(review.toString().contains(plan))
+        assertTrue(runCatching { InboundRetirementWire.review(json.toString(), 8) }.isFailure)
+        for ((field, value) in listOf("planId" to "wrong", "retainedReceiptCount" to -1,
+            "proof" to "bad", "generation" to "bad", "expiresUnixSeconds" to 0, "extra" to true)) {
+            val altered = JSONObject(json.toString()).put(field, value)
+            assertTrue(runCatching { InboundRetirementWire.review(altered.toString(), 7) }.isFailure)
+        }
+        val receipt = JSONObject().put("planId", plan).put("configurationRevision", 8).put("retainedReceiptCount", 3)
+        InboundRetirementWire.receipt(receipt.toString(), review)
+        for ((field, value) in listOf("planId" to "wrong", "configurationRevision" to 7, "retainedReceiptCount" to 4)) {
+            val altered = JSONObject(receipt.toString()).put(field, value)
+            assertTrue(runCatching { InboundRetirementWire.receipt(altered.toString(), review) }.isFailure)
+        }
     }
 
     @Test fun draftReviewBindsConfigurationCertificateAndKeyDisclosure() {

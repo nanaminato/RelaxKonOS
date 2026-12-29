@@ -95,3 +95,35 @@ internal object InboundUninstallWire {
         return InboundUninstallGrant(review, id, minOf(expiry, review.localDeadline))
     }
 }
+
+class InboundRetirementReview internal constructor(
+    val plan: String, val revision: Long, val count: Int, val expiry: Instant, private val payload: String,
+) {
+    internal fun request() = JsonBody().raw("review", payload).bool("confirmed", true)
+    override fun toString() = "InboundRetirementReview(redacted)"
+}
+
+internal object InboundRetirementWire {
+    private val digest = Regex("[0-9A-F]{64}")
+    private val planId = Regex("uplan-[a-f0-9]{32}")
+
+    fun review(body: String, revision: Long): InboundRetirementReview {
+        val value = JSONObject(body)
+        val plan = value.get("planId") as String
+        val count = (value.get("retainedReceiptCount") as Number).toString().toInt()
+        val expiry = Instant.ofEpochSecond((value.get("expiresUnixSeconds") as Number).toString().toLong())
+        val now = Instant.now()
+        require(value.length() == 6 && planId.matches(plan) && count in 0..10000 &&
+            revision in 0 until Long.MAX_VALUE && (value.get("configurationRevision") as Number).toString().toLong() == revision &&
+            digest.matches(value.get("generation") as String) && digest.matches(value.get("proof") as String) &&
+            expiry > now && expiry <= now.plusSeconds(305))
+        return InboundRetirementReview(plan, revision, count, minOf(expiry, now.plusSeconds(300)), value.toString())
+    }
+
+    fun receipt(body: String, review: InboundRetirementReview) {
+        val value = JSONObject(body)
+        require(value.length() == 3 && value.get("planId") == review.plan &&
+            (value.get("configurationRevision") as Number).toString().toLong() == review.revision + 1 &&
+            (value.get("retainedReceiptCount") as Number).toString().toInt() == review.count)
+    }
+}

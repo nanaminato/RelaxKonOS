@@ -24,6 +24,23 @@ import java.time.format.DateTimeFormatter
 @Composable
 internal fun InboundUninstallDialogs(model: ProxyServerViewModel, owner: app.relaxkonos.mobile.core.auth.SessionState.Active?) {
     if (!model.isUninstallOwner(owner)) return
+    model.retirementReview?.let { review ->
+        AlertDialog(
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            onDismissRequest = model::dismissUninstall,
+            title = { Text(stringResource(R.string.proxy_server_retire)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.proxy_server_retire_confirm, review.revision, review.count))
+                    Text(review.plan, fontFamily = FontFamily.Monospace)
+                }
+            },
+            confirmButton = { TextButton(onClick = { model.confirmRetirement(review) }) {
+                Text(stringResource(R.string.proxy_server_retire))
+            } },
+            dismissButton = { TextButton(onClick = model::dismissUninstall) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     model.uninstallReview?.let { review ->
         val target = review.target
         AlertDialog(
