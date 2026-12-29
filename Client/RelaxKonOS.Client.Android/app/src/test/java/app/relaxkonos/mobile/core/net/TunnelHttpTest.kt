@@ -7,11 +7,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TunnelHttpTest {
-    private suspend fun serve(status: Int, payload: String, call: suspend (String, List<List<String>>) -> Unit) {
+    private suspend fun serve(status: Int, payload: String, protected: Boolean = false, call: suspend (String, List<List<String>>) -> Unit) {
         val requests = mutableListOf<List<String>>(); val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
             assertEquals("Bearer token", exchange.requestHeaders.getFirst("Authorization"))
             requests += listOf(exchange.requestMethod, exchange.requestURI.toString(), exchange.requestBody.readBytes().decodeToString(), exchange.requestHeaders.getFirst("Idempotency-Key").orEmpty())
+            if (protected) {
+                exchange.responseHeaders.add("Cache-Control", "no-store")
+                exchange.responseHeaders.add("Referrer-Policy", "no-referrer")
+            }
             val bytes = payload.toByteArray(); exchange.sendResponseHeaders(status, if (status == 204) -1 else bytes.size.toLong())
             if (status != 204) exchange.responseBody.use { it.write(bytes) }; exchange.close()
         }; server.start()
@@ -48,6 +52,53 @@ class TunnelHttpTest {
         serve(200, TUNNEL_RUNTIME_JSON.replace("managed", "external")) { url, requests ->
             assertTrue(RelaxKonApi("test", "test").detectTunnelRuntime(url, "token", "/opt/frp/frpc") is ApiResult.Success)
             assertEquals("/api/v1.0/tunnels/runtime/external/detect", requests.single()[1]); assertTrue(requests.single()[2].contains("executablePath"))
+        }
+    }
+    @Test fun protectedUninstallBindsBothTargetsAndPostsCodeOnlyInBody() = runTest {
+        val api = RelaxKonApi("test", "test")
+        val operation = java.util.UUID.randomUUID().toString()
+        val expiry = java.time.Instant.now().plusSeconds(120).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString().replace("Z", ".1234567+00:00")
+        for (target in listOf(TunnelRemovalTarget(TunnelWire.profile(TUNNEL_PROFILE_JSON)),
+                TunnelRemovalTarget(TunnelWire.definition(TUNNEL_JSON)))) {
+            val fields = """"operationId":"$operation","recordId":"${target.id}","dataId":"${target.dataId}","expiresAt":"$expiry""""
+            val payload = """{$fields,"revision":${target.revision},"profileId":"$TUNNEL_PROFILE_ID","proof":"private-review"}"""
+            serve(200, payload) { url, _ ->
+                assertTrue(api.reviewTunnelUninstall(url, "token", target) is ApiResult.Transport)
+            }
+            val review = TunnelWire.uninstallReview(payload, target)
+            serve(200, payload, true) { url, requests ->
+                assertTrue(api.reviewTunnelUninstall(url, "token", target) is ApiResult.Success)
+                assertEquals(listOf("POST", "/api/v1.0/tunnels/uninstall/review"), requests.single().take(2))
+                assertEquals(target.id, org.json.JSONObject(requests.single()[2]).getString("recordId"))
+            }
+            val prefix = if (target.id == TUNNEL_PROFILE_ID) "tpf-" else "tdf-"
+            val code = prefix + target.id.replace("-", "") + "-" + "a".repeat(64)
+            val result = """{$fields,"authorizationId":"$code"}"""
+            val grant = TunnelWire.uninstallGrant(result, review)
+            assertFalse(grant.toString().contains(code))
+            assertFalse(review.toString().contains("private-review"))
+            for (bad in listOf(result.replace(operation, TUNNEL_ID), result.replace(code, code.uppercase()),
+                result.replace(code, code + "a"), result.replace(code, code.replace(prefix, "foo-")),
+                result.replace(expiry, "2001-01-01T00:00:00Z"), result.replace(expiry, "2099-01-01T00:00:00Z"),
+                result.replace(code, prefix + "0".repeat(32) + "-" + "a".repeat(64)))) {
+                assertTrue(runCatching { TunnelWire.uninstallGrant(bad, review) }.isFailure)
+            }
+            serve(200, result, true) { url, requests ->
+                assertTrue(api.authorizeTunnelUninstall(url, "token", review) is ApiResult.Success)
+                assertEquals(listOf("POST", "/api/v1.0/tunnels/uninstall/authorize"), requests.single().take(2))
+                val body = org.json.JSONObject(requests.single()[2])
+                assertEquals(target.dataId, body.getString("confirmedDataId"))
+                assertEquals(operation, body.getJSONObject("review").getString("operationId"))
+            }
+            serve(204, "", true) { url, requests ->
+                assertTrue(api.revokeTunnelUninstall(url, "token", grant) is ApiResult.Success)
+                assertEquals(listOf("POST", "/api/v1.0/tunnels/uninstall/revoke"), requests.single().take(2))
+                val body = org.json.JSONObject(requests.single()[2])
+                assertEquals(1, body.length())
+                assertEquals(code, body.getString("authorizationId"))
+            }
+            serve(204, "") { url, _ -> assertTrue(api.revokeTunnelUninstall(url, "token", grant) is ApiResult.Transport) }
+            serve(200, "{}", true) { url, _ -> assertTrue(api.revokeTunnelUninstall(url, "token", grant) is ApiResult.Transport) }
         }
     }
 }

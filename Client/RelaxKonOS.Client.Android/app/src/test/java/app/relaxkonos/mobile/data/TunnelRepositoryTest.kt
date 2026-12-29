@@ -23,12 +23,30 @@ class TunnelRepositoryTest {
     private val repository = TunnelRepository(gateway, session, elevations, journal)
     private val profile = TunnelWire.profile(TUNNEL_PROFILE_JSON)
     private val request = TunnelProfileRequest("edge", "frps.test", 7000, TunnelAuth.Token, TunnelTls.Default, TunnelRuntimeMode.Managed, null, null)
-    private suspend fun signIn(manage: Boolean = true): SessionState.Active {
-        val login = loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.TUNNELS), privilegedOperations = manage)) }
+    private suspend fun signIn(manage: Boolean = true, controller: Boolean = false): SessionState.Active {
+        val login = loginSession().let { it.copy(controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.TUNNELS), privilegedOperations = manage)) }
         gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun uninstallRequiresCurrentPrivilegedControllerAndNeverJournalsApproval() = runTest {
+        val target = TunnelRemovalTarget(profile)
+        val review = TunnelUninstallReview(target, "operation", System.currentTimeMillis() + 30000, JsonBody())
+        val expired = TunnelUninstallReview(target, "expired", 0, JsonBody())
+        var calls = 0
+        gateway.onAuthorizeTunnelUninstall = { calls++; ApiResult.Transport(null) }
+        assertTrue(repository.issueUninstall(signIn(), review) is ApiResult.Transport)
+        assertTrue(repository.issueUninstall(signIn(false, true), review) is ApiResult.Transport)
+        val stale = signIn(controller = true)
+        val current = signIn(controller = true)
+        assertTrue(repository.issueUninstall(stale, review) is ApiResult.Transport)
+        assertTrue(repository.issueUninstall(current, expired) is ApiResult.Transport)
+        assertEquals(0, calls)
+        assertTrue(repository.issueUninstall(current, review) is ApiResult.Transport)
+        assertEquals(1, calls)
+        assertNull(storage.bytes)
+    }
+
     private fun facts() { gateway.onTunnelProfiles = { ApiResult.Success(listOf(profile)) }; gateway.onTunnelDefinitions = { ApiResult.Success(emptyList()) } }
     @Test fun `list drops credentials and editor reads only the selected revision`() = runTest {
         val owner = signIn()

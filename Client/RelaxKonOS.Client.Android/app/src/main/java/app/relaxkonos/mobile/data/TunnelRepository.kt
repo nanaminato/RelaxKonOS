@@ -110,6 +110,29 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
                 if (it is ApiResult.Success && ((id != null && it.value.id != id) || (request.expectedRevision != null && it.value.revision <= request.expectedRevision))) ApiResult.Transport(null) else it
             }
         }
+    private suspend fun <T> uninstall(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
+        if (!owner.controller || !owner.privilegedOperations || session.state.value !== owner) return ApiResult.Transport(null)
+        var sent = false
+        return read(owner) { url, token ->
+            if (sent) ApiResult.Transport(null) else {
+                sent = true
+                call(url, token)
+            }
+        }
+    }
+
+    suspend fun reviewUninstall(owner: SessionState.Active, target: TunnelRemovalTarget) =
+        uninstall(owner) { u, t -> gateway.reviewTunnelUninstall(u, t, target) }
+
+    suspend fun issueUninstall(owner: SessionState.Active, review: TunnelUninstallReview) =
+        uninstall(owner) { u, t ->
+            if (review.expires <= System.currentTimeMillis()) ApiResult.Transport(null)
+            else gateway.authorizeTunnelUninstall(u, t, review)
+        }
+
+    suspend fun revokeUninstall(owner: SessionState.Active, grant: TunnelUninstallGrant) =
+        uninstall(owner) { u, t -> gateway.revokeTunnelUninstall(u, t, grant) }
+
     suspend fun deleteProfile(owner: SessionState.Active, profile: TunnelProfile): ApiResult<Unit> = mutate(owner, TunnelMutation.DeleteProfile, profile.id, profile.id) {
         val id = profile.id
         when (val current = facts(owner)) {

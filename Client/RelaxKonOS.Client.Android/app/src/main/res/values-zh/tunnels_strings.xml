@@ -134,4 +134,16 @@
     <string name="tunnels_validation">请检查名称、主机、端口、域名和必填项。</string>
     <string name="tunnels_version">固定发布版本</string>
     <string name="tunnels_version_value">版本：%1$s</string>
+    <string name="tunnels_uninstall">卸载时删除…</string>
+    <string name="tunnels_uninstall_definition">卸载系统版 Server 时只删除这条定义，保留档案和令牌。</string>
+    <string name="tunnels_uninstall_profile">卸载系统版 Server 时将永久删除此空档案和保存的令牌。</string>
+    <string name="tunnels_uninstall_operation">操作编号 %1$s</string>
+    <string name="tunnels_uninstall_issue">确认授权</string>
+    <string name="tunnels_uninstall_help">保持窗口打开，在 %1$s 前仅将授权码交给本机卸载程序。关闭或离开时会尝试撤销。</string>
+    <string name="tunnels_uninstall_show">显示授权码</string>
+    <string name="tunnels_uninstall_hide">隐藏授权码</string>
+    <string name="tunnels_uninstall_close">关闭并撤销</string>
+    <string name="tunnels_uninstall_revoked">已撤销授权。</string>
+    <string name="tunnels_uninstall_blocked">无法评审。请核对系统版安装、停止状态、绑定和修订后刷新。</string>
+    <string name="tunnels_uninstall_unknown">授权状态不明。请核对卸载回执，等授权过期后再申请。</string>
 </resources>

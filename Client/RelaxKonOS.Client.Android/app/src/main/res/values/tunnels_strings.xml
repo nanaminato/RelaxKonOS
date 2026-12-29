@@ -134,4 +134,16 @@
     <string name="tunnels_validation">Check name, host, ports, domain and required fields.</string>
     <string name="tunnels_version">Pinned release version</string>
     <string name="tunnels_version_value">Version: %1$s</string>
+    <string name="tunnels_uninstall">Delete during uninstall…</string>
+    <string name="tunnels_uninstall_definition">Only this definition will be removed when the system server is uninstalled. The profile and token will remain.</string>
+    <string name="tunnels_uninstall_profile">Uninstalling the system server will remove this empty profile and its saved token. This cannot be undone.</string>
+    <string name="tunnels_uninstall_operation">Operation %1$s</string>
+    <string name="tunnels_uninstall_issue">Authorize</string>
+    <string name="tunnels_uninstall_help">Keep this window open. Give the code only to the local uninstaller before %1$s. Closing or leaving attempts to revoke it.</string>
+    <string name="tunnels_uninstall_show">Show code</string>
+    <string name="tunnels_uninstall_hide">Hide code</string>
+    <string name="tunnels_uninstall_close">Close and revoke</string>
+    <string name="tunnels_uninstall_revoked">Authorization revoked.</string>
+    <string name="tunnels_uninstall_blocked">Review unavailable. Check system mode, stopped state, bindings and revision before refreshing.</string>
+    <string name="tunnels_uninstall_unknown">Authorization status unknown. Check the uninstall receipt and wait for expiry before requesting another code.</string>
 </resources>

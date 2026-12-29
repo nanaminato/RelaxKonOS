@@ -42,6 +42,9 @@ object TunnelRoutes {
     const val ROOT = "/api/v1.0/tunnels"
     const val DEFINITION_TARGET = "tunnels.definitions"
     const val PROFILE_TARGET = "tunnels.profiles"
+    const val REVIEW_UNINSTALL = "$ROOT/uninstall/review"
+    const val AUTHORIZE_UNINSTALL = "$ROOT/uninstall/authorize"
+    const val REVOKE_UNINSTALL = "$ROOT/uninstall/revoke"
     const val REVIEW_REMOVAL = "$ROOT/removals/review"
     const val APPLY_REMOVAL = "$ROOT/removals/apply"
     fun removalReceipt(operation: String) = "$ROOT/removals/${InstallationRoutes.canonicalId(operation)}"
@@ -56,7 +59,36 @@ object TunnelRoutes {
     fun logs(id: String) = profile(id) + "/logs"
     fun download(version: String) = "$RUNTIME/download?version=${java.net.URLEncoder.encode(version, "UTF-8")}"
 }
+class TunnelUninstallReview internal constructor(val target: TunnelRemovalTarget, val operation: String,
+    val expires: Long, internal val body: JsonBody)
+
+class TunnelUninstallGrant internal constructor(val review: TunnelUninstallReview, val code: String, val expires: Long)
+
 object TunnelWire {
+    fun uninstallReview(raw: String, target: TunnelRemovalTarget): TunnelUninstallReview {
+        require(target.revision > 0 && (target.dataId == TunnelRoutes.DEFINITION_TARGET ||
+            target.dataId == TunnelRoutes.PROFILE_TARGET && target.id == target.profileId))
+        val (operation, review) = removalReview(raw, target)
+        val expires = JSONObject(raw).time("expiresAt")
+        require(expires > System.currentTimeMillis())
+        return TunnelUninstallReview(target, operation, expires,
+            JsonBody().objectField("review", review).string("confirmedDataId", target.dataId))
+    }
+
+    fun uninstallGrant(raw: String, review: TunnelUninstallReview): TunnelUninstallGrant {
+        val row = JSONObject(raw)
+        val target = review.target
+        require(row.length() == 5 && row.id("operationId") == review.operation && row.get("dataId") == target.dataId &&
+            row.id("recordId") == target.id)
+        val expires = row.time("expiresAt")
+        require(expires > System.currentTimeMillis() && expires <= review.expires)
+        val prefix = if (target.dataId == TunnelRoutes.PROFILE_TARGET) "tpf-" else "tdf-"
+        val code = row.get("authorizationId") as String
+        require(code.length == 101 && code.startsWith(prefix + target.id.replace("-", "") + "-") &&
+            code.takeLast(64).all { it in 'a'..'f' || it in '0'..'9' })
+        return TunnelUninstallGrant(review, code, expires)
+    }
+
     private fun JSONObject.matchesRemoval(target: TunnelRemovalTarget): String {
         require(get("dataId") == target.dataId && id("recordId") == target.id)
         val revision = get("revision")

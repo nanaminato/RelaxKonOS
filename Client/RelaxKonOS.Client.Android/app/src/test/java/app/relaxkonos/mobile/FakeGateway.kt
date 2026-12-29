@@ -442,6 +442,10 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest) = onSaveTunnelProfile(id, request)
     override suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String, expectedRevision: Long) = onTunnelToken(id, secret, expectedRevision)
     override suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest) = onSaveTunnelDefinition(id, request)
+    override suspend fun reviewTunnelUninstall(serverUrl: String, accessToken: String, target: TunnelRemovalTarget): ApiResult<TunnelUninstallReview> = error("Unexpected tunnel uninstall")
+    var onAuthorizeTunnelUninstall: suspend (TunnelUninstallReview) -> ApiResult<TunnelUninstallGrant> = { error("Unexpected tunnel uninstall") }
+    override suspend fun authorizeTunnelUninstall(serverUrl: String, accessToken: String, review: TunnelUninstallReview) = onAuthorizeTunnelUninstall(review)
+    override suspend fun revokeTunnelUninstall(serverUrl: String, accessToken: String, grant: TunnelUninstallGrant): ApiResult<Unit> = error("Unexpected tunnel uninstall")
     override suspend fun removeTunnelRecord(serverUrl: String, accessToken: String, target: TunnelRemovalTarget, confirmedDataId: String) = onRemoveTunnelRecord(target, confirmedDataId)
     override suspend fun applyTunnelProfile(serverUrl: String, accessToken: String, id: String) = onApplyTunnelProfile(id)
     override suspend fun stopTunnelProfile(serverUrl: String, accessToken: String, id: String) = onStopTunnelProfile(id)

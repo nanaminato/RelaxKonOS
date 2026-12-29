@@ -36,6 +36,9 @@ interface RelaxKonTunnelsGateway {
     suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest): ApiResult<TunnelProfile>
     suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String, expectedRevision: Long): ApiResult<Unit>
     suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest): ApiResult<TunnelDefinition>
+    suspend fun reviewTunnelUninstall(serverUrl: String, accessToken: String, target: TunnelRemovalTarget): ApiResult<TunnelUninstallReview>
+    suspend fun authorizeTunnelUninstall(serverUrl: String, accessToken: String, review: TunnelUninstallReview): ApiResult<TunnelUninstallGrant>
+    suspend fun revokeTunnelUninstall(serverUrl: String, accessToken: String, grant: TunnelUninstallGrant): ApiResult<Unit>
     suspend fun removeTunnelRecord(serverUrl: String, accessToken: String, target: TunnelRemovalTarget, confirmedDataId: String): ApiResult<Unit>
     suspend fun applyTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelResult>
     suspend fun stopTunnelProfile(serverUrl: String, accessToken: String, id: String): ApiResult<TunnelResult>
@@ -88,6 +91,25 @@ internal object RelaxKonTunnelsApi : RelaxKonTunnelsGateway {
     override suspend fun saveTunnelProfile(serverUrl: String, accessToken: String, id: String?, request: TunnelProfileRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::profile) ?: TunnelRoutes.PROFILES, accessToken, request.body(), TunnelWire::profile)
     override suspend fun setTunnelToken(serverUrl: String, accessToken: String, id: String, secret: String, expectedRevision: Long) = requestEmptyResponse("PUT", serverUrl, accessToken, TunnelRoutes.token(id), JsonBody().string("token", secret).raw("expectedRevision", expectedRevision.toString()))
     override suspend fun saveTunnelDefinition(serverUrl: String, accessToken: String, id: String?, request: TunnelDefinitionRequest) = webPublishingCall(if (id == null) "POST" else "PUT", serverUrl, id?.let(TunnelRoutes::definition) ?: TunnelRoutes.ROOT, accessToken, request.body(), TunnelWire::definition)
+    private suspend fun <T> uninstall(url: String, token: String, path: String, body: JsonBody, status: Int,
+        parse: (String) -> T): ApiResult<T> = when (val result = execute("POST", url, path, token, body,
+            sensitive = true, expectedStatus = status)) {
+        is ApiResult.Success -> runCatching { ApiResult.Success(parse(result.value)) }.getOrElse { ApiResult.Transport(null) }
+        else -> ApiResult.Transport(null)
+    }
+
+    override suspend fun reviewTunnelUninstall(serverUrl: String, accessToken: String, target: TunnelRemovalTarget) =
+        uninstall(serverUrl, accessToken, TunnelRoutes.REVIEW_UNINSTALL,
+            JsonBody().string("dataId", target.dataId).string("recordId", target.id).string("profileId", target.profileId)
+                .raw("revision", target.revision.toString()), 200) { TunnelWire.uninstallReview(it, target) }
+
+    override suspend fun authorizeTunnelUninstall(serverUrl: String, accessToken: String, review: TunnelUninstallReview) =
+        uninstall(serverUrl, accessToken, TunnelRoutes.AUTHORIZE_UNINSTALL, review.body, 200) { TunnelWire.uninstallGrant(it, review) }
+
+    override suspend fun revokeTunnelUninstall(serverUrl: String, accessToken: String, grant: TunnelUninstallGrant) =
+        uninstall(serverUrl, accessToken, TunnelRoutes.REVOKE_UNINSTALL,
+            JsonBody().string("authorizationId", grant.code), 204) { Unit }
+
     override suspend fun removeTunnelRecord(serverUrl: String, accessToken: String, target: TunnelRemovalTarget, confirmedDataId: String): ApiResult<Unit> {
         if (confirmedDataId != target.dataId || target.dataId !in setOf(TunnelRoutes.DEFINITION_TARGET, TunnelRoutes.PROFILE_TARGET)) return ApiResult.Problem(409, "tunnel.removal_blocked", null)
         val request = JsonBody().string("dataId", target.dataId).string("recordId", target.id).string("profileId", target.profileId)

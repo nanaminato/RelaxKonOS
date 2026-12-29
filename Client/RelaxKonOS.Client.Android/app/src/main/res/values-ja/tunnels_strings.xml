@@ -134,4 +134,16 @@
     <string name="tunnels_validation">名前、ホスト、ポート、ドメイン、必須項目を確認してください。</string>
     <string name="tunnels_version">固定リリースのバージョン</string>
     <string name="tunnels_version_value">バージョン：%1$s</string>
+    <string name="tunnels_uninstall">アンインストール時に削除…</string>
+    <string name="tunnels_uninstall_definition">システム版サーバーのアンインストール時にこの定義だけを削除します。プロファイルとトークンは残ります。</string>
+    <string name="tunnels_uninstall_profile">システム版サーバーのアンインストール時にこの空のプロファイルと保存済みトークンを完全に削除します。</string>
+    <string name="tunnels_uninstall_operation">操作 ID %1$s</string>
+    <string name="tunnels_uninstall_issue">承認する</string>
+    <string name="tunnels_uninstall_help">画面を開いたまま、%1$s までにコードをローカルのアンインストーラーにだけ渡してください。閉じるか離れると取り消しを試みます。</string>
+    <string name="tunnels_uninstall_show">コードを表示</string>
+    <string name="tunnels_uninstall_hide">コードを隠す</string>
+    <string name="tunnels_uninstall_close">閉じて取り消す</string>
+    <string name="tunnels_uninstall_revoked">承認を取り消しました。</string>
+    <string name="tunnels_uninstall_blocked">確認できません。システム版の導入、停止状態、関連付けとリビジョンを確認して更新してください。</string>
+    <string name="tunnels_uninstall_unknown">承認状態が不明です。アンインストールの結果を確認し、有効期限が過ぎてから再度申請してください。</string>
 </resources>

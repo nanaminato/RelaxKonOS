@@ -22,6 +22,7 @@ internal data class TunnelsState(val busy: Boolean = false, val facts: ApiResult
     val frps: ApiResult<ManagedFrps>? = null, val frpsAtMillis: Long? = null, val frpsDraft: ManagedFrpsDraft? = null,
     val initialFrps: ManagedFrpsDraft? = null, val frpsAction: ApiResult<TunnelResult>? = null,
     val frpsLogs: ApiResult<List<TunnelLog>>? = null, val frpsAudit: ApiResult<List<TunnelAudit>>? = null, val frpsDiagnosticsAtMillis: Long? = null,
+    val handoffResult: TunnelHandoffResult? = null,
     val problemCode: String? = null, val uncertain: Boolean = false, val editorVersion: Long = 0)
 internal class TunnelInstallationCancellation(val owner: SessionState.Active, val operation: InstallationOperation)
 internal class TunnelsViewModel(private val session: AuthSession, private val tunnels: TunnelRepository,
@@ -69,7 +70,7 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
     var sessionEpoch by mutableIntStateOf(0)
         private set
     init { viewModelScope.launch { session.state.collect { next ->
-        if (next !== owner) { dismissInstallationCancellation(); owner = next as? SessionState.Active; state = TunnelsState(); sessionEpoch++ }
+        if (next !== owner) { handoff?.close(); dismissInstallationCancellation(); owner = next as? SessionState.Active; state = TunnelsState(); sessionEpoch++ }
     } } }
     fun refresh() = work { active ->
         state = state.copy(installationVerified = false)
@@ -145,6 +146,32 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         if (profileIsCurrent(profile)) profile?.id?.let { id -> facts.profiles.firstOrNull { it.id == id }?.let { current -> val draft = TunnelProfileDraft.from(current); state = state.copy(profileDraft = draft, initialProfile = draft, editorVersion = ++editorSequence) } }
         if (definitionIsCurrent(definition)) definition?.id?.let { id -> facts.definitions.firstOrNull { it.id == id }?.let { current -> val draft = TunnelDefinitionDraft.from(current); state = state.copy(definitionDraft = draft, initialDefinition = draft, editorVersion = ++editorSequence) } }
     }
+    var handoff by mutableStateOf<TunnelUninstall?>(null)
+        private set
+
+    fun prepareUninstall(profile: TunnelProfile, definition: TunnelDefinition? = null) {
+        val facts = (state.facts as? ApiResult.Success)?.value ?: return
+        fun valid() = currentProfile(profile) && owner?.controller == true && !state.editorOpen &&
+            !state.pendingInstallation && state.installation?.state?.active != true &&
+            (state.facts as? ApiResult.Success)?.value === facts && facts.canUninstall(profile, definition)
+        if (state.busy || state.uncertain || !valid()) return
+        val target = definition?.let(::TunnelRemovalTarget) ?: TunnelRemovalTarget(profile)
+        work { active ->
+            val current = TunnelUninstall(active.sessionInstanceId, definition?.name ?: profile.name)
+            handoff = current
+            try {
+                val review = (tunnels.reviewUninstall(active, target) as? ApiResult.Success)?.value
+                val outcome = if (review == null) TunnelHandoffResult.ReviewFailed
+                    else current.run(review, ::valid, { tunnels.issueUninstall(active, review) }, { tunnels.revokeUninstall(active, it) })
+                verify(active)
+                state = state.copy(handoffResult = outcome, uncertain = outcome == TunnelHandoffResult.Unknown)
+            } finally {
+                current.close()
+                if (handoff === current) handoff = null
+            }
+        }
+    }
+
     fun deleteProfile(profile: TunnelProfile) {
         if (!currentProfile(profile) || state.busy ||
             (state.facts as? ApiResult.Success)?.value?.definitions?.none { it.profileId == profile.id } != true) return
@@ -297,7 +324,7 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         if (owner !== active) { owner = active; state = TunnelsState(); sessionEpoch++ }
         if (state.busy) return
         workGeneration++
-        state = state.copy(busy = true, problemCode = null, uncertain = false)
+        state = state.copy(busy = true, problemCode = null, uncertain = false, handoffResult = null)
         viewModelScope.launch {
             try { verify(active); block(active) }
             catch (cancelled: CancellationException) { throw cancelled }

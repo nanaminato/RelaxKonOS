@@ -57,9 +57,9 @@ import java.util.Date
     val canManage = available && owner?.privilegedOperations == true
     var section by rememberSaveable(owner, epoch) { mutableStateOf("overview") }
     DisposableEffect(owner, epoch, section, lifecycle) {
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) model.dismissInstallationCancellation() }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) { model.handoff?.close(); model.dismissInstallationCancellation() } }
         lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer); model.dismissInstallationCancellation() }
+        onDispose { lifecycle.removeObserver(observer); model.handoff?.close(); model.dismissInstallationCancellation() }
     }
     val confirmation = remember(owner, epoch, section, resumed, state.selectedId, state.busy, state.facts, state.frpsAtMillis,
         state.installation, state.installationVerified, state.installationReadGeneration, state.pending) { mutableStateOf<TunnelConfirmation?>(null) }
@@ -79,7 +79,18 @@ import java.util.Date
     var recover by remember(owner, epoch) { mutableStateOf(false) }
     var operationId by remember(owner, epoch) { mutableStateOf("") }
     var originalIdentified by remember(owner, epoch) { mutableStateOf(false) }
-    OperationMessageDialog(if (state.busy || state.editorOpen) null else state.problemCode?.let { tunnelProblemLabel(it) } ?: if (state.uncertain) stringResource(R.string.tunnels_uncertain) else null, tone = if (state.problemCode == null) StatusTone.Warning else StatusTone.Danger)
+    if (resumed && canManage && owner?.controller == true)
+        model.handoff?.takeIf { it.sessionId == owner.sessionInstanceId }?.let { TunnelUninstallDialog(it) }
+    OperationMessageDialog(if (state.busy || state.editorOpen) null else when (state.handoffResult) {
+        TunnelHandoffResult.Revoked -> stringResource(R.string.tunnels_uninstall_revoked)
+        TunnelHandoffResult.ReviewFailed -> stringResource(R.string.tunnels_uninstall_blocked)
+        TunnelHandoffResult.Unknown -> stringResource(R.string.tunnels_uninstall_unknown)
+        else -> state.problemCode?.let { tunnelProblemLabel(it) } ?: if (state.uncertain) stringResource(R.string.tunnels_uncertain) else null
+    }, tone = when {
+        state.handoffResult == TunnelHandoffResult.Revoked -> StatusTone.Success
+        state.problemCode == null -> StatusTone.Warning
+        else -> StatusTone.Danger
+    })
     LaunchedEffect(owner, epoch) { if (available) model.refresh() }
     LaunchedEffect(owner, epoch, state.installation?.operationId, state.installation?.state, state.installationReadGeneration, state.busy, state.installationVerified, state.editorOpen, resumed, state.uncertain, state.problemCode, confirm != null, cancellation) {
         if (resumed && confirm == null && cancellation == null) model.observeInstallation {
@@ -190,12 +201,12 @@ WorkspaceSection(section in setOf("profiles", "logs")) {
             val selected = facts.profiles.firstOrNull { it.id == state.selectedId }
             if (maxWidth >= 600.dp) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                 Column(Modifier.weight(1f)) { ProfileList(facts, state, model) }
-                Column(Modifier.weight(2f)) { ProfileDetail(selected, facts, state, model, canManage, section,
+                Column(Modifier.weight(2f)) { ProfileDetail(selected, facts, state, model, canManage, owner?.controller == true, section,
                     { message, target, action -> confirm = TunnelConfirmation(message, target, action) }, openToken) }
             } else Column {
                 if (state.selectedId == null) ProfileList(facts, state, model) else {
                     TextButton(enabled = !state.busy, onClick = { model.select(null) }) { Text(stringResource(R.string.common_back)) }
-                    ProfileDetail(selected, facts, state, model, canManage, section, { message, target, action -> confirm = TunnelConfirmation(message, target, action) }, openToken)
+                    ProfileDetail(selected, facts, state, model, canManage, owner?.controller == true, section, { message, target, action -> confirm = TunnelConfirmation(message, target, action) }, openToken)
                 }
             }
         }
@@ -250,7 +261,7 @@ WorkspaceSection(section in setOf("profiles", "logs")) {
 }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable private fun ProfileDetail(profile: TunnelProfile?, facts: TunnelFacts, state: TunnelsState, model: TunnelsViewModel, canManage: Boolean,
-    section: String, confirm: (Int, String, () -> Unit) -> Unit, token: (TunnelProfile) -> Unit) {
+    controller: Boolean, section: String, confirm: (Int, String, () -> Unit) -> Unit, token: (TunnelProfile) -> Unit) {
     if (profile == null) { Text(stringResource(if (state.selectedId == null) R.string.tunnels_select_profile else R.string.tunnels_missing)); return }
     val enabled = !state.busy && state.pending.isEmpty() && state.installation?.state?.active != true
     Text(profile.name, style = MaterialTheme.typography.titleMedium); Text(profile.id, style = MaterialTheme.typography.bodySmall)
@@ -265,6 +276,9 @@ WorkspaceSection(section != "logs") {
         if (profile.auth == TunnelAuth.Token) OutlinedButton(enabled = enabled, onClick = { token(profile) }) { Text(stringResource(R.string.tunnels_token_set)) }
         OutlinedButton(enabled = enabled, onClick = { confirm(R.string.tunnels_apply_confirm, profile.name + " · " + profile.id) { model.lifecycle(profile, true) } }) { Text(stringResource(R.string.tunnels_apply)) }
         OutlinedButton(enabled = enabled, onClick = { confirm(R.string.tunnels_stop_confirm, profile.name + " · " + profile.id) { model.lifecycle(profile, false) } }) { Text(stringResource(R.string.tunnels_stop)) }
+        if (controller && facts.canUninstall(profile, null))
+            TextButton(enabled = enabled && !state.uncertain && !state.pendingInstallation,
+                onClick = { model.prepareUninstall(profile) }) { Text(stringResource(R.string.tunnels_uninstall)) }
         TextButton(enabled = enabled && facts.definitions.none { it.profileId == profile.id }, onClick = { confirm(R.string.tunnels_profile_delete_confirm, profile.name + " · " + profile.id + " · r" + profile.revision) { model.deleteProfile(profile) } }) { ActionLabel(R.string.common_delete) }
         OutlinedButton(enabled = enabled, onClick = { model.editDefinition(profile.id) }) { Text(stringResource(R.string.tunnels_definition_create)) }
     }
@@ -284,6 +298,9 @@ WorkspaceSection(section != "logs") {
         definition.problemCode.takeIf(String::isNotBlank)?.let { Text(tunnelProblemLabel(it), color = MaterialTheme.colorScheme.error) }
         if (canManage) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             TextButton(enabled = enabled, onClick = { model.editDefinition(profile.id, definition) }) { Text(stringResource(R.string.tunnels_edit)) }
+            if (controller && facts.canUninstall(profile, definition))
+                TextButton(enabled = enabled && !state.uncertain && !state.pendingInstallation,
+                    onClick = { model.prepareUninstall(profile, definition) }) { Text(stringResource(R.string.tunnels_uninstall)) }
             TextButton(enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), onClick = { confirm(R.string.tunnels_definition_delete_confirm, definition.name + " · " + definition.id + " · r" + definition.revision) { model.deleteDefinition(definition) } }) { ActionLabel(R.string.common_delete) }
         }
         }
