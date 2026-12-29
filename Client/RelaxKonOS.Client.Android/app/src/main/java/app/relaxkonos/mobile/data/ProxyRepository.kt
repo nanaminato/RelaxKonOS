@@ -80,6 +80,32 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
             if (result is ApiResult.Success && result.value.size !in 1..SubscriptionBackupLimit) ApiResult.Transport(null) else result
         }
     }
+    // A session refresh must never replay an issue or revoke request.
+    private suspend fun <T> uninstall(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
+        var sent = false
+        return read(owner) { url, token ->
+            if (sent || !canTransfer(owner)) ApiResult.Transport(null)
+            else {
+                sent = true
+                call(url, token)
+            }
+        }
+    }
+
+    internal suspend fun reviewUninstall(owner: SessionState.Active, target: ProxyUninstallTarget) =
+        uninstall(owner) { u, t -> gateway.reviewProxyUninstall(u, t, target) }
+
+    internal suspend fun authorizeUninstall(owner: SessionState.Active, review: ProxyUninstallReview) =
+        mutations.withLock {
+            uninstall(owner) { u, t ->
+                if (review.expires <= System.currentTimeMillis() || pending(owner).isNotEmpty()) ApiResult.Transport(null)
+                else gateway.authorizeProxyUninstall(u, t, review)
+            }
+        }
+
+    internal suspend fun revokeUninstall(owner: SessionState.Active, grant: ProxyUninstallGrant) =
+        uninstall(owner) { u, t -> gateway.revokeProxyUninstall(u, t, grant) }
+
     suspend fun orphans(owner: SessionState.Active): ApiResult<List<SubscriptionTarget>> {
         verify(owner)
         require(canTransfer(owner))

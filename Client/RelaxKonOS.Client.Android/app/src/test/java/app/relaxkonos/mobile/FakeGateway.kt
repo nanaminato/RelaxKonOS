@@ -325,6 +325,12 @@ class FakeGateway : RelaxKonGateway {
     var onProfileRemovalReview: suspend (String) -> ApiResult<ProfileRemovalReview> = { ApiResult.Transport(null) }
     var onRemoveProfile: suspend (ProfileRemovalReview) -> ApiResult<ProfileRemovalReceipt> = { ApiResult.Transport(null) }
     var onProfileRemovalReceipt: suspend (String) -> ApiResult<ProfileRemovalReceipt> = { ApiResult.Transport(null) }
+    var onReviewProxyUninstall: suspend (ProxyUninstallTarget) -> ApiResult<ProxyUninstallReview> = { ApiResult.Transport(null) }
+    override suspend fun reviewProxyUninstall(serverUrl: String, accessToken: String, target: ProxyUninstallTarget) = onReviewProxyUninstall(target)
+    var onAuthorizeProxyUninstall: suspend (ProxyUninstallReview) -> ApiResult<ProxyUninstallGrant> = { ApiResult.Transport(null) }
+    override suspend fun authorizeProxyUninstall(serverUrl: String, accessToken: String, review: ProxyUninstallReview) = onAuthorizeProxyUninstall(review)
+    var onRevokeProxyUninstall: suspend (ProxyUninstallGrant) -> ApiResult<Unit> = { ApiResult.Transport(null) }
+    override suspend fun revokeProxyUninstall(serverUrl: String, accessToken: String, grant: ProxyUninstallGrant) = onRevokeProxyUninstall(grant)
     override suspend fun reviewProxyProfileRemoval(serverUrl: String, accessToken: String, id: String) = onProfileRemovalReview(id)
     override suspend fun removeProxyProfile(serverUrl: String, accessToken: String, plan: ProfileRemovalReview) = onRemoveProfile(plan)
     override suspend fun proxyProfileRemovalReceipt(serverUrl: String, accessToken: String, planId: String) = onProfileRemovalReceipt(planId)

@@ -7,6 +7,60 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProxyHttpTest {
+    @Test fun uninstallBindsGrantToReviewAndKeepsCodesOutOfPaths() = runTest {
+        val id = "11111111-1111-1111-1111-111111111111"
+        val profile = "22222222-2222-2222-2222-222222222222"
+        val plan = "uplan-" + "a".repeat(32)
+        val expiry = "2099-01-01T10:00:00.7654321+00:00"
+        val code = "sub-" + "1".repeat(32) + "-" + "a".repeat(64)
+        val row = """"planId":"$plan","profileId":"$profile","expiresAt":"$expiry","proof":"private-proof""""
+        val review = """{$row,"subscriptionId":"$id","profileMissing":true}"""
+        val grant = """{"planId":"$plan","recordId":"$id","dataId":"proxy.subscriptions","authorizationId":"$code","expiresAt":"$expiry"}"""
+        val target = ProxyUninstallTarget.Subscription(SubscriptionTarget(id, profile, true), null)
+        val draft = ProxyUninstallTarget.Profile(ProxyProfile(profile, "Profile", "mihomo", false, 2))
+        val payload = """{$row,"name":"Profile","revision":2}"""
+        assertSame(draft, ProxyUninstallWire.review(draft, payload).target)
+        assertTrue(runCatching { ProxyUninstallWire.review(draft, payload.replace(":2}", ":3}")) }.isFailure)
+        assertTrue(runCatching { ProxyUninstallWire.review(target, review.replace("true", "false")) }.isFailure)
+        val calls = mutableListOf<Pair<String, String>>()
+        val replies = listOf(review, review, grant, "", "")
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val step = calls.size
+            val bytes = replies[step].toByteArray()
+            calls += (exchange.requestMethod + " " + exchange.requestURI) to exchange.requestBody.bufferedReader().readText()
+            if (step > 0) exchange.responseHeaders.add("Cache-Control", "no-store")
+            if (step != 3) exchange.responseHeaders.add("Referrer-Policy", "no-referrer")
+            exchange.sendResponseHeaders(if (bytes.isEmpty()) 204 else 200, if (bytes.isEmpty()) -1 else bytes.size.toLong())
+            if (bytes.isNotEmpty()) exchange.responseBody.write(bytes)
+            exchange.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:" + server.address.port
+            val api = RelaxKonApi("test", "test")
+            assertTrue(api.reviewProxyUninstall(base, "token", target) is ApiResult.Transport)
+            val selected = (api.reviewProxyUninstall(base, "token", target) as ApiResult.Success).value
+            val issued = (api.authorizeProxyUninstall(base, "token", selected) as ApiResult.Success).value
+            assertSame(selected, issued.review)
+            assertFalse(issued.toString().contains(code))
+            assertFalse(selected.toString().contains("private-proof"))
+            for (bad in listOf(grant.replace("sub-", "prf-"), grant.replace("sub-1", "sub-2"),
+                grant.replace(id, profile), grant.replace(plan, "uplan-" + "b".repeat(32)),
+                grant.replace("2099", "2100"), grant.replace("2099", "2020"), grant.replace("subscriptions", "profiles"),
+                grant.replace("}", ""","unexpected":true}"""))) {
+                assertTrue(runCatching { ProxyUninstallWire.grant(selected, bad) }.isFailure)
+            }
+            assertTrue(api.revokeProxyUninstall(base, "token", issued) is ApiResult.Transport)
+            assertTrue(api.revokeProxyUninstall(base, "token", issued) is ApiResult.Success)
+            val path = "POST /api/v1.0/proxy/subscriptions/$id/uninstall/"
+            val revoke = "POST /api/v1.0/proxy/uninstall/revoke"
+            assertTrue(calls.map { it.first } == listOf(path + "review", path + "review", path + "authorize", revoke, revoke))
+            assertTrue(calls[2].second.contains(expiry) && calls[2].second.contains(""""confirmedSubscriptionId":"$id""""))
+            assertTrue(calls.last().second == """{"authorizationId":"$code"}""")
+        } finally { server.stop(0) }
+    }
+
     @Test fun reviewedRemovalPreservesExactExpiryAndChecksReceipt() = runTest {
         val id = "11111111-1111-1111-1111-111111111111"
         val profile = "22222222-2222-2222-2222-222222222222"
