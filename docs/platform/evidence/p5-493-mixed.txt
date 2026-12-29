@@ -1,0 +1,24 @@
+PASS proxy private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS proxy private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal
+PASS protected tunnel review, grant and POST revoke with malformed, query and repeated approval refused
+PASS protected tunnel review, grant and POST revoke with malformed, query and repeated approval refused
+PASS live tunnel review purpose, replay and non-empty profile refusal
+PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop
+PASS tunnel duplicate, omitted or incomplete purge refused before stop
+PASS system uninstall uplan-32f1508c03ab415c90b15dbc8f06e341 steps 10 keep False purge False
+PASS per-record proxy audit started and succeeded in retained installation
+PASS reinstalled Core read exact content-free step 6 receipt
+PASS browser/bookmarks private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS reinstalled LinuxSystem verified both proxy receipts
+PASS proxy private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS proxy private POST revoke, malformed, wrong type, query, extra field and reuse refused
+PASS proxy profile and orphan subscription purpose isolation, cancellation and replay refusal
+PASS protected tunnel review, grant and POST revoke with malformed, query and repeated approval refused
+PASS wrong purpose, wrong target and cancelled approval replay rejected
+PASS unselected subscriptions, unselected profiles and duplicate targets blocked before stop
+PASS tunnel duplicate, omitted or incomplete purge refused before stop
+PASS system uninstall uplan-909987ebca044809a90bb20155bd0746 steps 12 keep False purge True
+PASS LinuxSystem account bookmark uninstall and cleanup
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0

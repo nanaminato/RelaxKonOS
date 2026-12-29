@@ -1,0 +1,62 @@
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+PASS proxy uninstall selection, permission loss, malformed batch, hidden codes, detach and revocation.
+PASS proxy uninstall picker zh-CN-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker zh-CN-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall typed HTTP reviews, exact confirmations and both revocations.
+PASS: credential owner isolation, expiry and grant validation.
+PASS: editor cancellation, discard, reverted edits, stale records and late confirmation.
+PASS: zh-CN verified backup tab binds selection to the reviewed ID.
+PASS: zh-CN application switch clears backup selection.
+PASS: en-US verified backup tab binds selection to the reviewed ID.
+PASS: en-US application switch clears backup selection.
+PASS: ja-JP verified backup tab binds selection to the reviewed ID.
+PASS: ja-JP application switch clears backup selection.
+PASS: Changed or cancelled selections must not issue uninstall grants.
+PASS: Closing a verified grant must revoke it without deleting the backup.
+PASS desktop backup uninstall review, control loss, mismatched grants, lost reply, close and revoke
+PASS: Cancelled, changed or revoked approval must not remove backups.
+PASS desktop backup selection, confirmation, control loss, pending cleanup and receipt reconciliation.
+PASS frpc SDK permissions, independent reads, supersession, detail drift and single-use binding receipts.
+PASS frpc narrow UI, three languages, explicit review, scope loss and close during inspection.
+PASS Tunnel uninstall UI: stopped candidates, ordered grants, refusal, stale review, loss, redaction and revocation
+PASS: Server profiles guard drafts and retry only failed token writes.
+PASS: Server list retains selection, guards stale operations and opens read-only logs.
+PASS: Tunnel navigation retains pages, drafts and keyboard focus across resizing.
+PASS: Runtime view distinguishes FRP client and service status and routes management requests.
+PASS: FRPS overview checks status, stop confirmation, retry and read-only access.
+PASS: FRPS diagnostics show independent results, stale feedback and reject delayed data.
+PASS: FRPS configuration validates drafts, protects revisions and clears credentials after disconnect.
+PASS: Tunnel logs handle narrow layouts, manual refresh, failure and late completion.
+PASS: Tunnel list handles selection, stale rows, recovery and Enter.
+PASS: Tunnel editor validates current fields, preserves the server and retains failed edits in three languages.
+PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS frpc scoped instance identity and generation drift across three simulated owners.
+PASS frpc systemd unit, invocation, process generation, cgroup, arguments and integrity fixtures.
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS production frpc child start and observation share host pin and reject an untrusted image.
+PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.
+PASS frpc pinned child configuration, content revision, replacement and size limits.
+PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.
