@@ -568,3 +568,7 @@ p5-597-proxy-pass.txt -text whitespace=cr-at-eol
 p5-597-cert-pass.txt -text whitespace=cr-at-eol
 p5-598-live-pass.txt -text whitespace=cr-at-eol
 p5-599-proxy-pass.txt -text whitespace=cr-at-eol
+p5-600-runtime-pass.txt -text whitespace=cr-at-eol
+p5-600-expiry-pass.txt -text whitespace=cr-at-eol
+p5-600-preview-pass.txt -text whitespace=cr-at-eol
+p5-600-desktop-pass.txt -text whitespace=cr-at-eol

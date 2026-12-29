@@ -1,0 +1,10 @@
+PASS LinuxSystem Core stopped before expiry, worker removed one native grant, Core rejoined without restarting sing-box
+PASS LinuxSystem native TLS publication, runtime uninstall, draft, grant, owner and referenced leaf retained, keep files True
+PASS LinuxSystem native TLS publication, runtime uninstall, draft, grant, owner and referenced leaf retained, keep files False
+PASS LinuxSystem separate grant, owner, configuration and certificate removal, ledger retired with queue history
+PASS LinuxSystem publication and both uninstall requests replayed original operation IDs after platform reinstall
+PASS LinuxSystem only the fixed runtime instance lock remains after explicit file removal
+PASS LinuxSystem held lock, retained runtime configuration, extra state link and shared lock blocked before stop
+PASS LinuxSystem published ledger retirement, identity, retained replay history and platform purge
+PASS host Nginx, Squid, Docker and monitored services kept original PIDs, no host sing-box started
+PASS verified uploads and isolated staging directory removed
