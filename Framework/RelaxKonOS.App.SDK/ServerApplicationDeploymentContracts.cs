@@ -43,6 +43,10 @@ public interface IServerApplicationDeployments
     Task<CatalogRemovalReview> ReviewCatalogUninstallAsync(Guid applicationId, CancellationToken cancellationToken = default);
     Task<CatalogUninstallAuthorization> AuthorizeCatalogUninstallAsync(Guid applicationId, CatalogRemovalRequest request, CancellationToken cancellationToken = default);
     Task RevokeCatalogUninstallAsync(string authorizationId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<RetainedVolumeDto>> ListRetainedVolumesAsync(CancellationToken cancellationToken = default);
+    Task<RetainedVolumeReview> ReviewRetainedVolumeAsync(Guid applicationId, string key, CancellationToken cancellationToken = default);
+    Task<RetainedVolumeReceipt> ApplyRetainedVolumeAsync(Guid applicationId, string key, RetainedVolumeRequest request, CancellationToken cancellationToken = default);
+    Task<RetainedVolumeReceipt> GetRetainedVolumeReceiptAsync(Guid applicationId, string key, string planId, CancellationToken cancellationToken = default);
     Task<CatalogRemovalReview> ReviewCatalogRemovalAsync(Guid applicationId, CancellationToken cancellationToken = default);
     Task<CatalogRemovalReceipt> ApplyCatalogRemovalAsync(Guid applicationId, CatalogRemovalRequest request, CancellationToken cancellationToken = default);
     Task<CatalogRemovalReceipt> GetCatalogRemovalReceiptAsync(Guid applicationId, string planId, CancellationToken cancellationToken = default);

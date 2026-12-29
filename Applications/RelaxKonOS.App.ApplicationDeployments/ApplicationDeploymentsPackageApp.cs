@@ -86,6 +86,45 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
             [$"{grant.BackupId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
             key => label("application_deployments." + key), current, close);
 
+    internal static Control VolumeDialog(IReadOnlyList<RetainedVolumeDto> rows, Func<string, string> label,
+        Action<RetainedVolumeDto?> close)
+    {
+        string Text(string key) => label("application_deployments.volumes." + key);
+        var list = new StackPanel { Spacing = 16 };
+        foreach (var row in rows)
+        {
+            var item = new StackPanel { Spacing = 4 };
+            item.Children.Add(new TextBlock { Text = row.Name, TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                FontWeight = Avalonia.Media.FontWeight.SemiBold });
+            item.Children.Add(new TextBlock { Text = row.ApplicationId.ToString("D") });
+            if (row.LastAttempt is { } receipt)
+            {
+                var key = receipt.Outcome switch
+                {
+                    RetainedVolumeOutcome.Removed => "done",
+                    RetainedVolumeOutcome.Rejected => "rejected",
+                    _ => "unknown"
+                };
+                item.Children.Add(new TextBlock { Text = Text(key) + "\n" + receipt.PlanId,
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+            }
+            if (row.LastAttempt == null || row.LastAttempt.Outcome == RetainedVolumeOutcome.Rejected)
+            {
+                var review = new Button { Content = Text("review") };
+                review.Click += (_, _) => close(row);
+                item.Children.Add(review);
+            }
+            list.Children.Add(item);
+        }
+        var cancel = new Button { Content = label("common.cancel"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+        cancel.Click += (_, _) => close(null);
+        var panel = new DockPanel { Margin = new Avalonia.Thickness(16) };
+        DockPanel.SetDock(cancel, Dock.Bottom);
+        panel.Children.Add(cancel);
+        panel.Children.Add(new ScrollViewer { Content = list, Margin = new Avalonia.Thickness(0, 0, 0, 12) });
+        return panel;
+    }
+
     internal static Control CatalogGrantDialog(CatalogUninstallAuthorization grant,
         Func<string, string> label, Func<bool> current, Action close) =>
         Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --deployment-authorization\nWindows    -DeploymentAuthorization",
@@ -174,6 +213,9 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
                 wizard.StopObserving();
             }
         };
+        model.SelectRetainedVolumeAsync = rows => window.ShowDialogAsync<RetainedVolumeDto?>(
+            Label("application_deployments.volumes.title"),
+            dialog => VolumeDialog(rows, Label, row => dialog.Close(row)), new Size(620, 456));
         model.ShowCatalogAsync = releases => window.ShowDialogAsync<CatalogApplicationInstallDto?>(
             Label("application_deployments.catalog.title"), dialog =>
             {

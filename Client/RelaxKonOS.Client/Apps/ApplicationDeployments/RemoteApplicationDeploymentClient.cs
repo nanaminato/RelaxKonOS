@@ -122,6 +122,18 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
     }
 
+    public Task<IReadOnlyList<RetainedVolumeDto>> ListRetainedVolumesAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<IReadOnlyList<RetainedVolumeDto>>(HttpMethod.Get, ApplicationDeploymentApiRoutes.RetainedVolumes, null, null, cancellationToken);
+
+    public Task<RetainedVolumeReview> ReviewRetainedVolumeAsync(Guid applicationId, string key, CancellationToken cancellationToken = default) =>
+        SendAsync<RetainedVolumeReview>(HttpMethod.Post, ApplicationDeploymentApiRoutes.RetainedVolumeReview(applicationId, key), null, null, cancellationToken);
+
+    public Task<RetainedVolumeReceipt> ApplyRetainedVolumeAsync(Guid applicationId, string key, RetainedVolumeRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<RetainedVolumeReceipt>(HttpMethod.Post, ApplicationDeploymentApiRoutes.RetainedVolumeApply(applicationId, key), request, null, cancellationToken);
+
+    public Task<RetainedVolumeReceipt> GetRetainedVolumeReceiptAsync(Guid applicationId, string key, string planId, CancellationToken cancellationToken = default) =>
+        SendAsync<RetainedVolumeReceipt>(HttpMethod.Get, ApplicationDeploymentApiRoutes.RetainedVolumeReceipt(applicationId, key, planId), null, null, cancellationToken);
+
     public Task<CatalogRemovalReview> ReviewCatalogRemovalAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         SendAsync<CatalogRemovalReview>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogRemovalReview(applicationId), null, null, cancellationToken);
 

@@ -652,6 +652,8 @@
                            ToolTip.Tip="{Binding ErrorText}" TextTrimming="CharacterEllipsis"
                            FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource DangerBrush}" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="RetainedVolumesButton" Classes="card-action" IsVisible="{Binding CanManage}" IsEnabled="{Binding CanAct}"
+                            Content="{loc:Loc application_deployments.volumes.title}" Command="{Binding ManageRetainedVolumesCommand}" />
                     <Button Classes="card-action" IsVisible="{Binding HasPendingCatalogRemoval}" IsEnabled="{Binding CanAct}"
                             Content="{loc:Loc application_deployments.catalog.receipt}" Command="{Binding CheckCatalogRemovalCommand}" />
                     <Border Classes="pill warn" IsVisible="{Binding IsWorking}">

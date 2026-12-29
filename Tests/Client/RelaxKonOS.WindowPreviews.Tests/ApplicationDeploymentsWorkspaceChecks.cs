@@ -50,6 +50,10 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogUninstallAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeCatalogUninstallAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.RevokeCatalogUninstallAsync("grant"));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ListRetainedVolumesAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewRetainedVolumeAsync(Guid.NewGuid(), "content"));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyRetainedVolumeAsync(Guid.NewGuid(), "content", null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.GetRetainedVolumeReceiptAsync(Guid.NewGuid(), "content", "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyCatalogRemovalAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.GetCatalogRemovalReceiptAsync(Guid.NewGuid(), "plan"));
@@ -78,6 +82,10 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogUninstallAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeCatalogUninstallAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.RevokeCatalogUninstallAsync("grant"));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ListRetainedVolumesAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewRetainedVolumeAsync(Guid.NewGuid(), "content"));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyRetainedVolumeAsync(Guid.NewGuid(), "content", null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.GetRetainedVolumeReceiptAsync(Guid.NewGuid(), "content", "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyCatalogRemovalAsync(Guid.NewGuid(), null!));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.GetCatalogRemovalReceiptAsync(Guid.NewGuid(), "plan"));
@@ -697,6 +705,38 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         Check(host.Retired == 1 && host.RemovalQueries == 2 && !model.HasPendingCatalogRemoval
             && model.Applications.All(a => a.Id != application.Id), "Only a matching receipt clears the deleted instance.");
         Console.WriteLine($"PASS {language} desktop retained removal checked review, selection and control changes, lost response and matching receipt.");
+        model.SelectedApplication = null;
+        void Volumes() => model.ManageRetainedVolumesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        var volume = host.Volume = new RetainedVolumeDto(application.Id, "content",
+            "relaxkonos-ad-" + application.Id.ToString("N")[..12] + "-content",
+            $"uplan-{Guid.NewGuid():N}", DateTimeOffset.UtcNow, null);
+        model.SelectRetainedVolumeAsync = rows => Task.FromResult<RetainedVolumeDto?>(rows.Single());
+        model.ConfirmAsync = _ => Task.FromResult(false);
+        Volumes();
+        model.ConfirmAsync = _ => { current = false; return Task.FromResult(true); };
+        Volumes();
+        current = true;
+        model.ConfirmAsync = text => Task.FromResult(text.Resolve().Contains(volume.Name) &&
+            text.Resolve().Contains(volume.ApplicationId.ToString("D")) && !text.Resolve().Contains("volume-proof"));
+        host.BadReview = true;
+        Volumes();
+        host.BadReview = false;
+        Check(host.VolumeWrites == 0, "Cancelled, stale or mismatched volume selection cannot dispatch.");
+        Volumes();
+        Check(host.VolumeWrites == 1 && host.VolumeReads == 1 && !model.HasError && model.StatusText.Resolve().Contains(volume.Name),
+            "A single dispatch and receipt lookup must recover a lost response.");
+        Volumes();
+        Check(host.VolumeReads == 2 && model.HasError && !model.HasStatus, "Unverified volume receipt cannot be reported as successful.");
+        Volumes();
+        Check(host.VolumeReads == 3 && model.HasError && !model.HasStatus, "Unrelated volume receipt cannot be reported as successful.");
+        foreach (var result in new[] { RetainedVolumeOutcome.Unverified, RetainedVolumeOutcome.Removed })
+        {
+            host.Volume = volume with { LastAttempt = new($"uplan-{Guid.NewGuid():N}", volume.ApplicationId, volume.Key,
+                result, DateTimeOffset.UtcNow) };
+            Volumes();
+            Check(host.VolumeWrites == 3, "An unresolved or completed volume is never dispatched again.");
+        }
+        Console.WriteLine($"PASS {language} desktop retained volume checked detached selection, control change, review drift, lost reply and replay.");
     }
 
     /// <summary>The two-pane workspace: the list, the facts, and the actions that apply to the observed state.</summary>
@@ -1019,6 +1059,16 @@ public class DeploymentHostStub : DispatchProxy
     public IReadOnlyList<ApplicationCatalogTemplateDto> Catalog { get; set; } = [];
     public List<ApplicationDto> Applications { get; } = [];
     public BackupManifestDto? Backup { get; set; }
+    public int VolumeReads, VolumeWrites;
+    public RetainedVolumeDto Volume = null!;
+    private Task<RetainedVolumeReceipt> DeleteVolume(RetainedVolumeRequest request)
+    {
+        if (request.ConfirmedApplicationId != Volume.ApplicationId || request.ConfirmedVolumeName != Volume.Name ||
+            request.Review.Proof != "volume-proof" || request.Review.PlanId != _removalPlan) throw new InvalidDataException();
+        VolumeWrites++;
+        return Task.FromException<RetainedVolumeReceipt>(new IOException("lost response"));
+    }
+
     public int Retired, RemovalQueries;
     public bool BadReview;
     private readonly string _removalPlan = $"uplan-{Guid.NewGuid():N}";
@@ -1198,6 +1248,13 @@ public class DeploymentHostStub : DispatchProxy
             2, 1, 1, DateTimeOffset.UtcNow.AddMinutes(2), "uninstall-proof")),
         "AuthorizeCatalogUninstallAsync" => IssueCatalogGrant((Guid)args![0]!, (CatalogRemovalRequest)args[1]!),
         "RevokeCatalogUninstallAsync" => RevokeGrant((string)args![0]!),
+        "ListRetainedVolumesAsync" => Task.FromResult<IReadOnlyList<RetainedVolumeDto>>([Volume]),
+        "ReviewRetainedVolumeAsync" => Task.FromResult(new RetainedVolumeReview(_removalPlan, Volume.ApplicationId,
+            Volume.Key, Volume.Name, BadReview ? "other" : Volume.InstanceRemovalPlanId, DateTimeOffset.UtcNow.AddMinutes(1), "volume-proof")),
+        "ApplyRetainedVolumeAsync" => DeleteVolume((RetainedVolumeRequest)args![2]!),
+        "GetRetainedVolumeReceiptAsync" => Task.FromResult(new RetainedVolumeReceipt((string)args![2]!, (Guid)args[0]!,
+            ++VolumeReads == 3 ? "other" : (string)args[1]!,
+            VolumeReads == 2 ? RetainedVolumeOutcome.Unverified : RetainedVolumeOutcome.Removed, DateTimeOffset.UtcNow)),
         "ReviewCatalogRemovalAsync" => Task.FromResult(new CatalogRemovalReview(_removalPlan, Applications[0].Id,
             Applications[0].Name, BadReview ? Guid.NewGuid() : Applications[0].CurrentRevisionId!.Value,
             2, 1, 1, DateTimeOffset.UtcNow.AddMinutes(2), "approval-proof")),

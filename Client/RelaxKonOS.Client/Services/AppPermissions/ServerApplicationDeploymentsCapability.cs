@@ -110,6 +110,18 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
             return true;
         }, manage: true, cancellationToken);
 
+    public Task<IReadOnlyList<RetainedVolumeDto>> ListRetainedVolumesAsync(CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ListRetainedVolumesAsync(token), manage: true, cancellationToken);
+
+    public Task<RetainedVolumeReview> ReviewRetainedVolumeAsync(Guid applicationId, string key, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ReviewRetainedVolumeAsync(applicationId, key, token), manage: true, cancellationToken);
+
+    public Task<RetainedVolumeReceipt> ApplyRetainedVolumeAsync(Guid applicationId, string key, RetainedVolumeRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ApplyRetainedVolumeAsync(applicationId, key, request, token), manage: true, cancellationToken);
+
+    public Task<RetainedVolumeReceipt> GetRetainedVolumeReceiptAsync(Guid applicationId, string key, string planId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.GetRetainedVolumeReceiptAsync(applicationId, key, planId, token), manage: true, cancellationToken);
+
     public Task<CatalogRemovalReview> ReviewCatalogRemovalAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ReviewCatalogRemovalAsync(applicationId, token), manage: true, cancellationToken);
 
