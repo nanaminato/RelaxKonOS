@@ -121,6 +121,7 @@ function Complete-Package($Package, [hashtable] $Payload) {
     if ($Package.Kind -eq 'server' -and $platform -eq 'windows') {
         $required += @('deployment/windows/RelaxKonOSDeploymentVerification.ps1',
             'deployment/windows/RelaxKonOSModuleHostRuntime.ps1',
+            'deployment/windows/RelaxKonOSDatabaseRecovery.ps1',
             'payload/windows/server/module-host/RelaxKonOS.ServerModuleHost.exe')
     }
     foreach ($relative in $required) {

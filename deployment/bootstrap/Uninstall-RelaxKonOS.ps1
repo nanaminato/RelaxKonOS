@@ -217,6 +217,12 @@ function Get-RemovalHash([string[]] $Fields) {
 function Get-DataStamp {
     return Get-RemovalHash @((Get-PhysicalDirectory $DataRoot), (Get-PhysicalDirectory (Join-Path $DataRoot 'server')), (Get-FileStamp $statePath))
 }
+if ($RemoveData) {
+    . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
+    if (Test-Path -LiteralPath (Join-Path $DataRoot 'deployment\.purge-sqlite') -ErrorAction Stop) {
+        throw 'Unexpected database recovery material.'
+    }
+}
 $initialData = Get-DataStamp
 
 # The install-state file is the only authority for what this engine may remove. It must record this
@@ -380,13 +386,19 @@ function Remove-PlatformEntry([string] $Path, [string] $Parent, [switch] $DeferH
     if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected platform link.' }
     if ($attributes -band [IO.FileAttributes]::Directory) {
         $identity = $null
+        $snapshot = $null
         foreach ($entry in [IO.Directory]::GetFileSystemEntries($full)) {
+            if ($DeferHostIdentity -and [IO.Path]::GetFileName($entry) -eq '.purge-sqlite') {
+                $snapshot = $entry
+                continue
+            }
             if ($DeferHostIdentity -and [IO.Path]::GetFileName($entry) -eq 'appsettings.host.json') {
                 $identity = $entry
                 continue
             }
             Remove-PlatformEntry $entry $full
         }
+        if ($snapshot) { Remove-PlatformEntry $snapshot $full }
         if ($identity) { Remove-PlatformEntry $identity $full }
         [IO.Directory]::Delete($full, $false)
     } else {
@@ -400,9 +412,7 @@ function Remove-PlatformChildren([string] $Root, [string] $Keep) {
     $exact = [IO.Path]::GetFullPath($Root).TrimEnd('\')
     if ($exact -notin @($InstallRoot.TrimEnd('\'),$DataRoot.TrimEnd('\')) -or $exact.Length -lt 4 -or
         [IO.File]::GetAttributes($exact) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe platform root.' }
-    # A partial purge cannot restore deleted files. Keep the installation
-    # record and retained host identity available for a verified reinstall
-    # until all other platform data has been removed.
+    # Delete the database copy, identity and record last, in that order.
     $deployment = $null
     $record = $null
     foreach ($child in [IO.Directory]::GetFileSystemEntries($exact)) {
@@ -967,6 +977,7 @@ function Remove-PlatformPrograms {
         schemaVersion   = 1
         installed       = $false
         retainedIdentitySha256 = $retainedDigest
+        purgeDatabaseSha256 = $null
         mode            = if ($state.mode) { [string]$state.mode } else { 'windowsSystem' }
         installationId  = [string]$state.installationId
         version         = [string]$state.version
@@ -986,6 +997,13 @@ function Remove-PlatformPrograms {
     Assert-Continuity
 }
 function Remove-PlatformData {
+    $record = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
+    $record.purgeDatabaseSha256 = Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -Stage
+    try { Write-InstallationFile $statePath $record }
+    catch {
+        [IO.File]::Delete((Join-Path $DataRoot 'deployment\.purge-sqlite'))
+        throw
+    }
     if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
     else { Remove-PlatformChildren $DataRoot ''; [IO.Directory]::Delete($DataRoot, $false) }
     Assert-Continuity

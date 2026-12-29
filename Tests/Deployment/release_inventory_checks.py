@@ -283,6 +283,7 @@ class ReleaseInventoryChecks(unittest.TestCase):
             self.skipTest('PowerShell is required to execute the Windows release gate')
         required = ('deployment/windows/RelaxKonOSDeploymentVerification.ps1',
                     'deployment/windows/RelaxKonOSModuleHostRuntime.ps1',
+                    'deployment/windows/RelaxKonOSDatabaseRecovery.ps1',
                     'payload/windows/server/module-host/RelaxKonOS.ServerModuleHost.exe')
         source = ROOT / 'deployment/packaging/New-RelaxKonOSRelease.ps1'
         # Extract only the real function AST: do not publish binaries or execute packaging entry points.

@@ -264,9 +264,13 @@ Linux 个人版在获准清空后先将安装登记更新为未安装，依次�
 
 Windows 若已移除平台服务并断开当前版本，安装登记会在递归清理程序目录前更新为未安装。此时若 `RemovePrograms` 的 `platform.binaries` 因共享冲突失败，清空数据不会执行。核对失败回执、服务、当前目录联接、安装 ID、所保留的主机身份和数据库。确认是原安装后，释放占用并用原版本发行包和原根目录重新安装。不要把部分删除的程序当作完整版本启动或用原计划重复清理。
 
-Windows 卸载后，未安装状态的 `install-state.json` 用 `retainedIdentitySha256` 绑定同次保留的 `deployment/appsettings.host.json`。重装时两份文件需要匹配原安装模式和摘要，安装器持有只读句柄到操作结束。如果清空在删除身份文件后中断，即使主库已经删除，也会拒绝只用剩余登记重建身份。先按卸载回执核对剩余数据。需要沿用原身份时，从可信备份恢复这对文件，勿自行补写摘要。摘要用于检测文件错配，不证明备份来源。
+Windows 卸载后，未安装状态的 `install-state.json` 用 `retainedIdentitySha256` 绑定同次保留的 `deployment/appsettings.host.json`。重装时两份文件需要匹配原安装模式和摘要，安装器持有只读句柄到操作结束。如果清空在删除身份文件后中断，即使主库已经删除，也会拒绝只用剩余登记重建身份。先按卸载回执核对剩余数据。需要沿用原身份时，从可信备份恢复配套的登记、身份和数据库，勿自行补写摘要。摘要用于检测文件错配，不证明备份来源。
 
-在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会清除测试数据库，验证移开或替换身份文件会阻断重装，再恢复原文件并验证安装 ID、JWT 密钥、实例 ID 与审计密钥是否仍可用于重装，再用新计划清空。此项不证明数据库可恢复。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，并在释放句柄后和同身份重装后分别核对 SQLite 完整性和随机测试标记。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可在主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
+Windows 系统版和个人版在清空数据获准后、删除第一份数据前，将停服后的主库、存在的审计库和事件库及其非空 WAL、回滚日志复制到受限文件 `deployment\.purge-sqlite`。清空前须为这组文件留出额外磁盘空间。该文件含原始数据库字节，依靠 NTFS 权限保护。安装登记的必填字段 `purgeDatabaseSha256` 在普通保留时为 null，进入清空时记录包含模式、安装 ID 与身份摘要的整组副本摘要。清空成功会移除副本。
+
+清空中断后解除占用，使用同模式与原目录重装。安装器在发布程序前检查整组文件，已有文件必须匹配，只补齐缺失成员。核对完成才移除副本。副本缺失时须先从可信备份恢复完全匹配的数据库组。遇到副本损坏、授权范围扩大或内容冲突时请保留现场，禁止删除登记来绕过检查。此机制不恢复其他数据，也不保证最后移除副本、身份和登记时断电可恢复。
+
+在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会删除测试数据库，验证身份文件被移开或替换、副本缺失或截断均阻断重装，再恢复原文件，验证安装 ID、JWT 密钥、实例 ID、审计密钥、主库随机标记及 SQLite 完整性，最后用新计划清空。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，并在释放句柄后和同身份重装后分别核对 SQLite 完整性和随机测试标记。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可在主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
 
 ### Linux 个人版续跑
 
@@ -547,9 +551,9 @@ Linux 系统版的桌面书签交接使用 `--bookmark-desktop <私有目录>`�
 
 ### Windows 清空中途失败
 
-卸载器先移除程序并写回已卸载记录。清空时先删除普通数据，最后处理 `deployment\appsettings.host.json` 与 `install-state.json`。若文件被占用导致 `platform.data` 失败，先核对回执、安装 ID、保留的主机配置和剩余文件，确认占用已解除。原记录显示已卸载且身份完整时，可按原模式和目录重新安装，核实身份与服务健康后再提交新的清空计划。若记录或身份缺失，先人工核查，不要把残留目录当作全新安装。
+卸载器先移除程序并写回已卸载记录。清空时先保存数据库组并更新登记，再删除普通数据，最后依次处理数据库副本、`deployment\appsettings.host.json` 与 `install-state.json`。若文件被占用导致 `platform.data` 失败，先核对回执、安装 ID、保留的主机配置和剩余文件，确认占用已解除。原记录显示已卸载且身份完整时，可按原模式和目录重新安装，核实身份与服务健康后再提交新的清空计划。若记录或身份缺失，先人工核查，不要把残留目录当作全新安装。
 
-清空不会回滚已删除的数据。最后两个身份文件的删除也不是原子操作。仅在空白 Windows 测试虚拟机上使用 [系统版清空重试验收](../Tests/Deployment/WindowsPurgeRetryAcceptance.ps1)，传入解包目录 `-Bundle` 和 `-ConfirmMachineChanges`。
+数据库组以外的数据删除后无法自动回滚。仅在空白 Windows 测试虚拟机上使用 [系统版清空重试验收](../Tests/Deployment/WindowsPurgeRetryAcceptance.ps1)，传入解包目录 `-Bundle` 和 `-ConfirmMachineChanges`。
 
 ### Windows 系统版卸载中的共享路径
 

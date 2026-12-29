@@ -41,7 +41,7 @@ try {
     }
     $digest = Save-RetainedIdentity
     $statePath = Join-Path $DataRoot 'install-state.json'
-    $retained = [ordered]@{ installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest
+    $retained = [ordered]@{ installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest; purgeDatabaseSha256=$null
         installationId='rki-0123456789abcdef0123456789abcdef' }
     $held = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
     $lock = [IO.File]::Open($held, 'Open', 'Read', 'Read')
@@ -99,6 +99,21 @@ try {
     try { Open-RetainedIdentity (Read-InstallState); throw 'Accepted changed identity.' }
     catch { if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw } }
     [IO.File]::WriteAllText($identityFile, $identityBytes)
+    foreach ($variant in 'absent','short','wrong-type') {
+        $candidate = Read-InstallState
+        switch ($variant) {
+            'absent' { $candidate.PSObject.Properties.Remove('purgeDatabaseSha256') }
+            'short' { $candidate.purgeDatabaseSha256 = 'bad' }
+            'wrong-type' { $candidate.purgeDatabaseSha256 = 1 }
+        }
+        try { Open-RetainedIdentity $candidate; throw 'Accepted malformed database binding.' }
+        catch { if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw } }
+    }
+    $copy = Join-Path $DataRoot 'deployment\.purge-sqlite'
+    [IO.File]::WriteAllText($copy, 'copy')
+    try { Open-RetainedIdentity (Read-InstallState); throw 'Accepted unbound database copy.' }
+    catch { if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw } }
+    Write-Output 'PASS Windows missing, malformed and unbound database metadata refused.'
     foreach ($relative in @('zz-busy', 'deployment/zz-busy')) {
         $busy = Join-Path $DataRoot $relative
         $lock = [IO.File]::Open($busy, 'CreateNew', 'Write', 'Read')
@@ -112,7 +127,7 @@ try {
             # Only the nested fixture requires the server data to be gone.
             # The root fixture can be enumerated before or after it.
             if (!$blocked -or ($relative -eq 'deployment/zz-busy' -and [IO.Directory]::Exists($serverData)) -or
-                ![IO.File]::Exists($record) -or ![IO.File]::Exists($identityFile) -or
+                ![IO.File]::Exists($record) -or ![IO.File]::Exists($identityFile) -or ![IO.File]::Exists($copy) -or
                 [IO.File]::ReadAllText($record) -cne $recordBytes -or
                 [IO.File]::ReadAllText($identityFile) -cne $identityBytes) {
                 throw "Partial data cleanup lost installation identity at $relative."

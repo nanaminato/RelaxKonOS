@@ -147,13 +147,19 @@ function Read-InstallState {
 function Open-RetainedIdentity($State) {
     $directory = Join-Path $DataRoot 'deployment'
     $path = Join-Path $directory 'appsettings.host.json'
+    $copy = Join-Path $directory '.purge-sqlite'
     if ($null -eq $State) {
+        if (Test-Path -LiteralPath $copy -ErrorAction Stop) { throw 'Database copy has no installation record.' }
         if (Test-Path -LiteralPath $path) { throw 'Retained identity has no installation record.' }
         return $null
     }
     $file = $null
     try {
         if ($State.installed -ne $false -or $State.mode -ne $Mode -or
+            !$State.PSObject.Properties['purgeDatabaseSha256'] -or
+            ($null -ne $State.purgeDatabaseSha256 -and ($State.purgeDatabaseSha256 -isnot [string] -or
+                $State.purgeDatabaseSha256 -cnotmatch '\A[0-9A-F]{64}\z')) -or
+            ($null -eq $State.purgeDatabaseSha256 -and (Test-Path -LiteralPath $copy -ErrorAction Stop)) -or
             $State.retainedIdentitySha256 -isnot [string] -or
             $State.retainedIdentitySha256 -cnotmatch '\A[0-9A-F]{64}\z') { throw [IO.InvalidDataException]::new() }
         foreach ($item in @($DataRoot, $directory, $path)) {
@@ -790,6 +796,11 @@ try {
                         throw 'Reinstall with the retained Guardian version, roots and automatic startup.'
                     }
                 } elseif ($service) { throw 'Cannot replace a Guardian service without its handoff record.' }
+            }
+            if ($existingState -and $existingState.purgeDatabaseSha256) {
+                . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
+                try { Invoke-StoppedDatabaseRecovery $DataRoot $Mode $existingState }
+                catch { throw 'Missing or changed stopped databases. Restore the matching database set before reinstalling.' }
             }
             New-Item -ItemType Directory -Path (Get-VersionsRoot) -Force | Out-Null
             Copy-ReleasePayload $BundlePath $manifest $targetVersion -ReplacePublishedVersion | Out-Null

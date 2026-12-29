@@ -2116,13 +2116,13 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         $held = Join-Path $program ('versions\' + (Read-Record).version + '\server\RelaxKonOS.Server.dll')
         [IO.File]::WriteAllText($marker,'retained')
         $stream = [IO.File]::Open($held, 'Open', 'Read', 'Read')
-    } elseif ($ExercisePartialDatabaseOnly) {
+    } else {
         Import-AcceptanceSqlite
-        $held = Join-Path $data 'server\relaxkonos.db'
+        $mainFile = Join-Path $data 'server\relaxkonos.db'
         $probe = [guid]::NewGuid().ToString('N')
         function Test-AcceptanceDatabase([switch]$Seed) {
             $access = if ($Seed) { 'ReadWrite' } else { 'ReadOnly' }
-            $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$held;Mode=$access;Pooling=False")
+            $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$mainFile;Mode=$access;Pooling=False")
             try {
                 $db.Open()
                 $command = $db.CreateCommand()
@@ -2139,12 +2139,15 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
             } finally { $db.Dispose() }
         }
         Test-AcceptanceDatabase -Seed
-        # Permit SQLite work and clean shutdown. Deny only Windows delete sharing.
-        $stream = [IO.File]::Open($held, 'Open', 'Read', 'ReadWrite')
-    } else {
-        [void][IO.Directory]::CreateDirectory($deployment)
-        $held = Join-Path $deployment '.held'
-        $stream = [IO.File]::Open($held, 'CreateNew', 'Write', 'Read')
+        if ($ExercisePartialDatabaseOnly) {
+            # Permit SQLite work and clean shutdown. Deny only Windows delete sharing.
+            $held = $mainFile
+            $stream = [IO.File]::Open($held, 'Open', 'Read', 'ReadWrite')
+        } else {
+            [void][IO.Directory]::CreateDirectory($deployment)
+            $held = Join-Path $deployment '.held'
+            $stream = [IO.File]::Open($held, 'CreateNew', 'Write', 'Read')
+        }
     }
     $records = [Collections.Generic.List[string]]::new()
     $sharingViolation = $false
@@ -2180,6 +2183,10 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         if ($failed.recoveryMaterialPreserved -ne $false -or $failed.completed[-1].targetId -cne 'platform.binaries' -or
             $failed.failed[0].errorCode -cne ($prefix+'data_failed') -or $failed.failed[0].stage -cne 'CleanPlatformData' -or
             $failed.notExecuted.Count) { throw 'Unexpected partial data receipt.' }
+        $copy = Join-Path $deployment '.purge-sqlite'
+        if ((Get-FileHash -LiteralPath $copy).Hash -cne $record.purgeDatabaseSha256) {
+            throw 'Missing or unbound database recovery copy.'
+        }
         if ($ExercisePartialDatabaseOnly) {
             Test-AcceptanceDatabase
             Write-Output "PASS $Mode database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact $($failed.planId)"
@@ -2199,12 +2206,12 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         # Keep the original in the protected directory on the same volume.
         $savedIdentity = Join-Path $deployment ('identity-' + [guid]::NewGuid().ToString('N'))
         $beforeDigest = (Get-FileHash -LiteralPath $stateFile).Hash
-        function Assert-ReinstallBlocked {
+        function Assert-ReinstallBlocked([string]$Expected = 'Missing or changed retained identity.*') {
             try {
                 & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
-                throw 'Unexpected reinstall without the original identity.'
+                throw 'Unexpected reinstall without recovery material.'
             } catch {
-                if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw }
+                if ($_.Exception.Message -notlike $Expected) { throw }
             }
             Assert-Removed
             if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $beforeDigest -or
@@ -2222,6 +2229,17 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
             [IO.File]::Move($savedIdentity, $identityFile)
         }
         Write-Output "PASS $Mode missing or substituted retained identity blocked before any new service, program, database or record update"
+        $savedCopy = Join-Path $deployment ('copy-' + [guid]::NewGuid().ToString('N'))
+        [IO.File]::Move($copy, $savedCopy)
+        try {
+            Assert-ReinstallBlocked 'Missing or changed stopped databases.*'
+            [IO.File]::WriteAllText($copy,'truncated')
+            Assert-ReinstallBlocked 'Missing or changed stopped databases.*'
+        } finally {
+            if ([IO.File]::Exists($copy)) { [IO.File]::Delete($copy) }
+            [IO.File]::Move($savedCopy, $copy)
+        }
+        Write-Output "PASS $Mode missing and truncated database copy blocked before publication, no empty database or record update"
     }
     $hostSettings = [IO.File]::ReadAllText($identityFile) | ConvertFrom-Json
     if ($hostSettings.Jwt.Secret -cne $original[1] -or $hostSettings.Observability.InstanceId -cne $original[2] -or
@@ -2231,9 +2249,10 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
     foreach ($index in 0..3) {
         if ($after[$index] -cne $original[$index]) { throw 'Reinstalled host identity differs.' }
     }
-    if ($ExercisePartialDatabaseOnly) {
+    if ($ExercisePartialDatabaseOnly -or $ExercisePartialDataOnly) {
         Test-AcceptanceDatabase
-        Write-Output "PASS $Mode same identity after reinstall, original database marker and quick_check verified"
+        if (Test-Path -LiteralPath $copy) { throw 'Redundant database copy after reinstall.' }
+        Write-Output "PASS $Mode same identity after reinstall, original database marker and quick_check verified, copy retired"
     }
     if ($ExercisePartialProgramOnly) {
         if ([IO.File]::ReadAllText($marker) -cne 'retained') { throw 'Reinstall changed retained data.' }

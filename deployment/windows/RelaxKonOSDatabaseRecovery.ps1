@@ -1,0 +1,236 @@
+# Shared by both Windows modes. Load this before the uninstaller detaches
+# the release. The stopped file set is never opened through SQLite.
+if (-not ('RelaxKonOS.StoppedDatabases' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace RelaxKonOS {
+    public static class StoppedDatabases {
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+        static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
+            uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle file, [Out] uint[] info);
+
+        static void Require(bool valid) {
+            if (!valid) throw new InvalidDataException("Invalid stopped database set.");
+        }
+        static IEnumerable<string> Members() {
+            foreach (string db in new[] { "relaxkonos.db", "security-audit.db", "event-alerts.db" })
+                foreach (string suffix in new[] { "", "-wal", "-journal" })
+                    yield return db + suffix;
+        }
+        // OPEN_REPARSE_POINT, deny replacement and hold each directory handle
+        // through publication. Never follow a final link or accept a hard link.
+        static SafeFileHandle Open(string path, bool directory, bool write) {
+            var handle = CreateFileW(path, directory ? 0x80u : write ? 0xc0000000u : 0x80000000u,
+                directory ? 3u : write ? 0u : 1u, IntPtr.Zero, 3, directory ? 0x02200000u : 0x00200000u, IntPtr.Zero);
+            if (handle.IsInvalid) {
+                int error = Marshal.GetLastWin32Error();
+                handle.Dispose();
+                if (error == 2 && !directory && !write) return null;
+                throw new Win32Exception(error);
+            }
+            var info = new uint[13];
+            if (!GetFileInformationByHandle(handle, info) || (info[0] & 0x410) != (directory ? 0x10 : 0)
+                || (!directory && info[10] != 1)) {
+                handle.Dispose();
+                throw new InvalidDataException("Unsafe stopped database path.");
+            }
+            return handle;
+        }
+        public static SafeFileHandle LockDirectory(string path) {
+            return Open(path, true, false);
+        }
+        static FileStream Read(string path) {
+            var handle = Open(path, false, false);
+            return handle == null ? null : new FileStream(handle, FileAccess.Read);
+        }
+        static string Copy(Stream source, Stream output, long size) {
+            var buffer = new byte[131072];
+            using (var sha = SHA256.Create()) {
+                while (size > 0) {
+                    int count = source.Read(buffer, 0, (int)Math.Min(buffer.Length, size));
+                    Require(count > 0);
+                    sha.TransformBlock(buffer, 0, count, buffer, 0);
+                    output.Write(buffer, 0, count);
+                    size -= count;
+                }
+                sha.TransformFinalBlock(buffer, 0, 0);
+                return BitConverter.ToString(sha.Hash).Replace("-", "");
+            }
+        }
+        static string Digest(Stream stream) {
+            stream.Position = 0;
+            return Copy(stream, Stream.Null, stream.Length);
+        }
+        // The stream has no caller-supplied paths. Negative one means absent;
+        // empty WAL and rollback files carry no recoverable transactions.
+        static void Pack(string server, string binding, Stream output) {
+            var writer = new BinaryWriter(output, Encoding.UTF8, true);
+            writer.Write(binding);
+            bool present = false;
+            foreach (string name in Members()) {
+                using (var file = Read(Path.Combine(server, name))) {
+                    bool main = name.EndsWith(".db", StringComparison.Ordinal);
+                    if (main) present = file != null;
+                    Require(name != "relaxkonos.db" || present);
+                    if (file == null || (!main && file.Length == 0)) {
+                        writer.Write(-1L);
+                        continue;
+                    }
+                    Require(present && file.Length > 0);
+                    writer.Write(file.Length);
+                    file.CopyTo(output);
+                }
+            }
+            writer.Flush();
+        }
+        static void Verify(string server, string binding, string expected) {
+            using (var sha = SHA256.Create())
+            using (var output = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write)) {
+                Pack(server, binding, output);
+                output.FlushFinalBlock();
+                Require(BitConverter.ToString(sha.Hash).Replace("-", "") == expected);
+            }
+        }
+        public static string Stage(string server, string path, string binding) {
+            using (var output = new FileStream(Open(path, false, true), FileAccess.ReadWrite)) {
+                Require(output.Length == 0);
+                Pack(server, binding, output);
+                output.Flush(true);
+                string expected = Digest(output);
+                Verify(server, binding, expected);
+                return expected;
+            }
+        }
+        public static void Restore(string server, string path, string binding, string expected) {
+            using (var source = Read(path)) {
+                if (source == null) {
+                    // Only a complete, independently restored set is sufficient.
+                    Verify(server, binding, expected);
+                    return;
+                }
+                Require(Digest(source) == expected);
+                source.Position = 0;
+                var reader = new BinaryReader(source, Encoding.UTF8, true);
+                Require(reader.ReadString() == binding);
+                var missing = new Dictionary<string, long[]>();
+                foreach (string name in Members()) {
+                    long size = reader.ReadInt64();
+                    Require(size == -1 || (size > 0 && size <= source.Length - source.Position));
+                    string target = Path.Combine(server, name);
+                    using (var file = Read(target)) {
+                        if (size == -1) {
+                            Require(file == null || (!name.EndsWith(".db", StringComparison.Ordinal) && file.Length == 0));
+                        } else if (file == null) {
+                            missing.Add(target, new long[] { source.Position, size });
+                            source.Position += size;
+                        } else {
+                            Require(file.Length == size && Digest(file) == Copy(source, Stream.Null, size));
+                        }
+                    }
+                }
+                Require(source.Position == source.Length);
+                foreach (var row in missing) {
+                    string temporary = Path.Combine(server, ".restore-" + Guid.NewGuid().ToString("N"));
+                    source.Position = row.Value[0];
+                    var created = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    try {
+                        using (created) {
+                            Copy(source, created, row.Value[1]);
+                            created.Flush(true);
+                        }
+                        File.Move(temporary, row.Key);
+                    } catch {
+                        File.Delete(temporary);
+                        throw;
+                    }
+                }
+                Verify(server, binding, expected);
+            }
+        }
+    }
+}
+'@
+}
+
+
+function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [switch]$Stage) {
+    $allowed = @('S-1-5-18','S-1-5-32-544')
+    if ($Mode -eq 'windowsUser') { $allowed += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    elseif ($Mode -ne 'windowsSystem') { throw 'Unexpected database scope.' }
+    $binding = "$Mode/$($Record.installationId)/$($Record.retainedIdentitySha256)"
+    $deployment = Join-Path $Root 'deployment'
+    $path = Join-Path $deployment '.purge-sqlite'
+    $server = Join-Path $Root 'server'
+    $locks = [Collections.Generic.Stack[IDisposable]]::new()
+    $created = $false
+    try {
+        $cursor = [IO.Path]::GetFullPath($Root)
+        if ($cursor -ne $Root -or $cursor -notmatch '^[A-Za-z]:\\[^\\]') { throw 'Unsafe database root.' }
+        while ($cursor.Length -gt 3) {
+            $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($cursor))
+            $cursor = [IO.Path]::GetDirectoryName($cursor)
+        }
+        $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($deployment))
+        if (!$Stage -and ![IO.Directory]::Exists($server)) {
+            if (![IO.File]::Exists($path)) { throw 'Missing database recovery material.' }
+            [void][IO.Directory]::CreateDirectory($server)
+        }
+        $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($server))
+        if ($Stage) {
+            [IO.File]::Open($path, 'CreateNew', 'Write', 'None').Dispose()
+            $created = $true
+            $acl = [Security.AccessControl.FileSecurity]::new()
+            $acl.SetAccessRuleProtection($true,$false)
+            foreach ($sid in $allowed) {
+                $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                    [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow'))
+            }
+            if ($PSVersionTable.PSEdition -eq 'Core') {
+                [IO.FileSystemAclExtensions]::SetAccessControl([IO.FileInfo]::new($path), $acl)
+            } else { [IO.File]::SetAccessControl($path,$acl) }
+            $digest = [RelaxKonOS.StoppedDatabases]::Stage($server,$path,$binding)
+            $created = $false
+            return $digest
+        }
+        if ([IO.File]::Exists($path)) {
+            if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked database copy.' }
+            $acl = Get-Acl -LiteralPath $path -ErrorAction Stop
+            if (!$acl.AreAccessRulesProtected -or $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $allowed) {
+                throw 'Unexpected database copy owner or inheritance.'
+            }
+            foreach ($rule in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])) {
+                if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $allowed) {
+                    throw 'Unexpected database copy permissions.'
+                }
+            }
+        }
+        # Restored files inherit private access. The services installer grants
+        # the new service identities their normal access before starting them.
+        $acl = [Security.AccessControl.DirectorySecurity]::new()
+        $acl.SetAccessRuleProtection($true,$false)
+        foreach ($sid in $allowed) {
+            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+                [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'ObjectInherit, ContainerInherit', 'None', 'Allow'))
+        }
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            [IO.FileSystemAclExtensions]::SetAccessControl([IO.DirectoryInfo]::new($server), $acl)
+        } else { [IO.Directory]::SetAccessControl($server,$acl) }
+        [RelaxKonOS.StoppedDatabases]::Restore($server,$path,$binding,$Record.purgeDatabaseSha256)
+        [IO.File]::Delete($path)
+    } catch {
+        if ($created) { [IO.File]::Delete($path) }
+        throw
+    } finally {
+        while ($locks.Count) { $locks.Pop().Dispose() }
+    }
+}
