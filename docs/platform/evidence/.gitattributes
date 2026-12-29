@@ -439,3 +439,4 @@ p5-502-retain.txt -text whitespace=cr-at-eol
 p5-502-preview-linux.txt -text whitespace=cr-at-eol
 p5-502-preview-pass.txt -text whitespace=cr-at-eol
 p5-502-embedded.txt -text whitespace=cr-at-eol
+p5-503-journals.txt -text whitespace=cr-at-eol

@@ -281,7 +281,7 @@ Linux 系统卸载器持部署锁，将安装修订、操作号、保留选择�
 
 如果本次组件维护已完成，平台在核实组件回执阶段明确失败，且原清单只有 SMB 或 Mihomo 检查，管理员可按[卸载说明](../../deployment/README.md#linux-系统版续跑)显式指定同一计划。先核对清单、安装修订、本地回执和权限，再通过私有管道提供上一份回执。冻结写入后再次核对授权文件摘要及组件回执并将授权切换为执行中。仅跳过已完成的组件批次，重新核对逐项回执，重新建立停服后的清空基准。另支持清空复核发现变化、尚未批准第一项程序删除时的原计划续跑。[第 432 轮](RelaxKonOS.StatelessApplications.Acceptance.md#program-retry-432)验证了 Linux 系统版、Windows 系统版和个人版管道。只接受首项 `RemovePrograms` 的 `uninstall.system_purge_drift`，不接受保留 Guardian 或业务记录授权。无组件检查时要求前三步完整，有纯检查批次时还要求原批次和核验两步均成功。续跑时重新停写、重新核验保留项和回执并逐次请求删除批准。没有完整失败回执、存在未决记录、计划范围变化或已执行程序删除时拒绝续跑。需要信任本机管理员和文件系统，未防范整机快照被同步回退。
 
-Linux 系统版在清空获准后将主库、已有的独立安全审计库及事件告警库和各自的非空日志写入[根用户专用临时副本](../../deployment/README.md#核对清空结果)。安装记录绑定原服务账号和文件摘要。若 Server 数据目录移除中断，重装按原安装身份核对同次暂存与现存文件，只补回缺失项，恢复到服务账号名下。清空成功不保留副本。[第 472 轮](RelaxKonOS.StatelessApplications.Acceptance.md#system-sqlite-recovery-472)验证三库缺失后的重装、服务账号完整性检查和新计划清空。
+Linux 系统版在清空获准后将主库、已有的独立安全审计库及事件告警库和各自的非空日志写入[根用户专用临时副本](../../deployment/README.md#核对清空结果)。安装记录绑定原服务账号和文件摘要。若 Server 数据目录移除中断，重装按原安装身份核对同次暂存与现存文件，只补回缺失项，恢复到服务账号名下。清空成功不保留副本。[第 472 轮](RelaxKonOS.StatelessApplications.Acceptance.md#system-sqlite-recovery-472)验证三库缺失后的重装、服务账号完整性检查和新计划清空。[第 473 轮](RelaxKonOS.StatelessApplications.Acceptance.md#system-sqlite-journals-473)验证事件库已提交的 WAL 与审计库未提交的热回滚日志在删除中断后均能补回，事务结果与原提交一致。
 
 Linux 个人版在旧版本目录与登记仍在时，可从同版本完整包执行 [repair](../../deployment/README.md#核对清空结果)。包内清单校验后按文件替换 Server、Guardian、用户启动器和清单校验脚本，拒绝重定向的目标，避免截断具有其他硬链接的原文件。修复按文件发布，整个目录没有事务保证。
 

@@ -1,0 +1,12 @@
+archive 5f9d04dc3b269c1e10979583a7b3a33111dc8e0d70461b5ed20277203157822f 279142400
+bundle: OK
+PASS verified systemd runner
+PASS service account committed only to WAL and spilled uncommitted changes to the audit database
+PASS approved removal lost only the two nonempty journals and preserved matching database files uplan-5c51e5f800d54d7c88b8dcceebc50dfa
+PASS replacement journal blocked both writes, reinstall recovered committed WAL row and rolled back all 180 audit rows
+PASS system uninstall uplan-79a61b08c7e643818a48aee3cfeb64ce steps 6 keep False purge True
+PASS LinuxSystem journal recovery and fresh purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
