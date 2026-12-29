@@ -49,7 +49,7 @@ def android_client(stack, device, port, target, password, kind):
         case = "app.relaxkonos.mobile.ui.manage.tunnels.TunnelUninstallHandoffReviewTest"
         pipe = "tunnelPipe"
         target = b"rktest " + target
-    elif kind == "deployment":
+    elif kind in ("deployment", "volume"):
         case = "app.relaxkonos.mobile.ui.manage.deployments.CatalogHandoffReviewTest#linuxSystem"
         pipe = "deploymentPipe"
         target = b"rktest " + target
@@ -158,8 +158,8 @@ def desktop_client(stack, assembly, port, target, password, kind):
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "deployment", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
-            or (kind in ("bookmark", "history", "volume") and desktop is not None), "Missing handoff type")
+    require(kind in ("compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
+            or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)

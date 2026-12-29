@@ -35,7 +35,7 @@ class CatalogHandoffReviewTest {
     @Test fun linuxSystem() {
         val name = InstrumentationRegistry.getArguments().getString("deploymentPipe")
         org.junit.Assume.assumeTrue(name != null)
-        require(name != null && name.matches(Regex("rk-deployment-[a-f0-9]{32}")))
+        require(name != null && name.matches(Regex("rk-(deployment|volume)-[a-f0-9]{32}")))
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
         val socket = LocalServerSocket(name)
@@ -68,7 +68,45 @@ class CatalogHandoffReviewTest {
         lateinit var browser: DeploymentBrowser
         rule.runOnUiThread {
             browser = DeploymentBrowser(app.container.deployments, session, scope)
-            browser.select(applicationId)
+            if (!name.startsWith("rk-volume-")) browser.select(applicationId)
+        }
+        if (name.startsWith("rk-volume-")) {
+            rule.waitUntil(15_000) { browser.state.value.applications is ApiResult.Success }
+            check((browser.state.value.applications as ApiResult.Success).value.isEmpty())
+            rule.setContent { MaterialTheme { RetainedVolumeAction(browser, owner, true) } }
+            fun waitFor(id: Int) {
+                rule.waitUntil(15_000) {
+                    rule.onAllNodesWithText(rule.activity.getString(id)).fetchSemanticsNodes().isNotEmpty()
+                }
+            }
+            fun preview() {
+                action(R.string.volume_title).performClick()
+                waitFor(R.string.volume_review)
+                rule.onNodeWithText(applicationId).assertExists()
+                action(R.string.volume_review).performScrollTo().performClick()
+                waitFor(R.string.volume_delete)
+                rule.onNodeWithText(applicationId, substring = true).assertExists()
+                rule.onNodeWithText("relaxkonos-ad-" + applicationId.replace("-", "").take(12) + "-content", substring = true).assertExists()
+            }
+            preview()
+            send("INVENTORY")
+            rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+            rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            action(R.string.volume_delete).assertDoesNotExist()
+            preview()
+            send("CANCELLED")
+            action(R.string.volume_delete).performClick()
+            waitFor(R.string.volume_done)
+            action(R.string.common_close).performClick()
+            action(R.string.volume_title).performClick()
+            waitFor(R.string.volume_done)
+            action(R.string.volume_review).assertDoesNotExist()
+            val row = (runBlocking { browser.retainedVolumes(owner) } as ApiResult.Success).value.single()
+            val receipt = requireNotNull(row.lastAttempt)
+            check(row.applicationId == applicationId && receipt.outcome == VolumeOutcome.Removed)
+            rule.onNodeWithText(receipt.plan).assertExists()
+            send(receipt.plan)
+            return
         }
         rule.waitUntil(15_000) { browser.state.value.detail is ApiResult.Success }
         val snapshot = (browser.state.value.detail as ApiResult.Success).value
