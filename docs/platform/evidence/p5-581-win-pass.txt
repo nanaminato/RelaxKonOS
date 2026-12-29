@@ -1,0 +1,14 @@
+PASS Windows 581 fresh VM staging and verified desktop, fixture, script and Server hashes
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem referenced draft, stale and altered draft review refused with linked certificate protected
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS Windows native inbound manager cancelled review, revoked first code, superseded previous selection and handed off displayed code
+PASS WindowsSystem stage six selected only the reviewed inbound ID uplan-4e0836d2cfbe4bf690416b01230c4360
+PASS Windows native inbound manager cleared code and reported uncertain revocation after shutdown
+PASS WindowsSystem inbound draft receipt, revision advanced, sibling and both credentials preserved, certificate intact and released
+PASS WindowsSystem released test certificate removed only by separate confirmed operation
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-6c5ad41cf6934b1caf5b0d3e49a57a63
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree

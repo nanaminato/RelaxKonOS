@@ -1,0 +1,10 @@
+PASS Windows canonical selection across all business categories with caller order within each batch
+PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+PASS Windows certificate system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows disabled draft and revoked subscription selection, cross-kind rejection and retention rules
+PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt
+PASS Linux canonical selection across all business categories with caller order within each batch
+PASS Linux revoked subscription selection, cross-kind rejection and retention rules
+PASS Linux disabled draft selection, cross-kind rejection and retention rules
+PASS Linux inbound principal and credential selection, order, grammar, duplicate, shared limit and retention rules.

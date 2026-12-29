@@ -1,0 +1,15 @@
+PASS P5 business selection order, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.

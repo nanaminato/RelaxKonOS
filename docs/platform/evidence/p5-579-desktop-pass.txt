@@ -1,0 +1,12 @@
+PASS proxy uninstall selection, permission loss, malformed batch, hidden codes, detach and revocation.
+PASS proxy uninstall picker zh-CN-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker zh-CN-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall typed HTTP reviews, exact confirmations and both revocations.
+PASS inbound credential HTTPS routing, cancellation, late selection, hidden grant and revoke.
+PASS principal HTTPS routing, account binding, cancellation, selection loss and revoke.
+PASS subscription HTTPS routing, credential binding, cancellation, selection loss and revoke.
+PASS draft HTTPS routing, configuration revision binding, cancellation, selection loss and revoke.
