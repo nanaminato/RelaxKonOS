@@ -1,0 +1,21 @@
+PASS android LinuxSystem Compose LOGIN
+PASS android LinuxSystem Compose INVENTORY
+PASS android LinuxSystem Compose REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS isolated Engine with separate state, socket and verified fixture image
+PASS host container IDs and states unchanged, isolated Engine containers and volumes empty
+PASS installed running and stopped discard refused, down retained source and issued separate review
+PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes
+PASS system uninstall uplan-143e7589d36e4c6a8a5a74bd3b46b9b3 steps 5 keep False purge False
+PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall
+PASS LinuxSystem refused android revoked code, conflicting purge, duplicate, lost Docker policy and new volume
+PASS system uninstall uplan-5f89df5eaf324b25a6666b203a3bb9dd steps 6 keep False purge False
+PASS android LinuxSystem stage 6 selected source removed, original identity and ledger verified on reinstall
+PASS LinuxSystem stage 6 removed only the authorized Compose source, preserved ledger and refused replay after reinstall
+PASS discard kept only the terminal ledger and empty preview workspace
+PASS system uninstall uplan-4421f94b14e14a80a29d321bb10edaaf steps 6 keep False purge True
+PASS LinuxSystem Compose discard, reinstall and purge
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0
+PASS private handoff directory removed

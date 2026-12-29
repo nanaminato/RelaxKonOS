@@ -1,0 +1,5 @@
+PASS binary hashes for the isolated client handoff checks
+debug/app-debug.apk ed968b96a895079b1537253a4d29a57fad8983a268d2eb9973a59c30f59762c0
+androidTest/debug/app-debug-androidTest.apk d0d2fda5113b6714e52b331b083d40fcdea4109ec1d941b61d32268ca476bc34
+RelaxKonOS.WindowPreviews.Tests.dll bdf2a0a798402d85e8718ef33a1ebe98d20a3ae7e644f00f587e79ca2821c90f
+RelaxKonOS.App.Docker.dll e0707357c0c33f152e6201cd82bc7252332fbfae297f0bb44213ecfb22cde929
