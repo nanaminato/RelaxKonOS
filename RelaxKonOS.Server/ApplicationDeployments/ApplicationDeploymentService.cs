@@ -518,14 +518,15 @@ internal sealed class ApplicationDeploymentService(
             if (candidateId is { Length: > 0 })
             {
                 await runtime.StopAsync(candidateId, force: true, cancellationToken);
-                await runtime.RemoveAsync(candidateId, cancellationToken);
+                if (!(await runtime.RemoveAsync(candidateId, cancellationToken)).Success)
+                    return ApplicationDeploymentProblemCodes.RecoveryFailed;
             }
-            secrets.ReleaseMaterialized(application.Id, candidateRevision.Id);
 
             if (previous is null)
             {
                 if (application.DesiredState == ApplicationDesiredState.Retained) catalog.MarkRetained(application.Id);
                 else catalog.BindRuntime(application.Id, null, null, ApplicationDesiredState.Stopped);
+                secrets.ReleaseMaterialized(application.Id, candidateRevision.Id);
                 return ApplicationDeploymentProblemCodes.PreviousInstanceRestored;
             }
 
@@ -541,6 +542,9 @@ internal sealed class ApplicationDeploymentService(
                 if (!started.Success) return ApplicationDeploymentProblemCodes.RecoveryFailed;
             }
             catalog.BindRuntime(application.Id, previous.Names, previous.Id, null);
+            // A failed cleanup must not prevent the previous instance from restarting.
+            if (candidateRevision.Id != application.CurrentRevisionId)
+                secrets.ReleaseMaterialized(application.Id, candidateRevision.Id);
             return ApplicationDeploymentProblemCodes.PreviousInstanceRestored;
         }
         catch (Exception exception) when (IsExpected(exception))
@@ -606,7 +610,12 @@ internal sealed class ApplicationDeploymentService(
             ? catalog.FindRevision(revisionId) ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.RevisionNotFound, 409)
             : null;
         if (retainedRevision is not null)
+        {
+            if (retainedRevision.ApplicationId != application.Id)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+            secrets.CheckMaterialized(application.Id, retainedRevision.Id);
             await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken, removable);
+        }
         else
             secrets.CheckRemoval(application);
 

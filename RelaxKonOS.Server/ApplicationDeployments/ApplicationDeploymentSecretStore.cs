@@ -128,15 +128,6 @@ internal sealed partial class ApplicationDeploymentSecretStore
         return directory;
     }
 
-    /// <summary>Removes the mount material of one revision. It never touches another revision.</summary>
-    public void ReleaseMaterialized(Guid applicationId, Guid revisionId)
-    {
-        var directory = Path.Combine(_root, "mounts", applicationId.ToString("N"), revisionId.ToString("N"));
-        try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-    }
-
     private static string Entry(SecretEntry entry) => $"{entry.ApplicationId:D}\n{entry.Name}\n{entry.Version}";
 
     private HashSet<int> RequiredVersions(Guid applicationId, string name)

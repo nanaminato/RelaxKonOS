@@ -34,6 +34,17 @@ internal sealed partial class ApplicationDeploymentSecretStore
         }
     }
 
+    internal void CheckMaterialized(Guid applicationId, Guid revisionId)
+    {
+        lock (_gate) CheckFiles(applicationId, remove: false, revisionId);
+    }
+
+    // The application and all encrypted versions remain available for reinstall.
+    internal void ReleaseMaterialized(Guid applicationId, Guid revisionId)
+    {
+        lock (_gate) CheckFiles(applicationId, remove: true, revisionId);
+    }
+
     internal void CheckRemoval(ApplicationRecord application)
     {
         lock (_gate) CheckFiles(application.Id, remove: false);
@@ -60,7 +71,7 @@ internal sealed partial class ApplicationDeploymentSecretStore
 
     // Docker has its own operation history. Until the catalog decision, a removed container's
     // read-only inputs can still be reconstructed from the original encrypted versions.
-    private void CheckFiles(Guid applicationId, bool remove)
+    private void CheckFiles(Guid applicationId, bool remove, Guid? onlyRevision = null)
     {
         EnsureAvailable();
         try
@@ -81,7 +92,15 @@ internal sealed partial class ApplicationDeploymentSecretStore
             var revisions = _catalog.ReadRevisions(applicationId).ToDictionary(r => r.Id.ToString("N"), StringComparer.Ordinal);
             var directories = new Dictionary<string, string>();
             var inputs = new List<(string Path, string Stamp, string Digest)>();
-            foreach (var directory in Directory.EnumerateFileSystemEntries(root))
+            IEnumerable<string> selected;
+            if (onlyRevision is { } id)
+            {
+                var path = Path.Combine(root, id.ToString("N"));
+                if (!Exists(path)) return;
+                selected = [path];
+            }
+            else selected = Directory.EnumerateFileSystemEntries(root);
+            foreach (var directory in selected)
             {
                 if (!revisions.TryGetValue(Path.GetFileName(directory), out var revision)) throw new InvalidDataException();
                 directories.Add(directory, files.IdentifyDirectory(directory));
@@ -101,16 +120,14 @@ internal sealed partial class ApplicationDeploymentSecretStore
             if (!remove) return;
             foreach (var input in inputs)
             {
-                if (files.Digest(input.Path, input.Stamp, 16384) != input.Digest) throw new InvalidDataException();
-                File.Delete(input.Path);
+                if (!files.UnlinkVerified(input.Path, input.Stamp, input.Digest, 16384))
+                    throw new InvalidDataException();
             }
             foreach (var (directory, stamp) in directories)
             {
-                if (files.IdentifyDirectory(directory) != stamp) throw new InvalidDataException();
-                Directory.Delete(directory);
+                if (!files.RemoveEmptyChild(directory, stamp)) throw new InvalidDataException();
             }
-            if (files.IdentifyDirectory(root) != identity) throw new InvalidDataException();
-            Directory.Delete(root);
+            if (onlyRevision is null && !files.RemoveEmptyChild(root, identity)) throw new InvalidDataException();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {

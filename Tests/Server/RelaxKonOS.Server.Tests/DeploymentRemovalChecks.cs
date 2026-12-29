@@ -35,6 +35,50 @@ internal static class DeploymentRemovalChecks
         var directory = secrets.Materialize(app.Id, revision.Id, revision.Configuration);
         var input = Path.Combine(directory, "TOKEN");
         var unknown = Path.Combine(directory, "extra");
+        var sibling = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(directory)!, Guid.NewGuid().ToString("N"))).FullName;
+        var peer = Path.Combine(sibling, "unmanaged");
+        File.WriteAllText(peer, value);
+        void Preflight() => secrets.CheckMaterialized(app.Id, revision.Id);
+        void Release() => secrets.ReleaseMaterialized(app.Id, revision.Id);
+        Preflight();
+        File.WriteAllText(unknown, value);
+        Reject(Preflight);
+        Reject(Release);
+        Check(File.ReadAllText(input) == value && File.ReadAllText(unknown) == value);
+        File.Delete(unknown);
+        Directory.CreateDirectory(unknown);
+        Reject(Release);
+        Check(Directory.Exists(unknown) && File.ReadAllText(input) == value);
+        Directory.Delete(unknown);
+        Preflight();
+        File.WriteAllText(input, "changed");
+        Reject(Release);
+        Check(File.ReadAllText(input) == "changed");
+        File.WriteAllText(input, value);
+        if (OperatingSystem.IsWindows())
+        {
+            using var locked = File.Open(input, FileMode.Open, FileAccess.Read, FileShare.None);
+            Reject(Preflight);
+            Reject(Release);
+        }
+        else
+        {
+            File.Delete(input);
+            File.CreateSymbolicLink(input, peer);
+            Reject(Preflight);
+            Reject(Release);
+            Check(File.ReadAllText(peer) == value);
+            File.Delete(input);
+            File.WriteAllText(input, value);
+        }
+        Release();
+        Release();
+        Check(!Directory.Exists(directory) && File.ReadAllText(peer) == value &&
+            secrets.Reveal(app.Id, "TOKEN", 1) == value && catalog.FindRevision(revision.Id) != null);
+        File.Delete(peer);
+        Directory.Delete(sibling);
+        Check(secrets.Materialize(app.Id, revision.Id, revision.Configuration) == directory && File.ReadAllText(input) == value);
+        Console.WriteLine("Deployment revision mount cleanup refused unexpected entries and drift, preserved siblings, and rematerialized encrypted inputs.");
         File.WriteAllText(unknown, value);
         var request = new DeploymentRequest(app.Id, DeploymentOperationKind.Delete, DeleteConfirmed: true);
         var digest = ApplicationDeploymentService.Fingerprint(request);
