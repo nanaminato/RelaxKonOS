@@ -32,6 +32,38 @@ class MobileRecoveryHttpTest {
         try { call("http://127.0.0.1:${server.address.port}", requests) } finally { server.stop(0) }
     }
 
+    @Test fun `system uninstall binds protected approval to instance plan and expiry`() = runTest {
+        val plan = "uplan-" + "a".repeat(32)
+        val raw = """{"planId":"$plan","applicationId":"$targetId","name":"site","revisionId":"$operationId",
+            "revisionCount":2,"secretVersionCount":3,"preservedVolumeCount":1,"expiresAt":"2099-04-01T00:00:00+00:00","proof":"private-proof"}"""
+        val route = "/api/v1.0/application-deployments/applications/$targetId/catalog-removal/uninstall"
+        val code = "dpl-" + targetId.replace("-", "") + "-" + "a".repeat(64)
+        val issued = """{"planId":"$plan","applicationId":"$targetId","authorizationId":"$code","expiresAt":"2099-03-01T00:00:00Z"}"""
+        val review = CatalogRemovalWire.review(raw, targetId)
+        serve(raw, true) { url, calls ->
+            assertTrue(api.reviewCatalogUninstall(url, "test", targetId) is ApiResult.Success)
+            assertEquals(Request("POST", "$route/review", null, ""), calls.single())
+        }
+        serve(issued, true) { url, calls ->
+            val grant = (api.authorizeCatalogUninstall(url, "test", review) as ApiResult.Success).value
+            assertEquals(code, grant.authorizationId)
+            assertFalse(grant.toString().contains(code))
+            assertEquals("$route/authorize", calls.single().route)
+            assertEquals(targetId, JSONObject(calls.single().body).getString("confirmedApplicationId"))
+        }
+        serve(issued) { url, _ -> assertTrue(api.authorizeCatalogUninstall(url, "test", review) is ApiResult.Transport) }
+        for (bad in listOf(issued.replace(targetId, operationId), issued.replace("dpl-", "bdf-"),
+            issued.replace(plan, "uplan-" + "b".repeat(32)), issued.replace("2099-03", "2099-05"),
+            issued.replace("2099-03", "2000-03"), issued.replace(code, "dpl-" + "a".repeat(32) + "-" + "b".repeat(64)))) {
+            assertTrue(runCatching { CatalogRemovalWire.grant(bad, review) }.isFailure)
+        }
+        serve("", true) { url, calls ->
+            assertTrue(api.revokeCatalogUninstall(url, "test", code) is ApiResult.Transport)
+            assertEquals("/api/v1.0/application-deployments/catalog-removal/uninstall/revoke", calls.single().route)
+            assertEquals(code, JSONObject(calls.single().body).getString("authorizationId"))
+        }
+    }
+
     @Test fun `retained removal protects proof and only accepts the exact receipt`() = runTest {
         val plan = "uplan-" + "a".repeat(32)
         val raw = """{"planId":"$plan","applicationId":"$targetId","name":"site","revisionId":"$operationId",

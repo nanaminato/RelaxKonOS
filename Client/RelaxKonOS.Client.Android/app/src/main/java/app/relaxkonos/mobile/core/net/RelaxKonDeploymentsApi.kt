@@ -18,6 +18,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 interface RelaxKonDeploymentsGateway {
+    suspend fun reviewCatalogUninstall(serverUrl: String, accessToken: String, id: String): ApiResult<CatalogRemovalReview>
+    suspend fun authorizeCatalogUninstall(serverUrl: String, accessToken: String, review: CatalogRemovalReview): ApiResult<CatalogUninstallGrant>
+    suspend fun revokeCatalogUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit>
     suspend fun reviewCatalogRemoval(serverUrl: String, accessToken: String, id: String): ApiResult<CatalogRemovalReview>
     suspend fun applyCatalogRemoval(serverUrl: String, accessToken: String, review: CatalogRemovalReview): ApiResult<CatalogRemovalReceipt>
     suspend fun catalogRemovalReceipt(serverUrl: String, accessToken: String, id: String, planId: String): ApiResult<CatalogRemovalReceipt>
@@ -175,6 +178,18 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
     override suspend fun revokeBackupUninstall(serverUrl: String, accessToken: String, authorizationId: String) =
         backupCall("POST", serverUrl, BackupRecoveryRoutes.REVOKE, accessToken,
             { require(it.isEmpty()) }, BackupRecoveryRoutes.revokeBody(authorizationId), protectedStatus = 204)
+
+    override suspend fun reviewCatalogUninstall(serverUrl: String, accessToken: String, id: String) =
+        backupCall("POST", serverUrl, ApplicationDeploymentRoutes.catalogUninstall(id) + "/review", accessToken,
+            { CatalogRemovalWire.review(it, id) }, protectedStatus = 200)
+
+    override suspend fun authorizeCatalogUninstall(serverUrl: String, accessToken: String, review: CatalogRemovalReview) =
+        backupCall("POST", serverUrl, ApplicationDeploymentRoutes.catalogUninstall(review.applicationId) + "/authorize", accessToken,
+            { CatalogRemovalWire.grant(it, review) }, review.request(), protectedStatus = 200)
+
+    override suspend fun revokeCatalogUninstall(serverUrl: String, accessToken: String, authorizationId: String) =
+        backupCall("POST", serverUrl, ApplicationDeploymentRoutes.REVOKE_CATALOG_UNINSTALL, accessToken,
+            { require(it.isEmpty()) }, CatalogRemovalWire.revokeBody(authorizationId), protectedStatus = 204)
 
     override suspend fun reviewCatalogRemoval(serverUrl: String, accessToken: String, id: String) =
         backupCall("POST", serverUrl, ApplicationDeploymentRoutes.catalogRemoval(id) + "/review", accessToken,

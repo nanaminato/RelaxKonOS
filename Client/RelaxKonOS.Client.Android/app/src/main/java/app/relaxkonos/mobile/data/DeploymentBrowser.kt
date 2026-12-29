@@ -356,10 +356,10 @@ class DeploymentBrowser(
         return snapshot.application.takeIf { it.id == id && it.desiredState == "retained" && it.catalogTemplateId != null }
     }
 
-    suspend fun reviewRemoval(owner: SessionState.Active, id: String, revision: String): CatalogRemovalReview? {
+    suspend fun reviewRemoval(owner: SessionState.Active, id: String, revision: String, uninstall: Boolean = false): CatalogRemovalReview? {
         val app = retained(owner, id, revision) ?: return null
         return try {
-            val result = repository.reviewRemoval(owner, id)
+            val result = repository.reviewRemoval(owner, id, uninstall)
             (result as? ApiResult.Success)?.value?.takeIf {
                 retained(owner, id, revision) === app && it.applicationId == id && it.name == app.name &&
                     it.revisionId == revision && it.valid()
@@ -367,6 +367,15 @@ class DeploymentBrowser(
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { null }
     }
+
+    fun currentUninstall(owner: SessionState.Active, review: CatalogRemovalReview) =
+        retained(owner, review.applicationId, review.revisionId)?.name == review.name && review.valid()
+
+    suspend fun authorizeUninstall(owner: SessionState.Active, review: CatalogRemovalReview, foreground: () -> Boolean) =
+        repository.authorizeCatalogUninstall(owner, review) { foreground() && currentUninstall(owner, review) }
+
+    suspend fun revokeUninstall(owner: SessionState.Active, grant: CatalogUninstallGrant) =
+        repository.revokeCatalogUninstall(owner, grant.authorizationId)
 
     fun removeRetained(owner: SessionState.Active, review: CatalogRemovalReview, foreground: () -> Boolean) {
         val app = retained(owner, review.applicationId, review.revisionId) ?: return

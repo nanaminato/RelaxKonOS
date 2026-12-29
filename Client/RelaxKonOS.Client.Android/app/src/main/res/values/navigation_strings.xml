@@ -136,6 +136,10 @@
     <string name="catalog_preview_failed">Could not verify the topology. Preview again to install.</string>
     <string name="catalog_topology_dependencies">Depends on %1$s</string>
     <string name="catalog_remove">Permanently remove instance</string>
+    <string name="catalog_grant">Authorize removal during system uninstall</string>
+    <string name="catalog_grant_confirm">Allow the system uninstaller to permanently remove %1$s (%2$s), %3$d revisions and %4$d secret versions? This cannot be undone. Docker volumes (%5$d) and separate backups will be kept.</string>
+    <string name="catalog_grant_note">Instance %1$s, plan %2$s. Before %3$s, give this code to the server uninstaller using Linux --deployment-authorization or Windows -DeploymentAuthorization. Keep this dialog open. Do not store or share the code. Closing attempts revocation.</string>
+    <string name="catalog_grant_failed">Unable to authorize removal. Check system installation mode, default storage, instance state and control access.</string>
     <string name="catalog_removal_confirm">Remove %1$s (%2$s), including %3$d revisions and %4$d secret versions? This cannot be undone. Docker volumes (%5$d) and separate backups will be kept.</string>
     <string name="catalog_removal_receipt">Check removal receipt</string>
     <string name="catalog_removal_unknown">Removal is unverified. Check the receipt before trying again.</string>

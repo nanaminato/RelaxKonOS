@@ -715,7 +715,11 @@ internal fun RetainedRemoval(browser: DeploymentBrowser, owner: SessionState.Act
         }
         val issued = epoch
         fun foreground() = visible && epoch == issued && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        TextButton(onClick = { reviewing = true; failed = false }, enabled = enabled && !reviewing) {
+        val scope = rememberCoroutineScope()
+        val uninstall = remember(browser, owner) { CatalogUninstall(browser, owner, app.id, revision, scope) }
+        CatalogUninstallAction(uninstall, enabled && !reviewing && review == null)
+        TextButton(onClick = { reviewing = true; failed = false },
+            enabled = enabled && !reviewing && !uninstall.busy && uninstall.review == null) {
             Text(stringResource(R.string.catalog_remove), color = MaterialTheme.colorScheme.error)
         }
         if (reviewing) {

@@ -44,6 +44,9 @@ class FakeGateway : RelaxKonGateway {
     var onCatalogReview: suspend (String) -> ApiResult<CatalogRemovalReview> = { error("Unexpected catalog review") }
     var onCatalogRemoval: suspend (CatalogRemovalReview) -> ApiResult<CatalogRemovalReceipt> = { error("Unexpected catalog removal") }
     var onCatalogReceipt: suspend (String, String) -> ApiResult<CatalogRemovalReceipt> = { _, _ -> error("Unexpected catalog receipt") }
+    override suspend fun reviewCatalogUninstall(serverUrl: String, accessToken: String, id: String): ApiResult<CatalogRemovalReview> = ApiResult.Transport(null)
+    override suspend fun authorizeCatalogUninstall(serverUrl: String, accessToken: String, review: CatalogRemovalReview): ApiResult<CatalogUninstallGrant> = ApiResult.Transport(null)
+    override suspend fun revokeCatalogUninstall(serverUrl: String, accessToken: String, authorizationId: String): ApiResult<Unit> = ApiResult.Transport(null)
     override suspend fun reviewCatalogRemoval(serverUrl: String, accessToken: String, id: String) = onCatalogReview(id)
     override suspend fun applyCatalogRemoval(serverUrl: String, accessToken: String, review: CatalogRemovalReview) = onCatalogRemoval(review)
     override suspend fun catalogRemovalReceipt(serverUrl: String, accessToken: String, id: String, planId: String) =

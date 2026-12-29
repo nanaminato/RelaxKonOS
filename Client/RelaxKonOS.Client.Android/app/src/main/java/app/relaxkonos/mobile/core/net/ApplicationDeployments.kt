@@ -254,6 +254,8 @@ object ApplicationDeploymentRoutes {
     fun application(id: String): String = "$APPLICATIONS/${UUID.fromString(id)}"
     fun deploy(id: String): String = "${application(id)}/deploy"
     fun catalogRemoval(id: String): String = "${application(id)}/catalog-removal"
+    fun catalogUninstall(id: String): String = catalogRemoval(id) + "/uninstall"
+    const val REVOKE_CATALOG_UNINSTALL = "/api/v1.0/application-deployments/catalog-removal/uninstall/revoke"
     fun catalogReinstall(id: String): String = "${application(id)}/catalog-reinstall"
     fun catalogUpdate(id: String): String = "${application(id)}/catalog-update"
     fun rollback(id: String): String = "${application(id)}/rollback"

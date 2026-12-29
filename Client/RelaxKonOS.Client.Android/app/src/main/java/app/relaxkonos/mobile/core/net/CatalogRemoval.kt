@@ -8,7 +8,7 @@ import org.json.JSONObject
 class CatalogRemovalReview(
     val applicationId: String, val revisionId: String, val name: String, val planId: String,
     val revisionCount: Int, val secretVersionCount: Int, val preservedVolumeCount: Int,
-    private val expiresAt: String, private val proof: String,
+    internal val expiresAt: String, private val proof: String,
 ) {
     override fun toString() = "CatalogRemovalReview"
     fun valid() = Instant.parse(expiresAt).isAfter(Instant.now())
@@ -19,6 +19,10 @@ class CatalogRemovalReview(
         return JsonBody().raw("review", review.toString()).string("confirmedApplicationId", applicationId)
             .string("confirmedName", name)
     }
+}
+
+class CatalogUninstallGrant(val applicationId: String, val planId: String, val authorizationId: String, val expiresAt: String) {
+    override fun toString() = "CatalogUninstallGrant"
 }
 
 data class CatalogRemovalReceipt(val applicationId: String, val planId: String)
@@ -35,6 +39,24 @@ internal object CatalogRemovalWire {
         require(UUID.fromString(value.revisionId).toString() == value.revisionId && plan.matches(value.planId))
         require(json.getString("proof").length in 1..4096 && value.valid())
         return value
+    }
+
+    private val authorization = Regex("dpl-[0-9a-f]{32}-[0-9a-f]{64}")
+
+    fun grant(text: String, review: CatalogRemovalReview): CatalogUninstallGrant {
+        val json = JSONObject(text)
+        val code = json.get("authorizationId") as String
+        val expiry = json.get("expiresAt") as String
+        require(json.length() == 4 && authorization.matches(code) &&
+            code.startsWith("dpl-" + InstallationRoutes.canonicalId(review.applicationId).replace("-", "") + "-"))
+        require(json.getString("applicationId") == review.applicationId && json.getString("planId") == review.planId)
+        require(Instant.parse(expiry).isAfter(Instant.now()) && Instant.parse(expiry) <= Instant.parse(review.expiresAt))
+        return CatalogUninstallGrant(review.applicationId, review.planId, code, expiry)
+    }
+
+    fun revokeBody(code: String): JsonBody {
+        require(authorization.matches(code))
+        return JsonBody().string("authorizationId", code)
     }
 
     fun receipt(text: String, id: String, planId: String): CatalogRemovalReceipt {

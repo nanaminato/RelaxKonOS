@@ -239,9 +239,23 @@ class DeploymentRepository(
         }
     }
 
-    suspend fun reviewRemoval(owner: SessionState.Active, id: String) = read(owner) { url, token ->
+    suspend fun reviewRemoval(owner: SessionState.Active, id: String, uninstall: Boolean = false) = read(owner) { url, token ->
         check(owner.controller)
-        gateway.reviewCatalogRemoval(url, token, id)
+        if (uninstall) gateway.reviewCatalogUninstall(url, token, id) else gateway.reviewCatalogRemoval(url, token, id)
+    }
+
+    suspend fun authorizeCatalogUninstall(owner: SessionState.Active, review: CatalogRemovalReview, foreground: () -> Boolean) =
+        controlWrites.withLock {
+            read(owner) { url, token ->
+                if (!owner.controller || !foreground() || !review.valid() || pendingControl(owner, review.applicationId) != null)
+                    ApiResult.Problem(409, "", null)
+                else gateway.authorizeCatalogUninstall(url, token, review)
+            }
+        }
+
+    suspend fun revokeCatalogUninstall(owner: SessionState.Active, code: String) = read(owner) { url, token ->
+        check(owner.controller)
+        gateway.revokeCatalogUninstall(url, token, code)
     }
 
     suspend fun removeRetained(owner: SessionState.Active, review: CatalogRemovalReview, foreground: () -> Boolean) =
