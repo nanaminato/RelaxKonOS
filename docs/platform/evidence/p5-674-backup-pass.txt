@@ -1,0 +1,11 @@
+PASS Windows 674 fresh VM, verified Server and backup script
+PASS WindowsSystem three verified backups under a registered custom root
+PASS WindowsSystem backup-recovery protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsSystem duplicate backup, invalid last grant and changed last ciphertext blocked before stop
+PASS WindowsSystem sealed backup removed at stage six, platform data retained
+PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsSystem two ordered backup receipts, unselected ciphertext unchanged and all replays refused
+PASS WindowsSystem custom backup outside default store, same directory receipt without recovery key
+PASS WindowsSystem isolated fixture handoff and confirmed purge
+PASS removed temporary Windows account and profile

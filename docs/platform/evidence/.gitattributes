@@ -697,3 +697,7 @@ p5-671-android1.txt -text whitespace=cr-at-eol
 p5-671-verify.txt -text whitespace=cr-at-eol
 p5-671-check.txt -text whitespace=cr-at-eol
 p5-671-clean.txt -text whitespace=cr-at-eol
+p5-673-backup-pass.txt -text whitespace=cr-at-eol
+p5-674-backup-pass.txt -text whitespace=cr-at-eol
+p5-672-backup-checks.txt -text whitespace=cr-at-eol
+p5-674-clean.txt -text whitespace=cr-at-eol
