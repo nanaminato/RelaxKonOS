@@ -1,0 +1,19 @@
+PASS Windows 552 fresh VM staging and verified fixture, script and Server hashes
+PASS WindowsSystem orphan proxy-server.protected.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.head.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry.new refused reads, queued changes and purge before stop
+PASS WindowsSystem draft refused certificate handoff and stale online deletion
+PASS WindowsSystem inbound online delete, bare request and rotated revision refusal
+PASS WindowsSystem changed inbound generation or revoked credential blocked the entire pair
+PASS WindowsSystem enabled draft, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem stage six removed selected certificate then credential uplan-252c820ab3954c04bab0ba81cb3d91c3
+PASS WindowsSystem selected certificate receipt and retained inbound dependency uplan-20068a19e98646059c16b60346eed30a
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-3cafc1539b7a4d1ebe40e08422002680
+PASS WindowsSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS WindowsSystem principal cancellation, purge refusal, stage six identity and replay
+PASS WindowsSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS nanami no installed services, data or program after test
+PASS nanami removed verified staging tree

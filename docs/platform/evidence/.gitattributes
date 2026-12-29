@@ -506,3 +506,5 @@ p5-544-linux-pass.txt -text whitespace=cr-at-eol
 p5-547-win-pass.txt -text whitespace=cr-at-eol
 p5-546-linux-pass.txt -text whitespace=cr-at-eol
 p5-546-leaf-pass.txt -text whitespace=cr-at-eol
+p5-551-linux-pass.txt -text whitespace=cr-at-eol
+p5-552-win-pass.txt -text whitespace=cr-at-eol
