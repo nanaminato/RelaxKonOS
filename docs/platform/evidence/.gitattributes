@@ -430,3 +430,4 @@ p5-498-builds.txt -text whitespace=cr-at-eol
 p5-499-desktop.txt -text whitespace=cr-at-eol
 p5-499-android.txt -text whitespace=cr-at-eol
 p5-499-builds.txt -text whitespace=cr-at-eol
+p5-500-user.txt -text whitespace=cr-at-eol
