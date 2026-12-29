@@ -156,14 +156,21 @@ internal sealed partial class LocalDockerInventoryReader
             var instant = DateTimeOffset.Parse(Text(volume.RootElement, "CreatedAt"), CultureInfo.InvariantCulture);
             if (instant > latest) latest = instant;
         }
+        await RequireElapsedVolumeSecondAsync(engine, latest, ct);
+        return [.. result];
+    }
+
+    private async Task RequireElapsedVolumeSecondAsync(string engine, DateTimeOffset latest, CancellationToken ct)
+    {
         // CreatedAt can have only second precision. Keep the original mount in place
         // until the daemon clock has passed that second before permitting detachment.
         for (var attempt = 0; attempt < 3; attempt++)
         {
             using var info = await GetAsync(endpoint, "info", ct);
             if (Text(info.RootElement, "ID") != engine) throw Invalid();
-            if (DateTimeOffset.Parse(Text(info.RootElement, "SystemTime"), CultureInfo.InvariantCulture) >= latest.AddSeconds(1))
-                return [.. result];
+            if (!DateTimeOffset.TryParse(Text(info.RootElement, "SystemTime"), CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var now)) throw Invalid();
+            if (now - latest >= TimeSpan.FromSeconds(1)) return;
             await Task.Delay(550, ct);
         }
         throw Invalid();

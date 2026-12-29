@@ -28,6 +28,7 @@ internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploy
                 catalog.FindRevision(priorId) is not { ManagedImages: not null } prior || prior.HostPort != port ||
                 prior.Platform != platform || !prior.Configuration.SequenceEqual(application.Configuration)) throw Conflict();
             retained = RequireRetention(application, prior, plan);
+            _ = catalog.ComposeClaims(retained.Binding, secrets);
             await CheckAsync(retained, true, ct);
         }
         var values = plan.Services.ToDictionary(service => service.Id,

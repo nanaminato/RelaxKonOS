@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Stateless;
@@ -7,9 +9,11 @@ using RelaxKonOS.Protocol.ApplicationDeployments;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
-internal sealed record DeploymentVolumeBinding(Guid ApplicationId, string Key, string Identity)
+internal sealed record DeploymentVolumeBinding(Guid ApplicationId, string Key, string Identity,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ManagedCompose = false)
 {
-    internal string Name => ApplicationDeploymentValidation.VolumeName(ApplicationId, Key);
+    internal static string Project(Guid id) => DockerStackValidation.ApplicationComposeProjectPrefix + id.ToString("N");
+    internal string Name => ManagedCompose ? Project(ApplicationId) + "_" + Key : ApplicationDeploymentValidation.VolumeName(ApplicationId, Key);
     internal bool Valid => ApplicationId != Guid.Empty && ApplicationDeploymentValidation.IsValidVolumeName(Key)
         && ApplicationDeploymentValidation.IsValidReference(Identity, 64);
 }
@@ -17,7 +21,7 @@ internal sealed record DeploymentVolumeBinding(Guid ApplicationId, string Key, s
 internal sealed partial class ApplicationDeploymentSecretStore
 {
     private IDataProtector VolumeProtector(DeploymentVolumeBinding binding) =>
-        _publication.CreateProtector("RetainedVolume.v1").CreateProtector($"{binding.ApplicationId:N}/{binding.Key}");
+        _publication.CreateProtector(binding.ManagedCompose ? "ComposeVolume.v1" : "RetainedVolume.v1").CreateProtector($"{binding.ApplicationId:N}/{binding.Key}");
 
     internal string ProtectVolume(DeploymentVolumeBinding binding) => VolumeProtector(binding).Protect(binding.Identity);
 
@@ -37,16 +41,18 @@ internal sealed partial class ApplicationDeploymentCatalogStore
     private bool ValidRetainedVolumes()
     {
         if (_ledger.Volumes is not { } records) return true;
-        var ids = _ledger.Applications.Where(a => a.CatalogTemplateId != null && !a.ManagedCompose)
-            .Select(a => a.Id).Concat((_ledger.Removals ?? []).Select(r => r.Receipt.ApplicationId)).ToHashSet();
+        var live = _ledger.Applications.Where(a => a.CatalogTemplateId != null)
+            .ToDictionary(a => a.Id, a => a.ManagedCompose);
+        var retired = (_ledger.Removals ?? []).Select(r => r.Receipt.ApplicationId).ToHashSet();
         var plans = new HashSet<string>(StringComparer.Ordinal);
         return records.Length > 0 && records.All(r => r is { Binding.Valid: true, Proof.Length: > 0 and <= 2048, Attempts: not null }
-            && ids.Contains(r.Binding.ApplicationId)
-            && (r.Attempts.Length == 0 || _ledger.Removals?.Any(m => m.Receipt.ApplicationId == r.Binding.ApplicationId) == true)
+            && (retired.Contains(r.Binding.ApplicationId) || r.Attempts.Length == 0 &&
+                live.TryGetValue(r.Binding.ApplicationId, out var compose) && compose == r.Binding.ManagedCompose)
             && r.Attempts.All(a => a != null && a.ApplicationId == r.Binding.ApplicationId && a.Key == r.Binding.Key
                 && BrowserApiRoutes.IsRemovalPlanId(a.PlanId) && plans.Add(a.PlanId)
                 && a.RecordedAt != default && Enum.IsDefined(a.Outcome))
             && r.Attempts.Skip(1).All(a => a.Outcome == RetainedVolumeOutcome.Rejected))
+            && records.Select(r => (r.Binding.ApplicationId, r.Binding.Key)).Distinct().Count() == records.Length
             && records.Select(r => r.Binding.Name).Distinct(StringComparer.Ordinal).Count() == records.Length;
     }
 
@@ -67,13 +73,69 @@ internal sealed partial class ApplicationDeploymentCatalogStore
             var records = (_ledger.Volumes ?? []).ToList();
             foreach (var binding in bindings)
             {
-                if (!binding.Valid || binding.ApplicationId != expected.Id) throw new InvalidDataException();
+                if (!binding.Valid || binding.ManagedCompose || binding.ApplicationId != expected.Id) throw new InvalidDataException();
                 var prior = records.SingleOrDefault(r => r.Binding.Name == binding.Name);
                 if (prior == null) records.Add(new(binding, secrets.ProtectVolume(binding), []));
                 else if (prior.Binding != binding || !secrets.AuthenticVolume(binding, prior.Proof))
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
             }
             if (records.Count != _ledger.Volumes?.Length) Commit(_ledger with { Volumes = [.. records] });
+        }
+    }
+
+    // Publish the retained state and sealed claims in the same catalog replacement.
+    // The source of the claims is the protected activation, never a detached inventory.
+    internal void MarkComposeRetained(ApplicationRecord expected, RevisionRecord revision, ApplicationDeploymentSecretStore secrets)
+    {
+        lock (_gate)
+        {
+            if (!expected.ManagedCompose || Find(expected.Id) != expected || FindRevision(revision.Id) != revision ||
+                secrets.ReadCompose(expected, revision) is not { } binding) throw VolumeConflict();
+            var claims = (_ledger.Volumes ?? []).Where(v => v.Binding.ApplicationId == expected.Id).ToArray();
+            if (claims.Length != 0 || expected.DesiredState == ApplicationDesiredState.Retained)
+                VerifyComposeClaims(binding, claims, secrets);
+            if (expected.DesiredState == ApplicationDesiredState.Retained) return;
+            if (claims.Length == 0)
+            {
+                claims = [.. binding.Volumes.Select(pair =>
+                {
+                    var volume = new DeploymentVolumeBinding(expected.Id, pair.Key, pair.Value, ManagedCompose: true);
+                    if (!volume.Valid) throw VolumeConflict();
+                    return new RetainedVolume(volume, secrets.ProtectVolume(volume), []);
+                })];
+            }
+            var retained = expected with
+            {
+                ContainerName = null, ContainerId = null, DesiredState = ApplicationDesiredState.Retained,
+                UpdatedAt = DateTimeOffset.UtcNow
+            };
+            if (!Valid(retained)) throw VolumeConflict();
+            Commit(_ledger with
+            {
+                Applications = [.. _ledger.Applications.Select(a => a.Id == expected.Id ? retained : a)],
+                Volumes = claims.Length == 0 ? _ledger.Volumes :
+                    [.. (_ledger.Volumes ?? []).Where(v => v.Binding.ApplicationId != expected.Id), .. claims]
+            });
+        }
+    }
+
+    private static void VerifyComposeClaims(ManagedComposeBinding binding, RetainedVolume[] claims,
+        ApplicationDeploymentSecretStore secrets)
+    {
+        if (claims.Length != binding.Volumes.Count || claims.Any(v =>
+                !v.Binding.ManagedCompose || v.Binding.ApplicationId != binding.ApplicationId ||
+                binding.Volumes.GetValueOrDefault(v.Binding.Key) != v.Binding.Identity ||
+                v.Attempts.Length != 0 || !secrets.AuthenticVolume(v.Binding, v.Proof))) throw VolumeConflict();
+    }
+
+    internal DeploymentVolumeBinding[] ComposeClaims(ManagedComposeBinding binding, ApplicationDeploymentSecretStore secrets)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            var claims = (_ledger.Volumes ?? []).Where(v => v.Binding.ApplicationId == binding.ApplicationId).ToArray();
+            VerifyComposeClaims(binding, claims, secrets);
+            return [.. claims.Select(v => v.Binding)];
         }
     }
 

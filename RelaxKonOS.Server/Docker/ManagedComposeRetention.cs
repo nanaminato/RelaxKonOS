@@ -47,6 +47,7 @@ internal sealed partial class LocalDockerInventoryReader
             Array(warnings).Any()) throw Invalid();
         var rows = Field(root, "Volumes");
         JsonElement[] all = rows.ValueKind == JsonValueKind.Null ? [] : Array(rows).ToArray();
+        var latest = DateTimeOffset.MinValue;
         foreach (var row in all)
         {
             var name = Text(row, "Name");
@@ -54,10 +55,13 @@ internal sealed partial class LocalDockerInventoryReader
             {
                 if (ComposeVolumeIdentity(engine, plan, spec, row) != binding.Volumes.GetValueOrDefault(spec.Name) ||
                     !paths.TryAdd(name, Text(row, "Mountpoint"))) throw Invalid();
+                var created = DateTimeOffset.Parse(Text(row, "CreatedAt"), System.Globalization.CultureInfo.InvariantCulture);
+                if (created > latest) latest = created;
             }
             else if (Related(row, name)) throw Invalid();
         }
         if (paths.Count != volumes.Count) throw Invalid();
+        if (!detached && paths.Count > 0) await RequireElapsedVolumeSecondAsync(engine, latest, ct);
         foreach (var row in all)
         {
             var name = Text(row, "Name");

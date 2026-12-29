@@ -316,7 +316,7 @@ internal static class CatalogUpdateChecks
         Expect(() => coordinator.Start(reinstall, "catalog-test", "new-reinstall"), ApplicationDeploymentProblemCodes.ResourceConflict);
 
         await VerifyManagedInstallAsync(http, coordinator, install, dispatch, options, compose, controlled, clients, catalog, operations, secrets,
-            Path.Combine(root, options.RootDirectory, "catalog.json"));
+            root);
         await coordinator.StopAsync(default); await host.StopAsync(); await docker.StopAsync(default);
         Console.WriteLine("Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.");
     }
@@ -350,8 +350,9 @@ internal static class CatalogUpdateChecks
     private static async Task VerifyManagedInstallAsync(HttpClient http, ApplicationDeploymentCoordinator coordinator,
         ApplicationManagedComposeInstall install, ApplicationManagedComposeDispatch dispatch, ApplicationDeploymentOptions options, FakeComposeService compose, CatalogUpdateEngine engine, FixtureHttpClientFactory clients,
         ApplicationDeploymentCatalogStore catalog, ApplicationDeploymentOperationStore operations, ApplicationDeploymentSecretStore secrets,
-        string installReceipts)
+        string root)
     {
+        var installReceipts = Path.Combine(root, options.RootDirectory, "catalog.json");
         var release = ApplicationCatalog.Require("fixture-web-db-plan", "1.0.0");
         using var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -536,6 +537,16 @@ internal static class CatalogUpdateChecks
             await install.RecoverAsync(retained, child!, default) && engine.ComposeCommands.Count == 5,
             "Restoring a completed retention must not run another native command.");
         Console.WriteLine("PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.");
+
+        var activeBinding = secrets.ReadCompose(after, catalog.FindRevision(after.CurrentRevisionId!.Value)!)!;
+        var reloaded = new ApplicationDeploymentCatalogStore(new TestHostEnvironment(root), options);
+        var claim = reloaded.ComposeClaims(activeBinding, secrets).Single();
+        var sealedVolume = secrets.ProtectVolume(claim);
+        Check(after.Volumes.Length == 0 && claim.Key == "db-data" && claim.Name == engine.Volume!.Name &&
+            secrets.AuthenticVolume(claim, sealedVolume) && !secrets.AuthenticVolume(claim with { ManagedCompose = false }, sealedVolume),
+            "The database volume must survive reopening independently of the web service volume list.");
+        Expect(() => reloaded.ComposeClaims(activeBinding with { Volumes = new() }, secrets), ApplicationDeploymentProblemCodes.ResourceConflict);
+        Console.WriteLine("PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.");
 
         var reinstall = new DeploymentRequest(application.Id, DeploymentOperationKind.Reinstall, RevisionId: after.CurrentRevisionId);
         Expect(() => coordinator.Start(reinstall with { RevisionId = Guid.NewGuid() }, "catalog-test", "wrong-revision"),

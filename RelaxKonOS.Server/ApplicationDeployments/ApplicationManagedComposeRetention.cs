@@ -57,11 +57,7 @@ internal sealed partial class ApplicationManagedComposeInstall
         if (receipt.State != DockerStackOperationState.Succeeded || receipt.Kind != DockerStackOperationKind.Delete ||
             receipt.ProjectName != target.Plan.Project || receipt.Services.Count != 0) throw Conflict();
         await CheckAsync(target, true, ct);
-        catalog.WithApplication(app.Id, current =>
-        {
-            if (current != app) throw Conflict();
-            return current.DesiredState == ApplicationDesiredState.Retained ? current : catalog.MarkRetained(app.Id);
-        });
+        catalog.MarkComposeRetained(app, target.Revision, secrets);
     }
 
     private static async Task CheckAsync(ManagedComposeRetention target, bool detached, CancellationToken ct)

@@ -54,7 +54,7 @@ internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
             var volume = engine.Volume!;
             var containers = engine.Containers.Values;
             object result;
-            if (path == "info") result = new { ID = "fixture-daemon" };
+            if (path == "info") result = new { ID = "fixture-daemon", SystemTime = "2026-12-01T00:00:00Z" };
             else if (path == "networks")
                 result = detached ? System.Array.Empty<object>() : new object[] { new { Id = networkId, network.Name, network.Labels } };
             else if (path == "containers/json")
