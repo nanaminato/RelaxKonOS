@@ -470,3 +470,7 @@ p5-508-android-handoff.txt -text whitespace=cr-at-eol
 p5-508-clean.txt -text whitespace=cr-at-eol
 p5-508-emulator-stop.txt -text whitespace=cr-at-eol
 p5-508-local.txt -text whitespace=cr-at-eol
+p5-509-nginxbookmark-pass.txt -text whitespace=cr-at-eol
+p5-509-host.txt -text whitespace=cr-at-eol
+p5-509-clean.txt -text whitespace=cr-at-eol
+p5-509-local.txt -text whitespace=cr-at-eol
