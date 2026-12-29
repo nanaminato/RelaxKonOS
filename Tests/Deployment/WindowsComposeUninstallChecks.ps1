@@ -1,0 +1,50 @@
+# Only execute selection parsing and receipt validation. No installation,
+# credentials, Docker endpoint or administrator privileges are needed.
+$ErrorActionPreference = 'Stop'
+$path = (Resolve-Path (Join-Path $PSScriptRoot '../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1')).Path
+$tokens = $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw 'Invalid uninstall script.' }
+$definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Assert-PlanReceipt'},$false)
+. ([scriptblock]::Create($definition.Extent.Text))
+$body = $ast.Extent.Text
+$end = $body.IndexOf('$Language = Select-Language')
+if ($end -lt 1) { throw 'Missing selection parser.' }
+$select = [scriptblock]::Create($body.Substring(0,$end) + [Environment]::NewLine +
+    '[pscustomobject]@{Targets=$businessTargets; Selection=$businessSelection}')
+$index = 'a'*32
+$code = "cps-$index-" + ('b'*64)
+$target = "docker.compose-sources.$index"
+$previous = "bdf-$index-" + ('c'*64)
+$prior = "application-deployments.definition-backup.$index"
+$selection = & $select -BackupAuthorization $previous -ComposeAuthorization $code
+$businessTargets = $selection.Targets
+if ($selection.Selection -cne "$previous,$code" -or ($businessTargets -join ',') -cne "$prior,$target") {
+    throw 'Approval ordering changed.'
+}
+$profiles = 0..15 | ForEach-Object { 'prf-' + $_.ToString('x32') + '-' + ('b'*64) }
+foreach ($bad in @(
+    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{ComposeAuthorization=$code.ToUpperInvariant()}, @{ComposeAuthorization="$code,$code"},
+    @{ComposeAuthorization=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
+)) {
+    if (!$bad.ComposeAuthorization) { $bad.ComposeAuthorization = $code }
+    try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
+    catch { if ($_.Exception.Message -notin @('Invalid Compose source approval or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+Write-Output 'PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit'
+$plan = @{planId='plan'; revision='revision'}
+$steps = @($prior,$target,'programs')
+$receipt = @{planId='plan'; revision='revision'; planRevision='revision'; succeeded=$true; failed=@(); notExecuted=@()
+    completed=@(
+        @{stage='ProcessExplicitBusinessData';targetId=$prior;status='Completed'},
+        @{stage='ProcessExplicitBusinessData';targetId=$target;status='Completed'},
+        @{stage='RemovePrograms';targetId='platform.binaries';status='Completed'}
+    )
+}
+Assert-PlanReceipt $receipt $plan $steps 3
+$receipt.completed[1].targetId = $prior
+try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated target accepted.' }
+catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
+Write-Output 'PASS Windows Compose stage 6 receipt matched and substituted target rejected'

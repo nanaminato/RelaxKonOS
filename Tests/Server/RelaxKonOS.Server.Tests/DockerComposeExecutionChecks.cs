@@ -218,7 +218,7 @@ internal static class DockerComposeExecutionChecks
                 && !DockerApiRoutes.IsSourceAuthorization(id.ToUpperInvariant())
                 && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, false)
                 && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id + "," + id, true)
-                && RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, true) == OperatingSystem.IsLinux(),
+                && RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, true) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()),
                 "Unexpected source grant admission.");
             Console.WriteLine("PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.");
             foreach (var invalid in new[] { "../demo", "DEMO", "managed", "preview", "relaxkonos-ca-test" })
@@ -265,6 +265,7 @@ internal static class DockerComposeExecutionChecks
     internal static async Task RunAsync()
     {
         await VerifySourceRemovalAsync();
+        await WindowsComposeUninstallChecks.RunAsync();
         var gate = new DockerComposeExecution(TimeSpan.FromMilliseconds(30));
         var data = Path.GetTempPath();
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));

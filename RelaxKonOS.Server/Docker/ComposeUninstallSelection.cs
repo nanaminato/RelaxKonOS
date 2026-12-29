@@ -17,7 +17,7 @@ internal sealed record ComposeUninstallSelection(string PlanId, string Project, 
     internal string Revision => DockerStackValidation.Reference(
         $"{RootDigest}|{SourceRevision}|{FileRevision}|{LedgerRevision}");
 
-    internal bool Valid => OperatingSystem.IsLinux() && DockerStackValidation.CanDiscardSource(Project)
+    internal bool Valid => (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && DockerStackValidation.CanDiscardSource(Project)
         && DockerStackValidation.IsValidReference(RootDigest) && DockerStackValidation.IsValidReference(SourceRevision)
         && DockerStackValidation.IsValidReference(FileRevision) && DockerStackValidation.IsValidReference(LedgerRevision);
 
@@ -63,14 +63,27 @@ internal sealed record ComposeUninstallSelection(string PlanId, string Project, 
         }
     }
 
-    // Run the same bundled Engine check under the service identity both before
-    // freezing and at stage 6. Do not run startup reconciliation in a maintenance host.
+    internal static async Task<DockerProjectImpact> InspectWindowsAsync(string root, string project, CancellationToken ct,
+        string? approval = null, Func<bool>? beforeRemoval = null)
+    {
+        using var reader = LocalDockerInventoryReader.Open(LocalDockerInventoryReader.WindowsEngine);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(12));
+        return await ComposeSourceRemoval.ReviewAsync(root, project,
+            token => reader.InspectWindowsSourceAsync(Path.Combine(root, project), token), limit.Token, approval, beforeRemoval);
+    }
+
+    // Use the same observation as the online review. Never resolve a CLI
+    // context under the Windows administrator performing the uninstall.
     internal bool VerifyEngine(string folder, CancellationToken ct, Func<bool>? beforeRemoval = null)
     {
         try
         {
             if (!Valid || Path.GetFileName(folder) != Project || Path.GetDirectoryName(folder) is not { } root
                 || DockerStackValidation.Reference(root) != RootDigest) return false;
+            if (OperatingSystem.IsWindows())
+                return InspectWindowsAsync(root, Project, ct, beforeRemoval == null ? null : SourceRevision, beforeRemoval)
+                    .GetAwaiter().GetResult().Revision == SourceRevision;
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(TimeSpan.FromSeconds(12));
             using var service = new DockerComposeService(root, DockerComposeExecution.Shared);

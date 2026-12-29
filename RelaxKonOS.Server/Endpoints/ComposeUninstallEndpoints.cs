@@ -31,7 +31,7 @@ public static partial class DockerEndpoints
     }
 
     private static BusinessUninstall? SystemBusiness(HttpContext http) =>
-        OperatingSystem.IsLinux() && http.RequestServices.GetService<IServerModeResolver>()?.Mode ==
+        (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && http.RequestServices.GetService<IServerModeResolver>()?.Mode ==
             RelaxKonOS.Protocol.Common.ServerMode.System ? http.RequestServices.GetService<BusinessUninstall>() : null;
 
     private static void ProtectGrant(HttpContext http)
@@ -63,7 +63,23 @@ public static partial class DockerEndpoints
             if (review.ExpiresAt != Expiry(review.ReviewId)) return Problem(DockerStackProblem.DefinitionChanged, 409);
         }
 
-        var impact = await compose.InspectDiscardAsync(name, ct);
+        DockerProjectImpact impact;
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                if (http.RequestServices.GetService<IDockerEngineService>() is not DockerCliEngineService cli ||
+                    await cli.SelectedLocalEndpointAsync(ct) != LocalDockerInventoryReader.WindowsEngine)
+                    return Problem(DockerStackProblem.EngineUnavailable, 503);
+                impact = await ComposeUninstallSelection.InspectWindowsAsync(compose.SourceDirectory, name, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is DockerReadException or IOException or
+                UnauthorizedAccessException or TimeoutException or JsonException or OperationCanceledException or ArgumentException)
+            {
+                return Problem(DockerStackProblem.EngineUnavailable, 503);
+            }
+        }
+        else impact = await compose.InspectDiscardAsync(name, ct);
         try
         {
             var selected = ComposeUninstallSelection.Capture(compose.SourceDirectory, name, plan!,
