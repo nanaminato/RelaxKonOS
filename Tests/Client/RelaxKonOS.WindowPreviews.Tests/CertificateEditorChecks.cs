@@ -627,6 +627,43 @@ internal static class CertificateEditorChecks
             Check(stub.Calls == 0, "Cancelling the confirmation sends no certificate operation.");
         }
         vm.ConfirmCertificateActionAsync = (_, _, _) => Task.FromResult(true);
+        var review = new CertificateUninstallReview("uplan-" + Guid.NewGuid().ToString("N"), target.Id, target.PrimaryDomain,
+            target.FingerprintSha256!, stub.Detail.DeletionReview!, DateTimeOffset.UtcNow.AddMinutes(4).ToUnixTimeSeconds(), new string('B', 64));
+        var code = $"crt-{target.Id:N}-{new string('c',64)}";
+        stub.UninstallGrant = new(review.PlanId, target.Id, code, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds));
+        var shown = 0;
+        vm.ShowUninstallAuthorizationAsync = (grant, current) =>
+        {
+            if (grant.AuthorizationId == code && current() && !vm.DeleteCommand.CanExecute(null)) shown++;
+            return Task.CompletedTask;
+        };
+        vm.ConfirmCertificateActionAsync = (_, message, _) => Task.FromResult(message.Contains(review.PlanId) &&
+            message.Contains(target.PrimaryDomain) && message.Contains(target.FingerprintSha256!) && !message.Contains(code));
+        foreach (var invalid in new[] { review with { FingerprintSha256 = "other" }, review with { ExpiresUnixSeconds = 1 },
+            review with { CertificateId = Guid.NewGuid() }, review with { Proof = "" } })
+        {
+            stub.UninstallReview = invalid;
+            vm.AuthorizeUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(stub.UninstallRequest == null && shown == 0, "An invalid certificate review reached authorization.");
+        }
+        stub.UninstallReview = review;
+        vm.AuthorizeUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.UninstallRequest == new CertificateUninstallRequest(review, true) && shown == 1 &&
+            stub.Revoked == code && stub.Calls == 0 && !vm.IsLoading, "A certificate grant must close and revoke without deletion.");
+        stub.Revoked = null;
+        stub.UninstallGrant = stub.UninstallGrant with { PlanId = "uplan-" + Guid.NewGuid().ToString("N") };
+        vm.AuthorizeUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(shown == 1 && stub.Revoked == code, "A mismatched plan was displayed or left active.");
+        stub.UninstallRequest = null;
+        vm.ConfirmCertificateActionAsync = (_, _, _) =>
+        {
+            vm.SelectedCertificate = target with { Id = Guid.NewGuid() };
+            return Task.FromResult(true);
+        };
+        vm.AuthorizeUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.UninstallRequest == null && shown == 1, "A changed certificate selection reached authorization.");
+        vm.SelectedCertificate = target;
+        vm.ConfirmCertificateActionAsync = (_, _, _) => Task.FromResult(true);
         stub.Pending.SetResult(new(Guid.NewGuid(), target.Id, "delete", CertificateOperationState.Failed,
             "failed", null, null, null));
         vm.DeleteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -668,6 +705,10 @@ public class CertificateEditorClient : DispatchProxy
     public Task<IReadOnlyList<CertificateRenewalRunDto>> Runs = Task.FromResult<IReadOnlyList<CertificateRenewalRunDto>>([]);
     public IReadOnlyList<CertificateDto> Rows = [];
     public CertificateDto? Detail;
+    public CertificateUninstallReview? UninstallReview;
+    public CertificateUninstallRequest? UninstallRequest;
+    public CertificateUninstallAuthorization? UninstallGrant;
+    public string? Revoked;
     public DeleteCertificateRequest? Deletion;
     public Exception? ListFailure;
     public object? Request;
@@ -676,6 +717,17 @@ public class CertificateEditorClient : DispatchProxy
     {
         if (method!.Name == "PreflightAsync") return Preflight.Task;
         if (method.Name == "GetAsync") return Task.FromResult(Detail);
+        if (method.Name == "ReviewUninstallAsync") return Task.FromResult(UninstallReview);
+        if (method.Name == "AuthorizeUninstallAsync")
+        {
+            UninstallRequest = (CertificateUninstallRequest)args![0]!;
+            return Task.FromResult(UninstallGrant);
+        }
+        if (method.Name == "RevokeUninstallAsync")
+        {
+            Revoked = ((RevokeCertificateUninstallRequest)args![0]!).AuthorizationId;
+            return Task.FromResult(true);
+        }
         if (method.Name == "DeleteAsync") Deletion = (DeleteCertificateRequest)args![1]!;
         if (method.Name == "ListRenewalRunsAsync") return Runs;
         if (method.Name == "ListAsync")

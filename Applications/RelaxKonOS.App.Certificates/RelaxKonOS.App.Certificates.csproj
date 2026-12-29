@@ -10,6 +10,7 @@
     <PackageReference Include="Avalonia.Controls.DataGrid" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
     <EmbeddedResource Include="Localization/*.json" LogicalName="Certificates.Localization.%(Filename).json" />
+    <Compile Include="../../Framework/Shared/UninstallDialogs.cs" Link="Views/UninstallDialogs.cs" />
     <AvaloniaResource Include="Assets/certificates.png" />
   </ItemGroup>
 </Project>

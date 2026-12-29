@@ -29,6 +29,10 @@ public interface IServerCertificates
     Task<CertificateOperationDto> RenewAsync(Guid id, CancellationToken cancellationToken = default);
     Task<CertificateOperationDto> RevokeAsync(Guid id, RevokeCertificateRequest request, CancellationToken cancellationToken = default);
     Task<CertificateOperationDto> DeleteAsync(Guid id, DeleteCertificateRequest request, CancellationToken cancellationToken = default);
+    Task<CertificateUninstallReview> ReviewUninstallAsync(Guid id, CancellationToken token = default);
+    Task<CertificateUninstallAuthorization> AuthorizeUninstallAsync(CertificateUninstallRequest request, CancellationToken token = default);
+    Task<bool> RevokeUninstallAsync(RevokeCertificateUninstallRequest request, CancellationToken token = default);
+    Task<CertificateUninstallReceipt?> GetUninstallReceiptAsync(string planId, CancellationToken token = default);
     Task<CertificateOperationDto?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
     Task<CertificateOperationDto?> CancelOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
 }

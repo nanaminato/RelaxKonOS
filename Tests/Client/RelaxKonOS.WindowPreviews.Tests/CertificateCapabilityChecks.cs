@@ -1,4 +1,7 @@
 using System.Net;
+using System.Net.Http.Json;
+using RelaxKonOS.Client.Services.Privileged;
+using RelaxKonOS.Protocol.Privileged;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using RelaxKonOS.Protocol.Common;
@@ -43,6 +46,11 @@ internal static class CertificateCapabilityChecks
         permissions.Granted.Add(AppPermissions.ServerCertificatesRead);
         await capability.ListAsync();
         await RejectAsync<UnauthorizedAccessException>(() => capability.RenewAsync(Guid.NewGuid()));
+        var transport = new HandoffTransport();
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewUninstallAsync(transport.Review.CertificateId));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.AuthorizeUninstallAsync(new(transport.Review,true)));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.RevokeUninstallAsync(new(transport.Code)));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetUninstallReceiptAsync(transport.Review.PlanId));
         if (calls.Count != 1) throw new InvalidOperationException("Denied certificate calls reached the client.");
 
         permissions.Granted.Add(AppPermissions.ServerCertificatesManage);
@@ -97,6 +105,15 @@ internal static class CertificateCapabilityChecks
         permissions.Granted.Add(AppPermissions.ServerCertificatesManage);
         Console.WriteLine("PASS: Certificate access distinguishes sign-in, unsupported servers, stale connections and read-only resume.");
 
+        using var handoffHttp = new HttpClient(transport);
+        var handoff = Factory(new RemoteCertificateClient(handoffHttp, auth, transport)).Create(entry.Manifest).Certificates;
+        var review = await handoff.ReviewUninstallAsync(transport.Review.CertificateId);
+        var grant = await handoff.AuthorizeUninstallAsync(new(review,true));
+        if (grant.AuthorizationId != transport.Code || !await handoff.RevokeUninstallAsync(new(grant.AuthorizationId)) ||
+            await handoff.RevokeUninstallAsync(new(grant.AuthorizationId)) ||
+            await handoff.GetUninstallReceiptAsync(review.PlanId) != new CertificateUninstallReceipt(review.PlanId, review.CertificateId, 2) ||
+            transport.Calls != 6) throw new InvalidOperationException("Certificate uninstall HTTP exchange failed.");
+        Console.WriteLine("PASS certificate manager permissions, plan-specific elevation, revocation and receipt routes.");
         using var certificateHttp = new HttpClient(new CertificateReadTransport());
         var httpCapability = Factory(new RemoteCertificateClient(certificateHttp, auth, null!))
             .Create(entry.Manifest).Certificates;
@@ -165,6 +182,54 @@ internal static class CertificateCapabilityChecks
         try { await operation(); }
         catch (T) { return; }
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
+    }
+
+    private sealed class HandoffTransport : HttpMessageHandler, IHostElevationBroker
+    {
+        private readonly Guid _id = Guid.NewGuid();
+        public CertificateUninstallReview Review => new("uplan-" + new string('a', 32), _id, "localhost", "AA:BB",
+            new(new string('B',64), 2, true, true), 1900000000, new string('D',64));
+        public string Code => $"crt-{_id:N}-{new string('e',64)}";
+        public int Calls;
+        private bool _granted;
+
+        public Task<bool> RequestGrantAsync(HostElevationCapability capability, string target, CancellationToken token) =>
+            throw new InvalidOperationException();
+
+        public async Task<T> ExecuteAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> operation, CancellationToken token)
+        {
+            if (capability != HostElevationCapability.CertificateDelete ||
+                target != $"certificates/{_id:D}/uninstall/{Review.PlanId}/{Review.Material.Revision}") throw new InvalidOperationException();
+            try { return await operation(); }
+            catch (CertificateApiException e) when (HostElevationBroker.IsGrantRequired(e))
+            {
+                _granted = true;
+                return await operation();
+            }
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.RequestUri?.Host != "fixture.invalid" || request.Headers.Contains("Idempotency-Key") ||
+                request.Headers.Authorization is not { Scheme: "Bearer", Parameter: "fixture-token" }) throw new InvalidOperationException();
+            var route = request.RequestUri.PathAndQuery;
+            var root = "/api/v1.0/certificates";
+            Calls++;
+            if (request.Method == HttpMethod.Get && route == $"{root}/uninstall/receipts/{Review.PlanId}")
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new CertificateUninstallReceipt(Review.PlanId, _id, 2)) };
+            if (request.Method != HttpMethod.Post) throw new InvalidOperationException();
+            if (route == $"{root}/{_id:D}/uninstall/review" && request.Content == null)
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(Review) };
+            if (route == $"{root}/{_id:D}/uninstall/authorize" &&
+                await request.Content!.ReadFromJsonAsync<CertificateUninstallRequest>(token) == new CertificateUninstallRequest(Review,true))
+                return _granted ? new(HttpStatusCode.OK) { Content = JsonContent.Create(new CertificateUninstallAuthorization(
+                    Review.PlanId, _id, Code, DateTimeOffset.FromUnixTimeSeconds(Review.ExpiresUnixSeconds))) }
+                    : new(HttpStatusCode.Forbidden) { Content = new StringContent("""{"problemCode":"elevation-required"}""") };
+            if (route == $"{root}/uninstall/revoke" &&
+                (await request.Content!.ReadFromJsonAsync<RevokeCertificateUninstallRequest>(token))?.AuthorizationId == Code)
+                return new(Calls == 4 ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+            throw new InvalidOperationException("Unexpected certificate uninstall request.");
+        }
     }
 
     private sealed class CertificateReadTransport : HttpMessageHandler

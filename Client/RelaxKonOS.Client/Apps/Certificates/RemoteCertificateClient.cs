@@ -12,7 +12,7 @@ using RelaxKonOS.Protocol.Common;
 namespace RelaxKonOS.Client.Apps.Certificates;
 
 /// <summary>
-/// HTTP implementation of <see cref="IServerCertificates"/>. Mutating endpoints require an
+/// HTTP implementation of <see cref="IServerCertificates"/>. Queued certificate operations require an
 /// Idempotency-Key header (server-enforced); each invocation generates a fresh key. Retrying an accepted intent must retain its original key;
 /// issuing another invocation creates a new intent. 202 Accepted responses carry the operation dto in the body.
 /// </summary>
@@ -61,6 +61,21 @@ public sealed class RemoteCertificateClient(HttpClient http, IAuthSession sessio
     public Task<CertificateOperationDto> DeleteAsync(Guid id, DeleteCertificateRequest request, CancellationToken cancellationToken = default)
         => AuthorizedMutationAsync(HostElevationCapability.CertificateDelete, request.ElevationTarget(id), HttpMethod.Delete, CertificateApiRoutes.ById.Replace("{id}", id.ToString("N")), request, cancellationToken);
 
+    public Task<CertificateUninstallReview> ReviewUninstallAsync(Guid id, CancellationToken token = default) =>
+        SendAsync<CertificateUninstallReview>(HttpMethod.Post, CertificateApiRoutes.UninstallReview(id), null, null, token);
+
+    public Task<CertificateUninstallAuthorization> AuthorizeUninstallAsync(CertificateUninstallRequest request, CancellationToken token = default) =>
+        elevations.ExecuteAsync(HostElevationCapability.CertificateDelete, request.Review.ElevationTarget(),
+            () => SendAsync<CertificateUninstallAuthorization>(HttpMethod.Post, CertificateApiRoutes.UninstallAuthorize(request.Review.CertificateId),
+                request, null, token), token);
+
+    public Task<bool> RevokeUninstallAsync(RevokeCertificateUninstallRequest request, CancellationToken token = default) =>
+        SendAsync<bool>(HttpMethod.Post, CertificateApiRoutes.UninstallRevoke, request, null, token, returnNullOnNotFound: true,
+            statusOnly: code => code == HttpStatusCode.NoContent);
+
+    public Task<CertificateUninstallReceipt?> GetUninstallReceiptAsync(string planId, CancellationToken token = default) =>
+        SendAsync<CertificateUninstallReceipt?>(HttpMethod.Get, CertificateApiRoutes.UninstallReceipt(planId), null, null, token, returnNullOnNotFound: true);
+
     public Task<CertificateOperationDto?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
         => SendAsync<CertificateOperationDto?>(HttpMethod.Get, CertificateApiRoutes.Operations.Replace("{operationId}", operationId.ToString("N")), null, null, cancellationToken, returnNullOnNotFound: true);
 
@@ -78,7 +93,7 @@ public sealed class RemoteCertificateClient(HttpClient http, IAuthSession sessio
     private static string NewKey() => Guid.NewGuid().ToString("N");
 
     private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey, CancellationToken cancellationToken,
-        bool returnNullOnNotFound = false)
+        bool returnNullOnNotFound = false, Func<HttpStatusCode, T>? statusOnly = null)
     {
         if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
             throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
@@ -99,6 +114,7 @@ public sealed class RemoteCertificateClient(HttpClient http, IAuthSession sessio
             throw new CertificateApiException(await ReadProblemCodeAsync(response, cancellationToken)
                 ?? FallbackProblemCode(response.StatusCode), response.StatusCode);
         }
+        if (statusOnly != null) return statusOnly(response.StatusCode);
         return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
     }

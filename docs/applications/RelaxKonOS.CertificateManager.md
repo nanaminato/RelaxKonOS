@@ -118,6 +118,8 @@ cat -- "$account_recovery_key" "$new_account_bundle" | ./RelaxKonOS.Server acme-
 
 仅在保留数据的 Linux 或 Windows 系统版卸载中使用。一份计划仅可选择一张证书。个人版、整库清空和指定旧计划续跑均不接受此授权。该流程会删除所选证书的全部普通版本、私钥、稳定路径材料、主记录及 Kestrel 部署，不会向 CA 请求吊销。ACME 账户和其他证书保留。外部站点的手工引用须另行核实。
 
+桌面证书管理器 1.0.4 在证书列表提供“授权卸载时删除”。选择证书后核对主域名、指纹、版本数量、Kestrel 影响和计划号，确认后按提示提权。在受控终端准备好卸载命令再显示一次性码，交接期间保持窗口打开。关闭窗口会尝试撤销未使用的授权。若服务已停止或网络中断，请依计划号核对回执，等待授权过期后再决定是否重试。应用不保存授权码。
+
 1. 当前工作区控制端向 `/api/v1.0/certificates/{id}/uninstall/review` 发起 POST，核对计划号、证书 ID、主域名、指纹、版本数量、Kestrel 影响及到期时间。评审最长五分钟，绑定进程与原登录，不能替换评审字段。
 2. 确认后申请 `CertificateDelete` 权限，精确目标为 `certificates/{id:D}/uninstall/{planId}/{material.revision}`。向同一证书的 `uninstall/authorize` 提交 POST，正文为原始 `review` 与 `confirmed=true`。同一计划只能签发一次。新授权使同张证书的前次授权失效。到期时间取评审、令牌及控制租约的最早期限。
 3. 在受控终端按[卸载说明](../../deployment/README.md#certificate-uninstall)交接返回的 `authorizationId`。不得把授权写到日志、命令历史或工单。取消时在停服前以原登录向 `/api/v1.0/certificates/uninstall/revoke` 提交 POST，仅传 `authorizationId`。204 表示撤销成功，连接中断时须核对回执。

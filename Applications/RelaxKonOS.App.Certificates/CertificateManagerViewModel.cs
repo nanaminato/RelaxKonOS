@@ -145,7 +145,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         }));
     }
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(AuthorizeUninstallCommand))]
     private bool _isListStale;
     public bool CanCreateCertificate => CanManage;
     public bool HasFingerprint => !string.IsNullOrWhiteSpace(SelectedCertificate?.FingerprintSha256);
@@ -211,7 +211,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     public IReadOnlyList<CertificateOption<CertificateChallengeType>> ChallengeTypes { get; }
     public IReadOnlyList<CertificateOption<CertificateKeyAlgorithm>> KeyAlgorithms { get; }
 
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(AuthorizeUninstallCommand))]
     [NotifyPropertyChangedFor(nameof(HasSelectedCertificate), nameof(HasFingerprint))]
     [NotifyPropertyChangedFor(nameof(SelectedCertificateDomains))]
     [NotifyPropertyChangedFor(nameof(SelectedRenewalText))]
@@ -250,10 +250,10 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     public bool HasEditorStatus => !string.IsNullOrWhiteSpace(EditorStatus.Resolve());
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasOperationActivity))]
     private CertificateStatusText _operationText;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(AuthorizeUninstallCommand))]
     [NotifyPropertyChangedFor(nameof(CanCreateCertificate))]
     private bool _isLoading;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(CancelOperationCommand))]
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PreflightCommand), nameof(RequestCommand), nameof(DeployCommand), nameof(RenewCommand), nameof(RevokeCommand), nameof(DeleteCommand), nameof(AuthorizeUninstallCommand), nameof(CancelOperationCommand))]
     [NotifyPropertyChangedFor(nameof(CanCreateCertificate))]
     private bool _isOperationRunning;
     public bool CanEditCertificateDraft => !IsLoading && !IsOperationRunning;
@@ -512,6 +512,72 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
                 Format("certificates.confirm.delete_message", detail.FingerprintSha256, review.VersionCount, impact), action) ||
             !ReferenceEquals(selected, SelectedCertificate) || !CanActOnSelected) return;
         await RunOperationAsync(action, ct => _client.DeleteAsync(selected.Id, new(true, review.Revision), ct), null, default);
+    }
+
+    public Func<CertificateUninstallAuthorization, Func<bool>, Task>? ShowUninstallAuthorizationAsync { get; set; }
+    public CancellationToken WorkspaceLifetime { get; set; }
+
+    [RelayCommand(CanExecute = nameof(CanActOnSelected))]
+    private async Task AuthorizeUninstallAsync()
+    {
+        if (!CanActOnSelected || WorkspaceLifetime.IsCancellationRequested || SelectedCertificate is not { } selected ||
+            ConfirmCertificateActionAsync is not { } confirm || ShowUninstallAuthorizationAsync is not { } show) return;
+        bool Current() => !WorkspaceLifetime.IsCancellationRequested && HasManagePermission && !IsListStale &&
+            ReferenceEquals(selected, SelectedCertificate) && !IsOperationRunning;
+        string? revoke = null;
+        string? status = "certificates.uninstall_failed";
+        IsLoading = true;
+        try
+        {
+            var review = await _client.ReviewUninstallAsync(selected.Id, WorkspaceLifetime);
+            var expires = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);
+            var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
+            if (!Current() || review.CertificateId != selected.Id || review.PrimaryDomain != selected.PrimaryDomain ||
+                string.IsNullOrWhiteSpace(selected.FingerprintSha256) || review.FingerprintSha256 != selected.FingerprintSha256 ||
+                review.Material is not { Revision.Length: 64, VersionCount: > 0 and <= 128 } material ||
+                !material.Revision.All(char.IsAsciiHexDigitUpper) || (material.IsDefault && !material.Registered) ||
+                !Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
+                review.Proof is not { Length: 64 } || !review.Proof.All(char.IsAsciiHexDigitUpper) ||
+                expires <= DateTimeOffset.UtcNow || expires > deadline.AddSeconds(5)) return;
+            if (expires < deadline) deadline = expires;
+            var impact = Text(material.IsDefault ? "certificates.delete.default" :
+                material.Registered ? "certificates.delete.registered" : "certificates.delete.unbound");
+            var action = Text("certificates.uninstall");
+            if (!await confirm(action, Format("certificates.uninstall_confirm", review.PrimaryDomain, material.VersionCount,
+                impact, review.FingerprintSha256, review.PlanId), action))
+            {
+                status = null;
+                return;
+            }
+            if (!Current() || deadline <= DateTimeOffset.UtcNow) return;
+            status = "certificates.uninstall_uncertain";
+            var grant = await _client.AuthorizeUninstallAsync(new(review, true), WorkspaceLifetime);
+            if (!CertificateApiRoutes.IsUninstallAuthorization(grant.AuthorizationId) ||
+                grant.AuthorizationId[4..36] != selected.Id.ToString("N")) return;
+            revoke = grant.AuthorizationId;
+            if (grant.ExpiresAt < deadline) deadline = grant.ExpiresAt;
+            bool Valid() => Current() && deadline > DateTimeOffset.UtcNow;
+            if (!Valid() || grant.PlanId != review.PlanId || grant.CertificateId != selected.Id || grant.ExpiresAt > expires) return;
+            await show(grant with { ExpiresAt = deadline }, Valid);
+        }
+        catch (Exception)
+        {
+            // Do not include request details or retry a potentially issued grant.
+        }
+        finally
+        {
+            if (revoke != null)
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                try
+                {
+                    if (await _client.RevokeUninstallAsync(new(revoke), timeout.Token)) status = "certificates.uninstall_closed";
+                }
+                catch (Exception) { status = "certificates.uninstall_uncertain"; }
+            }
+            IsLoading = false;
+            if (status != null && !WorkspaceLifetime.IsCancellationRequested) StatusText = Status(status);
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanCancelOperation))]

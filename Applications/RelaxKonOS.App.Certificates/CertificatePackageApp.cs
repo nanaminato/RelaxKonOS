@@ -10,7 +10,7 @@ namespace RelaxKonOS.App.Certificates;
 public sealed class CertificatePackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.certificates"),
-        "Certificate Manager", "1.0.2", "🔐", "Manage TLS certificates on the RelaxKonOS Server",
+        "Certificate Manager", "1.0.4", "🔐", "Manage TLS certificates on the RelaxKonOS Server",
         [AppPermissions.ServerCertificatesRead, AppPermissions.ServerCertificatesManage],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Certificates]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -93,6 +93,16 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
         window = existing ?? context.Windows.ShowWindow(title, workspace, new Rect(60, 50, 1180, 780), Manifest.IconGlyph);
         if (existing is not null) window.Window.View.Content = workspace;
         model.ConfirmCertificateActionAsync = (caption, message, action) => window.ConfirmAsync(caption, message, action);
+        model.WorkspaceLifetime = window.Closed;
+        model.ShowUninstallAuthorizationAsync = async (grant, current) =>
+        {
+            bool Allowed() => current() && context.ServerConnection.IsCurrent && context.HasAuthenticatedServer;
+            if (!Allowed()) throw new OperationCanceledException();
+            await window.ShowDialogAsync<bool>(Text("certificates.uninstall"), dialog =>
+                Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --certificate-authorization\nWindows    -CertificateAuthorization",
+                    [$"{grant.CertificateId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
+                    key => Text("certificates." + key), Allowed, () => dialog.Close(false)), new Size(610, 472));
+        };
         workspace.AttachWindowHeader(window.Window);
         window.Closed.Register(model.RefreshRenewalRunsCommand.Cancel);
         await model.StartAsync();

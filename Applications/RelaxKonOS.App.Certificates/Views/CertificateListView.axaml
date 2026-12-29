@@ -55,6 +55,7 @@
                     <Button Content="{loc:Loc certificates.action.renew}" Command="{Binding RenewCommand}" />
                     <Button Content="{loc:Loc certificates.renewal.title}" Click="RenewalHistory_Click" />
                     <Button Content="{loc:Loc certificates.action.revoke}" Command="{Binding RevokeCommand}" />
+                    <Button Content="{loc:Loc certificates.uninstall}" Command="{Binding AuthorizeUninstallCommand}" />
                     <Button Content="{loc:Loc certificates.delete}" Command="{Binding DeleteCommand}" Foreground="{DynamicResource DangerBrush}" />
                 </WrapPanel>
                 <Grid RowDefinitions="Auto,Auto" RowSpacing="4" IsVisible="{Binding HasFingerprint}">

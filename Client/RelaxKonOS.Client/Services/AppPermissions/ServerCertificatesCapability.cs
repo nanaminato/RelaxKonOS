@@ -46,6 +46,18 @@ internal sealed class ServerCertificatesCapability(AppId appId, IAppPermissionMa
     public Task<CertificateOperationDto> DeleteAsync(Guid id, DeleteCertificateRequest request, CancellationToken token) =>
         RunAsync(() => Client.DeleteAsync(id, request, token), true, token);
 
+    public Task<CertificateUninstallReview> ReviewUninstallAsync(Guid id, CancellationToken token) =>
+        RunAsync(() => Client.ReviewUninstallAsync(id, token), true, token);
+
+    public Task<CertificateUninstallAuthorization> AuthorizeUninstallAsync(CertificateUninstallRequest request, CancellationToken token) =>
+        RunAsync(() => Client.AuthorizeUninstallAsync(request, token), true, token);
+
+    public Task<bool> RevokeUninstallAsync(RevokeCertificateUninstallRequest request, CancellationToken token) =>
+        RunAsync(() => Client.RevokeUninstallAsync(request, token), true, token);
+
+    public Task<CertificateUninstallReceipt?> GetUninstallReceiptAsync(string planId, CancellationToken token) =>
+        RunAsync(() => Client.GetUninstallReceiptAsync(planId, token), true, token);
+
     public Task<CertificateOperationDto?> GetOperationAsync(Guid operationId, CancellationToken token) =>
         RunAsync(() => Client.GetOperationAsync(operationId, token), false, token);
 
