@@ -115,6 +115,11 @@ function Get-Configuration {
     return @{ source = $source; retained = $retained }
 }
 
+function Test-RecoveryScope {
+    try { return $null -eq (Get-Entry "$data\deployment\.purge-sqlite" $true) }
+    catch { return $null }
+}
+
 function Test-InvalidLedgerPath {
     foreach ($suffix in @('', '-wal', '-shm', '-journal')) {
         $entry = Get-Entry "$data\server\relaxkonos.db$suffix" $true
@@ -371,6 +376,7 @@ function Read-WindowsFacts {
     $program,$data = Get-Roots
     Assert-Fact ($program -ne $data -and -not $program.StartsWith($data + '\',[StringComparison]::OrdinalIgnoreCase) -and -not $data.StartsWith($program + '\',[StringComparison]::OrdinalIgnoreCase))
     Check-State
+    $scope = Test-RecoveryScope
     $active = Get-Active
     $hash = Get-Digest
     $payload = ((Get-Entry "$program\versions") -eq 'directory' -or $null -ne (Get-Entry "$program\current" $true) -or
@@ -446,6 +452,7 @@ function Read-WindowsFacts {
     Check-State
     Assert-Fact ((Check-Identity) -eq $sid -and (Get-Active) -eq $active -and (Get-Digest) -eq $hash)
     if ($links -ne 'Unknown') { Assert-Fact ((Get-Links) -eq $links) }
+    Assert-Fact ([object]::Equals($scope, (Test-RecoveryScope)))
     $after = Get-Configuration
     $currentBlockers = Get-Blockers
     foreach ($key in $blockers.Keys) { Assert-Fact ([object]::Equals($blockers[$key], $currentBlockers[$key])) }
@@ -461,5 +468,5 @@ function Read-WindowsFacts {
         dataBlocked = $blockers.dataBlocked; nestedMihomo = $blockers.nestedMihomo
         mounted = $null; deployment = $null; integrations = $integrations
         roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
-        engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }
+        engine = $hash; cleanup = $cleanup; manifest = $scope; remnants = $remnants; payload = $payload; junction = $links }
 }

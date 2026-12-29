@@ -92,6 +92,14 @@ internal static class LocalUninstallEvidenceChecks
         File.WriteAllText(webRoot, "unexpected");
         Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
         File.Delete(webRoot);
+        var recovery = Path.Combine(Directory.CreateDirectory(Path.Combine(data, "deployment")).FullName, ".purge-sqlite");
+        using (File.Open(recovery, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            Check((await reader.ReadAsync(target, default)).ManifestInScope == Finding.Absent);
+        File.Delete(recovery);
+        Directory.CreateDirectory(recovery);
+        Check((await reader.ReadAsync(target, default)).ManifestInScope == Finding.Absent);
+        Directory.Delete(recovery);
+        Check((await reader.ReadAsync(target, default)).ManifestInScope == Finding.Present);
         foreach (var location in new[] { @"server\application-deployments", @"server\backup-recovery",
             @"server\tunnels\frp", @"server\tunnels\recovery", @"server\runtimes\frp\frps",
             @"privileged-runtimes\frp", @"runtimes\frp", @"Proxy\config\profiles" })

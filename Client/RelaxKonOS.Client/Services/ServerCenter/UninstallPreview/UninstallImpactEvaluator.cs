@@ -67,7 +67,7 @@ internal static class UninstallImpactEvaluator
         if (!evidence.ReferenceInventoryComplete) Gap("uninstall.references.partial");
         if ((user || personal) && evidence.PersonalIdentityMatches == Finding.Unknown)
             Gap("uninstall.account.unknown", true);
-        if (!windows && evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
+        if (evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
         var system = !user && !personal;
         var shareConflict = evidence.ProgramShareConflict;
         var inspectShareData = delete || system && plan.Engine.HasFlag(Removal.Smb);
@@ -95,7 +95,7 @@ internal static class UninstallImpactEvaluator
             evidence.Engine == Finding.Absent ? Failure.NoEngine :
             !rules.Known ? Failure.None :
             mode == ServerInstallMode.LinuxSystem && evidence.Payload == Finding.Absent ? Failure.UnrecognizedPayload :
-            !windows && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected :
+            evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected :
             system && shareConflict == Finding.Present ? Failure.ShareConflict :
             mode == ServerInstallMode.WindowsSystem && plan.Engine.HasFlag(Removal.Smb) ? Failure.ShareReferencesUnknown :
             system && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :

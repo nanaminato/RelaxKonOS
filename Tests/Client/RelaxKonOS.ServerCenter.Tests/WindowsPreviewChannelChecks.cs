@@ -67,6 +67,14 @@ internal static class WindowsPreviewChannelChecks
             return SshNetServerCenterTransport.ParsePreview(bytes, target, "fixture");
         }
         Check((await Probe(binding))?.CleanupProgram == Finding.Absent);
+        var recovery = Path.Combine(Directory.CreateDirectory(Path.Combine(dataRoot, "deployment")).FullName, ".purge-sqlite");
+        using (File.Open(recovery, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            Check((await Probe(binding))?.ManifestInScope == Finding.Absent);
+        File.Delete(recovery);
+        Directory.CreateDirectory(recovery);
+        Check((await Probe(binding))?.ManifestInScope == Finding.Absent);
+        Directory.Delete(recovery);
+        Check((await Probe(binding))?.ManifestInScope == Finding.Present);
         var active = Directory.CreateDirectory(Path.Combine(installRoot, "versions", binding.Version!, "server"));
         File.WriteAllText(Path.Combine(active.FullName, "RelaxKonOS.Server.exe"), "fixture");
         Check((await Probe(binding))?.DataBlocked == Finding.Present);

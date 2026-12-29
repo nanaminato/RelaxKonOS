@@ -215,13 +215,20 @@ function Get-RemovalHash([string[]] $Fields) {
     finally { $sha.Dispose() }
 }
 function Get-DataStamp {
-    return Get-RemovalHash @((Get-PhysicalDirectory $DataRoot), (Get-PhysicalDirectory (Join-Path $DataRoot 'server')), (Get-FileStamp $statePath))
+    $root = Get-PhysicalDirectory $DataRoot
+    # Recheck both retention choices before any stop or irreversible step.
+    # Enumerate names so even a dangling recovery link blocks the operation.
+    if ([IO.Directory]::GetFileSystemEntries($DataRoot, 'deployment').Length) {
+        $directory = Join-Path $DataRoot 'deployment'
+        [void](Get-PhysicalDirectory $directory)
+        if ([IO.Directory]::GetFileSystemEntries($directory, '.purge-sqlite').Length) {
+            throw 'Unexpected database recovery material.'
+        }
+    }
+    return Get-RemovalHash @($root, (Get-PhysicalDirectory (Join-Path $DataRoot 'server')), (Get-FileStamp $statePath))
 }
 if ($RemoveData) {
     . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
-    if (Test-Path -LiteralPath (Join-Path $DataRoot 'deployment\.purge-sqlite') -ErrorAction Stop) {
-        throw 'Unexpected database recovery material.'
-    }
 }
 $initialData = Get-DataStamp
 

@@ -266,11 +266,13 @@ Windows 若已移除平台服务并断开当前版本，安装登记会在递归
 
 Windows 卸载后，未安装状态的 `install-state.json` 用 `retainedIdentitySha256` 绑定同次保留的 `deployment/appsettings.host.json`。重装时两份文件需要匹配原安装模式和摘要，安装器持有只读句柄到操作结束。如果清空在删除身份文件后中断，即使主库已经删除，也会拒绝只用剩余登记重建身份。先按卸载回执核对剩余数据。需要沿用原身份时，从可信备份恢复配套的登记、身份和数据库，勿自行补写摘要。摘要用于检测文件错配，不证明备份来源。
 
+Windows 在已安装状态下发现遗留数据库副本时，保留和清空两种卸载均会提前拒绝。请先核实副本来源与安装登记。桌面本机和 SSH 预览只检查此项的文件元数据。
+
 Windows 系统版和个人版在清空数据获准后、删除第一份数据前，将停服后的主库、存在的审计库和事件库及其非空 WAL、回滚日志复制到受限文件 `deployment\.purge-sqlite`。清空前须为这组文件留出额外磁盘空间。该文件含原始数据库字节，依靠 NTFS 权限保护。安装登记的必填字段 `purgeDatabaseSha256` 在普通保留时为 null，进入清空时记录包含模式、安装 ID 与身份摘要的整组副本摘要。清空成功会移除副本。
 
 清空中断后解除占用，使用同模式与原目录重装。安装器在发布程序前检查整组文件，已有文件必须匹配，只补齐缺失成员。核对完成才移除副本。副本缺失时须先从可信备份恢复完全匹配的数据库组。遇到副本损坏、授权范围扩大或内容冲突时请保留现场，禁止删除登记来绕过检查。此机制不恢复其他数据，也不保证最后移除副本、身份和登记时断电可恢复。
 
-在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会删除测试数据库，验证身份文件被移开或替换、副本缺失或截断均阻断重装，再恢复原文件，验证安装 ID、JWT 密钥、实例 ID、审计密钥、主库随机标记及 SQLite 完整性，最后用新计划清空。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，并在释放句柄后和同身份重装后分别核对 SQLite 完整性和随机测试标记。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可在主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
+在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会删除测试数据库，验证身份文件被移开或替换、副本缺失或截断均阻断重装，再恢复原文件，验证安装 ID、JWT 密钥、实例 ID、审计密钥、主库随机标记及 SQLite 完整性，最后用新计划清空。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，并在释放句柄后和同身份重装后分别核对 SQLite 完整性和随机测试标记。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可先验证已安装的卸载器在发现遗留副本时拒绝保留与清空，再于主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
 
 ### Linux 个人版续跑
 

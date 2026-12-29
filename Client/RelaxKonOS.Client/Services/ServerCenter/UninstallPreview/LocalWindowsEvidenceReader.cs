@@ -122,6 +122,9 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             else if (result == Finding.Unknown) unverified.Add(kind);
         }
 
+        Finding RecoveryScope() => Observe("uninstall.manifest.unknown", () =>
+            Attributes(Path.Combine(data, @"deployment\.purge-sqlite"), allowLeafLink: true) == null);
+        var scope = RecoveryScope();
         var enginePath = Path.Combine(program, @"deployment\bootstrap\Uninstall-RelaxKonOS.ps1");
         string? engineHash = null;
         var engine = Observe("uninstall.engine.unreadable", () =>
@@ -353,7 +356,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             integrations = [.. integrations, ReadPersonalServer(program, data, target.Version!, ct)];
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
-        if (shares != ReadShares(personal, program, data, ct) ||
+        if (scope != RecoveryScope() || shares != ReadShares(personal, program, data, ct) ||
             _identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
             ResolveActive() != active || registered != ProxyServerRegistration() || offlineBlocked != SubscriptionPolicy() || workloads != GuardianWork("workloads.json") ||
             scriptsBusy != GuardianWork("scripts.json") || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
@@ -364,7 +367,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             return Stop("uninstall.state.changed");
         return new(target, Summary(), target.Mode, actual, Finding.Present,
             [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
-            EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
+            EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, ManifestInScope: scope, Junction: junction,
             PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration,
             UnverifiedResources: unverified, GuardianWorkloads: workloads, GuardianScriptsBusy: scriptsBusy, DataBlocked: dataBlocked, CleanupPending: cleanupPending, NestedMihomo: nested,
             ProxyServerRegistered: registered, OfflineJobBlocked: offlineBlocked,

@@ -215,6 +215,12 @@ internal static class UninstallImpactChecks
             && i.Effect == ImpactKind.Delete && i.Location == RootRole.Program));
         var system = configured with { Target = configured.Target with { Mode = ServerInstallMode.WindowsSystem },
             Mode = ServerInstallMode.WindowsSystem };
+        foreach (var sample in new[] { configured, system })
+        foreach (var delete in new[] { false, true })
+        {
+            Check(Evaluate(sample with { ManifestInScope = Finding.Absent }, delete).Steps.First().Failure == Failure.ScopeRejected);
+            Check(Evaluate(sample with { ManifestInScope = Finding.Unknown }, delete).Issues.Any(i => i.Code == "uninstall.manifest.unknown"));
+        }
         foreach (var purge in new[] { false, true })
             Check(Evaluate(system with { OfflineJobBlocked = Finding.Present }, purge).Steps.First().Failure == Failure.OfflineJobBlocked);
         foreach (var sample in new[] { facts, system })

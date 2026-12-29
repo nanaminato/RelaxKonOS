@@ -32,7 +32,7 @@ try {
         $node -is [Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.StartsWith("if (-not ('RelaxKonOS.UninstallDirectory'")
     }, $true)
     . ([scriptblock]::Create($native.Extent.Text))
-    foreach ($name in @('Assert-CurrentRelease','Get-PhysicalDirectory','Get-FileStamp','New-RetainedHostIdentity',
+    foreach ($name in @('Assert-CurrentRelease','Get-DataStamp','Get-RemovalHash','Get-PhysicalDirectory','Get-FileStamp','New-RetainedHostIdentity',
         'Write-InstallationFile','Save-RetainedIdentity','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
         $def = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -43,6 +43,19 @@ try {
     $statePath = Join-Path $DataRoot 'install-state.json'
     $retained = [ordered]@{ installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest; purgeDatabaseSha256=$null
         installationId='rki-0123456789abcdef0123456789abcdef' }
+    $recovery = Join-Path $DataRoot 'deployment\.purge-sqlite'
+    [IO.File]::WriteAllText($statePath,'fixture')
+    $before = Get-DataStamp
+    foreach ($RemoveData in @($false,$true)) {
+        [IO.File]::Open($recovery,'CreateNew','Write','None').Dispose()
+        try { Get-DataStamp; throw 'Unexpected stale copy accepted.' }
+        catch { if ($_.Exception.Message -ne 'Unexpected database recovery material.') { throw } }
+        finally { [IO.File]::Delete($recovery) }
+        if ((Get-DataStamp) -cne $before) { throw 'Unexpected data stamp.' }
+    }
+    $RemoveData = $false
+    [IO.File]::Delete($statePath)
+    Write-Output 'PASS Windows recovery material rejected on repeated retain and purge checks.'
     $held = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
     $lock = [IO.File]::Open($held, 'Open', 'Read', 'Read')
     $blocked = $false

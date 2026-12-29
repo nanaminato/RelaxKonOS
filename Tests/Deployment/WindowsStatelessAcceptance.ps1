@@ -2112,7 +2112,31 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
     # No delete sharing. Use a published assembly for the program failure
     # and a disposable file beside the retained identity for the data failure.
     $deployment = Join-Path $data 'deployment'
+    $partialEngine = $uninstall
     if ($ExercisePartialProgramOnly) {
+        $partialEngine = Join-Path $program 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
+        if ((Get-FileHash -LiteralPath $partialEngine).Hash -cne (Get-FileHash -LiteralPath $uninstall).Hash) {
+            throw 'Installed uninstall engine changed.'
+        }
+        $before = (Get-FileHash -LiteralPath $stateFile).Hash
+        $copy = Join-Path $deployment '.purge-sqlite'
+        [void][IO.Directory]::CreateDirectory($deployment)
+        $handle = [IO.File]::Open($copy,'CreateNew','Write','None')
+        try {
+            $handle.WriteByte(42)
+            $handle.Flush($true)
+            foreach ($purge in @($false,$true)) {
+                try {
+                    & $partialEngine @options -ExpectedInstallationId $original[0] -RemoveData:$purge -ConfirmRemoveData:$purge
+                    throw 'Unexpected acceptance of stale database recovery material.'
+                } catch { if ($_.Exception.Message -ne 'Unexpected database recovery material.') { throw } }
+                Assert-Health
+                if ($before -cne (Get-FileHash -LiteralPath $stateFile).Hash) { throw 'State changed on refusal.' }
+            }
+        } finally { $handle.Dispose() }
+        if ([IO.File]::ReadAllBytes($copy)[0] -ne 42) { throw 'Recovery fixture changed.' }
+        [IO.File]::Delete($copy)
+        Write-Output "PASS $Mode installed engine refused retain and purge with locked recovery copy, health and state preserved"
         $held = Join-Path $program ('versions\' + (Read-Record).version + '\server\RelaxKonOS.Server.dll')
         [IO.File]::WriteAllText($marker,'retained')
         $stream = [IO.File]::Open($held, 'Open', 'Read', 'Read')
@@ -2153,7 +2177,7 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
     $sharingViolation = $false
     try {
         if ($ExercisePartialDataOnly) { $stream.WriteByte(42); $stream.Flush($true) }
-        & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | ForEach-Object {
+        & $partialEngine @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | ForEach-Object {
             if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
         }
     } catch {
