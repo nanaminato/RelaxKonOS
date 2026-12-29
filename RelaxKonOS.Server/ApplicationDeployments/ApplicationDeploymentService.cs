@@ -78,10 +78,10 @@ internal sealed class ApplicationDeploymentService(
         if (request.Kind == DeploymentOperationKind.Delete && !request.DeleteConfirmed
             && (request.DeleteVolumes || application.CatalogTemplateId is not null))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
-        var retainingCompose = application.ManagedCompose && request.Kind == DeploymentOperationKind.Delete
+        var managedLifecycle = application.ManagedCompose && request.Kind is (DeploymentOperationKind.Delete or DeploymentOperationKind.Reinstall)
             && !request.ManagedComposeInstall && request.CatalogUpdate is null && application.CurrentRevisionId is not null
             && application.ManagedComposeProof is not null;
-        if (!retainingCompose && (application.ManagedCompose != request.ManagedComposeInstall
+        if (!managedLifecycle && (application.ManagedCompose != request.ManagedComposeInstall
             || application.ManagedCompose && (request.Kind != DeploymentOperationKind.Deploy || request.CatalogUpdate is not null)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotSupported, 409);
         if (request.Kind == DeploymentOperationKind.Reinstall)

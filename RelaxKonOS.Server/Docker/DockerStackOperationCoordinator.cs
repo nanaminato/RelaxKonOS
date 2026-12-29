@@ -73,7 +73,7 @@ internal sealed class DockerStackOperationCoordinator(
 
     internal Task<DockerStackOperationDto> DeployManagedAsync(ManagedComposePlan plan,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> environment,
-        Guid applicationOperationId, string credentialRevision, CancellationToken ct = default)
+        Guid applicationOperationId, string credentialRevision, CancellationToken ct = default, ManagedComposeRetention? retained = null)
     {
         if (applicationOperationId == Guid.Empty || string.IsNullOrWhiteSpace(credentialRevision))
             throw new DockerStackException(DockerStackProblem.IdempotencyRequired, 400);
@@ -84,7 +84,7 @@ internal sealed class DockerStackOperationCoordinator(
         var version = DockerStackValidation.DefinitionVersion(definition.Name, definition.ComposeYaml);
         return StartOperationAsync(DockerStackOperationKind.Deploy, definition.Name, null, ManagedActor(plan.InstanceId),
             applicationOperationId.ToString("N"), ManagedRequestReference(version, DockerStackValidation.Reference(credentialRevision)),
-            ct, new ManagedDeployment(plan, values));
+            ct, new ManagedDeployment(plan, values, Reinstall: retained));
     }
 
     internal Task<DockerStackOperationDto> RetainManagedAsync(ManagedComposeRetention target,
@@ -110,7 +110,8 @@ internal sealed class DockerStackOperationCoordinator(
     private static string ManagedActor(Guid instanceId) => $"container-application:{instanceId:N}";
 
     private sealed record ManagedDeployment(ManagedComposePlan Plan,
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Environment, ManagedComposeRetention? Retention = null);
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Environment, ManagedComposeRetention? Retention = null,
+        ManagedComposeRetention? Reinstall = null);
 
     /// <summary>Queues a whole-project lifecycle action.</summary>
     public async Task<DockerStackOperationDto> ApplyActionAsync(string name, DockerStackOperationKind kind, string expectedRevision, bool confirmed, string actor, string key, CancellationToken ct = default)
@@ -322,6 +323,8 @@ internal sealed class DockerStackOperationCoordinator(
 
             operations.Update(id, current => current with { Stage = DockerStackOperationStage.Applying }, "stage");
             cancellation.Token.ThrowIfCancellationRequested();
+            if (managed?.Reinstall is { } retained)
+                await retained.CheckAsync(detached: true, cancellation.Token);
             mutationMayHaveStarted = true;
             var result = managed?.Retention is { } retention
                 ? await retention.DetachAsync(cancellation.Token)

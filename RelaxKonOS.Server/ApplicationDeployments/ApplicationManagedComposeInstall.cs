@@ -21,6 +21,15 @@ internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploy
         if (runtime.ProbeBindAddress(application.BindAddress, port) is { } conflict) throw conflict;
 
         var plan = Compile(release, application.Id, port, application.Configuration);
+        ManagedComposeRetention? retained = null;
+        if (application.DesiredState == ApplicationDesiredState.Retained)
+        {
+            if (application.CurrentRevisionId is not { } priorId || application.ContainerId is not null ||
+                catalog.FindRevision(priorId) is not { ManagedImages: not null } prior || prior.HostPort != port ||
+                prior.Platform != platform || !prior.Configuration.SequenceEqual(application.Configuration)) throw Conflict();
+            retained = RequireRetention(application, prior, plan);
+            await CheckAsync(retained, true, ct);
+        }
         var values = plan.Services.ToDictionary(service => service.Id,
             _ => new Dictionary<string, string>(StringComparer.Ordinal), StringComparer.Ordinal);
         foreach (var field in application.Configuration)
@@ -48,7 +57,9 @@ internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploy
             images.Add(new ManagedServiceImage(service.Id, service.ImageReference, identity.ImageId));
         }
         var webImage = images.Single(image => image.Service == plan.WebService);
-        var revision = catalog.AddRevision(new RevisionRecord(Guid.NewGuid(), application.Id, 0, ApplicationSourceKind.Image,
+        if (retained is not null && !retained.Revision.ManagedImages!.OrderBy(i => i.Service, StringComparer.Ordinal)
+            .SequenceEqual(images.OrderBy(i => i.Service, StringComparer.Ordinal))) throw Conflict();
+        var revision = retained?.Revision ?? catalog.AddRevision(new RevisionRecord(Guid.NewGuid(), application.Id, 0, ApplicationSourceKind.Image,
             "managed-compose-v1", reference, webImage.ImageReference, webImage.ImageId, platform, null,
             application.WorkloadKind, application.ReadinessLevel, application.HealthCheckPath, "image default", [],
             application.ContainerPort, application.HostPort, application.BindAddress, application.Limits,
@@ -57,7 +68,8 @@ internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploy
 
         await progress.ReportAsync(ApplicationDeploymentProgress.Creating(revision, cancellable: false), ct);
         // The immutable revision binds both protected versions and public fields.
-        var receipt = await dispatch.DispatchAsync(operationId, revision.Id, plan, environment, revision.Id.ToString("N"), ct);
+        var credential = retained is null ? revision.Id.ToString("N") : application.ManagedComposeProof!;
+        var receipt = await dispatch.DispatchAsync(operationId, revision.Id, plan, environment, credential, ct, retained);
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.HealthChecking, Cancellable: false), ct);
         var deadline = DateTimeOffset.UtcNow.AddSeconds(Math.Clamp(options.HealthCheckTimeoutSeconds, 5, 3600));
         var interval = TimeSpan.FromSeconds(Math.Clamp(options.HealthCheckIntervalSeconds, 1, 30));
@@ -69,6 +81,7 @@ internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploy
                 var observation = await VerifyAsync(application, revision, plan, receipt, ct);
                 if (observation is { } verified)
                 {
+                    if (retained is not null && !retained.Binding.SameData(verified.Binding)) throw Conflict();
                     await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Activating, Cancellable: false), ct);
                     catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (verified.Web.Name, verified.Web.Id),
                         expected: application, managedComposeProof: secrets.ProtectCompose(verified.Binding));
@@ -103,12 +116,20 @@ internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploy
             await FinishRetentionAsync(application, RequireRetention(application, revision, plan), receipt, ct);
             return true;
         }
-        if (receipt.Kind != DockerStackOperationKind.Deploy || entry.Operation.Kind != DeploymentOperationKind.Deploy) return false;
+        if (receipt.Kind != DockerStackOperationKind.Deploy ||
+            entry.Operation.Kind is not (DeploymentOperationKind.Deploy or DeploymentOperationKind.Reinstall)) return false;
         var observation = await VerifyAsync(application, revision, plan, receipt, ct);
         if (observation is not { } verified) return false;
-        if (application.CurrentRevisionId == revision.Id)
+        if (application.DesiredState == ApplicationDesiredState.Retained)
+        {
+            if (entry.Operation.Kind != DeploymentOperationKind.Reinstall || application.ManagedComposeProof is not { } previous ||
+                DockerStackValidation.Reference(previous) != entry.Compose?.CredentialReference ||
+                !RequireRetention(application, revision, plan).Binding.SameData(verified.Binding)) return false;
+        }
+        else if (application.CurrentRevisionId == revision.Id)
             return application.ContainerId == verified.Web.Id && application.ContainerName == verified.Web.Name &&
                 secrets.MatchesCompose(application.ManagedComposeProof, verified.Binding);
+        else if (entry.Operation.Kind == DeploymentOperationKind.Reinstall) return false;
         catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (verified.Web.Name, verified.Web.Id),
             expected: application, managedComposeProof: secrets.ProtectCompose(verified.Binding));
         return true;
@@ -152,7 +173,7 @@ internal sealed partial class ApplicationManagedComposeInstall(ApplicationDeploy
         try
         {
             using var inventory = await OpenInventory(ct);
-            return (web, await inventory.CaptureComposeAsync(plan, revision, ids, ct));
+            return (web, await inventory.CaptureComposeAsync(plan, revision, ids, receipt.OperationId, ct));
         }
         catch (Exception error) when (error is IOException or TimeoutException or System.Text.Json.JsonException)
         {

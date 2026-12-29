@@ -21,7 +21,7 @@ internal sealed class ApplicationManagedComposeDispatch(ApplicationDeploymentOpe
 
     internal async Task<DockerStackOperationDto> DispatchAsync(Guid operationId, Guid revisionId, ManagedComposePlan plan,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> environment, string credentialRevision,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ManagedComposeRetention? retained = null)
     {
         if (docker is null)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.NotSupported, 503);
@@ -31,11 +31,12 @@ internal sealed class ApplicationManagedComposeDispatch(ApplicationDeploymentOpe
         var definition = plan.RenderDeployment(out _, environment);
         var intent = new ManagedComposeIntent(DockerStackValidation.DefinitionVersion(definition.Name, definition.ComposeYaml),
             DockerStackValidation.Reference(credentialRevision));
-        if (!operations.PrepareComposeDispatch(operationId, plan.InstanceId, revisionId, intent))
+        var kind = retained is null ? DeploymentOperationKind.Deploy : DeploymentOperationKind.Reinstall;
+        if (!operations.PrepareComposeDispatch(operationId, plan.InstanceId, revisionId, intent, kind))
             return ObserveOriginal(operations.Get(operationId)!)
                 ?? throw new ApplicationDeploymentException(OutcomeUnknown);
 
-        var accepted = await docker.DeployManagedAsync(plan, environment, operationId, credentialRevision, cancellationToken);
+        var accepted = await docker.DeployManagedAsync(plan, environment, operationId, credentialRevision, cancellationToken, retained);
         operations.BindComposeReceipt(operationId, accepted.OperationId);
         return accepted;
     }

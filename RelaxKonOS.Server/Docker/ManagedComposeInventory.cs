@@ -11,7 +11,7 @@ internal sealed partial class LocalDockerInventoryReader
     // Read all physical identities on one connection. The CLI service views used for
     // readiness do not identify a replacement network, a remounted volume or its mode.
     internal async Task<ManagedComposeBinding> CaptureComposeAsync(ManagedComposePlan plan, RevisionRecord revision,
-        IReadOnlyDictionary<string, string> expectedIds, CancellationToken ct)
+        IReadOnlyDictionary<string, string> expectedIds, Guid activationId, CancellationToken ct)
     {
         var engine = await ReadIdAsync(endpoint, ct);
         if (string.IsNullOrWhiteSpace(engine) || revision.ApplicationId != plan.InstanceId ||
@@ -64,7 +64,7 @@ internal sealed partial class LocalDockerInventoryReader
             }
         }
         if (await ReadIdAsync(endpoint, ct) != engine) throw Invalid();
-        return new(plan.InstanceId, revision.Id, revision.InputReference, Validation.Reference(engine), networkId, containers, volumes);
+        return new(plan.InstanceId, revision.Id, activationId, revision.InputReference, Validation.Reference(engine), networkId, containers, volumes);
 
         static bool FullId(string value) => value.Length == 64 && value.All(char.IsAsciiHexDigitLower);
     }

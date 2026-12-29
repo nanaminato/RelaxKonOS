@@ -536,6 +536,36 @@ internal static class CatalogUpdateChecks
             await install.RecoverAsync(retained, child!, default) && engine.ComposeCommands.Count == 5,
             "Restoring a completed retention must not run another native command.");
         Console.WriteLine("PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.");
+
+        var reinstall = new DeploymentRequest(application.Id, DeploymentOperationKind.Reinstall, RevisionId: after.CurrentRevisionId);
+        Expect(() => coordinator.Start(reinstall with { RevisionId = Guid.NewGuid() }, "catalog-test", "wrong-revision"),
+            ApplicationDeploymentProblemCodes.DefinitionConflict);
+        async Task<DeploymentEntry> RunReinstall(string key)
+        {
+            var op = coordinator.Start(reinstall, "catalog-test", key);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            while (coordinator.Get(op.OperationId)?.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
+                await Task.Delay(20, deadline.Token);
+            return operations.Get(op.OperationId)!;
+        }
+        engine.ComposeCreated = "2026-04-01T00:00:00Z";
+        var changed = await RunReinstall("compose-reinstall-drift");
+        Check(changed.Operation.State == DeploymentOperationState.Failed && changed.Compose is null && compose.ManagedDeployCalls == 1,
+            "A replaced volume must block reinstall before creating services.");
+        engine.ComposeCreated = created;
+        var restored = await RunReinstall("compose-reinstall");
+        var current = catalog.Find(application.Id)!;
+        Check(restored.Operation.State == DeploymentOperationState.Succeeded && restored.Operation.TargetRevisionId == after.CurrentRevisionId &&
+            current.CurrentRevisionId == after.CurrentRevisionId && current.DesiredState == ApplicationDesiredState.Running &&
+            current.ManagedComposeProof != after.ManagedComposeProof && catalog.ReadRevisions(application.Id).Length == 1 &&
+            sameSecret && !secrets.Has(application.Id, "password", 2) && compose.ManagedDeployCalls == 2,
+            $"Reinstall must restore the original inputs, got {restored.Operation.State} {restored.Operation.ProblemCode}.");
+        Check((await RunReinstall("compose-reinstall")).Operation.OperationId == restored.Operation.OperationId &&
+            await install.RecoverAsync(restored, dispatch.ObserveOriginal(restored)!, default) &&
+            !await install.RecoverAsync(original, originalChild, default) && !await install.RecoverAsync(retained, child!, default) &&
+            compose.ManagedDeployCalls == 2 && engine.ComposeCommands.Count == 5,
+            "Only the current activation receipt may verify after reinstall, even when test IDs are reused.");
+        Console.WriteLine("PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.");
     }
 
     private static async Task VerifyManagedComposeRecoveryAsync(string root)

@@ -208,7 +208,7 @@ internal sealed class ApplicationDeploymentOperationStore
             EnsureAvailable();
             var entry = RequireEntry(operationId);
             if (entry.Operation.ApplicationId != applicationId || entry.Operation.Kind != kind
-                || kind is not (DeploymentOperationKind.Deploy or DeploymentOperationKind.Delete)
+                || kind is not (DeploymentOperationKind.Deploy or DeploymentOperationKind.Delete or DeploymentOperationKind.Reinstall)
                 || revisionId == Guid.Empty || intent.ReceiptId is not null)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 500);
             if (entry.Operation.TargetRevisionId != revisionId || entry.Operation.TargetRevisionNumber is not > 0)
@@ -356,7 +356,7 @@ internal sealed class ApplicationDeploymentOperationStore
             && entry.CandidateContainerId.All(char.IsAsciiHexDigitLower)
             && operation.Kind is DeploymentOperationKind.Deploy or DeploymentOperationKind.Rollback or DeploymentOperationKind.Reinstall
             && operation.TargetRevisionId is not null && operation.TargetRevisionNumber is > 0)
-        && (entry.Compose is null || operation.Kind is (DeploymentOperationKind.Deploy or DeploymentOperationKind.Delete)
+        && (entry.Compose is null || operation.Kind is (DeploymentOperationKind.Deploy or DeploymentOperationKind.Delete or DeploymentOperationKind.Reinstall)
             && operation.TargetRevisionId is not null && !operation.Cancellable
             && ApplicationDeploymentValidation.IsValidReference(entry.Compose.PlanReference, 64)
             && ApplicationDeploymentValidation.IsValidReference(entry.Compose.CredentialReference, 64)

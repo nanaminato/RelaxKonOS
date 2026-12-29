@@ -102,9 +102,9 @@ internal sealed partial class LocalDockerInventoryReader
         if (!detached)
         {
             if (remaining.Count != 0) throw Invalid();
-            var observed = await CaptureComposeAsync(plan, revision, binding.Containers, ct);
+            var observed = await CaptureComposeAsync(plan, revision, binding.Containers, binding.ActivationId, ct);
             if (observed.Network != binding.Network || observed.Engine != binding.Engine ||
-                !observed.Volumes.SequenceEqual(binding.Volumes)) throw Invalid();
+                !binding.SameData(observed)) throw Invalid();
         }
         if (engine != await ReadIdAsync(endpoint, ct)) throw Invalid();
 
