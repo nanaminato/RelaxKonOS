@@ -61,6 +61,9 @@ internal static class NetworkInspectorChecks
         foreach (var route in new[] { "backup-recovery/backups/example/uninstall/review",
                      "backup-recovery/backups/example/uninstall/authorize", "backup-recovery/uninstall/revoke",
                      "browser/bookmarks/uninstall/revoke", "proxy/uninstall/revoke", "tunnels/uninstall/revoke",
+                     "application-deployments/applications/example/catalog-removal/review",
+                     "application-deployments/applications/example/catalog-removal/apply",
+                     "application-deployments/applications/example/catalog-removal/receipts/example",
                      "backup-recovery/backups/example/removal/review", "backup-recovery/backups/example/removal/apply" })
         {
             var path = "/api/v1.0/" + route;

@@ -6,7 +6,10 @@ namespace RelaxKonOS.Protocol.ApplicationDeployments;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CatalogRemovalReview(
     string PlanId, Guid ApplicationId, string Name, Guid RevisionId,
-    int RevisionCount, int SecretVersionCount, int PreservedVolumeCount, DateTimeOffset ExpiresAt, string Proof);
+    int RevisionCount, int SecretVersionCount, int PreservedVolumeCount, DateTimeOffset ExpiresAt, string Proof)
+{
+    public override string ToString() => nameof(CatalogRemovalReview);
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CatalogRemovalRequest(CatalogRemovalReview Review, Guid ConfirmedApplicationId, string ConfirmedName);

@@ -104,6 +104,15 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
     public Task<DeploymentOperationDto> RollbackAsync(Guid applicationId, RollbackApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DeploymentOperationDto>(HttpMethod.Post, ApplicationDeploymentApiRoutes.Rollback(applicationId), request, idempotencyKey, cancellationToken);
 
+    public Task<CatalogRemovalReview> ReviewCatalogRemovalAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+        SendAsync<CatalogRemovalReview>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogRemovalReview(applicationId), null, null, cancellationToken);
+
+    public Task<CatalogRemovalReceipt> ApplyCatalogRemovalAsync(Guid applicationId, CatalogRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<CatalogRemovalReceipt>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogRemovalApply(applicationId), request, null, cancellationToken);
+
+    public Task<CatalogRemovalReceipt> GetCatalogRemovalReceiptAsync(Guid applicationId, string planId, CancellationToken cancellationToken = default) =>
+        SendAsync<CatalogRemovalReceipt>(HttpMethod.Get, ApplicationDeploymentApiRoutes.CatalogRemovalReceipt(applicationId, planId), null, null, cancellationToken);
+
     public Task<DeploymentOperationDto> ReinstallCatalogAsync(Guid applicationId, ReinstallCatalogApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DeploymentOperationDto>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogReinstall(applicationId), request, idempotencyKey, cancellationToken);
 
@@ -178,6 +187,9 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         using var response = await http.SendAsync(request, cancellationToken);
         await ThrowIfProblemAsync(response, cancellationToken);
         if (route.Contains("/uninstall/", StringComparison.Ordinal)) UninstallResponse.Require(response);
+        if (route.Contains("/catalog-removal/", StringComparison.Ordinal)
+            && (response.StatusCode != System.Net.HttpStatusCode.OK || response.Headers.CacheControl?.NoStore != true))
+            throw new InvalidDataException();
         return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException(LocalizedText.Get("application_deployments.error.empty_response"));
     }

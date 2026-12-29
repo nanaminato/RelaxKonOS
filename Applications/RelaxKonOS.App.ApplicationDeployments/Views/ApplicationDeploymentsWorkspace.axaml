@@ -377,7 +377,10 @@
                                 ToolTip.Tip="{loc:Loc application_deployments.more_actions}">
                             <Button.Flyout>
                                 <MenuFlyout>
-                                    <MenuItem Header="{Binding RemoveActionText}"
+                                    <MenuItem Header="{loc:Loc application_deployments.catalog.remove}"
+                                              IsVisible="{Binding ShowReinstallAction}"
+                                              Command="{Binding RemoveCatalogInstanceCommand}" IsEnabled="{Binding CanAct}" />
+                                    <MenuItem Header="{Binding RemoveActionText}" IsVisible="{Binding !ShowReinstallAction}"
                                               Command="{Binding DeleteApplicationCommand}"
                                               IsEnabled="{Binding CanActOnSelection}" />
                                 </MenuFlyout>
@@ -646,6 +649,8 @@
                            ToolTip.Tip="{Binding ErrorText}" TextTrimming="CharacterEllipsis"
                            FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource DangerBrush}" />
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <Button Classes="card-action" IsVisible="{Binding HasPendingCatalogRemoval}" IsEnabled="{Binding CanAct}"
+                            Content="{loc:Loc application_deployments.catalog.receipt}" Command="{Binding CheckCatalogRemovalCommand}" />
                     <Border Classes="pill warn" IsVisible="{Binding IsWorking}">
                         <TextBlock Text="{loc:Loc common.operation_running}" />
                     </Border>

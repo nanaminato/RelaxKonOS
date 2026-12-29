@@ -47,6 +47,9 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
         await sdk.ListApplicationsAsync();
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyCatalogRemovalAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.GetCatalogRemovalReceiptAsync(Guid.NewGuid(), "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupUninstallAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeDefinitionBackupUninstallAsync(Guid.NewGuid(), null!));
@@ -69,6 +72,9 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await RejectAsync<UnauthorizedAccessException>(() => pending);
         await sdk.ListApplicationsAsync();
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListDefinitionBackupsAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewCatalogRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ApplyCatalogRemovalAsync(Guid.NewGuid(), null!));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.GetCatalogRemovalReceiptAsync(Guid.NewGuid(), "plan"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ReviewDefinitionBackupUninstallAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.AuthorizeDefinitionBackupUninstallAsync(Guid.NewGuid(), null!));
@@ -179,6 +185,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
                 Dispatcher.UIThread.RunJobs();
                 CheckAccess(settings, language);
                 Wide(language, output);
+                RetainedActions(language);
             }
             Narrow(settings, output);
             var switching = Model(out var host);
@@ -199,7 +206,6 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             DescriptorRecovery();
             WizardIntents();
             CatalogUpgradeOptions();
-            RetainedActions();
             BusyState(settings, output);
             RefusedState(settings, output);
             DarkAppearance(settings, output);
@@ -608,7 +614,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         Check(showedPreview, "The catalog upgrade command loads targets from the server.");
     }
 
-    private static void RetainedActions()
+    private static void RetainedActions(string language)
     {
         var model = Model(out var host);
         var application = host.Applications[0] with
@@ -623,6 +629,32 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         model.StartAsync().GetAwaiter().GetResult();
         Check(model.ShowReinstallAction && !model.ShowStartAction && !model.CanActOnSelection && !model.HasEndpointAddress,
             "A retained catalog instance offers reinstall without advertising a live endpoint or ordinary lifecycle actions.");
+        var current = true;
+        model.CanTransferDescriptor = () => current;
+        void Remove() => model.RemoveCatalogInstanceCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        model.ConfirmAsync = _ => Task.FromResult(false);
+        Remove();
+        model.ConfirmAsync = _ => { current = false; return Task.FromResult(true); };
+        Remove();
+        current = true;
+        model.ConfirmAsync = _ => { model.SelectedApplication = model.Applications.Last(); return Task.FromResult(true); };
+        Remove();
+        Check(host.Retired == 0, "Cancelled, stale and changed selections must not destroy an instance.");
+        model.SelectedApplication = model.Applications.First();
+        model.ConfirmAsync = text => Task.FromResult(text.Resolve().Contains(application.Name)
+            && text.Resolve().Contains(application.Id.ToString("D")) && !text.Resolve().Contains("approval-proof"));
+        host.BadReview = true;
+        Remove();
+        Check(host.Retired == 0, "A review for a different revision cannot be approved.");
+        host.BadReview = false;
+        Remove();
+        Check(host.Retired == 1 && host.RemovalQueries == 1 && model.HasPendingCatalogRemoval,
+            "A lost response and wrong receipt keep the pending plan.");
+        Remove();
+        model.CheckCatalogRemovalCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Retired == 1 && host.RemovalQueries == 2 && !model.HasPendingCatalogRemoval
+            && model.Applications.All(a => a.Id != application.Id), "Only a matching receipt clears the deleted instance.");
+        Console.WriteLine($"PASS {language} desktop retained removal checked review, selection and control changes, lost response and matching receipt.");
     }
 
     /// <summary>The two-pane workspace: the list, the facts, and the actions that apply to the observed state.</summary>
@@ -945,6 +977,20 @@ public class DeploymentHostStub : DispatchProxy
     public IReadOnlyList<ApplicationCatalogTemplateDto> Catalog { get; set; } = [];
     public List<ApplicationDto> Applications { get; } = [];
     public BackupManifestDto? Backup { get; set; }
+    public int Retired, RemovalQueries;
+    public bool BadReview;
+    private readonly string _removalPlan = $"uplan-{Guid.NewGuid():N}";
+    private Task<CatalogRemovalReceipt> Retire(Guid id, CatalogRemovalRequest request)
+    {
+        if (request.ConfirmedApplicationId != id || request.ConfirmedName != Applications[0].Name
+            || request.Review.PlanId != _removalPlan || request.Review.Proof != "approval-proof"
+            || request.ToString().Contains("approval-proof")) throw new InvalidDataException();
+        Retired++;
+        Applications.RemoveAll(a => a.Id == id);
+        Snapshots.Remove(id);
+        return Task.FromException<CatalogRemovalReceipt>(new IOException("lost response"));
+    }
+
     public int RemovedBackups, ReceiptReads;
     public int Issued, Revoked;
     public string GrantFault = "";
@@ -1091,6 +1137,12 @@ public class DeploymentHostStub : DispatchProxy
 
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
+        "ReviewCatalogRemovalAsync" => Task.FromResult(new CatalogRemovalReview(_removalPlan, Applications[0].Id,
+            Applications[0].Name, BadReview ? Guid.NewGuid() : Applications[0].CurrentRevisionId!.Value,
+            2, 1, 1, DateTimeOffset.UtcNow.AddMinutes(2), "approval-proof")),
+        "ApplyCatalogRemovalAsync" => Retire((Guid)args![0]!, (CatalogRemovalRequest)args[1]!),
+        "GetCatalogRemovalReceiptAsync" => Task.FromResult(new CatalogRemovalReceipt((string)args![1]!,
+            ++RemovalQueries == 1 ? Guid.NewGuid() : (Guid)args[0]!, DateTimeOffset.UtcNow)),
         "ListTemplatesAsync" => Task.FromResult<IReadOnlyList<ApplicationDeploymentTemplateDto>>([]),
         "ListCatalogAsync" => Task.FromResult(Catalog),
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),

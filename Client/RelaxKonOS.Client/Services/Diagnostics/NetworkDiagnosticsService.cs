@@ -160,6 +160,7 @@ public sealed class NetworkDiagnosticsService : IDisposable
         path.Contains("/auth/", StringComparison.OrdinalIgnoreCase) ||
         path.Contains("/uninstall/", StringComparison.OrdinalIgnoreCase) ||
         path.Contains("/removal/", StringComparison.OrdinalIgnoreCase) ||
+        path.Contains("/catalog-removal/", StringComparison.OrdinalIgnoreCase) ||
         path.Contains("/tailscale/login/operations/", StringComparison.OrdinalIgnoreCase)
         && path.Split('?', '#')[0].EndsWith("/challenge", StringComparison.OrdinalIgnoreCase);
 

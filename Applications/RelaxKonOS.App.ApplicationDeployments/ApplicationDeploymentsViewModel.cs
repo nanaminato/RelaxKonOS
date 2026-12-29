@@ -549,15 +549,20 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         // A deleted application no longer exists, so the selection is dropped before reloading.
         if (deleting && current.State == DeploymentOperationState.Succeeded)
         {
-            _suppressSelectionReload = true;
-            try { SelectedApplication = null; }
-            finally { _suppressSelectionReload = false; }
-            Revisions.Clear();
-            Operations.Clear();
-            LogLines.Clear();
-            ActiveOperation = null;
+            ClearRemovedSelection();
         }
         await LoadAsync();
+    }
+
+    private void ClearRemovedSelection()
+    {
+        _suppressSelectionReload = true;
+        try { SelectedApplication = null; }
+        finally { _suppressSelectionReload = false; }
+        Revisions.Clear();
+        Operations.Clear();
+        LogLines.Clear();
+        ActiveOperation = null;
     }
 
     /// <summary>
