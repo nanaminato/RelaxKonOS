@@ -113,6 +113,22 @@ internal static class WindowsPreviewChannelChecks
         }
         Check((await Probe(binding))?.DataBlocked == Finding.Absent);
         Console.WriteLine("PASS Windows preview blocks isolated inbound, pending proxy and retained configuration without reading content.");
+        var receiptsPath = Path.Combine(dataRoot, @"Proxy\state\inbound\proxy-server.receipts");
+        var sealPath = Path.Combine(dataRoot, @"Proxy\config\inbound\proxy-server.receipts.seal");
+        using (File.Open(receiptsPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            Check((await Probe(binding))?.DataBlocked == Finding.Present);
+            using (File.Open(sealPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await Probe(binding))?.DataBlocked == Finding.Absent);
+        }
+        File.Delete(receiptsPath);
+        Check((await Probe(binding))?.DataBlocked == Finding.Present);
+        File.Delete(sealPath);
+        File.WriteAllText(sealPath + ".new", "pending");
+        Check((await Probe(binding))?.DataBlocked == Finding.Present);
+        File.Delete(sealPath + ".new");
+        Check((await Probe(binding))?.DataBlocked == Finding.Absent);
+        Console.WriteLine("PASS Windows PowerShell preview detects orphan and pending receipt files without opening a locked pair.");
         foreach (var basis in new[] { dataRoot, storage.FullName })
         {
             var nested = Directory.CreateDirectory(Path.Combine(basis, "databases"));

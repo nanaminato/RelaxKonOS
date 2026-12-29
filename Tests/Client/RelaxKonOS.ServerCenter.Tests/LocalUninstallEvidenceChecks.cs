@@ -76,6 +76,22 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             File.Delete(path);
         }
+        var receiptsPath = Path.Combine(data, @"Proxy\state\inbound\proxy-server.receipts");
+        var sealPath = Path.Combine(data, @"Proxy\config\inbound\proxy-server.receipts.seal");
+        using (File.Open(receiptsPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+            using (File.Open(sealPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
+        }
+        File.Delete(receiptsPath);
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+        File.Delete(sealPath);
+        File.WriteAllText(sealPath + ".new", "pending");
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+        File.Delete(sealPath + ".new");
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
+        Console.WriteLine("PASS Windows local preview detects orphan and pending receipt files without opening a locked pair.");
         foreach (var basis in new[] { data, server.FullName })
         {
             var nested = Directory.CreateDirectory(Path.Combine(basis, "databases"));

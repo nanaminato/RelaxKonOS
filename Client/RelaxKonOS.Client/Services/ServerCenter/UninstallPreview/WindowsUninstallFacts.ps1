@@ -135,6 +135,8 @@ function Test-RetainedDirectory([string] $path) {
         [Linq.Enumerable]::Any([IO.Directory]::EnumerateFileSystemEntries($path)))
 }
 function Test-ProxyArtifacts([string] $base) {
+    $archive = $false
+    $seal = $false
     foreach ($name in 'Proxy\state','Proxy\config','Proxy\state\inbound','Proxy\config\inbound') {
         $path = [IO.Path]::Combine($base,$name)
         $kind = Get-Entry $path $true
@@ -142,6 +144,12 @@ function Test-ProxyArtifacts([string] $base) {
         if ($kind -ne 'directory') { return $true }
         foreach ($child in [IO.Directory]::EnumerateFileSystemEntries($path)) {
             $leaf = [IO.Path]::GetFileName($child)
+            if ($leaf -like 'proxy-server.receipts*') {
+                if ((Get-Entry $child $true) -ne 'file') { return $true }
+                if ($name -eq 'Proxy\state\inbound' -and $leaf -eq 'proxy-server.receipts' -and !$archive) { $archive = $true }
+                elseif ($name -eq 'Proxy\config\inbound' -and $leaf -eq 'proxy-server.receipts.seal' -and !$seal) { $seal = $true }
+                else { return $true }
+            }
             if ($leaf -in @('proxy-operations.json.new','mihomo-version-probe.pending') -or
                 ($name -ne 'Proxy\state' -and $leaf -eq 'mihomo-runtime.json') -or
                 $leaf -like 'proxy-server.protected*' -or $leaf -like 'proxy-server.head*' -or
@@ -150,7 +158,7 @@ function Test-ProxyArtifacts([string] $base) {
                 $leaf -like 'backup-*.yaml') { return $true }
         }
     }
-    return $false
+    return $archive -ne $seal
 }
 function Test-ComposeMaterial([string] $path) {
     $entry = Get-Entry $path $true

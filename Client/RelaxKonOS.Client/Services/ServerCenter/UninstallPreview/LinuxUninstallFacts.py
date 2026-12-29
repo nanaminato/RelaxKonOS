@@ -137,8 +137,11 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
                             break
                     elif operation == "proxy-artifacts":
                         # Keep the name-only checks in sync with ProxyPurgeEvidence.Scan.
+                        expected = ("proxy-server.receipts" if path.endswith("/proxy/state") else
+                                    "proxy-server.receipts.seal" if path.endswith("/proxy/config") else None)
                         content = any(
-                            e.name.startswith(("proxy-server.protected", "proxy-server.head", "proxy-tun-recovery.json",
+                            (e.name.startswith("proxy-server.receipts") and e.name != expected)
+                            or e.name.startswith(("proxy-server.protected", "proxy-server.head", "proxy-tun-recovery.json",
                                                "mihomo-publication.protected", "active.yaml", ".apply-"))
                             or e.name in ("mihomo-runtime.json", "mihomo-version-probe.pending", "proxy-operations.json.new")
                             or e.name.endswith(".publication")
@@ -557,6 +560,17 @@ def main():
                     return True
             except FileNotFoundError:
                 pass
+        paired = 0
+        for name in ("proxy/state/proxy-server.receipts", "proxy/config/proxy-server.receipts.seal"):
+            try:
+                entry = inspect(state + "/" + name, "ledger")
+                if not stat.S_ISREG(entry.st_mode) or entry.st_nlink != 1:
+                    return True
+                paired += 1
+            except FileNotFoundError:
+                pass
+        if paired == 1:
+            return True
         if not personal:
             try:
                 if inspect("/etc/relaxkonos/proxy", "inbound-head"):

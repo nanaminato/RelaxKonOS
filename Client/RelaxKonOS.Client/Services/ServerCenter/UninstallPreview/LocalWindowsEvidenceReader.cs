@@ -278,6 +278,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         }
         bool ProxyArtifacts()
         {
+            bool archive = false, seal = false;
             const StringComparison compare = StringComparison.OrdinalIgnoreCase;
             foreach (var relative in new[] { @"Proxy\state", @"Proxy\config", @"Proxy\state\inbound", @"Proxy\config\inbound" })
             {
@@ -288,6 +289,16 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                 foreach (var child in Directory.EnumerateFileSystemEntries(directory))
                 {
                     var name = Path.GetFileName(child);
+                    if (name.StartsWith("proxy-server.receipts", compare))
+                    {
+                        if (Attributes(child, allowLeafLink: true) is not { } file ||
+                            (file & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return true;
+                        if (relative == @"Proxy\state\inbound" && name.Equals("proxy-server.receipts", compare) && !archive)
+                            archive = true;
+                        else if (relative == @"Proxy\config\inbound" && name.Equals("proxy-server.receipts.seal", compare) && !seal)
+                            seal = true;
+                        else return true;
+                    }
                     if (name.StartsWith("proxy-server.protected", compare) || name.StartsWith("proxy-server.head", compare) ||
                         name.StartsWith("proxy-tun-recovery.json", compare) || name.Equals("proxy-operations.json.new", compare) ||
                         name.StartsWith("mihomo-publication.protected", compare) || name.Equals("mihomo-version-probe.pending", compare) ||
@@ -298,7 +309,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                         name.StartsWith("backup-", compare) && name.EndsWith(".yaml", compare)) return true;
                 }
             }
-            return false;
+            return archive != seal;
         }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
             RetainedDirectory(@"server\managed-certificates") || RetainedDirectory("webserver") ||

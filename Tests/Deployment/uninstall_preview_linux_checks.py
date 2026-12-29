@@ -81,6 +81,10 @@ class PreviewTests(unittest.TestCase):
                 if path != db_control:
                     raise FileNotFoundError()
                 return True
+            if operation == "ledger" and "/proxy/" in path:
+                if inbound and inbound[0] == path:
+                    return SimpleNamespace(st_mode=stat.S_IFREG, st_nlink=1)
+                raise FileNotFoundError()
             if operation == "ledger":
                 base = ("/state" if user else "/data") + "/server/relaxkonos.db"
                 self.assertTrue(path.startswith(base))
@@ -238,6 +242,11 @@ class PreviewTests(unittest.TestCase):
                     facts, observed = self.collect(user, inbound=(target, value))
                     self.assertIs(facts["dataBlocked"], value)
                     self.assertIn((target, "proxy-artifacts"), observed)
+            for relative in ("proxy/state/proxy-server.receipts", "proxy/config/proxy-server.receipts.seal"):
+                path = ("/state/" if user else "/data/") + relative
+                facts, observed = self.collect(user, inbound=(path, True))
+                self.assertTrue(facts["dataBlocked"])
+                self.assertIn((path, "ledger"), observed)
             for value in (True, False, None):
                 facts, observed = self.collect(user, inbound=("/etc/relaxkonos/proxy", value))
                 self.assertIs(facts["dataBlocked"], False if user else value)
@@ -353,8 +362,23 @@ class PreviewTests(unittest.TestCase):
             proxy.mkdir(parents=True)
             (proxy / "ordinary").touch(mode=0)
             check(False)
+            receipts = proxy / "proxy-server.receipts"
+            seal = state / "proxy/config/proxy-server.receipts.seal"
+            seal.parent.mkdir()
+            receipts.touch(mode=0)
+            check(True)
+            seal.touch(mode=0)
+            check(False)
+            receipts.unlink()
+            check(True)
+            receipts.symlink_to(seal)
+            check(True)
+            receipts.unlink()
+            seal.unlink()
+            check(False)
             for artifact in ("proxy-server.protected.expiry", "proxy-server.protected.uninstall",
-                             "proxy-operations.json.new", "mihomo-publication.protected"):
+                             "proxy-operations.json.new", "mihomo-publication.protected",
+                             "proxy-server.receipts.seal", "proxy-server.receipts.new"):
                 (proxy / artifact).touch(mode=0)
                 check(True)
                 (proxy / artifact).unlink()
