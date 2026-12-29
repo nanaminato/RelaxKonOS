@@ -1903,6 +1903,35 @@ function Test-ComposeUninstall {
     Write-Output 'PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling'
 }
 
+function Assert-OrphanedInbound {
+    $ledger = Join-Path $data 'Proxy\state\inbound\proxy-server.protected'
+    $head = Join-Path $data 'Proxy\config\inbound\proxy-server.head'
+    foreach ($file in ($ledger+'.uninstall'),($head+'.uninstall'),($ledger+'.expiry'),($ledger+'.expiry.new')) {
+        for ($dir = Split-Path -Parent $file; $dir -ne $env:ProgramData; $dir = Split-Path -Parent $dir) {
+            if (!$dir -or (Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unexpected inbound test directory.'
+            }
+        }
+        $bytes = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+        $opened = [IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try { $opened.Write($bytes,0,$bytes.Length) } finally { $opened.Dispose() }
+        try {
+            Invoke-CertificateFixtureRequest GET proxy-server/credentials $null 409 -ExpectedProblem 'proxy_server.recovery_required'
+            Invoke-CertificateFixtureRequest POST proxy-server/principals @{displayName='Rejected'} 409 ([guid]::NewGuid()) -ExpectedProblem 'proxy_server.recovery_required'
+            Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*purge-blocked retained=proxy.inbound*'
+            if ((Test-Path -LiteralPath $ledger) -or (Test-Path -LiteralPath $head)) { throw 'Recreated a missing generation.' }
+        } finally {
+            if (((Get-Item -LiteralPath $file -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                (Get-FileHash -LiteralPath $file).Hash -cne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))) {
+                throw 'Orphaned evidence changed.'
+            }
+            Remove-Item -LiteralPath $file -Force
+        }
+        if (Invoke-CertificateFixtureRequest GET proxy-server/credentials) { throw 'Unexpected ledger after removing the fixture.' }
+        Write-Output "PASS WindowsSystem orphan $(Split-Path -Leaf $file) refused reads, queued changes and purge before stop"
+    }
+}
+
 function Test-InboundCredentialUninstall {
     function Invoke-Draft([string]$method, [string]$route, [hashtable]$body, [string]$problem = '') {
         $job = Invoke-CertificateFixtureRequest $method $route $body 202 ([guid]::NewGuid())
@@ -1923,6 +1952,7 @@ function Test-InboundCredentialUninstall {
     try {
         $null = Connect-CertificateFixture $credential
         if (Invoke-CertificateFixtureRequest GET $base) { throw 'Expected an empty inbound ledger.' }
+        if ($ExerciseInboundUninstallOnly) { Assert-OrphanedInbound }
         $inbound = [guid]::NewGuid()
         Invoke-Draft PUT proxy-server/configuration @{expectedRevision=0; inbounds=@(@{
             id=$inbound;name='P5 Draft';protocol='trojan';listenAddress='127.0.0.1';listenPort=24443

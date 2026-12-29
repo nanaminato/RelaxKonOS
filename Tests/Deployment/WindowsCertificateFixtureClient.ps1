@@ -16,7 +16,7 @@ public static class CertificateFixtureClient {
 '@
 }
 function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body = $null, [int]$Expected = 200,
-                                          [string]$OperationKey) {
+                                          [string]$OperationKey, [string]$ExpectedProblem) {
     $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::new($Method), $Route)
     $response = $null
     try {
@@ -26,6 +26,10 @@ function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body
         if ($OperationKey) { $request.Headers.Add('Idempotency-Key', $OperationKey) }
         $response = $http.Send($request)
         if ([int]$response.StatusCode -ne $Expected) { throw "Unexpected status at $Route $($response.StatusCode)" }
+        if ($ExpectedProblem) {
+            $problem = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+            if ($problem.problemCode -cne $ExpectedProblem) { throw "Unexpected problem at $Route" }
+        }
         if ($Route -clike '*/uninstall/*' -and $Expected -in 200,204 -and
             (!$response.Headers.CacheControl.NoStore -or 'no-referrer' -notin $response.Headers.GetValues('Referrer-Policy'))) {
             throw 'Missing private certificate response headers.'
