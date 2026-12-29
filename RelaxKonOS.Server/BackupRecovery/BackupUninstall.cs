@@ -1,9 +1,7 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
+using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Server.Files;
@@ -16,25 +14,6 @@ internal sealed record BackupUninstallSelection(string PlanId, Guid BackupId, st
     string RootDigest)
 {
     internal const string Kind = "application-deployments.definition-backup";
-    internal static string Digest(string root) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(root)));
-
-    // Resolve from the host inventory in the transaction checking the grant. Only the
-    // selected path may be opened. Sibling stores and external paths are never candidates.
-    internal string? ResolveRoot(string server, RelaxKonOsDbContext db)
-    {
-        var standard = Path.Combine(server, BackupRecoveryOptions.DefaultDirectoryName);
-        if (Digest(standard) == RootDigest) return standard;
-        var tx = (SqliteTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
-        var prefix = Path.GetFileName(server) + Path.DirectorySeparatorChar;
-        foreach (var relative in PurgeSafety.ReadDeploymentRoots(tx))
-        {
-            if (!relative.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            var path = Path.Combine(server, relative[prefix.Length..]);
-            if (Digest(path) == RootDigest) return path;
-        }
-        return null;
-    }
-
     internal string ObjectPath(string root) => Path.Combine(root, "objects", BackupId.ToString("N"), "definition.rkbr");
 }
 
@@ -51,7 +30,7 @@ internal sealed partial class BackupRecoveryManifestStore
         {
             if (Inspect(id, objects).Revision != approval.Revision) throw RemovalConflict();
             return new(approval.Review.PlanId, id, approval.Revision, approval.Review.ExpiresAt,
-                BackupUninstallSelection.Digest(Path.GetDirectoryName(_path)!));
+                ApplicationDeploymentValidation.Reference(Path.GetDirectoryName(_path)!));
         }
     }
 
@@ -61,7 +40,7 @@ internal sealed partial class BackupRecoveryManifestStore
     {
         try
         {
-            var root = selected.ResolveRoot(server, db);
+            var root = DeploymentStorageRoots.ResolveForUninstall(server, db, BackupRecoveryOptions.DefaultDirectoryName, selected.RootDigest);
             if (root == null) return false;
             var pinned = new PinnedDirectoryReader([server]);
             var stamp = pinned.IdentifyDirectory(root);

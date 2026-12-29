@@ -38,10 +38,11 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     internal bool SourceRemovalUncertain { get; private set; }
     internal bool CertificateRemovalUncertain { get; private set; }
     private string? _certificatePath;
+    private string? _deploymentPath;
     private string? _composePath;
     private string? _backupPath;
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
-        grant.Deployment != null ? DeploymentUninstallSelection.Root(directory) :
+        grant.Deployment != null ? _deploymentPath ?? throw new InvalidDataException() :
         grant.Nginx != null ? grant.Nginx.PathOnDisk() :
         grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
         grant.Certificate != null ? _certificatePath ?? throw new InvalidDataException() :
@@ -124,7 +125,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         {
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
             if (value == null || grants != null && grants[i] != value || !value.Matches(db, path => _backupPath = path, path => _composePath = path,
-                path => _certificatePath = path, _paths, requireSealed, offline: true)) return false;
+                path => _certificatePath = path, _paths, requireSealed, offline: true, bindDeployment: path => _deploymentPath = path)) return false;
             current[i] = value;
         }
         if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
@@ -179,7 +180,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             foreach (var grant in grants!.Skip(next))
             {
                 if (grant.Compose is { } selected && !selected.VerifyEngine(ResourcePath(grant), default)) return null;
-                if (grant.Deployment is { } deployment && !deployment.VerifyEngine(directory, default)) return null;
+                if (grant.Deployment is { } deployment && !deployment.VerifyEngine(ResourcePath(grant), default)) return null;
             }
             return grants;
         }
@@ -227,8 +228,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             if (grant.Deployment is { } deployment)
             {
                 using var tx = db.Database.BeginTransaction();
-                if (!Safe() || !deployment.VerifyEngine(directory, ct) ||
-                    !ApplicationDeploymentCatalogStore.CommitUninstall(directory, deployment, grant.Scope,
+                if (!Safe() || !deployment.VerifyEngine(ResourcePath(grant), ct) ||
+                    !ApplicationDeploymentCatalogStore.CommitUninstall(ResourcePath(grant), deployment, grant.Scope,
                         StillApproved, () => DeploymentRemovalUncertain = true) ||
                     !BusinessUninstall.Consume(db, id)) return false;
                 tx.Commit();

@@ -1,3 +1,6 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Files;
 
@@ -14,6 +17,23 @@ internal static class DeploymentStorageRoots
 
     internal const int Limit = 128;
     internal sealed record Snapshot(string RelativePath, string LastDirectory, string Stamp, bool Populated);
+
+    // Resolve from the host inventory in the transaction checking the grant. Only the
+    // selected path may be opened. Sibling stores and external paths are never candidates.
+    internal static string? ResolveForUninstall(string server, RelaxKonOsDbContext db, string defaultName, string rootDigest)
+    {
+        var standard = Path.Combine(server, defaultName);
+        if (ApplicationDeploymentValidation.Reference(standard) == rootDigest) return standard;
+        var tx = (SqliteTransaction)db.Database.CurrentTransaction!.GetDbTransaction();
+        var prefix = Path.GetFileName(server) + Path.DirectorySeparatorChar;
+        foreach (var relative in PurgeSafety.ReadDeploymentRoots(tx))
+        {
+            if (!relative.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var path = Path.Combine(server, relative[prefix.Length..]);
+            if (ApplicationDeploymentValidation.Reference(path) == rootDigest) return path;
+        }
+        return null;
+    }
 
     internal static string? Capture(string contentRoot, string configured) =>
         Capture(contentRoot, configured, Defaults);

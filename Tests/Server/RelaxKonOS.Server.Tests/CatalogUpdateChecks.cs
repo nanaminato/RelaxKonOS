@@ -590,7 +590,7 @@ internal static class CatalogUpdateChecks
         async Task<CatalogRemovalReceipt> Apply() => await manager.ApplyRemovalAsync(application.Id, scope, removalRequest, () => true, default);
         var offline = await manager.ReviewRemovalAsync(application.Id, scope, default, uninstall: true);
         var selected = await manager.ConfirmUninstallAsync(application.Id, scope, removalRequest with { Review = offline }, default);
-        Check(selected.Matches(Path.GetDirectoryName(Path.GetDirectoryName(installReceipts)!)!) &&
+        Check(selected.MatchesRoot(Path.GetDirectoryName(installReceipts)!) &&
             ApplicationDeploymentCatalogStore.ReadUninstallClaims(Path.GetDirectoryName(installReceipts)!, application.Id)!.Single() == claim,
             "The sealed snapshot must identify the same original database volume.");
         engine.ComposeCreated = "2026-04-01T00:00:00Z";

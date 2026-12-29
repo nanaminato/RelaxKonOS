@@ -3,23 +3,34 @@ using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
 // No path, secret material or Docker endpoint is accepted from an uninstall caller.
-// The two system installers can address only their own built-in deployment directory.
+// The two system installers can address only the default or a registered root below their own server data.
 internal sealed record DeploymentUninstallSelection(string PlanId, Guid ApplicationId, DateTimeOffset ExpiresAt,
-    string Engine, string Snapshot, string? Ticket)
+    string Engine, string RootDigest, string Snapshot, string? Ticket)
 {
     internal const string Kind = "application-deployments.instances";
-    internal string Revision => ApplicationDeploymentValidation.Reference(Engine + Snapshot);
+    internal string Revision => ApplicationDeploymentValidation.Reference(Engine + RootDigest + Snapshot);
     internal bool Valid => (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
         BrowserApiRoutes.IsRemovalPlanId(PlanId) && ApplicationId != Guid.Empty &&
         ApplicationDeploymentValidation.IsValidReference(Engine, 64) &&
+        ApplicationDeploymentValidation.IsValidReference(RootDigest, 64) &&
         ApplicationDeploymentValidation.IsValidReference(Snapshot, 64) &&
         Ticket is null or { Length: > 0 and <= 2048 };
 
-    internal static string Root(string server) => Path.Combine(server, ApplicationDeploymentOptions.DefaultDirectoryName);
+    internal bool Bind(RelaxKonOsDbContext db, string server, Action<string>? bind)
+    {
+        if (!Valid || DeploymentStorageRoots.ResolveForUninstall(server, db,
+            ApplicationDeploymentOptions.DefaultDirectoryName, RootDigest) is not { } root) return false;
+        var pinned = new PinnedDirectoryReader([server]);
+        var stamp = pinned.IdentifyDirectory(root);
+        if (!MatchesRoot(root) || pinned.IdentifyDirectory(root) != stamp) return false;
+        bind?.Invoke(root);
+        return true;
+    }
 
     internal static string Fingerprint(string root, Guid id)
     {
@@ -48,15 +59,16 @@ internal sealed record DeploymentUninstallSelection(string PlanId, Guid Applicat
             + Describe("operations.json") + Describe("secrets.json", optional: true));
     }
 
-    internal bool Matches(string server) => Valid && Fingerprint(Root(server), ApplicationId) == Snapshot;
-    internal bool VerifyEngine(string server, CancellationToken ct)
+    internal bool MatchesRoot(string root) => Valid && ApplicationDeploymentValidation.Reference(root) == RootDigest &&
+        Fingerprint(root, ApplicationId) == Snapshot;
+    internal bool VerifyEngine(string root, CancellationToken ct)
     {
         try
         {
-            if (!Matches(server)) return false;
-            var claims = ApplicationDeploymentCatalogStore.ReadUninstallClaims(Root(server), ApplicationId);
+            if (!MatchesRoot(root)) return false;
+            var claims = ApplicationDeploymentCatalogStore.ReadUninstallClaims(root, ApplicationId);
             return Docker.LocalDockerInventoryReader.DetachedDeploymentAsync(ApplicationId, ct, claims)
-                .GetAwaiter().GetResult() == Engine && Matches(server);
+                .GetAwaiter().GetResult() == Engine && MatchesRoot(root);
         }
         catch (Exception) { return false; }
     }
@@ -89,7 +101,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         var next = WithoutInstance(_ledger, new(review.PlanId, id, default), scope);
         var ticket = secrets.PrepareRetirement(root, id, Stamp(next));
         if (snapshot != DeploymentUninstallSelection.Fingerprint(root, id)) throw new InvalidDataException();
-        return new(review.PlanId, id, review.ExpiresAt, engine, snapshot, ticket);
+        return new(review.PlanId, id, review.ExpiresAt, engine, ApplicationDeploymentValidation.Reference(root), snapshot, ticket);
     }
 
     // The sealed pre-stop snapshot includes the complete ledger, including all claim
@@ -110,13 +122,12 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         return [.. claims.Select(v => v.Binding)];
     }
 
-    internal static bool CommitUninstall(string server, DeploymentUninstallSelection selection, BusinessRemovalScope scope,
+    internal static bool CommitUninstall(string root, DeploymentUninstallSelection selection, BusinessRemovalScope scope,
         Func<bool> approved, Action starting, Action? afterDecision = null)
     {
-        var root = DeploymentUninstallSelection.Root(server);
         var id = selection.ApplicationId;
         var path = Path.Combine(root, "catalog.json");
-        if (!selection.Matches(server)) return false;
+        if (!selection.MatchesRoot(root)) return false;
         var current = PinnedJsonLedger.Read<Ledger>(path, Json, out var stamp);
         if (current is not { SecretPublication: null } || stamp == null ||
             current.Applications.SingleOrDefault(a => a.Id == id) is not
@@ -126,7 +137,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         var now = DateTimeOffset.UtcNow;
         var next = WithoutInstance(current, new(selection.PlanId, id, now), scope);
         var finish = ApplicationDeploymentSecretStore.PlanRetirement(root, id);
-        if ((finish == null) != (selection.Ticket == null) || !selection.Matches(server) || !approved() ||
+        if ((finish == null) != (selection.Ticket == null) || !selection.MatchesRoot(root) || !approved() ||
             selection.ExpiresAt <= DateTimeOffset.UtcNow) return false;
 
         // No stage file is needed. The committed catalog authorizes a deterministic
