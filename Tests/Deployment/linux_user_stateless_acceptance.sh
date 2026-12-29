@@ -90,6 +90,48 @@ PY
     export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
+if [[ ${4:-} == --compose-storage ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    compose="$state/server/alternate/stacks"
+    DockerCompose__DataDirectory="$compose" install_candidate
+    unset DockerCompose__DataDirectory
+    before=$(installation_id)
+    keys=$(identity_digest)
+    "$engine" stop
+    python3 -I - "$state/server/relaxkonos.db" <<'PY'
+import pathlib, sqlite3, sys
+with sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True) as db:
+    assert db.execute("SELECT relative_path FROM docker_compose_roots").fetchall() == [('server/alternate/stacks',)]
+PY
+    mkdir -p -- "$compose/managed/example"
+    draft="$compose/managed/example/compose.yml"
+    (set -C; printf 'services: {}\n' > "$draft")
+    sha256sum "$draft" > original
+    check_source() {
+        local pid
+        pid=$(cat "$state/run/server.pid")
+        if "$engine" uninstall --delete-data --confirm-delete-data 2>refusal; then exit 1; else test "$?" = 66; fi
+        grep -Fx 'purge-blocked retained=docker.custom-compose.sources. Data was preserved.' refusal
+        [[ $(cat "$state/run/server.pid") == "$pid" && $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+        kill -0 "$pid"
+        sha256sum --check --status original
+    }
+    DockerCompose__DataDirectory="$state/compose" "$engine" start
+    curl -fsS --retry 40 --retry-delay 1 --retry-connrefused --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null
+    check_source
+    echo 'PASS LinuxUser custom Compose source retained before stopping Core after switching to default directory'
+    "$engine" uninstall --retain-data > retained
+    sha256sum --check --status original
+    DockerCompose__DataDirectory="$state/compose" install_candidate
+    check_source
+    echo 'PASS LinuxUser original registered Compose root blocked purge after same-identity reinstall'
+    "$engine" stop
+    mv -- "$compose" "$work/transferred"
+    "$engine" uninstall --delete-data --confirm-delete-data > purged
+    [[ ! -e "$state" && ! -e "$data/server" && $(cat "$work/transferred/managed/example/compose.yml") == 'services: {}' ]]
+    echo 'PASS LinuxUser confirmed purge after transferring custom Compose source, external copy intact'
+    exit 0
+fi
 ApplicationDeployments__RootDirectory=data/custom/history BackupRecovery__RootDirectory=data/custom/backups install_candidate
 unset ApplicationDeployments__RootDirectory BackupRecovery__RootDirectory
 if [[ ${4:-} == --backup-orphans ]]; then

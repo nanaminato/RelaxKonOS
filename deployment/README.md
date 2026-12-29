@@ -473,6 +473,8 @@ Windows 两种模式在命名互斥锁内启动独立的卸载协调进程。系
 
 ### 在隔离环境验收组件和业务数据卸载
 
+验证已停用的 Compose 自定义目录时，Linux 个人版在 `Tests/Deployment/linux_user_stateless_acceptance.sh` 的包和摘要后传入 `false --compose-storage`。Linux 系统版的默认隔离启动验收也会短暂覆盖目录并恢复默认。Windows 系统版在空白虚拟机以回环地址、关闭 Guardian 安装后运行 `Tests/Deployment/WindowsDeploymentRootAcceptance.ps1 -ComposeStorage -ExpectedInstallationId <安装号> -Bundle <包目录> -ConfirmMachineChanges`。脚本完成后保留已重装的实例，须另用同一安装号确认清空。详见[清空保护](../docs/applications/RelaxKonOS.DockerManager.md#平台清空时保护-compose-源文件)。
+
 Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)，在包和 SHA-256 后传入 `false --backup-orphans`。脚本使用独立临时 HOME，停服后写入无清单的模拟密文和暂存文件，重启与保留数据重装后检查摘要、原身份及清空阻断，最后移出测试夹具并清空安装。该场景不要求恢复密钥，也不验证解密。
 
 系统版卸载时移除单份已校验定义备份，请先取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#系统版卸载时移除一份定义备份)。Linux 系统卸载脚本传入 `--backup-authorization <authorizationId>`，Windows 系统卸载脚本传入 `-BackupAuthorization <authorizationId>`。不要在公开日志里记录授权值。每次仅一份，限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。

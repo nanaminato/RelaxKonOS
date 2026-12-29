@@ -477,6 +477,29 @@ exit 0
         verify(True, 0)
         deployments.rmdir()
         print('PASS settled subscriptions and deployment state each required retention on Windows')
+        custom = server/'private-stacks'/'nested'
+        db.execute("INSERT INTO docker_compose_roots VALUES(?)", (str(custom.relative_to(server.parent)),))
+        db.commit()
+        verify(True, 0)
+        for kind in ('managed', 'preview'):
+            folder = custom/kind
+            folder.mkdir(parents=True)
+            source = folder/'private-compose.yaml'
+            source.write_bytes(b'services: {}')
+            verify(False, 0)
+            verify(True, 66, 'retained=docker.custom-compose.sources')
+            assert source.read_bytes() == b'services: {}'
+            source.unlink()
+            folder.rmdir()
+        invalid = custom/'stack-operations.json'
+        invalid.write_bytes(b'incomplete')
+        verify(True, 66, 'unresolved=docker.custom-compose')
+        assert invalid.read_bytes() == b'incomplete'
+        invalid.unlink()
+        custom.rmdir()
+        custom.parent.rmdir()
+        verify(True, 0)
+        print('PASS Windows custom managed and preview sources retained and corrupt stack ledger refused')
         material = server.parent/'private-certs'/'nested'
         material.mkdir(parents=True)
         db.execute("INSERT INTO certificate_material_roots VALUES(?)", (str(material.relative_to(server.parent)),))

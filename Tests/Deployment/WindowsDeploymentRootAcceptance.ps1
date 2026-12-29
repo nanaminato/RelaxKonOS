@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][string]$Bundle,
     [string]$TaskFixtures,
     [switch]$CertificateMaterial,
+    [switch]$ComposeStorage,
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -20,6 +21,11 @@ $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$core"
 $base = Join-Path $dir 'custom'
 $root = Join-Path $base 'history'
 $blocker = 'application-deployments.state'
+if ($ComposeStorage) {
+    if ($CertificateMaterial -or $TaskFixtures) { throw 'Use a separate Compose fixture.' }
+    $root = Join-Path $base 'stacks'
+    $blocker = 'docker.custom-compose.sources'
+}
 if ($CertificateMaterial) {
     if ($TaskFixtures) { throw 'Use a separate certificate fixture.' }
     $root = Join-Path $base 'material'
@@ -108,7 +114,7 @@ if ($TaskFixtures) {
         "PASS task $state refused before shutdown, ledger unchanged, Core $running Helper $helper"
     }
 }
-if ($CertificateMaterial) {
+if ($CertificateMaterial -or $ComposeStorage) {
     # Installed host JSON has higher priority than service environment variables.
     # Keep its ACL, never log its contents and restore the exact original bytes.
     $settings = Join-Path (Split-Path $exe) 'appsettings.host.json'
@@ -116,8 +122,13 @@ if ($CertificateMaterial) {
     $saved = [IO.File]::ReadAllBytes($settings)
     $digest = (Get-FileHash -LiteralPath $settings).Hash
     $config = [Text.Encoding]::UTF8.GetString($saved).TrimStart([char]0xfeff) | ConvertFrom-Json -AsHashtable
-    if ($config.Certificate.StorageRoot -ine "$dir\managed-certificates") { throw 'Unexpected certificate path.' }
-    $config.Certificate.StorageRoot = $root
+    if ($ComposeStorage) {
+        if ($config.DockerCompose.DataDirectory -ine "$data\docker-compose") { throw 'Unexpected Compose path.' }
+        $config.DockerCompose.DataDirectory = $root
+    } else {
+        if ($config.Certificate.StorageRoot -ine "$dir\managed-certificates") { throw 'Unexpected certificate path.' }
+        $config.Certificate.StorageRoot = $root
+    }
     $temporary = [Text.Encoding]::UTF8.GetBytes(($config | ConvertTo-Json -Compress -Depth 100))
     try {
         [IO.File]::WriteAllBytes($settings, $temporary)
@@ -129,7 +140,8 @@ if ($CertificateMaterial) {
         if ((Get-FileHash -LiteralPath $settings).Hash -cne $digest) { throw 'Settings were not restored.' }
         Restart-TestCore
     }
-    'PASS certificate storage changed and restored across two Core starts'
+    if ($ComposeStorage) { 'PASS Compose storage changed and restored across two Core starts' }
+    else { 'PASS certificate storage changed and restored across two Core starts' }
 } else {
     $values = @('ApplicationDeployments__RootDirectory=data/custom/history','BackupRecovery__RootDirectory=data/custom/backups')
     New-ItemProperty -LiteralPath $key -Name Environment -PropertyType MultiString -Value $values | Out-Null
@@ -162,7 +174,12 @@ function Assert-RetainedFixture([string]$fixture) {
     if ($running -ne (Get-ServiceProcess $core) -or $helper -ne (Get-ServiceProcess 'RelaxKonOSPrivilegedHelper') -or
         (Get-FileHash $fixture).Hash -cne $hash) { throw 'Unexpected change during refusal.' }
 }
-if ($CertificateMaterial) {
+if ($ComposeStorage) {
+    $managed = Join-Path $root 'managed'
+    if (!(Test-Path -LiteralPath $managed)) { New-Item -ItemType Directory -Path $managed | Out-Null }
+    Assert-PlainDirectory $managed
+    $catalog = Join-Path $managed 'compose.yml'
+} elseif ($CertificateMaterial) {
     $catalog = Join-Path $root 'nginx-private.key'
 } else {
     foreach ($backup in (Join-Path $dir 'backup-recovery'), (Join-Path $base 'backups')) {
@@ -204,6 +221,14 @@ if (!$restored.installed -or $restored.installationId -cne $ExpectedInstallation
 Assert-Review $false
 "PASS stable identity and preserved $blocker still blocked purge after reinstall"
 Remove-Item -LiteralPath $catalog
+if ($ComposeStorage) {
+    [IO.Directory]::Delete($managed)
+    $preview = Join-Path $root 'preview'
+    if (Test-Path -LiteralPath $preview) {
+        Assert-PlainDirectory $preview
+        [IO.Directory]::Delete($preview)
+    }
+}
 [IO.Directory]::Delete($root)
 [IO.Directory]::Delete($base)
 Assert-Review $true

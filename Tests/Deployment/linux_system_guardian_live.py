@@ -1274,7 +1274,8 @@ def verify_custom_deployment_root():
     settings = directory/'deployment-root.env'
     with settings.open('x') as stream:
         stream.write('ApplicationDeployments__RootDirectory=data/custom/history\n'
-                     'BackupRecovery__RootDirectory=data/custom/backups\n')
+                     'BackupRecovery__RootDirectory=data/custom/backups\n'
+                     f'DockerCompose__DataDirectory={data}/server/custom/stacks\n')
     with override.open('x') as stream:
         stream.write(f'[Service]\nEnvironmentFile={settings}\n')
     try:
@@ -1283,6 +1284,7 @@ def verify_custom_deployment_root():
         try:
             assert db.execute('SELECT relative_path FROM application_deployment_roots ORDER BY relative_path').fetchall() == [
                 ('server/custom/backups',), ('server/custom/history',)]
+            assert db.execute('SELECT relative_path FROM docker_compose_roots').fetchall() == [('server/custom/stacks',)]
         finally:
             db.close()
     finally:
@@ -1314,6 +1316,22 @@ def verify_custom_deployment_root():
         fixture.unlink()
         objects.rmdir()
         backup.rmdir()
+    stacks = data/'server/custom/stacks'
+    managed = stacks/'managed'
+    managed.mkdir(parents=True, exist_ok=True)
+    project = managed/'fixture.yml'
+    with project.open('xb') as stream:
+        stream.write(b'services: {}\n')
+    denial = remove('--remove-data', '--keep-guardian', expect=66)
+    assert 'purge-blocked retained=docker.custom-compose.sources. Data was preserved.' in denial.splitlines()
+    assert pid('server') == running and pid('guardian') == previous_guardian and not marker.exists()
+    assert project.read_bytes() == b'services: {}\n'
+    project.unlink()
+    managed.rmdir()
+    if (stacks/'preview').exists():
+        (stacks/'preview').rmdir()
+    stacks.rmdir()
+    print('PASS LinuxSystem previous Compose source after reset blocked purge before Core and Guardian shutdown')
     root.parent.rmdir()
     print('PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown')
 
