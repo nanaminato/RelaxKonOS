@@ -63,6 +63,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                     print("FAIL backup check", code)
             if route == "privileged/elevation":
                 raise RuntimeError(f"Elevation failed: {json.loads(raw).get('problemCode')}")
+            if route.startswith("proxy-subscriptions/"):
+                raise RuntimeError(f"Anonymous subscription response {resp.status}, expected {expected}")
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
         if route.startswith(("browser/bookmarks/removal/", "browser/bookmarks/uninstall/", "tunnels/uninstall/")) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
@@ -995,7 +997,61 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
                 api(credentials + "/uninstall/receipts/" + selected["planId"], expected=404)
                 owner, = api(principals)
                 assert owner["id"] == sibling["principalId"] and owner["credentialCount"] == 1
+                subscriptions = base + "subscriptions"
+                issue = dict(credentialId=sibling["id"], formats=["uri"])
+                if "subscription" in expected:
+                    grant = expected["subscription"]
+                    receipt = api(subscriptions + "/uninstall/receipts/" + grant["planId"])
+                    assert receipt == dict(planId=grant["planId"], subscriptionId=grant["subscriptionId"])
+                    for kind in (credentials, principals):
+                        api(kind + "/uninstall/receipts/" + grant["planId"], expected=404)
+                    draft_key = expected["issueKey"]
+                    api(subscriptions, issue, 400, expected_problem="proxy_server.subscription_not_found")
+                    assert api(subscriptions) == [expected["untouched"]]
+                    print("PASS LinuxSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall", flush=True)
+                    raise SystemExit(0)
                 print("PASS LinuxSystem principal removal receipt, credential receipt and owner survived second reinstall", flush=True)
+                assert not api(subscriptions)
+                issued = []
+                for _ in range(3):
+                    draft_key = str(uuid.uuid4())
+                    _, wire = api(subscriptions, issue, 201, return_wire=True)
+                    item = json.loads(wire)
+                    assert item["token"] and not item["subscription"]["removalRevision"]
+                    issued.append((item["subscription"], draft_key, "proxy-subscriptions/" + item["token"] + "/uri"))
+                (online, key, link), (offline, offline_key, _), (untouched, _, _) = issued
+                for row in (online, offline):
+                    path = subscriptions + "/" + row["id"]
+                    api(path + "/uninstall/review", expected=409, method="POST")
+                    mutation(path, None, "DELETE")
+                rows = {row["id"]: row for row in api(subscriptions)}
+                assert rows[untouched["id"]] == untouched
+                path = subscriptions + "/" + online["id"] + "/removal/apply"
+                revision = rows[online["id"]]["removalRevision"]
+                api(path, dict(confirmed=False, expectedRevision=revision), 400)
+                mutation(path, dict(confirmed=True, expectedRevision=revision))
+                draft_key = key
+                api(subscriptions, issue, 400, expected_problem="proxy_server.subscription_not_found")
+                api(link, expected=404)
+                assert len(api(subscriptions)) == 2
+                print("PASS LinuxSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied", flush=True)
+                root = subscriptions + "/" + offline["id"] + "/uninstall/"
+
+                def approve_subscription():
+                    review = api(root + "review", method="POST")
+                    assert review["subscriptionId"] == offline["id"] and review["credentialId"] == sibling["id"]
+                    assert review["removalRevision"] == rows[offline["id"]]["removalRevision"]
+                    api(root + "authorize", dict(confirmed=False, review=review), 400)
+                    grant = api(root + "authorize", dict(confirmed=True, review=review))
+                    assert grant["planId"] == review["planId"] and grant["subscriptionId"] == offline["id"]
+                    assert re.fullmatch("ins-" + offline["id"].replace("-", "") + "-[a-f0-9]{64}", grant["authorizationId"])
+                    return grant
+
+                cancelled = approve_subscription()["authorizationId"]
+                api(principals + "/uninstall/revoke", dict(authorizationId=cancelled), 400)
+                api(subscriptions + "/uninstall/revoke", dict(authorizationId=cancelled), 204)
+                expected.update(subscription=approve_subscription(), cancelled=cancelled, issueKey=offline_key, untouched=untouched)
+                record.write_text(json.dumps(expected))
                 raise SystemExit(0)
             if "certificate" in expected:
                 api(principals + "/uninstall/receipts/" + expected["plan"], expected=404)
@@ -1074,7 +1130,8 @@ if sys.argv[3:] in (["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-rec
             stale = offer_leaf(linked)
             extra.update(linked=linked_id, fingerprint=linked["fingerprintSha256"], stale=stale["authorizationId"])
         inbound = str(uuid.uuid4())
-        mutation(base + "configuration", dict(expectedRevision=0, inbounds=[dict(id=inbound, name="Draft",
+        mutation(base + "configuration", dict(expectedRevision=0, subscriptionBaseUrl="https://subs.example.com",
+                 inbounds=[dict(id=inbound, name="Draft",
                  protocol="trojan", listenAddress="127.0.0.1", listenPort=24443, publicHost="proxy.example.com",
                  publicPort=24443, serverName="proxy.example.com", certificateId=linked_id, enabled=False)]), "PUT")
         if combined:

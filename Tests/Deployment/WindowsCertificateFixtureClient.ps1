@@ -26,7 +26,10 @@ function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body
         }
         if ($OperationKey) { $request.Headers.Add('Idempotency-Key', $OperationKey) }
         $response = $http.Send($request)
-        if ([int]$response.StatusCode -ne $Expected) { throw "Unexpected status at $Route $($response.StatusCode)" }
+        if ([int]$response.StatusCode -ne $Expected) {
+            if ($Route -clike 'proxy-subscriptions/*') { throw 'Unexpected anonymous subscription response.' }
+            throw "Unexpected status at $Route $($response.StatusCode)"
+        }
         if ($ExpectedProblem) {
             $problem = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
             if ($problem.problemCode -cne $ExpectedProblem) { throw "Unexpected problem at $Route" }
@@ -35,7 +38,7 @@ function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body
             (!$response.Headers.CacheControl.NoStore -or 'no-referrer' -notin $response.Headers.GetValues('Referrer-Policy'))) {
             throw 'Missing private response headers.'
         }
-        if ($Expected -in 200,202) {
+        if ($Expected -in 200,202 -or ($Expected -eq 201 -and $Route -ceq "proxy-server/subscriptions")) {
             $json = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             if ($RawJson) { return $json }
             return $json | ConvertFrom-Json

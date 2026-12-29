@@ -516,7 +516,7 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 代理用户客户端专项使用 Linux 隔离引导参数 `--principal-desktop` 或 `--principal-android`，驱动 `linux_uninstall_clients.py` 的 `kind` 取 `principal`。Windows 系统版桌面脚本使用 `-ExerciseInboundDesktopOnly -InboundPrincipal`，移动端驱动 `android_system_handoff.py` 使用 `--kind principal`。两种系统版均使用独立测试账号和引导证书。验收要求卸载后代理用户回执只对应选中记录，两条凭据和原使用者均保留。
 
-Windows 系统版联合验收在空白隔离虚拟机运行下述脚本的 `-ExerciseInboundUninstallOnly` 场景。Linux 系统版使用隔离引导脚本的 `--inbound-uninstall`。两个场景先用合成授权和不存在的测试数据目录调用包内协调器。核对顺序正确但没有授权记录时退出 66，入站排在证书之前、隧道排在代理之前或同一订阅重复选择时退出 64，均无计划输出且服务进程保持不变。随后生成两张自签名证书和禁用的入站草稿，先检查旧授权和旧删除评审失效，再验证未被引用的证书与一条凭据联合卸载。重装后检查在线删除和关联账户变化，单独授权移除一条无凭据的代理用户，再次重装后核对两类入站回执与保留的归属关系。
+Windows 系统版联合验收在空白隔离虚拟机运行下述脚本的 `-ExerciseInboundUninstallOnly` 场景。Linux 系统版使用隔离引导脚本的 `--inbound-uninstall`。两个场景先用合成授权和不存在的测试数据目录调用包内协调器。核对顺序正确但没有授权记录时退出 66，入站排在证书之前、隧道排在代理之前或同一订阅重复选择时退出 64，均无计划输出且服务进程保持不变。随后生成两张自签名证书和禁用的入站草稿，先检查旧授权和旧删除评审失效，再验证未被引用的证书与一条凭据联合卸载。重装后检查在线删除和关联账户变化，单独授权移除一条无凭据的代理用户，再次重装后核对两类入站回执与保留的归属关系。同一凭据签发三条订阅，其中两条撤销。在线删除第一条，再由卸载器单独移除第二条。第三次重装后核对原签发键失效、第三条订阅和凭据不变，按类型查询三份入站回执。
 
 Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <已解压的完整包> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。同目录放置 `WindowsCertificateFixtureClient.ps1`。该脚本会创建临时本地管理员、安装回环 HTTPS 服务，按指纹校验 Kestrel 换绑，检查旧评审、授权撤销和重放，执行保留卸载并重装。验证回执和另一张证书后，单独在线删除剩余测试证书并清空测试安装。
 

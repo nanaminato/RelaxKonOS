@@ -2074,7 +2074,7 @@ function Test-InboundCredentialUninstall {
             $stale = Offer-Leaf $linked
         }
         $inbound = [guid]::NewGuid()
-        Invoke-Draft PUT proxy-server/configuration @{expectedRevision=0; inbounds=@(@{
+        Invoke-Draft PUT proxy-server/configuration @{expectedRevision=0; subscriptionBaseUrl='https://subs.example.com'; inbounds=@(@{
             id=$inbound;name='P5 Draft';protocol='trojan';listenAddress='127.0.0.1';listenPort=24443
             publicHost='proxy.example.com';publicPort=24443;serverName='proxy.example.com'
             certificateId=$linkedId;enabled=$false
@@ -2341,6 +2341,85 @@ function Test-InboundCredentialUninstall {
                 $saved.planId -cne $handoff.planId -or $saved.principalId -ne $spare.id -or
                 $prior.planId -cne $accepted.planId -or $prior.credentialId -ne $target.id) { throw 'Lost principal evidence.' }
             Write-Output 'PASS WindowsSystem principal removal receipt, credential receipt and owner survived second reinstall'
+            $subscriptions = 'proxy-server/subscriptions'
+            if (Invoke-CertificateFixtureRequest GET $subscriptions) { throw 'Expected no subscriptions.' }
+            $issue = @{credentialId=$other.id;formats=@('uri')}
+            $onlineKey = [guid]::NewGuid()
+            $offlineKey = [guid]::NewGuid()
+            $online = Invoke-CertificateFixtureRequest POST $subscriptions $issue 201 $onlineKey
+            $offline = Invoke-CertificateFixtureRequest POST $subscriptions $issue 201 $offlineKey
+            $keptSub = (Invoke-CertificateFixtureRequest POST $subscriptions $issue 201 ([guid]::NewGuid())).subscription
+            foreach ($issued in $online,$offline) {
+                if (!$issued.token -or $issued.subscription.removalRevision) { throw 'Invalid subscription issue.' }
+                $path = "$subscriptions/$($issued.subscription.id)"
+                Invoke-CertificateFixtureRequest POST "$path/uninstall/review" $null 409
+                Invoke-Draft DELETE $path @{}
+            }
+            $rows = @(Invoke-CertificateFixtureRequest GET $subscriptions)
+            $onlineRow = $rows | Where-Object id -eq $online.subscription.id
+            $offlineRow = $rows | Where-Object id -eq $offline.subscription.id
+            if ($rows.Count -ne 3 -or !$onlineRow.revoked -or !$offlineRow.revoked) { throw 'Missing revoked records.' }
+            $path = "$subscriptions/$($onlineRow.id)/removal/apply"
+            Invoke-CertificateFixtureRequest POST $path @{confirmed=$false;expectedRevision=$onlineRow.removalRevision} 400 ([guid]::NewGuid())
+            Invoke-Draft POST $path @{confirmed=$true;expectedRevision=$onlineRow.removalRevision}
+            Invoke-CertificateFixtureRequest POST $subscriptions $issue 400 $onlineKey proxy_server.subscription_not_found
+            Invoke-CertificateFixtureRequest GET "proxy-subscriptions/$($online.token)/uri" $null 404
+            if (@(Invoke-CertificateFixtureRequest GET $subscriptions).Count -ne 2) { throw 'Unexpected subscription count.' }
+            Write-Output 'PASS WindowsSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied'
+            function Request-SubscriptionGrant {
+                $root = "$subscriptions/$($offlineRow.id)/uninstall"
+                $review = Invoke-CertificateFixtureRequest POST "$root/review"
+                if ($review.subscriptionId -ne $offlineRow.id -or $review.credentialId -ne $other.id -or
+                    $review.removalRevision -cne $offlineRow.removalRevision) { throw 'Invalid subscription review.' }
+                Invoke-CertificateFixtureRequest POST "$root/authorize" @{confirmed=$false;review=$review} 400
+                $grant = Invoke-CertificateFixtureRequest POST "$root/authorize" @{confirmed=$true;review=$review}
+                if ($grant.planId -cne $review.planId -or $grant.subscriptionId -ne $offlineRow.id -or
+                    $grant.authorizationId -cnotmatch ('^ins-' + ([guid]$offlineRow.id).ToString('N') + '-[a-f0-9]{64}$')) {
+                    throw 'Incorrect subscription grant.'
+                }
+                return $grant
+            }
+            $cancel = @{authorizationId=(Request-SubscriptionGrant).authorizationId}
+            Invoke-CertificateFixtureRequest POST "$principals/uninstall/revoke" $cancel 400
+            Invoke-CertificateFixtureRequest POST "$subscriptions/uninstall/revoke" $cancel 204
+            $subGrant = Request-SubscriptionGrant
+        } finally { $http.Dispose() }
+        Assert-Blocked @{InboundAuthorization=$cancel.authorizationId} 'Business approval or purge blocked.'
+        Assert-Blocked @{InboundAuthorization=$subGrant.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid inbound approval or uninstall mode.'
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -InboundAuthorization $subGrant.authorizationId |
+            Where-Object { "$_" -clike 'uninstall-execution *' })
+        Assert-Removed
+        if ($lines.Count -ne 1 -or $lines[0] -match 'ins-|inc-|inp-|crt-') { throw 'Invalid subscription removal report.' }
+        $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
+        if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne ('proxy.inbound-subscriptions.' + ([guid]$offlineRow.id).ToString('N'))) {
+            throw 'Incorrect subscription target.'
+        }
+        Install-Candidate
+        if ((Read-Identity)[0] -cne $original[0]) { throw 'Identity changed after subscription removal.' }
+        Assert-Blocked @{InboundAuthorization=$subGrant.authorizationId} 'Business approval or purge blocked.'
+        Write-Output 'PASS WindowsSystem subscription cancellation, purge refusal, stage six identity and replay'
+        Assert-TestListener
+        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+        try {
+            $null = Connect-CertificateFixture $credential
+            $saved = Invoke-CertificateFixtureRequest GET "$subscriptions/uninstall/receipts/$($subGrant.planId)"
+            foreach ($kind in $principals,$base) {
+                Invoke-CertificateFixtureRequest GET "$kind/uninstall/receipts/$($subGrant.planId)" $null 404
+            }
+            $prior = Invoke-CertificateFixtureRequest GET "$base/uninstall/receipts/$($accepted.planId)"
+            $earlier = Invoke-CertificateFixtureRequest GET "$principals/uninstall/receipts/$($handoff.planId)"
+            Invoke-CertificateFixtureRequest POST $subscriptions $issue 400 $offlineKey proxy_server.subscription_not_found
+            Invoke-CertificateFixtureRequest GET "proxy-subscriptions/$($offline.token)/uri" $null 404
+            $siblings = @(Invoke-CertificateFixtureRequest GET $base)
+            $remaining = @(Invoke-CertificateFixtureRequest GET $subscriptions)
+            if ($saved.planId -cne $subGrant.planId -or $saved.subscriptionId -ne $offlineRow.id -or
+                $prior.credentialId -ne $target.id -or $earlier.principalId -ne $spare.id -or
+                $siblings.Count -ne 1 -or $siblings[0].id -ne $other.id -or $siblings[0].principalId -ne $owner.id -or
+                $remaining.Count -ne 1 -or ($remaining[0] | ConvertTo-Json -Compress) -cne ($keptSub | ConvertTo-Json -Compress)) {
+                throw 'Unexpected subscription receipt or retained records.'
+            }
+            Write-Output 'PASS WindowsSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall'
         } finally { $http.Dispose() }
     }
     # End product verification before disposing of the isolated, synthetic ledger.
