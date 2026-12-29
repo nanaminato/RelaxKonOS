@@ -1,0 +1,7 @@
+PASS: Ordinary backup traffic remains visible.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Never capture approval request or response bodies.
+PASS: Recorded requests replace the empty state with the request table.
