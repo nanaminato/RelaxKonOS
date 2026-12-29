@@ -214,6 +214,7 @@ internal static class DeploymentRemovalChecks
 
         var current = request with { Review = await Review() };
         Check(current.Review.SecretVersionCount == 2);
+        OfflineDecision(environment, options, scope, current.Review, sample.Id);
         var receipt = await Apply(current);
         Check(receipt == await Apply(current) && receipt.PlanId == current.Review.PlanId);
         var reopened = new ApplicationDeploymentCatalogStore(environment, options);
@@ -228,6 +229,58 @@ internal static class DeploymentRemovalChecks
         Reject(() => reopened.FindReceipt(write));
         Reject(() => reopened.Create(app));
         Console.WriteLine("Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.");
+    }
+
+    private static void OfflineDecision(IHostEnvironment original, ApplicationDeploymentOptions options,
+        BusinessRemovalScope scope, CatalogRemovalReview review, Guid sibling)
+    {
+        var source = ApplicationDeploymentSecretStore.CatalogRoot(original, options);
+        foreach (var interrupt in new[] { false, true })
+        {
+            var home = new TestHostEnvironment(Directory.CreateDirectory(Path.Combine(original.ContentRootPath, "offline-" + interrupt)).FullName);
+            var server = Path.Combine(home.ContentRootPath, "data");
+            var root = Directory.CreateDirectory(DeploymentUninstallSelection.Root(server)).FullName;
+            foreach (var name in new[] { "catalog.json", "secrets.json", "operations.json" })
+                File.Copy(Path.Combine(source, name), Path.Combine(root, name));
+            var keys = DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(original.ContentRootPath, "keys")));
+            var catalog = new ApplicationDeploymentCatalogStore(home, options);
+            var secrets = new ApplicationDeploymentSecretStore(home, options, keys, catalog);
+            var history = new ApplicationDeploymentOperationStore(home, options);
+            var id = review.ApplicationId;
+            DeploymentUninstallSelection? captured = null;
+            secrets.WithDefinition(() => catalog.WithApplication(id, app =>
+            {
+                captured = catalog.PrepareUninstall(review, scope, secrets, history, new string('D', 64));
+                return app;
+            }));
+            var selection = captured!;
+            Check(selection.Matches(server) && selection.Ticket != null);
+            var started = false;
+            bool Commit(bool allowed) => ApplicationDeploymentCatalogStore.CommitUninstall(server, selection, scope,
+                () => allowed, () => started = true, () => { if (interrupt) throw new OperationCanceledException(); });
+            Check(!Commit(false) && !started);
+            var operations = Path.Combine(root, "operations.json");
+            var bytes = File.ReadAllBytes(operations);
+            File.AppendAllText(operations, " ");
+            Check(!Commit(true) && !started);
+            File.WriteAllBytes(operations, bytes);
+            Check(selection.Matches(server));
+            try { Check(Commit(true) && !interrupt); }
+            catch (OperationCanceledException) when (interrupt)
+            {
+                var blocked = new ApplicationDeploymentCatalogStore(home, options);
+                _ = new ApplicationDeploymentSecretStore(home, options, new EphemeralDataProtectionProvider(), blocked);
+                Reject(() => blocked.Find(id));
+                Check(secrets.Has(id, "TOKEN", 2));
+            }
+            Check(started && !Commit(true));
+            var reopened = new ApplicationDeploymentCatalogStore(home, options);
+            var store = new ApplicationDeploymentSecretStore(home, options, keys, reopened);
+            Check(reopened.Find(id) == null && reopened.Find(sibling) != null && !store.Has(id, "TOKEN", 2)
+                && store.Reveal(sibling, "TOKEN", 1) == "retained_secret"
+                && reopened.RemovalReceipt(id, review.PlanId, scope) != null);
+        }
+        Console.WriteLine("Deployment offline decision checked drift, authority loss, interrupted publication, key isolation and scoped receipt.");
     }
 
     private static void Check(bool condition)

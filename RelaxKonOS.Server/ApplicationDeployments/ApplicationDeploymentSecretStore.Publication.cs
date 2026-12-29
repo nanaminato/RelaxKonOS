@@ -26,7 +26,7 @@ internal sealed partial class ApplicationDeploymentSecretStore
 
     internal bool HasChanges => _draft is not null && _draft != _ledger;
 
-    private sealed record Publication(Guid Id, string Root, string? Before, string After, string Catalog, bool Published);
+    private sealed record Publication(Guid Id, string Root, string? Before, string After, string Catalog, bool Published, Guid? Retirement = null);
 
     private string Seal(Publication plan) => _publication.Protect(JsonSerializer.Serialize(plan, Json));
 
@@ -63,14 +63,15 @@ internal sealed partial class ApplicationDeploymentSecretStore
         }
     }
 
-    internal void RecoverPublication(string ticket, string catalog)
+    internal void RecoverPublication(string ticket, Func<Guid?, string> catalog)
     {
         var plan = JsonSerializer.Deserialize<Publication>(_publication.Unprotect(ticket), Json);
-        if (plan is null || plan.Id == Guid.Empty || plan.Catalog != catalog
+        if (plan is null || plan.Id == Guid.Empty || plan.Catalog != catalog(plan.Retirement)
             || !ApplicationDeploymentValidation.IsValidReference(plan.After, 64)
             || plan.Before != null && !ApplicationDeploymentValidation.IsValidReference(plan.Before, 64))
             throw new InvalidDataException();
-        Resolve(new PinnedDirectoryReader([_root]), plan);
+        if (plan.Retirement != null) FinishRetirement(_root, plan);
+        else Resolve(new PinnedDirectoryReader([_root]), plan);
     }
 
     // Reconcile both sides of the rename. Never infer rollback from a missing catalog or

@@ -390,7 +390,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         {
             if (_unavailable || _ledger.SecretPublication is not { } ticket) return;
             var settled = _ledger with { SecretPublication = null };
-            secrets.RecoverPublication(ticket, Stamp(settled));
+            secrets.RecoverPublication(ticket, id => id == null ? Stamp(settled) : RetirementStamp(settled, id.Value));
             Commit(settled);
         }
     }

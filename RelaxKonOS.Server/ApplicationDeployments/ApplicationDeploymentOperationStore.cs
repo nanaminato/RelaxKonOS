@@ -58,7 +58,7 @@ internal sealed class ApplicationDeploymentOperationStore
 
     public ApplicationDeploymentOperationStore(IHostEnvironment environment, ApplicationDeploymentOptions options)
     {
-        var root = Path.Combine(environment.ContentRootPath, options.RootDirectory);
+        var root = ApplicationDeploymentSecretStore.CatalogRoot(environment, options);
         _path = Path.Combine(root, "operations.json");
         try
         {
@@ -73,6 +73,18 @@ internal sealed class ApplicationDeploymentOperationStore
     }
 
     public static string Reference(string value) => ApplicationDeploymentValidation.Reference(value);
+    internal void RequireSnapshot(string root)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            var files = new Files.PinnedDirectoryReader([root]);
+            if (Path.Combine(root, "operations.json") != _path || files.Digest(_path, files.Identify(_path)) !=
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(_ledger, Json))))
+                throw new InvalidDataException();
+        }
+    }
+
     public static bool Active(DeploymentOperationDto operation) =>
         operation.State is DeploymentOperationState.Queued or DeploymentOperationState.Running;
 

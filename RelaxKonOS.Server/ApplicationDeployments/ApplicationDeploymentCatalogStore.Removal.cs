@@ -52,15 +52,20 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         ApplicationDeploymentSecretStore secrets)
     {
         if (!Monitor.IsEntered(_gate)) throw new InvalidOperationException();
+        CommitChange(WithoutInstance(_ledger, receipt, scope), secrets);
+    }
+
+    private static Ledger WithoutInstance(Ledger current, CatalogRemovalReceipt receipt, BusinessRemovalScope scope)
+    {
         var id = receipt.ApplicationId;
-        var retired = _ledger.Receipts.Where(r => r.Application.Id == id).Select(r => r.Write.KeyReference).ToArray();
-        CommitChange(_ledger with
+        var retired = current.Receipts.Where(r => r.Application.Id == id).Select(r => r.Write.KeyReference).ToArray();
+        return current with
         {
-            Applications = [.. _ledger.Applications.Where(a => a.Id != id)],
-            Revisions = [.. _ledger.Revisions.Where(r => r.ApplicationId != id)],
-            Receipts = [.. _ledger.Receipts.Where(r => r.Application.Id != id)],
-            Removals = [.. _ledger.Removals ?? [], new Removal(receipt, scope.UserId, scope.WorkspaceId, retired)]
-        }, secrets);
+            Applications = [.. current.Applications.Where(a => a.Id != id)],
+            Revisions = [.. current.Revisions.Where(r => r.ApplicationId != id)],
+            Receipts = [.. current.Receipts.Where(r => r.Application.Id != id)],
+            Removals = [.. current.Removals ?? [], new Removal(receipt, scope.UserId, scope.WorkspaceId, retired)]
+        };
     }
 }
 
