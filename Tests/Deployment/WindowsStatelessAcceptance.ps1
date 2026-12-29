@@ -17,6 +17,7 @@ param(
     [switch] $ExerciseBackupCustomOnly,
     [switch] $ExerciseBackupLockedOnly,
     [switch] $ExerciseProxyUninstallOnly,
+    [switch] $ExerciseProxyAndroidOnly,
     [switch] $ExerciseTunnelUninstallOnly,
     [ValidateSet('definition','profile')][string] $ExerciseTunnelAndroid,
     [switch] $ExerciseProxyDesktopOnly,
@@ -37,7 +38,7 @@ if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows 
 $desktopRecords = $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $exerciseNginx = $ExerciseNginxOnly -or $ExerciseRunningNginxOnly
 $exerciseBackup = $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
-$exerciseRecords = $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseRecords = $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and ($Mode -ne 'windowsSystem' -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -67,7 +68,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
+if ($ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires the private Android acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -1409,7 +1410,7 @@ if ($exerciseRecords) {
     $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
     if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
     $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-    if ($ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+    if ($ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
     $secure = ConvertTo-SecureString $secret -AsPlainText -Force
     $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     $headers = @{}
@@ -1693,7 +1694,22 @@ if ($exerciseRecords) {
             return
         }
         $receiptId = $null
-        if ($ExerciseProxyUninstallOnly) { Import-AcceptanceSqlite }
+        if ($ExerciseProxyUninstallOnly -or $ExerciseProxyAndroidOnly) { Import-AcceptanceSqlite }
+        function New-OrphanSubscription {
+            $orphan = [guid]::NewGuid().ToString('D')
+            $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$data\server\relaxkonos.db;Mode=ReadWrite;Pooling=False")
+            try {
+                $db.Open()
+                $insert = $db.CreateCommand()
+                $insert.CommandText = @"
+INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at)
+VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+"@
+                if ($insert.ExecuteNonQuery() -ne 1) { throw 'Subscription fixture missing.' }
+            } finally { $db.Dispose() }
+            return $orphan
+        }
+
         $previous = '[]'
         foreach ($purge in @($false,$true)) {
             if ($desktopRecords) {
@@ -1742,6 +1758,77 @@ if ($exerciseRecords) {
             $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
             $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
             $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+            if ($ExerciseProxyAndroidOnly) {
+                if (!$purge) {
+                    $orphan = New-OrphanSubscription
+                    $selected = Invoke-BookmarkTest 'proxy/profiles' '{"name":"Selected","engineId":"mihomo"}' 201 | ConvertFrom-Json
+                    $other = Invoke-BookmarkTest 'proxy/profiles' '{"name":"Other","engineId":"mihomo"}' 201 | ConvertFrom-Json
+                    if ($selected.isActive -or $other.isActive -or !$other.id -or !$selected.id -or $selected.id -ceq $other.id) {
+                        throw 'Expected two inactive profiles.'
+                    }
+                    Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
+                    $headers.Clear()
+                    Assert-TestListener
+                    [Console]::WriteLine("MOBILE $port $accountName $($selected.id) $orphan")
+                    $reply = [Console]::ReadLine()
+                    $subHex = ([guid]$orphan).ToString('N')
+                    $draftHex = ([guid]$selected.id).ToString('N')
+                    $pair = "(sub-$subHex-[a-f0-9]{64}) (prf-$draftHex-[a-f0-9]{64})"
+                    if ($reply -cnotmatch "\A(uplan-[a-f0-9]{32}) (uplan-[a-f0-9]{32}) $pair $pair\z" -or
+                        $Matches[1] -ceq $Matches[2] -or $Matches[3] -ceq $Matches[5] -or $Matches[4] -ceq $Matches[6]) {
+                        throw 'Unexpected Android proxy response.'
+                    }
+                    $plans = @($Matches[1],$Matches[2])
+                    $revoked = @($Matches[3],$Matches[4])
+                    $codes = $Matches[5] + ',' + $Matches[6]
+                    Assert-TestListener
+                    foreach ($code in $revoked) { Assert-Blocked @{ProxyAuthorizations=$code} 'Business approval or purge blocked.' }
+                    Assert-Blocked @{ProxyAuthorizations=$codes;RemoveData=$true;ConfirmRemoveData=$true} 'Business approval or purge blocked.'
+                    Write-Output 'PASS WindowsSystem both revoked Android codes and incomplete purge blocked before stop'
+                    $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -ProxyAuthorizations $codes | Where-Object { "$_" -clike 'uninstall-execution *' })
+                    [Console]::WriteLine('MOBILE REMOVED')
+                    if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android proxy dialog did not close.' }
+                    Assert-Removed
+                    if ($lines.Count -ne 1) { throw 'Missing proxy receipt.' }
+                    $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+                    if (!$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
+                        $result.completed[3].targetId -cne "proxy.subscriptions.$subHex" -or
+                        $result.completed[4].stage -cne 'ProcessExplicitBusinessData' -or
+                        $result.completed[4].targetId -cne "proxy.profiles.$draftHex" -or
+                        $result.completed[5].stage -cne 'RemovePrograms') { throw 'Wrong proxy handoff order.' }
+                    $audit = @(Get-Content -LiteralPath "$data\Proxy\state\proxy-audit.jsonl" | ConvertFrom-Json |
+                        Where-Object { $_.planId -cin $plans })
+                    if (($audit.planId -join ',') -cne (@($plans[0],$plans[0],$plans[1],$plans[1]) -join ',') -or
+                        ($audit.result -join ',') -cne 'started,succeeded,started,succeeded') { throw 'Unexpected proxy audit.' }
+                    Write-Output 'PASS WindowsSystem Android orphan then profile removed at stage six with ordered audits'
+                    Install-Candidate
+                    if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+                    Assert-Blocked @{ProxyAuthorizations=$codes} 'Business approval or purge blocked.'
+                    continue
+                }
+                $subReceipt = Invoke-BookmarkTest "proxy/subscriptions/removal/receipts/$($plans[0])" '' 200 GET | ConvertFrom-Json
+                $draftReceipt = Invoke-BookmarkTest "proxy/profiles/removal/receipts/$($plans[1])" '' 200 GET | ConvertFrom-Json
+                $left = @(Invoke-BookmarkTest 'proxy/profiles' '' 200 GET | ConvertFrom-Json)
+                if ($subReceipt.planId -cne $plans[0] -or $subReceipt.subscriptionId -cne $orphan -or !$subReceipt.profileMissing -or
+                    $draftReceipt.planId -cne $plans[1] -or $draftReceipt.profileId -cne $selected.id -or
+                    $draftReceipt.revision -ne $selected.revision -or $left.Count -ne 1 -or $left[0].id -cne $other.id -or
+                    $left[0].revision -ne $other.revision -or (Invoke-BookmarkTest 'proxy/subscriptions/removal/orphans' '' 200 GET) -cne '[]') {
+                    throw 'Unexpected proxy receipt or neighbour.'
+                }
+                Write-Output 'PASS WindowsSystem same identity, both receipts and neighbour verified after reinstall, replay refused'
+                $path = "proxy/profiles/$($other.id)/removal"
+                $review = Invoke-BookmarkTest "$path/review" ''
+                $body = '{"review":' + $review + ',"confirmedProfileId":"' + $other.id + '"}'
+                $removed = Invoke-BookmarkTest "$path/apply" $body | ConvertFrom-Json
+                if ($removed.profileId -cne $other.id -or (Invoke-BookmarkTest 'proxy/profiles' '' 200 GET) -cne '[]') {
+                    throw 'Remaining profile was not removed.'
+                }
+                & $uninstall @options -ExpectedInstallationId $original[0] -RemoveComponents mihomo -RemoveData -ConfirmRemoveData | Out-Null
+                Assert-Removed
+                if (Test-Path -LiteralPath $data) { throw 'Surviving platform data.' }
+                Write-Output 'PASS WindowsSystem isolated proxy cleanup and confirmed purge'
+                continue
+            }
             if ($ExerciseTunnelAndroid) {
                 $profileOnly = $ExerciseTunnelAndroid -eq 'profile'
                 $targetKind = if ($profileOnly) { 'tunnels.profiles' } else { 'tunnels.definitions' }
@@ -1920,17 +2007,7 @@ if ($exerciseRecords) {
                     }
                     Write-Output 'PASS reinstalled Windows Core verified both proxy receipts'
                 }
-                $orphan = [guid]::NewGuid().ToString('D')
-                $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$data\server\relaxkonos.db;Mode=ReadWrite;Pooling=False")
-                try {
-                    $db.Open()
-                    $insert = $db.CreateCommand()
-                    $insert.CommandText = @"
-INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at)
-VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
-"@
-                    if ($insert.ExecuteNonQuery() -ne 1) { throw 'Subscription fixture missing.' }
-                } finally { $db.Dispose() }
+                $orphan = New-OrphanSubscription
                 $inactive = Invoke-BookmarkTest 'proxy/profiles' '{"name":"Uninstall fixture","engineId":"mihomo"}' 201 | ConvertFrom-Json
                 if ($inactive.isActive -or !$inactive.id) { throw 'Expected inactive profile.' }
                 $items = @(@{Kind='profiles'; Id=$inactive.id; Field='ProfileId'},@{Kind='subscriptions'; Id=$orphan; Field='SubscriptionId'})

@@ -1,4 +1,4 @@
-"""Run isolated WindowsSystem backup or tunnel handoffs from an Android emulator.
+"""Run isolated WindowsSystem backup, proxy or tunnel handoffs from an Android emulator.
 
 Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD.
 Neither test credentials nor live authorization codes belong in argv or logs.
@@ -43,7 +43,9 @@ def run(args):
             "Install the isolated debug APK pair first")
 
     backup_case = args.kind == "backup"
-    scenario = "-ExerciseBackupAndroidOnly" if backup_case else "-ExerciseTunnelAndroid " + args.kind.split("-")[1]
+    proxy_case = args.kind == "proxy"
+    scenario = ("-ExerciseBackupAndroidOnly" if backup_case else "-ExerciseProxyAndroidOnly" if proxy_case else
+                "-ExerciseTunnelAndroid " + args.kind.split("-")[1])
     test = Path(__file__).with_name("WindowsStatelessAcceptance.ps1")
     digest = hashlib.sha256(test.read_bytes()).hexdigest()
     # The caller uploads the package, extracts it into bundle and verifies the tree on the test VM.
@@ -106,7 +108,7 @@ try {
                     print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
-                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("bdf-|tpf-|tdf-", line):
+                if re.fullmatch(r"PASS WindowsSystem [A-Za-z0-9 ,.-]+", line) and not re.search("bdf-|tpf-|tdf-|sub-|prf-", line):
                     print(line, flush=True)
                     passed.add(line)
 
@@ -122,7 +124,7 @@ try {
         guid = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
         require(re.fullmatch(guid, owner) and re.fullmatch(guid, record), "Invalid handoff target")
         if not backup_case:
-            require((owner == record) == (args.kind == "tunnel-profile"), "Unexpected tunnel type")
+            require((owner == record) == (args.kind == "tunnel-profile"), "Unexpected handoff target type")
         print("PASS WindowsSystem fresh fixture ready and prior control session closed", flush=True)
 
         with socket.socket() as temp:
@@ -144,13 +146,16 @@ try {
         else:
             raise RuntimeError("No health response")
 
-        name = ("rk-backup-" if backup_case else "rk-tunnel-") + secrets.token_hex(16)
+        name = ("rk-backup-" if backup_case else "rk-proxy-" if proxy_case else "rk-tunnel-") + secrets.token_hex(16)
         local = android("forward", "tcp:0", "localabstract:" + name)
         require(local.isdigit(), "Invalid ADB pipe")
         stack.callback(android, "forward", "--remove", "tcp:" + local)
         if backup_case:
             case = "app.relaxkonos.mobile.ui.manage.deployments.BackupHandoffReviewTest#windowsSystem"
             pipe = "backupPipe"
+        elif proxy_case:
+            case = "app.relaxkonos.mobile.ui.manage.proxy.ProxyUninstallHandoffReviewTest#system"
+            pipe = "proxyPipe"
         else:
             case = "app.relaxkonos.mobile.ui.manage.tunnels.TunnelUninstallHandoffReviewTest#system"
             pipe = "tunnelPipe"
@@ -178,10 +183,14 @@ try {
         for expected in ("LOGIN", "INVENTORY", "REVOKED"):
             require(stream.readline(100).strip() == expected.encode("ascii"), "Android step failed: " + expected)
             print("PASS Android " + expected, flush=True)
-        approval = stream.readline(190 if backup_case else 242).decode("ascii").strip()
+        approval = stream.readline(190 if backup_case else 487 if proxy_case else 242).decode("ascii").strip()
         suffix = record.replace("-", "") + "-[0-9a-f]{64}"
         if backup_case:
             require(re.fullmatch("uplan-[0-9a-f]{32} bdf-" + suffix, approval), "Invalid backup grant")
+        elif proxy_case:
+            pair = ["sub-" + suffix, "prf-" + owner.replace("-", "") + "-[0-9a-f]{64}"]
+            pattern = " ".join(["uplan-[a-f0-9]{32}"] * 2 + pair * 2)
+            require(re.fullmatch(pattern, approval) and len(set(approval.split())) == 6, "Invalid proxy approvals")
         else:
             code = ("tpf-" if owner == record else "tdf-") + suffix
             require(re.fullmatch(guid + " " + code + " " + code, approval) and len(set(approval.split())) == 3,
@@ -198,6 +207,10 @@ try {
         until(None)
         checks = (("sealed backup removed at stage six", "same identity, receipt and source",
                    "isolated fixture handoff and confirmed purge") if backup_case else
+                  ("both revoked Android codes and incomplete purge blocked before stop",
+                   "Android orphan then profile removed at stage six with ordered audits",
+                   "same identity, both receipts and neighbour verified after reinstall, replay refused",
+                   "isolated proxy cleanup and confirmed purge") if proxy_case else
                   ("revoked Android code and incomplete purge blocked before stop",
                    "Android " + args.kind.split("-")[1] + " removed at stage six, retained ciphertext unchanged",
                    "same identity, receipt and neighbour verified after reinstall, replay refused",
@@ -210,6 +223,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     for option in ("device", "host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "proxy", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())
