@@ -1,0 +1,7 @@
+PASS Windows x64 Server 562 ZIP SHA256 A138E6E64ED86ECFFB5056F5B387DECCDE837F1D3FE4D6488DC37F11FEE41782
+PASS ZIP entries match tested Server EXE, DLL, personal runtime and uninstall script, both scripts match source
+PASS: the personal server starts without inheriting deployment handles and keeps a verifiable runtime record.
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal

@@ -2,15 +2,26 @@
 # The apphost below is the test executable, under a fresh TEMP. It runs only
 # the real stop listener, approval lifecycle and a private SQLite fixture.
 [CmdletBinding()]
-param([string]$Bin = (Join-Path $PSScriptRoot '../Server/RelaxKonOS.Server.Tests/bin/Release/net10.0'))
+param(
+    [string]$Bin = (Join-Path $PSScriptRoot '../Server/RelaxKonOS.Server.Tests/bin/Release/net10.0'),
+    [string]$Bundle
+)
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or [Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture -ne 'X64') {
     throw 'Run with Windows x64 PowerShell.'
 }
 $Bin = (Resolve-Path -LiteralPath $Bin).Path
-$runtimeScript = (Resolve-Path (Join-Path $PSScriptRoot '../../deployment/windows/RelaxKonOSPersonalRuntime.ps1')).Path
+if ($Bundle) {
+    $Bundle = (Resolve-Path -LiteralPath $Bundle).Path
+    $deployment = Join-Path $Bundle 'deployment'
+    $coordinator = Join-Path $Bundle 'payload/windows/server/RelaxKonOS.Server.exe'
+} else {
+    $deployment = (Resolve-Path (Join-Path $PSScriptRoot '../../deployment')).Path
+    $coordinator = Join-Path $Bin 'RelaxKonOS.Server.exe'
+}
+$runtimeScript = Join-Path $deployment 'windows/RelaxKonOSPersonalRuntime.ps1'
 . $runtimeScript
-$path = (Resolve-Path (Join-Path $PSScriptRoot '../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1')).Path
+$path = Join-Path $deployment 'bootstrap/Uninstall-RelaxKonOS.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid uninstall script.' }
@@ -100,7 +111,6 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
         $runtime.executable = $exe
     }
     [IO.File]::WriteAllText($record,($runtime | ConvertTo-Json -Compress))
-    $coordinator = Join-Path $Bin 'RelaxKonOS.Server.exe'
     $argv = @('coordinate-user-uninstall',$revision,$retention,$choice,$program,$data,$componentBatch,$fixture.selection)
     $driver = New-TestProcess $coordinator $argv
     if ($FailedExit) {
