@@ -1,0 +1,29 @@
+PASS Windows ManagedRuntimes selected nonempty suites
+Managed runtime admission checks passed: 33
+Runtime archive checks passed: 78
+Runtime artifact preparation checks passed: 24
+Runtime archive transaction checks passed: 111
+Runtime version/native build checks passed: 102
+Mihomo data revision checks passed: 7
+Mihomo YAML/configuration policy checks passed: 33
+Runtime current authorization checks passed: 31
+Typed Mihomo authorization checks passed: 34
+Mihomo installation authority checks passed: 17
+Mihomo installation publication checks passed: 88
+Mihomo removal publication checks passed: 92
+Mihomo publication authority checks passed: 33
+Mihomo Server publication transaction checks passed: 113
+Mihomo profile publication checks passed: 23
+Mihomo default publication registration checks passed: 41
+Mihomo runtime HTTP checks passed: 61
+Runtime lifecycle boundary checks passed: 35
+Runtime installation coordinator checks passed: 47
+Managed runtime service checks passed: 16
+Runtime archive removal checks passed: 17
+Runtime recovery entry checks passed: 16
+Runtime configuration transaction checks passed: 106
+Runtime commit fresh observation checks passed: 29
+Runtime cancellation checks passed: 16
+Runtime dependency checks passed: 30
+Runtime download proxy/retry checks passed: 60
+Download proxy: trusted transport probe SKIPPED (this host has no per-process CA override)

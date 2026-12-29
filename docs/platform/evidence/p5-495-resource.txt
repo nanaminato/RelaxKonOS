@@ -1,0 +1,3 @@
+mr.tar.gz: OK
+PASS Mihomo GEO resource checks: 22
+exit 0

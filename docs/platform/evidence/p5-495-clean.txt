@@ -1,0 +1,18 @@
+PASS android LinuxSystem proxy LOGIN
+PASS android LinuxSystem proxy INVENTORY
+PASS android LinuxSystem proxy REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS two distinct inactive Mihomo profiles created over HTTP
+PASS proxy inventory and handoff did not register an installation
+PASS LinuxSystem refused both revoked codes and incomplete purge before stopping any service
+PASS system uninstall uplan-3e8e7411868d4a69800c8cc70b9292ec steps 7 keep False purge False
+PASS Android orphan then profile received ordered started and succeeded audits
+PASS original installation identity and proxy batch replay refused without stopping Core
+PASS reinstalled LinuxSystem matched both receipts, neighbour retained and removed separately
+PASS system uninstall uplan-0b2d0a98e81b4bbdb60573c045fb802c steps 6 keep False purge True
+PASS LinuxSystem clean proxy fixture purged without runtime remnants
+PASS LinuxSystem proxy client uninstall and cleanup
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+exit 0
+PASS private handoff directory removed
