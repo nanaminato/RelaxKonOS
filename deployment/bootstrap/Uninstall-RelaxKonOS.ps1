@@ -920,7 +920,9 @@ function Save-RetainedIdentity {
     if ($LASTEXITCODE -ne 0) { throw 'Could not protect retained deployment settings.' }
     $settings = [IO.File]::ReadAllText((Join-Path $activePayload 'server\appsettings.host.json')) | ConvertFrom-Json
     $identity = New-RetainedHostIdentity $settings $Mode
-    Write-InstallationFile (Join-Path $retainedDeployment 'appsettings.host.json') $identity
+    $identityFile = Join-Path $retainedDeployment 'appsettings.host.json'
+    Write-InstallationFile $identityFile $identity
+    return Get-FileStamp $identityFile
 }
 function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
     $versionsRoot = Join-Path $InstallRoot 'versions'
@@ -948,7 +950,7 @@ function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
 }
 function Remove-PlatformPrograms {
     # A last-minute refusal of data cleanup must leave the identity usable for reinstall.
-    Save-RetainedIdentity
+    $retainedDigest = Save-RetainedIdentity
     if ($Mode -eq 'windowsUser') {
         Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
         Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
@@ -964,6 +966,7 @@ function Remove-PlatformPrograms {
     $retained = [ordered]@{
         schemaVersion   = 1
         installed       = $false
+        retainedIdentitySha256 = $retainedDigest
         mode            = if ($state.mode) { [string]$state.mode } else { 'windowsSystem' }
         installationId  = [string]$state.installationId
         version         = [string]$state.version

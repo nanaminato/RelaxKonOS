@@ -39,9 +39,10 @@ try {
         }, $true)
         . ([scriptblock]::Create($def.Extent.Text))
     }
-    Save-RetainedIdentity
+    $digest = Save-RetainedIdentity
     $statePath = Join-Path $DataRoot 'install-state.json'
-    $retained = [ordered]@{ installed=$false; version='1.0' }
+    $retained = [ordered]@{ installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest
+        installationId='rki-0123456789abcdef0123456789abcdef' }
     $held = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
     $lock = [IO.File]::Open($held, 'Open', 'Read', 'Read')
     $blocked = $false
@@ -74,7 +75,30 @@ try {
     $record = Join-Path $DataRoot 'install-state.json'
     $identityFile = Join-Path $DataRoot 'deployment/appsettings.host.json'
     $identityBytes = [IO.File]::ReadAllText($identityFile)
-    [IO.File]::WriteAllText($record, 'retained-record')
+    $installer = [Management.Automation.Language.Parser]::ParseFile(
+        (Join-Path $repository 'deployment/bootstrap/Install-RelaxKonOS.ps1'), [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw 'Windows installer did not parse.' }
+    foreach ($name in @('Get-InstallStatePath','Read-InstallState','Open-RetainedIdentity')) {
+        $def = $installer.Find({ param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+        }, $true)
+        . ([scriptblock]::Create($def.Extent.Text))
+    }
+    $recordBytes = [IO.File]::ReadAllText($record)
+    $handle = Open-RetainedIdentity (Read-InstallState)
+    try {
+        $writeBlocked = $false
+        try { [IO.File]::WriteAllText($identityFile, 'changed') } catch [IO.IOException] { $writeBlocked = $true }
+        if (!$writeBlocked) { throw 'Identity changed during reinstall.' }
+    } finally { $handle.Dispose() }
+    [IO.File]::WriteAllText($record, 'broken')
+    try { Read-InstallState; throw 'Accepted damaged installation record.' }
+    catch { if ($_.Exception.Message -notlike 'Invalid installation record.*') { throw } }
+    [IO.File]::WriteAllText($record, $recordBytes)
+    [IO.File]::WriteAllText($identityFile, $identityBytes + ' ')
+    try { Open-RetainedIdentity (Read-InstallState); throw 'Accepted changed identity.' }
+    catch { if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw } }
+    [IO.File]::WriteAllText($identityFile, $identityBytes)
     foreach ($relative in @('zz-busy', 'deployment/zz-busy')) {
         $busy = Join-Path $DataRoot $relative
         $lock = [IO.File]::Open($busy, 'CreateNew', 'Write', 'Read')
@@ -89,13 +113,22 @@ try {
             # The root fixture can be enumerated before or after it.
             if (!$blocked -or ($relative -eq 'deployment/zz-busy' -and [IO.Directory]::Exists($serverData)) -or
                 ![IO.File]::Exists($record) -or ![IO.File]::Exists($identityFile) -or
-                [IO.File]::ReadAllText($record) -cne 'retained-record' -or
+                [IO.File]::ReadAllText($record) -cne $recordBytes -or
                 [IO.File]::ReadAllText($identityFile) -cne $identityBytes) {
                 throw "Partial data cleanup lost installation identity at $relative."
             }
         } finally { $lock.Dispose() }
         [IO.File]::Delete($busy)
     }
+    $lock = [IO.File]::Open($record, 'Open', 'Read', 'Read')
+    try {
+        try { Remove-PlatformChildren $DataRoot ''; throw 'Deleted locked installation record.' }
+        catch [IO.IOException] { if (($_.Exception.GetBaseException().HResult -band 65535) -ne 32) { throw } }
+        if ([IO.File]::Exists($identityFile)) { throw 'Final cleanup not reached.' }
+        try { Open-RetainedIdentity (Read-InstallState); throw 'Reused a retired identity.' }
+        catch { if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw } }
+    } finally { $lock.Dispose() }
+    Write-Output 'PASS Windows final record locked after key deletion, reinstall refused. Changed or malformed identity refused.'
     Remove-PlatformChildren $DataRoot ''
     if ([IO.Directory]::GetFileSystemEntries($DataRoot).Count) { throw 'Retry left platform data.' }
     Write-Output 'PASS: partial Windows purge preserves the record and identity until ordinary files are removed.'

@@ -1931,7 +1931,40 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
             Write-Output "PASS $Mode real sharing violation after database deletion, recovery unconfirmed $($failed.planId)"
         }
     }
-    $hostSettings = [IO.File]::ReadAllText("$deployment\appsettings.host.json") | ConvertFrom-Json
+    $identityFile = Join-Path $deployment 'appsettings.host.json'
+    if ((Get-FileHash -LiteralPath $identityFile).Hash -cne $record.retainedIdentitySha256) {
+        throw 'Retained identity was not bound to the uninstalled record.'
+    }
+    if ($ExercisePartialDataOnly) {
+        # Simulate the final missing file without discarding the fixture's only keys.
+        # Keep the original in the protected directory on the same volume.
+        $savedIdentity = Join-Path $deployment ('identity-' + [guid]::NewGuid().ToString('N'))
+        $beforeDigest = (Get-FileHash -LiteralPath $stateFile).Hash
+        function Assert-ReinstallBlocked {
+            try {
+                & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
+                throw 'Unexpected reinstall without the original identity.'
+            } catch {
+                if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw }
+            }
+            Assert-Removed
+            if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $beforeDigest -or
+                (Test-Path -LiteralPath "$data\server\relaxkonos.db")) { throw 'Refusal changed retained state.' }
+        }
+        [IO.File]::Move($identityFile, $savedIdentity)
+        try {
+            Assert-ReinstallBlocked
+            $changed = [IO.File]::ReadAllText($savedIdentity) | ConvertFrom-Json
+            $changed.Observability.InstanceId = [guid]::NewGuid().ToString()
+            [IO.File]::WriteAllText($identityFile, ($changed | ConvertTo-Json -Depth 10 -Compress))
+            Assert-ReinstallBlocked
+        } finally {
+            if ([IO.File]::Exists($identityFile)) { [IO.File]::Delete($identityFile) }
+            [IO.File]::Move($savedIdentity, $identityFile)
+        }
+        Write-Output "PASS $Mode missing or substituted retained identity blocked before any new service, program, database or record update"
+    }
+    $hostSettings = [IO.File]::ReadAllText($identityFile) | ConvertFrom-Json
     if ($hostSettings.Jwt.Secret -cne $original[1] -or $hostSettings.Observability.InstanceId -cne $original[2] -or
         $hostSettings.Observability.AuditHmacKey -cne $original[3]) { throw 'Lost host identity.' }
     Install-Candidate

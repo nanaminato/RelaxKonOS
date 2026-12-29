@@ -248,7 +248,9 @@ Linux 个人版在获准清空后先将安装登记更新为未安装，依次�
 
 Windows 若已移除平台服务并断开当前版本，安装登记会在递归清理程序目录前更新为未安装。此时若 `RemovePrograms` 的 `platform.binaries` 因共享冲突失败，清空数据不会执行。核对失败回执、服务、当前目录联接、安装 ID、所保留的主机身份和数据库。确认是原安装后，释放占用并用原版本发行包和原根目录重新安装。不要把部分删除的程序当作完整版本启动或用原计划重复清理。
 
-在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会清除测试数据库，验证安装 ID、JWT 密钥、实例 ID 与审计密钥是否仍可用于重装，再用新计划清空。此项不证明数据库可恢复。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，并在释放句柄后和同身份重装后分别核对 SQLite 完整性和随机测试标记。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可在主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
+Windows 卸载后，未安装状态的 `install-state.json` 用 `retainedIdentitySha256` 绑定同次保留的 `deployment/appsettings.host.json`。重装时两份文件需要匹配原安装模式和摘要，安装器持有只读句柄到操作结束。如果清空在删除身份文件后中断，即使主库已经删除，也会拒绝只用剩余登记重建身份。先按卸载回执核对剩余数据。需要沿用原身份时，从可信备份恢复这对文件，勿自行补写摘要。摘要用于检测文件错配，不证明备份来源。
+
+在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会清除测试数据库，验证移开或替换身份文件会阻断重装，再恢复原文件并验证安装 ID、JWT 密钥、实例 ID 与审计密钥是否仍可用于重装，再用新计划清空。此项不证明数据库可恢复。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，并在释放句柄后和同身份重装后分别核对 SQLite 完整性和随机测试标记。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可在主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
 
 ### Linux 个人版续跑
 

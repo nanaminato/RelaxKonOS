@@ -132,8 +132,45 @@ function Get-InstallStatePath { return (Join-Path $DataRoot 'install-state.json'
 
 function Read-InstallState {
     $path = Get-InstallStatePath
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $null }
-    try { return (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json) } catch { return $null }
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    try {
+        if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw [IO.InvalidDataException]::new() }
+        $state = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if ($state.installed -isnot [bool] -or $state.installationId -isnot [string] -or
+            $state.installationId -cnotmatch '\Arki-[0-9a-f]{32}\z') { throw [IO.InvalidDataException]::new() }
+        return $state
+    } catch { throw 'Invalid installation record. Inspect retained data before reinstalling.' }
+}
+
+# The final data cleanup can stop between deletion of the protected identity
+# and deletion of the installation record. Never reuse just half of the pair.
+function Open-RetainedIdentity($State) {
+    $directory = Join-Path $DataRoot 'deployment'
+    $path = Join-Path $directory 'appsettings.host.json'
+    if ($null -eq $State) {
+        if (Test-Path -LiteralPath $path) { throw 'Retained identity has no installation record.' }
+        return $null
+    }
+    $file = $null
+    try {
+        if ($State.installed -ne $false -or $State.mode -ne $Mode -or
+            $State.retainedIdentitySha256 -isnot [string] -or
+            $State.retainedIdentitySha256 -cnotmatch '\A[0-9A-F]{64}\z') { throw [IO.InvalidDataException]::new() }
+        foreach ($item in @($DataRoot, $directory, $path)) {
+            if ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) { throw [IO.InvalidDataException]::new() }
+        }
+        $file = [IO.File]::Open($path, 'Open', 'Read', 'Read')
+        if ((Get-FileHash -InputStream $file -Algorithm SHA256).Hash -cne $State.retainedIdentitySha256) { throw [IO.InvalidDataException]::new() }
+        $settings = [IO.File]::ReadAllText($path) | ConvertFrom-Json
+        if ($settings.Jwt.Secret -isnot [string] -or $settings.Jwt.Secret.Length -lt 32 -or
+            $settings.Observability.InstanceId -isnot [string] -or [guid]$settings.Observability.InstanceId -eq [guid]::Empty -or
+            $settings.Observability.AuditHmacKey -isnot [string] -or
+            [Convert]::FromBase64String($settings.Observability.AuditHmacKey).Length -lt 32) { throw [IO.InvalidDataException]::new() }
+        return $file
+    } catch {
+        if ($file) { $file.Dispose() }
+        throw 'Missing or changed retained identity. Restore the matching installation record and host identity before reinstalling.'
+    }
 }
 
 function Get-StateValue($State, [string] $Name) {
@@ -503,6 +540,7 @@ if ($CertificatePasswordFile) {
 # Do not wait on a stale plan or admit a reentrant invocation on this thread.
 $leaseScope = if ($Mode -eq 'windowsSystem') { 'System' } else { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
 $createdLease = $false
+$retainedIdentityHandle = $null
 $deploymentLease = [Threading.Mutex]::new($false, "Global\RelaxKonOS.Deployment.$leaseScope", [ref]$createdLease)
 try {
 if (-not $createdLease) { throw 'Another RelaxKonOS deployment is in progress.' }
@@ -549,6 +587,7 @@ if ($Action -eq 'install') {
     if ($existingState -and (Get-StateValue $existingState 'installed') -eq $true) {
         throw 'RelaxKonOS is already installed on this host; use -Action upgrade or -Action repair.'
     }
+    $retainedIdentityHandle = Open-RetainedIdentity $existingState
 } else {
     if (-not $existingState -or (Get-StateValue $existingState 'installed') -ne $true) {
         throw "RelaxKonOS is not installed on this host; -Action $Action is not available."
@@ -865,4 +904,7 @@ finally {
     }
     if ($temporaryDirectory -and (Test-Path -LiteralPath $temporaryDirectory)) { Remove-Item -LiteralPath $temporaryDirectory -Recurse -Force }
 }
-} finally { $deploymentLease.Dispose() }
+} finally {
+    if ($retainedIdentityHandle) { $retainedIdentityHandle.Dispose() }
+    $deploymentLease.Dispose()
+}
