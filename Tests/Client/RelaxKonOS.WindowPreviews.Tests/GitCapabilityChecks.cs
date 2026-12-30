@@ -59,6 +59,9 @@ internal static class GitCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => git.RemoveFavoriteAsync("fav_test", "revision"));
         await RejectAsync<UnauthorizedAccessException>(() => git.ListBuildHistoryAsync());
         await RejectAsync<UnauthorizedAccessException>(() => git.GetBuildOperationAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => git.ReviewBuildUninstallAsync(null!));
+        await RejectAsync<UnauthorizedAccessException>(() => git.AuthorizeBuildUninstallAsync(null!));
+        await RejectAsync<UnauthorizedAccessException>(() => git.RevokeBuildUninstallAsync("invalid"));
         await RejectAsync<UnauthorizedAccessException>(() => git.ReviewBuildHistoryRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => git.ApplyBuildHistoryRemovalAsync(null!));
         await RejectAsync<UnauthorizedAccessException>(() => git.GetBuildHistoryRemovalReceiptAsync("invalid"));
@@ -81,6 +84,7 @@ internal static class GitCapabilityChecks
         await git.DeleteCredentialAccountAsync("account");
         await BuildCredentialsAsync(git, transport);
         await BuildHistoryAsync(git, transport);
+        await BuildUninstallAsync(git, transport);
         transport.BeforeResponse = () => session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
@@ -309,6 +313,90 @@ internal static class GitCapabilityChecks
             throw new InvalidOperationException("Incorrect history receipt recovery.");
         transport.BuildRoute = null;
         Console.WriteLine("PASS Git build history by ID, running or changed target refused and lost receipt recovered without a second apply");
+    }
+
+    private static async Task BuildUninstallAsync(IServerGit git, GitTransport transport)
+    {
+        var credential = new GitBuildCredentialDto(Guid.NewGuid(), "fixture");
+        var operation = new GitBuildOperationDto(Guid.NewGuid(), "https://example.invalid/source.git", "refs/heads/main",
+            new string('a', 40), ".", "Dockerfile", "succeeded", null, "image", "id", DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow, ["internal-log"]);
+        var expected = new GitBuildUninstallTarget[]
+        {
+            new("git.history", operation.Id), new("git.credentials", credential.Id)
+        };
+        foreach (var scenario in new[] { "cancel", "invalid", "lost-access", "partial", "revoke-failed", "ok" })
+        {
+            var reviews = new List<GitBuildUninstallReview>();
+            var issued = new List<string>();
+            var revoked = new List<string>();
+            var shown = 0;
+            var current = true;
+            var confirmed = false;
+            static HttpResponseMessage Ok(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+            transport.BuildRoute = async request =>
+            {
+                var path = request.RequestUri!.PathAndQuery;
+                if (request.Method == HttpMethod.Get && path == GitApiRoutes.Builds)
+                    return Ok(new[] { operation, operation with { Id = Guid.NewGuid(), State = "running", FinishedAt = null } });
+                if (request.Method == HttpMethod.Get && path == GitApiRoutes.BuildCredentials) return Ok(new[] { credential });
+                if (request.Method != HttpMethod.Post) throw new InvalidOperationException();
+                if (path == GitApiRoutes.BuildUninstallReview)
+                {
+                    var target = await request.Content!.ReadFromJsonAsync<GitBuildUninstallTarget>();
+                    if (target != expected[reviews.Count]) throw new InvalidOperationException();
+                    var review = new GitBuildUninstallReview($"uplan-{Guid.NewGuid():N}", target!,
+                        DateTimeOffset.UtcNow.AddMinutes(2), "private-proof");
+                    reviews.Add(review);
+                    return Ok(scenario == "invalid" ? review with { Target = expected[1] } : review);
+                }
+                if (path == GitApiRoutes.BuildUninstallAuthorize)
+                {
+                    var input = await request.Content!.ReadFromJsonAsync<GitBuildUninstallRequest>();
+                    if (!confirmed || input!.Review != reviews[issued.Count] || input.ConfirmedTarget != expected[issued.Count])
+                        throw new InvalidOperationException();
+                    if (scenario == "partial" && issued.Count == 1) throw new HttpRequestException("private-code");
+                    var prefix = issued.Count == 0 ? "ghr" : "gcr";
+                    var code = $"{prefix}-{input.ConfirmedTarget.RecordId:N}-{new string('c', 64)}";
+                    issued.Add(code);
+                    return Ok(new GitBuildUninstallAuthorization(input.Review.PlanId, input.ConfirmedTarget, code, input.Review.ExpiresAt));
+                }
+                if (path != GitApiRoutes.BuildUninstallRevoke) throw new InvalidOperationException();
+                revoked.Add((await request.Content!.ReadFromJsonAsync<GitBuildUninstallRevoke>())!.AuthorizationId);
+                return new HttpResponseMessage(scenario == "revoke-failed" ? HttpStatusCode.OK : HttpStatusCode.NoContent);
+            };
+            var vm = new GitClientViewModel(git, key => key)
+            {
+                CanManageBuildUninstall = () => current,
+                PickBuildUninstallAsync = (items, allowed) => Task.FromResult(allowed() && items.Length == 2
+                    ? items.Reverse().ToArray() : null),
+                ConfirmBuildUninstallAsync = (rows, allowed) =>
+                {
+                    confirmed = allowed() && rows.Length == 2 && rows[0].Contains(operation.Id.ToString()) &&
+                        rows[1].Contains(credential.Id.ToString()) && rows.All(r => !r.Contains("internal-log") && !r.Contains("private-proof"));
+                    if (scenario == "lost-access") current = false;
+                    return Task.FromResult(confirmed && scenario != "cancel");
+                },
+                ShowBuildUninstallAsync = (grants, allowed) =>
+                {
+                    if (allowed() && grants.Select(g => g.Target).SequenceEqual(expected) &&
+                        grants.Select(g => g.AuthorizationId).SequenceEqual(issued)) shown++;
+                    return Task.CompletedTask;
+                }
+            };
+            await vm.PrepareBuildUninstallCommand.ExecuteAsync(null);
+            var count = scenario switch { "partial" => 1, "ok" or "revoke-failed" => 2, _ => 0 };
+            var status = scenario switch
+            {
+                "ok" => "git.uninstall_closed", "cancel" => "", "partial" or "revoke-failed" => "git.uninstall_uncertain",
+                _ => "git.uninstall_failed"
+            };
+            if (reviews.Count != (scenario == "invalid" ? 1 : 2) || confirmed != (scenario != "invalid") ||
+                issued.Count != count || shown != (count == 2 ? 1 : 0) || !issued.Order().SequenceEqual(revoked.Order()) ||
+                vm.BuildUninstallMessage != status) throw new InvalidOperationException($"Unexpected Git handoff in {scenario}.");
+        }
+        transport.BuildRoute = null;
+        Console.WriteLine("PASS Git uninstall picker, category, scope, cancel, partial issue and revocation outcomes.");
     }
 
     private sealed class GitTransport : HttpMessageHandler

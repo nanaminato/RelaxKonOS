@@ -64,6 +64,15 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<IReadOnlyList<GitBuildCredentialDto>> ListBuildCredentialsAsync(CancellationToken cancellationToken) =>
         ManageAsync(token => Client.ListBuildCredentialsAsync(token), cancellationToken);
 
+    public Task<GitBuildUninstallReview> ReviewBuildUninstallAsync(GitBuildUninstallTarget target, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.ReviewBuildUninstallAsync(target, token), cancellationToken);
+
+    public Task<GitBuildUninstallAuthorization> AuthorizeBuildUninstallAsync(GitBuildUninstallRequest request, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.AuthorizeBuildUninstallAsync(request, token), cancellationToken);
+
+    public Task RevokeBuildUninstallAsync(string authorizationId, CancellationToken cancellationToken) =>
+        ManageAsync(async token => { await Client.RevokeBuildUninstallAsync(authorizationId, token); return true; }, cancellationToken);
+
     public Task<GitCredentialRemovalReview> ReviewBuildCredentialRemovalAsync(Guid credentialId, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.ReviewBuildCredentialRemovalAsync(credentialId, token), cancellationToken);
 

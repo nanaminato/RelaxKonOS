@@ -24,6 +24,22 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         vm.ShowConflictResolutionDialogAsync = owner => ShowConflictResolutionDialogAsync(owner ?? window, vm);
         vm.ShowPushRejectedDialogAsync = owner => ShowPushRejectedDialogAsync(owner ?? window);
         vm.ShowFavoriteDialogAsync = () => ShowFavoriteDialogAsync(window, vm);
+        string Label(string key) => localize("git." + key);
+        vm.PickBuildUninstallAsync = (items, current) =>
+            presenter.ShowDialogAsync<GitClientViewModel.BuildRemovalItem[]?>(window, Label("uninstall_title"),
+                dialog => Shared.UninstallDialogs.Picker(items, item => item.Label, Label, current,
+                    selected => dialog.Close(selected), () => dialog.Cancel()), new(640, 480));
+        vm.ConfirmBuildUninstallAsync = async (rows, current) =>
+            await presenter.ShowDialogAsync<bool?>(window, Label("uninstall_title"),
+                dialog => Shared.UninstallDialogs.Confirm(rows, Label, current,
+                    accepted => dialog.Close(accepted), () => dialog.Cancel()), new(620, 440)) == true;
+        vm.ShowBuildUninstallAsync = (grants, current) =>
+            presenter.ShowDialogAsync<bool?>(window, Label("uninstall_title"),
+                dialog => Shared.UninstallDialogs.Codes(grants.Min(g => g.ExpiresAt),
+                    "Linux    --git-authorizations\nWindows    -GitAuthorizations",
+                    grants.Select((g, i) => $"{i + 1}.  {g.Target.DataId}  {g.Target.RecordId:D}\n{g.PlanId}"),
+                    () => string.Join(",", grants.Select(g => g.AuthorizationId)), Label, current, () => dialog.Close(true)),
+                new(640, 480));
         vm.ShowConfirmAsync = message => ShowConfirmAsync(window, message);
         vm.ShowMessageAsync = message => ShowMessageAsync(window, message);
         vm.ShowGitUnavailableAsync = async () =>

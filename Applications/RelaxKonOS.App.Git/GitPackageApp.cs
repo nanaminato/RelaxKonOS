@@ -74,6 +74,9 @@ public sealed class GitPackageApp : IExternalRemoteApplication
         var closed = owner.Closed;
         var dialogs = new GitClientDialogs(new PackageDialogPresenter(owner), Label);
         view.BindWindow(owner.Window);
+        vm.BuildUninstallLifetime = closed;
+        vm.CanManageBuildUninstall = () => !closed.IsCancellationRequested && context.ServerConnection.IsCurrent &&
+            context.Permissions.IsGranted(AppPermissions.ServerGitRead) && context.Permissions.IsGranted(AppPermissions.ServerGitManage);
         dialogs.Configure(owner.Window, vm);
         CodeEditorPackageApp.ConfigureEditorDialogs(context, owner, project.Editor, files, Label);
         vm.RequestOpenHostingUriAsync = uri =>

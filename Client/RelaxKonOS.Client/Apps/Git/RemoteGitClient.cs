@@ -56,6 +56,21 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<IReadOnlyList<GitBuildCredentialDto>> ListBuildCredentialsAsync(CancellationToken cancellationToken = default) =>
         SendAsync<IReadOnlyList<GitBuildCredentialDto>>(HttpMethod.Get, GitApiRoutes.BuildCredentials, null, cancellationToken);
 
+    public Task<GitBuildUninstallReview> ReviewBuildUninstallAsync(GitBuildUninstallTarget target, CancellationToken cancellationToken = default) =>
+        SendAsync<GitBuildUninstallReview>(HttpMethod.Post, GitApiRoutes.BuildUninstallReview, target, cancellationToken);
+
+    public Task<GitBuildUninstallAuthorization> AuthorizeBuildUninstallAsync(GitBuildUninstallRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<GitBuildUninstallAuthorization>(HttpMethod.Post, GitApiRoutes.BuildUninstallAuthorize, request, cancellationToken);
+
+    public async Task RevokeBuildUninstallAsync(string authorizationId, CancellationToken cancellationToken = default)
+    {
+        if (!GitApiRoutes.IsBuildAuthorization(authorizationId)) throw new ArgumentException("Invalid Git authorization.");
+        using var response = await SendRawAsync(HttpMethod.Post, GitApiRoutes.BuildUninstallRevoke,
+            new GitBuildUninstallRevoke(authorizationId), cancellationToken);
+        if (response.StatusCode != System.Net.HttpStatusCode.NoContent)
+            throw new InvalidOperationException("Git revocation was not confirmed.");
+    }
+
     public Task<GitCredentialRemovalReview> ReviewBuildCredentialRemovalAsync(Guid credentialId, CancellationToken cancellationToken = default) =>
         SendAsync<GitCredentialRemovalReview>(HttpMethod.Post, GitApiRoutes.BuildCredentialRemovalReview.Replace("{credentialId:guid}", credentialId.ToString("D")), null, cancellationToken);
 

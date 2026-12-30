@@ -17,6 +17,10 @@
                     <TextBlock Text="{loc:Loc git.picker.title}" Classes="app-title" VerticalAlignment="Center" />
                     <Button Content="{loc:Loc git.accounts.title}" Command="{Binding ManageCredentialAccountsCommand}" />
                 </WrapPanel>
+                <WrapPanel ItemSpacing="12" LineSpacing="6">
+                    <Button Content="{loc:Loc git.uninstall_title}" Command="{Binding PrepareBuildUninstallCommand}" />
+                    <TextBlock Text="{Binding BuildUninstallMessage}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </WrapPanel>
                 <Expander Header="{loc:Loc git.build.title}" HorizontalAlignment="Stretch">
                     <StackPanel Spacing="8" IsEnabled="{Binding !BuildCredentialsBusy}">
                         <TextBlock Text="{loc:Loc git.build.scope}" TextWrapping="Wrap" />
