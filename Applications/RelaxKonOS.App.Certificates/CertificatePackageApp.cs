@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using RelaxKonOS.App.Certificates.Views;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
@@ -93,9 +94,12 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
                 dialog => new SelfSignedCertificateDialogView(model, dialog, AttachDraftGuard), new Size(560, 430)),
             () =>
             {
-                if (model.SelectedCertificate is { } certificate)
-                    context.Windows.ShowWindow($"{Text("certificates.renewal.title")} · {certificate.PrimaryDomain}",
-                        new CertificateRenewalHistoryView(model, certificate.Id), new Rect(180, 140, 760, 540), Manifest.IconGlyph);
+                if (model.SelectedCertificate is not { } certificate || window.Closed.IsCancellationRequested ||
+                    !context.ServerConnection.IsCurrent || !context.HasAuthenticatedServer) return;
+                var history = context.Windows.ShowWindow($"{Text("certificates.renewal.title")} · {certificate.PrimaryDomain}",
+                    new CertificateRenewalHistoryView(model, certificate.Id), new Rect(180, 140, 760, 540), Manifest.IconGlyph);
+                var lifetime = window.Closed.Register(() => Close(history));
+                history.Closed.Register(lifetime.Dispose);
             });
         window = existing ?? context.Windows.ShowWindow(title, workspace, new Rect(60, 50, 1180, 780), Manifest.IconGlyph);
         if (existing is not null) window.Window.View.Content = workspace;
@@ -117,7 +121,19 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
         };
         workspace.AttachWindowHeader(window.Window);
         window.Closed.Register(model.RefreshRenewalRunsCommand.Cancel);
-        await model.StartAsync();
+        var invalidation = context.ServerConnection.ObserveInvalidation(() => Close(window));
+        window.Closed.Register(invalidation.Dispose);
+        if (!window.Closed.IsCancellationRequested) await model.StartAsync();
+
+        static void Close(IExternalAppWindowHandle handle)
+        {
+            void OnUiThread()
+            {
+                if (!handle.Closed.IsCancellationRequested) handle.Window.CloseCommand.Execute(null);
+            }
+            if (Dispatcher.UIThread.CheckAccess()) OnUiThread();
+            else Dispatcher.UIThread.Post(OnUiThread);
+        }
 
         string Text(string key) => CertificateLocalization.Resolve(context.SystemLanguage, key);
 

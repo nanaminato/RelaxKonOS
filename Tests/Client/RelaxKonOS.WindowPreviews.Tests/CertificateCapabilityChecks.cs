@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using RelaxKonOS.Client.Services.Privileged;
 using RelaxKonOS.Protocol.Privileged;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Desktop;
@@ -165,6 +166,36 @@ internal static class CertificateCapabilityChecks
         if (calls.DeployedCertificate != certificateId || string.IsNullOrWhiteSpace(https.OperationLog) || https.IsOperationRunning)
             throw new InvalidOperationException("Settings did not deploy the selected certificate and finish observation.");
         Console.WriteLine("Settings HTTPS replacement uses the selected certificate and requires management permission.");
+
+        foreach (var change in new[] { "account", "connection", "owner" })
+        {
+            await entry.ActivateAsync(factory.Create(entry.Manifest));
+            var main = windows.Windows.Single();
+            var workspace = (CertificateManagerWorkspace)main.View.Content!;
+            var model = (CertificateManagerViewModel)workspace.DataContext!;
+            Click(workspace, "ListButton");
+            model.SelectedCertificate = model.Certificates.Single();
+            var list = (CertificateListView)workspace.FindControl<ContentControl>("ContentHost")!.Content!;
+            list.GetLogicalDescendants().OfType<Button>().Single(button =>
+                    button.Content as string == CertificateLocalization.Resolve(language, "certificates.renewal.title"))
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            session.NotifyStateChanged();
+            Dispatcher.UIThread.RunJobs();
+            if (windows.Windows.Count != 2 || !windows.Windows.Any(w => w.View.Content is CertificateRenewalHistoryView))
+                throw new InvalidOperationException("An unchanged session must keep both certificate windows open.");
+            var before = calls.Count;
+            if (change == "account") session.UserId = Guid.NewGuid();
+            if (change == "connection") session.ServiceId = "http://replacement.invalid";
+            if (change == "owner") main.CloseCommand.Execute(null);
+            else session.NotifyStateChanged();
+            Dispatcher.UIThread.RunJobs();
+            session.ServiceId = "http://fixture.invalid";
+            session.UserId = null;
+            await model.StartAsync();
+            if (windows.Windows.Count != 0 || !model.WorkspaceLifetime.IsCancellationRequested || calls.Count != before)
+                throw new InvalidOperationException("The old certificate workspace survived " + change);
+            Console.WriteLine("PASS desktop certificate manager and history closed together after " + change);
+        }
     }
 
     private sealed class SettingsCertificatePermissions(HashSet<string> granted) : IAppPermissionScope
@@ -288,6 +319,7 @@ public class CertificateCapabilityClient : DispatchProxy
         }
         return method?.Name switch
         {
+            nameof(IServerCertificates.GetRenewalHistoryAsync) => Task.FromResult<IReadOnlyList<CertificateRenewalAttemptDto>>([]),
             nameof(IServerCertificates.ListAsync) => Offline
                 ? Task.FromException<IReadOnlyList<CertificateDto>>(new HttpRequestException())
                 : Task.FromResult(Items),
