@@ -55,6 +55,9 @@ internal sealed partial class ApplicationDeploymentManager
         if (review.ExpiresAt <= DateTimeOffset.UtcNow || catalog.SelectVolume(id, key, scope, secrets) != approval.Selection)
             throw RemovalConflict();
 
+        // This cleanup runs after the application definition and worker are
+        // gone. Replays above never need the Engine, new removals do.
+        using var admission = ApplicationDeploymentCoordinator.RequireEngine();
         var binding = approval.Selection.Binding;
         var target = new RecordRemovalDriver.Selection($"application-deployments.volumes.{binding.Identity}",
             "relaxkonos.application-deployments", "Permanently remove only the reviewed detached local volume.");

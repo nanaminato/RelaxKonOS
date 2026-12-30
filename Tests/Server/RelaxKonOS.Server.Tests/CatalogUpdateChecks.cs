@@ -634,6 +634,29 @@ internal static class CatalogUpdateChecks
             catalog.RetainedVolumes(scope with { WorkspaceId = Guid.NewGuid() }).Length == 0 &&
             (await manager.ReviewVolumeAsync(application.Id, volume.Key, scope, default)).Name == volume.Name,
             "Only the original volume and scoped receipt may survive instance retirement.");
+        var volumeReview = await manager.ReviewVolumeAsync(application.Id, volume.Key, scope, default);
+        var removal = new RetainedVolumeRequest(volumeReview, application.Id, volume.Name);
+        Task<RetainedVolumeReceipt> RemoveVolume() =>
+            manager.ApplyVolumeAsync(application.Id, volume.Key, scope, removal, () => true, default);
+        var commands = engine.ComposeCommands.Count;
+        using (LocalEngineWrites.TryBuild() ?? throw new Exception("Unexpected writer before volume removal"))
+        {
+            try
+            {
+                await RemoveVolume();
+                throw new InvalidOperationException("Git build admitted independent volume removal.");
+            }
+            catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.ResourceConflict) { }
+            Check(catalog.VolumeReceipt(application.Id, volume.Key, volumeReview.PlanId, scope) == null &&
+                engine.ComposeCommands.Count == commands, "Refused removal must not reserve a receipt or send DELETE.");
+        }
+        var deleted = await RemoveVolume();
+        Check(deleted.Outcome == RetainedVolumeOutcome.Removed && engine.Volume == null,
+            "The original review must remain usable after Git drains.");
+        using (LocalEngineWrites.TryBuild() ?? throw new Exception("Volume cleanup did not release the Engine"))
+            Check(await RemoveVolume() == deleted && engine.ComposeCommands.Count == commands + 1,
+                "Volume replay during a build must not dispatch another DELETE.");
+        Console.WriteLine("PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build");
         Console.WriteLine("PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.");
     }
 

@@ -48,6 +48,15 @@ internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
             detached = id == networkId && engine.Containers.Count == 0;
             return detached ? Results.NoContent() : Results.Conflict();
         });
+        app.MapDelete("/v1.47/volumes/{name}", (string name, HttpContext context) =>
+        {
+            engine.ComposeCommands.Add("volume " + name);
+            LocalEngineWriteChecks.DenyBuild();
+            if (context.Request.Query.Any() || engine.Volume?.Name != name || engine.Containers.Count != 0)
+                return Results.Conflict();
+            engine.Volume = null;
+            return Results.NoContent();
+        });
         app.MapGet("/v1.47/{**path}", (string path) =>
         {
             var network = engine.Network!;
@@ -66,6 +75,8 @@ internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
                     Id = networkId, network.Name, network.Driver, network.Scope, network.Labels,
                     Containers = containers.ToDictionary(x => x.Id, x => new { x.Name })
                 };
+            else if (path.StartsWith("volumes/", StringComparison.Ordinal) && volume == null)
+                return Results.NotFound();
             else if (path == "volumes" || path == "volumes/" + volume.Name)
             {
                 var item = new
