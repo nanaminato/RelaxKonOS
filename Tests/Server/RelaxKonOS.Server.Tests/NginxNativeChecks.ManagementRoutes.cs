@@ -29,7 +29,10 @@ internal static partial class NginxNativeChecks
         {
             var path = endpoint.RoutePattern.RawText;
             var method = endpoint.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods.Single();
-            var readOnly = method == "GET" || method == "POST" && path == WebServerApiRoutes.Discover;
+            // Inventory and receipts expose controller-scoped removal evidence.
+            var retained = path == WebServerApiRoutes.RetainedInventory
+                || path == WebServerApiRoutes.WebServers + WebServerApiRoutes.RetainedReceipt;
+            var readOnly = method == "GET" && !retained || method == "POST" && path == WebServerApiRoutes.Discover;
             var policies = endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Select(a => a.Policy).ToArray();
             TestAssert.Assert(endpoint.Metadata.GetMetadata<IAllowAnonymous>() == null
                 && policies.Contains(WebServerEndpoints.ReadPolicy)
@@ -37,7 +40,7 @@ internal static partial class NginxNativeChecks
                 $"Unexpected workspace policy for {method} {path}.");
             if (!readOnly) protectedActions++;
         }
-        TestAssert.Assert(protectedActions == 8 && endpoints.Length == 17,
+        TestAssert.Assert(protectedActions == 13 && endpoints.Length == 22,
             "Review authorization for the new Web Server management route set.");
     }
 }
