@@ -1,0 +1,22 @@
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS stopped and running discovery, two unregistered sites, real virtual host routing
+PASS link escape refused, partial coverage, external edits seen before runtime reload
+PASS external systemd reload, same master, new login rejects previous reference and discovers sites
+PASS managed handoff: reads retained, eight management actions and publication preview/commit refused, new controller accepted
+PASS managed publication review, ACL tamper rejection, retired routes, HTTP probe and replay refusal
+PASS managed publication: scoped receipt survived Core and Helper restart, fresh PAM login, no command in ledger
+PASS managed publication: SIGKILL after admission, no replay, disk unchanged, exact revision acknowledgement releases barrier
+PASS managed publication: killed Core after successful reload before metadata commit
+PASS managed publication: identical metadata replacement and external graph edit preserved pending recovery
+PASS managed publication: exact staged metadata recovered once, original receipt, no config rewrite or reload
+PASS managed withdrawal: killed before metadata commit, refused replacement stage, resumed parked metadata without reload
+PASS external edit retained, no writable revision on drift, updated publication withdrawn without removing site data
+PASS managed creation: refused foreign destination, recovered staged metadata once, no reload or replay
+PASS managed creation: refused foreign destination, recovered promoted metadata once, no reload or replay
+PASS damaged ledger unchanged through shutdown (Core exit -6, 30s)
+PASS managed publication: damaged receipt isolated, PAM login available, HTTP 503 until original ledger restored
+PASS systemd nginx acceptance
+PASS host nginx binary unchanged
+PASS host services healthy with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

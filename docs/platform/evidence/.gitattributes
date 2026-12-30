@@ -805,3 +805,6 @@ p5-740-cross.txt -text whitespace=cr-at-eol
 p2-741-linux.txt -text whitespace=cr-at-eol
 p2-741-check.txt -text whitespace=cr-at-eol
 p2-741-create-pass.txt -text whitespace=cr-at-eol
+p2-742-drain-observed.txt -text whitespace=cr-at-eol
+p2-743-drain-observed.txt -text whitespace=cr-at-eol
+p2-743-check.txt -text whitespace=cr-at-eol

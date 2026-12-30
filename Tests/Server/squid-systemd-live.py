@@ -538,6 +538,37 @@ def verify_publications(root, marker):
             assert api(endpoint)["records"] == [] and Path("/var/www/site/probe").read_bytes() == marker
             check("managed creation: refused foreign destination, recovered " +
                   ("promoted" if promoted else "staged") + " metadata once, no reload or replay")
+        # A malformed publication receipt must not prevent independent
+        # Core login, leak in-memory success, or rewrite the damaged ledger.
+        final = api(proof(change))
+        assert final["outcome"] == "committed"
+        stop()
+        healthy = ledger.read_bytes()
+        rows = json.loads(healthy)
+        last, = [row for row in rows if row["operationId"] == final["operationId"]]
+        last["publication"]["outcome"] = "unconfirmed"
+        inconsistent = json.dumps(rows).encode()
+        ledger.write_bytes(inconsistent)
+        processes = start()
+        api(proof(change), expected=503)
+        api(endpoint, expected=503)
+        assert token and processes[0].poll() is None and ledger.read_bytes() == inconsistent
+        # A quarantined work lease is retained for recovery. The residency
+        # coordinator waits up to 30 seconds for its drain on shutdown.
+        core, daemon = processes
+        began = time.monotonic()
+        core.terminate()
+        status = core.wait(timeout=50)
+        elapsed = round(time.monotonic() - began)
+        daemon.terminate()
+        daemon.wait(timeout=15)
+        assert ledger.read_bytes() == inconsistent
+        assert status == 0, ("damaged ledger shutdown", status, elapsed)
+        check(f"damaged ledger unchanged through shutdown (Core exit {status}, {elapsed}s)")
+        ledger.write_bytes(healthy)
+        processes = start()
+        assert api(proof(change)) == final and not api(endpoint)["pendingOperationId"]
+        check("managed publication: damaged receipt isolated, PAM login available, HTTP 503 until original ledger restored")
     if Path('/opt/nginx-publication-clients').exists():
         import runpy
         def verify_client(port):

@@ -1,0 +1,51 @@
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Current Nginx selection and certificate deployment checks passed.
+Web-server checks passed.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Web site concurrency and contract checks passed.
+PASS PROXY RESIDENCY 1: Work registration keeps Proxy resident without loading management or advertising sleep
+PASS PROXY RESIDENCY 2: Even an unused work owner cannot report successful Proxy sleep
+PASS PROXY RESIDENCY 3: Accepted work owns a real coordinator lease through async scope disposal after HTTP cancellation
+PASS PROXY RESIDENCY 4: Idempotent replay does not acquire a second work claim
+PASS PROXY RESIDENCY 5: Both ledger and residency shutdown wait for actual async cleanup
+PASS PROXY RESIDENCY 6: Shutdown closes new durable admission
+PASS PROXY RESIDENCY 7: Scope cleanup and durable terminal confirmation precede work-lease release
+PASS PROXY RESIDENCY 8: Failed scope disposal quarantines the real resident generation after retaining recovery ownership
+PASS PROXY RESIDENCY 9: The original generation retains failed cleanup independently of the Host terminal write
+PASS PROXY RESIDENCY 10: Failed scope disposal quarantines the real resident generation after retaining recovery ownership
+PASS PROXY RESIDENCY 11: The original generation retains failed cleanup independently of the Host terminal write
+PASS PROXY RESIDENCY 12: Terminal persistence failure quarantines the same work owner without removing durable responsibility
+PASS PROXY RESIDENCY 13: First queued write failure returns its work lease without a fake durable receipt
+PASS PROXY RESIDENCY 14: Retry after a refused first write can acquire a fresh lease and persist exactly one operation
+PASS PROXY RESIDENCY 15: Lease admission failure precedes durable queued acceptance and never starts work
+PASS PROXY RESIDENCY 16: Server has no static reference to the private Proxy implementation assembly
+PASS PROXY RESIDENCY 17: The subscription body generation remains live during asynchronous stream cleanup
+PASS PROXY RESIDENCY 18: Keeping the completed body result does not retain the old subscription code
+PASS PROXY RESIDENCY 19: Actual read size and strict UTF-8 keep their distinct failure classifications
+PASS PROXY RESIDENCY 20: Production gate executes the moved URI conversion and returns only shared text
+PASS PROXY RESIDENCY 21: Completed conversion releases its collectible private code while the resident Host remains alive
+PASS PROXY RESIDENCY 22: Independent converter preserves vmess subscription support
+PASS PROXY RESIDENCY 23: Independent converter preserves trojan subscription support
+PASS PROXY RESIDENCY 24: Independent converter preserves ss subscription support
+PASS PROXY RESIDENCY 25: Independent converter preserves hysteria2 subscription support
+PASS PROXY RESIDENCY 26: Independent converter preserves tuic subscription support
+PASS PROXY RESIDENCY 27: Invalid subscription conversion retains original input for the existing validation stage
+PASS PROXY RESIDENCY 28: Native YAML and existing parsing behavior remain unchanged through the independent boundary
+PASS PROXY RESIDENCY 29: Retained conversion contexts cap concurrent admission with neutral Host errors and no forced collection
+PASS PROXY RESIDENCY 30: Collection budget holds only weak references even after concurrent admission rejection
+PASS PROXY RESIDENCY 31: 100 real conversion generations collect and reuse admission after budget saturation without retaining old code
+PASS PROXY RESIDENCY 32: Private conversion failure crosses the Host boundary only as a neutral exception without an inner implementation error
+PASS PROXY RESIDENCY 33: Retaining the completed Host failure and its stack does not retain failed conversion code
+Proxy residency and independent assembly checks passed: 33
