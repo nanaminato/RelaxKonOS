@@ -497,7 +497,9 @@ if deployment_fixture.is_file():
 tablet_compose = Path('/opt/test-compose-tablet').is_file()
 tablet_backup = Path('/opt/test-backup-tablet').is_file()
 tablet_deployment = Path('/opt/test-deployment-tablet').is_file()
-identity = install(tls=receiving or certificate_removal or tablet_compose or tablet_backup or tablet_deployment)
+tablet_records = Path('/opt/test-records-tablet').is_file()
+identity = install(tls=receiving or certificate_removal or tablet_compose or tablet_backup or
+                   tablet_deployment or tablet_records)
 if deployment_fixture.is_file():
     import runpy
     runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install,
@@ -1293,6 +1295,10 @@ if Path('/opt/test-backup-removal').is_file():
     print('PASS LinuxSystem definition backup retention and removal')
     sys.exit(0)
 
+def record_login(password, profile, target):
+    return password + ' ' + (tablet_pin() + ' ' if tablet_records else '') + profile + ' ' + target
+
+
 if Path('/opt/test-tunnel-client').is_file():
     import secrets
     kind = Path('/opt/test-tunnel-client').read_text().strip()
@@ -1322,7 +1328,7 @@ if Path('/opt/test-tunnel-client').is_file():
     original = encrypted_rows()
     assert set(original) == {profile, state['keep']}
     before = [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
-    operation, revoked, issued = receive_approval('android', password + ' ' + profile + ' ' + record, 240, count=3)
+    operation, revoked, issued = receive_approval('android', record_login(password, profile, record), 240, count=3)
     assert str(uuid.UUID(operation)) == operation
     pattern = ('tpf-' if kind == 'profile' else 'tdf-') + uuid.UUID(record).hex + '-[a-f0-9]{64}'
     assert re.fullmatch(pattern, revoked) and re.fullmatch(pattern, issued)
@@ -1337,7 +1343,7 @@ if Path('/opt/test-tunnel-client').is_file():
     print('PASS Android ' + kind + ' stage 6 matched target and only expected encrypted rows remain byte for byte')
     state['operation'] = operation
     control.write_text(json.dumps(state))
-    assert install() == identity
+    assert install(tls=tablet_records) == identity
     running = pid('server')
     remove('--tunnel-authorizations', issued, expect=66)
     assert running and pid('server') == running
@@ -1394,7 +1400,7 @@ if Path('/opt/test-proxy-client').is_file():
         original = fingerprint()
     else:
         assert not runtime.exists()
-    fields = receive_approval(client_kind, password + ' ' + profile + ' ' + orphan_id, 485, count=6)
+    fields = receive_approval(client_kind, record_login(password, profile, orphan_id), 485, count=6)
     plans, revoked, issued = fields[:2], fields[2:4], fields[4:]
     assert all(re.fullmatch('uplan-[a-f0-9]{32}', plan) for plan in plans)
     for pair in (revoked, issued):
@@ -1419,7 +1425,7 @@ if Path('/opt/test-proxy-client').is_file():
         (plan, result) for plan in plans for result in ('started', 'succeeded')]
     print('PASS ' + client_kind.capitalize() + ' orphan then profile received ordered started and succeeded audits')
     control.write_text(json.dumps(dict(state, plans=plans)))
-    assert install() == identity
+    assert install(tls=tablet_records) == identity
     running = pid('server')
     remove('--proxy-authorizations', ','.join(issued), expect=66)
     assert running and pid('server') == running

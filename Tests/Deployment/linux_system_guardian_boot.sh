@@ -13,6 +13,15 @@ if [[ $# == 5 && ( $4 == --certificate-batch-desktop || $4 == --certificate-batc
     batch_certificate=1
     set -- "$1" "$2" "$3" "--certificate-${4##*-}" "$5"
 fi
+tablet_records=0
+if [[ $# == 5 ]]; then
+    case "$4" in
+        --tunnel-definition-tablet|--tunnel-profile-tablet|--proxy-tablet|--proxy-retained-tablet)
+            tablet_records=1
+            set -- "$1" "$2" "$3" "${4%-tablet}-android" "$5"
+            ;;
+    esac
+fi
 tablet_backup=0
 if [[ $# == 5 && $4 == --backup-batch-tablet ]]; then
     tablet_backup=1
@@ -284,6 +293,10 @@ else
         echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
         success='PASS isolated recovery roles'
+        if (( tablet_records )); then
+            install -D -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
+            touch "$root/opt/test-records-tablet"
+        fi
         if [[ $4 == --deployment-uninstall ]]; then
             # Match the private deployment fixture. Nested runc installs a cgroup
             # device filter and dockerd manages its bridge inside this network.

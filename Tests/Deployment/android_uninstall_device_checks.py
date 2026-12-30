@@ -78,7 +78,8 @@ def check_tablet_relay(kind, case, wire):
             patch("linux_uninstall_clients.instrument", return_value=(None, sent.append, None)) as launch, ExitStack() as stack:
         android_client(stack, 7, 5011, b"pin records", b"private", kind)
         select.assert_called_once_with(7, kind + "-tablet")
-        assert launch.call_args.args[5].endswith(case + "HandoffReviewTest#linuxSystem")
+        suffix = "UninstallHandoffReviewTest" if kind in ("proxy", "tunnel") else "HandoffReviewTest#linuxSystem"
+        assert launch.call_args.args[5].endswith(case + suffix)
         assert sent == [wire]
     assert commands[1:] == [("reverse", "--no-rebind", "tcp:5011", "tcp:5011"),
                             ("reverse", "--remove", "tcp:5011"), ("forward", "--remove", "tcp:55600")]
@@ -105,6 +106,8 @@ def main():
     check_exclusive_tablet()
     for kind in ("deployment", "volume"):
         check_tablet_relay(kind, "Catalog", b"5011 rktest pin records private\n")
+    for kind in ("proxy", "tunnel"):
+        check_tablet_relay(kind, kind.title(), b"5011 rktest pin records private\n")
     check_joint_session()
     check_tablet_relay("compose", "Compose", b"5011 pin records private\n")
     check_tablet_relay("backup", "Backup", b"5011 rktest pin records private\n")
@@ -117,7 +120,7 @@ def main():
     assert adb == ["adb", "-s", "emulator-5596"] and ".tablet" not in runner and not flags
     for device, options in [(0, {}), (True, {}), ("7", {}), ("emulator-5596", {}), (7, {"hardware": False}),
                             (7, {"user": "10"}), (7, {"user": "10", "kind": "nginx"}), (7, {"model": "other"}), (7, {"kind": "backup"}), (7, {"kind": "compose"}),
-                            (7, {"package": "app.relaxkonos.mobile"}),
+                            (7, {"kind": "proxy"}), (7, {"kind": "tunnel"}), (7, {"package": "app.relaxkonos.mobile"}),
                             (7, {"package": "app.relaxkonos.mobile.statelesscheck"})]:
         try:
             target(device, **options)

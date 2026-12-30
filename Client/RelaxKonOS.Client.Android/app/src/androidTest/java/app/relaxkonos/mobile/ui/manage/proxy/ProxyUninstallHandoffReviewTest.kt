@@ -15,6 +15,7 @@ import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import org.junit.Rule
 import androidx.test.platform.app.InstrumentationRegistry
 import app.relaxkonos.mobile.RelaxKonApplication
+import app.relaxkonos.mobile.ui.manage.HandoffTransport
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
@@ -39,32 +40,34 @@ class ProxyUninstallHandoffReviewTest {
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-proxy-[a-f0-9]{32}")))
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
-        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val transport = HandoffTransport(app)
         val socket = LocalServerSocket(name)
         try {
             socket.accept().use { client ->
                 require(client.peerCredentials.uid in setOf(0, 2000))
                 client.soTimeout = 110_000
-                exercise(app, client, name)
+                exercise(app, client, name, transport)
             }
         } finally { socket.close() }
     }
 
-    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String) {
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, transport: HandoffTransport) {
         val input = client.inputStream.bufferedReader()
         val output = client.outputStream.bufferedWriter()
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
         send(name)
         val host = input.readLine().split(' ')
-        require(host.size == 5 && host[0].toInt() in 1024..65535)
-        if (host[1] == "rktest") require(host[4].matches(Regex("[A-Za-z0-9_-]{43}")))
-        else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![a-f0-9]{60}")))
-        val profileId = UUID.fromString(host[2]).toString()
-        val record = UUID.fromString(host[3]).toString()
+        require(host.size == (if (transport.tablet) 6 else 5))
+        if (transport.tablet) require(host[1] == "rktest")
+        if (host[1] == "rktest") require(host.last().matches(Regex("[A-Za-z0-9_-]{43}")))
+        else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host.last().matches(Regex("Aa1![a-f0-9]{60}")))
+        val profileId = UUID.fromString(host[host.size - 3]).toString()
+        val record = UUID.fromString(host[host.size - 2]).toString()
         check(profileId != record)
         val c = app.container
         val logged = runBlocking {
-            c.session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), host[1], host[4].toCharArray()) {}
+            val url = transport.endpoint(host[0].toInt(), if (transport.tablet) host[2] else null)
+            c.session.login(ServerConnectionIdentityRules.direct(url), host[1], host.last().toCharArray()) {}
         }
         check(logged is ApiResult.Success)
         val owner = c.session.state.value as SessionState.Active

@@ -41,7 +41,8 @@ def android_target(device, kind):
     tablet = type(device) is int
     if tablet:
         require(device > 0 and kind in ("certificate", "certificate-batch", "compose-tablet", "backup-tablet",
-                                        "deployment-tablet", "volume-tablet", "nginx", "inbound", "principal", "subscription",
+                                        "deployment-tablet", "volume-tablet", "proxy-tablet", "tunnel-tablet",
+                                        "nginx", "inbound", "principal", "subscription",
                                         "draft", "retire", "retire-uninstall"), "Invalid tablet handoff")
     else:
         require(isinstance(device, str) and re.fullmatch(r"emulator-[0-9]+", device), "Invalid emulator")
@@ -68,7 +69,7 @@ def android_target(device, kind):
 
 
 def android_client(stack, device, port, target, password, kind):
-    tablet_relay = type(device) is int and kind in ("compose", "backup", "deployment", "volume")
+    tablet_relay = type(device) is int and kind in ("compose", "backup", "deployment", "volume", "proxy", "tunnel")
     adb, android, runner, extras = android_target(device, kind + "-tablet" if tablet_relay else kind)
     name = "rk-" + ("inbound" if kind in ("principal", "subscription", "draft", "retire", "retire-uninstall") else kind) + "-" + secrets.token_hex(16)
     local = android("forward", "tcp:0", "localabstract:" + name)
@@ -205,7 +206,7 @@ def desktop_client(stack, assembly, port, target, password, kind, *, account=b"r
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transport=None, session_check=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
+    require(kind in ("compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and (device is not None or tablet_transport is not None))
             or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
     if tablet_transport is not None:
         require(device is None and type(tablet_transport) is int and tablet_transport > 0, "Invalid tablet selection")
@@ -239,7 +240,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             require(info.st_uid == directory.st_uid and stat.S_IMODE(info.st_mode) == 0o600, "Unsafe login file")
             with sftp.open(root + "/login", "rb") as login:
                 limit = {"compose": 187 if tablet_transport else 128, "backup": 220 if tablet_transport else 155,
-                         "certificate": 183}.get(kind, 146)
+                         "certificate": 183, "proxy": 183, "tunnel": 183}.get(kind, 146)
                 payload = login.read(limit)
             sftp.remove(root + "/login")
             identifier = rb"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
@@ -247,6 +248,8 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             if kind == "backup":
                 pattern = (rb"[A-F0-9]{64} " + pattern + b"," + identifier if tablet_transport
                            else pattern + b"(?:," + identifier + b")?")
+            elif kind in ("proxy", "tunnel") and tablet_transport:
+                pattern = rb"[A-F0-9]{64} " + pattern
             elif kind == "certificate":
                 pattern = rb"[A-F0-9]{64} " + identifier + b"(?:," + identifier + b")?"
             elif kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
@@ -298,13 +301,13 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
                 require(re.fullmatch(b"uplan-[0-9a-f]{32} " + code + b" " + code, pair) and len(set(pair.split())) == 3,
                         "Invalid single-record grant")
             elif kind == "proxy":
-                profile, orphan = target.split()
+                profile, orphan = target.split()[-2:]
                 sub = b"sub-" + orphan.replace(b"-", b"") + b"-[a-f0-9]{64}"
                 draft = b"prf-" + profile.replace(b"-", b"") + b"-[a-f0-9]{64}"
                 pattern = b" ".join([b"uplan-[a-f0-9]{32}"] * 2 + [sub, draft] * 2)
                 require(re.fullmatch(pattern, pair) and len(set(pair.split())) == 6, "Invalid proxy approval")
             elif kind == "tunnel":
-                profile, record = target.split()
+                profile, record = target.split()[-2:]
                 code = (b"tpf-" if profile == record else b"tdf-") + record.replace(b"-", b"") + b"-[a-f0-9]{64}"
                 require(re.fullmatch(identifier + b" " + code + b" " + code, pair) and len(set(pair.split())) == 3,
                         "Invalid tunnel approval")
