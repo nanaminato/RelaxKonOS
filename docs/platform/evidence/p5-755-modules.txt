@@ -1,0 +1,124 @@
+PASS: the Git host selects and reports the verified independent package
+PASS: Native discovery in a collectible Git module opens no metadata context
+PASS: actual repository service executes inside the collectible Git assembly
+PASS: real repository, console, credential JSON and EF-backed calls do not root a released Git ALC
+PASS: 100 repository generations reopen the same native worktree and protected accounts and run real Git status
+PASS: Host metadata contexts are already disposed whenever actual Git execution checks its mode
+PASS: the Git storage port refuses writes outside its fixed credential key namespace
+PASS: the existing Git host reports that the installed update needs a restart
+PASS: the updated Git host reads the original repository registration and index
+PASS: the rolled-back Git host reads both original and updated index entries
+PASS: Server has no static reference to the Git execution implementation
+PASS: Git shared contracts and read-only ledger inspection do not reference implementations
+PASS: describing dormant Git does not load its implementation assembly
+PASS: actual GitBuildService executes inside a collectible assembly context
+PASS: Git execution generation releases after its real ledger write
+PASS: actual Git execution ALC is collected after release
+PASS: a new Git execution generation reads its original persisted credential instead of resetting state
+PASS: Git code cycle 1 retains ledger identity
+PASS: Git code cycle 2 retains ledger identity
+PASS: Git code cycle 3 retains ledger identity
+PASS: Git code cycle 4 retains ledger identity
+PASS: Git code cycle 5 retains ledger identity
+PASS: Git code cycle 6 retains ledger identity
+PASS: Git code cycle 7 retains ledger identity
+PASS: Git code cycle 8 retains ledger identity
+PASS: Git code cycle 9 retains ledger identity
+PASS: Git code cycle 10 retains ledger identity
+PASS: Git code cycle 11 retains ledger identity
+PASS: Git code cycle 12 retains ledger identity
+PASS: Git code cycle 13 retains ledger identity
+PASS: Git code cycle 14 retains ledger identity
+PASS: Git code cycle 15 retains ledger identity
+PASS: Git code cycle 16 retains ledger identity
+PASS: Git code cycle 17 retains ledger identity
+PASS: Git code cycle 18 retains ledger identity
+PASS: Git code cycle 19 retains ledger identity
+PASS: Git code cycle 20 retains ledger identity
+PASS: Git code cycle 21 retains ledger identity
+PASS: Git code cycle 22 retains ledger identity
+PASS: Git code cycle 23 retains ledger identity
+PASS: Git code cycle 24 retains ledger identity
+PASS: Git code cycle 25 retains ledger identity
+PASS: Git code cycle 26 retains ledger identity
+PASS: Git code cycle 27 retains ledger identity
+PASS: Git code cycle 28 retains ledger identity
+PASS: Git code cycle 29 retains ledger identity
+PASS: Git code cycle 30 retains ledger identity
+PASS: Git code cycle 31 retains ledger identity
+PASS: Git code cycle 32 retains ledger identity
+PASS: Git code cycle 33 retains ledger identity
+PASS: Git code cycle 34 retains ledger identity
+PASS: Git code cycle 35 retains ledger identity
+PASS: Git code cycle 36 retains ledger identity
+PASS: Git code cycle 37 retains ledger identity
+PASS: Git code cycle 38 retains ledger identity
+PASS: Git code cycle 39 retains ledger identity
+PASS: Git code cycle 40 retains ledger identity
+PASS: Git code cycle 41 retains ledger identity
+PASS: Git code cycle 42 retains ledger identity
+PASS: Git code cycle 43 retains ledger identity
+PASS: Git code cycle 44 retains ledger identity
+PASS: Git code cycle 45 retains ledger identity
+PASS: Git code cycle 46 retains ledger identity
+PASS: Git code cycle 47 retains ledger identity
+PASS: Git code cycle 48 retains ledger identity
+PASS: Git code cycle 49 retains ledger identity
+PASS: Git code cycle 50 retains ledger identity
+PASS: Git code cycle 51 retains ledger identity
+PASS: Git code cycle 52 retains ledger identity
+PASS: Git code cycle 53 retains ledger identity
+PASS: Git code cycle 54 retains ledger identity
+PASS: Git code cycle 55 retains ledger identity
+PASS: Git code cycle 56 retains ledger identity
+PASS: Git code cycle 57 retains ledger identity
+PASS: Git code cycle 58 retains ledger identity
+PASS: Git code cycle 59 retains ledger identity
+PASS: Git code cycle 60 retains ledger identity
+PASS: Git code cycle 61 retains ledger identity
+PASS: Git code cycle 62 retains ledger identity
+PASS: Git code cycle 63 retains ledger identity
+PASS: Git code cycle 64 retains ledger identity
+PASS: Git code cycle 65 retains ledger identity
+PASS: Git code cycle 66 retains ledger identity
+PASS: Git code cycle 67 retains ledger identity
+PASS: Git code cycle 68 retains ledger identity
+PASS: Git code cycle 69 retains ledger identity
+PASS: Git code cycle 70 retains ledger identity
+PASS: Git code cycle 71 retains ledger identity
+PASS: Git code cycle 72 retains ledger identity
+PASS: Git code cycle 73 retains ledger identity
+PASS: Git code cycle 74 retains ledger identity
+PASS: Git code cycle 75 retains ledger identity
+PASS: Git code cycle 76 retains ledger identity
+PASS: Git code cycle 77 retains ledger identity
+PASS: Git code cycle 78 retains ledger identity
+PASS: Git code cycle 79 retains ledger identity
+PASS: Git code cycle 80 retains ledger identity
+PASS: Git code cycle 81 retains ledger identity
+PASS: Git code cycle 82 retains ledger identity
+PASS: Git code cycle 83 retains ledger identity
+PASS: Git code cycle 84 retains ledger identity
+PASS: Git code cycle 85 retains ledger identity
+PASS: Git code cycle 86 retains ledger identity
+PASS: Git code cycle 87 retains ledger identity
+PASS: Git code cycle 88 retains ledger identity
+PASS: Git code cycle 89 retains ledger identity
+PASS: Git code cycle 90 retains ledger identity
+PASS: Git code cycle 91 retains ledger identity
+PASS: Git code cycle 92 retains ledger identity
+PASS: Git code cycle 93 retains ledger identity
+PASS: Git code cycle 94 retains ledger identity
+PASS: Git code cycle 95 retains ledger identity
+PASS: Git code cycle 96 retains ledger identity
+PASS: Git code cycle 97 retains ledger identity
+PASS: Git code cycle 98 retains ledger identity
+PASS: Git code cycle 99 retains ledger identity
+PASS: Git code cycle 100 retains ledger identity
+PASS: 100 actual Git execution contexts are collectible without accumulated generations
+PASS: Git command cancellation waits for the real child process to exit before returning
+PASS: the actual Git runtime refuses memory release when its build ledger cannot be read
+PASS: Git reopens queued/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/True in two new processes without replay or changing its original receipt
+PASS: Git reopens running/unknown in two new processes without replay or changing its original receipt

@@ -837,3 +837,7 @@ p3-752-check.txt -text whitespace=cr-at-eol
 p3-752-peer-repeat.txt -text whitespace=cr-at-eol
 p3-753-git.txt -text whitespace=cr-at-eol
 p3-754-buildkit.txt -text whitespace=cr-at-eol
+p5-755-purge.txt -text whitespace=cr-at-eol
+p5-755-revision.txt -text whitespace=cr-at-eol
+p5-755-storage.txt -text whitespace=cr-at-eol
+p5-755-modules.txt -text whitespace=cr-at-eol
