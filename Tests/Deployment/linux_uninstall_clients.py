@@ -210,7 +210,7 @@ def desktop_client(stack, assembly, port, target, password, kind, *, account=b"r
     return process.stdout, send, finish
 
 
-def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transport=None, session_check=None):
+def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transport=None, session_check=None, receipt_desktop=None):
     """boot is the running isolated boot future. The caller owns its private root."""
     require(kind in ("nginx", "compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and (device is not None or tablet_transport is not None))
             or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
@@ -219,6 +219,8 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
         device = tablet_transport
     else:
         require(device is None or isinstance(device, str), "Use tablet_transport for physical hardware")
+    if receipt_desktop is not None:
+        require(kind == "nginx" and device is not None, "Nginx Android approval required")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)
@@ -360,6 +362,31 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
                 pass
             finish()
             print("PASS", stage, "held second grant through stage 6 and reported uncertain revoke after shutdown")
+            if receipt_desktop is not None:
+                # Start a fresh desktop session against the replacement Core.
+                # Bind the lookup to the ID and plan the tablet actually used.
+                info = wait_for("login", 120)
+                require(info.st_uid == directory.st_uid and stat.S_IMODE(info.st_mode) == 0o600,
+                        "Unsafe receipt login file")
+                with sftp.open(root + "/login", "rb") as login:
+                    lookup = login.read(250)
+                sftp.remove(root + "/login")
+                expected = re.escape(target.split()[1] + b"|" + pair.split()[0] + b"|")
+                require(re.fullmatch(rb"[a-zA-Z0-9_-]{43} [A-F0-9]{64} " + expected + rb"[A-F0-9]{64}", lookup),
+                        "Wrong receipt target")
+                secret, record = lookup.split(b" ", 1)
+                reader, _, done = desktop_client(stack, receipt_desktop, relay.server_address[1],
+                                                 record, secret, kind)
+                require(reader.readline(64).strip() == b"LOGIN" and reader.readline(64).strip() == b"VERIFIED",
+                        "Desktop receipt did not match")
+                done()
+                with sftp.open(root + "/pending", "wx") as pending:
+                    pending.chmod(0o600)
+                    pending.write(b"VERIFIED")
+                sftp.rename(root + "/pending", root + "/desktop")
+                wait_for("desktop.verified", 15)
+                sftp.remove(root + "/desktop")
+                print("PASS independent desktop session verified the Android plan, target and revision")
         except Exception:
             with sftp.open(root + "/abort", "wx"):
                 pass

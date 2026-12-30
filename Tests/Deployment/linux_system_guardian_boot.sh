@@ -4,6 +4,11 @@ set -euo pipefail
 nginx_retention=0
 nginx_component=0
 nginx_client=
+nginx_receipt=0
+if [[ $# == 5 && $4 == --nginx-android-desktop ]]; then
+    nginx_receipt=1
+    set -- "$1" "$2" "$3" --nginx-android "$5"
+fi
 if [[ $# == 5 && ( $4 == --nginx-desktop || $4 == --nginx-android ) ]]; then
     nginx_client=${4#--nginx-}
     nginx_channel=$(realpath -e -- "$5")
@@ -577,6 +582,7 @@ if [[ $nginx_retention == 1 ]]; then
             capabilities+=("--bind=$nginx_channel:/opt/nginx-clients")
             cp "$(dirname "$0")/../Server/nginx_client_handoff.py" "$root/opt/"
             echo "$nginx_client" >"$root/opt/test-nginx-client"
+            if [[ $nginx_receipt == 1 ]]; then touch "$root/opt/test-nginx-receipt"; fi
         fi
     fi
     cp /var/lib/dpkg/info/format "$root/var/lib/dpkg/info/format"

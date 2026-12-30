@@ -182,6 +182,11 @@ def exercise(install, remove, authenticate, identity, data, pid, handoff, closed
     print("PASS separate step six Nginx removal preserved the empty root and external configuration", flush=True)
     assert install(tls=True) == identity
     authenticate("--nginx-receipt")
+    if Path("/opt/test-nginx-receipt").is_file():
+        assert client.read_text().strip() == "android"
+        lookup = "|".join(issued[k] for k in ("id", "plan", "revision"))
+        assert handoff("desktop", lookup, receipt=True) == ["VERIFIED"]
+        print("PASS desktop found the tablet plan receipt and empty inventory after reinstall", flush=True)
     blocked(issued["code"])
     print("PASS consumed approval replay rejected before shutdown", flush=True)
     control.unlink()

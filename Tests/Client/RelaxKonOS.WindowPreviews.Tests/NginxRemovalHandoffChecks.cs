@@ -40,7 +40,7 @@ internal static class NginxRemovalHandoffChecks
             var rawId = await Console.In.ReadLineAsync(ct);
             var parts = rawId?.Split('|');
             if (account == null || password == null) return 64;
-            if (linux ? account != "rktest" || !Regex.IsMatch(password, @"\A[A-Za-z0-9_-]{43}\z") || parts is not { Length: 1 }
+            if (linux ? account != "rktest" || !Regex.IsMatch(password, @"\A[A-Za-z0-9_-]{43}\z")
                       : !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") || password.Length != 44 ||
                         !password.StartsWith("Aa1!", StringComparison.Ordinal)) return 64;
             if (parts is not { Length: 1 or 3 } || !Guid.TryParseExact(parts[0], "D", out var id) || id == Guid.Empty ||
@@ -85,10 +85,11 @@ internal static class NginxRemovalHandoffChecks
             if (parts.Length == 3)
             {
                 if (vm.RetainedTrees.Count != 0 || !BrowserApiRoutes.IsRemovalPlanId(parts[1])) return 198;
+                if (linux && !Regex.IsMatch(parts[2], @"\A[A-F0-9]{64}\z")) return 198;
                 vm.RetentionPlan = parts[1];
                 await vm.CheckRetentionReceiptCommand.ExecuteAsync(null).WaitAsync(ct);
                 if (!vm.RetentionNotice.Contains(parts[0]) || !vm.RetentionNotice.Contains(parts[2])) return 199;
-                Console.WriteLine("{\"Verified\":true}");
+                Console.WriteLine(linux ? "VERIFIED" : "{\"Verified\":true}");
                 Console.Out.Flush();
                 return 0;
             }

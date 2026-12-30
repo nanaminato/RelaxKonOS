@@ -463,7 +463,7 @@ def tablet_pin():
     return hashlib.sha256(ssl.PEM_cert_to_DER_cert(tablet_bootstrap())).hexdigest().upper()
 
 
-def receive_approval(client_kind, login, size, *, count=2):
+def receive_approval(client_kind, login, size, *, count=2, after_android=False):
     import runpy
     import stat
     channels = Path('/opt/nginx-clients')
@@ -481,7 +481,7 @@ def receive_approval(client_kind, login, size, *, count=2):
 
     runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
         login, receive, core_port=5000, by_stage=True,
-        android_only=client_kind == 'android', desktop_only=client_kind == 'desktop')
+        android_only=client_kind == 'android', desktop_only=client_kind == 'desktop', after_android=after_android)
     return fields
 
 
@@ -535,8 +535,10 @@ if certificate_removal:
 
     if Path('/opt/linux_nginx_retention_live.py').is_file():
         import runpy
-        def nginx_handoff(kind, item):
-            return receive_approval(kind, f"{password} {tablet_pin()} {item}", 242, count=3)
+
+        def nginx_handoff(kind, item, *, receipt=False):
+            return receive_approval(kind, f"{password} {tablet_pin()} {item}",
+                                    8 if receipt else 242, count=1 if receipt else 3, after_android=receipt)
 
         runpy.run_path('/opt/linux_nginx_retention_live.py')['exercise'](
             install, remove, exercise, identity, data, pid, nginx_handoff, confirm_client_closed)

@@ -23,12 +23,19 @@ class CoreStream(socketserver.BaseRequestHandler):
                     (core if source is self.request else self.request).sendall(data)
 
 
-def verify_clients(secret, verify, *, core_port=15514, by_stage=False, desktop_only=False, android_only=False, android_takeover=False):
+def verify_clients(secret, verify, *, core_port=15514, by_stage=False, desktop_only=False, android_only=False, android_takeover=False, after_android=False):
     assert core_port in (15514, 5000)
     # Only the SSH operator can reach this directory. Never listen on a host network interface.
     root = Path('/opt/nginx-clients')
     owner = root.stat()
-    assert owner.st_mode & 0o777 == 0o700 and not list(root.iterdir())
+    assert owner.st_mode & 0o777 == 0o700
+    if after_android:
+        # The original socket and login must be gone. Only the three
+        # non-sensitive acknowledgements survive the first client.
+        assert desktop_only and by_stage and core_port == 5000
+        assert {p.name for p in root.iterdir()} == {"android.verified", "removed", "closed"}
+    else:
+        assert not list(root.iterdir())
     endpoint = root/'core.sock'
     login = root/'login'
     # Set permissions at bind time. The mounted directory belongs to the operator,
