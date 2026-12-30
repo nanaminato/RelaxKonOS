@@ -21,7 +21,12 @@ function Assert-Refused([scriptblock]$Action,[string]$Reason) {
 $personalRecords = $true
 $identity = @{User=@{Value='fixture-sid'}}
 $original = @('fixture-installation')
-$services = @('fixture-helper')
+$assignment = $ast.Find({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and
+    $node.Left.Extent.Text -match '\$services$'}, $true)
+if (!$assignment) { throw 'Missing service selection.' }
+$personal = $true
+. ([scriptblock]::Create($assignment.Extent.Text))
+if ($services.Count -ne 1 -or $services[0] -cne 'RelaxKonOSPersonalHelper-fixture-sid') { throw 'Wrong personal service name.' }
 $port = 10001
 $options = @{}
 $root = [IO.Directory]::CreateTempSubdirectory('rk-personal-check-')
@@ -42,7 +47,7 @@ try {
     function Read-Record { $state }
     function Get-Process($Id) { if ($Id -ne $process.Id) { throw 'Wrong PID.' }; $process }
     function Get-CimInstance($ClassName,$Filter) {
-        if ($ClassName -eq 'Win32_Service' -and $Filter -eq "Name='fixture-helper'") { return $helper }
+        if ($ClassName -eq 'Win32_Service' -and $Filter -eq "Name='RelaxKonOSPersonalHelper-fixture-sid'") { return $helper }
         if ($ClassName -eq 'Win32_Process' -and $Filter -eq "ProcessId=$($process.Id)") { return $process }
         throw 'Unexpected WMI query.'
     }

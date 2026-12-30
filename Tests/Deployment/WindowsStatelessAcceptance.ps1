@@ -183,7 +183,7 @@ $install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
 $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
 $program = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\program' } else { Join-Path $env:ProgramFiles 'RelaxKonOS' }
 $data = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\data' } else { Join-Path $env:ProgramData 'RelaxKonOS' }
-$services = if ($personal) { @('RelaxKonOSPersonalHelper-' + $identity.User.Value) } else {
+[string[]]$services = if ($personal) { 'RelaxKonOSPersonalHelper-' + $identity.User.Value } else {
     @('RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper','RelaxKonOSProxyExpiry','RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh','RelaxKonOSServer')
 }
 $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -4563,6 +4563,7 @@ if ($exerciseRecords) {
                         $expectedFailure = 'uninstall.user_business_audit_incomplete'
                         $beforeLock = Get-PersonalRecordProcess
                         $helperId = (Get-CimInstance Win32_Service -Filter "Name='$($services[0])'").ProcessId
+                        if (!$helperId) { throw 'Missing personal Helper before backup lock.' }
                     }
                     # The read handle allows comparison with the reviewed ciphertext but denies deletion.
                     $lock = [IO.File]::Open($cipher, 'Open', 'Read', 'ReadWrite')
