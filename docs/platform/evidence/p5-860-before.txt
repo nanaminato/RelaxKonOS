@@ -1,0 +1,4 @@
+PASS negative control dee94ede5 powershell.exe create left an uncommitted file
+PASS negative control dee94ede5 powershell.exe restore left an uncommitted file
+PASS negative control dee94ede5 pwsh.exe create left an uncommitted file
+PASS negative control dee94ede5 pwsh.exe restore left an uncommitted file

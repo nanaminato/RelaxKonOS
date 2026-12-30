@@ -1,0 +1,2 @@
+Verified Server 0.3.0-dev.stateless861 WinX64: 1434 files
+PASS bundled recovery matches production source, release SHA256 df738d14d5ccd8f631aaacc032c320ca53435ae0fbcf8f4598acba5a9bea50f2
