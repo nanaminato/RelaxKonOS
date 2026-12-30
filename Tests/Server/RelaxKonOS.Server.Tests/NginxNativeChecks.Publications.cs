@@ -341,6 +341,35 @@ internal static partial class NginxNativeChecks
                 }
                 catch (InvalidDataException) { }
             }
+            var dispatch = after with { TrackedReload = false, WindowsReloadPending = true };
+            foreach (var seal in new[] { false, true })
+            {
+                var windows = review with { OperationId = Guid.NewGuid() };
+                var op = windows.OperationId;
+                await store.BeginPublicationAsync("instance", actor, windows, default);
+                await store.PreparePublicationAsync(op, before, default);
+                await store.PreparePublicationAsync(op, dispatch, default);
+                var confirmed = dispatch with { WindowsReloadPending = false };
+                foreach (var invalid in new[] { before, dispatch, after, confirmed with { Revision = before.Revision } })
+                {
+                    try
+                    {
+                        await store.PreparePublicationAsync(op, invalid, default);
+                        throw new InvalidOperationException("Replaced an unresolved Windows reload.");
+                    }
+                    catch (InvalidDataException) { }
+                }
+                if (seal) await store.PreparePublicationAsync(op, confirmed, default);
+                await store.FinishPublicationAsync(op, new(op, "owned", null, true));
+                await store.RecoverPublicationsAsync((_, _, _, _, _) =>
+                    throw new InvalidOperationException("Inferred Windows reload success."), default);
+                var proof = await store.PublicationAsync("instance", op, actor, default);
+                TestAssert.Assert(proof?.Outcome == (seal ? "committed" : "unconfirmed"),
+                    "A Windows reload must seal the identical graph before publication.");
+                if (!seal)
+                    await store.AcknowledgePublicationAsync("instance", op, actor, _ => Task.CompletedTask, default);
+            }
+            Console.WriteLine("PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed");
             var abandoned = review with { OperationId = Guid.NewGuid() };
             await store.BeginPublicationAsync("instance", actor, abandoned, default);
             await store.PreparePublicationAsync(abandoned.OperationId, before, default);
@@ -352,6 +381,7 @@ internal static partial class NginxNativeChecks
             TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", abandoned.OperationId, actor, _ => Task.CompletedTask, default)
                 is { Outcome: "acknowledged" }, "A restored pre-reload file still needs explicit acknowledgement.");
             await store.BeginPublicationAsync("instance", actor, review, default);
+            await Reject(dispatch);
             await Reject(before with { TrackedReload = true });
             await Reject(before with { Undo = new("unexpected") });
             await store.PreparePublicationAsync(id, before, default);

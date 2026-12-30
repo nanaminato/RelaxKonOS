@@ -186,7 +186,7 @@ internal sealed partial class NginxWebServerManager
             var draft = await PublicationDraftAsync(fence?.PublicationId, instance, directory, siteId, existing.HttpsEnabled,
                 sites, existing, priorMetadata, cancellationToken);
             if (fence != null) await fence.Begin(cancellationToken);
-            if (draft != null && UsesSystemPackageNginx(instance) &&
+            if (draft != null && ProtectsPublication(instance) &&
                 !await ProtectConfigurationAsync(instance, draft, null, cancellationToken)) return null;
             if (!await MoveNginxFileAsync(config, backup, overwrite: false, cancellationToken)) return null;
             try

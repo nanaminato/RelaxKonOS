@@ -47,7 +47,7 @@ internal sealed partial class NginxWebServerManager
             logger.LogWarning("Nginx site save rejected because an existing configuration is not owned by RelaxKonOS. InstanceId={InstanceId}, SiteId={SiteId}, Configuration={Configuration}", instance.Id, site.Id, config);
             return "webserver.site_save_failed";
         }
-        var protect = publication != null && UsesSystemPackageNginx(instance);
+        var protect = publication != null && ProtectsPublication(instance);
         var stage = protect ? PublicationConfigStage(directory, publication!.Id)
             : Path.Combine(directory, $"relaxkonos.{Guid.NewGuid():N}.conf");
         if (!IsAbsent(stage)) return "webserver.site_save_failed";
@@ -208,6 +208,20 @@ internal sealed partial class NginxWebServerManager
             if (preserveUnverifiedReload && helper.ProblemCode == PrivilegedProblemCode.RecoveryRequired)
                 return UnverifiedSiteReload;
             if (!helper.Success) return ToWebServerProblem(helper.ProblemCode, "webserver.site_reload_failed");
+            return null;
+        }
+        if (publication?.Before != null && WindowsManagedPublication(instance))
+        {
+            var pending = await StagePublicationAsync(instance, publication, false, cancellationToken,
+                windowsReloadPending: true);
+            if (pending == null) return "webserver.site_save_failed";
+            publication.Prepared = pending;
+            var reply = await RunNginxAsync(instance.ExecutablePath,
+                ManagedArguments(GetManagedLayout(), ["-s", "reload"]), cancellationToken);
+            if (!reply.Success) return UnverifiedSiteReload;
+            var sealedGraph = pending with { WindowsReloadPending = false };
+            await operations.PreparePublicationAsync(publication.Id, sealedGraph, CancellationToken.None);
+            publication.Prepared = sealedGraph;
             return null;
         }
         var reloaded = (await RunNginxAsync(instance.ExecutablePath,

@@ -13,13 +13,24 @@ internal sealed partial class NginxWebServerManager
         public PublicationCheckpoint? Prepared { get; set; }
     }
 
+    private bool WindowsManagedPublication(WebServerDto instance)
+    {
+        if (!OperatingSystem.IsWindows() || instance.ManagementMode != WebServerManagementMode.Managed) return false;
+        var layout = GetManagedLayout();
+        return instance.Id == layout.InstanceId && instance.ExecutablePath == layout.ExecutablePath &&
+            instance.ConfigurationPath == layout.ConfigurationPath;
+    }
+
+    private bool ProtectsPublication(WebServerDto instance) =>
+        UsesSystemPackageNginx(instance) || WindowsManagedPublication(instance);
+
     private async Task<PublicationDraft?> PublicationDraftAsync(Guid? operation, WebServerDto instance,
         string directory, string siteId, bool updateBinding, IReadOnlyList<WebServerSiteDto> sites,
         WebServerSiteDto? original, string? previous, CancellationToken ct)
     {
         if (operation is not { } id) return null;
         string? previousConfig = null;
-        if (original != null && UsesSystemPackageNginx(instance))
+        if (original != null && ProtectsPublication(instance))
         {
             var config = Path.Combine(directory, siteId + ".conf");
             var source = new NginxDirectorySource([directory]);
@@ -64,11 +75,11 @@ internal sealed partial class NginxWebServerManager
     private async Task<bool> FinalizePublicationGraphAsync(WebServerDto instance,
         IReadOnlyList<WebServerSiteDto> sites, string directory, PublicationCheckpoint checkpoint, CancellationToken ct)
     {
-        if (checkpoint.TrackedReload && !UsesSystemPackageNginx(instance)) return false;
+        if (checkpoint.WindowsReloadPending || checkpoint.TrackedReload && !UsesSystemPackageNginx(instance)) return false;
         var backup = Path.Combine(directory, checkpoint.SiteId + ".conf.rollback");
         if (!IsAbsent(backup))
         {
-            if (!UsesSystemPackageNginx(instance) || checkpoint.PreviousConfig == null ||
+            if (!ProtectsPublication(instance) || checkpoint.PreviousConfig == null ||
                 checkpoint.Revision != await PublicationGraphAsync(instance, sites, directory, checkpoint.SiteId,
                     checkpoint.PreviousConfig, ct) ||
                 !await MatchesMetadataAsync(new NginxDirectorySource([directory]), backup, checkpoint.PreviousConfig, ct) ||

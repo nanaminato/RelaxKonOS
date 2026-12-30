@@ -8,10 +8,11 @@ namespace RelaxKonOS.Server.WebServer;
 
 // Only the operation-scoped stage holds the proposed records. The protected
 // checkpoint binds it to the verified graph, old files and the required reload evidence.
-internal sealed record PublicationUndo(string? CandidateConfig);
+internal sealed record PublicationUndo(string? CandidateConfig, int? OriginalIndex = null);
 internal sealed record PublicationCheckpoint(string SiteId, bool UpdateBinding,
     string? Previous, string Candidate, string Revision,
-    [property: System.Text.Json.Serialization.JsonRequired] bool TrackedReload, string? PreviousConfig, PublicationUndo? Undo = null);
+    [property: System.Text.Json.Serialization.JsonRequired] bool TrackedReload, string? PreviousConfig, PublicationUndo? Undo = null,
+    [property: System.Text.Json.Serialization.JsonRequired] bool WindowsReloadPending = false);
 
 internal sealed partial class WebServerOperationStore
 {
@@ -41,6 +42,8 @@ internal sealed partial class WebServerOperationStore
             RequireReady();
             var item = _operations[id];
             if (item.Publication is not { Outcome: "inProgress" } ||
+                checkpoint.WindowsReloadPending && (checkpoint.TrackedReload || checkpoint.Undo != null ||
+                    item.PublicationCheckpoint == null) ||
                 checkpoint.Undo != null && (checkpoint.TrackedReload ||
                     item.Publication.Withdrawn != (checkpoint.Undo.CandidateConfig == null)))
                 throw new InvalidDataException();
@@ -49,8 +52,16 @@ internal sealed partial class WebServerOperationStore
                 // Replace the pre-dispatch rollback proof atomically. Once a
                 // reload could have escaped, a rollback is never inferred.
                 var before = ReadPublicationCheckpoint(item);
-                if (before.Undo == null || checkpoint.Undo != null ||
-                    before with { Undo = null, Revision = checkpoint.Revision, TrackedReload = checkpoint.TrackedReload } != checkpoint)
+                if (before.WindowsReloadPending)
+                {
+                    // Only a successful reply can seal this exact graph. Never
+                    // re-arm rollback after the Helper could have seen a reload.
+                    if (before with { WindowsReloadPending = false } != checkpoint)
+                        throw new InvalidDataException();
+                }
+                else if (before.Undo == null || checkpoint.Undo != null ||
+                    before with { Undo = null, Revision = checkpoint.Revision, TrackedReload = checkpoint.TrackedReload,
+                        WindowsReloadPending = checkpoint.WindowsReloadPending } != checkpoint)
                     throw new InvalidDataException();
             }
             var prepared = item with { PublicationCheckpoint = PublicationProtector(item).Protect(
@@ -108,6 +119,7 @@ internal sealed partial class WebServerOperationStore
             try
             {
                 checkpoint = ReadPublicationCheckpoint(item);
+                if (checkpoint.WindowsReloadPending) continue;
                 if (checkpoint.TrackedReload)
                 {
                     if (_nativeOperations == null) continue;

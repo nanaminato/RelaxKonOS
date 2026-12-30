@@ -43,7 +43,7 @@ internal sealed partial class NginxWebServerManager
     private static string MetadataStage(string directory, Guid id) => Path.Combine(directory, $"sites.{id:N}.stage");
 
     private async Task<PublicationCheckpoint?> StagePublicationAsync(WebServerDto instance,
-        PublicationDraft draft, bool tracked, CancellationToken ct)
+        PublicationDraft draft, bool tracked, CancellationToken ct, bool windowsReloadPending = false)
     {
         var directory = draft.Directory;
         var stage = MetadataStage(directory, draft.Id);
@@ -60,7 +60,7 @@ internal sealed partial class NginxWebServerManager
         if (revision == null || !await MatchesMetadataAsync(source, Path.Combine(directory, "sites.json"), draft.Previous, ct))
             return null;
         var checkpoint = new PublicationCheckpoint(draft.SiteId, draft.UpdateBinding, draft.Previous,
-            Fingerprint(image), revision, tracked, draft.PreviousConfig);
+            Fingerprint(image), revision, tracked, draft.PreviousConfig, WindowsReloadPending: windowsReloadPending);
         await operations.PreparePublicationAsync(draft.Id, checkpoint, ct);
         return checkpoint;
     }
@@ -90,7 +90,7 @@ internal sealed partial class NginxWebServerManager
     internal async Task<NginxPublicationResult?> RecoverPublicationAsync(string instanceId, Guid id, bool withdrawn,
         PublicationCheckpoint checkpoint, CancellationToken ct)
     {
-        if (id == Guid.Empty || !SiteIdPattern().IsMatch(checkpoint.SiteId)) return null;
+        if (checkpoint.WindowsReloadPending || id == Guid.Empty || !SiteIdPattern().IsMatch(checkpoint.SiteId)) return null;
         var instance = (await DiscoverAsync(ct)).SingleOrDefault(i => i.Id == instanceId);
         if (instance?.ManagementMode is not (WebServerManagementMode.Managed or WebServerManagementMode.Integrated)
             || GetSitesDirectory(instance) is not { } directory) return null;
@@ -102,7 +102,7 @@ internal sealed partial class NginxWebServerManager
             var stage = MetadataStage(directory, id);
             if (checkpoint.Undo != null)
             {
-                if (!checkpoint.TrackedReload && UsesSystemPackageNginx(instance) &&
+                if (!checkpoint.TrackedReload && ProtectsPublication(instance) &&
                     withdrawn == (checkpoint.Undo.CandidateConfig == null))
                     await RestoreUnsentPublicationAsync(instance, directory, id, checkpoint, ct);
                 return null; // Never commit a change which did not reach reload.

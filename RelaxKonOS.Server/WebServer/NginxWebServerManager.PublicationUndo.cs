@@ -8,7 +8,9 @@ namespace RelaxKonOS.Server.WebServer;
 internal sealed partial class NginxWebServerManager
 {
     private static string PublicationConfigStage(string directory, Guid id) =>
-        Path.Combine(directory, $"relaxkonos.{id:N}.stage");
+        Path.Combine(directory, OperatingSystem.IsWindows()
+            ? $"relaxkonos.{id:N}.conf.stage" // Helper validates .conf content, *.conf excludes the stage.
+            : $"relaxkonos.{id:N}.stage");
 
     // Keep the candidate out of *.conf until both file identities and the
     // old graph are durable. This checkpoint cannot authorize a reload.
@@ -26,6 +28,14 @@ internal sealed partial class NginxWebServerManager
             !await MatchesMetadataAsync(source, config, draft.PreviousConfig, ct) ||
             draft.Previous != await PreviousMetadataAsync(directory, previous, ct)) return false;
 
+        int? originalIndex = null;
+        if (WindowsManagedPublication(instance) && draft.PreviousConfig != null)
+        {
+            var files = await source.MatchAsync(Path.Combine(directory, "*.conf"), 16384, ct);
+            originalIndex = files.Paths.ToList().IndexOf(config);
+            if (originalIndex < 0) return false;
+        }
+
         string? candidate = null;
         if (configuration != null)
         {
@@ -40,7 +50,7 @@ internal sealed partial class NginxWebServerManager
         var metadataImage = await source.CaptureAsync(metadataStage, ct);
         if (!metadataImage.Bytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(content))) return false;
         var checkpoint = new PublicationCheckpoint(draft.SiteId, draft.UpdateBinding, draft.Previous,
-            Fingerprint(metadataImage), revision, false, draft.PreviousConfig, new(candidate));
+            Fingerprint(metadataImage), revision, false, draft.PreviousConfig, new(candidate, originalIndex));
         await operations.PreparePublicationAsync(draft.Id, checkpoint, ct);
         draft.Before = checkpoint;
         return await MatchesMetadataAsync(source, stage, candidate, ct)
@@ -51,7 +61,7 @@ internal sealed partial class NginxWebServerManager
 
     // Reconstruct only the original *.conf expansion for the reviewed site.
     // Every other include, binary, record and certificate is read from disk.
-    private sealed record OriginalConfiguration(string Config, string? OriginalPath);
+    private sealed record OriginalConfiguration(string Config, string? OriginalPath, int? OriginalIndex);
 
     private sealed class OriginalSource(INginxSource source, OriginalConfiguration view) : INginxSource
     {
@@ -64,8 +74,18 @@ internal sealed partial class NginxWebServerManager
             var actual = await source.MatchAsync(pattern, remainingEntries, ct);
             if (pattern != Path.Combine(Path.GetDirectoryName(view.Config)!, "*.conf")) return actual;
             var paths = actual.Paths.Where(path => path != view.Config).ToList();
-            if (view.OriginalPath != null) paths.Add(view.Config);
-            paths.Sort((a, b) => Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(b)));
+            if (view.OriginalPath != null)
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    // Keep native enumeration order for all other entries.
+                    if (view.OriginalIndex is not int index || index < 0 || index > paths.Count)
+                        throw new InvalidDataException();
+                    paths.Insert(index, view.Config);
+                }
+                else paths.Add(view.Config);
+            }
+            if (OperatingSystem.IsLinux()) paths.Sort((a, b) => Encoding.UTF8.GetBytes(a).AsSpan().SequenceCompareTo(Encoding.UTF8.GetBytes(b)));
             return actual with { Paths = paths };
         }
     }
@@ -100,9 +120,12 @@ internal sealed partial class NginxWebServerManager
             if (Fingerprint(image) != original) return;
             allowed = new(StringComparer.Ordinal) { [config] = Encoding.UTF8.GetString(image.Bytes) };
         }
-        var view = new OriginalConfiguration(config, original == null ? null : parked ? backup : config);
+        var view = new OriginalConfiguration(config, original == null ? null : parked ? backup : config,
+            checkpoint.Undo.OriginalIndex);
         if (checkpoint.Revision != await PublicationRevisionAsync(instance, records, ct, true, allowed, view) ||
-            !(await privilegedNginx.ConfirmServiceIdleAsync(ct)).Success ||
+            !(WindowsManagedPublication(instance)
+                ? await WindowsRunningAsync(privilegedNginx, ct) == false
+                : UsesSystemPackageNginx(instance) && (await privilegedNginx.ConfirmServiceIdleAsync(ct)).Success) ||
             !await MatchesMetadataAsync(source, metadataPath, checkpoint.Previous, ct)) return;
 
         // Never overwrite an external destination or discard a candidate
