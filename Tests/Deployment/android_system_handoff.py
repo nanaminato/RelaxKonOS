@@ -72,6 +72,21 @@ def compose_checks(batch, desktop):
                       "replay of either Compose grant refused") if batch else ("stage 6 removed one Compose source",))
 
 
+INBOUND_STAGE = "PASS WindowsSystem stage six selected only the reviewed inbound ID"
+INBOUND_RECEIPT = "PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt"
+
+
+def inbound_evidence(line, approved):
+    # The platform plan and the per-record authorization are different plans.
+    # Match the latter to the client's selection before dropping both identifiers.
+    message, _, plan = line.rpartition(" ")
+    if message not in (INBOUND_STAGE, INBOUND_RECEIPT):
+        return None
+    require(approved and re.fullmatch(r"uplan-[0-9a-f]{32}", plan), "Malformed inbound plan evidence")
+    require(message != INBOUND_RECEIPT or plan == approved, "Unexpected inbound receipt")
+    return message
+
+
 def run(args, *, session_check=None):
     desktop = args.desktop
     cert_batch = args.kind == "certificate-batch"
@@ -167,6 +182,8 @@ try {""".replace("HELPER", helper), 1)
         threading.Thread(target=capture, daemon=True).start()
         passed = set()
 
+        approved_inbound = None
+
         def until(marker):
             deadline = time.monotonic() + 420
             while True:
@@ -180,6 +197,12 @@ try {""".replace("HELPER", helper), 1)
                     print(line, flush=True)
                 if re.fullmatch("FIXTURE ERROR [0-9]+", line):
                     raise RuntimeError(line)
+                if approved_inbound:
+                    safe = inbound_evidence(line, approved_inbound)
+                    if safe:
+                        passed.add(safe)
+                        print(safe, flush=True)
+                        continue
                 if re.fullmatch(r"PASS (?:WindowsSystem|Windows Android retirement) [A-Za-z0-9 ,.-]+", line) and not re.search("ngx-|uplan-|inr-|inc-|inp-|ins-|ind-|crt-|cps-|bdf-|tpf-|tdf-|sub-|prf-", line):
                     print(line, flush=True)
                     passed.add(line)
@@ -357,6 +380,8 @@ try {""".replace("HELPER", helper), 1)
             code = ("ngx-" if nginx_case else "ind-" if args.kind == "draft" else "ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid TLS handoff approvals")
+            if inbound_case:
+                approved_inbound = approval.split()[0]
         elif compose_case:
             validate_compose(approval, projects)
         elif backup_case:
