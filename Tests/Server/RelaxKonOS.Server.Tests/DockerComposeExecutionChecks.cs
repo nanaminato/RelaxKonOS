@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Runtime.Loader;
 using System.Diagnostics;
@@ -216,20 +217,20 @@ internal static class DockerComposeExecutionChecks
             var id = $"cps-{handoff.RecordId:N}-{handoff.Revision.ToLowerInvariant()}";
             TestAssert.Assert(DockerApiRoutes.IsSourceAuthorization(id)
                 && !DockerApiRoutes.IsSourceAuthorization(id.ToUpperInvariant())
-                && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, false)
-                && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id + "," + id, true)
-                && RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, true) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()),
+                && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, ServerInstallMode.LinuxUser)
+                && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id + "," + id, ServerInstallMode.WindowsSystem)
+                && RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(id, ServerInstallMode.WindowsSystem) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()),
                 "Unexpected source grant admission.");
             if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
             {
                 var codes = Enumerable.Range(1, 17).Select(i => $"cps-{i:x32}-{new string('a', 64)}").ToArray();
                 var batch = string.Join(",", codes.Take(16));
                 var duplicate = codes[0][..37] + new string('b', 64);
-                TestAssert.Assert(RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, true)
-                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, false)
-                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(string.Join(",", codes), true)
-                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + "," + duplicate, true)
-                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + ",", true),
+                TestAssert.Assert(RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, ServerInstallMode.WindowsSystem)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, ServerInstallMode.LinuxUser)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(string.Join(",", codes), ServerInstallMode.WindowsSystem)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + "," + duplicate, ServerInstallMode.WindowsSystem)
+                    && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + ",", ServerInstallMode.WindowsSystem),
                     "Compose source batch accepted the wrong scope, count or repeated project.");
                 Console.WriteLine("PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and personal mode.");
             }

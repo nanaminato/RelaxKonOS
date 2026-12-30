@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
@@ -41,10 +42,10 @@ internal static class NginxRetentionChecks
             new(review with { Target = target with { Bytes = 21 } }, true)));
         var code = $"ngx-{target.Id:N}-" + new string('b', 64);
         var other = $"inr-{Guid.NewGuid():N}-" + new string('c', 64);
-        Check(OfflineBusinessRemoval.ValidSelection(other + "," + code, true));
-        Check(!OfflineBusinessRemoval.ValidSelection(code, false));
-        Check(!OfflineBusinessRemoval.ValidSelection(code + "," + other, true));
-        Check(!OfflineBusinessRemoval.ValidSelection(code + "," + code, true));
+        Check(OfflineBusinessRemoval.ValidSelection(other + "," + code, ServerInstallMode.WindowsSystem));
+        Check(!OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.LinuxUser));
+        Check(!OfflineBusinessRemoval.ValidSelection(code + "," + other, ServerInstallMode.WindowsSystem));
+        Check(!OfflineBusinessRemoval.ValidSelection(code + "," + code, ServerInstallMode.WindowsSystem));
         Console.WriteLine("PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last system slot.");
 
         using (var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()

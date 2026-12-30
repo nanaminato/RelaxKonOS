@@ -86,7 +86,7 @@ if ($TunnelAuthorizations) {
     }
 }
 if ($BackupAuthorizations) {
-    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+    if ($ResumePlan -or $RemoveData -or
         $BackupAuthorizations -cnotmatch '\Abdf-[0-9a-f]{32}-[0-9a-f]{64}(,bdf-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid definition backup approval or uninstall mode.'
     }

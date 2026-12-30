@@ -85,8 +85,7 @@ public static class BackupRecoveryEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (http.Request.QueryString.HasValue) return Results.BadRequest();
-                if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
-                    BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 if (http.RequestServices.GetService<BusinessUninstall>() == null) return Results.Conflict();
                 var review = manifests.ReviewRemoval(backupId, scope, objects, uninstall: true);
                 await ApplicationDeploymentEndpoints.RequireControlAsync(http);
@@ -99,8 +98,7 @@ public static class BackupRecoveryEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (http.Request.QueryString.HasValue) return Results.BadRequest();
-                if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
-                    BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var selected = manifests.UninstallSelection(backupId, scope, request, objects);
                 await ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 var approved = http.RequestServices.GetService<BusinessUninstall>()?
@@ -113,8 +111,7 @@ public static class BackupRecoveryEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (http.Request.QueryString.HasValue) return Results.BadRequest();
-                if (http.RequestServices.GetService<IServerModeResolver>()?.Mode != RelaxKonOS.Protocol.Common.ServerMode.System ||
-                    BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+                if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 if (!BackupRecoveryApiRoutes.IsUninstallAuthorizationId(request.AuthorizationId)) return Results.BadRequest();
                 return http.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, http.User, request.AuthorizationId) == true
                     ? Results.NoContent() : Results.NotFound();

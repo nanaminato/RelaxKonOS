@@ -51,9 +51,16 @@ if ($backupBatch.Selection -cne ($backups -join ',') -or $backupBatch.Targets.Co
     ($backupBatch.Targets -join ',') -cne (($backups | ForEach-Object { 'application-deployments.definition-backup.' + $_.Substring(4,32) }) -join ',')) {
     throw 'Wrong definition backup order.'
 }
+$personal = & $select -Mode windowsUser -BookmarkAuthorization $ordered[0] -HistoryAuthorization $ordered[1] -BackupAuthorizations ($backups -join ',')
+if ($personal.Selection -cne ((@($ordered[0],$ordered[1]) + $backups) -join ',') -or
+    ($personal.Targets -join ',') -cne ('browser.bookmarks,browser.history,' + ($backupBatch.Targets -join ','))) {
+    throw 'Wrong Windows personal backup order.'
+}
 foreach ($bad in @(
     @{BackupAuthorizations="$previous,bdf-$index-$('a'*64)"}, @{BackupAuthorizations="$previous,"},
-    @{BackupAuthorizations=$previous; RemoveData=$true}, @{BackupAuthorizations=$previous; Mode='windowsUser'},
+    @{BackupAuthorizations=$previous; RemoveData=$true}, @{BackupAuthorizations=$previous; Mode='windowsUser'; RemoveData=$true},
+    @{BackupAuthorizations=$previous; Mode='windowsUser'; ResumePlan=('uplan-' + ('a'*32))},
+    @{BackupAuthorizations="$previous,bdf-$index-$('a'*64)"; Mode='windowsUser'},
     @{BackupAuthorizations=($backups -join ','); ComposeAuthorizations=$code}
 )) {
     try { & $select @bad | Out-Null; throw 'Invalid backup selection accepted.' }

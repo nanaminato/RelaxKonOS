@@ -31,8 +31,8 @@
     <string name="backup_remove_unknown">The result is unknown. Check the receipt before taking further action.</string>
     <string name="backup_remove_failed">Could not review or remove this backup. Refresh and try again.</string>
     <string name="backup_remove_check">Check deletion receipt</string>
-    <string name="backup_uninstall">Delete during system uninstall</string>
-    <string name="backup_uninstall_note">Allow the system uninstaller to delete backup %1$s, verified at %2$s (%3$d bytes)? This does not delete it now. Keep platform data during uninstall.</string>
+    <string name="backup_uninstall">Delete during uninstall</string>
+    <string name="backup_uninstall_note">Allow the uninstaller to delete backup %1$s, verified at %2$s (%3$d bytes)? This does not delete it now. Keep platform data during uninstall.</string>
     <string name="backup_uninstall_pick">Choose up to 16 backups in removal order</string>
     <string name="backup_uninstall_review">Review selection</string>
     <string name="backup_uninstall_next">Confirm and review next</string>
@@ -41,7 +41,7 @@
     <string name="backup_uninstall_instruction">Enter this code only in the trusted uninstaller on the server for backup %1$s. It expires at %2$s. Closing or leaving this screen attempts to revoke it.</string>
     <string name="backup_uninstall_show">Show code</string>
     <string name="backup_uninstall_hide">Hide code</string>
-    <string name="backup_uninstall_failed">Authorization unavailable. Check system mode, control and backup status.</string>
+    <string name="backup_uninstall_failed">Authorization unavailable. Check installation mode, control and backup status.</string>
     <string name="backup_uninstall_uncertain">Authorization could not be confirmed. Wait for expiry and check the uninstall receipt before trying again.</string>
     <string name="backup_uninstall_revoked">Authorization revoked.</string>
 </resources>

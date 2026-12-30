@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -204,8 +205,8 @@ internal static class BookmarkUninstallChecks
             var b = Add();
             var list = $"{a.AuthorizationId},{b.AuthorizationId}";
             var rows = new OfflineBusinessRemoval(directory, list, false);
-            TestAssert.True(rows.Inspect(true) == null && !OfflineBusinessRemoval.ValidSelection(list, false) &&
-                !OfflineBusinessRemoval.ValidSelection($"{list},{a.AuthorizationId}", true), "Require sealed, distinct system approvals.");
+            TestAssert.True(rows.Inspect(true) == null && !OfflineBusinessRemoval.ValidSelection(list, ServerInstallMode.LinuxUser) &&
+                !OfflineBusinessRemoval.ValidSelection($"{list},{a.AuthorizationId}", ServerInstallMode.WindowsSystem), "Require sealed, distinct system approvals.");
             batch.StoppedAsync(default).GetAwaiter().GetResult();
             var targets = rows.Inspect(true)!.Select(g => new UninstallBusinessDataDescriptor(
                 g.Resource, file, "relaxkonos.proxy", g.Revision, g.Revision, false, true, [])).ToArray();
@@ -266,9 +267,9 @@ internal static class BookmarkUninstallChecks
         var history = first.AuthorizeHistory(scope, user, Review(), default)!;
         var ids = $"{bookmarks.AuthorizationId},{history.AuthorizationId}";
         var both = new OfflineBusinessRemoval(directory, ids, false);
-        TestAssert.True(OfflineBusinessRemoval.ValidSelection(ids, false) && OfflineBusinessRemoval.ValidSelection(ids, true) &&
-            !OfflineBusinessRemoval.ValidSelection($"{history.AuthorizationId},{bookmarks.AuthorizationId}", true) &&
-            !OfflineBusinessRemoval.ValidSelection($"{history.AuthorizationId},{cancelled.AuthorizationId}", false) &&
+        TestAssert.True(OfflineBusinessRemoval.ValidSelection(ids, ServerInstallMode.LinuxUser) && OfflineBusinessRemoval.ValidSelection(ids, ServerInstallMode.WindowsSystem) &&
+            !OfflineBusinessRemoval.ValidSelection($"{history.AuthorizationId},{bookmarks.AuthorizationId}", ServerInstallMode.WindowsSystem) &&
+            !OfflineBusinessRemoval.ValidSelection($"{history.AuthorizationId},{cancelled.AuthorizationId}", ServerInstallMode.LinuxUser) &&
             both.Inspect(false)?.Length == 2 && both.Inspect(true) == null, "Browser authorization ordering or early seal.");
         first.StoppedAsync(default).GetAwaiter().GetResult();
         TestAssert.True(new OfflineBusinessRemoval(directory, history.AuthorizationId, true).Inspect(true) == null &&
@@ -330,10 +331,11 @@ internal static class BookmarkUninstallChecks
         var approval = service.AuthorizeBackup(principal, selection, default)!;
         var target = BackupUninstallSelection.Kind + "." + id.ToString("N");
         var offline = new OfflineBusinessRemoval(directory, approval.AuthorizationId, false);
-        TestAssert.True(!OfflineBusinessRemoval.ValidSelection(approval.AuthorizationId, false) &&
+        TestAssert.True(OfflineBusinessRemoval.ValidSelection(approval.AuthorizationId, ServerInstallMode.WindowsUser) &&
+            !OfflineBusinessRemoval.ValidSelection(approval.AuthorizationId, ServerInstallMode.LinuxUser) &&
             new OfflineBusinessRemoval(directory, approval.AuthorizationId, true).Inspect(false) == null &&
             offline.Inspect(false)?.Single().Resource == target && !offline.Apply(target, null, default),
-            "Personal mode, purge or unsealed approval allowed backup removal.");
+            "Wrong backup mode, purge or unsealed approval allowed backup removal.");
         await service.StoppedAsync(default);
         var path = Path.Combine(directory, options.RootDirectory, "objects", id.ToString("N"), "definition.rkbr");
         TestAssert.True(offline.ResourcePath(offline.Inspect(true)!.Single()) == path, "Wrong inventory path.");
@@ -539,7 +541,7 @@ internal static class BookmarkUninstallChecks
         var a = service.AuthorizeTunnel(principal, await Review(definitions[0].Id), Lease, default)!;
         var b = service.AuthorizeTunnel(principal, await Review(definitions[1].Id), Lease, default)!;
         var approvals = a.AuthorizationId + "," + b.AuthorizationId;
-        TestAssert.True(!OfflineBusinessRemoval.ValidSelection(approvals, false) &&
+        TestAssert.True(!OfflineBusinessRemoval.ValidSelection(approvals, ServerInstallMode.LinuxUser) &&
             new OfflineBusinessRemoval(directory, approvals, true).Inspect(false) == null, "Profile would be silently purged.");
         var drafts = new OfflineBusinessRemoval(directory, approvals, false);
         checks = 0;

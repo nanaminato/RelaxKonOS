@@ -13,6 +13,7 @@ using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.Tunnels;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Storage;
@@ -51,15 +52,15 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         grant.Backup == null ? DatabasePath : _backups.PathFor(grant.Backup.BackupId);
     internal string DatabasePath => Path.Combine(directory, "relaxkonos.db");
 
-    internal static bool ValidSelection(string list, bool system)
+    internal static bool ValidSelection(string list, ServerInstallMode mode)
     {
-        if (list.Length > 1770) return false;
+        if (!Enum.IsDefined(mode) || list.Length > 1770) return false;
         var items = list.Split(',');
         // Match both bootstrap engines without reordering the caller's records.
         var offset = BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0;
         if (offset < items.Length && BrowserApiRoutes.IsHistoryUninstallAuthorizationId(items[offset])) offset++;
         if (offset == items.Length) return true;
-        if (!system || items.Length - offset > 16) return false;
+        if (mode == ServerInstallMode.LinuxUser || items.Length - offset > 16) return false;
 
         // A second nonce for the same kind and record still selects the same target.
         var targets = new HashSet<string>(StringComparer.Ordinal);
@@ -73,6 +74,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             }
             return true;
         }
+        if (mode == ServerInstallMode.WindowsUser)
+            return ReadBatch(BusinessUninstall.BackupId) && offset == items.Length;
         if (!ReadBatch(RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId) ||
             !ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId) ||
             !ReadBatch(BusinessUninstall.BackupId)) return false;
@@ -87,7 +90,9 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private RelaxKonOsDbContext Open(bool writable)
     {
-        if (!ValidSelection(authorizations, true)) throw new InvalidDataException();
+        // The read-only preflight is shared by both modes. The driver enforces the actual mode before planning.
+        if (!ValidSelection(authorizations, OperatingSystem.IsWindows() ? ServerInstallMode.WindowsSystem : ServerInstallMode.LinuxSystem))
+            throw new InvalidDataException();
         var reader = new PinnedDirectoryReader([directory]);
         reader.IdentifySharedFile(DatabasePath);
         foreach (var suffix in new[] { "-wal", "-shm", "-journal" })

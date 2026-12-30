@@ -334,7 +334,7 @@ internal static class P5UninstallDecouplingChecks
     private static void CheckBusinessSelection()
     {
         static string Code(string prefix, int id = 1, char nonce = 'a') => $"{prefix}-{id:x32}-{new string(nonce, 64)}";
-        static bool Accepted(params string[] codes) => OfflineBusinessRemoval.ValidSelection(string.Join(',', codes), true);
+        static bool Accepted(params string[] codes) => OfflineBusinessRemoval.ValidSelection(string.Join(',', codes), ServerInstallMode.WindowsSystem);
         var bookmarks = "bkm-" + new string('a', 64);
         var history = "hst-" + new string('b', 64);
         string[] selection = [bookmarks, history, Code("sub"), Code("prf"), Code("tpf"), Code("tdf"),
@@ -360,20 +360,29 @@ internal static class P5UninstallDecouplingChecks
         TestAssert.Assert(Accepted(leaves) && !Accepted([..leaves, Code("inc")]) &&
             Accepted(Code("dpl"), Code("crt", 2), Code("crt"), Code("inp")) &&
             !Accepted(Code("crt"), Code("inp"), Code("crt", 2)) &&
-            !OfflineBusinessRemoval.ValidSelection(string.Join(",", leaves), false),
+            !OfflineBusinessRemoval.ValidSelection(string.Join(",", leaves), ServerInstallMode.LinuxUser),
             "Certificate batch order, system mode or shared limit violated.");
         var backups = Enumerable.Range(1, 16).Select(i => Code("bdf", i)).ToArray();
         TestAssert.Assert(Accepted(backups) && !Accepted([..backups, Code("cps")]) &&
             !Accepted(Code("bdf"), Code("cps"), Code("bdf", 2)) &&
-            !OfflineBusinessRemoval.ValidSelection(string.Join(",", backups), false),
+            !OfflineBusinessRemoval.ValidSelection(string.Join(",", backups), ServerInstallMode.LinuxUser),
             "Backup batch order, system mode or shared limit violated.");
+        static bool Personal(params string[] codes) =>
+            OfflineBusinessRemoval.ValidSelection(string.Join(',', codes), ServerInstallMode.WindowsUser);
+        TestAssert.Assert(Personal([bookmarks, history, ..backups]) && Personal(backups) &&
+            !Personal([..backups, Code("bdf", 17)]) && !Personal(Code("bdf"), Code("bdf", nonce: 'b')) &&
+            !Personal(Code("bdf"), history) && !Personal(bookmarks, Code("bdf"), bookmarks) &&
+            selection.Except([bookmarks, history, Code("bdf")]).All(code =>
+                !Personal(code) && !Personal(code, backups[0]) && !Personal(backups[0], code)) &&
+            !OfflineBusinessRemoval.ValidSelection(bookmarks, (ServerInstallMode)99),
+            "Windows personal uninstall permits only browser data then distinct definition backups.");
         var full = Enumerable.Range(1, 16).Select(i => Code("sub", i)).ToArray();
         TestAssert.Assert(Accepted([bookmarks, history, ..full[..15], Code("dpl")]) &&
-            !Accepted([..full, Code("dpl")]) && !OfflineBusinessRemoval.ValidSelection(Code("dpl"), false),
+            !Accepted([..full, Code("dpl")]) && !OfflineBusinessRemoval.ValidSelection(Code("dpl"), ServerInstallMode.LinuxUser),
             "Deployment selection must consume one system-only record slot.");
         TestAssert.Assert(Accepted([bookmarks, history, ..full]) && !Accepted([..full, Code("crt")]) &&
             !Accepted(Code("inc"), Code("inp", 2)) && !Accepted(Code("inp"), Code("ins", 2)) && !Accepted(Code("prf"), "") &&
-            !OfflineBusinessRemoval.ValidSelection(Code("sub"), false), "Incorrect record count or installation mode.");
+            !OfflineBusinessRemoval.ValidSelection(Code("sub"), ServerInstallMode.LinuxUser), "Incorrect record count or installation mode.");
         Console.WriteLine("PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.");
     }
 

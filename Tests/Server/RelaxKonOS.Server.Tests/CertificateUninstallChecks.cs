@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using System.Security.Claims;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -111,8 +112,8 @@ internal static class CertificateUninstallChecks
                 var grant = Issue(Select())!;
                 var key = grant.AuthorizationId;
                 var removal = new OfflineBusinessRemoval(directory, key, false, paths);
-                True(CertificateApiRoutes.IsUninstallAuthorization(key) && !OfflineBusinessRemoval.ValidSelection(key, false) &&
-                    !OfflineBusinessRemoval.ValidSelection(key + "," + revoked.AuthorizationId, true) &&
+                True(CertificateApiRoutes.IsUninstallAuthorization(key) && !OfflineBusinessRemoval.ValidSelection(key, ServerInstallMode.LinuxUser) &&
+                    !OfflineBusinessRemoval.ValidSelection(key + "," + revoked.AuthorizationId, ServerInstallMode.WindowsSystem) &&
                     new OfflineBusinessRemoval(directory, key, true, paths).Inspect(false) == null &&
                     removal.Inspect(false)?.Single().RecordId == id && removal.Inspect(true) == null, "Missing selection boundary.");
                 var codes = key + "," + otherGrant.AuthorizationId;

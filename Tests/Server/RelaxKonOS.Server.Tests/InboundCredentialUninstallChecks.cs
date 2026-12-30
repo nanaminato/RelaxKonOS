@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using System.Security.Claims;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -114,16 +115,16 @@ internal static class InboundCredentialUninstallChecks
             var prior = await IssuePrincipal();
             True(ProxyServerRoutes.IsPrincipalAuthorization(prior.AuthorizationId) &&
                 !ProxyServerRoutes.IsCredentialAuthorization(prior.AuthorizationId) &&
-                !OfflineBusinessRemoval.ValidSelection(prior.AuthorizationId, false) &&
-                !OfflineBusinessRemoval.ValidSelection(prior.AuthorizationId + "," + replaced, true) &&
+                !OfflineBusinessRemoval.ValidSelection(prior.AuthorizationId, ServerInstallMode.LinuxUser) &&
+                !OfflineBusinessRemoval.ValidSelection(prior.AuthorizationId + "," + replaced, ServerInstallMode.WindowsSystem) &&
                 Removal(replaced).Inspect(false) == null && Removal(prior.AuthorizationId).Inspect(false) != null,
                 "Principal and credential approvals must share one exclusive ledger slot.");
             var grant = await Issue(target);
             True(Removal(prior.AuthorizationId).Inspect(false) == null, "Credential did not replace principal approval.");
             var id = grant.AuthorizationId;
             var removal = Removal(id);
-            True(ProxyServerRoutes.IsCredentialAuthorization(id) && !OfflineBusinessRemoval.ValidSelection(id, false)
-                && !OfflineBusinessRemoval.ValidSelection(id + "," + replaced, true)
+            True(ProxyServerRoutes.IsCredentialAuthorization(id) && !OfflineBusinessRemoval.ValidSelection(id, ServerInstallMode.LinuxUser)
+                && !OfflineBusinessRemoval.ValidSelection(id + "," + replaced, ServerInstallMode.WindowsSystem)
                 && new OfflineBusinessRemoval(directory, id, true, paths).Inspect(false) == null
                 && Removal(replaced).Inspect(false) == null && removal.Inspect(false)?.Single().RecordId == target.Id
                 && removal.Inspect(true) == null, "An unsealed, superseded, personal or purge plan was executable.");
@@ -210,7 +211,7 @@ internal static class InboundCredentialUninstallChecks
             var code = pick.AuthorizationId;
             var subscriptionRemoval = Removal(code);
             True(ProxyServerRoutes.IsSubscriptionAuthorization(code) && !ProxyServerRoutes.IsPrincipalAuthorization(code)
-                && !OfflineBusinessRemoval.ValidSelection(code, false) && !OfflineBusinessRemoval.ValidSelection($"{id},{code}", true)
+                && !OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.LinuxUser) && !OfflineBusinessRemoval.ValidSelection($"{id},{code}", ServerInstallMode.WindowsSystem)
                 && subscriptionRemoval.Inspect(true) == null && new OfflineBusinessRemoval(directory, code, true, paths).Inspect(false) == null,
                 "Subscription removal escaped system retain-only scope.");
             await issuer.StoppedAsync(default);
@@ -293,8 +294,8 @@ internal static class InboundCredentialUninstallChecks
             var draftTarget = $"proxy.inbound-drafts.{draft.Id:N}";
             True(ProxyServerRoutes.IsDraftAuthorization(last.AuthorizationId) &&
                 !ProxyServerRoutes.IsSubscriptionAuthorization(last.AuthorizationId) &&
-                !OfflineBusinessRemoval.ValidSelection(last.AuthorizationId, false) &&
-                !OfflineBusinessRemoval.ValidSelection(last.AuthorizationId + "," + code, true) &&
+                !OfflineBusinessRemoval.ValidSelection(last.AuthorizationId, ServerInstallMode.LinuxUser) &&
+                !OfflineBusinessRemoval.ValidSelection(last.AuthorizationId + "," + code, ServerInstallMode.WindowsSystem) &&
                 new OfflineBusinessRemoval(directory, last.AuthorizationId, true, paths).Inspect(false) == null &&
                 handoff.Inspect(false)?.Single().Resource == draftTarget && handoff.Inspect(true) == null,
                 "Invalid draft uninstall mode accepted.");
@@ -372,7 +373,7 @@ internal static class InboundCredentialUninstallChecks
             var targetId = "proxy.inbound-retirement." + selectedRetirement.PlanId[6..];
             var retirement = Removal(codeId);
             True(ProxyServerRoutes.IsRetirementAuthorization(codeId) && !ProxyServerRoutes.IsDraftAuthorization(codeId) &&
-                !OfflineBusinessRemoval.ValidSelection(codeId, false) && !OfflineBusinessRemoval.ValidSelection(codeId + "," + code, true) &&
+                !OfflineBusinessRemoval.ValidSelection(codeId, ServerInstallMode.LinuxUser) && !OfflineBusinessRemoval.ValidSelection(codeId + "," + code, ServerInstallMode.WindowsSystem) &&
                 new OfflineBusinessRemoval(directory, codeId, true, paths).Inspect(false) == null &&
                 retirement.Inspect(false)?.Single().Resource == targetId && retirement.Inspect(true) == null,
                 "Unexpected retirement selection or early handoff.");

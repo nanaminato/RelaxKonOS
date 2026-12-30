@@ -47,7 +47,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             || (components != "none" && (mode == ServerInstallMode.LinuxUser || guardian == "keep" ||
                 !ManagedComponentCleanup.ValidSelection(components) ||
                 components != string.Join(",", new[] { "smb", "nginx", "frp", "mihomo" }.Intersect(components.Split(',')))))
-            || (authorizations != "none" && (!OfflineBusinessRemoval.ValidSelection(authorizations, system) || resumePlan))
+            || (authorizations != "none" && (!OfflineBusinessRemoval.ValidSelection(authorizations, mode) || resumePlan))
             || UninstallPlanCoordinator.MayOverlap(data, state, windows)) return 64;
 
         var directory = state + (windows ? @"\server" : "/server");

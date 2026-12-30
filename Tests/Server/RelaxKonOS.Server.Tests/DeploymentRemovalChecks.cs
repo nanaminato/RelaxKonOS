@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.ServerCenter;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Storage.Sqlite;
@@ -243,10 +244,10 @@ internal static class DeploymentRemovalChecks
         var compose = "cps-" + code[4..];
         Check(ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(code)
             && !ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(code.ToUpperInvariant())
-            && !OfflineBusinessRemoval.ValidSelection(code, false)
-            && !OfflineBusinessRemoval.ValidSelection(code + "," + code, true)
-            && !OfflineBusinessRemoval.ValidSelection(code + "," + compose, true)
-            && OfflineBusinessRemoval.ValidSelection(compose + "," + code, true) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()));
+            && !OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.LinuxUser)
+            && !OfflineBusinessRemoval.ValidSelection(code + "," + code, ServerInstallMode.WindowsSystem)
+            && !OfflineBusinessRemoval.ValidSelection(code + "," + compose, ServerInstallMode.WindowsSystem)
+            && OfflineBusinessRemoval.ValidSelection(compose + "," + code, ServerInstallMode.WindowsSystem) == (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()));
         var source = ApplicationDeploymentSecretStore.CatalogRoot(original, options);
         foreach (var separate in new[] { false, true })
         foreach (var custom in new[] { false, true })
