@@ -693,6 +693,7 @@ $helperSettings = [ordered]@{
     userExecutionTimeoutSeconds = 25
     nginxRoot = (Join-Path $env:ProgramData 'RelaxKonOS\webserver\nginx')
     runtimePrivateRoot = (Join-Path $env:ProgramData 'RelaxKonOS\privileged-runtimes')
+    nginxTlsRoots = @($managedCertificateData)
     runtimeArchiveRoots = @((Join-Path $serverData 'runtimes\frp'), (Join-Path $serverData 'webserver-packages'))
 }
 [IO.File]::WriteAllText($serverHostConfig, (ConvertTo-RelaxKonOSModuleHostConfigurationJson $serverSettings $existingServerSettings), [Text.UTF8Encoding]::new($false))

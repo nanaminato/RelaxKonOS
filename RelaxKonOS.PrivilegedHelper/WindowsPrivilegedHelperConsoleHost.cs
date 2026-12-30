@@ -93,7 +93,8 @@ public sealed record WindowsHelperConsoleConfiguration(string PipeName, string S
     IReadOnlyList<string> FileAllowedRoots, IReadOnlyList<string> AllowedServiceIds, bool AllowConsoleDebug = false,
     IReadOnlyList<string>? DeveloperUserSids = null, bool EnableWindowsUserExecution = false,
     int UserExecutionTimeoutSeconds = 25, string? NginxRoot = null, string? RuntimePrivateRoot = null,
-    IReadOnlyList<string>? RuntimeArchiveRoots = null, IReadOnlyList<WindowsFrpRelease>? FrpReleases = null, IReadOnlyList<WindowsNginxRelease>? NginxReleases = null)
+    IReadOnlyList<string>? RuntimeArchiveRoots = null, IReadOnlyList<WindowsFrpRelease>? FrpReleases = null, IReadOnlyList<WindowsNginxRelease>? NginxReleases = null,
+    IReadOnlyList<string>? NginxTlsRoots = null)
 {
     public void Validate()
     {
@@ -107,11 +108,11 @@ public sealed record WindowsHelperConsoleConfiguration(string PipeName, string S
             throw new InvalidOperationException("Windows Helper console configuration is incomplete.");
         if (Convert.FromBase64String(SharedSecret).Length < 32)
             throw new InvalidOperationException("Windows Helper console secret is too short.");
-        WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [], FrpReleases, NginxReleases).Validate();
+        WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [], FrpReleases, NginxReleases, NginxTlsRoots).Validate();
     }
 
     internal WindowsHelperPipeConfiguration ToPipeConfiguration(IReadOnlyList<string> authorizedClientSids)
         => new(PipeName, SharedSecret, FileAllowedRoots, AllowedServiceIds,
             DeveloperUserSids: authorizedClientSids, UserExecutionTimeoutSeconds: UserExecutionTimeoutSeconds,
-            WindowsRuntimes: WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, authorizedClientSids, FrpReleases, NginxReleases));
+            WindowsRuntimes: WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, authorizedClientSids, FrpReleases, NginxReleases, NginxTlsRoots));
 }

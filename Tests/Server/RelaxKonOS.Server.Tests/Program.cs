@@ -716,6 +716,7 @@ if (args.Contains("--nginx-native-only"))
 {
     NginxNativeChecks.Syntax();
     NginxNativeChecks.StaticPolicy();
+    await NginxNativeChecks.ManagedReloadInputsAsync();
     NginxNativeChecks.Journal();
     await NginxNativeChecks.GraphAsync();
     await NginxNativeChecks.ManagementRoutesAsync();

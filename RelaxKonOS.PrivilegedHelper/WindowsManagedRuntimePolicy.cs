@@ -9,17 +9,25 @@ public sealed record WindowsManagedRuntimePolicy(string NginxRoot, string Privat
     IReadOnlyList<string> ArchiveRoots, IReadOnlyList<string> ReaderSids,
     IReadOnlyList<WindowsFrpRelease> FrpReleases)
 {
+    internal IReadOnlyList<string> NginxTlsRoots { get; init; } = [];
     internal bool NativeNginxPublication { get; init; }
     public IReadOnlyList<WindowsNginxRelease> NginxReleases { get; init; } = [];
 
     public static WindowsManagedRuntimePolicy Create(string? nginxRoot, string? privateRoot,
-        IReadOnlyList<string>? archiveRoots, IReadOnlyList<string> readers, IReadOnlyList<WindowsFrpRelease>? releases, IReadOnlyList<WindowsNginxRelease>? nginxReleases = null)
+        IReadOnlyList<string>? archiveRoots, IReadOnlyList<string> readers, IReadOnlyList<WindowsFrpRelease>? releases, IReadOnlyList<WindowsNginxRelease>? nginxReleases = null,
+        IReadOnlyList<string>? nginxTlsRoots = null)
         => new(Path.GetFullPath(nginxRoot ?? WindowsManagedRuntimeDefaults.NginxRoot),
             Path.GetFullPath(privateRoot ?? WindowsManagedRuntimeDefaults.PrivateRoot),
-            archiveRoots ?? [], readers, releases ?? WindowsManagedRuntimeDefaults.FrpReleases) { NginxReleases = nginxReleases ?? WindowsManagedRuntimeDefaults.NginxReleases };
+            archiveRoots ?? [], readers, releases ?? WindowsManagedRuntimeDefaults.FrpReleases) { NginxReleases = nginxReleases ?? WindowsManagedRuntimeDefaults.NginxReleases,
+                NginxTlsRoots = nginxTlsRoots ?? [] };
 
     public void Validate()
     {
+        if (NginxTlsRoots.Count > 16 || NginxTlsRoots.Any(path => string.IsNullOrWhiteSpace(path)
+            || !Path.IsPathFullyQualified(path) || Path.GetPathRoot(path) is not { Length: 3 }
+            || Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)).Length <= 3
+            || path.AsSpan(3).Contains(':') || path.Any(char.IsControl)))
+            throw new InvalidOperationException("Nginx TLS grants require local directories below a drive root.");
         foreach (var root in new[] { NginxRoot, PrivateRoot }.Concat(ArchiveRoots))
             if (!Path.IsPathFullyQualified(root) || Path.GetFullPath(root).TrimEnd('\\', '/') == Path.GetPathRoot(root)?.TrimEnd('\\', '/'))
                 throw new InvalidOperationException("Runtime roots must be absolute directories below a volume root.");

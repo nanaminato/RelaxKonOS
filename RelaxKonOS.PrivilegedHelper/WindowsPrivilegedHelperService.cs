@@ -112,7 +112,8 @@ public sealed record WindowsHelperServiceConfiguration(string PipeName, string S
     bool EnableWindowsUserExecution = false, int UserExecutionTimeoutSeconds = 25,
     string? NginxRoot = null, string? RuntimePrivateRoot = null,
     IReadOnlyList<string>? RuntimeArchiveRoots = null, IReadOnlyList<WindowsFrpRelease>? FrpReleases = null,
-    string ServiceName = "RelaxKonOSPrivilegedHelper", string? PersonalOwnerSid = null, string? PersonalProxyRoot = null, IReadOnlyList<WindowsNginxRelease>? NginxReleases = null, WindowsModuleHostPolicy? ModuleHosts = null, WindowsProxyExpiryChannel? ProxyExpiry = null)
+    string ServiceName = "RelaxKonOSPrivilegedHelper", string? PersonalOwnerSid = null, string? PersonalProxyRoot = null, IReadOnlyList<WindowsNginxRelease>? NginxReleases = null, WindowsModuleHostPolicy? ModuleHosts = null, WindowsProxyExpiryChannel? ProxyExpiry = null,
+    IReadOnlyList<string>? NginxTlsRoots = null)
 {
     public void Validate()
     {
@@ -143,14 +144,14 @@ public sealed record WindowsHelperServiceConfiguration(string PipeName, string S
         }
         else if (ServiceName != "RelaxKonOSPrivilegedHelper" || PersonalProxyRoot is not null)
             throw new InvalidOperationException("System Helper service identity cannot be changed.");
-        WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [], FrpReleases, NginxReleases).Validate();
+        WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [], FrpReleases, NginxReleases, NginxTlsRoots).Validate();
         ModuleHosts?.Validate();
     }
 
     internal WindowsHelperPipeConfiguration ToPipeConfiguration()
         => new(PipeName, SharedSecret, FileAllowedRoots, AllowedServiceIds, ServerServiceSid,
             UserExecutionTimeoutSeconds: UserExecutionTimeoutSeconds,
-            WindowsRuntimes: WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [ServerServiceSid], FrpReleases, NginxReleases)
+            WindowsRuntimes: WindowsManagedRuntimePolicy.Create(NginxRoot, RuntimePrivateRoot, RuntimeArchiveRoots, [ServerServiceSid], FrpReleases, NginxReleases, NginxTlsRoots)
                 with { NativeNginxPublication = PersonalOwnerSid == null && ServiceName == "RelaxKonOSPrivilegedHelper" },
             PersonalOwnerSid: PersonalOwnerSid, ModuleHosts: ModuleHosts);
 

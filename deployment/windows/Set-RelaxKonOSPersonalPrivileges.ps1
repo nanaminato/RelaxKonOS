@@ -173,6 +173,7 @@ $config = [ordered]@{
     enableWindowsUserExecution = $true
     personalProxyRoot = (Join-Path $dataRoot 'Proxy')
     nginxRoot = (Join-Path $root 'webserver\nginx'); runtimePrivateRoot = (Join-Path $root 'runtimes')
+    nginxTlsRoots = @((Join-Path $dataRoot 'server\managed-certificates'))
     runtimeArchiveRoots = @((Join-Path $dataRoot 'server\runtimes\frp'), (Join-Path $dataRoot 'server\webserver-packages'))
 }
 [IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))

@@ -169,7 +169,7 @@ internal static partial class WindowsManagedRuntimeHost
         }
         if (request.Version is not null || request.ArchivePath is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
         if (request.Action == ManagedRuntimeAction.Status && request.NginxReloadId is { } reloadId)
-            return await ReloadNginxAsync(root, reloadId, query: true);
+            return await ReloadNginxAsync(policy, reloadId, query: true);
         if (request.Action == ManagedRuntimeAction.Status)
             return WindowsComponentService.NginxStatus(root) is { } running
                 ? new PrivilegedOperationResult(true, NginxRunning: running)
@@ -202,7 +202,7 @@ internal static partial class WindowsManagedRuntimeHost
         {
             ManagedRuntimeAction.Test => await NginxCommandAsync(root, ["-t"]),
             ManagedRuntimeAction.Stop => await StopNginxAsync(root),
-            ManagedRuntimeAction.Reload => await ReloadNginxAsync(root, request.NginxReloadId, query: false),
+            ManagedRuntimeAction.Reload => await ReloadNginxAsync(policy, request.NginxReloadId, query: false),
             ManagedRuntimeAction.Start => await StartNginxAsync(root),
             ManagedRuntimeAction.Restart => await RestartNginxAsync(root),
             _ => Failure(PrivilegedProblemCode.InvalidRequest),

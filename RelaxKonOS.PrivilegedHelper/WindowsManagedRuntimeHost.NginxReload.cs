@@ -23,8 +23,9 @@ internal static partial class WindowsManagedRuntimeHost
         return count;
     }
 
-    private static async Task<PrivilegedOperationResult> ReloadNginxAsync(string root, Guid? id, bool query)
+    private static async Task<PrivilegedOperationResult> ReloadNginxAsync(WindowsManagedRuntimePolicy policy, Guid? id, bool query)
     {
+        var root = policy.NginxRoot;
         var unknown = Failure(PrivilegedProblemCode.RecoveryRequired);
         if (query && id == null) return unknown;
         var executable = Path.Combine(root, "nginx.exe");
@@ -54,14 +55,15 @@ internal static partial class WindowsManagedRuntimeHost
 
         var path = Path.Combine(root, ".helper-last-reload.json");
         var reader = new NginxConfigurationReader(new NginxDirectorySource([Path.GetDirectoryName(entry)!]), TimeProvider.System);
-        async Task<string?> GraphAsync() => (await reader.ReadGraphAsync(
-            new NginxDirectorySource([root]).Identify(executable), entry, CancellationToken.None)).Revision;
+        async Task<ReloadInputs?> CaptureAsync() => ReloadInputs.Capture(policy, await reader.ReadGraphAsync(
+            new NginxDirectorySource([root]).Identify(executable), entry, CancellationToken.None));
+        using var inputs = id == null ? null : await CaptureAsync();
 
         ReloadProof? pending = null;
         if (id is { } operation)
         {
-            if (!VerifyMaster() || await GraphAsync() is not { } graph) return unknown;
-            pending = new(operation, state.ProcessId, state.StartedAt, graph, null);
+            if (inputs == null || !VerifyMaster()) return unknown;
+            pending = new(operation, state.ProcessId, state.StartedAt, inputs.Stamp, null);
             WindowsManagedRuntimePolicy.RequireNoLinks(path);
             if (File.Exists(path))
             {
@@ -86,7 +88,8 @@ internal static partial class WindowsManagedRuntimeHost
             async _ => (await NginxCommandAsync(root, ["-s", "reload"])).Success, CancellationToken.None);
         if (generation == null) return unknown;
         if (pending == null) return new PrivilegedOperationResult(true);
-        if (await GraphAsync() != pending.Graph || !VerifyMaster() ||
+        using var current = await CaptureAsync();
+        if (current?.Stamp != pending.Graph || !VerifyMaster() ||
             generation != NginxWindowsWorker.ManagedGeneration(master, executable, count)) return unknown;
         await AtomicWriteAsync(path, JsonSerializer.SerializeToUtf8Bytes(pending with { Generation = generation }));
         return Confirmed(pending.Id);
