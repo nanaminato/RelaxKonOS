@@ -9,7 +9,7 @@
 # Append removal after the Samba client directory to exercise two explicitly authorized removals.
 # For Samba, pass samba, the extracted packages root and an optional private handoff directory.
 # For a transfer handoff, pass transfer, the transfer JSON and the private handoff directory.
-# For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, clients or publication-clients).
+# For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, publication, publication-state, clients or publication-clients).
 set -euo pipefail
 test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
@@ -171,6 +171,7 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
         touch "$root/opt/nginx-fixture"
         case ${4:-http} in
             http) ;;
+            publication-state) touch "$root/opt/nginx-publication-state" ;;
             publication) touch "$root/opt/nginx-publication-interrupt" ;;
             certificate) touch "$root/opt/nginx-https-interrupt" "$root/opt/nginx-certificate-interrupt" ;;
             https) touch "$root/opt/nginx-https-interrupt" ;;

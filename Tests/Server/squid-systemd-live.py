@@ -622,6 +622,63 @@ def verify_publications(root, marker):
         assert committed(change)['withdrawn'] is True
     assert api(endpoint)['records'] == [] and not config.exists() and Path('/var/www/site/probe').read_bytes() == marker
     check('external edit retained, no writable revision on drift, updated publication withdrawn without removing site data')
+    if Path("/opt/nginx-publication-state").exists():
+        def state():
+            return api(base + "/status")["runtimeState"]
+
+        def no_reload(change):
+            oid = change["review"]["operationId"]
+            assert not (Path("/var/lib/relaxkonos-nginx-reloads") / (uuid.UUID(oid).hex + ".json")).exists()
+
+        initial = api(endpoint)
+        attempt = plan(dict(expectedRevision=initial["revision"], definition=site))
+        assert state() == "running"
+        pidfile = Path("/run/nginx.pid")
+        original_pid = pidfile.read_bytes()
+        try:
+            pidfile.write_bytes(b"invalid")
+            assert state() == "unknown"
+            api(commit, attempt, 422)
+            assert api(proof(attempt))["outcome"] == "unconfirmed"
+            assert not config.exists() and not list(folder.glob("*.stage"))
+            no_reload(attempt)
+        finally:
+            pidfile.write_bytes(original_pid)
+        pending = api(endpoint)
+        assert state() == "running" and pending == dict(initial, pendingOperationId=attempt["review"]["operationId"])
+        approval = dict(confirmed=True, expectedRevision=pending["revision"])
+        assert api(proof(attempt) + "/acknowledge", approval)["outcome"] == "acknowledged"
+        check("contradictory master PID reported unknown, no reload or metadata commit, original files restored")
+
+        subprocess.run(["systemctl", "stop", "nginx.service"], check=True, timeout=25)
+        assert state() == "stopped"
+        pidfile.write_text("invalid")
+        try:
+            assert state() == "unknown"
+        finally:
+            pidfile.unlink()
+        assert state() == "stopped"
+        check("stale invalid PID prevented stopped classification even with inactive systemd unit")
+
+        created = plan(dict(expectedRevision=api(endpoint)["revision"], definition=site))
+        saved = committed(created)["record"]
+        no_reload(created)
+        assert state() == "stopped"
+        updated = plan(dict(expectedRevision=api(endpoint)["revision"],
+                            definition=dict(site, name="Offline", expectedUpdatedAt=saved["updatedAt"])))
+        saved = committed(updated)["record"]
+        no_reload(updated)
+        assert saved["name"] == "Offline" and state() == "stopped"
+        stop()
+        processes = start()
+        assert api(endpoint)["records"] == [saved] and state() == "stopped"
+        removed = plan(dict(expectedRevision=api(endpoint)["revision"], withdrawId="published",
+                            withdrawUpdatedAt=saved["updatedAt"]))
+        assert committed(removed)["withdrawn"] and state() == "stopped"
+        no_reload(removed)
+        assert not config.exists() and not list(folder.glob("*.rollback")) and not list(folder.glob("*.stage"))
+        assert Path("/var/www/site/probe").read_bytes() == marker
+        check("stopped publication created, updated, survived Core restart and withdrew without start or reload")
     if interrupt:
         # Return this private fixture to an installation without a metadata
         # file. Exercise both sides of the first no-overwrite promotion.
@@ -860,7 +917,7 @@ server {
     link.unlink()
     (root/'nginx.conf').write_text((root/'nginx.conf').read_text().replace('  include /etc/nginx/sites-enabled/*;\n',''))
     verify_publications(root, site)
-    if Path('/opt/nginx-publication-interrupt').exists() or Path('/opt/nginx-publication-clients').exists():
+    if any(Path('/opt/nginx-publication-' + name).exists() for name in ('interrupt', 'clients', 'state')):
         return
     target = root/'conf.d/site.conf'
     target.write_bytes(original)
