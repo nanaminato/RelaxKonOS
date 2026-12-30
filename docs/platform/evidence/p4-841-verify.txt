@@ -1,0 +1,8 @@
+PASS 0.3.0-dev.stateless841 linux-x64 release inventory and 1430 unique ZIP entries matched byte-for-byte
+PASS six deployment/linux files including registry CLI, no independent keeper build tree
+Server SHA-256 94effd2f31e634aa0574a83802e7ae9f797ab5f3349c9901b098ba04a0908424
+.............
+----------------------------------------------------------------------
+Ran 13 tests in 4.081s
+
+OK

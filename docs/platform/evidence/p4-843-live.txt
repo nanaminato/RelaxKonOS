@@ -1,0 +1,22 @@
+Server SHA-256 d346e305ecd2412b8e3274245fbd0b53b37b2a432da4f8b5f1fb446197847bc1
+Fixture SHA-256 69e094883a7286cbe721006d7d8355830691a9a726d0c4825396bbec3a71438c
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, enabled probes inconclusive
+PASS four offline baselines with only the standby and Helper, no login
+PASS version alone timed out, Engine denial did not resolve it, other three checkpoints unchanged
+PASS network inspection alone timed out with healthy inventory and info, offline sequence 0/0/1
+PASS Engine denied inspection, successful network list did not close the incident
+PASS handoff after containers aborted images and freed inventory lock, next sample resumed
+PASS real networks list timeout while info remained healthy, offline sequence 0/1
+PASS info timeout during inventory outage, offline sequence 1/1
+PASS standby restart preserved all four incidents without duplicate events
+PASS Engine denied info, both incidents stayed open with Core down
+PASS engine info recovered, Engine denied networks list, offline sequence 2/1
+PASS complete inventory resolved the second incident while Core was down, sequence 2/2
+PASS Core authenticated after 4.0s, two resolved incidents, denied inspection still open, no late timeout
+PASS Core network probe recovered original alert=bf807520-adac-416b-94e3-70ad5a2814f9, count=1, no info or lists
+PASS Core version GET allowed, Engine returned 200, two HTTP events
+PASS Core version probe recovered original alert=63c91722-faae-4b08-a0c7-2344ca4d49df, count=1, no info or lists
+PASS systemd docker acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged

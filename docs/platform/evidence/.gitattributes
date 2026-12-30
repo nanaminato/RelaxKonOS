@@ -1000,3 +1000,6 @@ p5-837-block.txt -text whitespace=cr-at-eol
 p5-838-system.txt -text whitespace=cr-at-eol
 p5-838-user.txt -text whitespace=cr-at-eol
 p4-840-handoff.txt -text whitespace=cr-at-eol
+p4-841-verify.txt -text whitespace=cr-at-eol
+p4-843-handoff.txt -text whitespace=cr-at-eol
+p4-843-live.txt -text whitespace=cr-at-eol
