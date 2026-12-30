@@ -1,0 +1,23 @@
+archive 31c3e354f88177f821c2b05c939b1c90899c2c9928eda4aa352e9f1d4c35ca58 279255040
+PASS verified systemd runner
+PASS starting Android LinuxSystem isolated deployment recovery on tablet
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS Android physical transport SM-X510 private loopback
+PASS Android deployment-recovery verified the TLS leaf before login
+PASS Android PAM, two revisions, mounts, replay, changed payload refused, re-export, Linux takeover, observer read, replay and export forbidden, logout
+PASS removed test reverse mapping
+PASS created application with two managed volumes [id]
+PASS redeployed on original volumes [id] [id] [id]
+PASS stopped reference blocked export, encrypted bytes 5185 digest [id]
+PASS empty Core, confirmation, missing key, damaged ciphertext and stopped sharer refused, no entry
+PASS fresh PAM login and restarted Core replayed Android request, volumes and container unchanged
+PASS restored both revisions, no operation history, same-key replay after restart, unchanged files and mounts 611 2026-12-30T03:15:17.378271263Z requests 7
+PASS Android deployment recovery verified in a second empty catalog
+PASS export stopped deployment and live application without volumes [id] [id]
+PASS wrong application rejected, stopped stayed stopped, no-volume worker unchanged [id] 1766 requests 9
+PASS private deployment volume recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed
