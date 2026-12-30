@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalBrowserProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBrowserRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -18,7 +18,7 @@ function Assert-Refused([scriptblock]$Action,[string]$Reason) {
     }
     throw "Expected rejection: $Reason"
 }
-$personalBrowser = $true
+$personalRecords = $true
 $identity = @{User=@{Value='fixture-sid'}}
 $original = @('fixture-installation')
 $services = @('fixture-helper')
@@ -87,23 +87,33 @@ try {
     $uninstall = { $process.StartTime = $process.StartTime.AddSeconds(1); Save-Runtime; throw 'blocked' }
     Assert-Refused { Assert-Blocked @{} 'blocked' } 'Personal Core restarted during preflight.'
     Write-Output 'PASS personal browser preflight detects Helper and Core restarts'
+    $browser = @('browser.bookmarks','browser.history')
     $rows = @('plan','revision','plan','browser.bookmarks','browser.history','platform.binaries') |
         ForEach-Object { [pscustomobject]@{targetId=$_} }
     $receipt = @{succeeded=$true; completed=$rows; failed=@(); notExecuted=@(); recoveryMaterialPreserved=$true}
-    Assert-Refused { Assert-PersonalBrowserRemoval $receipt $false } 'Personal runtime or Helper survived removal.'
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $browser } 'Personal runtime or Helper survived removal.'
     [IO.File]::Delete($runtimePath)
-    Assert-PersonalBrowserRemoval $receipt $false
-    $errorText = 'Unexpected personal browser removal receipt.'
-    Assert-Refused { Assert-PersonalBrowserRemoval $receipt $true } $errorText
+    Assert-PersonalRecordRemoval $receipt $false $browser
+    $errorText = 'Unexpected personal record removal receipt.'
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $true $browser } $errorText
     $receipt.completed += [pscustomobject]@{targetId='platform.data'}
-    Assert-Refused { Assert-PersonalBrowserRemoval $receipt $true } $errorText
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $true $browser } $errorText
     $receipt.recoveryMaterialPreserved = $false
-    Assert-PersonalBrowserRemoval $receipt $true
+    Assert-PersonalRecordRemoval $receipt $true $browser
     $receipt.notExecuted = @('leftover')
-    Assert-Refused { Assert-PersonalBrowserRemoval $receipt $true } $errorText
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $true $browser } $errorText
     $receipt.notExecuted = @()
     $receipt.completed[4].targetId = 'browser.bookmarks'
-    Assert-Refused { Assert-PersonalBrowserRemoval $receipt $true } $errorText
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $true $browser } $errorText
+    $backups = @(('application-deployments.definition-backup.' + ('a'*32)), ('application-deployments.definition-backup.' + ('b'*32)))
+    $receipt.completed = @('plan','revision','plan','platform.binaries','platform.data') | ForEach-Object { [pscustomobject]@{targetId=$_} }
+    Assert-PersonalRecordRemoval $receipt $true @()
+    $receipt.recoveryMaterialPreserved = $true
+    $receipt.completed = (@('plan','revision','plan') + $backups + 'platform.binaries') | ForEach-Object { [pscustomobject]@{targetId=$_} }
+    Assert-PersonalRecordRemoval $receipt $false $backups
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $backups[1,0] } $errorText
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $browser } $errorText
+    Write-Output 'PASS personal backup selection, swapped receipts, browser substitution and final purge'
     Write-Output 'PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks'
 } finally {
     if ([IO.File]::Exists($runtimePath)) { [IO.File]::Delete($runtimePath) }

@@ -100,15 +100,16 @@ $simulateCompose = $ExerciseComposePipeOnly -or $composeBatch -or $clientCompose
 $exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCustomOnly -or $ExerciseDeploymentSplitOnly -or $ExerciseDeploymentLockedOnly -or $ExerciseDeploymentBatchOnly
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
-$personalBrowser = $Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly
-if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalBrowser) {
-    throw 'Owner credentials are only used by the personal browser case.'
+$personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly)
+$personalRecords = $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
+if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
+    throw 'Owner credentials are only used by personal browser and backup cases.'
 }
 if ($TabletRecords -and ($Mode -ne 'windowsSystem' -or
     !($ExerciseBackupRemoteBatchOnly -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid))) {
     throw 'Expected a Windows system tablet record review.'
 }
-$useHttps = $TabletRecords -or $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly
+$useHttps = $TabletRecords -or $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly -or $personalBackup
 if ($useHttps) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
@@ -116,7 +117,7 @@ if ($useHttps) {
 $exerciseRecords = $certificateExercise -or $exerciseDeployment -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
-if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalBrowser) -or $PSVersionTable.PSVersion.Major -lt 7 -or
+if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalRecords) -or $PSVersionTable.PSVersion.Major -lt 7 -or
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
     }).Count -ne 1)) { throw 'Run one supported account removal case on an isolated VM with pwsh.' }
@@ -275,7 +276,7 @@ function Read-Identity {
 function Install-Candidate {
     $tls = if ($useHttps) { 'self-signed' } else { 'none' }
     # The app validates the IP SAN even after reviewing the self-signed leaf.
-    $identities = if ($TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    $identities = if ($TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly -or $personalBackup) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
     if ($useHttps) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -453,7 +454,7 @@ function Assert-GuardianRestart {
     } while ([DateTime]::UtcNow -lt $until)
     throw 'Server did not recover after a controlled stop.'
 }
-function Get-PersonalBrowserProcess {
+function Get-PersonalRecordProcess {
     $record = Read-Record
     $runtime = Get-Content -LiteralPath (Join-Path $data 'runtime.json') -Raw | ConvertFrom-Json -DateKind String
     if ($record.installed -ne $true -or $record.installRoot -ne $program -or $record.dataRoot -ne $data -or
@@ -483,8 +484,8 @@ function Invoke-Removal([hashtable]$flags) {
 }
 
 function Assert-Blocked([hashtable] $flags,[string] $expected) {
-    if ($personalBrowser) {
-        $core = Get-PersonalBrowserProcess
+    if ($personalRecords) {
+        $core = Get-PersonalRecordProcess
         $coreStart = $core.StartTime.ToFileTimeUtc()
     }
     $before = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
@@ -497,8 +498,8 @@ function Assert-Blocked([hashtable] $flags,[string] $expected) {
     Assert-Health
     $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
     if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
-    if ($personalBrowser) {
-        $current = Get-PersonalBrowserProcess
+    if ($personalRecords) {
+        $current = Get-PersonalRecordProcess
         if ($current.Id -ne $core.Id -or $current.StartTime.ToFileTimeUtc() -ne $coreStart) {
             throw 'Personal Core restarted during preflight.'
         }
@@ -1381,14 +1382,14 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content',
     for ($i=0; $i -lt $before.Count; $i++) { if ($before[$i] -cne $after[$i]) { throw 'Identity lost after late refusal.' } }
     Write-Output "PASS late data change refused after program removal, original identity reinstalled, change $LateChangeKind"
 }
-function Assert-PersonalBrowserRemoval($Receipt, [bool]$Purge) {
+function Assert-PersonalRecordRemoval($Receipt, [bool]$Purge, [string[]]$BusinessTargets) {
     # No Guardian or component removal was requested on the personal installation.
-    $targets = @('browser.bookmarks','browser.history','platform.binaries')
+    $targets = @($BusinessTargets) + 'platform.binaries'
     if ($Purge) { $targets += 'platform.data' }
     if (!$Receipt.succeeded -or $Receipt.failed.Count -or $Receipt.notExecuted.Count -or
         $Receipt.recoveryMaterialPreserved -ne (!$Purge) -or $Receipt.completed.Count -ne (3 + $targets.Count) -or
         ($Receipt.completed[3..($Receipt.completed.Count-1)].targetId -join ',') -cne ($targets -join ',')) {
-        throw 'Unexpected personal browser removal receipt.'
+        throw 'Unexpected personal record removal receipt.'
     }
     if ((Test-Path -LiteralPath (Join-Path $data 'runtime.json')) -or
         (Test-Path -LiteralPath (Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $identity.User.Value)))) {
@@ -3734,7 +3735,7 @@ function Test-CertificateUninstall {
     Write-Output 'PASS WindowsSystem online deletion by exact review followed by clean purge'
 }
 
-if ($personalBrowser) {
+if ($personalRecords) {
     if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { throw 'Use the personal owner desktop.' }
     $accountName = [Environment]::UserName
     $ownerAccount = [Security.Principal.NTAccount]::new($env:COMPUTERNAME, $accountName)
@@ -3753,8 +3754,8 @@ if ($ExerciseNginxStorageOnly) {
     return
 }
 if ($exerciseRecords) {
-    $modeLabel = if ($personalBrowser) { 'WindowsUser' } else { 'WindowsSystem' }
-    if (!$personalBrowser) {
+    $modeLabel = if ($personalRecords) { 'WindowsUser' } else { 'WindowsSystem' }
+    if (!$personalRecords) {
         $accountName = 'rkbook' + [guid]::NewGuid().ToString('N').Substring(0,12)
         $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
         if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
@@ -3775,8 +3776,8 @@ if ($exerciseRecords) {
         }
     }
     function Assert-TestListener {
-        if ($personalBrowser) {
-            $ownerId = (Get-PersonalBrowserProcess).Id
+        if ($personalRecords) {
+            $ownerId = (Get-PersonalRecordProcess).Id
         } else {
             $owner = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
             if ($owner.State -ne 'Running') { throw 'Expected a running Server service.' }
@@ -3834,7 +3835,7 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
-        if ($nginxClient -or $TabletRecords) {
+        if ($nginxClient -or $TabletRecords -or $personalBackup) {
             $http = Open-RecordFixtureClient
             try {
                 $payload = if ($Json) { $Json } else { $null }
@@ -3875,7 +3876,7 @@ if ($exerciseRecords) {
         Write-Output "PASS $modeLabel $Root protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked"
     }
     try {
-        if (!$personalBrowser) {
+        if (!$personalRecords) {
             Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $account
             $credential = [pscredential]::new($accountName, $secure)
             $null = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d','/c','exit 0' `
@@ -3920,9 +3921,15 @@ if ($exerciseRecords) {
                 }
                 if ($customBackup) { $settings.BackupRecovery.RootDirectory = "data/$backupLeaf" }
                 try {
-                    Stop-Service RelaxKonOSServer
+                    if ($personalBackup) {
+                        Assert-TestListener
+                        . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
+                        Stop-PersonalServer $program $data -Drain
+                    } else { Stop-Service RelaxKonOSServer }
                     [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 40 -Compress))
-                    Start-Service RelaxKonOSServer
+                    if ($personalBackup) {
+                        Start-PersonalServer $program $data
+                    } else { Start-Service RelaxKonOSServer }
                     for ($i=0; $i -lt 60; $i++) {
                         try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
                     }
@@ -3934,8 +3941,9 @@ if ($exerciseRecords) {
             Start-BackupFixture -WithKey
             function Connect-BackupFixture {
                 $headers.Clear()
-                $body = @{identifier=$accountName; password=$secret; deviceName='P5 backup'; clientPlatform='windows'; clientVersion='1.0.0'}
+                $body = @{identifier=$accountName; password=$credential.GetNetworkCredential().Password; deviceName='P5 backup'; clientPlatform='windows'; clientVersion='1.0.0'}
                 $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+                if (!$login.tokens.accessToken -or $login.assignedRole -ne 'controller') { throw 'Missing backup controller.' }
                 $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
             }
             Connect-BackupFixture
@@ -3944,6 +3952,22 @@ if ($exerciseRecords) {
             }
             $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
             $source = Invoke-BookmarkTest 'application-deployments/applications' '{"name":"backup-fixture","sourceKind":"image","workloadKind":"worker","readinessLevel":"process","healthCheckPath":null}' | ConvertFrom-Json
+            if ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly) {
+                $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+                $online = Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/definition-backups" '' 202 | ConvertFrom-Json
+                $headers.Remove('Idempotency-Key')
+                $onlineHex = ([guid]$online.backupId).ToString('N')
+                $onlinePath = Join-Path $data "server\$backupLeaf\objects\$onlineHex\definition.rkbr"
+                $onlineRoute = "backup-recovery/backups/$($online.backupId)/removal"
+                if ($online.state -ine 'verified' -or !(Test-Path -LiteralPath $onlinePath -PathType Leaf)) { throw 'Missing online object.' }
+                $review = Invoke-BookmarkTest "$onlineRoute/review" '' | ConvertFrom-Json -DateKind String
+                $request = @{review=$review; confirmedBackupId=$online.backupId} | ConvertTo-Json -Depth 6 -Compress
+                $removed = Invoke-BookmarkTest "$onlineRoute/apply" $request | ConvertFrom-Json
+                if ($removed.planId -cne $review.planId -or $removed.backupId -cne $online.backupId -or
+                    $removed.cleanupPending -ne $false -or (Test-Path -LiteralPath $onlinePath)) { throw 'Online cleanup incomplete.' }
+                Invoke-BookmarkTest "$onlineRoute/apply" $request 409
+                Write-Output "PASS $modeLabel separate online backup deletion and replay refusal"
+            }
             $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
             $created = Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/definition-backups" '' 202 | ConvertFrom-Json
             $headers.Remove('Idempotency-Key')
@@ -3977,7 +4001,7 @@ if ($exerciseRecords) {
                         throw 'Invalid additional backup grant.'
                     }
                 }
-                Write-Output 'PASS WindowsSystem three verified backups under a registered custom root'
+                Write-Output "PASS $modeLabel three verified backups under a registered custom root"
             }
             $route = "backup-recovery/backups/$($created.backupId)"
             $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json
@@ -4002,14 +4026,14 @@ if ($exerciseRecords) {
                         if ($plan -ceq $firstGrant.planId -or $previousPlans -ccontains $plan -or $previousPlans -ccontains $firstGrant.planId) {
                             throw 'Wrong backup review.'
                         }
-                        Write-Output 'PASS WindowsSystem accepted ordered client backup approvals for two fresh plans'
+                        Write-Output "PASS $modeLabel accepted ordered client backup approvals for two fresh plans"
                     } else {
                         if ($reply -cnotmatch "\A(uplan-[a-f0-9]{32}) (bdf-$hex-[a-f0-9]{64})\z" -or $Matches[1] -ceq $review.planId) {
                             throw 'Missing Android backup approval.'
                         }
                         $plan = $Matches[1]
                         $code = $Matches[2]
-                        Write-Output 'PASS WindowsSystem accepted Android selection for the exact verified backup and a fresh plan'
+                        Write-Output "PASS $modeLabel accepted Android selection for the exact verified backup and a fresh plan"
                     }
                     Assert-TestListener
                 } elseif ($ExerciseBackupDesktopOnly) {
@@ -4025,7 +4049,7 @@ if ($exerciseRecords) {
                     }
                     $plan = $selection.Rows[0].Plan
                     $code = $selection.Codes
-                    Write-Output 'PASS WindowsSystem desktop SDK selected verified backup, closed and revoked first grant, revealed new grant in masked dialog'
+                    Write-Output "PASS $modeLabel desktop SDK selected verified backup, closed and revoked first grant, revealed new grant in masked dialog"
                 } else {
                     Assert-PrivateRevocation 'backup-recovery' "$route/uninstall/authorize" $body
                     $review = Invoke-BookmarkTest "$route/uninstall/review" '' | ConvertFrom-Json
@@ -4036,7 +4060,7 @@ if ($exerciseRecords) {
                 if ($code -cnotmatch "^bdf-$hex-[0-9a-f]{64}$") { throw 'Missing exact backup approval.' }
                 Assert-Blocked @{BackupAuthorizations=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
                 Assert-Blocked @{BackupAuthorizations=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
-                Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
+                Write-Output "PASS $modeLabel definition backup verified, online proof separation, invalid grant and purge combination refused before stop"
                 if ($backupBatch) {
                     $lastCode = $code
                     $code = "$($firstGrant.authorizationId),$lastCode"
@@ -4049,7 +4073,7 @@ if ($exerciseRecords) {
                         if ((Get-FileHash -LiteralPath $firstCipher).Hash -cne $firstHash -or
                             (Get-FileHash -LiteralPath $siblingCipher).Hash -cne $siblingHash) { throw 'Earlier or unselected object changed.' }
                     } finally { [IO.File]::WriteAllBytes($cipher,$originalBytes) }
-                    Write-Output 'PASS WindowsSystem duplicate backup, invalid last grant and changed last ciphertext blocked before stop'
+                    Write-Output "PASS $modeLabel duplicate backup, invalid last grant and changed last ciphertext blocked before stop"
                 }
                 if ($ExerciseBackupLockedOnly) {
                     # The read handle allows comparison with the reviewed ciphertext but denies deletion.
@@ -4075,7 +4099,7 @@ if ($exerciseRecords) {
                         $ledger.retirements.Count -ne 1 -or $ledger.retirements[0].backupId -cne $created.backupId -or
                         !(Test-Path -LiteralPath $cipher) -or !(Read-Record).installed -or
                         (Test-Path -LiteralPath "$program\uninstall-retry.dpapi")) { throw 'Unexpected pending backup receipt.' }
-                    Write-Output 'PASS WindowsSystem locked ciphertext stopped at stage six with one committed retirement and no program removal'
+                    Write-Output "PASS $modeLabel locked ciphertext stopped at stage six with one committed retirement and no program removal"
                     foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
                         'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSServer') {
                         Start-Service -Name $name
@@ -4092,7 +4116,7 @@ if ($exerciseRecords) {
                         throw 'Pending object did not reconcile on startup.'
                     }
                     Assert-Blocked @{BackupAuthorizations=$code} 'Business approval or purge blocked.'
-                    Write-Output 'PASS WindowsSystem startup without key completed original backup receipt, removed pending ciphertext and refused replay'
+                    Write-Output "PASS $modeLabel startup without key completed original backup receipt, removed pending ciphertext and refused replay"
                     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
                 } else {
                     $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorizations $code | Where-Object { "$_" -clike 'uninstall-execution *' })
@@ -4128,7 +4152,8 @@ if ($exerciseRecords) {
                     $result.completed[3 + $targets.Count].stage -cne 'RemovePrograms' -or (Test-Path -LiteralPath $cipher)) {
                     throw 'Wrong stage or surviving backup.'
                 }
-                Write-Output 'PASS WindowsSystem sealed backup removed at stage six, platform data retained'
+                if ($personalBackup) { Assert-PersonalRecordRemoval $result $false $targets }
+                Write-Output "PASS $modeLabel sealed backup removed at stage six, platform data retained"
             }
             Install-Candidate
             if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
@@ -4138,8 +4163,15 @@ if ($exerciseRecords) {
             $detail = Invoke-BookmarkTest "application-deployments/applications/$($source.id)" '' 200 GET | ConvertFrom-Json
             if ($receipt.planId -cne $plan -or $receipt.backupId -cne $created.backupId -or $receipt.cleanupPending -ne $false -or $detail.application.name -cne 'backup-fixture' -or
                 (Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) { throw 'Unexpected recovery state.' }
+            if ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly) {
+                $onlineReceipt = Invoke-BookmarkTest "$onlineRoute/receipts/$($removed.planId)" '' 200 GET | ConvertFrom-Json
+                if ($onlineReceipt.planId -cne $removed.planId -or $onlineReceipt.backupId -cne $online.backupId -or
+                    $onlineReceipt.cleanupPending -ne $false -or $onlineReceipt.planId -ceq $plan) { throw 'Online receipt changed.' }
+                if (!$backupBatch) { Assert-Blocked @{BackupAuthorizations=$code} 'Business approval or purge blocked.' }
+                Write-Output "PASS $modeLabel separate online receipt retained after reinstall"
+            }
             Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
-            Write-Output 'PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked'
+            Write-Output "PASS $modeLabel same identity, receipt and source after reinstall without recovery key, purge still blocked"
             if ($backupBatch) {
                 $firstReceipt = Invoke-BookmarkTest "$firstRoute/removal/receipts/$($firstGrant.planId)" '' 200 GET | ConvertFrom-Json
                 $remaining = @(Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/backups" '' 200 GET | ConvertFrom-Json)
@@ -4149,7 +4181,7 @@ if ($exerciseRecords) {
                 foreach ($spent in @($code,$firstGrant.authorizationId,$lastCode)) {
                     Assert-Blocked @{BackupAuthorizations=$spent} 'Business approval or purge blocked.'
                 }
-                Write-Output 'PASS WindowsSystem two ordered backup receipts, unselected ciphertext unchanged and all replays refused'
+                Write-Output "PASS $modeLabel two ordered backup receipts, unselected ciphertext unchanged and all replays refused"
             }
             & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
             Assert-Removed
@@ -4157,7 +4189,7 @@ if ($exerciseRecords) {
             if (Test-Path -LiteralPath $saved) { throw 'Unexpected handoff directory.' }
             [void][IO.Directory]::CreateDirectory($saved)
             if ($customBackup) {
-                Write-Output 'PASS WindowsSystem custom backup outside default store, same directory receipt without recovery key'
+                Write-Output "PASS $modeLabel custom backup outside default store, same directory receipt without recovery key"
             }
             foreach ($leaf in 'application-deployments',$backupLeaf) {
                 $path = Join-Path $data "server\$leaf"
@@ -4165,15 +4197,19 @@ if ($exerciseRecords) {
                 [IO.Directory]::Move($path, (Join-Path $saved $leaf))
             }
             Install-Candidate
-            & $uninstall @options -ExpectedInstallationId $original[0] -RemoveComponents mihomo -RemoveData -ConfirmRemoveData | Out-Null
-            Assert-Removed
+            $purgeOptions = @{RemoveData=$true; ConfirmRemoveData=$true}
+            if (!$personalBackup) { $purgeOptions.RemoveComponents = 'mihomo' }
+            $purged = Invoke-Removal $purgeOptions
+            if ($personalBackup) { Assert-PersonalRecordRemoval $purged $true @() }
             if ((Test-Path -LiteralPath $data) -or !(Test-Path -LiteralPath "$saved\$backupLeaf\manifests.json")) { throw 'Unexpected purge result.' }
             if ((Get-Item -LiteralPath $saved).FullName -cne (Join-Path $PSScriptRoot 'backup-fixtures')) { throw 'Unexpected fixture path.' }
             Remove-Item -LiteralPath $saved -Recurse -Force
-            Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
-            if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+            if (!$personalBackup) {
+                Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
+                if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+            }
             Remove-Item -LiteralPath $outside
-            Write-Output 'PASS WindowsSystem isolated fixture handoff and confirmed purge'
+            Write-Output "PASS $modeLabel isolated fixture handoff and confirmed purge"
             return
         }
         $receiptId = $null
@@ -4611,14 +4647,14 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             if ($purge) {
                 $request.RemoveData=$true
                 $request.ConfirmRemoveData=$true
-                if (!$personalBrowser) { $request.RemoveComponents='mihomo' }
+                if (!$personalRecords) { $request.RemoveComponents='mihomo' }
             }
             $lines = @(& $uninstall @options @request | Where-Object { "$_" -clike 'uninstall-execution *' })
             Assert-Removed
             if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Incomplete uninstall.' }
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-            if ($personalBrowser) { Assert-PersonalBrowserRemoval $result $purge }
-            $index = if ($purge -and !$personalBrowser) { 5 } else { 3 }
+            if ($personalRecords) { Assert-PersonalRecordRemoval $result $purge @('browser.bookmarks','browser.history') }
+            $index = if ($purge -and !$personalRecords) { 5 } else { 3 }
             $programIndex = $index+1
             if ($ExerciseBookmarkUninstallOnly) {
                 $row = $result.completed[$programIndex++]
@@ -4646,7 +4682,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             }
             if (!$result.succeeded -or $result.completed[$index].stage -cne 'ProcessExplicitBusinessData' -or
                 $result.completed[$index].targetId -cne 'browser.bookmarks' -or $result.completed[$programIndex].stage -cne 'RemovePrograms' -or
-                ($purge -and !$personalBrowser -and $result.completed[4].stage -cne 'VerifyComponentReceipts') -or
+                ($purge -and !$personalRecords -and $result.completed[4].stage -cne 'VerifyComponentReceipts') -or
                 ($purge -and $result.completed[-1].stage -cne 'CleanPlatformData')) {
                 throw 'Unexpected business removal order.'
             }
@@ -4662,14 +4698,14 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 $original = $reopened
             }
         }
-        if (!$personalBrowser) {
+        if (!$personalRecords) {
             Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
             if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
         }
         Remove-Item -LiteralPath $outside
     } finally {
         if ($browserClient) { $browserClient.Dispose() }
-        if (!$personalBrowser) {
+        if (!$personalRecords) {
             $id = $account.SID
             if ((Get-LocalUser -SID $id).Name -cne $accountName) { throw 'Test account changed.' }
             Disable-LocalUser -SID $id
