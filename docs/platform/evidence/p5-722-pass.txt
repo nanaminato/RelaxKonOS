@@ -1,0 +1,12 @@
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal retained instance exact receipt and Compose substitution refusal
+PASS personal Compose exact order, reversed projects and substituted backup batch refused
+PASS personal backup selection, swapped receipts, browser substitution and final purge
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks
+PASS WindowsSystem loaded synthetic retained deployment with read-only CLI and pipe fixtures
+PASS WindowsSystem deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown
+PASS WindowsSystem stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations
+PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data
+PASS WindowsSystem detached sibling retained through final test purge
+PASS removed temporary Windows account and profile

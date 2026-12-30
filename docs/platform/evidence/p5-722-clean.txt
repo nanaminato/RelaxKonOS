@@ -1,0 +1,2 @@
+PASS remaining synthetic deployment verified before fixture cleanup
+PASS nanami no test services, data, components or accounts, verified retained instance staging removed
