@@ -861,3 +861,5 @@ p5-760-personal.txt -text whitespace=cr-at-eol
 p5-761-picker.txt -text whitespace=cr-at-eol
 p5-761-work.txt -text whitespace=cr-at-eol
 p5-762-live.txt -text whitespace=cr-at-eol
+p5-761-system.txt -text whitespace=cr-at-eol
+p5-761-cleanup.txt -text whitespace=cr-at-eol

@@ -1,0 +1,6 @@
+PASS WindowsSystem protected Git build credential blocked purge before shutdown after config reset
+PASS WindowsSystem original Git build owner, credential ID, installation identity, keys and ledger after reinstall
+PASS WindowsSystem old Git review refused after reinstall, reviewed removal, idempotent replay and receipt after restart
+PASS WindowsSystem seeded Git history blocked purge, reviewed removal, original receipts and retired key refused after restart
+PASS WindowsSystem final purge with Git receipts only and no transfer
+PASS removed temporary Windows account and profile
