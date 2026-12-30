@@ -1754,6 +1754,13 @@ function Test-ManagedNginxUninstall {
         })
         if ($instances.Count -ne 1 -or !$instances[0].capabilities.canStart) { throw 'Missing managed Nginx.' }
         $instance = $instances[0].id
+        function Assert-NginxRuntimeState([string]$Expected) {
+            $observed = Invoke-BookmarkTest "webservers/$instance/status" '' 200 GET | ConvertFrom-Json
+            if ($observed.instanceId -cne $instance -or $observed.runtimeState -cne $Expected) {
+                throw 'Unexpected managed runtime state.'
+            }
+        }
+        if ($ExerciseRunningNginxOnly) { Assert-NginxRuntimeState 'stopped' }
         $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxLifecycle';target=$instance} | ConvertTo-Json -Compress)
         $lease = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
         $lease.Start()
@@ -1787,6 +1794,24 @@ function Test-ManagedNginxUninstall {
     New-Item -ItemType File -Path "$nginx\html\fixture.txt" -Value $marker | Out-Null
     Check-Site $nginx $true
     if ($ExerciseNginxOnly -and !$runningNginx) { Test-StoppedNginxPublications }
+    if ($ExerciseRunningNginxOnly) {
+        Assert-LiveSite
+        Assert-NginxRuntimeState 'running'
+        $pidFile = "$nginx\logs\nginx.pid"
+        $worker = @(Get-Process nginx | Where-Object { $_.Id -ne $masterId -and $_.Path -eq "$nginx\nginx.exe" })[0]
+        if (!$worker -or $worker.HasExited -or $worker.Id -le 0) { throw 'Missing active Nginx worker.' }
+        $originalPid = [IO.File]::ReadAllBytes($pidFile)
+        try {
+            # Another live process from the same executable is not the service's master.
+            [IO.File]::WriteAllText($pidFile, [string]$worker.Id)
+            Assert-NginxRuntimeState 'unknown'
+            Assert-LiveSite
+            [IO.File]::WriteAllText($pidFile, '')
+            Assert-NginxRuntimeState 'unknown'
+        } finally { [IO.File]::WriteAllBytes($pidFile, $originalPid) }
+        Assert-NginxRuntimeState 'running'
+        Write-Output 'PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved'
+    }
     if ($runningNginx) { Assert-LiveSite }
     Check-PurgeRefused
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='nginx'} 'purge-blocked retained=webserver.nginx. Data was preserved.'
