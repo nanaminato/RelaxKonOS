@@ -1,0 +1,3 @@
+PASS WindowsSystem custom Nginx registration blocked purge after configuration reset without stopping services
+PASS WindowsSystem custom Nginx root, installation identity, keys and site survived reinstall and repeated preflight
+PASS WindowsSystem final purge only after transferring the site, external copy intact

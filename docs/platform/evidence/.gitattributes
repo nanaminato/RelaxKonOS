@@ -763,3 +763,5 @@ p5-710w-proxy2.txt -text whitespace=cr-at-eol
 p5-710w-tunnel-profile1.txt -text whitespace=cr-at-eol
 p5-710w-tunnel-definition1.txt -text whitespace=cr-at-eol
 p5-710-clean.txt -text whitespace=cr-at-eol
+p5-712-storage-pass.txt -text whitespace=cr-at-eol
+p5-712-clean.txt -text whitespace=cr-at-eol
