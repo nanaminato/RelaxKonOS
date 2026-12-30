@@ -96,6 +96,9 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if re.fullmatch("certificates/[0-9a-f-]{36}", route) and method is None and not payload and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
+        if route.startswith("git/builds/credentials/") and "/removal/" in route and resp.status == 200:
+            assert "no-store" in resp.getheader("Cache-Control", "").lower()
+            assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if return_wire:
             return resp.status, raw
         if expected_problem:
@@ -114,14 +117,33 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
-if sys.argv[3:] in (["--git-store"], ["--git-reset"]):
+if sys.argv[3:] in (["--git-store"], ["--git-reset"], ["--git-remove"], ["--git-receipt"]):
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
     assert Path("/opt/test-storage-only").is_file()
     route = "git/builds/credentials"
     api(route, expected=401)
     token = api("auth/login", dict(identifier=user, password=sys.stdin.readline().strip(), clientPlatform="linux",
                                    deviceName="Private Git storage", clientVersion="1.0"))["tokens"]["accessToken"]
+    checkpoint = Path("/run/private-git-review.json")
+    if sys.argv[3:] == ["--git-remove"]:
+        old = json.loads(checkpoint.read_bytes())
+        credential, = api(route)
+        assert credential["id"] == old["credentialId"]
+        path = route + "/" + credential["id"] + "/removal/"
+        body = dict(review=old, confirmedDataId="git.credentials", confirmedCredentialId=credential["id"])
+        api(path + "apply", body, 409)
+        assert api(route) == [credential]
+        review = api(path + "review", method="POST")
+        receipt = {field: review[field] for field in ("credentialId", "dataId", "planId")}
+        assert api(path + "apply", dict(body, review=review)) == receipt
+        checkpoint.write_text(json.dumps(receipt))
+        assert api(route) == []
+        sys.exit(0)
     assert api(route) == []
+    if sys.argv[3:] == ["--git-receipt"]:
+        receipt = json.loads(checkpoint.read_bytes())
+        assert api(route + "/removal/receipts/" + receipt["planId"]) == receipt
+        checkpoint.unlink()
     if sys.argv[3:] == ["--git-store"]:
         import secrets
         value = secrets.token_urlsafe(40)
@@ -130,6 +152,10 @@ if sys.argv[3:] in (["--git-store"], ["--git-reset"]):
         file = Path("/var/lib/relaxkonos/server/custom/git/builds.json")
         stored = file.read_bytes()
         assert value.encode() not in stored and json.loads(stored)["credentials"][0]["id"] == created["id"]
+        review = api(route + "/" + created["id"] + "/removal/review", method="POST")
+        with checkpoint.open("x") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(review, stream)
     sys.exit(0)
 
 

@@ -90,6 +90,23 @@ PY
     export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
+if [[ ${4:-} == --git-removal ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    install_candidate
+    before=$(installation_id)
+    keys=$(identity_digest)
+    python3 -I -B "$auth_check" "$state" "$data" "$work" git-remove
+    sha256sum "$state/server/git-builds/builds.json" > original
+    "$engine" uninstall --retain-data > retained
+    install_candidate
+    [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+    python3 -I -B "$auth_check" "$state" "$data" "$work" git-receipts
+    sha256sum --check --status original
+    "$engine" uninstall --delete-data --confirm-delete-data > purged
+    [[ ! -e "$state" && ! -e "$data/server" ]]
+    echo 'PASS LinuxUser Git receipts alone allowed confirmed purge with no manual file transfer'
+    exit 0
+fi
 if [[ ${4:-} == --git-storage ]]; then
     [[ $# == 4 && $guardian == false ]]
     storage="$state/server/alternate/git"

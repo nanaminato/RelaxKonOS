@@ -42,7 +42,8 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
         content = response.read(4194304)
         if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
-        if ("/uninstall/" in path or "/browser/history/removal/" in path) and 200 <= response.status < 300:
+        if ("/uninstall/" in path or "/browser/history/removal/" in path or
+                "/git/builds/credentials/" in path and "/removal/" in path) and 200 <= response.status < 300:
             assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
             assert response.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if raw or not content or response.status >= 400:
@@ -189,6 +190,63 @@ session = login["session"]["id"]
 token = login["tokens"]["accessToken"]
 workspace = login["workspace"]["id"]
 subject = login["user"]["id"]
+if sys.argv[4] in ("git-remove", "git-receipts"):
+    import secrets
+    route = "git/builds/credentials"
+    receipts = route + "/removal/receipts/"
+    ledger = state / "server/git-builds/builds.json"
+    checkpoint = work / "git-removals"
+    if sys.argv[4] == "git-receipts":
+        assert api(route) == []
+        for item in json.loads(checkpoint.read_bytes()):
+            assert api(receipts + item["planId"]) == item
+        assert json.loads(ledger.read_bytes())["credentials"] == []
+        print("PASS LinuxUser Git build credential receipts reopened after retained reinstall", flush=True)
+        sys.exit(0)
+
+    def create(name):
+        return api(route, "POST", dict(name=name, token=secrets.token_urlsafe(40)))
+
+    def removal(credential):
+        path = route + "/" + credential["id"] + "/removal/"
+        review = api(path + "review", "POST")
+        assert set(review) == {"planId", "dataId", "credentialId", "expiresAt", "proof"}
+        assert review["credentialId"] == credential["id"] and review["dataId"] == "git.credentials"
+        assert credential["name"] not in json.dumps(review)
+        return path + "apply", dict(review=review, confirmedDataId="git.credentials", confirmedCredentialId=credential["id"])
+
+    def apply(path, body):
+        receipt = {key: body["review"][key] for key in ("planId", "dataId", "credentialId")}
+        assert api(path, "POST", body) == receipt
+        assert api(path, "POST", body) == receipt
+        assert api(receipts + receipt["planId"]) == receipt
+        return receipt
+
+    assert api(route) == []
+    first = create("fixture-selected")
+    path, stale = removal(first)
+    second = create("fixture-preserved")
+    snapshot = ledger.read_bytes()
+    api(path, "POST", stale, 409)
+    api(receipts + stale["review"]["planId"], expected=404)
+    path, body = removal(first)
+    api(path, "POST", dict(body, confirmedCredentialId=second["id"]), 409)
+    api(path, "POST", dict(body, confirmedDataId="git.history"), 409)
+    api(path, "POST", dict(body, review=dict(body["review"], proof="invalid")), 409)
+    api(path + "?extra=1", "POST", body, 400)
+    assert snapshot == ledger.read_bytes()
+    print("PASS LinuxUser Git stale review, wrong ID or target, tampering and extra query rejected without ledger change", flush=True)
+    saved = [apply(path, body)]
+    assert api(route) == [second]
+    replacement = create(first["name"])
+    assert replacement["id"] != first["id"] and apply(path, body) == saved[0]
+    assert api(route) == [second, replacement]
+    saved += [apply(*removal(credential)) for credential in (replacement, second)]
+    assert api(route) == [] and len(json.loads(ledger.read_bytes())["credentialRemovals"]) == 3
+    checkpoint.write_text(json.dumps(saved))
+    print("PASS LinuxUser three reviewed Git credential removals, preserved sibling and same-name replacement on replay", flush=True)
+    sys.exit(0)
+
 if sys.argv[4] in ("git-create", "git-reset", "git-reopen"):
     import secrets
     route = "git/builds/credentials"

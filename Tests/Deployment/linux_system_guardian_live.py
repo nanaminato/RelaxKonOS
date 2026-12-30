@@ -2514,9 +2514,21 @@ def verify_custom_deployment_root():
         assert 'purge-blocked retained=git.credentials. Data was preserved.' in denial.splitlines()
         assert pid('server') == running and pid('guardian') == previous_guardian and not marker.exists()
         assert ledger.read_bytes() == original
-        ledger.unlink()
-        ledger.parent.rmdir()
         print('PASS LinuxSystem authenticated Git build credential stored protected, absent from reset profile and preserved before shutdown')
+        with override.open('x') as stream:
+            stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
+        try:
+            restart()
+            git_action('--git-remove')
+            saved = ledger.read_bytes()
+            assert json.loads(saved)['credentials'] == [] and len(json.loads(saved)['credentialRemovals']) == 1
+            restart()
+            git_action('--git-receipt')
+            assert ledger.read_bytes() == saved
+        finally:
+            override.unlink()
+            restart()
+        print('PASS LinuxSystem old Git review refused, new removal and original receipt after Core restart')
     root = data/'server/custom/history'
     root.mkdir(parents=True, exist_ok=True)
     catalog = root/'catalog.json'
@@ -2570,7 +2582,8 @@ def verify_custom_deployment_root():
         (stacks/'preview').rmdir()
     stacks.rmdir()
     print('PASS LinuxSystem previous Compose source after reset blocked purge before Core and Guardian shutdown')
-    root.parent.rmdir()
+    if not git_fixture:
+        root.parent.rmdir()
     print('PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown')
 
 
