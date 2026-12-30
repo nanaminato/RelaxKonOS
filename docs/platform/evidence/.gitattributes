@@ -817,3 +817,5 @@ p2-746-check.txt -text whitespace=cr-at-eol
 p2-747-seal-pass.txt -text whitespace=cr-at-eol
 p2-747-interrupt-pass.txt -text whitespace=cr-at-eol
 p2-747-check.txt -text whitespace=cr-at-eol
+p2-748-system-pass.txt -text whitespace=cr-at-eol
+p2-748-check.txt -text whitespace=cr-at-eol
