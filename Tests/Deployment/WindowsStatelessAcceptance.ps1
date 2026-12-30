@@ -103,7 +103,7 @@ $simulateCompose = $ExerciseComposePipeOnly -or $composeBatch -or $clientCompose
 $exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCustomOnly -or $ExerciseDeploymentSplitOnly -or $ExerciseDeploymentLockedOnly -or $ExerciseDeploymentBatchOnly
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
-$personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly)
+$personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly -or $ExerciseBackupLockedOnly)
 $personalCompose = $Mode -eq 'windowsUser' -and ($ExerciseComposeUninstallOnly -or $ExerciseComposeBatchOnly)
 $personalDeployment = $Mode -eq 'windowsUser' -and $ExerciseDeploymentUninstallOnly
 $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
@@ -1392,6 +1392,18 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content',
     for ($i=0; $i -lt $before.Count; $i++) { if ($before[$i] -cne $after[$i]) { throw 'Identity lost after late refusal.' } }
     Write-Output "PASS late data change refused after program removal, original identity reinstalled, change $LateChangeKind"
 }
+function Assert-PersonalBackupStop($Failure, $Previous, [uint32]$HelperId) {
+    $state = Read-Record
+    $service = Get-CimInstance Win32_Service -Filter "Name='$($services[0])'"
+    if ($state.mode -cne 'windowsUser' -or !$state.installed -or $state.installationId -cne $original[0] -or
+        !$Previous.HasExited -or (Test-Path -LiteralPath (Join-Path $data runtime.json)) -or
+        !$HelperId -or $service.State -cne 'Running' -or $service.ProcessId -ne $HelperId -or
+        !$Failure.recoveryMaterialPreserved -or $Failure.completed.Count -ne 3 -or
+        $Failure.notExecuted.Count -ne 1 -or $Failure.notExecuted[0].targetId -cne 'platform.binaries') {
+        throw 'Unexpected personal backup stop boundary.'
+    }
+}
+
 function Assert-PersonalRecordRemoval($Receipt, [bool]$Purge, [string[]]$BusinessTargets) {
     # No Guardian or component removal was requested on the personal installation.
     $targets = @($BusinessTargets) + 'platform.binaries'
@@ -4546,6 +4558,12 @@ if ($exerciseRecords) {
                     Write-Output "PASS $modeLabel duplicate backup, invalid last grant and changed last ciphertext blocked before stop"
                 }
                 if ($ExerciseBackupLockedOnly) {
+                    $expectedFailure = 'uninstall.system_business_audit_incomplete'
+                    if ($personalBackup) {
+                        $expectedFailure = 'uninstall.user_business_audit_incomplete'
+                        $beforeLock = Get-PersonalRecordProcess
+                        $helperId = (Get-CimInstance Win32_Service -Filter "Name='$($services[0])'").ProcessId
+                    }
                     # The read handle allows comparison with the reviewed ciphertext but denies deletion.
                     $lock = [IO.File]::Open($cipher, 'Open', 'Read', 'ReadWrite')
                     $checkpoints = [Collections.Generic.List[string]]::new()
@@ -4563,16 +4581,22 @@ if ($exerciseRecords) {
                     if ($failure.succeeded -ne $false -or $failure.failed.Count -ne 1 -or
                         $failure.failed[0].targetId -cne "application-deployments.definition-backup.$hex" -or
                         $failure.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
-                        $failure.failed[0].errorCode -cne 'uninstall.system_business_audit_incomplete' -or
+                        $failure.failed[0].errorCode -cne $expectedFailure -or
                         $failure.notExecuted[0].stage -cne 'RemovePrograms' -or $ledger.entries.Count -ne 0 -or
                         $ledger.removals.Count -ne 1 -or $ledger.removals[0].planId -cne $plan -or
                         $ledger.retirements.Count -ne 1 -or $ledger.retirements[0].backupId -cne $created.backupId -or
                         !(Test-Path -LiteralPath $cipher) -or !(Read-Record).installed -or
                         (Test-Path -LiteralPath "$program\uninstall-retry.dpapi")) { throw 'Unexpected pending backup receipt.' }
-                    Write-Output "PASS $modeLabel locked ciphertext stopped at stage six with one committed retirement and no program removal"
-                    foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
-                        'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSServer') {
-                        Start-Service -Name $name
+                    Write-Output "PASS $modeLabel locked ciphertext blocked program removal after one committed retirement"
+                    if ($personalBackup) {
+                        Assert-PersonalBackupStop $failure $beforeLock $helperId
+                        . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
+                        Start-PersonalServer $program $data
+                    } else {
+                        foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
+                            'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSServer') {
+                            Start-Service -Name $name
+                        }
                     }
                     for ($i=0; $i -lt 60; $i++) {
                         try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
@@ -4587,7 +4611,12 @@ if ($exerciseRecords) {
                     }
                     Assert-Blocked @{BackupAuthorizations=$code} 'Business approval or purge blocked.'
                     Write-Output "PASS $modeLabel startup without key completed original backup receipt, removed pending ciphertext and refused replay"
-                    & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+                    if ($personalBackup) {
+                        $retained = Invoke-Removal @{}
+                        Assert-PersonalRecordRemoval $retained $false @()
+                    } else {
+                        & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
+                    }
                 } else {
                     $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorizations $code | Where-Object { "$_" -clike 'uninstall-execution *' })
                 }

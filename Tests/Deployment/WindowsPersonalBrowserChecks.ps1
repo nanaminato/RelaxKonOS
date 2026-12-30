@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBackupStop','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -92,7 +92,27 @@ try {
         ForEach-Object { [pscustomobject]@{targetId=$_} }
     $receipt = @{succeeded=$true; completed=$rows; failed=@(); notExecuted=@(); recoveryMaterialPreserved=$true}
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $browser } 'Personal runtime or Helper survived removal.'
+    $failedBackup = @{recoveryMaterialPreserved=$true; completed=@('plan','revision','plan')
+        notExecuted=@(@{targetId='platform.binaries'})}
+    $process.HasExited = $true
+    $helper.State = 'Running'
+    $previousHelper = $helper.ProcessId
+    $issue = 'Unexpected personal backup stop boundary.'
+    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
     [IO.File]::Delete($runtimePath)
+    Assert-PersonalBackupStop $failedBackup $process $previousHelper
+    $process.HasExited = $false
+    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    $process.HasExited = $true
+    $helper.ProcessId++
+    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    $helper.ProcessId = $previousHelper
+    $failedBackup.notExecuted[0].targetId = 'platform.data'
+    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    $failedBackup.notExecuted[0].targetId = 'platform.binaries'
+    $failedBackup.recoveryMaterialPreserved = $false
+    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    Write-Output 'PASS personal locked backup requires stopped Core, unchanged Helper and retained program and recovery material'
     Assert-PersonalRecordRemoval $receipt $false $browser
     $errorText = 'Unexpected personal record removal receipt.'
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $true $browser } $errorText
