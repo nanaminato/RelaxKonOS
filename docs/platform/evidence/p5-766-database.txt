@@ -1,0 +1,5 @@
+RESULT Start 76
+PASS WindowsSystem Database test process exited at staged uninstall checkpoint
+PASS WindowsSystem Database interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+RESULT Verify 0

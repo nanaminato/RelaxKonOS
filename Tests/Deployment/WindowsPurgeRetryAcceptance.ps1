@@ -1,6 +1,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $Bundle,
+    [ValidateSet('Database','Record')][string] $InterruptAt,
+    [switch] $VerifyInterruption,
+    [switch] $WaitForPowerCut,
     [switch] $ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -11,7 +14,13 @@ if (!$ConfirmMachineChanges -or !([Security.Principal.WindowsPrincipal]$identity
 $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
 $data = Join-Path $env:ProgramData 'RelaxKonOS'
 $components = Join-Path $env:ProgramData 'RelaxKonOS-Components'
+if (($VerifyInterruption -or $WaitForPowerCut) -and !$InterruptAt) { throw 'Select an interruption point.' }
+$checkpoint = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Bundle).Path) 'purge-interruption.json'
+if ($InterruptAt -and ((Test-Path -LiteralPath $checkpoint) -ne [bool]$VerifyInterruption)) {
+    throw 'Unexpected test checkpoint state.'
+}
 foreach ($path in @($program,$data,$components)) {
+    if ($VerifyInterruption -and $path -eq $data) { continue }
     if (Test-Path -LiteralPath $path) { throw "Expected an unused path $path" }
 }
 if (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue) { throw 'Unexpected service registration.' }
@@ -60,10 +69,116 @@ function Assert-Detached {
         throw 'Platform programs or registrations remain.'
     }
 }
+function Get-IdentityDigest([string] $Path) {
+    $values = Read-HostIdentity $Path
+    [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($values -join "|"))))
+}
+
+# Check the actual residual files, including a missing half of the identity pair.
+# Never let the checkpoint supply a target path or material for reconstruction.
+function Assert-Interruption([string] $Point, [string] $Id) {
+    Assert-Detached
+    foreach ($entry in @($data, $stateFile)) {
+        if ([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
+    }
+    $state = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
+    if ($state.installed -ne $false -or $state.mode -ne 'windowsSystem' -or
+        $state.installRoot -ne $program -or $state.dataRoot -ne $data -or
+        $state.installationId -cne $Id -or $Id -cnotmatch '^rki-[0-9a-f]{32}$' -or
+        $state.purgeDatabaseSha256 -cnotmatch '^[0-9A-F]{64}$') { throw 'Unexpected interruption record.' }
+    $names = (Get-ChildItem -LiteralPath $data -Force | Sort-Object Name).Name -join ','
+    if ($Point -eq 'Database') {
+        if ($names -cne 'deployment,install-state.json' -or
+            [IO.File]::GetAttributes($deployment) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected database stage.' }
+        foreach ($name in @('appsettings.host.json','.purge-sqlite')) {
+            $file = Join-Path $deployment $name
+            if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected recovery link.' }
+            $hash = if ($name -eq '.purge-sqlite') { $state.purgeDatabaseSha256 } else { $state.retainedIdentitySha256 }
+            if ((Get-FileHash -LiteralPath $file).Hash -cne $hash) { throw 'Recovery file changed.' }
+        }
+    } elseif ($names -cne 'install-state.json') { throw 'Unexpected state at identity boundary.' }
+}
+
+$deployment = Join-Path $data 'deployment'
+if ($VerifyInterruption) {
+    if ([IO.File]::GetAttributes($checkpoint) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected checkpoint link.' }
+    $point = Get-Content -LiteralPath $checkpoint -Raw | ConvertFrom-Json
+    $rebooted = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().Ticks -gt $point.boot
+    if ($point.stage -cne $InterruptAt -or $point.power -ne [bool]$WaitForPowerCut -or
+        $rebooted -ne [bool]$WaitForPowerCut -or $point.machine -ne $env:COMPUTERNAME -or
+        $point.installer -cne (Get-FileHash $install).Hash -or $point.uninstaller -cne (Get-FileHash $uninstall).Hash) {
+        throw 'Checkpoint or boot mismatch.'
+    }
+    Assert-Interruption $InterruptAt $point.id
+    if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $point.record) { throw 'Uninstall record changed.' }
+    if ($InterruptAt -eq 'Database') {
+        $next = Install-TestRelease
+        $settings = Join-Path $program ('versions\' + $next.version + '\server\appsettings.host.json')
+        if ($next.installationId -cne $point.id -or (Get-IdentityDigest $settings) -cne $point.identityDigest -or
+            (Test-Path -LiteralPath (Join-Path $deployment '.purge-sqlite'))) { throw 'Reinstall lost recovery evidence.' }
+        Write-Output "PASS WindowsSystem Database interruption bootChanged=$rebooted, original installation and keys healthy after retained recovery"
+        $receipt = & $uninstall @options -ExpectedInstallationId $next.installationId -RemoveData -ConfirmRemoveData |
+            Where-Object { "$_".StartsWith('uninstall-execution ') } |
+            ForEach-Object { $_.Substring('uninstall-execution '.Length) | ConvertFrom-Json }
+        if (!$receipt.succeeded -or $receipt.completed[-1].targetId -cne 'platform.data') { throw 'Incomplete fresh purge.' }
+    } else {
+        try {
+            $null = Install-TestRelease
+            throw 'Accepted an incomplete identity.'
+        } catch {
+            if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw }
+        }
+        Assert-Interruption $InterruptAt $point.id
+        if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $point.record) { throw 'Rejected reinstall changed the record.' }
+        Write-Output "PASS WindowsSystem Record interruption bootChanged=$rebooted, incomplete identity refused before installation, sole record unchanged"
+        # Only remove the sole verified record of this fresh, disposable fixture.
+        [IO.File]::Delete($stateFile)
+        [IO.Directory]::Delete($data, $false)
+    }
+    Assert-Detached
+    if ((Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $components)) { throw 'Test roots remain.' }
+    [IO.File]::Delete($checkpoint)
+    Write-Output 'PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent'
+    return
+}
+
 $first = Install-TestRelease
 $settings = Join-Path $program ('versions\' + $first.version + '\server\appsettings.host.json')
 $identity = Read-HostIdentity $settings
-$deployment = Join-Path $data 'deployment'
+if ($InterruptAt) {
+    # Run in a dedicated pwsh process. Pause the stock uninstaller at one
+    # specific instruction without modifying the release or its target list.
+    $anchor = if ($InterruptAt -eq 'Database') {
+        'if ($deployment) { Remove-PlatformEntry $deployment $exact -DeferHostIdentity }'
+    } else {
+        'if ($record) { Remove-PlatformEntry $record $exact }'
+    }
+    $locations = @(Select-String -LiteralPath $uninstall -SimpleMatch $anchor)
+    if ($locations.Count -ne 1) { throw 'Unrecognized uninstall script.' }
+    $global:purgeTestPoint = @{
+        stage=$InterruptAt; id=$first.installationId; machine=$env:COMPUTERNAME; power=[bool]$WaitForPowerCut
+        boot=(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().Ticks
+        installer=(Get-FileHash $install).Hash; uninstaller=(Get-FileHash $uninstall).Hash
+        identityDigest=(Get-IdentityDigest $settings)
+    }
+    $global:purgeTestMarker = $checkpoint
+    $global:purgeTestRoot = $data
+    $breakpoint = Set-PSBreakpoint -Script $uninstall -Line $locations[0].LineNumber -Action {
+        if ($exact -ne $global:purgeTestRoot) { return }
+        try {
+            $global:purgeTestPoint.record = (Get-FileHash -LiteralPath (Join-Path $global:purgeTestRoot 'install-state.json')).Hash
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($global:purgeTestPoint | ConvertTo-Json -Compress))
+            $stream = [IO.File]::Open($global:purgeTestMarker, 'CreateNew', 'Write', 'None')
+            try { $stream.Write($bytes); $stream.Flush($true) } finally { $stream.Dispose() }
+            if ($global:purgeTestPoint.power) { Start-Sleep -Seconds 300 }
+        } catch { [Environment]::Exit(77) }
+        [Environment]::Exit(76)
+    }
+    try {
+        & $uninstall @options -ExpectedInstallationId $first.installationId -RemoveData -ConfirmRemoveData | Out-Null
+        throw 'Expected interruption was not reached.'
+    } finally { Remove-PSBreakpoint -Breakpoint $breakpoint }
+}
 [void][IO.Directory]::CreateDirectory($deployment)
 if ((Get-Item -LiteralPath $deployment -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Invalid deployment directory.' }
 $busy = Join-Path $deployment 'zz-purge-acceptance.lock'

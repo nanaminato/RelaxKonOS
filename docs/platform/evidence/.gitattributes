@@ -869,3 +869,6 @@ p5-764-system.txt -text whitespace=cr-at-eol
 p5-764-cleanup.txt -text whitespace=cr-at-eol
 p5-765-desktop.txt -text whitespace=cr-at-eol
 p5-765-live.txt -text whitespace=cr-at-eol
+p5-766-database.txt -text whitespace=cr-at-eol
+p5-766-identity.txt -text whitespace=cr-at-eol
+p5-766-cleanup.txt -text whitespace=cr-at-eol

@@ -1,0 +1,5 @@
+RESULT Start 76
+PASS WindowsSystem Record test process exited at staged uninstall checkpoint
+PASS WindowsSystem Record interruption bootChanged=False, incomplete identity refused before installation, sole record unchanged
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+RESULT Verify 0
