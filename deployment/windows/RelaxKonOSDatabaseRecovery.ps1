@@ -29,13 +29,13 @@ namespace RelaxKonOS {
         }
         // OPEN_REPARSE_POINT, deny replacement and hold each directory handle
         // through publication. Never follow a final link or accept a hard link.
-        static SafeFileHandle Open(string path, bool directory, bool write) {
-            var handle = CreateFileW(path, directory ? 0x80u : write ? 0xc0000000u : 0x80000000u,
-                directory ? 3u : write ? 0u : 1u, IntPtr.Zero, 3, directory ? 0x02200000u : 0x00200000u, IntPtr.Zero);
+        static SafeFileHandle Open(string path, bool directory) {
+            var handle = CreateFileW(path, directory ? 0x80u : 0x80000000u,
+                directory ? 3u : 1u, IntPtr.Zero, 3, directory ? 0x02200000u : 0x00200000u, IntPtr.Zero);
             if (handle.IsInvalid) {
                 int error = Marshal.GetLastWin32Error();
                 handle.Dispose();
-                if (error == 2 && !directory && !write) return null;
+                if (error == 2 && !directory) return null;
                 throw new Win32Exception(error);
             }
             var info = new uint[13];
@@ -47,10 +47,10 @@ namespace RelaxKonOS {
             return handle;
         }
         public static SafeFileHandle LockDirectory(string path) {
-            return Open(path, true, false);
+            return Open(path, true);
         }
         static FileStream Read(string path) {
-            var handle = Open(path, false, false);
+            var handle = Open(path, false);
             return handle == null ? null : new FileStream(handle, FileAccess.Read);
         }
         static string Copy(Stream source, Stream output, long size) {
@@ -101,14 +101,52 @@ namespace RelaxKonOS {
                 Require(BitConverter.ToString(sha.Hash).Replace("-", "") == expected);
             }
         }
-        public static string Stage(string server, string path, string binding) {
-            using (var output = new FileStream(Open(path, false, true), FileAccess.ReadWrite)) {
-                Require(output.Length == 0);
-                Pack(server, binding, output);
-                output.Flush(true);
-                string expected = Digest(output);
-                Verify(server, binding, expected);
-                return expected;
+        // Create with the final DACL and no sharing. The handle must have
+        // DELETE access so that a process exit drops the uncommitted stream.
+        [StructLayout(LayoutKind.Sequential)]
+        struct SecurityAttributes {
+            public int Length;
+            public IntPtr Descriptor;
+            public int Inherit;
+        }
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+        static extern SafeFileHandle CreateFileW(string path, uint access, uint share, ref SecurityAttributes security,
+            uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref byte value, uint length);
+
+        static SafeFileHandle CreateSnapshot(string path, byte[] descriptor) {
+            var pin = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+            try {
+                var attributes = new SecurityAttributes {
+                    Length = Marshal.SizeOf(typeof(SecurityAttributes)), Descriptor = pin.AddrOfPinnedObject()
+                };
+                // GENERIC_READ | GENERIC_WRITE | DELETE, CREATE_NEW, OPEN_REPARSE_POINT
+                var file = CreateFileW(path, 0xc0010000u, 0, ref attributes, 1, 0x00200000u, IntPtr.Zero);
+                if (!file.IsInvalid) return file;
+                int error = Marshal.GetLastWin32Error();
+                file.Dispose();
+                throw new Win32Exception(error);
+            } finally { pin.Free(); }
+        }
+        static void SetPendingDeletion(SafeFileHandle file, bool pending) {
+            // FileDispositionInfo, not FILE_FLAG_DELETE_ON_CLOSE: this mark
+            // can be cleared once the installation record binds the digest.
+            byte delete = pending ? (byte)1 : (byte)0;
+            if (!SetFileInformationByHandle(file, 4, ref delete, 1))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        public static void Stage(string server, string path, string binding, byte[] descriptor, Func<string, bool> commit) {
+            using (var handle = CreateSnapshot(path, descriptor)) {
+                SetPendingDeletion(handle, true);
+                using (var output = new FileStream(handle, FileAccess.ReadWrite)) {
+                    Pack(server, binding, output);
+                    output.Flush(true);
+                    string expected = Digest(output);
+                    Verify(server, binding, expected);
+                    Require(commit(expected));
+                    SetPendingDeletion(handle, false);
+                }
             }
         }
         public static void Restore(string server, string path, string binding, string expected) {
@@ -163,7 +201,7 @@ namespace RelaxKonOS {
 }
 
 
-function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [switch]$Stage) {
+function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [Func[string,bool]]$CommitSnapshot) {
     $allowed = @('S-1-5-18','S-1-5-32-544')
     if ($Mode -eq 'windowsUser') { $allowed += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
     elseif ($Mode -ne 'windowsSystem') { throw 'Unexpected database scope.' }
@@ -172,7 +210,6 @@ function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [
     $path = Join-Path $deployment '.purge-sqlite'
     $server = Join-Path $Root 'server'
     $locks = [Collections.Generic.Stack[IDisposable]]::new()
-    $created = $false
     try {
         $cursor = [IO.Path]::GetFullPath($Root)
         if ($cursor -ne $Root -or $cursor -notmatch '^[A-Za-z]:\\[^\\]') { throw 'Unsafe database root.' }
@@ -181,26 +218,20 @@ function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [
             $cursor = [IO.Path]::GetDirectoryName($cursor)
         }
         $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($deployment))
-        if (!$Stage -and ![IO.Directory]::Exists($server)) {
+        if ($null -eq $CommitSnapshot -and ![IO.Directory]::Exists($server)) {
             if (![IO.File]::Exists($path)) { throw 'Missing database recovery material.' }
             [void][IO.Directory]::CreateDirectory($server)
         }
         $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($server))
-        if ($Stage) {
-            [IO.File]::Open($path, 'CreateNew', 'Write', 'None').Dispose()
-            $created = $true
+        if ($null -ne $CommitSnapshot) {
             $acl = [Security.AccessControl.FileSecurity]::new()
             $acl.SetAccessRuleProtection($true,$false)
             foreach ($sid in $allowed) {
                 $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
                     [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow'))
             }
-            if ($PSVersionTable.PSEdition -eq 'Core') {
-                [IO.FileSystemAclExtensions]::SetAccessControl([IO.FileInfo]::new($path), $acl)
-            } else { [IO.File]::SetAccessControl($path,$acl) }
-            $digest = [RelaxKonOS.StoppedDatabases]::Stage($server,$path,$binding)
-            $created = $false
-            return $digest
+            [RelaxKonOS.StoppedDatabases]::Stage($server,$path,$binding,$acl.GetSecurityDescriptorBinaryForm(),$CommitSnapshot)
+            return
         }
         if ([IO.File]::Exists($path)) {
             if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked database copy.' }
@@ -227,9 +258,6 @@ function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [
         } else { [IO.Directory]::SetAccessControl($server,$acl) }
         [RelaxKonOS.StoppedDatabases]::Restore($server,$path,$binding,$Record.purgeDatabaseSha256)
         [IO.File]::Delete($path)
-    } catch {
-        if ($created) { [IO.File]::Delete($path) }
-        throw
     } finally {
         while ($locks.Count) { $locks.Pop().Dispose() }
     }

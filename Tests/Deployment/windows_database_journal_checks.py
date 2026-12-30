@@ -62,7 +62,11 @@ $ErrorActionPreference = 'Stop'
 . $env:RK_CHECK_ENGINE
 $root = $env:RK_CHECK_ROOT
 $record = [pscustomobject]@{ installationId='journal-test'; retainedIdentitySha256=('A'*64); purgeDatabaseSha256=$null }
-$record.purgeDatabaseSha256 = Invoke-StoppedDatabaseRecovery $root windowsUser $record -Stage
+Invoke-StoppedDatabaseRecovery $root windowsUser $record -CommitSnapshot {
+    param($Digest)
+    $record.purgeDatabaseSha256 = $Digest
+    return $true
+}
 $wal = Join-Path $root 'server\event-alerts.db-wal'
 $journal = Join-Path $root 'server\security-audit.db-journal'
 [IO.File]::Delete($journal)

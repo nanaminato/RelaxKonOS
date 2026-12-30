@@ -10,7 +10,13 @@ $server = Join-Path $root 'server'
 $deployment = Join-Path $root 'deployment'
 $snapshot = Join-Path $deployment '.purge-sqlite'
 $record = [pscustomobject]@{installationId='sample'; retainedIdentitySha256=('B'*64); purgeDatabaseSha256=$null}
-function Save-Set { $record.purgeDatabaseSha256 = Invoke-StoppedDatabaseRecovery $root windowsUser $record -Stage }
+function Save-Set {
+    Invoke-StoppedDatabaseRecovery $root windowsUser $record -CommitSnapshot {
+        param($Digest)
+        $record.purgeDatabaseSha256 = $Digest
+        return $true
+    }
+}
 function Restore-Set { Invoke-StoppedDatabaseRecovery $root windowsUser $record }
 function Assert-Blocked([scriptblock]$Attempt) {
     try { & $Attempt } catch { return }
@@ -23,6 +29,20 @@ try {
     [void][IO.Directory]::CreateDirectory($server)
     [void][IO.Directory]::CreateDirectory($deployment)
     foreach ($name in $files) { [IO.File]::WriteAllText((Join-Path $server $name), $name * 20000) }
+    foreach ($reject in @($true,$false)) {
+        $probe = @{ called = $false }
+        Assert-Blocked {
+            Invoke-StoppedDatabaseRecovery $root windowsUser $record -CommitSnapshot {
+                param($Digest)
+                $probe.called = $Digest -cmatch '^[0-9A-F]{64}$'
+                if ($reject) { throw 'Record write failed.' }
+                return $false
+            }
+        }
+        if (!$probe.called -or [IO.Directory]::GetFileSystemEntries($deployment).Length -or
+            [IO.File]::ReadAllText($main) -cne ($files[0] * 20000)) { throw 'Record failure left an unsafe snapshot.' }
+    }
+    Write-Output 'PASS Windows record write exception and rejected readback both retained originals without a snapshot'
     $lock = [IO.File]::Open($main, 'Open', 'Read', 'ReadWrite')
     try { Save-Set } finally { $lock.Dispose() }
     $digest = $record.purgeDatabaseSha256

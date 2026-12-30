@@ -1178,11 +1178,14 @@ function Remove-PlatformPrograms {
 }
 function Remove-PlatformData {
     $record = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
-    $record.purgeDatabaseSha256 = Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -Stage
-    try { Write-InstallationFile $statePath $record }
-    catch {
-        [IO.File]::Delete((Join-Path $DataRoot 'deployment\.purge-sqlite'))
-        throw
+    Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -CommitSnapshot {
+        param([string] $Digest)
+        $record.purgeDatabaseSha256 = $Digest
+        Write-InstallationFile $statePath $record
+        $saved = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
+        return $saved.purgeDatabaseSha256 -ceq $Digest -and $saved.installationId -ceq $record.installationId -and
+            $saved.retainedIdentitySha256 -ceq $record.retainedIdentitySha256 -and $saved.mode -ceq $Mode -and
+            $saved.installed -is [bool] -and !$saved.installed
     }
     if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
     else { Remove-PlatformChildren $DataRoot ''; [IO.Directory]::Delete($DataRoot, $false) }
