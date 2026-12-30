@@ -397,13 +397,13 @@ PY
     echo 'PASS repaired LinuxUser launcher completed fresh purge, independent file unchanged'
     exit 0
 fi
-if [[ ${4:-} == --partial-data || ${4:-} == --partial-database ]]; then
+if [[ ${4:-} == --partial-data || ${4:-} == --partial-database || ${4:-} == --sync-failure ]]; then
     [[ $# == 4 && $guardian == false ]]
     before=$(installation_id)
     keys=$(identity_digest)
     "$engine" stop
     db="$state/server/relaxkonos.db"
-    if [[ $4 == --partial-database ]]; then
+    if [[ $4 == --partial-database || $4 == --sync-failure ]]; then
         locked="$state/server"
         [[ -d $locked && ! -L $locked && -O $locked && -f $db && ! -L $db ]]
         database_probe() {
@@ -431,6 +431,45 @@ for name in ("relaxkonos.db", "security-audit.db", "event-alerts.db"):
 PY
         }
         database_probe seed
+        if [[ $4 == --sync-failure ]]; then
+            # The first two state-directory flushes publish the record and
+            # snapshot. Fail only the one following actual server removal.
+            command -v strace >/dev/null
+            mkdir "$work/probes"
+            cat > "$work/probes/python3" <<'SH'
+#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == purge ]]; then
+    exec /usr/bin/strace -qq -y -o "$HOME/flush.trace" -P "$5" -e trace=fsync -e inject=fsync:error=EIO:when=3 /usr/bin/python3 "$@"
+fi
+exec /usr/bin/python3 "$@"
+SH
+            chmod 700 "$work/probes/python3"
+            status=0
+            PATH="$work/probes:$PATH" "$engine" uninstall --delete-data --confirm-delete-data > failed 2> reason || status=$?
+            [[ $status == 66 && ! -e $data/server && ! -e $data/bin && ! -e $state/server ]]
+            grep -Fq 'EIO' "$HOME/flush.trace"
+            [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+            [[ $(stat -c '%a:%h' "$state/.purge-sqlite") == 600:1 ]]
+            python3 -I - "$state" <<'PY'
+import json, pathlib, sys
+state = pathlib.Path(sys.argv[1])
+record = json.loads((state/'install-state.json').read_bytes())
+assert record['installed'] is False and record['purgeDatabaseSha256']
+receipt, = [json.loads(line.split(' ',1)[1]) for line in pathlib.Path('failed').read_text().splitlines() if line.startswith('uninstall-execution ')]
+assert not receipt['succeeded'] and not receipt['notExecuted'] and receipt['recoveryMaterialPreserved'] is False
+failure, = receipt['failed']
+assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.user_data_failed'
+print('PASS LinuxUser fsync EIO after real database directory removal, snapshot and identity intact, purge failure receipt', receipt['planId'])
+PY
+            install_candidate
+            [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
+            database_probe recovered
+            echo 'PASS LinuxUser original installation and keys, three database markers and quick_check verified after reinstall'
+            "$engine" uninstall --delete-data --confirm-delete-data > purged
+            [[ ! -e $state && ! -e $data/server && ! -e $XDG_CONFIG_HOME/relaxkonos && $(cat "$work/business.txt") == keep ]]
+            echo 'PASS LinuxUser subsequent confirmed purge completed with independent file intact'
+            exit 0
+        fi
         audit="$state/server/security-audit.db"
         events="$state/server/event-alerts.db"
         # Exit with a committed event in WAL and uncommitted audit pages on disk.
