@@ -723,3 +723,5 @@ p5-687-linux1.txt -text whitespace=cr-at-eol
 p5-688-certificate-batch1.txt -text whitespace=cr-at-eol
 p5-688-retire-uninstall1.txt -text whitespace=cr-at-eol
 p5-689-retire-uninstall1.txt -text whitespace=cr-at-eol
+p5-693-stops.txt -text whitespace=cr-at-eol
+p5-693-purge.txt -text whitespace=cr-at-eol

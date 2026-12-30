@@ -1,0 +1,15 @@
+PASS service removal waited for the original process after SCM stopped
+PASS service registration and process replacement refused before stopping
+PASS stopped service without a process needs no further stop
+PASS Windows canonical selection across all business categories with caller order within each batch
+PASS Windows backup batch order, duplicate backup, scope and shared limit
+PASS Windows Compose batch keeps caller order for sixteen distinct projects
+PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+PASS Windows retained deployment system-only selection, order, shared limit and exact stage six receipt
+PASS Windows ordered certificate selection up to 16 distinct leaves
+PASS Windows certificate system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows disabled draft and revoked subscription selection, cross-kind rejection and retention rules
+PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows empty inbound retirement selection, ordering, retain-only and cross-kind restrictions
+PASS Windows retained Nginx selection, retain-only system mode, ordering, cross-kind rejection and shared limit
