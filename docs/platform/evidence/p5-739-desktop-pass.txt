@@ -1,0 +1,23 @@
+PASS desktop LinuxSystem nginx LOGIN
+PASS desktop LinuxSystem nginx INVENTORY
+PASS desktop LinuxSystem nginx REVOKED
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS isolated overlay and running distribution Nginx, seeded marker and site
+PASS HTTPS frozen nginx package and executable identity
+PASS frozen component uninstall, durable operation and replay without a second change
+PASS site retained and Core and Guardian PIDs unchanged during component removal
+PASS system uninstall uplan[id] steps 5 keep False purge False
+PASS real dpkg removal, component receipt, retained site and protected inventory
+PASS Linux Nginx desktop approved the exact retained target
+PASS revoked and drifted Linux Nginx approvals blocked before shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS separate step six Nginx removal preserved the empty root and external configuration
+PASS HTTPS original Nginx receipt read after reinstall
+PASS consumed approval replay rejected before shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem Nginx package and separate retained content removal
+PASS host nginx binary unchanged
+PASS host services healthy with unchanged PIDs
+PASS verified upload files and temporary directories removed
+PASS private handoff directory removed

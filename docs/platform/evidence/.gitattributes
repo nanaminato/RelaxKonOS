@@ -799,3 +799,5 @@ p5-735-bash.txt -text whitespace=cr-at-eol
 p5-738-pass.txt -text whitespace=cr-at-eol
 p5-738-bash.txt -text whitespace=cr-at-eol
 p5-738-component.txt -text whitespace=cr-at-eol
+p5-739-desktop-pass.txt -text whitespace=cr-at-eol
+p5-739-tablet-pass.txt -text whitespace=cr-at-eol
