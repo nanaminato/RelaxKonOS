@@ -1,0 +1,23 @@
+--catalog-update-only
+PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+--docker-resources-only
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+--docker-reviewed-recovery-only
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.
+--catalog-update-only repeat 3
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+--catalog-update-only repeat 4
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
