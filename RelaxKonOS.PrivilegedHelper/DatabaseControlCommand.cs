@@ -27,7 +27,7 @@ public static partial class PrivilegedOperationExecutor
                 var buffer = new byte[DatabaseControlRecovery.MaxArchive + 1];
                 var count = await Console.OpenStandardInput().ReadAtLeastAsync(buffer, buffer.Length, false)
                     .AsTask().WaitAsync(TimeSpan.FromSeconds(30));
-                if (count == buffer.Length) return 65;
+                if (count == buffer.Length) throw new InvalidDataException();
                 archive = buffer[..count];
             }
             Guid? extra = engine == "postgresql-extra" ? id : null;

@@ -64,6 +64,7 @@ done
 chroot "$root" usermod -aG sudo rktest
 printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/relaxkonos"
 cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
+cp "$(dirname "$0")/database-control-live.py" "$root/opt/"
 cp "$(dirname "$0")/$database_test" "$root/opt/database-systemd-live.py"
 if [[ $database_test == mysql-maintenance-live.py ]]; then
     if [[ -n $mysql_test ]]; then echo "$mysql_test" >"$root/opt/mysql-initialization-test"; fi

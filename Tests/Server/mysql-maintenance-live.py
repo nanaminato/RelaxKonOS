@@ -304,6 +304,11 @@ socket_file = '/run/relaxkonos-mysql-' + instance.hex + '/mysql.sock'
 check('product initialized instance ' + instance.hex + ', ' + operation)
 
 
+exec(Path('/opt/database-control-live.py').read_text())
+recover_control('mysql', instance, state_path, unit)
+assert api(engine)['verified']
+
+
 def observe(evidence='verified', *, controller=True, state='running'):
     before = digest(state_path) if state_path.exists() else None
     result = api(engine + '/instances')

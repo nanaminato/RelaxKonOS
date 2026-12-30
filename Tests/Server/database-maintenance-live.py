@@ -88,6 +88,14 @@ for idx, instance in enumerate(ids):
     check(f'product initialized and verified cluster {idx + 1}, operation {operation}')
 
 
+exec(Path('/opt/database-control-live.py').read_text())
+for idx, instance in enumerate(ids):
+    kind = 'postgresql-extra' if idx else 'postgresql'
+    record = control / (f'instance-{instance.hex}.json' if idx else 'state.json')
+    recover_control(kind, instance, record, f'postgresql@16-rk{instance.hex}.service')
+    assert api(route_pg + '?instance=' + str(instance))['connectionVerified']
+
+
 def sql(index, statement):
     return run('runuser', '-u', 'postgres', '--', 'psql', '-XAtw', '-v', 'ON_ERROR_STOP=1',
                '-h', '/run/postgresql/rk' + ids[index].hex, '-p', str(55432 + index),
@@ -101,6 +109,9 @@ processes = start()
 policy = dict(action='ConfigureBackupSchedule', instanceId=str(ids[0]), expectedRevision=api(route_pg)['revision'],
               schedule=dict(enabled=True, intervalHours=24, keepLast=2, allowDowntime=True))
 receipts.append(execute('PostgreSqlBackupAutomation', 'DatabaseBackupAutomation', dict(confirmed=True, maintenance=policy)))
+assert not (control / 'state.json.authority-key').exists()
+assert (control / f'instance-{ids[1].hex}.json.authority-key').exists()
+check('PostgreSQL schedule mutation retired only the prior primary authority key')
 # Grant the first due slot to the real offline runner. Leave the Helper and peer running.
 peer_unit = 'postgresql@16-rk' + ids[1].hex + '.service'
 peer_pid = run('systemctl', 'show', '-p', 'MainPID', '--value', peer_unit)
