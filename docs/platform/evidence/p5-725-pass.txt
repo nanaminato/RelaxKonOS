@@ -1,0 +1,17 @@
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal certificate receipt order and source substitution refusal
+PASS personal tunnel definition receipt and profile substitution refusal
+PASS personal proxy profile and subscription order, missing record and swapped receipt refused
+PASS personal retained instance exact receipt and Compose substitution refusal
+PASS personal Compose exact order, reversed projects and substituted backup batch refused
+PASS personal backup selection, swapped receipts, browser substitution and final purge
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks
+PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused
+PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks before stop
+PASS WindowsSystem duplicate certificate, revoked last authorization and final directory drift refused before stop
+PASS WindowsSystem stage 6 removed two certificates in order, retained leaf and key hashes intact
+PASS WindowsSystem both certificate receipts verified, individual and combined replay refused
+PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified
+PASS WindowsSystem online deletion by exact review followed by clean purge
+PASS removed temporary Windows account and profile
