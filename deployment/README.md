@@ -340,6 +340,8 @@ Windows 安装器和卸载器共用安装登记写入逻辑，卸载器还用它
 
 在空白 Windows 测试虚拟机上可用 `Tests/Deployment/WindowsPurgeRetryAcceptance.ps1 -Bundle <解压目录> -ConfirmMachineChanges -InterruptAt BeforeDetach` 验证登记发布后、首条链接移除前的进程退出。返回码 76 表示到达断点。另起管理员 pwsh 进程用相同参数加 `-VerifyInterruption`，核对登记、身份、停机库和链接后重装并清空。用 `AfterDataDetach` 可检查仅数据链接已移除的中断点。两个断点都不涉及虚拟机断电。
 
+单独使用 `-ExerciseRegistrationLock` 代替 `-InterruptAt` 可验证安装登记被占用的情况。测试在安装后锁住登记，核对卸载回执中程序移除失败、数据清理未执行，检查服务已注销而原登记、当前版本与数据链接仍在。释放占用后以原安装 ID 执行 `-Action repair`，检查版本、监听地址、身份及回环健康，再用新计划清空。这项检查也只限空白隔离虚拟机。
+
 可在本地用 `Tests/Deployment/WindowsPurgeStorageChecks.ps1` 检查登记占用与重试。在隔离 Windows 虚拟机的管理员 PowerShell 中，用 `Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1 -ConfirmDisposableVolume` 为两种模式分别创建 160 MiB 测试 VHDX。脚本只在新盘上限制容量，核对 NTFS 空间不足、重新挂载和重试，结束后卸载并删除测试盘。两种模式使用合成数据和卸载器的生产登记函数，执行到删除入口即停止。此检查不安装服务，不验证桌面 UAC、底层设备故障或物理断电。
 
 清空中断后解除占用，使用同模式与原目录重装。安装器在发布程序前检查整组文件，已有文件必须匹配，只补齐缺失成员。每个成员先在同目录独占写入，回读摘要后通过同一句柄改名，禁止覆盖。改名成功后才取消关闭时删除，写入或改名过程中退出可从副本重试。核对完整数据库组后才移除副本。已登记摘要但副本缺失时，先核对原库和日志仍完整且匹配。若原件缺失或不符，须先从可信备份恢复完全匹配的数据库组。遇到副本损坏、授权范围扩大或内容冲突时请保留现场，禁止删除登记来绕过检查。此机制不恢复其他数据，也不保证最后移除副本、身份和登记时断电可恢复。

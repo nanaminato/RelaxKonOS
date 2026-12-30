@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string] $Bundle,
     [ValidateSet('Database','Record','BeforeSnapshotRecord','AfterSnapshotRecord','BeforeDetach','AfterDataDetach')][string] $InterruptAt,
+    [switch] $ExerciseRegistrationLock,
     [switch] $VerifyInterruption,
     [switch] $WaitForPowerCut,
     [switch] $ConfirmMachineChanges
@@ -14,6 +15,7 @@ if (!$ConfirmMachineChanges -or !([Security.Principal.WindowsPrincipal]$identity
 $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
 $data = Join-Path $env:ProgramData 'RelaxKonOS'
 $components = Join-Path $env:ProgramData 'RelaxKonOS-Components'
+if ($ExerciseRegistrationLock -and $InterruptAt) { throw 'Run the registration lock check separately.' }
 if (($VerifyInterruption -or $WaitForPowerCut) -and !$InterruptAt) { throw 'Select an interruption point.' }
 $snapshotExit = $InterruptAt -in @('BeforeSnapshotRecord','AfterSnapshotRecord')
 $junctionExit = $InterruptAt -in @('BeforeDetach','AfterDataDetach')
@@ -212,6 +214,53 @@ if ($VerifyInterruption) {
 $first = Install-TestRelease
 $settings = Join-Path $program ('versions\' + $first.version + '\server\appsettings.host.json')
 $identity = Read-HostIdentity $settings
+if ($ExerciseRegistrationLock) {
+    $prior = (Get-FileHash -LiteralPath $stateFile).Hash
+    $handle = [IO.File]::Open($stateFile,'Open','Read','Read')
+    $receipts = [Collections.Generic.List[string]]::new()
+    try {
+        & $uninstall @options -ExpectedInstallationId $first.installationId -RemoveData -ConfirmRemoveData | ForEach-Object {
+            if ("$_".StartsWith('uninstall-execution ')) { $receipts.Add("$_") }
+        }
+        throw 'Unexpected success with locked registration.'
+    } catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 32) { throw }
+    } finally { $handle.Dispose() }
+    if ($receipts.Count -ne 1) { throw 'Expected a single failure receipt.' }
+    $failed = $receipts[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if ($failed.succeeded -ne $false -or $failed.failed.Count -ne 1 -or
+        $failed.failed[0].targetId -cne 'platform.binaries' -or $failed.notExecuted.Count -ne 1 -or
+        $failed.notExecuted[0].targetId -cne 'platform.data') { throw 'Unexpected failed stage.' }
+    $release = Join-Path $program ('versions\' + $first.version)
+    $current = Get-Item -LiteralPath (Join-Path $program 'current') -Force
+    $link = Get-Item -LiteralPath (Join-Path $release 'server\data') -Force
+    if ((Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue) -or
+        (Get-FileHash -LiteralPath $stateFile).Hash -cne $prior -or
+        $current.LinkType -ne 'Junction' -or $current.Target.TrimEnd('\') -ine $release -or
+        $link.LinkType -ne 'Junction' -or $link.Target.TrimEnd('\') -ine (Join-Path $data 'server') -or
+        (Test-Path -LiteralPath (Join-Path $deployment '.purge-sqlite'))) { throw 'Wrong state after registration failure.' }
+    Assert-PrivateRecord $stateFile
+    Assert-SameIdentity (Join-Path $deployment 'appsettings.host.json')
+    $null = Get-StoppedDigests $data
+    Write-Output 'PASS WindowsSystem locked record failed at platform.binaries, data skipped, original record and both junctions retained'
+    & $install @options -Action repair -ExpectedInstallationId $first.installationId | Out-Null
+    Assert-CoreHealth
+    Assert-PrivateRecord $stateFile
+    Assert-SameIdentity $settings
+    $repaired = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
+    if (!$repaired.installed -or $repaired.installationId -cne $first.installationId -or
+        $repaired.version -cne $first.version -or $repaired.listenUrl -cne $first.listenUrl) { throw 'Repair changed registration.' }
+    Write-Output 'PASS WindowsSystem repair restored health with original installation ID, version, endpoint and keys'
+    $receipt = & $uninstall @options -ExpectedInstallationId $first.installationId -RemoveData -ConfirmRemoveData |
+        Where-Object { "$_".StartsWith('uninstall-execution ') } |
+        ForEach-Object { $_.Substring('uninstall-execution '.Length) | ConvertFrom-Json }
+    Assert-Detached
+    if (!$receipt.succeeded -or $receipt.planId -ceq $failed.planId -or $receipt.completed[-1].targetId -cne 'platform.data' -or
+        (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $components)) { throw 'Incomplete purge after repair.' }
+    Write-Output 'PASS WindowsSystem fresh purge after repair cleared services, programs and data'
+    return
+}
 if ($InterruptAt) {
     # Run in a dedicated pwsh process. Pause the stock uninstaller at one
     # specific instruction without modifying the release or its target list.
