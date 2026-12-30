@@ -4,7 +4,9 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -119,7 +121,24 @@ def run(root, server, pam_fixture, commit):
                         Observability__AuditDatabasePath=str(peer_state / "audit.db"),
                         Observability__LogDirectory=str(peer_state / "logs"),
                         Observability__InstanceId="22222222-2222-2222-2222-222222222222")
-        with start(server) as process, start(server, directory=peer_state, environment=peer_env) as other:
+        tests = Path(__file__).resolve().parents[1]
+        registry = runpy.run_path(str(tests / "Deployment/linux_system_deployment_live.py"))
+        worker = runpy.run_path(str(tests / "Server/deployment-site-live.py"))
+
+        @contextmanager
+        def peer_server():
+            # Install the isolated test release only in the disposable peer copy.
+            program = root / "catalog-server"
+            shutil.copytree(server.parent, program)
+            with registry["isolated_release"](worker, managed=False) as manifest:
+                catalog = program / "Assets" / "ApplicationCatalog"
+                catalog.mkdir(parents=True, exist_ok=True)
+                with (catalog / "git-retention.json").open("x") as stream:
+                    json.dump(manifest, stream)
+                with start(program / server.name, directory=peer_state, environment=peer_env) as owner:
+                    yield owner
+
+        with start(server) as process, peer_server() as other:
             def login(owner, origin):
                 def healthy():
                     with opener.open(origin + "/healthz", timeout=2) as response:
@@ -136,12 +155,61 @@ def run(root, server, pam_fixture, commit):
             assert request(route, token) == []
             request(route, token, expected=401, origin=peer)
 
-            def docker_request(path, body=None, expected=200, timeout=6):
-                return request(path, peer_token, body, expected, timeout, origin=peer)
+            def docker_request(path, body=None, expected=200, timeout=6, *, method=None):
+                return request(path, peer_token, body, expected, timeout, origin=peer,
+                               method=method, request_key=secrets.token_hex(16))
             # Hold a real Engine write at SIGTERM. Observe the signal before
             # submitting Git and release the process only after the refusal.
             def docker(*args):
                 return subprocess.check_output([env["MB03_DOCKER"], *args], env=env, text=True, timeout=6).strip()
+
+            deployments = "/api/v1.0/application-deployments/"
+            apps = deployments + "applications"
+
+            def finish(accepted, *, peer_operation=False):
+                path = deployments + "operations/" + accepted["operationId"]
+                result = docker_request(path) if peer_operation else request(path, token)
+                if result["state"].lower() in ("queued", "running"):
+                    return None
+                if result["state"].lower() != "succeeded":
+                    raise RuntimeError(f"Deployment {result['stage']} {result.get('problemCode')} {result.get('recoveryProblemCode')}")
+                return result
+
+            # Create a real app-owned volume, retire the instance and keep
+            # the volume. No direct edits to catalog or volume evidence.
+            install = dict(templateId=registry["template"], templateVersion="1.0.0", name="mb03-retained",
+                           hostPort=18089, fields=[dict(id=registry["variable"], value=secrets.token_hex(24))],
+                           confirmed=True)
+            installed = docker_request(deployments + "catalog/install", json.dumps(install).encode(), 202)
+            wait(other, lambda: finish(installed["operation"], peer_operation=True), "catalog activation")
+            aid = installed["application"]["id"]
+            instance = apps + "/" + aid
+            container = docker_request(instance)["application"]["containerId"]
+            details, = json.loads(docker("inspect", "--type", "container", container))
+            volume, = [v["Name"] for v in details["Mounts"] if v["Type"] == "volume" and v["Destination"] == "/state"]
+            keep = json.dumps(dict(confirmed=True, deleteVolumes=False)).encode()
+            retained = docker_request(instance, keep, 202, method="DELETE")
+            wait(other, lambda: finish(retained, peer_operation=True), "catalog retention")
+            retirement = instance + "/catalog-removal/"
+            retire = docker_request(retirement + "review", method="POST")
+            confirm = dict(review=retire, confirmedApplicationId=aid, confirmedName=install["name"])
+            retired = docker_request(retirement + "apply", json.dumps(confirm).encode())
+            inventory = deployments + "catalog-removal/volumes"
+            target = inventory + "/" + aid + "/content/"
+            row, = docker_request(inventory)
+            assert row["name"] == volume and row["instanceRemovalPlanId"] == retired["planId"]
+            assert volume in docker("volume", "ls", "-q").splitlines()
+            print(f"PASS real template retained volume after instance retirement {retired['planId']}")
+            original_path = docker("volume", "inspect", "--format", "{{.Mountpoint}}", volume)
+            for kind, source in (("volume", volume), ("bind", original_path)):
+                held = docker("create", "--pull=never", "--network=none", "--entrypoint", "/bin/sh",
+                              "--mount", f"type={kind},src={source},dst=/held,readonly", env["MB03_TEST_IMAGE"])
+                try:
+                    docker_request(target + "review", expected=409, method="POST")
+                    assert volume in docker("volume", "ls", "-q").splitlines()
+                finally:
+                    docker("rm", held)
+            print("PASS stopped volume and bind consumers both refused before review")
 
             gate = root / "stop-gate"
             gate.mkdir()
@@ -212,8 +280,6 @@ def run(root, server, pam_fixture, commit):
             docker_request(lookup, expected=404)
             assert not volume_exists() and request(receipt_route, token)["state"] == "running"
             print("PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume")
-            deployments = "/api/v1.0/application-deployments/"
-            apps = deployments + "applications"
             definition = dict(name="git-" + secrets.token_hex(5), sourceKind="image", workloadKind="worker",
                               readinessLevel="process", healthCheckPath=None, configuration=[])
             app = request(apps, token, json.dumps(definition).encode(), request_key=secrets.token_hex(16))
@@ -226,6 +292,12 @@ def run(root, server, pam_fixture, commit):
             assert refused["problemCode"] == "application-deployment.resource_conflict"
             assert request(app_path + "/operations", token) == [] and request(receipt_route, token)["state"] == "running"
             print("PASS Git fetch allows definition, refuses deploy with 409 and empty history")
+            selected = docker_request(target + "review", method="POST")
+            volume_body = json.dumps(dict(review=selected, confirmedApplicationId=aid, confirmedVolumeName=volume)).encode()
+            assert docker_request(target + "apply", volume_body, 409)["problemCode"] == "application-deployment.resource_conflict"
+            row, = docker_request(inventory)
+            assert not row.get("lastAttempt") and volume in docker("volume", "ls", "-q").splitlines()
+            print("PASS independent removal refused during Git fetch, retained native volume and no pending attempt")
             (root / "release-fetch").touch()
             def terminal():
                 receipt = request(receipt_route, token)
@@ -234,6 +306,12 @@ def run(root, server, pam_fixture, commit):
             assert receipt["state"] == "succeeded" and receipt["imageId"].startswith("sha256:") and receipt["logs"]
             assert request(route, token, body, 202) == receipt
             wait(process, lambda: request(module, token)["residency"]["activeLeases"] == 0, "Git lease drain")
+            done = docker_request(target + "apply", volume_body)
+            assert done["outcome"].lower() == "removed" and done["planId"] == selected["planId"]
+            assert docker_request(target + "apply", volume_body) == done
+            assert docker_request(target + "receipts/" + done["planId"]) == done
+            assert volume not in docker("volume", "ls", "-q").splitlines()
+            print(f"PASS detached volume removed by original review {done['planId']}, replay returned same receipt")
             created = docker_request(volumes + "apply", apply)
             assert created["success"] and created["phase"] == "verified" and volume_exists()
             assert created["operationId"] == proof["operationId"] and docker_request(lookup) == created
@@ -245,14 +323,6 @@ def run(root, server, pam_fixture, commit):
             print(f"PASS AUTHENTICATED Docker {created['operationId']} original review created volume, "
                   f"{removed['operationId']} removed it, replay did not recreate it")
             assert receipt["imageReference"] == image
-
-            def finish(accepted):
-                result = request(deployments + "operations/" + accepted["operationId"], token)
-                if result["state"].lower() in ("queued", "running"):
-                    return None
-                if result["state"].lower() != "succeeded":
-                    raise RuntimeError(f"Deployment {result['stage']} {result.get('problemCode')} {result.get('recoveryProblemCode')}")
-                return result
 
             accepted = request(app_path + "/deploy", token, deploy, 202, request_key=deploy_key)
             activated = wait(process, lambda: finish(accepted), "Git image deployment")

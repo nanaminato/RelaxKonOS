@@ -31,10 +31,14 @@ def docker(*args):
     return subprocess.check_output(['docker', *args], text=True, timeout=20).strip()
 
 
-@contextmanager
 def release():
     """Private registry and digest-pinned service images for the installed Core."""
     worker = runpy.run_path('/opt/managed-worker.py' if managed else '/opt/template-worker.py')
+    return isolated_release(worker, managed)
+
+
+@contextmanager
+def isolated_release(worker, managed):
     raw = worker['worker_layer']()
     layer = gzip.compress(raw, mtime=0)
 
