@@ -1,0 +1,3 @@
+PASS protected extra ledger loss blocks ordinary reads and mutations, busy lock and existing destination rejected
+PASS changed data directory, lock, engine, key generation and ciphertext refused before synthetic native probe
+PASS native identity drift refused, exact private record restored and subsequent ledger mutation revoked archived authority

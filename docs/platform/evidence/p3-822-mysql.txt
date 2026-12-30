@@ -1,0 +1,20 @@
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS official 8.4.13 package set installed via Core and Helper using nine signed repository inputs, installations/c8777bd9-ab17-423b-acc3-84fb0b635f78
+PASS product initialized instance 77763eb37ceb45acafd0b3c1aa8ebd23, installations/58b78746-2753-442a-a4fd-cfcfb0f50827
+PASS mysql original native row visible without maintenance, backup authority or credential reference during ledger loss
+PASS mysql control rejected competing lock, overwrite, stale export, tampering, wrong instance, oversize, public key permissions and dangling link
+PASS mysql authenticated missing ledger restored byte-for-byte with unchanged native service PID
+PASS missing instance HTTP 400, stale revision and wrong instance plan_changed, no pending intent or PID change
+PASS staged credential absent in plaintext from sealed file, managed reader verified row 84
+PASS old controller kept read access, stop, backup and credential staging HTTP 403, successor eligible
+PASS successor Stop confirmed on instance 77763eb37ceb45acafd0b3c1aa8ebd23, installations/5ac50d0b-ce5f-4a5c-873a-51a1b040a4a7
+PASS successor Start confirmed on instance 77763eb37ceb45acafd0b3c1aa8ebd23, installations/606c7ae1-66a1-424c-a592-76244ec5c110
+PASS external default data directory blocked managed backup before intent
+PASS cold backup and restore row 84 -> 99 -> 84, installations/5aff3664-2a5b-4ce9-b891-1d46807f1194, installations/804a8946-9a5b-43c1-a0fd-c7f535931aec
+PASS Core and Helper restart, same database PID, row, receipts and backup recovered
+PASS inconsistent target, phase or revision returned HTTP 503, native row retained without authority, exact ledger recovered
+PASS unit drift, busy lock and missing ledger denied maintenance without hiding or adopting native MySQL
+PASS three packages removed, backup and sealed file retained across Core and Helper restart, installations/15dc0c51-71d2-45c2-a58b-13516a7d3222
+PASS keep-data uninstall and reinstall recovered same instance, sealed credential and reader row 84, installations/f2a1f048-65ff-446b-bdc9-fe9b9f3c5f6d
+PASS confirmed delete removed managed packages, unit, data, sealed credential, backup directory and instance, installations/d72a9a15-a070-4dea-810d-6c9f943eca7f
+PASS systemd database acceptance

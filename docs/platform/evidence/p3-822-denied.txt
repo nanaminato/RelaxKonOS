@@ -1,0 +1,10 @@
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS official 8.4.13 package set installed via Core and Helper using nine signed repository inputs, installations/08536e67-ab3a-4b61-8944-9ff98d0f9596
+PASS failed native initialization, empty directory, original 9b32a607-9db5-4097-949f-da5ff890a1e6, instance 5596d7b0236b41628c3c883edf0d82fa
+PASS Core and Helper restart retained original uncommitted initialization
+PASS former controller retained pending visibility, repair HTTP 403, ledger unchanged
+PASS unrelated recovery identifier could not take over the pending operation
+PASS indeterminate dispatch not replayed, unknown phase and mismatched revision HTTP 503
+PASS partial contents, same-owner empty replacement and symlink refused with unchanged pending intent
+PASS host restriction remains, repair did not commit, no instance published
+PASS systemd database initialization refusal

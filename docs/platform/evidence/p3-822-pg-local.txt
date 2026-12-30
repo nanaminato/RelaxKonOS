@@ -1,0 +1,119 @@
+PASS PostgreSQL scoped TLS remote intent is valid
+PASS PostgreSQL remote access rejects broad noncanonical or injected inputs
+PASS PostgreSQL remote access rejects broad noncanonical or injected inputs
+PASS PostgreSQL remote access rejects broad noncanonical or injected inputs
+PASS PostgreSQL remote access rejects broad noncanonical or injected inputs
+PASS PostgreSQL remote access rejects broad noncanonical or injected inputs
+PASS PostgreSQL remote access rejects broad noncanonical or injected inputs
+PASS PostgreSQL remote access rejects broad noncanonical or injected inputs
+PASS PostgreSQL remote access has dedicated elevation
+PASS PostgreSQL ordinary lifecycle cannot submit remote access
+PASS PostgreSQL lost administrator opens recovery rather than classifying healthy external installation
+PASS PostgreSQL health is not an operation receipt
+PASS PostgreSQL original committed receipt reconciles response loss
+PASS PostgreSQL pending transaction blocks recovered success
+PASS PostgreSQL typed configuration admitted
+PASS PostgreSQL invalid or mixed command refused
+PASS PostgreSQL invalid or mixed command refused
+PASS PostgreSQL invalid or mixed command refused
+PASS PostgreSQL invalid or mixed command refused
+PASS PostgreSQL shell field rejected by strict contract
+PASS PostgreSQL generic package executor cannot bypass database transaction
+PASS PostgreSQL viewer cannot mutate
+PASS PostgreSQL elevation is scoped to PostgreSQL
+PASS PostgreSQL malformed helper response cannot become success
+PASS PostgreSQL native response loss is reconciled by original durable receipt
+PASS PostgreSQL the host opens existing credential files with the same protection keys
+PASS PostgreSQL encrypted credential storage belongs to the host that owns its keys
+PASS PostgreSQL credential staging returns only an opaque reference
+PASS PostgreSQL credential staging is immutable and idempotent
+PASS PostgreSQL protected candidate survives secret-store reopening
+PASS PostgreSQL credential files contain ciphertext only
+PASS PostgreSQL credential diagnostic string is redacted
+PASS PostgreSQL credential reference binds instance and staging actor
+PASS PostgreSQL credential reference binds instance and staging actor
+PASS PostgreSQL credential reference cannot be rebound to another password
+PASS PostgreSQL typed account command uses the dedicated service
+PASS PostgreSQL installation request contains no password
+PASS PostgreSQL ordinary service control cannot submit account mutations
+PASS PostgreSQL account authority cannot recover a pending lifecycle transaction
+PASS PostgreSQL administrator recovery has a typed dedicated service
+PASS PostgreSQL administrator recovery rejects unconfirmed invalid or mixed intent
+PASS PostgreSQL administrator recovery rejects unconfirmed invalid or mixed intent
+PASS PostgreSQL administrator recovery rejects unconfirmed invalid or mixed intent
+PASS PostgreSQL administrator recovery rejects unconfirmed invalid or mixed intent
+PASS PostgreSQL administrator recovery has separate elevation and shared instance lock
+PASS PostgreSQL ordinary service cannot submit administrator recovery
+PASS PostgreSQL ordinary service cannot submit administrator recovery
+PASS PostgreSQL account controller does not acquire administrator recovery authority
+PASS PostgreSQL ordinary repair cannot resume administrator recovery
+PASS PostgreSQL ordinary repair cannot resume administrator recovery
+PASS PostgreSQL account authorization is separate but instance locking is shared
+PASS PostgreSQL restricted lifecycle controller does not acquire account management
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL reserved or unsafe database identifier rejected
+PASS PostgreSQL credential normalization policy is explicit
+PASS PostgreSQL major migration requires a typed target and explicit signing identity
+PASS PostgreSQL major source confirmation cannot be omitted or attached to ordinary update
+PASS PostgreSQL major source confirmation cannot be omitted or attached to ordinary update
+PASS PostgreSQL major source confirmation cannot be omitted or attached to ordinary update
+PASS PostgreSQL major source confirmation cannot be omitted or attached to ordinary update
+PASS PostgreSQL limited database authority cannot submit major migration
+PASS PostgreSQL limited database authority cannot submit major migration
+PASS PostgreSQL limited database authority cannot submit major migration
+PASS PostgreSQL limited database authority cannot submit major migration
+PASS PostgreSQL maintenance validates typed command
+PASS PostgreSQL maintenance requires its own elevation
+PASS PostgreSQL ordinary authority cannot submit maintenance
+PASS PostgreSQL ordinary authority cannot submit maintenance
+PASS PostgreSQL ordinary authority cannot submit maintenance
+PASS PostgreSQL maintenance rejects mixed intent, unconfirmed deletion and missing target
+PASS PostgreSQL maintenance rejects mixed intent, unconfirmed deletion and missing target
+PASS PostgreSQL maintenance rejects mixed intent, unconfirmed deletion and missing target
+PASS PostgreSQL ordinary recovery cannot resume maintenance
+PASS PostgreSQL ordinary recovery cannot resume maintenance
+PASS PostgreSQL ordinary recovery cannot resume maintenance
+PASS PostgreSQL credential removal is instance-scoped and idempotent
+PASS PostgreSQL maintenance preflight rejection does not invent a pending native transaction
+PASS PostgreSQL reinstall clears interrupted Core credential cleanup before native tombstone removal
+PASS PostgreSQL shared coordinator records verified completion
+PASS PostgreSQL shared coordinator keeps original idempotency identity
+PASS PostgreSQL Core ledger survives reopening
+PASS PostgreSQL automation scheduler belongs to the Core lifetime that owns durable backup dispatch
+PASS PostgreSQL automation typed ongoing grant admitted by dedicated service
+PASS PostgreSQL automation ordinary maintenance cannot configure or dispatch a schedule
+PASS PostgreSQL automation ordinary maintenance cannot configure or dispatch a schedule
+PASS PostgreSQL automation invalid cadence or retention rejected
+PASS PostgreSQL automation invalid cadence or retention rejected
+PASS PostgreSQL automation ongoing authority is separately elevated
+PASS PostgreSQL automation clock rollback cannot evict the just-verified copy or a manual copy
+PASS PostgreSQL automation retention cannot run without a newly verified automatic copy
+PASS PostgreSQL automation disabled grant never dispatches
+PASS PostgreSQL automation future slot and backward clock do not dispatch
+PASS PostgreSQL automation other native pending work blocks scheduled dispatch
+PASS PostgreSQL automation Core refuses stale schedule identity
+PASS PostgreSQL automation shared queue commits helper receipt
+PASS PostgreSQL automation same UTC slot retains operation identity across ordinary revisions
+PASS PostgreSQL automation client projection exposes the scheduled operation through the read-only ledger
+PASS PostgreSQL automation missed intervals coalesce without a backlog
+PASS PostgreSQL automation accepted ID is reserved and queue success alone does not certify a backup
+PASS PostgreSQL automation reopened Core ledger does not duplicate accepted slot
+PASS PostgreSQL automation manual copy cannot certify scheduled backup
+PASS PostgreSQL automation advanced schedule reconciles verified manifest against original operation after restart
+PASS PostgreSQL automation Core owner persists across restart
+PASS PostgreSQL automation failed owner readback rolls back slot and dispatch
+PASS PostgreSQL automation failed slot is visible and never bypassed by automatic retries
+PASS PostgreSQL automation failed dispatch settles its original claim
+PASS PostgreSQL automation policy replacement transfers ownership, replay from Core does not take it back
+PASS PostgreSQL automation Core takes back the next slot after confirmed failure
+PASS PostgreSQL automation reconciliation does not transfer ownership
+PASS PostgreSQL automation reservation without durable acceptance remains blocked
+PASS PostgreSQL automation unresolved reservation blocks later slots and replacement policies before publication
+PASS PostgreSQL automation unresolved reservation blocks later slots and replacement policies before publication
+PASS PostgreSQL automation ordinary recovery cannot consume ongoing backup authority

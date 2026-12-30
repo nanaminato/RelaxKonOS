@@ -1,0 +1,24 @@
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS seeded installed PostgreSQL package record 16.16-0ubuntu0.24.04.1, no managed instances
+PASS product initialized and verified cluster 1, operation installations/cb56f1d0-5db0-4914-8907-683b8eb16c66
+PASS product initialized and verified cluster 2, operation installations/69b2ab61-0833-4ff8-af7f-f265ced9d18e
+PASS postgresql original native row visible without maintenance, backup authority or credential reference during ledger loss
+PASS postgresql control rejected competing lock, overwrite, stale export, tampering, wrong instance, oversize, public key permissions and dangling link
+PASS postgresql authenticated missing ledger restored byte-for-byte with unchanged native service PID
+PASS postgresql-extra original native row visible without maintenance, backup authority or credential reference during ledger loss
+PASS postgresql-extra control rejected competing lock, overwrite, stale export, tampering, wrong instance, oversize, public key permissions and dangling link
+PASS postgresql-extra authenticated missing ledger restored byte-for-byte with unchanged native service PID
+PASS PostgreSQL schedule mutation retired only the prior primary authority key
+PASS offline database.backup_verified, independent secondary PID unchanged
+PASS offline database.backup_not_due, independent secondary PID unchanged
+PASS recovered one verified automatic backup after restart 73189c43-5595-496d-b0e3-e8a063410219
+PASS restored primary to stopped state using automatic backup, installations/6c69e199-14c1-4f01-9143-fa01e17bc163
+PASS primary row 1 -> 11 -> 1, secondary row 2 -> 12 unchanged by restore, same peer PID
+PASS two verified managed instances, scheduled primary only, external main denied
+PASS previous controller read own receipt and native rows, six writes denied after handoff
+PASS successor Stop on secondary only, primary stayed active, installations/2b20a0ae-5002-473e-a214-902eae870df1
+PASS successor Start on secondary only, primary stayed active, installations/34c8e00d-3a6f-4aae-b9c4-810057846775
+PASS Core and Helper restart, receipts reloaded, maintenance and backup evidence recovered
+PASS configuration drift removed eligibility only for the affected instance, restored on exact recovery
+PASS busy Helper ledger retained three native rows without maintenance or schedule, fresh read recovered
+PASS systemd database acceptance
