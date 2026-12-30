@@ -1,0 +1,5 @@
+Verified Server 0.3.0-dev.stateless866 WinX64: 1434 files
+PASS deployment/windows/RelaxKonOSDatabaseRecovery.ps1 matches bundled bytes
+PASS deployment/bootstrap/Install-RelaxKonOS.ps1 matches bundled bytes
+PASS deployment/bootstrap/Uninstall-RelaxKonOS.ps1 matches bundled bytes
+PASS stateless866 SHA256 077840F398519D485EBCEB0D5A2796554BBC178C29FE0DC269B4BFE53462833B

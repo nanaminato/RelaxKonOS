@@ -1,0 +1,4 @@
+PASS reproduced on 59a4c823b powershell.exe uninstall exit after flush left one unpublished file
+PASS simulated on 59a4c823b powershell.exe in-place installer interruption after first byte lost old record
+PASS reproduced on 59a4c823b pwsh.exe uninstall exit after flush left one unpublished file
+PASS simulated on 59a4c823b pwsh.exe in-place installer interruption after first byte lost old record

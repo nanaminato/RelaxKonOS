@@ -1,0 +1,13 @@
+PASS nanami no installed program, data, components or services. Private staging created.
+PASS nanami stateless866 archive and test hashes verified, unpacked in private directory
+PASS WindowsSystem AfterSnapshotRecord exit 76 and checkpoint
+PASS WindowsSystem AfterSnapshotRecord private single-link records, no unpublished files
+PASS WindowsSystem AfterSnapshotRecord no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem AfterSnapshotRecord interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem AfterSnapshotRecord new process verified and removed checkpoint
+PASS WindowsSystem Database exit 76 and checkpoint
+PASS WindowsSystem Database private single-link records, no unpublished files
+PASS WindowsSystem Database interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem Database new process verified and removed checkpoint
