@@ -1,0 +1,12 @@
+task Ready result 0
+program=False data=False helper=False services=0
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser protected tunnel replies, POST revocation and replay refused
+PASS WindowsUser rejected incomplete purge and committed tunnels.definitions after bookmarks
+PASS WindowsUser rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 6
+PASS WindowsUser same identity and spent tunnel approval refused before stop
+PASS WindowsUser draft receipt and original profile token survived reinstall
+PASS WindowsUser protected tunnel replies, POST revocation and replay refused
+PASS WindowsUser rejected incomplete purge and committed tunnels.profiles after bookmarks
+PASS WindowsUser rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 7
+PASS WindowsUser case exercise complete
