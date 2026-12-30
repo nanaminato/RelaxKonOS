@@ -1,0 +1,6 @@
+PASS Windows recovery material rejected on repeated retain and purge checks.
+PASS Windows payload lock leaves a detached, uninstalled record.
+PASS: Windows payload removal preserves junction data and reinstall identity.
+PASS Windows missing, malformed and unbound database metadata refused.
+PASS Windows final record locked after key deletion, reinstall refused. Changed or malformed identity refused.
+PASS: partial Windows purge preserves the record and identity until ordinary files are removed.

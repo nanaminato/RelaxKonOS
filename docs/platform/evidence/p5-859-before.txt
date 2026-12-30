@@ -1,0 +1,2 @@
+PASS negative control 3a54df984 powershell.exe exit before record publication left an unbound snapshot
+PASS negative control 3a54df984 pwsh.exe exit before record publication left an unbound snapshot

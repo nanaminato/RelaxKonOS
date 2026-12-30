@@ -1,0 +1,6 @@
+PASS powershell.exe exit before digest registration, no orphan snapshot, original set intact
+PASS powershell.exe exit after digest registration, no orphan snapshot, original set intact
+PASS powershell.exe changed WAL refused and matching originals verified without snapshot
+PASS pwsh.exe exit before digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe exit after digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe changed WAL refused and matching originals verified without snapshot

@@ -1,0 +1,11 @@
+PASS WindowsSystem server.zip SHA256 99ef48848e42d996768c067dadb7da816d5e01626b111450fd55c9e87012954d
+PASS WindowsSystem WindowsPurgeRetryAcceptance.ps1 SHA256 BCEABF2D0D8891DDBB9B4183D197B5E07379EB9158E1D3AFCA778857B94C7263
+PASS WindowsSystem BeforeSnapshotRecord no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem BeforeSnapshotRecord interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem AfterSnapshotRecord no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem AfterSnapshotRecord interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem Database interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem service, installation, data, components and checkpoint absent

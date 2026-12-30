@@ -1,0 +1,2 @@
+PASS WindowsSystem 1435 staging files match archive by SHA256, no links or unexpected entries
+PASS WindowsSystem test staging removed
