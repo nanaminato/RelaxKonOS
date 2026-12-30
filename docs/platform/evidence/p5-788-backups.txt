@@ -1,0 +1,4 @@
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.

@@ -895,3 +895,6 @@ p5-786-clean.txt -text whitespace=cr-at-eol
 p3-787-quick1.txt -text whitespace=cr-at-eol
 p3-787-buildkit.txt -text whitespace=cr-at-eol
 p3-787-residency.txt -text whitespace=cr-at-eol
+p5-788-vmhand2.txt -text whitespace=cr-at-eol
+p5-788-personal.txt -text whitespace=cr-at-eol
+p5-788-backups.txt -text whitespace=cr-at-eol
