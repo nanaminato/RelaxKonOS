@@ -1,0 +1,15 @@
+PASS prepared new isolated guest with verified server archive and private disk
+PASS cold boot 1
+PASS LinuxSystem healthy, installation identity captured
+SHUTDOWN database
+PASS guest shutdown 1
+PASS cold boot 2
+PASS new boot after database removal, original identity and staged copy present
+PASS healthy reinstall recovered original installation, signing identity and registered custom root with SQLite quick_check
+SHUTDOWN record
+PASS guest shutdown 2
+PASS cold boot 3
+PASS new boot with only installation record, reinstall refused and record unchanged
+DONE
+PASS guest shutdown 3
+PASS verified both orderly restarts across three distinct boots; fixture stopped

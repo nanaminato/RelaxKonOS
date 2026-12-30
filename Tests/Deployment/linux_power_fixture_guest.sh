@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Only the dedicated, offline guest with a freshly generated RKPOWER filesystem.
+set -Eeuo pipefail
+grep -qw rkpower=isolated /proc/cmdline
+[[ $EUID == 0 && $(findmnt -n -o SOURCE /) == /dev/sda1 && $(blkid -s LABEL -o value /dev/sda1) == RKPOWER ]]
+[[ ! -e /sys/class/net/eth0 && $(ls /sys/class/net) == lo && -f /mnt/server.zip ]]
+umask 022
+exec 5>/dev/ttyS0
+trap 'systemctl poweroff --no-block' EXIT
+report() { printf 'RK %s\n' "$*" >&5; }
+diagnostics() {
+    local code=$? line=$1
+    report "FAIL line=$line code=$code"
+    if [[ -f /run/check.log ]]; then
+        systemctl show relaxkonos-server.service relaxkonos-proxy-expiry.service -p LoadState -p ActiveState -p Result -p ExecMainStatus >&5 || :
+        grep -Eo 'command not found|No such file or directory|Required system tool is missing: [a-z0-9]+|permission denied|[a-z0-9.-]+\.sh: line [0-9]+|Failed to [a-z]+ [a-z.-]+|Health check failed|not installed|timed out|No space left on device|read-only file system|unrecognized option' /run/check.log | tail -6 >&5 || :
+    fi
+}
+trap 'diagnostics $LINENO' ERR
+report "offline disk verified"
+cd /root
+exec > /run/check.log 2>&1
+if [[ -x /usr/bin/mawk && ! -e /usr/bin/awk ]]; then ln -s mawk /usr/bin/awk; fi
+mkdir -p /etc/ssl /var/lib/dbus
+[[ -f /etc/ssl/openssl.cnf ]] || printf '[req]\ndistinguished_name=dn\n[dn]\n' > /etc/ssl/openssl.cnf
+sha256sum -c /mnt/bundle.sha
+if [[ ! -d /opt/bundle ]]; then unzip -qq /mnt/server.zip -d /opt/bundle; fi
+base=/opt/bundle/deployment/bootstrap
+store=/var/lib/relaxkonos
+state=$store/install-state.json
+program=/opt/relaxkonos
+original=/root/original
+envfile=/etc/relaxkonos/server.env
+install_candidate() {
+    bash "$base/install-relaxkonos.sh" --non-interactive --mode system --bundle /opt/bundle \
+        --network local --server-port 5000 --file-access restricted --administrator-file-access restricted \
+        --root-file-access restricted --certificate-mode none --guardian-enabled false --auto-start true
+    systemctl is-active --quiet relaxkonos-server.service
+    curl -fsS http://127.0.0.1:5000/healthz >/dev/null
+}
+verify_record() {
+    setpriv --reuid=991 --regid=991 --clear-groups python3 -I - "$store/server/relaxkonos.db" <<'PY'
+import sqlite3, sys
+with sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True) as db:
+    assert db.execute("pragma quick_check").fetchall() == [("ok",)]
+    assert db.execute("select relative_path from git_build_roots").fetchall() == [("server/custom/git",)]
+PY
+}
+identity() {
+    python3 -I - "$state" "$1" <<'PY'
+import hashlib,json,sys,pathlib,re
+state=json.loads(pathlib.Path(sys.argv[1]).read_bytes())
+assert state['mode']=='linuxSystem' and re.fullmatch('rki-[a-f0-9]{32}',state['installationId'])
+lines=[s for s in pathlib.Path(sys.argv[2]).read_bytes().splitlines() if s.startswith(
+    (b'Jwt__Secret=',b'Observability__InstanceId=',b'Observability__AuditHmacKey='))]
+assert len(lines)==3 and all(len(s.split(b'=',1)[1])>0 for s in lines)
+print(state['installationId'], hashlib.sha256(b'\n'.join(lines)).hexdigest())
+PY
+}
+remove_at() {
+    local stage=$1 id=$2 path=$base/uninstall-relaxkonos.sh
+    # Interpose only on the selected rm invocation in the stock uninstaller.
+    # Preserve all other invocations and keep the production package byte-identical.
+    RK_STOP="$stage" bash -c '
+        rm() {
+            if [[ $# == 2 && $1 == -- &&
+                ( ( $RK_STOP == database && $2 == /var/lib/relaxkonos/.purge-sqlite ) ||
+                  ( $RK_STOP == record && $2 == /var/lib/relaxkonos/install-state.json ) ) ]]; then
+                [[ ! -e /opt/relaxkonos && ! -e /var/lib/relaxkonos/server ]] || exit 91
+                test -f "$2" || exit 92
+                if [[ $RK_STOP == record ]]; then test ! -e /var/lib/relaxkonos/deployment || exit 93; fi
+                sha256sum /var/lib/relaxkonos/install-state.json > /root/record.sha
+                cat /proc/sys/kernel/random/boot_id > /root/previous
+                printf "%s\n" "$RK_STOP" > /root/phase
+                sync -f /root
+                printf "RK SHUTDOWN %s\n" "$RK_STOP" >/dev/ttyS0
+                systemctl poweroff --no-block
+                sleep 60
+                exit 94
+            fi
+            command rm "$@"
+        }
+        source "$0" "$@"
+    ' "$path" --non-interactive --expected-installation-id "$id" --remove-data
+    return 95
+}
+if [[ ! -e phase ]]; then
+    [[ ! -e $program && ! -e $store && ! -e $original ]]
+    report 'begin installed LinuxSystem release'
+    override=/run/systemd/system/relaxkonos-server.service.d
+    mkdir -p "$override"
+    printf '[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n' > "$override/power.conf"
+    install_candidate
+    verify_record
+    rm -- "$override/power.conf"
+    systemctl daemon-reload
+    identity "$envfile" > "$original"
+    read -r id _ < "$original"
+    report 'PASS LinuxSystem healthy, installation identity captured'
+    remove_at database "$id"
+fi
+[[ $(cat previous) != "$(cat /proc/sys/kernel/random/boot_id)" && ! -e $program && ! -e $store/server ]]
+sha256sum -c record.sha
+read -r id _ < "$original"
+case $(cat phase) in
+    database)
+        [[ -s $store/.purge-sqlite && $(identity "$store/deployment/server.env") == "$(cat "$original")" ]]
+        report 'PASS new boot after database removal, original identity and staged copy present'
+        install_candidate
+        [[ $(identity "$envfile") == "$(cat "$original")" && ! -e $store/.purge-sqlite ]]
+        verify_record
+        report 'PASS healthy reinstall recovered original installation, signing identity and registered custom root with SQLite quick_check'
+        remove_at record "$id"
+        ;;
+    record)
+        [[ $(ls -A "$store") == install-state.json ]]
+        if bash "$base/install-relaxkonos.sh" --non-interactive --mode system --bundle /opt/bundle \
+            --network local --server-port 5000 --guardian-enabled false --auto-start true > /run/refused 2>&1; then exit 96; fi
+        grep -Fq 'Missing or changed retained identity.' /run/refused
+        sha256sum -c record.sha
+        [[ $(ls -A "$store") == install-state.json && ! -e $program && ! -e $envfile ]]
+        if systemctl is-active --quiet relaxkonos-server.service; then exit 97; fi
+        report 'PASS new boot with only installation record, reinstall refused and record unchanged'
+        report 'DONE'
+        ;;
+    *) exit 98 ;;
+esac
