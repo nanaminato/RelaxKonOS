@@ -2480,6 +2480,7 @@ function Test-ManagedNginxUninstall {
             $reservation.ExclusiveAddressUse = $true
             $reservation.Start()
             try { $bindingPort = $reservation.LocalEndpoint.Port } finally { $reservation.Stop() }
+            $publicationStart = Get-Date
             foreach ($change in 'create','update','withdraw') {
                 Test-NginxHandover $change $bindingPort
                 if ((Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash -cne $configHash) {
@@ -2511,7 +2512,31 @@ function Test-ManagedNginxUninstall {
         if (@($savedBookmark | ConvertFrom-Json).Count -ne 1) { throw 'Expected one bookmark.' }
     }
     $headers.Clear()
-    $first = Invoke-Removal @{}
+    if ($ExerciseNginxPublicationRecoveryOnly) {
+        # Observe the real delayed SCM recovery left by the last interrupted reload.
+        $crashes = @(Get-WinEvent -FilterHashtable @{LogName='System';ProviderName='Service Control Manager'
+            Id=7031;StartTime=$publicationStart} | Where-Object {
+                $_.Properties[0].Value -eq 'RelaxKonOSServer' -and $_.Properties[2].Value -eq 60000
+            })
+        if ($crashes.Count -ne 3) { throw 'Missing queued Core restarts.' }
+        $recoveryProbe = @{ Due=$crashes[0].TimeCreated.AddSeconds(60); Names=$services; Passed=$false }
+        $pause = Set-PSBreakpoint -Script $uninstall -Command Assert-IndependentRemoval -Action {
+            if (!$recoveryProbe.Passed -and (Get-Date) -lt $recoveryProbe.Due) {
+                do {
+                    $held = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOS%'" |
+                        Where-Object Name -in $recoveryProbe.Names)
+                    if ($held.Count -ne 6 -or ($held | Where-Object {
+                        $_.StartMode -ne 'Disabled' -or $_.State -ne 'Stopped' -or $_.ProcessId -ne 0
+                    })) { break }
+                    if ((Get-Date) -ge $recoveryProbe.Due.AddSeconds(3)) { $recoveryProbe.Passed = $true; break }
+                    Start-Sleep -Milliseconds 500
+                } while ($true)
+            }
+        }
+        try { $first = Invoke-Removal @{} } finally { Remove-PSBreakpoint $pause }
+        if (!$recoveryProbe.Passed) { throw 'Missed the frozen SCM recovery window.' }
+        Write-Output 'PASS WindowsSystem six frozen services stayed disabled and stopped across queued Core restart at 60000 ms'
+    } else { $first = Invoke-Removal @{} }
     if ($first.completed.stage -contains 'ProcessExplicitComponents' -or
         $first.completed.stage -contains 'ProcessExplicitBusinessData') { throw 'Implicit removal.' }
     Check-Site $nginx $true

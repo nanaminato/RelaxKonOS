@@ -368,10 +368,67 @@ function Get-InstallationStamp {
         (Get-FileStamp (Join-Path $serverRoot 'appsettings.host.json')))
 }
 $initialInstallation = Get-InstallationStamp
-function Get-ServiceStamp($Service) {
-    return Get-RemovalHash @($Service.Name, $Service.PathName, $Service.StartName, $Service.StartMode)
+function Get-ServiceStamp($Service, [string] $StartMode = $Service.StartMode) {
+    return Get-RemovalHash @($Service.Name, $Service.PathName, $Service.StartName, $StartMode)
 }
 $registrations = @{}
+$frozenServices = @{}
+function Test-ServiceRegistration([string] $Name, $Service) {
+    if (!$Service -or !$registrations.ContainsKey($Name)) { return $false }
+    $expected = if ($frozenServices.ContainsKey($Name)) { $frozenServices[$Name].Stamp } else { $registrations[$Name] }
+    return (Get-ServiceStamp $Service) -ceq $expected
+}
+function Set-RegistrationStart([string] $Name, [string] $Start) {
+    & sc.exe config $Name start= $Start | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not configure service startup: $Name" }
+}
+function Suspend-Registration([string] $Name, $Registration, $Controller) {
+    # An earlier crash can leave a restart queued even after a normal stop.
+    # Pin the SCM object until deletion or rollback. Keep the original plan
+    # revision, but require the disabled stamp for every subsequent inspection.
+    $restore = switch ($Registration.StartMode) {
+        'Disabled' { $null }
+        'Manual' { 'demand' }
+        'Auto' { if ($Registration.DelayedAutoStart) { 'delayed-auto' } else { 'auto' } }
+        default { throw "Unsupported service startup: $Name" }
+    }
+    $hold = @{ Handle=$Controller.ServiceHandle; Restore=$restore; Stamp=(Get-ServiceStamp $Registration 'Disabled') }
+    try {
+        if ($hold.Handle.IsInvalid -or !(Test-ServiceRegistration $Name (Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop))) {
+            throw "Service changed: $Name"
+        }
+        if ($restore) { Set-RegistrationStart $Name 'disabled' }
+        $frozenServices.Add($Name, $hold)
+    } catch {
+        $hold.Handle.Dispose()
+        throw
+    }
+    if (!(Test-ServiceRegistration $Name (Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop))) {
+        throw "Service changed: $Name"
+    }
+}
+function Restore-Registrations {
+    $failed = @()
+    foreach ($name in @($frozenServices.Keys)) {
+        $hold = $frozenServices[$name]
+        try {
+            if (!$hold.Restore) { continue }
+            $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
+            if (!(Test-ServiceRegistration $name $service)) { throw "Service changed: $name" }
+            Set-RegistrationStart $name $hold.Restore
+            $current = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
+            if (!$current -or (Get-ServiceStamp $current) -cne $registrations[$name] -or
+                ($current.StartMode -eq 'Auto' -and [bool]$current.DelayedAutoStart -ne ($hold.Restore -eq 'delayed-auto'))) {
+                throw "Service changed: $name"
+            }
+        } catch { $failed += $name }
+        finally {
+            $hold.Handle.Dispose()
+            $frozenServices.Remove($name)
+        }
+    }
+    if ($failed.Count) { throw "Failed to restore service startup: $($failed -join ', ')" }
+}
 function Assert-Registrations([switch] $Stopped, [switch] $AllowMaintenanceHelper) {
     if ($Mode -eq 'windowsUser') {
         if ($Stopped -and (Test-Path -LiteralPath (Join-Path $DataRoot 'runtime.json'))) { throw 'Personal Server restarted.' }
@@ -380,7 +437,7 @@ function Assert-Registrations([switch] $Stopped, [switch] $AllowMaintenanceHelpe
     foreach ($name in $ownedServices.Keys) {
         $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
         if ($service) {
-            if ((Get-ServiceStamp $service) -cne $registrations[$name]) { throw "Service changed: $name" }
+            if (!(Test-ServiceRegistration $name $service)) { throw "Service changed: $name" }
             if ($Stopped -and $service.State -ne 'Stopped' -and
                 -not ($AllowMaintenanceHelper -and $name -eq 'RelaxKonOSPrivilegedHelper') -and -not ($KeepGuardian -and $name -eq 'RelaxKonOSGuardian')) {
                 throw "Service still running: $name"
@@ -922,6 +979,7 @@ function Stop-RegisteredService([string] $Name) {
         $registration = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop
         if (!$registration -or !$registrations.ContainsKey($Name) -or
             (Get-ServiceStamp $registration) -cne $registrations[$Name]) { throw "Service changed: $Name" }
+        Suspend-Registration $Name $registration $service
         if ($service.Status -ne 'Stopped') {
             # SCM can report Stopped before the CLR releases the installed image.
             # Pin the process before stopping and recheck the service-to-PID binding.
@@ -930,7 +988,7 @@ function Stop-RegisteredService([string] $Name) {
             [void]$process.Handle
             $current = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop
             if (!$current -or $current.ProcessId -ne $process.Id -or $process.HasExited -or
-                (Get-ServiceStamp $current) -cne $registrations[$Name]) { throw "Service changed: $Name" }
+                !(Test-ServiceRegistration $Name $current)) { throw "Service changed: $Name" }
             Stop-Service -Name $Name -ErrorAction Stop
         } elseif ($registration.ProcessId -ne 0) {
             throw "Service changed: $Name"
@@ -1024,11 +1082,13 @@ function Assert-RemovalScope([string] $Step) {
 }
 function Remove-Registration([string] $Name) {
     $service = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop
-    if ($service.State -ne 'Stopped' -or (Get-ServiceStamp $service) -cne $registrations[$Name]) {
+    if (!$frozenServices.ContainsKey($Name) -or !$service -or $service.State -ne 'Stopped' -or !(Test-ServiceRegistration $Name $service)) {
         throw "Service changed before removal: $Name"
     }
     & sc.exe delete $Name | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Service removal failed: $Name" }
+    $frozenServices[$Name].Handle.Dispose()
+    $frozenServices.Remove($Name)
     $registrations.Remove($Name)
 }
 function Write-InstallationFile([string] $Path, $Record) {
@@ -1383,7 +1443,7 @@ try {
     $started = $driver.Start()
     if (-not $started) { throw 'Could not start uninstall coordinator.' }
     $driver.BeginErrorReadLine()
-    Invoke-RemovalPlan $driver
+    try { Invoke-RemovalPlan $driver } finally { Restore-Registrations }
 } finally {
     if ($started -and -not $driver.HasExited) {
         $driver.StandardInput.Close()
