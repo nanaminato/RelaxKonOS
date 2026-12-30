@@ -352,9 +352,12 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken ct,
         Action<IReadOnlyList<string>>? onOutput = null)
     {
-        var host = await engine.VerifyAsync(ct);
-        var result = await RunAsync("docker", ["--host", host, .. args], new Dictionary<string, string>(environment)
-            { ["DOCKER_HOST"] = host }, timeout, ct, onOutput);
+        (int ExitCode, List<string> Lines) result;
+        await using (var relay = await engine.BeginCommandAsync(ct))
+        {
+            result = await RunAsync("docker", ["--host", relay.Host, .. args], new Dictionary<string, string>(environment)
+                { ["DOCKER_HOST"] = relay.Host }, timeout, ct, onOutput);
+        }
         await engine.VerifyAsync(ct);
         return result;
     }

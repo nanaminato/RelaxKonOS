@@ -27,10 +27,20 @@ if [[ $1 == context && $2 == inspect && $# == 4 ]]; then
     exit 0
 elif [[ $1 == --host && $2 == unix:///proc/"$PPID"/fd/* && $3 == buildx && $4 == inspect && $5 == mb03-live && $# == 5 ]]; then
     [[ $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} && -z ${BUILDX_BUILDER:-} && -z ${DOCKER_TLS_VERIFY:-} ]]
-    [[ ${2#unix://} -ef "$TARGET_ROOT/private.sock" ]]
+    [[ -S ${2#unix://} && ! ${2#unix://} -ef "$TARGET_ROOT/private.sock" ]]
     mv "$TARGET_ROOT/private.sock" "$TARGET_ROOT/original.sock"
     python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$TARGET_ROOT/private.sock"
-    [[ ${2#unix://} -ef "$TARGET_ROOT/original.sock" && ! ${2#unix://} -ef "$TARGET_ROOT/private.sock" ]]
+    [[ ! ${2#unix://} -ef "$TARGET_ROOT/original.sock" && ! ${2#unix://} -ef "$TARGET_ROOT/private.sock" ]]
+    python3 - "${2#unix://}" <<'CLIENT'
+import socket, sys
+with socket.socket(socket.AF_UNIX) as client:
+    client.settimeout(5)
+    client.connect(sys.argv[1])
+    client.sendall(b"fixture")
+    client.shutdown(socket.SHUT_WR)
+    with client.makefile('rb') as response:
+        assert response.read() == b"original"
+CLIENT
     if "$REAL_DOCKER" "$@"; then exit 91; fi
     printf 'private\n' >> "$TARGET_ROOT/commands"
 else
@@ -56,6 +66,9 @@ with socket.socket(socket.AF_UNIX) as listener:
         with listener.accept()[0] as connection:
             if connection.recv(512).startswith(b"HEAD /_ping "):
                 connection.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+                if connection.recv(512) == b"fixture":
+                    assert not connection.recv(1)
+                    connection.sendall(b"original")
 PY
 server=$!
 trap 'kill "$server" 2>/dev/null || true; wait "$server" || true; rm -rf -- "$root"' EXIT
@@ -67,4 +80,4 @@ done
 DOCKER_HOST="unix://$root/private.sock" BUILDKIT_HOST=tcp://127.0.0.1:1 BUILDX_BUILDER=other DOCKER_TLS_VERIFY=1 \
     "${worker[@]}" private "$sha"
 [[ $(cat "$root/commands") == $'context\nprivate' && $(wc -l < "$root/invocations") == 2 ]]
-printf 'PASS Git module used only local context inspection and one pinned private Buildx inspection across socket replacement, no build or cleanup\n'
+printf 'PASS Git module used only local context inspection and one verified private Buildx relay across socket replacement, no build or cleanup\n'

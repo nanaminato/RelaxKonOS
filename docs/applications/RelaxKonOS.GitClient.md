@@ -708,13 +708,13 @@ Git 构建只接受报告单一指定容器端点的专用 remote builder。Linu
 
 Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会阻止新构建，未设置 `DOCKER_HOST` 时只接受当前配置唯一指向 `unix:///var/run/docker.sock`。私有套接字需显式提供 `unix:///绝对路径`，路径分段仅允许 ASCII 字母、数字、点、下划线和短横线，拒绝单独的点和双点。CLI 子进程移除继承的上下文、TLS 选项、`BUILDX_BUILDER` 和 `BUILDKIT_HOST`。
 
-[GitBuildSocket](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildSocket.cs) 在预检前以 `O_PATH | O_CLOEXEC` 打开选定的 Unix 套接字，后台任务接管同一个文件描述符，清理完成后释放。每次调用 Docker 时，`--host` 与 `DOCKER_HOST` 均指向模块进程的 `/proc/<pid>/fd/<fd>`。CLI 和 Buildx 需要能读取该引用。命令开始和正常返回时用 `statx` 复核原路径的文件类型、设备号和 inode。即使路径在校验后被重新绑定，CLI 仍连接原套接字。无法核查时拒绝继续使用该端点。
+[GitBuildSocket](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildSocket.cs) 在预检前以 `O_PATH | O_CLOEXEC` 固定选定的 Unix 套接字，后台任务接管同一个文件描述符，清理完成后释放。每次命令开始和正常返回时用 `statx` 复核原路径的文件类型、设备号和 inode。即使原路径在命令内被重新绑定，模块仍经固定的描述符连接到原套接字。
 
-派发前的后台复核发现替换时不执行构建。已派发后的清理无法核实时，操作保留 `git-build.image-cleanup-unverified`，阻止释放和重新派发。
+每次调用 Docker 都创建一条独立的[本机转发路径](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildRelay.cs)。CLI 和 Buildx 的 `--host` 与 `DOCKER_HOST` 共同指向该命令专用的 `unix:///proc/<pid>/fd/<fd>`。服务账号需能创建临时目录，子进程需能读取该引用。模块在启动命令前解除临时套接字的目录项，只接受同一系统账号的本机连接，每次命令最多同时处理 32 条连接。命令结束时关闭监听和转发连接，等待读写任务退出后再回收描述符。
 
-Linux x64 和 arm64 的 [GitBuildResponder](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildResponder.cs) 在每次 Docker 命令开始和正常返回时，向固定描述符发出不带凭据的 `HEAD /_ping`，每次核对限时 3 秒。要求 HTTP 200，通过 `SO_PASSCRED` 和 `recvmsg` 核对响应状态行前缀的内核进程、用户和组凭据，以 `pidfd` 跟踪首次响应进程是否仍在运行。复核沿用提交时保留的进程句柄。首次响应进程已退出或发送者变化时，本次构建不再使用该套接字。内核不支持、权限不足、响应不合要求或不支持的架构均不能通过构建器预检。Docker 访问策略需允许此只读请求。
+Linux x64 和 arm64 上的 [GitBuildResponder](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildResponder.cs) 在命令边界和每条上游连接上发出不带凭据的 `HEAD /_ping`。探测限时 3 秒，要求 16 KiB 以内的完整 HTTP/1.1 200 响应头。响应来自首次核对的进程后才允许在该连接上转发 CLI 请求。Docker 访问策略需允许此请求和连接复用。模块用 `SO_PASSCRED` 和 `recvmsg` 核对每段上游数据的进程、用户和组凭据，并通过原 `pidfd` 检查进程存活。进程退出、发送者改变或身份无法确认时，拒绝继续使用本次操作的端点。不能证明已派发构建的镜像已清理时，保留 `git-build.image-cleanup-unverified`，阻止释放和重复派发。
 
-[第 675 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-responder-675)已验原监听进程仍在时由子进程响应，另用私有 Docker 和 BuildKit 验证构建、取消和中断恢复。这些检查只观察命令边界上的本机响应进程。命令执行期间短暂换手、多个进程同时处理同一监听器、代理内部切换后端仍不能由这项检查证明。它也不验证初次选择的引擎是否可信。
+[第 675 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-responder-675)验证了命令边界上的换手。进程检查只证明本机发送者的一致性，不验证首次选择的引擎是否可信，也不覆盖同一代理进程内部换后端。另一进程接管已经完成探测的连接后，在它发送第一段数据之前仍可能接收请求。已经送达引擎的写入不能依靠关闭连接撤销。
 
 Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 

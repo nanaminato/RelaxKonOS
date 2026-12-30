@@ -158,7 +158,7 @@ if [[ -n $tests ]]; then
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $1 == --host ]]; then
-    [[ $2 == unix:///proc/"$PPID"/fd/* && ${2#unix://} -ef "$MB03_ROOT/docker.sock" ]]
+    [[ $2 == unix:///proc/"$PPID"/fd/* && -S ${2#unix://} && ! ${2#unix://} -ef "$MB03_ROOT/docker.sock" ]]
     [[ $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} ]]
     command_pair="$3 $4"
 else
@@ -181,7 +181,7 @@ import os, pathlib, select, socket, subprocess, sys
 root = pathlib.Path(os.environ["MB03_ROOT"])
 path, saved = root / "docker.sock", root / "held.sock"
 cli = os.environ["MB03_DOCKER"]
-assert path.is_socket() and not saved.exists() and os.path.samefile(sys.argv[2][7:], path)
+assert path.is_socket() and not saved.exists() and not os.path.samefile(sys.argv[2][7:], path)
 with socket.socket(socket.AF_UNIX) as other:
     path.rename(saved)
     try:

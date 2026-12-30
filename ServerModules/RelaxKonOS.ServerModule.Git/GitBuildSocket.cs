@@ -4,9 +4,8 @@ using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.ServerModule.Git;
 
-// Hold the socket inode, not a connected Docker stream. Each separate CLI/plugin
-// opens its own connection through our pinned descriptor, even if the original
-// pathname is unlinked and rebound between validation and connect(2).
+// Hold the original inode for the operation. The relay connects through
+// this descriptor even if the selected pathname is unlinked and rebound.
 internal sealed class GitBuildSocket : IDisposable
 {
     private readonly string _path;
@@ -45,7 +44,7 @@ internal sealed class GitBuildSocket : IDisposable
         try
         {
             _responder ??= new GitBuildResponder();
-            await _responder.VerifyAsync(host["unix://".Length..], ct);
+            using var verified = await _responder.ConnectAsync(host["unix://".Length..], ct);
             return CheckedHost();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -55,7 +54,17 @@ internal sealed class GitBuildSocket : IDisposable
         }
     }
 
-    private string CheckedHost()
+    internal async Task<GitBuildRelay> BeginCommandAsync(CancellationToken ct)
+    {
+        var host = await VerifyAsync(ct);
+        try { return new GitBuildRelay(host["unix://".Length..], _responder!); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Net.Sockets.SocketException)
+        {
+            throw Unavailable();
+        }
+    }
+
+    internal string CheckedHost()
     {
         var handle = _handle ?? throw Unavailable();
         var pinned = $"/proc/{Environment.ProcessId}/fd/{handle.DangerousGetHandle()}";

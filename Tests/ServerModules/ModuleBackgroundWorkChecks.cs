@@ -213,6 +213,32 @@ internal static partial class ModuleBackgroundWorkChecks
                 dispatched ? "same Docker listener with a different responder blocks cancellation cleanup and preserves replay"
                     : "same Docker listener with a different responder blocks build dispatch");
         }
+        foreach (var mode in new[] { "handshake", "response" })
+        {
+            await using var fixture = new Fixture();
+            await fixture.Runner.StartSharedListenerAsync();
+            fixture.Runner.Transient = mode;
+            var key = "transient-" + mode;
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            if (mode == "handshake")
+            {
+                await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                fixture.Proxy.Cancel(owner, operation.Id);
+                fixture.Runner.Cleanup.TrySetResult();
+            }
+            await fixture.Idle();
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            check(fixture.Runner.Completed && fixture.Runner.Blocked && !fixture.Runner.Exposed && replay.Id == operation.Id &&
+                (mode == "handshake"
+                    ? replay is { State: "interrupted", ProblemCode: "git-build.image-cleanup-unverified" } &&
+                      fixture.Runner.Builds == 1 && fixture.Runner.Cleanups == 1 &&
+                      await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default)
+                          == "module-release-blocked"
+                    : replay is { State: "failed", ProblemCode: "git-build.builder-unavailable" } && fixture.Runner.Builds == 0),
+                mode == "handshake"
+                    ? "temporary sender change inside image cleanup receives no CLI payload, drops idle streams and leaves the receipt interrupted"
+                    : "sender change mid-response cuts the stream before foreign bytes and prevents dispatch");
+        }
         await using (var fixture = new Fixture())
         {
             fixture.Runner.CleanupExitCode = 1;
@@ -496,21 +522,86 @@ internal static partial class ModuleBackgroundWorkChecks
                     with s.accept()[0] as conn:
                         assert conn.recv(256).startswith(b"HEAD /_ping ")
                         reply = b"HTTP/1.1 200 OK\r\n\r\n"
-                        if pathlib.Path(sys.argv[2]).exists():
-                            # Same listening socket, original process still alive.
-                            child = os.fork()
-                            if not child:
-                                conn.sendall(reply)
-                                os._exit(0)
-                            os.waitpid(child, 0)
-                        else:
+                        flag = pathlib.Path(sys.argv[2])
+                        mode = flag.read_text() if flag.exists() else None
+                        if mode is None:
                             conn.sendall(reply)
+                            continue
+                        if mode == "hold":
+                            conn.sendall(reply)
+                            assert conn.recv(256) == b"hold"
+                            held = conn.dup()
+                            conn.sendall(b"ready")
+                            continue
+                        if mode == "response":
+                            conn.sendall(reply)
+                            assert conn.recv(256) == b"fixture"
+                            conn.sendall(b"trusted")
+                            assert conn.recv(256) == b"continue"
+                        # The parent stays ready to serve the next probe.
+                        child = os.fork()
+                        if not child:
+                            conn.sendall(b"wrong" if mode == "response" else reply)
+                            os._exit(0)
+                        os.waitpid(child, 0)
+                        if mode == "handshake":
+                            try:
+                                if conn.recv(256):
+                                    flag.with_suffix(".leak").touch()
+                            except ConnectionResetError:
+                                pass
+                        flag.with_suffix(".done").touch()
                 """);
             setup.ArgumentList.Add(ExpectedHost[7..]);
             setup.ArgumentList.Add(Path.Combine(_directory.FullName, "handoff"));
             _peer = Process.Start(setup)!;
             if (await _peer.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)) != "ready")
                 throw new IOException("Shared listener unavailable.");
+        }
+
+        internal string? Transient;
+        internal bool Blocked, Completed;
+        internal bool Exposed => File.Exists(Path.Combine(_directory.FullName, "handoff.leak"));
+
+        private async Task TransientAsync(string host)
+        {
+            var flag = Path.Combine(_directory.FullName, "handoff");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            var ct = timeout.Token;
+            using var idle = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            var endpoint = new UnixDomainSocketEndPoint(host[7..]);
+            try
+            {
+                if (Transient == "handshake")
+                {
+                    File.WriteAllText(flag, "hold");
+                    await idle.ConnectAsync(endpoint, ct);
+                    await idle.SendAsync("hold"u8.ToArray(), SocketFlags.None, ct);
+                    using var other = new NetworkStream(idle, ownsSocket: false);
+                    var ready = new byte[5];
+                    await other.ReadExactlyAsync(ready, ct);
+                    if (!ready.AsSpan().SequenceEqual("ready"u8)) throw new IOException();
+                }
+                File.WriteAllText(flag, Transient);
+                using var client = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await client.ConnectAsync(endpoint, ct);
+                await client.SendAsync("fixture"u8.ToArray(), SocketFlags.None, ct);
+                using var stream = new NetworkStream(client);
+                var bytes = new byte[7];
+                if (Transient == "response")
+                {
+                    await stream.ReadExactlyAsync(bytes, ct);
+                    if (!bytes.AsSpan().SequenceEqual("trusted"u8)) throw new IOException();
+                    await stream.WriteAsync("continue"u8.ToArray(), ct);
+                }
+                try { Blocked = await stream.ReadAsync(bytes, ct) == 0; }
+                catch (IOException) { Blocked = true; }
+                if (Transient == "handshake" && await idle.ReceiveAsync(bytes, SocketFlags.None, ct) != 0)
+                    throw new IOException("Idle connection still active after peer change.");
+                while (!File.Exists(flag + ".done")) await Task.Delay(10, ct);
+                Completed = true;
+            }
+            finally { File.Delete(flag); }
         }
 
         internal void SwitchResponder() => File.WriteAllText(Path.Combine(_directory.FullName, "handoff"), "");
@@ -558,8 +649,11 @@ internal static partial class ModuleBackgroundWorkChecks
             EngineCalls++;
             if (args[0] != "--host" || environment["DOCKER_HOST"] != args[1]
                 || !args[1].StartsWith($"unix:///proc/{Environment.ProcessId}/fd/", StringComparison.Ordinal)
-                || new FileInfo(args[1][7..]).LinkTarget != ExpectedHost[7..])
-                throw new InvalidOperationException("Docker CLI and Buildx must both select the original local engine");
+                || new FileInfo(args[1][7..]).LinkTarget?.EndsWith("/cli.sock (deleted)", StringComparison.Ordinal) != true)
+                throw new InvalidOperationException("Docker CLI and Buildx must share a private relay.");
+            if (Transient == "handshake" && args[2] == "image" && args[3] == "rm" ||
+                Transient == "response" && args[2] == "buildx" && args[3] == "inspect" && builderChecks == 1)
+                await TransientAsync(args[1]);
             if (SwitchAfterInspection && EngineCalls == 1)
             {
                 Host = "tcp://example.test:2375";
