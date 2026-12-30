@@ -43,7 +43,7 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
         if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
         if ("/uninstall/" in path or "/browser/history/removal/" in path or
-                "/git/builds/credentials/" in path and "/removal/" in path) and 200 <= response.status < 300:
+                "/git/builds/" in path and "/removal/" in path) and 200 <= response.status < 300:
             assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
             assert response.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if raw or not content or response.status >= 400:
@@ -190,6 +190,37 @@ session = login["session"]["id"]
 token = login["tokens"]["accessToken"]
 workspace = login["workspace"]["id"]
 subject = login["user"]["id"]
+if sys.argv[4] in ("git-history-remove", "git-history-receipt"):
+    route = "git/builds"
+    checkpoint = work / "git-history-receipt"
+    if sys.argv[4] == "git-history-remove":
+        item, = api(route)
+        assert item["state"] == "cancelled" and item["logs"] == ["fixture-output"]
+        path = route + "/" + item["id"] + "/removal/"
+        review = api(path + "review", "POST")
+        assert review["dataId"] == "git.history" and review["operationId"] == item["id"]
+        approval = dict(review=review, confirmedDataId="git.history", confirmedOperationId=item["id"])
+        api(path + "apply", "POST", dict(approval, confirmedDataId="git.credentials"), 409)
+        assert api(route) == [item]
+        receipt = {field: review[field] for field in ("operationId", "dataId", "planId")}
+        assert api(path + "apply", "POST", approval) == receipt
+        assert api(path + "apply", "POST", approval) == receipt and api(route) == []
+        with checkpoint.open("x") as stream:
+            json.dump(receipt, stream)
+        print("PASS LinuxUser rejected credential category, removed only seeded build history and replayed its receipt")
+        sys.exit(0)
+    receipt = json.loads(checkpoint.read_bytes())
+    assert api(route + "/history/removal/receipts/" + receipt["planId"]) == receipt
+    assert api(route) == []
+    api(route + "/" + receipt["operationId"], expected=404)
+    body = dict(repositoryUrl="https://github.com/example/project.git", reference="refs/heads/main",
+                commitSha="a"*40, contextDirectory=".", dockerfile="Dockerfile")
+    conflict = api(route, "POST", body, 409, {"Idempotency-Key": "removed-build-test"})
+    assert json.loads(conflict)["problemCode"] == "git-build.idempotency-conflict" and api(route) == []
+    print("PASS LinuxUser history receipt reopened and original key rejected after retained reinstall")
+    sys.exit(0)
+
+
 if sys.argv[4] in ("git-remove", "git-receipts"):
     import secrets
     route = "git/builds/credentials"

@@ -90,17 +90,49 @@ PY
     export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
-if [[ ${4:-} == --git-removal ]]; then
+if [[ ${4:-} == --git-removal || ${4:-} == --git-history ]]; then
     [[ $# == 4 && $guardian == false ]]
     install_candidate
     before=$(installation_id)
     keys=$(identity_digest)
     python3 -I -B "$auth_check" "$state" "$data" "$work" git-remove
+    if [[ $4 == --git-history ]]; then
+        "$engine" stop
+        ledger="$state/server/git-builds/builds.json"
+        python3 -I - "$ledger" <<'PY'
+import hashlib, json, pathlib, sys, uuid
+path = pathlib.Path(sys.argv[1])
+ledger = json.loads(path.read_bytes())
+assert not ledger['builds'] and not ledger['credentials']
+owner, = {r['owner'] for r in ledger['credentialRemovals']}
+key = hashlib.sha256((owner + '\nremoved-build-test').encode()).hexdigest()
+op = dict(id=str(uuid.uuid4()), repositoryUrl='https://github.com/example/project.git', reference='refs/heads/main',
+          commitSha='a'*40, contextDirectory='.', dockerfile='Dockerfile', state='cancelled',
+          problemCode='git-build.cancelled', imageReference=None, imageId=None, createdAt='2026-01-01T00:00:00Z',
+          finishedAt='2026-01-01T00:01:00Z', logs=['fixture-output'])
+ledger['builds'].append(dict(owner=owner, keyHash=key, requestHash='a'*64, operation=op, dispatchStarted=True))
+path.write_text(json.dumps(ledger))
+PY
+        "$engine" start
+        curl -fsS --retry 40 --retry-delay 1 --retry-connrefused --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null
+        pid=$(cat "$state/run/server.pid")
+        sha256sum "$ledger" > seeded
+        if "$engine" uninstall --delete-data --confirm-delete-data 2>refusal; then exit 1; else test "$?" = 66; fi
+        grep -Fxq 'purge-blocked retained=git.history. Data was preserved.' refusal
+        [[ $(cat "$state/run/server.pid") == "$pid" ]]
+        kill -0 "$pid"
+        sha256sum --check --status seeded
+        echo 'PASS LinuxUser seeded Git history blocked purge before shutdown'
+        python3 -I -B "$auth_check" "$state" "$data" "$work" git-history-remove
+    fi
     sha256sum "$state/server/git-builds/builds.json" > original
     "$engine" uninstall --retain-data > retained
     install_candidate
     [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
     python3 -I -B "$auth_check" "$state" "$data" "$work" git-receipts
+    if [[ $4 == --git-history ]]; then
+        python3 -I -B "$auth_check" "$state" "$data" "$work" git-history-receipt
+    fi
     sha256sum --check --status original
     "$engine" uninstall --delete-data --confirm-delete-data > purged
     [[ ! -e "$state" && ! -e "$data/server" ]]
