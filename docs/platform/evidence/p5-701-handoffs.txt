@@ -1,0 +1,9 @@
+PASS physical tablet exclusive reservation and release
+PASS dual-host barrier, private order and scoped transport cleanup
+PASS failed tablet check releases desktop teardowns and remains a failure
+PASS tablet Compose Linux TLS relay, private framing and scoped cleanup
+PASS uninstall handoff transport, model, owner, TLS case and APK isolation
+PASS Windows inbound stage evidence redacted, approved receipt matched and foreign plans rejected
+PASS Windows backup handoff distinct plans, exact order, item count and code scope
+PASS Windows Compose client handoff order, fresh grants, exact project scope and response grammar
+PASS Windows certificate handoff distinct plans, revoked and fresh codes in exact leaf order

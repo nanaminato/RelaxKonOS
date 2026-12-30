@@ -729,3 +729,5 @@ p1-699-sessions.txt -text whitespace=cr-at-eol
 p1-691-switch4.txt -text whitespace=cr-at-eol
 p5-697-inbound1.txt -text whitespace=cr-at-eol
 p5-699w-inbound2.txt -text whitespace=cr-at-eol
+p5-700-compose4.txt -text whitespace=cr-at-eol
+p5-701-handoffs.txt -text whitespace=cr-at-eol
