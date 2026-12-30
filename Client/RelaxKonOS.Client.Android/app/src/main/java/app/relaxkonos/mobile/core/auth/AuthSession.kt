@@ -11,6 +11,8 @@ import app.relaxkonos.mobile.servercenter.ServerConnectionIdentity
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,41 +114,8 @@ class AuthSession(
         identifier: String,
         password: CharArray,
         afterSuccessfulLogin: suspend () -> Unit,
-    ): ApiResult<LoginSession> {
-        stateFlow.value = SessionState.Authenticating
-        return when (val result = gateway.login(connection.effectiveBaseUrl, identifier, password)) {
-            is ApiResult.Success -> {
-                // Credential/profile work is deliberately performed before publishing the shell so a
-                // biometric prompt still has its login-screen host. It is nevertheless auxiliary to
-                // the server's successful authentication: a local I/O failure must not leave the
-                // state machine stuck in Authenticating forever. The caller can surface that failure
-                // after the shell appears, while the authenticated session is always made usable.
-                try {
-                    afterSuccessfulLogin()
-                } catch (cancellation: CancellationException) {
-                    // Cancellation means the screen or process is going away, not that local
-                    // credential work failed. Do not revive a session while its owner is cancelling.
-                    stateFlow.value = SessionState.SignedOut
-                    throw cancellation
-                } catch (error: Exception) {
-                    adopt(connection, result.value)
-                    throw error
-                }
-                adopt(connection, result.value)
-                result
-            }
-
-            is ApiResult.Problem -> {
-                stateFlow.value = SessionState.SignedOut
-                result
-            }
-
-            is ApiResult.Transport -> {
-                // A network failure must not look like a rejected credential.
-                stateFlow.value = SessionState.SignedOut
-                result
-            }
-        }
+    ): ApiResult<LoginSession> = authenticate(connection, afterSuccessfulLogin) {
+        gateway.login(connection.effectiveBaseUrl, identifier, password)
     }
 
     /** Signs in through an enrolled Android owner-device key instead of an OS account password. */
@@ -155,54 +124,93 @@ class AuthSession(
         activity: FragmentActivity,
     ): ApiResult<LoginSession> {
         val devices = ownerDevices ?: return ApiResult.Transport("Owner-device authentication is unavailable.")
-        stateFlow.value = SessionState.Authenticating
-        return when (val result = devices.signIn(connection, activity)) {
-            is ApiResult.Success -> {
-                adopt(connection, result.value)
-                result
+        return authenticate(connection, {}) { devices.signIn(connection, activity) }
+    }
+
+    // Login attempts need an identity before Active exists. Never hold this monitor across I/O or UI.
+    private var generation = Any()
+
+    private fun changed() = ApiResult.Transport("The session changed during the operation.")
+
+    private suspend fun authenticate(
+        connection: ServerConnectionIdentity,
+        afterSuccessfulLogin: suspend () -> Unit,
+        signIn: suspend () -> ApiResult<LoginSession>,
+    ): ApiResult<LoginSession> {
+        val attempt = Any()
+        synchronized(this) {
+            generation = attempt
+            tokenStore.clear()
+            stateFlow.value = SessionState.Authenticating
+        }
+        try {
+            val result = signIn()
+            currentCoroutineContext().ensureActive()
+            if (synchronized(this) { generation !== attempt }) return changed()
+            if (result is ApiResult.Success) {
+                // Credential storage is auxiliary. Preserve a successful login on local I/O failure.
+                try {
+                    afterSuccessfulLogin()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    synchronized(this) {
+                        if (generation === attempt) adopt(connection, result.value)
+                    }
+                    throw error
+                }
+                currentCoroutineContext().ensureActive()
+                synchronized(this) {
+                    if (generation !== attempt) return changed()
+                    adopt(connection, result.value)
+                }
             }
-            is ApiResult.Problem -> {
-                stateFlow.value = SessionState.SignedOut
-                result
-            }
-            is ApiResult.Transport -> {
-                stateFlow.value = SessionState.SignedOut
-                result
+            return result
+        } finally {
+            synchronized(this) {
+                if (generation === attempt && stateFlow.value === SessionState.Authenticating) clearSession()
             }
         }
     }
 
-    /** Refreshes the token pair. Returns the renewed tokens, or the reason it failed. */
-    suspend fun renew(expectedAccessToken: String? = accessToken): ApiResult<AuthTokens> = refreshMutex.withLock {
-        // REST requests and Hub reconnects can expire together. Refresh-token rotation must only
-        // happen once; waiting callers use the pair already renewed by the first caller.
-        val held = tokenStore.snapshot()
-        if (held != null && held.accessToken != expectedAccessToken) return@withLock ApiResult.Success(held)
-        val url = effectiveBaseUrl ?: return ApiResult.Transport("No server has been selected.")
-        val refreshToken = tokenStore.refreshToken ?: return ApiResult.Transport("No refresh token is held.")
-        val result = gateway.refresh(url, refreshToken)
-        if (tokenStore.refreshToken != refreshToken) return@withLock ApiResult.Transport("The session changed during refresh.")
-        when (result) {
-            is ApiResult.Success -> {
-                tokenStore.update(result.value)
-                result
-            }
+    private class Request(val owner: Any, val url: String, val tokens: AuthTokens)
 
-            is ApiResult.Problem -> {
-                clearSession()
-                result
-            }
+    @Synchronized
+    private fun request(): Request? {
+        val active = stateFlow.value as? SessionState.Active ?: return null
+        return Request(generation, active.effectiveBaseUrl, tokenStore.snapshot() ?: return null)
+    }
 
-            is ApiResult.Transport -> result
+    /** Refresh only the current login. Waiting callers can reuse a rotation within this login. */
+    suspend fun renew(expectedAccessToken: String? = accessToken): ApiResult<AuthTokens> {
+        val current = request() ?: return changed()
+        if (current.tokens.accessToken != expectedAccessToken) return changed()
+        return renew(current)
+    }
+
+    private suspend fun renew(original: Request): ApiResult<AuthTokens> = refreshMutex.withLock {
+        val held = request()?.takeIf { it.owner === original.owner } ?: return@withLock changed()
+        if (held.tokens !== original.tokens) return@withLock ApiResult.Success(held.tokens)
+        val result = gateway.refresh(held.url, held.tokens.refreshToken)
+        synchronized(this) {
+            if (generation !== held.owner || tokenStore.snapshot() !== held.tokens) return@withLock changed()
+            when (result) {
+                is ApiResult.Success -> tokenStore.update(result.value)
+                is ApiResult.Problem -> clearSession()
+                is ApiResult.Transport -> Unit
+            }
+            result
         }
     }
 
     /** Hub handshakes must not start with a token that is about to expire. */
     suspend fun connectionToken(): ApiResult<String> {
-        val held = tokenStore.snapshot() ?: return ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+        val current = request() ?: return ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+        val held = current.tokens
         val expiresAt = held.accessTokenExpiresAtMillis
         if (expiresAt == null || expiresAt > System.currentTimeMillis() + 30_000) return ApiResult.Success(held.accessToken)
-        return when (val renewed = renew(held.accessToken)) {
+        return when (val renewed = renew(current)) {
             is ApiResult.Success -> ApiResult.Success(renewed.value.accessToken)
             is ApiResult.Problem -> renewed
             is ApiResult.Transport -> renewed
@@ -216,47 +224,52 @@ class AuthSession(
      * token actually changes (`jti` changes invalidate host grants: design §4.3).
      */
     suspend fun <T> authenticated(call: suspend (serverUrl: String, accessToken: String) -> ApiResult<T>): ApiResult<T> {
-        val url = effectiveBaseUrl ?: return ApiResult.Transport("No server has been selected.")
-        val token = tokenStore.accessToken ?: return ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+        val original = request() ?: return if (effectiveBaseUrl == null)
+            ApiResult.Transport("No server has been selected.")
+        else ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
 
-        val first = call(url, token)
-        if (first !is ApiResult.Problem || !first.isSessionExpired()) {
-            return first
-        }
-        return when (val renewed = renew(token)) {
+        val first = call(original.url, original.tokens.accessToken)
+        if (synchronized(this) { generation !== original.owner }) return changed()
+        if (first !is ApiResult.Problem || !first.isSessionExpired()) return first
+        return when (val renewed = renew(original)) {
             is ApiResult.Success -> {
-                val reboundUrl = effectiveBaseUrl ?: return ApiResult.Transport("No server has been selected.")
-                call(reboundUrl, renewed.value.accessToken)
+                // A verified tunnel may have rebound in this login. A replacement login cannot inherit the retry.
+                val retry = request()?.takeIf { it.owner === original.owner } ?: return changed()
+                val result = call(retry.url, retry.tokens.accessToken)
+                if (synchronized(this) { generation === original.owner }) result else changed()
             }
             is ApiResult.Problem -> ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, renewed.traceId)
             is ApiResult.Transport -> renewed
         }
     }
 
-    /**
-     * Revokes the refresh token server-side, then drops the in-memory session. The saved connection
-     * and its credential stay in the vault so the user can log back in with one fingerprint.
-     */
+    /** Revoke the original refresh token. A newer login retains its own tokens and workspace. */
     suspend fun logout() {
-        val url = effectiveBaseUrl
-        val access = tokenStore.accessToken
-        val refresh = tokenStore.refreshToken
-        try {
-            if (url != null && access != null && refresh != null) {
-                gateway.logout(url, access, refresh)
+        val original = synchronized(this) {
+            request() ?: run {
+                clearSession()
+                return
             }
+        }
+        try {
+            gateway.logout(original.url, original.tokens.accessToken, original.tokens.refreshToken)
         } finally {
-            clearSession()
+            synchronized(this) {
+                if (generation === original.owner) clearSession()
+            }
         }
     }
 
     /** Drops the session without touching the server, e.g. after a rejected refresh. */
+    @Synchronized
     fun clearSession() {
+        generation = Any()
         tokenStore.clear()
         stateFlow.value = SessionState.SignedOut
     }
 
     /** Updates only the transport address after a verified tunnel rebind. */
+    @Synchronized
     fun updateConnection(connection: ServerConnectionIdentity) {
         val previous = connectionIdentity ?: throw IllegalStateException("No server has been selected.")
         require(ServerConnectionIdentityRules.preservesIdentity(previous, connection)) {

@@ -472,4 +472,128 @@ class AuthSessionTest {
         assertEquals(first.serviceId, session.serviceId)
         assertEquals(first.effectiveBaseUrl, session.effectiveBaseUrl)
     }
+
+    @Test fun `a delayed unauthorized request is never retried on a different server`() = runTest {
+        signIn()
+        val seen = mutableListOf<String>()
+        val result = session.authenticated<Unit> { url, _ ->
+            seen += url
+            if (seen.size == 1) {
+                gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession("new", "other")) }
+                session.login(direct("https://other.example"), "nana", "pw".toCharArray()) {}
+                ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+            } else ApiResult.Success(Unit)
+        }
+        assertEquals(1, seen.size)
+        assertTrue(result is ApiResult.Transport)
+        assertEquals("new", session.accessToken)
+        assertEquals(0, gateway.refreshCount)
+    }
+
+    @Test fun `same account sign in discards a previous successful response even with identical tokens`() = runTest {
+        signIn()
+        val result = session.authenticated { _, _ ->
+            signIn()
+            ApiResult.Success("previous workspace")
+        }
+        assertTrue(result is ApiResult.Transport)
+        assertTrue(session.state.value is SessionState.Active)
+    }
+
+    @Test fun `refresh completing after another login cannot clear the replacement session`() = runTest {
+        signIn()
+        gateway.onRefresh = { _, _ ->
+            signIn("replacement", "refresh-1")
+            ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+        }
+        assertTrue(session.renew() is ApiResult.Transport)
+        assertEquals("replacement", session.accessToken)
+    }
+
+    @Test fun `a delayed logout cannot clear a newer login`() = runTest {
+        signIn()
+        gateway.onLogout = { _, _, _ ->
+            signIn("new", "other")
+            ApiResult.Success(Unit)
+        }
+        session.logout()
+        assertEquals("new", session.accessToken)
+    }
+
+    @Test fun `post login completion cannot restore an older login`() = runTest {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession("old", "old-refresh")) }
+        val result = session.login(direct(), "nana", "pw".toCharArray()) {
+            signIn("new", "other")
+        }
+        assertEquals("new", session.accessToken)
+        assertTrue(result is ApiResult.Transport)
+    }
+
+    @Test fun `clearing a pending login prevents its credential callback and adoption`() = runTest {
+        gateway.onLogin = { _, _, _ ->
+            session.clearSession()
+            ApiResult.Success(loginSession())
+        }
+        var saved = false
+        val result = session.login(direct(), "nana", "pw".toCharArray()) { saved = true }
+        assertFalse(saved)
+        assertTrue(result is ApiResult.Transport)
+        assertNull(session.accessToken)
+        assertEquals(SessionState.SignedOut, session.state.value)
+    }
+
+    @Test fun `verified tunnel rebind carries one retry in the same login`() = runTest {
+        val installation = "rki-0123456789abcdef0123456789abcdef"
+        val first = ServerConnectionIdentityRules.managedTunnel(installation, "http://127.0.0.1:51000")
+        val rebound = ServerConnectionIdentityRules.managedTunnel(installation, "http://127.0.0.1:52345")
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession()) }
+        session.login(first, "nana", "pw".toCharArray()) {}
+        gateway.onRefresh = { _, _ ->
+            session.updateConnection(rebound)
+            ApiResult.Success(AuthTokens("access-2", "refresh-2", null, null))
+        }
+        val seen = mutableListOf<String>()
+        val result = session.authenticated { url, token ->
+            seen += url
+            if (seen.size == 1) ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+            else ApiResult.Success(token)
+        }
+        assertEquals(listOf(first.effectiveBaseUrl, rebound.effectiveBaseUrl), seen)
+        assertEquals(ApiResult.Success("access-2"), result)
+        assertEquals(1, gateway.refreshCount)
+    }
+
+    @Test fun `a login change while the retry is in flight discards its response`() = runTest {
+        signIn()
+        gateway.onRefresh = { _, _ -> ApiResult.Success(AuthTokens("renewed", "refresh-2", null, null)) }
+        val result = session.authenticated { _, token ->
+            if (token == "renewed") {
+                signIn("new", "fresh")
+                ApiResult.Success("old response")
+            } else ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+        }
+        assertTrue(result is ApiResult.Transport)
+        assertEquals("new", session.accessToken)
+        assertEquals(1, gateway.refreshCount)
+    }
+
+    @Test fun `waiting refresh cannot borrow the new login token pair`() = runTest {
+        signIn()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        gateway.onRefresh = { _, _ ->
+            started.complete(Unit)
+            release.await()
+            ApiResult.Success(AuthTokens("old", "late", null, null))
+        }
+        val first = async { session.renew() }
+        started.await()
+        val waiting = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { session.renew() }
+        signIn("new", "fresh")
+        release.complete(Unit)
+        assertTrue(first.await() is ApiResult.Transport)
+        assertTrue(waiting.await() is ApiResult.Transport)
+        assertEquals("new", session.accessToken)
+        assertEquals(1, gateway.refreshCount)
+    }
 }
