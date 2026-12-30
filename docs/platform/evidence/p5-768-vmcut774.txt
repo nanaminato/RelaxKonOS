@@ -1,0 +1,17 @@
+PASS prepared new isolated guest with verified server archive and private disk
+PASS cold boot 1
+offline disk verified
+begin installed LinuxSystem release
+PASS LinuxSystem healthy, installation identity captured
+PASS hard power cut at database
+PASS cold boot 2
+offline disk verified
+PASS new boot after database removal, original identity and staged copy present
+PASS healthy reinstall recovered original installation, signing identity and registered custom root with SQLite quick_check
+PASS hard power cut at record
+PASS cold boot 3
+offline disk verified
+PASS new boot with only installation record, reinstall refused and record unchanged
+DONE
+PASS guest shutdown 3
+PASS verified both hard power cuts across three distinct boots; fixture stopped

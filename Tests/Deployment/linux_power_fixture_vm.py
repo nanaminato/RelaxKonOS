@@ -1,4 +1,4 @@
-"""Test graceful shutdown and restart of only a brand-new, network-free VMware Workstation test guest.
+"""Test shutdown and restart of only a brand-new, network-free VMware Workstation test guest.
 
 Requires pycdlib, vmrun, the kernel + image from linux_power_fixture_image.sh,
 and the candidate server zip. Never opens an existing VM as the test target.
@@ -9,6 +9,7 @@ import hashlib
 import io
 from pathlib import Path
 import re
+import secrets
 import shutil
 import struct
 import subprocess
@@ -22,7 +23,7 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def create(directory, image, bundle, sha, user):
+def create(directory, image, bundle, sha, user, cut_id):
     assert checksum(bundle) == sha and re.fullmatch("[a-f0-9]{64}", sha)
     signatures = {name: value for value, name in (row.split() for row in (image/"sha256").read_text().splitlines())}
     for name in ("boot.img", "disk.gz"):
@@ -36,6 +37,8 @@ def create(directory, image, bundle, sha, user):
     script = Path(__file__).with_name("linux_power_fixture_guest.sh").read_bytes().replace(b"\r\n", b"\n")
     for short, data in [("TEST.SH", script), ("BUNDLE.SHA", (sha + "  /mnt/server.zip\n").encode())]:
         iso.add_fp(io.BytesIO(data), len(data), iso_path="/" + short + ";1")
+    if cut_id:
+        iso.add_fp(io.BytesIO(cut_id.encode()), len(cut_id), iso_path="/CUT.ID;1")
     if user:
         user_test = Path(__file__).with_name("linux_power_fixture_user.sh").read_bytes().replace(b"\r\n", b"\n")
         iso.add_fp(io.BytesIO(user_test), len(user_test), iso_path="/USER.SH;1")
@@ -100,14 +103,19 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("sha")
-    parser.add_argument("--user", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--user", action="store_true")
+    mode.add_argument("--confirm-two-hard-power-cuts", action="store_true",
+                      help="Allow two abrupt power losses on this new disposable LinuxSystem disk")
     parser.add_argument("--vmrun", required=True, type=Path)
     args = parser.parse_args()
     directory = args.directory.absolute()
     if (not __debug__ or directory.exists() or directory.resolve() != directory or
             not re.fullmatch(r"test-[a-zA-Z0-9]+", directory.name)):
         raise ValueError("Expected an unused test directory")
-    vm = create(directory, directory.parent, args.bundle, args.sha, args.user)
+    cut_id = secrets.token_hex(16) if args.confirm_two_hard_power_cuts else None
+    vm = create(directory, directory.parent, args.bundle, args.sha, args.user, cut_id)
+    disk = (directory/"guest-flat.vmdk").stat()
     print("PASS prepared new isolated guest with verified server archive and private disk", flush=True)
 
     def control(*cmd):
@@ -127,9 +135,33 @@ def main():
             time.sleep(1)
         return False
 
+    def cut():
+        # The generated ISO supplies a unique marker over the guest serial
+        # port. Never act on an existing guest, a timeout or a failed check.
+        if not cut_id or vm.resolve(strict=True) != directory/"rk-power.vmx" or not running():
+            raise RuntimeError("Unexpected guest")
+        for name in ("guest-flat.vmdk", "guest.vmdk", "boot.iso", "serial.log"):
+            path = directory/name
+            if path.resolve(strict=True) != path or path.stat().st_nlink != 1:
+                raise RuntimeError("Unexpected fixture link")
+        current = (directory/"guest-flat.vmdk").stat()
+        if (current.st_dev, current.st_ino) != (disk.st_dev, disk.st_ino):
+            raise RuntimeError("Unexpected disk")
+        fields = {k.lower(): v for k, v in re.findall(r'^([\w.:-]+)\s*=\s*"([^"]*)"', vm.read_text(), re.M)}
+        if (fields.get("displayname") != "RelaxKonOS disposable power " + directory.name or
+                fields.get("isolation.tools.hgfs.disable") != "TRUE" or
+                fields.get("ide0:0.filename") != "guest.vmdk" or fields.get("ide1:0.filename") != "boot.iso" or
+                any(k.startswith(("ethernet", "sharedfolder")) and k.endswith((".present", ".enabled")) and
+                    v != "FALSE" for k, v in fields.items()) or
+                any(re.fullmatch(r"(ide|scsi|sata|nvme)\d+:\d+\.present", k) and v == "TRUE" and
+                    k not in ("ide0:0.present", "ide1:0.present") for k, v in fields.items())):
+            raise RuntimeError("Unexpected guest configuration")
+        control("stop", str(vm), "hard")
+
     serial = directory/"serial.log"
     boots = set()
-    for phase, target in enumerate(("SHUTDOWN database", "SHUTDOWN record", "DONE"), 1):
+    points = [f"CUT {point} {cut_id}" if cut_id else "SHUTDOWN " + point for point in ("database", "record")]
+    for phase, target in enumerate([*points, "DONE"], 1):
         if running() or serial.exists():
             raise RuntimeError("Fixture was not cold")
         control("start", str(vm), "nogui")
@@ -159,6 +191,11 @@ def main():
                 if target in rows:
                     if len(boots) != phase:
                         raise RuntimeError("Boot identity mismatch")
+                    if cut_id and phase < 3:
+                        if (rows[-1] != target or rows.count(target) != 1 or "offline disk verified" not in rows
+                                or "reboot: Power down" in text):
+                            raise RuntimeError("Unexpected power checkpoint")
+                        cut()
                     break
             else:
                 raise TimeoutError("No verified checkpoint")
@@ -168,9 +205,13 @@ def main():
             raise
         if not stopped():
             raise RuntimeError("Guest did not power off")
-        print("PASS guest shutdown", phase, flush=True)
+        if cut_id and phase < 3:
+            print("PASS hard power cut at", target.split()[1], flush=True)
+        else:
+            print("PASS guest shutdown", phase, flush=True)
         serial.rename(directory/f"boot-{phase}.log")
-    print("PASS verified both orderly restarts across three distinct boots; fixture stopped")
+    kind = "hard power cuts" if cut_id else "orderly restarts"
+    print(f"PASS verified both {kind} across three distinct boots; fixture stopped")
 
 
 if __name__ == "__main__":

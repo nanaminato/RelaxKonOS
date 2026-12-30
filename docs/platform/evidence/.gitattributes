@@ -874,3 +874,4 @@ p5-766-identity.txt -text whitespace=cr-at-eol
 p5-766-cleanup.txt -text whitespace=cr-at-eol
 p5-768-reboot.txt -text whitespace=cr-at-eol
 p5-768-user-reboot.txt -text whitespace=cr-at-eol
+p5-768-vmcut774.txt -text whitespace=cr-at-eol

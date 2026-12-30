@@ -123,6 +123,20 @@ remove_at() {
                 sha256sum /var/lib/relaxkonos/install-state.json > /root/record.sha
                 cat /proc/sys/kernel/random/boot_id > /root/previous
                 printf "%s\n" "$RK_STOP" > /root/phase
+                if [[ -f /mnt/cut.id ]]; then
+                    # Flush only our out-of-band test markers. Do not issue a
+                    # filesystem sync or request an orderly shutdown before the cut.
+                    python3 -I - <<PY
+import os
+for name in ("original", "record.sha", "previous", "phase", "."):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW)
+    os.fsync(fd)
+    os.close(fd)
+PY
+                    printf "RK CUT %s %s\n" "$RK_STOP" "$(cat /mnt/cut.id)" >/dev/ttyS0
+                    sleep 90
+                    exit 94
+                fi
                 sync -f /root
                 printf "RK SHUTDOWN %s\n" "$RK_STOP" >/dev/ttyS0
                 systemctl poweroff --no-block
