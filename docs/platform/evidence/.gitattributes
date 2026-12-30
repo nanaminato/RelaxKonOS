@@ -884,3 +884,5 @@ p4-781-livea.txt -text whitespace=cr-at-eol
 p5-780-git.txt -text whitespace=cr-at-eol
 p5-782-browser.txt -text whitespace=cr-at-eol
 p5-782-cleanup.txt -text whitespace=cr-at-eol
+p2-783-install.txt -text whitespace=cr-at-eol
+p2-783-capacity3.txt -text whitespace=cr-at-eol
