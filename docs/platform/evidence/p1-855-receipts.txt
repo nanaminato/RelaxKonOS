@@ -1,0 +1,15 @@
+PASS desktop HTTPS deployment receipt and refresh guard for admission
+PASS desktop HTTPS deployment receipt and refresh guard for operation
+PASS desktop HTTPS deployment receipt and refresh guard for target
+PASS desktop HTTPS deployment receipt and refresh guard for action
+PASS desktop HTTPS deployment receipt and refresh guard for missing
+PASS desktop HTTPS deployment receipt and refresh guard for offline
+PASS desktop HTTPS deployment receipt and refresh guard for expired
+PASS desktop HTTPS deployment receipt and refresh guard for revoked
+PASS desktop HTTPS deployment receipt and refresh guard for success
+PASS desktop certificate manager and history closed together after account
+PASS desktop certificate manager and history closed together after connection
+PASS desktop certificate manager and history closed together after owner
+PASS: 6 certificate and HTTPS settings layouts.
+PASS: Settings real targets, scrolling, keyboard focus, disabled/hidden controls and three languages. Headless page screenshots saved.
+PASS: Remote adapters, invalid input, authorization cancellation, confirmation, uncertain-write no replay and three-language network previews.

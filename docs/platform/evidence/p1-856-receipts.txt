@@ -1,0 +1,26 @@
+PASS Android debug JVM selection: 109 tests in 17 suites, 0 failures/errors/skips
+PASS app.relaxkonos.mobile.core.net.CertificateHttpTest tests=6
+PASS app.relaxkonos.mobile.core.net.CertificateUsageTest tests=4
+PASS app.relaxkonos.mobile.core.net.CertificateWireTest tests=8
+PASS app.relaxkonos.mobile.core.net.NativeNginxHttpTest tests=1
+PASS app.relaxkonos.mobile.core.net.ServerCertificateConfirmationTest tests=6
+PASS app.relaxkonos.mobile.core.net.ServerCertificateTrustTest tests=1
+PASS app.relaxkonos.mobile.data.CertificateRepositoryTest tests=18
+PASS app.relaxkonos.mobile.data.CertificateRequestJournalTest tests=2
+PASS app.relaxkonos.mobile.data.OperationCenterTest tests=7
+PASS app.relaxkonos.mobile.data.OperationIndexTest tests=4
+PASS app.relaxkonos.mobile.data.ProxyServerRepositoryTest tests=1
+PASS app.relaxkonos.mobile.servercenter.ServerInstallOperationIndexTest tests=5
+PASS app.relaxkonos.mobile.ui.connect.CertificateConsentWaiterTest tests=2
+PASS app.relaxkonos.mobile.ui.manage.certificates.CertificateBindingTest tests=3
+PASS app.relaxkonos.mobile.ui.manage.certificates.CertificateDraftTest tests=5
+PASS app.relaxkonos.mobile.ui.manage.certificates.CertificateFailureTest tests=3
+PASS app.relaxkonos.mobile.ui.manage.certificates.CertificatesViewModelTest tests=33
+PASS polling and cancellation retain the original target and action before recording
+PASS a known pending id cannot be consumed by another task of the same kind
+PASS explicit ID recovery validates action and leaves mismatch pending
+PASS certificate cancellation requires the same verified reference and receipt
+PASS a substituted action never replaces the verified task on poll recovery or cancellation
+PASS full Android debug JVM run: 2151 tests in 267 suites, 0 failures/errors/skips
+> Task :app:compileDebugAndroidTestKotlin
+BUILD SUCCESSFUL in 44s
