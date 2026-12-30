@@ -1,8 +1,8 @@
 {
   "Culture": "zh-CN",
   "Strings": {
-    "webservers.retained.title": "Windows 保留目录",
-    "webservers.retained.help": "移除 Nginx 程序后，可授权卸载器单独删除已备份的目录。请先确认没有其他服务在使用它。个人版还需在主机上确认一次 UAC。",
+    "webservers.retained.title": "Nginx 保留目录",
+    "webservers.retained.help": "移除 Nginx 程序后，可授权卸载器单独删除已备份的目录。请先确认没有其他服务在使用它。Linux 系统版保留空的存储根目录。Windows 个人版还需在主机上确认一次 UAC。",
     "webservers.retained.list": "查看保留目录",
     "webservers.retained.choose": "请选择要核对的目录编号",
     "webservers.retained.empty": "没有保留目录。",

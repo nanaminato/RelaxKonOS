@@ -116,7 +116,8 @@ internal static class NginxRemovalHandoffChecks
                 host.UpdateLayout();
                 var view = (Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!;
                 var labels = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
-                if (!labels.Any(t => t?.Contains("-NginxRetentionAuthorization") == true) ||
+                var option = vm.IsLinuxServer ? "--nginx-retention-authorization" : "-NginxRetentionAuthorization";
+                if (!labels.Any(t => t?.Contains(option) == true) ||
                     !labels.Any(t => t?.Contains(tree.Revision) == true) ||
                     !labels.Any(t => t?.Contains(vm.RetentionPlan) == true)) return stage;
                 var field = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();

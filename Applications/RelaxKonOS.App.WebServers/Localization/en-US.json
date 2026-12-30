@@ -1,8 +1,8 @@
 {
   "Culture": "en-US",
   "Strings": {
-    "webservers.retained.title": "Retained folders on Windows",
-    "webservers.retained.help": "After removing Nginx, you can authorize the uninstaller to delete one retained folder. Back it up and verify that no other service needs it. On personal installations, confirm an extra UAC prompt on the host.",
+    "webservers.retained.title": "Retained Nginx folders",
+    "webservers.retained.help": "After removing Nginx, you can authorize the uninstaller to delete one retained folder. Back it up and verify that no other service needs it. Linux system installations keep the empty storage root. Windows personal installations require an extra UAC prompt on the host.",
     "webservers.retained.list": "List retained folders",
     "webservers.retained.choose": "Select a folder ID to review",
     "webservers.retained.empty": "No retained folders.",

@@ -66,8 +66,8 @@
     <string name="nginx_version">バージョン（例：1.31.3）</string>
     <string name="nginx_windows_install">Windows では公式の Nginx ZIP を使用します。アーカイブと一致するバージョンを指定するか、サーバーでダウンロードしてください。</string>
     <string name="nginx_runtime_unverified">Nginx の状態が変わったか、確認できませんでした。操作は送信されていません。更新してから再試行してください。</string>
-    <string name="ngx_ret_title">Windows の保持フォルダー</string>
-    <string name="ngx_ret_help">Nginx の削除後に ID で選択します。サイト、鍵、ログと設定をバックアップし、他のサービスが使用していないことを確認してください。個人版ではホストで追加の UAC 確認が必要です。</string>
+    <string name="ngx_ret_title">Nginx の保持フォルダー</string>
+    <string name="ngx_ret_help">Nginx の削除後に ID で選択します。サイト、鍵、ログと設定をバックアップし、他のサービスが使用していないことを確認してください。Linux システム版では空の保存先ルートが残ります。Windows 個人版ではホストで追加の UAC 確認が必要です。</string>
     <string name="ngx_ret_list">保持フォルダーを表示</string>
     <string name="ngx_ret_plan">元のプラン ID</string>
     <string name="ngx_ret_check">削除記録を確認</string>
@@ -77,7 +77,7 @@
     <string name="ngx_ret_cleanup">削除は記録済みです。保留中の復旧記録だけを消去します。</string>
     <string name="ngx_ret_recover">元の一覧に一致する残りの項目だけを削除します。</string>
     <string name="ngx_ret_confirm">今回のプラン %1$s\n照会用 ID %2$s を控えてください。\n削除は元に戻せません。バックアップを確認し、プラットフォームデータを保持して続行しますか？</string>
-    <string name="ngx_ret_use">この画面を開いたまま %1$s までに Windows アンインストーラーにコードを渡してください。</string>
+    <string name="ngx_ret_use">この画面を開いたまま %1$s までに ホストのアンインストーラーにコードを渡してください。</string>
     <string name="ngx_ret_revoked">未使用の承認を取り消しました。</string>
     <string name="ngx_ret_uncertain">承認状態は不明です。フォルダーと元の削除記録を確認してください。</string>
     <string name="ngx_ret_empty">保持フォルダーはありません。</string>

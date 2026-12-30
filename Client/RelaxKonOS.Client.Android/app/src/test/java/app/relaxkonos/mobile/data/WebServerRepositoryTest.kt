@@ -38,19 +38,26 @@ class WebServerRepositoryTest {
         return session.state.value as SessionState.Active
     }
     @Test fun `retention is controller scoped and revokes late replies without revealing them`() = runTest {
-        suspend fun connect(controller: Boolean): SessionState.Active {
+        suspend fun connect(controller: Boolean, platform: String = "windows"): SessionState.Active {
             val login = loginSession(capabilities = setOf(ServerCapabilities.WEB_SERVER)).let {
-                it.copy(controller = controller, server = it.server.copy(platform = "windows", privilegedOperations = true))
+                it.copy(controller = controller, server = it.server.copy(platform = platform, privilegedOperations = true))
             }
             gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
             session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
             return session.state.value as SessionState.Active
         }
+        assertFalse(repository.canUseRetention(connect(true, "unknown")))
+        val linux = connect(true, "linux")
+        assertTrue(repository.canUseRetention(linux))
+        assertEquals("--nginx-retention-authorization",
+            app.relaxkonos.mobile.ui.manage.websites.RetentionSession(linux, repository, this).uninstallOption)
         val observer = connect(false)
+        assertFalse(repository.canUseRetention(linux))
         assertFalse(repository.canUseRetention(observer))
         val owner = connect(true)
         assertTrue(repository.canUseRetention(owner))
         val retention = app.relaxkonos.mobile.ui.manage.websites.RetentionSession(owner, repository, this)
+        assertEquals("-NginxRetentionAuthorization", retention.uninstallOption)
         val original = "uplan-" + "1".repeat(32)
         val target = RetainedNginx(java.util.UUID.randomUUID().toString(), "A".repeat(64), 2, 3, 10,
             NginxRecovery(original, "B".repeat(64), false))

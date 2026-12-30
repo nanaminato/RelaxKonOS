@@ -11,6 +11,11 @@ import kotlinx.coroutines.*
 internal class RetentionSession(private val owner: SessionState.Active, private val repository: WebServerRepository,
     private val scope: CoroutineScope) {
     val allowed get() = repository.canUseRetention(owner)
+    val uninstallOption get() = when {
+        owner.serverPlatform.equals("linux", true) -> "--nginx-retention-authorization"
+        owner.serverPlatform.equals("windows", true) -> "-NginxRetentionAuthorization"
+        else -> ""
+    }
     var busy by mutableStateOf(false); private set
     var rows by mutableStateOf<List<RetainedNginx>>(emptyList()); private set
     var review by mutableStateOf<NginxRetentionReview?>(null); private set

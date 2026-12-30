@@ -85,7 +85,7 @@ internal fun NginxRetentionPanel(session: RetentionSession, resumed: Boolean) {
                     Text(grant.review.target.id)
                     Text(grant.review.receiptPlan)
                     Text(stringResource(R.string.ngx_ret_use, time))
-                    Text("-NginxRetentionAuthorization", fontFamily = FontFamily.Monospace)
+                    Text(session.uninstallOption, fontFamily = FontFamily.Monospace)
                     TextButton(onClick = { revealed = !revealed }) {
                         Text(stringResource(if (revealed) R.string.certificates_uninstall_hide else R.string.certificates_uninstall_reveal))
                     }

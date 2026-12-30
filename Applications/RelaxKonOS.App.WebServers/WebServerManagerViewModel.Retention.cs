@@ -16,7 +16,7 @@ public sealed partial class WebServerManagerViewModel
     [ObservableProperty] private string _retentionNotice = "";
     [ObservableProperty] private string _retentionPlan = "";
 
-    public bool ShowRetention => IsWindowsServer && _windowConnection.IsController && HasManagePermission;
+    public bool ShowRetention => (IsWindowsServer || IsLinuxServer) && _windowConnection.IsController && HasManagePermission;
     public string RetentionDescription => RetainedTree is { } item ? Describe(item) : "";
 
     private string Local(string key, params object[] args) =>

@@ -14,7 +14,8 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
     private val mutations = Mutex()
     fun canUseRetention(owner: SessionState.Active): Boolean =
         session.state.value === owner && owner.controller && owner.privilegedOperations &&
-            ServerCapabilities.WEB_SERVER in owner.capabilities && owner.serverPlatform.equals("windows", true) &&
+            ServerCapabilities.WEB_SERVER in owner.capabilities &&
+            (owner.serverPlatform.equals("windows", true) || owner.serverPlatform.equals("linux", true)) &&
             owner.effectiveBaseUrl.startsWith("https://", true)
 
     private suspend fun <T> retention(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>) =

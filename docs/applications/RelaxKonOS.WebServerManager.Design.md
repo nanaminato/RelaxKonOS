@@ -1979,7 +1979,7 @@ Linux 系统版[安装器](../../deployment/linux/install-relaxkonos-services.sh
 
 ### 独立处置 Linux 系统版保留内容
 
-默认受管根下存在有效清单且程序、PID 文件和程序标记已消失时，使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)获取评审与单次授权。站点、证书部署、未结束的操作或其他登记根目录重叠会阻止处置。先核实备份和外部引用，使用 `--nginx-retention-authorization` 交给保留平台数据的系统卸载器。仅处理默认目录内这份清单中的内容，保留最外层空目录和安装器创建凭据。
+桌面端在 Web Server 实例页展开“Nginx 保留目录”。默认受管根下存在有效清单且程序、PID 文件和程序标记已消失时，使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)获取评审与单次授权。站点、证书部署、未结束的操作或其他登记根目录重叠会阻止处置。先核实备份和外部引用，使用 `--nginx-retention-authorization` 交给保留平台数据的系统卸载器。仅处理默认目录内这份清单中的内容，保留最外层空目录和安装器创建凭据。
 
 [离线处置](../../RelaxKonOS.Server/WebServer/LinuxNginxRetention.Removal.cs)以服务账号执行，先持久登记原计划、原账号与工作区在当前数据库的绑定和修订。删除时复核文件身份、摘要和授权，子目录仅在为空时移除。清单保留至 SQLite 原计划回执、授权消费及结案同时提交。中断后需要同一身份重新评审，剩余文件必须是原清单的子集，授权后的变化要求重新评审。若回执已提交仅可清理原核验记录，不能重复删除数据。
 
@@ -1993,7 +1993,7 @@ Linux 受管安装仍由包管理器移除程序。安装时[核对归属标记]
 
 移除程序后，在原安装身份下使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)。先确认选中目录中的站点、配置、日志和秘密均已备份且不再供外部使用。[尚未安装过 Nginx 时](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-inventory-526)，查询返回空列表，不会创建存储目录。清单展示 Helper 移除程序时记录的目录编号、修订和数量，在线 Core 不会代替管理员读取私有材料。确认后把授权交给保留平台数据的 Windows 卸载器。旧目录缺少核验记录时不能按目录名删除。
 
-桌面端在 Web Server 实例页展开“Windows 保留目录”。使用 HTTPS 连接，由有管理权限的控制端读取目录，按编号选择后核对修订、数量、原计划号与恢复范围。授权默认隐藏，交接期间保持窗口打开，在 Windows 管理员终端把授权传给 `-NginxRetentionAuthorization`。关闭时尝试撤销未使用的授权。失联或撤销结果不明时按原计划号查询回执。受支持的服务端安装模式由 Core 最终校验。[第 524 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-desktop-524)已验同机桌面窗口交接与重装后查询。
+桌面端在 Web Server 实例页展开“Nginx 保留目录”。使用 HTTPS 连接，由有管理权限的控制端读取目录，按编号选择后核对修订、数量、原计划号与恢复范围。授权默认隐藏，交接期间保持窗口打开，在 Windows 管理员终端把授权传给 `-NginxRetentionAuthorization`。关闭时尝试撤销未使用的授权。失联或撤销结果不明时按原计划号查询回执。受支持的服务端安装模式由 Core 最终校验。[第 524 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-desktop-524)已验同机桌面窗口交接与重装后查询。
 
 个人版使用当前非提权所有者的数据库、专属 Helper 与固定 SID 目录。Helper 的认证管道只复核文件树，不回传文件名或内容。实际处置时需在本机额外确认一次 UAC。提权进程固定为已核验的专属 Helper，双方核对连接进程，提权端另核对调用者 SID。未批准、失联、过期或复核失败时停止。数据库回执提交成功后才清理受保护的恢复记录。个人版完整交互流程待实机验收。
 
