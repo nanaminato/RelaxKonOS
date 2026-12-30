@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBackupStop','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -103,21 +103,21 @@ try {
     $process.HasExited = $true
     $helper.State = 'Running'
     $previousHelper = $helper.ProcessId
-    $issue = 'Unexpected personal backup stop boundary.'
-    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    $issue = 'Unexpected personal business stop boundary.'
+    Assert-Refused { Assert-PersonalBusinessStop $failedBackup $process $previousHelper } $issue
     [IO.File]::Delete($runtimePath)
-    Assert-PersonalBackupStop $failedBackup $process $previousHelper
+    Assert-PersonalBusinessStop $failedBackup $process $previousHelper
     $process.HasExited = $false
-    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    Assert-Refused { Assert-PersonalBusinessStop $failedBackup $process $previousHelper } $issue
     $process.HasExited = $true
     $helper.ProcessId++
-    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    Assert-Refused { Assert-PersonalBusinessStop $failedBackup $process $previousHelper } $issue
     $helper.ProcessId = $previousHelper
     $failedBackup.notExecuted[0].targetId = 'platform.data'
-    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    Assert-Refused { Assert-PersonalBusinessStop $failedBackup $process $previousHelper } $issue
     $failedBackup.notExecuted[0].targetId = 'platform.binaries'
     $failedBackup.recoveryMaterialPreserved = $false
-    Assert-Refused { Assert-PersonalBackupStop $failedBackup $process $previousHelper } $issue
+    Assert-Refused { Assert-PersonalBusinessStop $failedBackup $process $previousHelper } $issue
     Write-Output 'PASS personal locked backup requires stopped Core, unchanged Helper and retained program and recovery material'
     Assert-PersonalRecordRemoval $receipt $false $browser
     $errorText = 'Unexpected personal record removal receipt.'
@@ -164,6 +164,46 @@ try {
     Assert-PersonalRecordRemoval $receipt $false $leaves
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $leaves[1,0] } $errorText
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $sources } $errorText
+    & {
+        $names = 'DOCKER_HOST','Path','ApplicationDeployments__RootDirectory','ApplicationDeployments__SecretDirectory'
+        $originalEnv = @{}
+        foreach ($name in $names) { $originalEnv[$name] = [Environment]::GetEnvironmentVariable($name) }
+        $cli = $root.FullName
+        $fake = Join-Path $cli 'docker.exe'
+        $leafName = 'registered-deployments'
+        $inputsRoot = Join-Path $data 'server\private-inputs'
+        function Start-PersonalServer {
+            if ($env:ApplicationDeployments__RootDirectory -cne "data/$leafName" -or
+                $env:ApplicationDeployments__SecretDirectory -cne $inputsRoot) { throw 'Wrong deployment paths.' }
+            if ($withInventory) {
+                if ($env:Path -cne "$cli;$($originalEnv.Path)" -or $env:DOCKER_HOST -cne 'npipe:////./pipe/docker_engine') {
+                    throw 'Missing inventory settings.'
+                }
+                throw 'Simulated start failure.'
+            }
+            if ($env:Path -cne $originalEnv.Path -or $env:DOCKER_HOST -cne $originalEnv.DOCKER_HOST) {
+                throw 'Inventory leaked to recovery.'
+            }
+        }
+        try {
+            $env:ApplicationDeployments__RootDirectory = 'unrelated'
+            Assert-Refused { Start-PersonalDeploymentFixture } 'Unexpected personal deployment overrides.'
+            $env:ApplicationDeployments__RootDirectory = $env:ApplicationDeployments__SecretDirectory = $null
+            $customCatalog = $separateInputs = $withInventory = $true
+            [IO.File]::WriteAllBytes($fake, [byte[]]@())
+            Assert-Refused { Start-PersonalDeploymentFixture -UseInventory } 'Simulated start failure.'
+            [IO.File]::Delete($fake)
+            $withInventory = $false
+            Start-PersonalDeploymentFixture
+            if ($null -ne $env:ApplicationDeployments__RootDirectory -or $null -ne $env:ApplicationDeployments__SecretDirectory) {
+                throw 'Deployment settings remained after restart.'
+            }
+        } finally {
+            [IO.File]::Delete($fake)
+            foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name,$originalEnv[$name]) }
+        }
+    }
+    Write-Output 'PASS personal deployment isolated roots, failed start cleanup and recovery without inventory overrides'
     $storage = [IO.Directory]::CreateTempSubdirectory('rk-nginx-check-')
     try {
         $web = $storage.CreateSubdirectory('webserver')

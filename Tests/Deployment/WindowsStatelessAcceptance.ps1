@@ -105,7 +105,7 @@ $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
 $personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly -or $ExerciseBackupLockedOnly)
 $personalCompose = $Mode -eq 'windowsUser' -and ($ExerciseComposeUninstallOnly -or $ExerciseComposeBatchOnly)
-$personalDeployment = $Mode -eq 'windowsUser' -and $ExerciseDeploymentUninstallOnly
+$personalDeployment = $Mode -eq 'windowsUser' -and ($ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentLockedOnly)
 $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
 $personalTunnel = $Mode -eq 'windowsUser' -and $ExerciseTunnelUninstallOnly
 $personalCertificate = $Mode -eq 'windowsUser' -and $ExerciseCertificateUninstallOnly
@@ -1393,7 +1393,7 @@ function Assert-LatePurgeRefusal([ValidateSet('operation','directory','content',
     for ($i=0; $i -lt $before.Count; $i++) { if ($before[$i] -cne $after[$i]) { throw 'Identity lost after late refusal.' } }
     Write-Output "PASS late data change refused after program removal, original identity reinstalled, change $LateChangeKind"
 }
-function Assert-PersonalBackupStop($Failure, $Previous, [uint32]$HelperId) {
+function Assert-PersonalBusinessStop($Failure, $Previous, [uint32]$HelperId) {
     $state = Read-Record
     $service = Get-CimInstance Win32_Service -Filter "Name='$($services[0])'"
     if ($state.mode -cne 'windowsUser' -or !$state.installed -or $state.installationId -cne $original[0] -or
@@ -1401,7 +1401,7 @@ function Assert-PersonalBackupStop($Failure, $Previous, [uint32]$HelperId) {
         !$HelperId -or $service.State -cne 'Running' -or $service.ProcessId -ne $HelperId -or
         !$Failure.recoveryMaterialPreserved -or $Failure.completed.Count -ne 3 -or
         $Failure.notExecuted.Count -ne 1 -or $Failure.notExecuted[0].targetId -cne 'platform.binaries') {
-        throw 'Unexpected personal backup stop boundary.'
+        throw 'Unexpected personal business stop boundary.'
     }
 }
 
@@ -2673,6 +2673,29 @@ function Remove-InboundTestLedger {
     }
 }
 
+function Start-PersonalDeploymentFixture([switch]$UseInventory) {
+    # Only this child Core may see the synthetic CLI or alternate storage roots.
+    $previousHost = $env:DOCKER_HOST
+    $previousPath = $env:Path
+    $previousCatalog = $env:ApplicationDeployments__RootDirectory
+    $previousInputs = $env:ApplicationDeployments__SecretDirectory
+    if ($previousCatalog -or $previousInputs) { throw 'Unexpected personal deployment overrides.' }
+    try {
+        if ($UseInventory) {
+            if (!$cli -or !(Test-Path -LiteralPath "$cli\docker.exe" -PathType Leaf)) { throw 'Missing inventory fixture.' }
+            $env:DOCKER_HOST = 'npipe:////./pipe/docker_engine'
+            $env:Path = "$cli;$previousPath"
+        }
+        if ($customCatalog) { $env:ApplicationDeployments__RootDirectory = "data/$leafName" }
+        if ($separateInputs) { $env:ApplicationDeployments__SecretDirectory = $inputsRoot }
+        Start-PersonalServer $program $data
+    } finally {
+        $env:ApplicationDeployments__SecretDirectory = $previousInputs
+        $env:ApplicationDeployments__RootDirectory = $previousCatalog
+        $env:Path = $previousPath
+        $env:DOCKER_HOST = $previousHost
+    }
+}
 function Test-RetainedDeploymentUninstall {
     # These three test ledgers come from --export-retained-deployment. Only the
     # Linux catalog service can perform the original template installation.
@@ -2686,19 +2709,15 @@ function Test-RetainedDeploymentUninstall {
     $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
     if (!$personalDeployment -and (Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
     $pipe = Start-ComposePipeFixture
+    function Stop-DeploymentFixture {
+        if ($personalDeployment) {
+            Assert-TestListener
+            Stop-PersonalServer $program $data -Drain
+        } else { Stop-Service RelaxKonOSServer }
+    }
     function Start-DeploymentFixture([string[]] $variables) {
         if ($personalDeployment) {
-            if ($customCatalog -or !$cli) { throw 'Expected the default personal deployment directory.' }
-            $previousHost = $env:DOCKER_HOST
-            $previousPath = $env:Path
-            try {
-                $env:DOCKER_HOST = 'npipe:////./pipe/docker_engine'
-                $env:Path = "$cli;$previousPath"
-                Start-PersonalServer $program $data
-            } finally {
-                $env:Path = $previousPath
-                $env:DOCKER_HOST = $previousHost
-            }
+            Start-PersonalDeploymentFixture -UseInventory:([bool]$variables.Count)
             for ($i=0; $i -lt 60; $i++) {
                 try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
             }
@@ -2727,10 +2746,9 @@ function Test-RetainedDeploymentUninstall {
     try {
         $cli = New-ComposeInventoryFixture
         if ($personalDeployment) {
-            Assert-TestListener
             . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
-            Stop-PersonalServer $program $data -Drain
-        } else { Stop-Service RelaxKonOSServer }
+        }
+        Stop-DeploymentFixture
         $null = [IO.Directory]::CreateDirectory($root)
         if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
         if ($separateInputs) {
@@ -2851,6 +2869,13 @@ function Test-RetainedDeploymentUninstall {
                     Invoke-BookmarkTest "$principals/uninstall/receipts/$($last.planId)" '' 404 GET
                 }
             }
+            $expectedFailure = 'uninstall.system_deployment_removal_uncertain'
+            if ($personalDeployment) {
+                $expectedFailure = 'uninstall.user_deployment_removal_uncertain'
+                $beforeLock = Get-PersonalRecordProcess
+                $helperId = (Get-CimInstance Win32_Service -Filter "Name='$($services[0])'").ProcessId
+                if (!$helperId) { throw 'Missing personal Helper before deployment lock.' }
+            }
             # Reads remain possible, including preflight. Deny the atomic replacement
             # only until the coordinator reports the failed business-data stage.
             $held = [IO.File]::Open($inputFile,'Open','Read','ReadWrite')
@@ -2869,7 +2894,7 @@ function Test-RetainedDeploymentUninstall {
             if ($failure.succeeded -ne $false -or $failure.failed.Count -ne 1 -or
                 $failure.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
                 $failure.failed[0].targetId -cne "application-deployments.instances.$hex" -or
-                $failure.failed[0].errorCode -cne 'uninstall.system_deployment_removal_uncertain' -or
+                $failure.failed[0].errorCode -cne $expectedFailure -or
                 $failure.notExecuted[-1].stage -cne 'RemovePrograms' -or !(Read-Record).installed -or
                 !$pending.secretPublication -or $pending.removals.Count -ne 1 -or
                 $pending.removals[0].receipt.planId -cne $grant.planId -or
@@ -2884,17 +2909,23 @@ function Test-RetainedDeploymentUninstall {
                 }
                 Write-Output 'PASS bookmark completed, deployment uncertain, principal and both program steps not executed'
             } elseif ($failure.notExecuted[0].stage -cne 'RemovePrograms') { throw 'Unexpected remaining business step.' }
+            if ($personalDeployment) {
+                Assert-PersonalBusinessStop $failure $beforeLock $helperId
+                Write-Output 'PASS WindowsUser deployment decision retained after Core drain with original Helper and program'
+            }
             Write-Output 'PASS locked deployment secret stopped stage six after catalog decision and before program removal'
             $pendingHash = (Get-FileHash "$root\catalog.json").Hash
             [IO.File]::Move($inputFile,$savedInput)
             [IO.File]::Copy($savedInput,$inputFile)
-            foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
-                'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh') { Start-Service -Name $name }
+            if (!$personalDeployment) {
+                foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
+                    'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh') { Start-Service -Name $name }
+            }
             Start-DeploymentFixture @()
             Connect-DeploymentFixture
             if ($ExerciseDeploymentBatchOnly) { Assert-BatchBoundary }
             Invoke-BookmarkTest "$route/receipts/$($grant.planId)" '' 503 GET
-            Stop-Service RelaxKonOSServer
+            Stop-DeploymentFixture
             if ($pendingHash -cne (Get-FileHash "$root\catalog.json").Hash -or
                 $before -cne (Get-FileHash -LiteralPath $inputFile).Hash) { throw 'Recovery changed a replacement.' }
             Write-Output 'PASS restart rejected identical replacement ciphertext, retained decision and withheld receipt'
@@ -2919,6 +2950,9 @@ function Test-RetainedDeploymentUninstall {
                 if (!$retry.succeeded -or $retry.completed.Count -ne 6 -or
                     $retry.completed[3].targetId -cne $failure.notExecuted[0].targetId) { throw 'Wrong remaining target.' }
                 Write-Output 'PASS new approval selected only the unprocessed principal before program removal'
+            } elseif ($personalDeployment) {
+                $retained = Invoke-Removal @{}
+                Assert-PersonalRecordRemoval $retained $false @()
             } else {
                 & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
             }
@@ -2948,7 +2982,7 @@ function Test-RetainedDeploymentUninstall {
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
     if ($customCatalog) {
-        Stop-Service RelaxKonOSServer
+        Stop-DeploymentFixture
         Start-DeploymentFixture @()
         if (Test-Path -LiteralPath "$data\server\application-deployments\catalog.json") {
             throw 'Unexpected catalog in default directory.'
@@ -4665,7 +4699,7 @@ if ($exerciseRecords) {
                         (Test-Path -LiteralPath "$program\uninstall-retry.dpapi")) { throw 'Unexpected pending backup receipt.' }
                     Write-Output "PASS $modeLabel locked ciphertext blocked program removal after one committed retirement"
                     if ($personalBackup) {
-                        Assert-PersonalBackupStop $failure $beforeLock $helperId
+                        Assert-PersonalBusinessStop $failure $beforeLock $helperId
                         . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
                         Start-PersonalServer $program $data
                     } else {
