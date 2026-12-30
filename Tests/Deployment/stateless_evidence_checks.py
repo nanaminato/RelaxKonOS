@@ -30,6 +30,40 @@ class EvidenceChecks(unittest.TestCase):
         self.assertNotIn("private fixture bytes", output.getvalue())
         return result
 
+    def coverage(self, report, expected, message, since=None):
+        output = io.StringIO()
+        with redirect_stdout(output):
+            result = verify(report, self.root, since, copies=self.root)
+        self.assertEqual(result, expected)
+        self.assertIn(message, output.getvalue())
+        self.assertNotIn("private fixture bytes", output.getvalue())
+
+    def test_coverage_requires_valid_evidence_for_each_row(self):
+        report = self.table + self.row
+        self.coverage(report, True, "both=1")
+        self.local.unlink()
+        self.coverage(report, True, "archive_only=1")
+        self.coverage(report.replace("[原始输出](evidence/case.txt)", "—"), False, "missing=1")
+        self.copy.unlink()
+        self.coverage(report, False, "archive_error=1")
+        self.local.write_bytes(self.content)
+        self.coverage(report, False, "local_only=1")
+        self.copy.write_bytes(b"wrong")
+        self.coverage(report, False, "archive-changed")
+        self.copy.write_bytes(self.content)
+        self.local.write_bytes(b"wrong")
+        self.coverage(report, False, "changed=1")
+        self.coverage(report.replace("case.txt", "../case.txt"), False, "invalid link")
+
+    def test_coverage_counts_unlinked_rows_and_honors_anchor(self):
+        earlier = self.table + self.row.replace("case.", "earlier.")
+        legacy = '| Other | SHA-256 |\n| --- | --- |\n' + self.row.split("[")[0]
+        report = earlier + '\n\n<a id="recent"></a>\n\n' + legacy
+        self.coverage(report, False, "missing=1")
+        self.coverage(report, True, "local_only=1", "recent")
+        self.coverage(self.table + self.row + "\n" + self.row, False, "invalid row")
+        self.coverage("", False, "both=0")
+
     def test_independent_files(self):
         self.assertTrue(self.accepted(self.row))
         self.assertTrue(self.accepted(self.row, tracked=False))
