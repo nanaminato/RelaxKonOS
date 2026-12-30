@@ -77,12 +77,13 @@ http {
 
 ## Linux 系统版域名、端口和证书切换
 
-管理员可为独占的静态站点配置本地策略。默认只读。每次只允许切换同一站点的域名、监听端口或证书中的一项。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个 127.0.0.1 监听，对照站点必须在每个授权端口上各有一个 127.0.0.1 监听。链接只用于观察。对照站点文件名须按序排在目标之前。
+管理员可为独占的静态站点配置本地策略。默认只读。每次只允许切换同一站点的域名、监听端口或证书中的一项。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个回环监听，对照站点必须在每个授权端口上各有一个同地址监听。在线发布时，Helper 同时检查 IPv4 与 IPv6 监听表。每个端口只能有一个与策略一致且由该主进程持有的监听套接字。同端口存在另一地址族的监听也拒绝交换。首次归属核对时已明确拒绝的操作在移除竞争监听后也不能重放，须重新评审。链接只用于观察。对照站点文件名须按序排在目标之前。
 
 `/etc/nginx/relaxkonos-publish.json` 由 root 持有，权限 0600，最多 8192 字节。JSON 对象严格区分大小写，不允许重复或额外字段。
 
 | 字段 | 内容 |
 | --- | --- |
+| Loopback | 必填字符串，只接受 `127.0.0.1` 或 `::1`。后者在配置文件中写成 `[::1]:端口`。缺少字段、通配地址、映射地址或站点与策略不一致时只读。客户端只能变更端口，不能指定地址。 |
 | Target、Control | 目标与对照的 .conf 文件名，主名仅允许 ASCII 字母、数字、连字符和下划线 |
 | First、Second、DefaultHost | 两个可互换名称及固定对照域名，三者互异 |
 | Port、AlternatePort | 两个键均必填。Port 为 1024 到 65535 的整数。AlternatePort 为 null 时关闭端口变更，填写同一范围内不同的整数时可切换端口。缺少键或策略与实际监听不符时只读。 |
@@ -90,7 +91,7 @@ http {
 | SiteSha256、ControlSha256 | 两个站点各自返回 200 时验证的正文 SHA-256，使用不同的 64 位小写十六进制字符串 |
 | Tls | 必填。纯 HTTP 使用 `null`。HTTPS 对象必须同时包含 `Site`（主证书）、`Control`（对照证书）和 `Alternate`（备用证书）。不开放证书切换时写明 `"Alternate": null`。缺键时只读。 |
 
-HTTPS 只支持两个站点的所有监听都显式使用 `listen 127.0.0.1:端口 ssl;`。每个 server 块各有一条直接声明的 `ssl_certificate` 和 `ssl_certificate_key`，使用 `/etc/nginx/tls/` 下的绝对路径。HTTP 层继承、变量、链接、混合监听或多套证书只提供观察。域名或端口变更保留原有 TLS 指令和监听参数。
+HTTPS 要求两个站点的所有监听都显式使用匹配策略的 `listen 127.0.0.1:端口 ssl;` 或 `listen [::1]:端口 ssl;`。每个 server 块各有一条直接声明的 `ssl_certificate` 和 `ssl_certificate_key`，使用 `/etc/nginx/tls/` 下的绝对路径。HTTP 层继承、变量、链接、混合监听或多套证书只提供观察。域名或端口变更保留原有 TLS 指令和监听参数。
 
 每个非空证书对象各含三个必填字段。`Chain` 和 `Key` 只填文件名，首字符为 ASCII 字母或数字，其余可含 ASCII 字母、数字、点、连字符和下划线，最长 128 字符。`LeafSha256` 是首张证书 DER 字节的 SHA-256，使用 64 位小写十六进制。证书文件最多 1 MiB、16 张 PEM 证书。私钥为单个无口令 PEM 块，最多 16 KiB，root 持有，权限 0400 或 0600。只有证书与私钥匹配、叶证书在有效期内、非 CA 且用途允许服务端认证时才能评审。目标证书的 SAN 须覆盖 First 和 Second，对照证书还须覆盖 DefaultHost。
 

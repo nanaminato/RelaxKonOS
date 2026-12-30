@@ -106,6 +106,14 @@ internal sealed partial class NginxNativePublication
             return 0;
         }
         Require(pid > 1);
+        // procfs prints each native-endian 32-bit word separately. Check both
+        // tables so an extra listener on the opposite family still blocks edits.
+        var ipv6 = plan.Grant.Policy.Loopback == "::1";
+        Require(plan.Grant.Checks.All(c => c.IPv6 == ipv6));
+        var expectedTable = ipv6 ? "tcp6" : "tcp";
+        var expectedAddress = ipv6
+            ? BitConverter.IsLittleEndian ? "00000000000000000000000001000000" : "00000000000000000000000000000001"
+            : BitConverter.IsLittleEndian ? "0100007F" : "7F000001";
         var listeners = plan.Grant.Checks.Select(c => c.Port).Distinct().ToDictionary(p => $"{p:X4}", _ => new List<string>());
         foreach (var table in new[] { "tcp", "tcp6" })
         {
@@ -115,7 +123,7 @@ internal sealed partial class NginxNativePublication
                 if (fields.Length < 10 || fields[3] != "0A") continue;
                 var port = fields[1][(fields[1].LastIndexOf(':') + 1)..];
                 if (!listeners.TryGetValue(port, out var sockets)) continue;
-                Require(fields[1] == $"0100007F:{port}" && fields[9] != "0");
+                Require(table == expectedTable && fields[1] == $"{expectedAddress}:{port}" && fields[9] != "0");
                 sockets.Add("socket:[" + fields[9] + "]");
             }
         }

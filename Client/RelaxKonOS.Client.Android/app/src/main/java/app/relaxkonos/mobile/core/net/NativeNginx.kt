@@ -13,9 +13,12 @@ data class NginxFieldTarget(val revision: String, val site: String, val field: S
         NginxField.ServerName -> value != before && value.length in 1..253 &&
             value.all { it in "abcdefghijklmnopqrstuvwxyz0123456789.-" }
         NginxField.Certificate -> (before == "primary" && value == "alternate") || (before == "alternate" && value == "primary")
-        NginxField.ListenPort -> validPort(value) && before != "127.0.0.1:$value"
+        NginxField.ListenPort -> validListener(before) && validPort(value) && before.substringAfterLast(':') != value
     }
     companion object {
+        fun validListener(value: String) =
+            value.substringBeforeLast(':') in setOf("127.0.0.1", "[::1]") && validPort(value.substringAfterLast(':'))
+
         fun validPort(value: String) = value.length in 4..5 && value.first() != '0' &&
             value.all { it in '0'..'9' } && value.toInt() in 1024..65535
     }
@@ -23,7 +26,7 @@ data class NginxFieldTarget(val revision: String, val site: String, val field: S
 data class NginxFieldIntent(val instance: String, val target: NginxFieldTarget, val value: String) {
     val after get() = when (target.kind) {
         NginxField.ServerName, NginxField.Certificate -> value
-        NginxField.ListenPort -> "127.0.0.1:$value"
+        NginxField.ListenPort -> target.before.substringBeforeLast(':') + ":" + value
     }
     fun body(): JsonBody {
         require(target.valid(value))
@@ -162,7 +165,7 @@ internal object NativeNginxWire {
                 require(field.get("isIncluded") == false && field.get("isInherited") == false)
                 val before = requireNotNull(displayed.single())
                 if (kind == NginxField.ListenPort) {
-                    require(before.startsWith("127.0.0.1:") && NginxFieldTarget.validPort(before.substringAfter(':')))
+                    require(NginxFieldTarget.validListener(before))
                 }
                 targets += NginxFieldTarget(requireNotNull(revision), row.ref("siteRef","ns_"),
                     field.ref("fieldRef","nf_"), kind, before)

@@ -115,9 +115,8 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
                     {
                         index++;
                         if (field.IsInherited || field.IsIncluded || field.Value == null && kind != SiteFieldKind.Root) continue;
-                        if (kind == SiteFieldKind.ListenPort && !field.Value!.All(char.IsAsciiDigit)
-                            && !field.Value.StartsWith("127.0.0.1:", StringComparison.Ordinal)
-                            && !field.Value.StartsWith("[::1]:", StringComparison.Ordinal)) continue;
+                        if (kind == SiteFieldKind.ListenPort &&
+                            (!full && item.Listeners.Count != 1 || !EditableListener(field.Value!, full))) continue;
                         options.Add(new($"{label} · {Text(kind.ToString())} {index} · {field.Value ?? Text("hidden")}",
                             SiteChangeKind.Update, item.SiteRef, kind, field.FieldRef));
                     }
@@ -138,6 +137,15 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             }
         }
         Options = options;
+    }
+
+    private static bool EditableListener(string value, bool full)
+    {
+        var separator = value.LastIndexOf(':');
+        if (separator < 0 ? !full : value[..separator] is not ("127.0.0.1" or "[::1]")) return false;
+        var digits = value[(separator + 1)..];
+        return ushort.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+            && port > 0 && (full || port >= 1024 && digits == port.ToString(CultureInfo.InvariantCulture));
     }
 
     private SiteChangeIntent? Intent()

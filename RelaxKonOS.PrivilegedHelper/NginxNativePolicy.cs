@@ -23,7 +23,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record Policy(string Target, string Control, int Port, int? AlternatePort, string First, string Second,
+    private sealed record Policy(string Target, string Control, string Loopback, int Port, int? AlternatePort, string First, string Second,
         string DefaultHost, string Path, string SiteSha256, string ControlSha256, TlsPolicy? Tls);
     private sealed record Binding(string Host, int Port, string? Slot)
     {
@@ -65,6 +65,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             && name[..^5].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
         Require(FileName(policy.Target) && FileName(policy.Control) && policy.Target != policy.Control
             && string.CompareOrdinal(policy.Control, policy.Target) < 0
+            && policy.Loopback is "127.0.0.1" or "::1"
             && policy.Port is >= 1024 and <= 65535 && policy.Path != null
             && (policy.AlternatePort == null || policy.AlternatePort is >= 1024 and <= 65535 && policy.AlternatePort != policy.Port)
             && policy.First != null && policy.Second != null && policy.DefaultHost != null
@@ -86,15 +87,17 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         }
         // A fixed first vhost owns the fallback on every approved socket, even while
         // the target moves. A change cannot create a listener or displace another app.
+        var ipv6 = policy.Loopback == "::1";
+        var listenerHost = ipv6 ? "[::1]" : "127.0.0.1";
         var reference = projection.Sites[0];
         var selected = projection.Sites[1];
         Require(Name(reference, control) == policy.DefaultHost && reference.Listeners.Count == ports.Length
             && reference.Listeners.Select(l => l.Directive.Arguments[0].Value).Order(StringComparer.Ordinal)
-                .SequenceEqual(ports.Select(p => $"127.0.0.1:{p}").Order(StringComparer.Ordinal)));
+                .SequenceEqual(ports.Select(p => $"{listenerHost}:{p}").Order(StringComparer.Ordinal)));
         var host = Name(selected, target);
         Require((host == policy.First || host == policy.Second) && selected.Listeners.Count == 1);
         var address = selected.Listeners[0].Directive.Arguments[0].Value;
-        var port = ports.SingleOrDefault(p => address == $"127.0.0.1:{p}");
+        var port = ports.SingleOrDefault(p => address == $"{listenerHost}:{p}");
         Require(port != 0);
         var inputs = new[] { Entry, control, target, Binary }.ToDictionary(p => p, p => Stamp(p, ct));
         string? slot = null;
@@ -137,7 +140,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
                       from h in new[] { policy.First, policy.Second, policy.DefaultHost }
                       let was = current.Matches(h, p)
                       let will = next.Matches(h, p)
-                      select new NginxRouteCheck(h, p, policy.Path, false, !was && !will,
+                      select new NginxRouteCheck(h, p, policy.Path, ipv6, !was && !will,
                           was ? before : fallback, will ? after : fallback, CertificateOnly: was && will)).ToArray();
         Require(NginxRouteChecks.Valid(checks));
         return new(policy, info.Stamp, Digest(new { info.Stamp, Policy = Hash(bytes), inputs }), kind, current, next, checks, inputs);

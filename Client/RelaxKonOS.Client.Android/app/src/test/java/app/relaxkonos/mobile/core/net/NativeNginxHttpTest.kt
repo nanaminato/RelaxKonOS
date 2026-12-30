@@ -112,11 +112,21 @@ class NativeNginxHttpTest {
         assertEquals(target, https.targets.single())
         for (malformed in listOf(payload, tls).flatMap { row -> listOf(
                 row.replace("127.0.0.1:", "0.0.0.0:"),
+                row.replace("127.0.0.1:", "[::]:"),
+                row.replace("127.0.0.1:", "[::ffff:127.0.0.1]:"),
+                row.replace("127.0.0.1:", "[::1]:18084:"),
                 row.replace(""""isIncluded":false""", """"isIncluded":true"""),
                 row.replace(""""isInherited":false""", """"isInherited":true""")) }) {
             assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.sites(malformed) }
         }
         roundTrip(NginxFieldIntent("ni_$id", target, "18085"), "listenPort", "ListenPort")
+        for (row in listOf(payload, tls)) {
+            val ipv6 = NativeNginxWire.sites(row.replace("127.0.0.1:", "[::1]:")).rows.single().targets.single()
+            assertFalse(ipv6.valid("18084"))
+            val intent = NginxFieldIntent("ni_$id", ipv6, "18085")
+            assertEquals("[::1]:18085", intent.after)
+            roundTrip(intent, "listenPort", "ListenPort")
+        }
     }
 
     private suspend fun roundTrip(intent: NginxFieldIntent, kind: String, label: String) {
@@ -161,6 +171,12 @@ class NativeNginxHttpTest {
             }
             if (kind == "listenPort") {
                 assertEquals(18085, field.get("port"))
+                assertEquals(3, field.length())
+                if (intent.after.startsWith("[::1]:")) {
+                    assertThrows(IllegalArgumentException::class.java) {
+                        NativeNginxWire.review(intent, diff.replace(intent.after, "127.0.0.1:18085"))
+                    }
+                }
                 assertFalse(field.has("name"))
             }
             assertTrue(requests[2].second.isEmpty())

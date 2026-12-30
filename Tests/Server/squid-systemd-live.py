@@ -928,8 +928,9 @@ def verify_nginx():
     def service(*args):
         return subprocess.check_output(['systemctl', *args, 'nginx.service'], text=True, timeout=25).strip()
 
+    loopback = '127.0.0.1'
     def fetch(host, expected, port=18084):
-        client = http.client.HTTPConnection('127.0.0.1', port, timeout=4)
+        client = http.client.HTTPConnection(loopback, port, timeout=4)
         try:
             client.request('GET', '/probe', headers={'Host': host})
             response = client.getresponse()
@@ -1034,11 +1035,18 @@ server {
     verify_publications(root, site)
     if any(Path('/opt/nginx-publication-' + name).exists() for name in ('interrupt', 'clients', 'state')):
         return
+    ipv6 = Path('/opt/nginx-ipv6').exists()
+    if ipv6:
+        loopback = '::1'
+        original = original.replace(b'127.0.0.1:', b'[::1]:')
+        default = root/'conf.d/default.conf'
+        default.write_bytes(default.read_bytes().replace(b'127.0.0.1:', b'[::1]:'))
+    listen_host = '[::1]' if ipv6 else '127.0.0.1'
     target = root/'conf.d/site.conf'
     target.write_bytes(original)
     target.chmod(0o640)
     rules = root/'relaxkonos-publish.json'
-    policy = dict(Target='site.conf', Control='default.conf', Port=18084, AlternatePort=None, Tls=None,
+    policy = dict(Target='site.conf', Control='default.conf', Loopback=loopback, Port=18084, AlternatePort=None, Tls=None,
                   First='original.example.test', Second='changed.example.test', DefaultHost='control.example.test',
                   Path='/probe', SiteSha256=hashlib.sha256(site).hexdigest(), ControlSha256=hashlib.sha256(control).hexdigest())
     def review(state, name, enabled=True):
@@ -1062,7 +1070,14 @@ server {
     rules.write_text(json.dumps({k:v for k,v in policy.items() if k != 'AlternatePort'}))
     rules.chmod(0o600)
     review('stopped', policy['Second'], False)
+    for value in (None, '*', '0.0.0.0', '::', '[::1]', '::ffff:127.0.0.1', '127.0.0.1' if ipv6 else '::1'):
+        negative = dict(policy, Loopback=value)
+        if value is None:
+            del negative['Loopback']
+        rules.write_text(json.dumps(negative))
+        review('stopped', policy['Second'], False)
     rules.write_text(json.dumps(policy))
+    check('missing, wildcard, mapped and mismatched loopback policies refused')
     endpoint, stale = review('stopped', policy['Second'])
     target.write_bytes(original + b'# external edit\n')
     api(endpoint, stale, 409)
@@ -1107,7 +1122,7 @@ server {
         assert preview['requiresReload'] == (state == 'running')
         diff, = preview['differences']
         assert diff['field'] == 'ListenPort' and not diff['redacted']
-        assert diff['before'] == field['value'] and diff['after'] == f'127.0.0.1:{port}', diff
+        assert diff['before'] == field['value'] and diff['after'] == f'{listen_host}:{port}', diff
         return endpoint, dict(operationId=str(uuid.uuid4()), reviewId=preview['reviewId'], intent=change)
     port_review('stopped', 18085, False)
     first = publish('stopped', policy['Second'])
@@ -1133,7 +1148,7 @@ server {
     rules.write_text(json.dumps(policy))
     port_review('running', 18085, False)
     default = root/'conf.d/default.conf'
-    default.write_bytes(default.read_bytes().replace(b'  server_name', b'  listen 127.0.0.1:18085;\n  server_name'))
+    default.write_bytes(default.read_bytes().replace(b'  server_name', f'  listen {listen_host}:18085;\n  server_name'.encode()))
     service('reload')
     for _ in range(40):
         try:
@@ -1156,7 +1171,7 @@ server {
         assert len(before) == 2
         response = api(url, request)
         assert response['outcome'] == 'verified', response
-        assert target.read_bytes() == original.replace(b'127.0.0.1:18084', f'127.0.0.1:{port}'.encode())
+        assert target.read_bytes() == original.replace(f'{listen_host}:18084'.encode(), f'{listen_host}:{port}'.encode())
         assert target.stat().st_mode & 0o777 == 0o640
         assert service('show','-p','MainPID','--value') == pid
         after = set(children.read_text().split())
@@ -1169,6 +1184,18 @@ server {
         inode = target.stat().st_ino
         assert api(url, request) == response and target.stat().st_ino == inode
         return response
+    if ipv6:
+        # An extra IPv4 listener must not be mistaken for an authorized IPv6 socket.
+        with socket.socket(socket.AF_INET) as other:
+            other.bind(('127.0.0.1', 18085))
+            other.listen(1)
+            url, rejected = port_review('running', 18085)
+            api(url, rejected, 403)
+            assert target.read_bytes() == original
+        api(url, rejected, 403)
+        result = api(route + '/operations/' + rejected['operationId'])
+        assert result['outcome'] == 'rejected' and result['switched'] is False and target.read_bytes() == original
+        check('IPv6 rejected extra IPv4 listener, replay after its removal still rejected')
     moved = switch_port(18085)
     restored = switch_port(18084)
     check('live listener changed and returned, exact bytes, stable master, six routes and replay checked')
@@ -1197,7 +1224,7 @@ server {
     drop = Path('/etc/systemd/system/nginx.service.d/interrupt.conf')
     Path('/opt/good-probe').write_bytes(site)
     Path('/opt/response.py').write_text("""from pathlib import Path
-candidate = b'127.0.0.1:18085' in Path('/etc/nginx/conf.d/site.conf').read_bytes()
+candidate = b':18085' in Path('/etc/nginx/conf.d/site.conf').read_bytes()
 Path('/var/www/site/probe').write_bytes(b'wrong' if candidate else Path('/opt/good-probe').read_bytes())
 with open('/opt/reload-phases', 'a') as f:
     print('candidate' if candidate else 'original', file=f)
@@ -1245,7 +1272,7 @@ with open('/opt/reload-phases', 'a') as f:
     def https(host, body, port):
         expected = policy['Tls'][selected_pair if body == site else 'Control']
         context = ssl.create_default_context(cafile=str(material/expected['Chain']))
-        with socket.create_connection(('127.0.0.1',port),timeout=4) as raw, \
+        with socket.create_connection((loopback,port),timeout=4) as raw, \
                 context.wrap_socket(raw,server_hostname=host) as connection:
             assert hashlib.sha256(connection.getpeercert(True)).hexdigest() == expected['LeafSha256']
             connection.sendall(f'GET /probe HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n'.encode())
@@ -1399,7 +1426,7 @@ with open('/opt/reload-phases', 'a') as f:
             nonlocal selected_pair
             selected_pair = 'Alternate' if port == 18085 else 'Site'
             assert service('show','-p','MainPID','--value') == pid
-            expected = original.replace(b'127.0.0.1:18084', f'127.0.0.1:{port}'.encode())
+            expected = original.replace(f'{listen_host}:18084'.encode(), f'{listen_host}:{port}'.encode())
             if port == 18085:
                 expected = expected.replace(b'/tls/site.', b'/tls/alternate.')
             assert target.read_bytes() == expected

@@ -23,6 +23,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
     private ApplySiteChangeRequest? _submitted;
     private int _dispatches, _queries, _loads;
     private bool _loseResponse, _offline;
+    private string _listener = "127.0.0.1:18084";
     private SiteChangeOutcome? _reconciled;
     private TaskCompletionSource<SiteChangePreview>? _delayed;
 
@@ -41,7 +42,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         if (instanceRef is "port-only" or "tls-port-only")
             snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
                 { ExplicitTls = instanceRef == "tls-port-only",
-                    Listeners = [new("nf_" + new string('b', 64), "127.0.0.1:18084", false, false)],
+                    Listeners = [new("nf_" + new string('b', 64), _listener, false, false)],
                     Actions = [new("previewPort", ActionAvailability.Allowed, null)] }] };
         return Task.FromResult(snapshot);
     }
@@ -67,9 +68,9 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         _draft = intent;
         if (intent.Changes is [{ Kind: SiteFieldKind.Certificate, CertificateSlot: "alternate" }])
             return Task.FromResult(Preview() with { Differences = [new("Certificate", "primary", "alternate", false)] });
-        if (intent.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085 }])
+        if (intent.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085 or 18087 } port])
             return Task.FromResult(Preview() with
-                { Differences = [new("ListenPort", "127.0.0.1:18084", "127.0.0.1:18085", false)] });
+                { Differences = [new("ListenPort", _listener, port.Port == 18087 ? "127.0.0.1:18087" : _listener.Replace(":18084", ":18085"), false)] });
         return _delayed?.Task ?? Task.FromResult(Preview());
     }
 
@@ -140,9 +141,18 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
                     Port: null, Upstream: null, RootRef: null } change] && change.FieldRef == "nf_" + new string('f', 64),
                 "Certificate review exposed file input or submitted an unrelated value.");
         }
+        foreach (var invalid in new[] { "18084", "[::]:18084", "[::1]:18084:18084", "[::1]:08084", "127.0.0.1:80" })
+        {
+            restricted._listener = invalid;
+            using var blocked = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock);
+            blocked.SelectAsync("port-only").GetAwaiter().GetResult();
+            Assert(blocked.Rows.Count == 1 && blocked.Editor == null, "Invalid restricted listener exposed port editing.");
+        }
+        foreach (var listener in new[] { "127.0.0.1:18084", "[::1]:18084" })
         foreach (var instance in new[] { "port-only", "tls-port-only" })
         using (var ports = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock))
         {
+            restricted._listener = listener;
             ports.SelectAsync(instance).GetAwaiter().GetResult();
             Assert(ports.Rows.Single().ExplicitTls == (instance == "tls-port-only"), "TLS indicator lost.");
             var portEditor = ports.Editor!;
@@ -151,11 +161,18 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
             portEditor.Value = "18086";
             portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Assert(!portEditor.HasReview, "Unrelated name difference accepted for a port change.");
+            if (listener.StartsWith('['))
+            {
+                portEditor.Value = "18087";
+                portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+                Assert(!portEditor.HasReview, "IPv6 port review accepted an IPv4 substitution.");
+            }
             portEditor.Value = "18085";
             portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            Assert(portEditor.HasReview && portEditor.Summary.Contains("127.0.0.1:18085") && restricted._draft?.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085, Name: null } patch]
+            Assert(portEditor.HasReview && portEditor.Summary.Contains(listener.Replace(":18084", ":18085")) && restricted._draft?.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085, Name: null } patch]
                 && patch.FieldRef == "nf_" + new string('b', 64), "Port preview lost its exact listener reference.");
         }
+        Console.WriteLine("PASS restricted IPv4 and IPv6 port previews, address substitution and malformed listener rejection.");
         using var model = new NativeSitesViewModel(language, () => true, () => allowed, this, _clock);
         model.SelectAsync("rename-only").GetAwaiter().GetResult();
         Assert(model.Editor!.Options is [{ Field: SiteFieldKind.ServerName }], "A rename grant exposed unrelated writes.");

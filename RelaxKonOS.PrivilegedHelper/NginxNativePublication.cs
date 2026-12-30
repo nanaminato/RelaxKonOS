@@ -118,14 +118,20 @@ internal sealed partial class NginxNativePublication
         }
 
         Plan plan;
-        try { plan = await EvaluateAsync(command, scope, ct); }
+        int pid;
+        try
+        {
+            plan = await EvaluateAsync(command, scope, ct);
+            // No exchange has been dispatched. A failed listener ownership
+            // check must stay rejected even if the competing socket goes away.
+            pid = await OwnerAsync(plan, ct);
+        }
         catch (InvalidOperationException)
         { return Finish(new(id, Conflict, "Conflict", false, null, null, null, true)); }
         catch (UnauthorizedAccessException)
         { return Finish(new(id, Rejected, "Rejected", false, null, null, null, true)); }
         var candidate = plan.Change.Patch.Candidate.ToArray();
         var original = plan.Original.Bytes;
-        var pid = await OwnerAsync(plan, ct);
         if (!await ValidateAsync(plan, original, candidate, ct)
             || pid != 0 && !await ProbeAsync(plan, true, pid, ct))
             return Finish(new(id, ValidationFailed, "ValidationFailed", false, false, null, null, true));
