@@ -72,9 +72,10 @@ internal sealed partial class NginxRetainedTree(string parent) : PinnedDirectory
                 throw new UnauthorizedAccessException();
     }
 
-    internal Snapshot Capture(string root, bool installed, bool witnessed, CancellationToken ct = default)
+    internal Snapshot Capture(string root, bool installed, bool witnessed, CancellationToken ct = default,
+        bool checkRemovalAccess = false)
     {
-        if (Path.GetDirectoryName(root) != parent || installed && witnessed) throw new InvalidDataException();
+        if (Path.GetDirectoryName(root) != parent || installed && (witnessed || checkRemovalAccess)) throw new InvalidDataException();
         var entries = new List<Entry>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         long bytes = 0;
@@ -105,7 +106,15 @@ internal sealed partial class NginxRetainedTree(string parent) : PinnedDirectory
                 }
                 if (folder == root && name.Equals(Witness, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (witnessed && name == Witness) continue;
+                    if (witnessed && name == Witness)
+                    {
+                        if (checkRemovalAccess)
+                        {
+                            using var marker = Authorized(path, false, OpenRemovalCandidate);
+                            RequirePlainStreams(marker.Handle, false);
+                        }
+                        continue;
+                    }
                     throw new InvalidDataException();
                 }
                 if (entries.Count >= MaximumEntries || !names.Add(path)) throw new InvalidDataException();
@@ -117,7 +126,7 @@ internal sealed partial class NginxRetainedTree(string parent) : PinnedDirectory
                     Visit(path, depth + 1);
                     continue;
                 }
-                using var leaf = Authorized(path, false);
+                using var leaf = Authorized(path, false, checkRemovalAccess ? OpenRemovalCandidate : null);
                 RequirePlainStreams(leaf.Handle, false);
                 using var input = new FileStream(leaf.Handle, FileAccess.Read);
                 var size = input.Length;

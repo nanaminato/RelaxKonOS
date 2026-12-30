@@ -143,7 +143,7 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
         if (!offline) return true;
         var tree = new NginxRetainedTree(Parent);
         if (Target.Recovery is not { } recovery)
-            return tree.Capture(PathOnDisk(), false, true).Tree.Revision == Target.Revision;
+            return tree.Capture(PathOnDisk(), false, true, checkRemovalAccess: true).Tree.Revision == Target.Revision;
         var pending = tree.ReadIntent(Target.Id, Binding(scope, BusinessUninstall.Stamp(db)));
         return pending?.Revision == recovery.Digest && tree.CanResume(pending, recovery.ReceiptCommitted);
     }

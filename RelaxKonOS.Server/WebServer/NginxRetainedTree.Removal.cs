@@ -131,6 +131,12 @@ internal sealed partial class NginxRetainedTree
             !Present(Journal(id)) && !Present(RetainedPath(id));
     }
 
+    // Match the reservation in Remove. Opening with DELETE tests sharing, without
+    // requesting delete-on-close or marking the file for deletion. The actual
+    // removal must still reserve and revalidate all handles after shutdown.
+    private static Microsoft.Win32.SafeHandles.SafeFileHandle OpenRemovalCandidate(string path) =>
+        CreateFileW(path, 0x80010000, 1, 0, 3, 0x00200000, 0);
+
     private Snapshot? Remaining(Pending pending, CancellationToken ct)
     {
         var intent = pending.Intent;
@@ -140,7 +146,7 @@ internal sealed partial class NginxRetainedTree
         RequireProtected(root, true);
         var marker = Path.Combine(root, Witness);
         var hasWitness = Present(marker);
-        var result = Capture(root, false, hasWitness, ct);
+        var result = Capture(root, false, hasWitness, ct, checkRemovalAccess: true);
         if (!intent.Covers(result) ||
             (hasWitness ? ReadReceipt(approved.Id) != approved || Identify(marker) != intent.WitnessStamp :
                 result.Entries.Count != 0))
@@ -159,7 +165,7 @@ internal sealed partial class NginxRetainedTree
         if (target.Revision != original.Revision || target.Files != original.Files ||
             target.Directories != original.Directories || target.Bytes != original.Bytes) return false;
         if (pending == null)
-            return target.Recovery == null && Capture(RetainedPath(id), false, true, ct).Tree == original;
+            return target.Recovery == null && Capture(RetainedPath(id), false, true, ct, checkRemovalAccess: true).Tree == original;
         return target.Recovery is { } recovery && pending.Intent.PlanId == recovery.OriginalPlanId &&
             pending.Revision == recovery.Digest && (Remaining(pending, ct) == null || !recovery.ReceiptCommitted);
     }
@@ -194,7 +200,7 @@ internal sealed partial class NginxRetainedTree
                 var path = Path.Combine(root, item.Relative);
                 RequireProtected(path, item.Digest == null);
                 if (item.Digest == null) return;
-                var leaf = Authorized(path, false, name => CreateFileW(name, 0x80010000, 1, 0, 3, 0x00200000, 0));
+                var leaf = Authorized(path, false, OpenRemovalCandidate);
                 held.Add(leaf);
                 RequirePlainStreams(leaf.Handle, false);
                 if (leaf.Stamp != item.Stamp || RandomAccess.GetLength(leaf.Handle) != item.Size)

@@ -2363,6 +2363,29 @@ function Test-ManagedNginxUninstall {
         } finally { [IO.File]::WriteAllBytes($sample,$bytes) }
         $locked = [IO.File]::Open($sample,'Open','Read','None')
         try { Assert-Blocked $flags $denied } finally { $locked.Dispose() }
+        # A compatible reader may still veto DELETE. Never dispatch removal for
+        # this test, even if a candidate incorrectly accepts the locked tree.
+        $coordinator = Join-Path $program ('versions\' + (Read-Record).version + '\server\RelaxKonOS.Server.exe')
+        $before = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
+        foreach ($path in @($sample,(Join-Path $retained '.helper-retained.json'))) {
+            $locked = [IO.File]::Open($path,'Open','Read','Read')
+            try {
+                $PSNativeCommandUseErrorActionPreference = $false
+                if (![IO.File]::ReadAllBytes($path).Length) { throw 'Expected readable content.' }
+                $check = @(& $coordinator 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+                if ($LASTEXITCODE -ne 66 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-blocked') {
+                    throw 'Nginx preflight missed a delete-denying reader.'
+                }
+            } finally { $locked.Dispose() }
+            $check = @(& $coordinator 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-ok') {
+                throw 'Nginx preflight failed after releasing the reader.'
+            }
+        }
+        Assert-Health
+        $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
+        if (Compare-Object $before $after) { throw 'Service restarted during Nginx preflight.' }
+        Write-Output 'PASS WindowsSystem Nginx preflight blocked readable file and witness without delete sharing, same approval accepted after release, service processes unchanged'
         Check-Site $retained $false
         Write-Output 'PASS WindowsSystem rejected unconfirmed, altered and revoked Nginx plans and blocked equal-length drift and locked contents before stop'
         if ($ExerciseNginxRecoveryOnly) {

@@ -196,6 +196,23 @@ internal static class NginxRetentionChecks
             Check(Inspect() == original);
             Console.WriteLine("PASS Windows retained Nginx bound root, empty folders, bytes and same-content replacement.");
 
+            NginxRetainedTree.Summary Preflight() =>
+                tree.Capture(retained, false, true, checkRemovalAccess: true).Tree;
+            var witness = File.ReadAllBytes(marker);
+            foreach (var path in new[] { sample, marker })
+            {
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    Check(Inspect() == original);
+                    Reject(() => Preflight());
+                }
+                using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                    Check(Preflight() == original);
+                Check(Preflight() == original && File.ReadAllBytes(marker).SequenceEqual(witness));
+            }
+            Check(!Directory.EnumerateFiles(parent, NginxRetainedTree.JournalPrefix + "*").Any());
+            Console.WriteLine("PASS Windows Nginx preflight refused delete-denying readers of content and witness without changing the tree or journal.");
+
             Check(CreateHardLinkW(saved, sample, 0));
             Reject(() => Inspect());
             File.Delete(saved);
