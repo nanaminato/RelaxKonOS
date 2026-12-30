@@ -35,6 +35,7 @@ internal static class TailscalePackageInterlock
                 // An uninstall freezes only the verified installed identity; it intentionally has no
                 // repository candidate or old download URL to compare.
                 if (record.GetProperty("Change").Deserialize<ComponentPackageChange>() is not { } change
+                    || !change.ValidStorageScope("tailscale")
                     || change.Change is not (RuntimeChange.Update or RuntimeChange.Uninstall)
                     || change.InstalledPackage is not { } installed
                     || !PackageIdentityPolicy.Valid(installed) || installed.PackageName != "tailscale") return true;

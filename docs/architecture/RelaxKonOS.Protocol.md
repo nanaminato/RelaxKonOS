@@ -518,7 +518,7 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 ### 受管 Nginx 保留目录
 
-Linux 的本地 Helper 操作 `NginxPackageUninstall` 必须显式传递布尔字段 `nginxManagedStorage`。除操作号、版本及关联信息外不接受其他参数。只有固定的默认受管安装传递 `true`，系统集成与自定义路径传递 `false`。该字段不能用于其他操作。Helper 在默认根存在可信创建凭据时独立核对程序和文件树，不接收调用者传入的路径或文件清单。成功移除包本身不授予站点处置权。核验记录包含按目录遍历顺序排列的逐项 SHA-256 指纹，用于中断后核对剩余条目，不包含文件名或正文。
+Linux 的本地 Helper 操作 `NginxPackageUninstall` 必须显式传递布尔字段 `nginxManagedStorage`。除操作号、版本及关联信息外不接受其他参数。只有固定的默认受管安装传递 `true`，系统集成与自定义路径传递 `false`。该顶层字段不能用于其他操作。组件中心的 `ComponentPackageChange` 在 Nginx 移除时使用嵌套的 `packageChange.NginxManagedStorage`，也必须显式给出布尔值，值随原包身份写入操作回执。其他组件与更新操作该字段必须为空。Helper 在默认根存在可信创建凭据时独立核对程序和文件树，不接收调用者传入的路径或文件清单。成功移除包本身不授予站点处置权。核验记录包含按目录遍历顺序排列的逐项 SHA-256 指纹，用于中断后核对剩余条目，不包含文件名或正文。
 
 Windows 专属 Helper 的本地认证管道提供只读 `InspectPersonalNginxRetention`。请求仅含保留记录及绑定用户、工作区与数据库的摘要。Helper 对照本机所有者 SID、固定安装根、保护记录及原始或恢复中的文件树独立核验，只返回是否相符。系统版和到期服务管道拒绝该操作。此请求没有传入路径、写文件或删除目录的权限。
 

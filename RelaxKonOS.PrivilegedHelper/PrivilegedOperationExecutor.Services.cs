@@ -125,11 +125,18 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx package operation is unavailable");
         Task<PrivilegedOperationResult> Remove() => RunFixedCommandAsync("/usr/bin/dpkg", ["--remove", "nginx"],
             TimeSpan.FromMinutes(10), "nginx package uninstall failed");
-        if (!managedStorage || !LinuxNginxRetention.HasProof(LinuxNginxRetention.Platform)) return await Remove();
+        return await WithNginxInventoryAsync(managedStorage, Remove);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static async Task<PrivilegedOperationResult> WithNginxInventoryAsync(bool managedStorage,
+        Func<Task<PrivilegedOperationResult>> remove)
+    {
+        if (!managedStorage || !LinuxNginxRetention.HasProof(LinuxNginxRetention.Platform)) return await remove();
         try
         {
             var storage = new LinuxNginxRetention(LinuxNginxRetention.Platform);
-            return await storage.RemovePackageAsync(Remove, () => LinuxNginxRetention.BinaryPresent());
+            return await storage.RemovePackageAsync(remove, LinuxNginxRetention.BinaryPresent);
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
         {

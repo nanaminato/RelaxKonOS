@@ -63,9 +63,8 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
     }
 
     /// <summary>
-    /// A package change is frozen against the host's current resolution. Only a fresh install can be
-    /// carried out; update, repair, rollback and removal are refused by name, because a package
-    /// transaction has no supported undo and this build has no verified transaction for them.
+    /// Package operations are frozen against host resolution. Update and removal
+    /// use the package transaction and its durable operation receipt.
     /// </summary>
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
@@ -134,7 +133,22 @@ internal sealed class NginxComponentAdapter(IPrivilegedNginxOperations nginx, Ng
             return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Succeeded, [], [],
                 MapArchive(windowsResult, Environment.MachineName, System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()), windowsResult.Version);
         }
-        if (OperatingSystem.IsLinux() && request.Request.Change is RuntimeChange.Update or RuntimeChange.Uninstall)
+        if (OperatingSystem.IsLinux() && request.Request.Change == RuntimeChange.Uninstall)
+        {
+            // The package adapter rechecks the frozen package, lock and operation
+            // receipt. Release only the marker held across that exact transaction.
+            var root = manager.ManagedStorageRoot;
+            using var marker = NginxPackageMarker.Acquire(root);
+            if (marker == null && !NginxManagedPaths.MarkerAbsent(Path.Combine(root, NginxManagedPaths.MarkerName)))
+                return Failed(ComponentProblemCodes.PackageExpectationChanged, "webserver.configuration_changed");
+            var removal = await new HostPackageComponentAdapter(ComponentId, helper,
+                marker != null && root == LinuxNginxRetention.DefaultRoot).ExecuteAsync(request, ct);
+            if (removal.Outcome == ComponentExecutionOutcome.Succeeded && marker != null &&
+                (LinuxNginxRetention.BinaryPresent() || !marker.Release()))
+                return Failed(ComponentProblemCodes.RecoveryRequired, "webserver.configuration_changed");
+            return removal;
+        }
+        if (OperatingSystem.IsLinux() && request.Request.Change == RuntimeChange.Update)
             return await new HostPackageComponentAdapter(ComponentId, helper).ExecuteAsync(request, ct);
         if (NginxPackagePlan.PrecheckExecute(request, OperatingSystem.IsLinux()) is { } refused) return refused;
         var expected = request.Expected!.Package!;

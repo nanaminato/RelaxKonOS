@@ -356,9 +356,11 @@ internal sealed partial class NginxWebServerManager
         catch { return false; }
     }
 
+    internal string ManagedStorageRoot => NginxManagedPaths.Root(managedOptions);
+
     private ManagedLayout GetManagedLayout()
     {
-        var root = NginxManagedPaths.Root(managedOptions);
+        var root = ManagedStorageRoot;
         // APT owns the Linux executable at /usr/sbin/nginx.  The old implementation copied
         // it into the RelaxKonOS data directory after installing the package, which produced a
         // second Nginx installation and a second discovered instance.

@@ -16,7 +16,8 @@ public static partial class PrivilegedOperationExecutor
         if (!File.Exists(path)) return null;
         if (new FileInfo(path).Length > 262144) throw new IOException("Invalid package change receipt.");
         var result = JsonSerializer.Deserialize<PackageChangeReceipt>(File.ReadAllBytes(path)) ?? throw new IOException("Invalid package change receipt.");
-        if (result.OperationId == Guid.Empty || !PackageIdentityPolicy.Valid(result.Change.InstalledPackage)
+        if (result.OperationId == Guid.Empty || !result.Change.ValidStorageScope(definition.ComponentId)
+                                             || !PackageIdentityPolicy.Valid(result.Change.InstalledPackage)
                                              || result.Change.InstalledPackage.PackageName != definition.PackageName
                                              || result.ResultIdentity is { } resultIdentity
                                              && (resultIdentity.PackageName != definition.PackageName || !PackageIdentityPolicy.Valid(resultIdentity))
@@ -45,7 +46,8 @@ public static partial class PrivilegedOperationExecutor
         ComponentPackageTarget? expected, ComponentPackageChange? change, Guid? operationId)
     {
         if (!OperatingSystem.IsLinux() || HostPackageDefinitions.Find(componentId) is not { } definition
-                                       || change is null || change.Change is not (RuntimeChange.Update or RuntimeChange.Uninstall)
+                                       || change is null || !change.ValidStorageScope(definition.ComponentId)
+                                       || change.Change is not (RuntimeChange.Update or RuntimeChange.Uninstall)
                                        || !PackageIdentityPolicy.Valid(change.InstalledPackage) || operationId is null || operationId == Guid.Empty
                                        || change.Change == RuntimeChange.Update && (!AptPackageResolution.IsUsableExpectation(expected) || expected!.PackageName != definition.PackageName)
                                        || change.InstalledPackage.PackageName != definition.PackageName)
@@ -115,11 +117,18 @@ public static partial class PrivilegedOperationExecutor
             }
             // dpkg refuses reverse dependencies and removes only this exact package. Never purge,
             // autoremove or let an APT resolver remove unrelated applications/data.
-            var remove = await RunFixedCommandAsync("/usr/bin/dpkg", ["--remove", definition.PackageName], TimeSpan.FromMinutes(10), "package removal failed");
+            async Task<PrivilegedOperationResult> RemoveVerifiedAsync()
+            {
+                var result = await RunFixedCommandAsync("/usr/bin/dpkg", ["--remove", definition.PackageName],
+                    TimeSpan.FromMinutes(10), "package removal failed");
+                if (!result.Success) return result;
+                var (failure, removed) = await ResolveComponentPackageAsync(definition);
+                return failure is not null || removed == null || removed.InstalledVersion is not null || File.Exists(definition.Executable)
+                    ? Fail(65, PrivilegedProblemCode.Conflict, "package removal verification failed") : result;
+            }
+            var remove = change.NginxManagedStorage == true
+                ? await WithNginxInventoryAsync(true, RemoveVerifiedAsync) : await RemoveVerifiedAsync();
             if (!remove.Success) return remove;
-            var (failure, removed) = await ResolveComponentPackageAsync(definition);
-            if (failure is not null || removed?.InstalledVersion is not null || File.Exists(definition.Executable))
-                return Fail(65, PrivilegedProblemCode.Conflict, "package removal verification failed");
             File.Delete(PackageReceiptPath(definition));
             File.Delete(RegistrationPath(definition));
         }

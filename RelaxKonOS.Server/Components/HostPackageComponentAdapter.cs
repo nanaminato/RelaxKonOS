@@ -7,7 +7,8 @@ using RelaxKonOS.Server.Privileged;
 namespace RelaxKonOS.Server.Components;
 
 /// <summary>Closed system-package adapter. It never accepts package names, native arguments or executable paths.</summary>
-public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedOperationTransport helper) : IComponentLifecycleAdapter
+public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedOperationTransport helper,
+    bool? nginxManagedStorage = null) : IComponentLifecycleAdapter
 {
     private readonly HostPackageDefinition _definition = HostPackageDefinitions.Find(componentId)
         ?? throw new ArgumentException("Unsupported host package", nameof(componentId));
@@ -99,7 +100,7 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
         var installed = await helper.ExecuteAsync(request.Request.Change == RuntimeChange.Install
             ? new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageInstall, ComponentId: ComponentId, PackageExpectation: request.Expected.Package, OperationId: progress.OperationId)
             : new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageChange, ComponentId: ComponentId, PackageExpectation: request.Expected.Package,
-                PackageChange: new ComponentPackageChange(request.Request.Change, request.Expected.InstalledPackage!), OperationId: progress.OperationId), CancellationToken.None);
+                PackageChange: new ComponentPackageChange(request.Request.Change, request.Expected.InstalledPackage!, nginxManagedStorage), OperationId: progress.OperationId), CancellationToken.None);
         var replyUnconfirmed = !installed.Success && installed.ProblemCode == PrivilegedProblemCode.RecoveryRequired;
         if (!installed.Success && !replyUnconfirmed) return new ComponentExecutionResult(ComponentId, ComponentExecutionOutcome.Failed, [ComponentProblemCodes.InstallFailed],
             [ComponentProblemCodes.RollbackUnsupported], null, null, ComponentProblemCodes.InstallFailed);

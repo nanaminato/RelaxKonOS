@@ -26,9 +26,9 @@ internal static class TailscaleSerializationChecks
             var committedOperation = System.Text.Json.JsonSerializer.Serialize(new { ComponentId = "tailscale", OperationId = Guid.NewGuid(), Target = target, Committed = true, ExecutableSha256 = new string('b', 64) });
             var installed = new ComponentInstalledPackage("tailscale", "1.104.2", "amd64", new('c', 64));
             var committedChange = System.Text.Json.JsonSerializer.Serialize(new { OperationId = Guid.NewGuid(), Target = target, Committed = true,
-                Change = new ComponentPackageChange(RuntimeChange.Update, installed) });
+                Change = new ComponentPackageChange(RuntimeChange.Update, installed, null) });
             var committedRemoval = System.Text.Json.JsonSerializer.Serialize(new { OperationId = Guid.NewGuid(), Target = (ComponentPackageTarget?)null, Committed = true,
-                Change = new ComponentPackageChange(RuntimeChange.Uninstall, installed) });
+                Change = new ComponentPackageChange(RuntimeChange.Uninstall, installed, null) });
             Check(!TailscalePackageInterlock.HasPending(packageRoot, _ => { }));
             File.WriteAllText(operation, "{\"Committed\":false}");
             Check(TailscalePackageInterlock.HasPending(packageRoot, _ => { }));
@@ -42,13 +42,18 @@ internal static class TailscaleSerializationChecks
             Check(!TailscalePackageInterlock.HasPending(packageRoot, _ => { }),
                 "A committed external removal freezing only the installed identity is finished, not pending");
             File.WriteAllText(change, System.Text.Json.JsonSerializer.Serialize(new { OperationId = Guid.NewGuid(), Target = (ComponentPackageTarget?)null, Committed = true,
-                Change = new ComponentPackageChange(RuntimeChange.Update, installed) }));
+                Change = new ComponentPackageChange(RuntimeChange.Update, installed, null) }));
             Check(TailscalePackageInterlock.HasPending(packageRoot, _ => { }),
                 "An update without its frozen candidate remains pending");
             File.WriteAllText(change, System.Text.Json.JsonSerializer.Serialize(new { OperationId = Guid.NewGuid(), Target = target, Committed = true,
                 Change = new { Change = RuntimeChange.Update, InstalledPackage = (ComponentInstalledPackage?)null } }));
             Check(TailscalePackageInterlock.HasPending(packageRoot, _ => { }),
                 "A change receipt without a verified installed identity remains pending");
+            File.WriteAllText(change, System.Text.Json.JsonSerializer.Serialize(new { OperationId = Guid.NewGuid(),
+                Target = (ComponentPackageTarget?)null, Committed = true,
+                Change = new ComponentPackageChange(RuntimeChange.Uninstall, installed, false) }));
+            Check(TailscalePackageInterlock.HasPending(packageRoot, _ => { }),
+                "Tailscale cannot accept Nginx storage fields.");
             File.WriteAllText(change, committedChange);
             Check(TailscalePackageInterlock.HasPending(packageRoot, _ => throw new UnauthorizedAccessException()));
             File.WriteAllText(change, "{\"Committed\":true,\"Committed\":false}");

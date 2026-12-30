@@ -21,6 +21,17 @@ internal static class ComponentInstallationChecks
             && !HostPackageDefinitions.SupportsVersion("sing-box", "1.15.0-1")
             && !HostPackageDefinitions.SupportsVersion("sing-box", "1.14.3~beta1"),
             "APT discovery cannot widen the supported sing-box native configuration range");
+        var package = new ComponentInstalledPackage("nginx", "1.24.0", "amd64", new string('a', 64));
+        foreach (var scope in new bool?[] { true, false, null })
+        {
+            var change = new ComponentPackageChange(RuntimeChange.Uninstall, package, scope);
+            Check(change.ValidStorageScope(ComponentIds.Nginx) == scope.HasValue &&
+                change.ValidStorageScope(ComponentIds.Squid) == !scope.HasValue &&
+                (change with { Change = RuntimeChange.Update }).ValidStorageScope(ComponentIds.Nginx) == !scope.HasValue &&
+                JsonSerializer.Deserialize<ComponentPackageChange>(JsonSerializer.Serialize(change)) == change,
+                "Only Nginx removal requires and preserves an explicit storage choice.");
+        }
+        Console.WriteLine("PASS component package changes bind the Nginx storage scope to removal only.");
         var operation = Guid.NewGuid();
         foreach (var id in new[] { "squid", "samba", "docker", "sing-box", "mihomo" })
         {

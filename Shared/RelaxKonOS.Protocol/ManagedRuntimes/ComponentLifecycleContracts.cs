@@ -254,4 +254,9 @@ public sealed record ComponentRecoveryRequest(string ComponentId, Guid Operation
 public sealed record ComponentRecoveryReceipt(Guid OperationId, Guid TargetOperationId, ComponentRecoveryAction Action);
 
 /// <summary>Mutates an existing owned or verified external package at its measured prior identity.</summary>
-public sealed record ComponentPackageChange(RuntimeChange Change, ComponentInstalledPackage InstalledPackage);
+public sealed record ComponentPackageChange(RuntimeChange Change, ComponentInstalledPackage InstalledPackage,
+    bool? NginxManagedStorage)
+{
+    public bool ValidStorageScope(string componentId) =>
+        NginxManagedStorage.HasValue == (componentId == ComponentIds.Nginx && Change == RuntimeChange.Uninstall);
+}
