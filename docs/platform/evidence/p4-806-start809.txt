@@ -1,0 +1,8 @@
+server 09cb2b9e60bb080d87782ca61a065b35cc985ef175a17deecced2c8026f4eb86
+bundle: OK
+PASS created isolated protected fixtures
+PASS production checkpoint checked original authority without writing state, refused duplicate input, personal mode and foreign identity
+PASS refused hard-linked ledger and accepted original after alias removal
+PASS Core refused empty, malformed and superseded recovery references before normal startup
+PASS Linux isolated Server rejected coherent pre-revocation restoration, accepted latest protected files under original keys
+status 0

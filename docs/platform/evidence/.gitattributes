@@ -937,3 +937,6 @@ p5-804-clean.txt -text whitespace=cr-at-eol
 p4-806-pinned.txt -text whitespace=cr-at-eol
 p4-807-checks.txt -text whitespace=cr-at-eol
 p4-808-live.txt -text whitespace=cr-at-eol
+p4-809-start.txt -text whitespace=cr-at-eol
+p4-806-start809.txt -text whitespace=cr-at-eol
+p4-809-checks.txt -text whitespace=cr-at-eol

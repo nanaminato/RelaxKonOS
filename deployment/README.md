@@ -368,7 +368,7 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 
 恢复窗口内可要求系统版 Core 和独立到期服务各自验证同一个参照。此时仍需隔离引擎流量，保持 Guardian 和其他自动拉起程序停用。先完成离线核对，再从独立保管的文件读取已验证的单行内容，去掉末尾的一个 LF，把剩下的 77 个 ASCII 字符作为进程环境变量 `RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT` 的值。不要将参照写进随业务备份一同恢复的配置。
 
-Linux 可在 `/run/systemd/system/relaxkonos-server.service.d/` 和 `/run/systemd/system/relaxkonos-proxy-expiry.service.d/` 下分别创建专用临时配置，内容为 `[Service]` 段的 `Environment=RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=…`，将省略号替换为同一份核对值。仅用管理员所有的文件。执行 `systemctl daemon-reload` 后再启动两个单元。应同时核实 Core 的 HTTPS 健康状态和独立到期进程。若核对失败，先停止两者和自动重启，再核实各自的配置、密钥和授权记录。切勿单纯取消核对以恢复流量。
+[Linux 两个单元已实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-startup-673)。可在 `/run/systemd/system/relaxkonos-server.service.d/` 和 `/run/systemd/system/relaxkonos-proxy-expiry.service.d/` 下分别创建专用临时配置，内容为 `[Service]` 段的 `Environment=RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=…`，将省略号替换为同一份核对值。仅用管理员所有的文件。执行 `systemctl daemon-reload` 后再启动两个单元。应同时核实 Core 的 HTTPS 健康状态和独立到期进程。若核对失败，先停止两者和自动重启，再核实各自的配置、密钥和授权记录。切勿单纯取消核对以恢复流量。
 
 - 环境变量存在时，内容为空、格式错误、账本不一致或不能确认密钥和实例身份均拒绝启动。退出码为 66。每个进程只核对自己启动时读到的文件，不会等待另一个进程通过。若其中一个先处理了到期事件，另一个可能因账本更新而拒绝启动，必须重新核实最新状态。
 - 两者启动成功并核实授权、到期和引擎状态后，移除本次添加的临时配置并重新加载单元。正常运行期间不要长期固定同一个参照。环境变量未设置时按原有方式启动，临时配置也不会跨重启保留。外部保管方和恢复流程仍需保证最新参照可用并在每次恢复时注入。
