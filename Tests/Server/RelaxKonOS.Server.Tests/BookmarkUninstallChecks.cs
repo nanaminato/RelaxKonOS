@@ -26,8 +26,9 @@ using RelaxKonOS.Server.Storage.Sqlite;
 
 internal static class BookmarkUninstallChecks
 {
-    internal static void Run(bool servePersonal = false)
+    internal static void Run(string? personalCase = null)
     {
+        var servePersonal = personalCase != null;
         if (servePersonal && (!OperatingSystem.IsWindows() || !Console.IsOutputRedirected ||
             !Console.IsInputRedirected || !Path.GetFileName(Environment.ProcessPath)!.Equals("RelaxKonOS.Server.exe",
                 StringComparison.OrdinalIgnoreCase)))
@@ -94,9 +95,17 @@ internal static class BookmarkUninstallChecks
                 var bookmark = service.Authorize(scope, user, Review(), default)!;
                 var history = service.AuthorizeHistory(scope, user, new(HistoryRemoval.Review(scope,
                     repo.InspectHistory(scope.UserId), uninstall: true), HistoryRemovalReview.Target), default)!;
+                var personalSelection = $"{bookmark.AuthorizationId},{history.AuthorizationId}";
+                string? sibling = null;
+                if (personalCase == "backups")
+                {
+                    var backups = PrepareBackupBatch(service, scope, user, directory).GetAwaiter().GetResult();
+                    personalSelection += $",{backups.A.AuthorizationId},{backups.B.AuthorizationId}";
+                    sibling = backups.Sibling.ToString("N");
+                }
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
-                    root = root.FullName, selection = $"{bookmark.AuthorizationId},{history.AuthorizationId}"
+                    root = root.FullName, selection = personalSelection, sibling
                 }));
                 if (!lifetime.ApplicationStopping.WaitHandle.WaitOne(TimeSpan.FromSeconds(60)))
                     throw new TimeoutException("Personal stop did not arrive.");
@@ -361,8 +370,10 @@ internal static class BookmarkUninstallChecks
         else Console.WriteLine("PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.");
     }
 
-    private static async Task CheckBackupBatch(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
-        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
+    private static async Task<(TestHostEnvironment Environment, BackupRecoveryOptions Options,
+        BackupRecoveryManifestStore Manifests, Guid First, Guid Last, Guid Sibling,
+        DefinitionBackupUninstallAuthorization A, DefinitionBackupUninstallAuthorization B)>
+        PrepareBackupBatch(BusinessUninstall service, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
     {
         var environment = new TestHostEnvironment(directory);
         var options = new BackupRecoveryOptions
@@ -370,7 +381,6 @@ internal static class BookmarkUninstallChecks
             RootDirectory = BackupRecoveryOptions.DefaultDirectoryName,
             KeyEncryptionKeyBase64 = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
         };
-        var root = Path.Combine(directory, options.RootDirectory);
         var manifests = new BackupRecoveryManifestStore(environment, options);
         var objects = new BackupRecoveryObjectStore(environment, options, new ConfigurationBackupRecoveryKeyProvider(options));
         async Task<Guid> Create(string key) => (await BackupRecoveryKeyProviderChecks.CreateVerifiedAsync(
@@ -378,8 +388,6 @@ internal static class BookmarkUninstallChecks
         var last = await Create("last");
         var sibling = await Create("sibling");
         var first = await Create("first");
-        var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
-        service.Initialize(db);
         DefinitionBackupUninstallAuthorization Issue(Guid id)
         {
             var review = manifests.ReviewRemoval(id, owner, objects, uninstall: true);
@@ -388,6 +396,17 @@ internal static class BookmarkUninstallChecks
         }
         var a = Issue(first);
         var b = Issue(last);
+        return (environment, options, manifests, first, last, sibling, a, b);
+    }
+
+    private static async Task CheckBackupBatch(RelaxKonOsDbContext db, IDbContextFactory<RelaxKonOsDbContext> factory,
+        SessionValidityService validity, BusinessRemovalScope owner, ClaimsPrincipal principal, string directory)
+    {
+        var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
+        service.Initialize(db);
+        var (environment, options, manifests, first, last, sibling, a, b) =
+            await PrepareBackupBatch(service, owner, principal, directory);
+        var root = Path.Combine(directory, options.RootDirectory);
         var list = $"{a.AuthorizationId},{b.AuthorizationId}";
         var removal = new OfflineBusinessRemoval(directory, list, false);
         string ObjectPath(Guid id) => Path.Combine(root, "objects", id.ToString("N"), "definition.rkbr");

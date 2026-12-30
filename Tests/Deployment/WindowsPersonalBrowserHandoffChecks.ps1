@@ -73,7 +73,7 @@ function Stop-PlatformWrites {
 }
 function Assert-IndependentRemoval { if (!$core.HasExited) { throw 'Core still running.' } }
 function Assert-RemovalScope([string]$Step) {
-    if (!$core.HasExited -or $Step -notin 'bookmarks','browser.history','programs','data') { throw 'Wrong scope.' }
+    if (!$core.HasExited -or ($Step -cnotin 'bookmarks','programs','data' -and $Step -cnotin $businessTargets)) { throw 'Wrong scope.' }
     if ($Step -eq 'data') {
         $checks.Add($Step)
         if ($checks.Count -eq $FailDataCheck) { throw 'Fixture data scope changed.' }
@@ -82,7 +82,7 @@ function Assert-RemovalScope([string]$Step) {
 function Remove-PlatformPrograms { $actions.Add('programs') }
 function Remove-PlatformData { $actions.Add('data') }
 
-function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPowerShell, [int]$FailDataCheck=0) {
+function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPowerShell, [int]$FailDataCheck=0, [switch]$Backups) {
     $Mode = 'windowsUser'
     $ResumePlan = $null
     $retryEligible = $false
@@ -93,14 +93,31 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
     $businessTargets = @('browser.bookmarks','browser.history')
     $actions = [Collections.Generic.List[string]]::new()
     $checks = [Collections.Generic.List[string]]::new()
-    $outcome = if ($FailedExit) { 'failure' } else { 'success' }
+    $outcome = if ($FailedExit) { 'failure' } elseif ($Backups) { 'backups' } else { 'success' }
     $core = New-TestProcess $exe @('--personal-browser-stop-fixture',$outcome)
     $line = Read-PlanLine $core
     try { $fixture = $line | ConvertFrom-Json } catch { throw 'Unexpected fixture response.' }
     $data = $fixture.root
     if ([IO.Path]::GetDirectoryName($data) -cne $root.FullName -or
         [IO.Path]::GetFileName($data) -cnotmatch '^p5bookmarks-[a-zA-Z0-9]{8}\.[a-zA-Z0-9]{3}$' -or
-        $fixture.selection -cnotmatch '\Abkm-[0-9a-f]{64},hst-[0-9a-f]{64}\z') { throw 'Unexpected fixture scope.' }
+        $fixture.selection -cnotmatch '\Abkm-[0-9a-f]{64},hst-[0-9a-f]{64}(,bdf-[0-9a-f]{32}-[0-9a-f]{64}){0,2}\z') {
+        throw 'Unexpected fixture scope.'
+    }
+    $approvalIds = $fixture.selection -split ','
+    if ($approvalIds.Count -ne (2 + 2 * [int]$Backups.IsPresent)) { throw 'Wrong approval count.' }
+    if ($Backups) {
+        if ($fixture.sibling -cnotmatch '\A[0-9a-f]{32}\z') { throw 'Invalid sibling.' }
+        $objects = Join-Path $data 'server\backup-recovery\objects'
+        $sibling = Join-Path $objects "$($fixture.sibling)\definition.rkbr"
+        $digest = (Get-FileHash -LiteralPath $sibling).Hash
+        $selected = foreach ($code in $approvalIds[2..3]) {
+            $id = $code.Substring(4,32)
+            $businessTargets += "application-deployments.definition-backup.$id"
+            $object = Join-Path $objects "$id\definition.rkbr"
+            if (!(Test-Path -LiteralPath $object -PathType Leaf)) { throw 'Missing selected backup.' }
+            $object
+        }
+    }
     $record = Join-Path $data 'runtime.json'
     $runtime = @{pid=$core.Id; executable=$exe; startedAtUtc=$core.StartTime.ToUniversalTime().ToString('O')}
     if ($FailedExit) {
@@ -140,7 +157,7 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
     } else {
         $lines = @(Invoke-RemovalPlan $driver)
     }
-    if ($lines.Count -ne 1 -or $lines[0] -cnotlike 'uninstall-execution *' -or $lines[0] -cmatch '(bkm|hst)-') {
+    if ($lines.Count -ne 1 -or $lines[0] -cnotlike 'uninstall-execution *' -or $lines[0] -cmatch '(bkm|hst|bdf)-') {
         throw 'Unexpected removal response.'
     }
     $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
@@ -154,6 +171,12 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
         if (!$result.succeeded -or $result.recoveryMaterialPreserved -eq $RemoveData -or
             ($actions -join ',') -cne $expected) { throw 'Unexpected personal removal order.' }
     }
+    if ($Backups) {
+        $targets = @($result.completed | Where-Object stage -CEQ 'ProcessExplicitBusinessData' | ForEach-Object targetId)
+        if (($targets -join ',') -cne ($businessTargets -join ',') -or
+            (Test-Path -LiteralPath $selected[0]) -or (Test-Path -LiteralPath $selected[1]) -or
+            (Get-FileHash -LiteralPath $sibling).Hash -cne $digest) { throw 'Wrong backup scope or receipt order.' }
+    }
     $replay = New-TestProcess $coordinator $argv
     $replay.StandardInput.Close()
     if (!$replay.WaitForExit(15000) -or $replay.ExitCode -ne 66 -or $replay.StandardOutput.ReadToEnd()) {
@@ -165,6 +188,10 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
         return
     }
     $shell = if ($WindowsPowerShell) { 'Windows PowerShell' } else { 'pwsh' }
+    if ($Backups) {
+        Write-Output "PASS WindowsUser $shell shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused"
+        return
+    }
     Write-Output "PASS WindowsUser $retention $shell stop signal, shutdown seal, two SQLite removals, $($result.completed.Count) checkpoints and replay refusal"
 }
 
@@ -190,6 +217,8 @@ try {
     Test-Handoff $true -WindowsPowerShell
     Test-Handoff $true -FailDataCheck 1
     Test-Handoff $true -FailDataCheck 2
+    Test-Handoff $false -Backups
+    Test-Handoff $false -Backups -WindowsPowerShell
 } finally {
     foreach ($child in $children) {
         if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }

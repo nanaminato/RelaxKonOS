@@ -124,6 +124,8 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 Windows 个人版在交接书签、历史或定义备份时，由卸载引擎核对运行记录中的可执行文件和启动时间，保留进程句柄后通知当前用户的 Server 正常退出。30 秒内未确认退出码为 0 时，保留运行记录并中止后续步骤。再次操作前先核对运行状态和删除回执。
 
+在隔离的 Windows x64 虚拟机上，可以用 PowerShell 7.5 或更高版本运行 [个人版跨进程测试](../Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1)。用 `-Bundle` 指向解压后的 Windows Server 包根目录，`-Bin` 指向同一代码版本的 Server.Tests Release 输出目录。测试用临时主库和三份加密备份，分别用 PowerShell 7 和 Windows PowerShell 发出停服信号。核对书签、历史和两份定义备份的回执顺序、剩余密文及授权重放。测试替代了机器级操作，仍须在非提权桌面另验个人版安装、专属 Helper 和重装。
+
 先由该账号的当前控制端按[浏览器卸载评审](../docs/applications/RelaxKonOS.Browser.md#在平台卸载时删除本账号书签)单独授权。短期 `authorizationId` 只传给本机卸载引擎，避免写入脚本、历史或日志。直接调用引擎时使用以下选项。
 
 | 模式 | 追加参数 |
