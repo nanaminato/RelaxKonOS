@@ -1,0 +1,16 @@
+PASS MB-03 HOST HTTPS: trust required and depth-one checkout [id]
+PASS MB-03 CONTAINER HTTPS: trust required and depth-one checkout [id]
+PASS GIT BUILDKIT SUCCESS: [id]; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT HISTORY REMOVE receipt and no redispatch
+PASS GIT BUILDKIT HISTORY REMOVED receipt and no redispatch
+PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup
+PASS GIT BUILDKIT CANCEL: [id]; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent
+PASS GIT BUILDKIT CRASH RECOVERY: [id]; original receipt and dispatch gate
+PASS GIT BUILDKIT CRASH RECOVERY: [id]; original receipt and dispatch gate
+PASS GIT BUILDKIT NO REPLAY: 3 real dispatches, no restart cleanup dispatch
+PASS MB-03 PRIVATE DOCKER CLEANUP: dedicated container and network removed
+PASS isolated private BuildKit acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

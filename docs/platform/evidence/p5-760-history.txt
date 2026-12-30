@@ -1,0 +1,21 @@
+PASS Git history removal binds owner, record, data category and ledger and refuses staged revocation
+PASS Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS Git history receipt survives module release
+PASS Git rejects retired build keys before preflight without dispatching again
+PASS Git rejects duplicate retired build keys
+PASS Git history receipts alone can purge, changed markers revise approval, conflicting records block purge.
+PASS Git build preflight, pending dispatch, cleanup, retained credentials and history, custom root and byte revisions.
+PASS Nginx retention, missing ownership, invalid path and purge revision.
+PASS FRPC receipts, module deactivation, component cleanup, credentials and directory retention.
+PASS Settled receipt changes in the host WAL and checkpointed database invalidate purge approval.
+PASS platform purge binds both receipt files and refuses incomplete, changed or pending inbound retirement.
+PASS retained custom certificate directory after configuration change and empty metadata.
+PASS custom Nginx registration survived reset and guarded content and directory replacement.
+PASS custom Compose root, retained source, pending and completed ledger, replacement and plan revisions.
+PASS tailscale-operations refused pending, missing, unindexed and view journals, approved settled rows and revised changed receipts.
+PASS tailscale-login refused pending, missing, unindexed and view journals, approved settled rows and revised changed receipts.
+PASS isolated purge CLI, certificate scans, deployment handoff and web receipts.
+PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation
+Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.
+Git sign-in, permission navigation and session-bound retry passed in three languages.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.
