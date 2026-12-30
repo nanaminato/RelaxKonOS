@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Get-IndexLength','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Get-IndexLength','Test-ReadSharingViolation','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -217,8 +217,10 @@ try {
             try {
                 $locked.WriteByte(42)
                 $locked.Flush($true)
+                if (!(Test-ReadSharingViolation $file)) { throw 'Missing exclusive hold.' }
                 if ((Get-IndexLength $storage.FullName) -ne 1) { throw 'Wrong sample length.' }
             } finally { $locked.Dispose() }
+            if (Test-ReadSharingViolation $file) { throw 'Unblocked input mistaken for exclusive lock.' }
         } finally {
             [IO.File]::Delete($file)
             $html.Delete()

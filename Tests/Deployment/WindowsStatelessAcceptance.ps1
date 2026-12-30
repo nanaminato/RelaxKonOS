@@ -1405,6 +1405,16 @@ function Assert-PersonalBusinessStop($Failure, $Previous, [uint32]$HelperId) {
     }
 }
 
+function Test-ReadSharingViolation([string]$Path) {
+    try {
+        $other = [IO.File]::OpenRead($Path)
+        $other.Dispose()
+        return $false
+    } catch [IO.IOException] {
+        if (($_.Exception.GetBaseException().HResult -band 65535) -ne 32) { throw }
+        return $true
+    }
+}
 function Assert-EmptyPersonalNginxStorage([string]$Root) {
     # Only the empty protected component parent can outlive the approved removal.
     $directory = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
@@ -2058,9 +2068,25 @@ function Test-ManagedNginxUninstall {
         $first, $accepted = Get-ReviewedNginxGrants
         $flags = @{NginxRetentionAuthorization=$accepted.authorizationId}
         Assert-Blocked @{NginxRetentionAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid retained Nginx approval or uninstall mode.'
-        $locked = [IO.File]::Open($sample,'Open','Read','None')
-        try { Assert-Blocked $flags $denied } finally { $locked.Dispose() }
-        Write-Output 'PASS WindowsUser rejected unconfirmed, altered and revoked plans, mixed purge and locked contents before stop'
+        Write-Output 'PASS WindowsUser rejected unconfirmed, altered and revoked plans and mixed purge before stop'
+        # Never dispatch a removal to test a sharing conflict. A protected file
+        # may allow a second reader even if the owner requested FileShare.None.
+        $core = Get-PersonalRecordProcess
+        $locked = $null
+        try {
+            if (!(Test-ReadSharingViolation $sample)) { $locked = [IO.File]::Open($sample,'Open','Read','None') }
+            if (Test-ReadSharingViolation $sample) {
+                $PSNativeCommandUseErrorActionPreference = $false
+                $check = @(& $core.Path 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+                if ($LASTEXITCODE -ne 66 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-blocked' -or
+                    !(Test-ReadSharingViolation $sample) -or $core.HasExited) { throw 'Wrong locked configuration preflight.' }
+                Write-Output 'PASS WindowsUser locked Nginx configuration refused by read-only preflight before stop'
+            } else {
+                Write-Output 'SKIP WindowsUser Nginx locked preflight because a second reader succeeded'
+            }
+        } finally { if ($locked) { $locked.Dispose() } }
+        for ($attempt=0; $attempt -lt 60 -and (Test-ReadSharingViolation $sample); $attempt++) { Start-Sleep -Milliseconds 500 }
+        if (Test-ReadSharingViolation $sample) { throw 'Configuration still locked.' }
         $result = Invoke-Removal $flags
         Assert-PersonalRecordRemoval $result $false @(('webserver.nginx-retained.' + $id.ToString('N')))
         if ($result.completed[3].stage -cne 'ProcessExplicitBusinessData') { throw 'Wrong personal Nginx stage.' }

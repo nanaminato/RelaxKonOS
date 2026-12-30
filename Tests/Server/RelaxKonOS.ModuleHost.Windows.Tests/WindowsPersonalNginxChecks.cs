@@ -23,6 +23,38 @@ internal static class WindowsPersonalNginxChecks
     private static extern bool LogonUserW(string name, string domain, string password, int type, int provider,
         out SafeAccessTokenHandle token);
 
+    // Read-only diagnostic for the disposable owner's detached, intact Nginx tree.
+    // Do not request a grant, stage a receipt or launch an elevated worker.
+    internal static int CheckReadLock()
+    {
+        var tree = new NginxRetainedTree(PersonalNginxRetention.Parent);
+        var id = tree.Targets().Single();
+        var summary = tree.ReadReceipt(id).Tree;
+        var probe = new PersonalNginxInspection(new(id, summary.Revision, summary.Files,
+            summary.Directories, summary.Bytes, null), Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+        if (!PersonalNginxRetention.Inspect(probe)) return 65;
+        Console.WriteLine("PASS personal Helper verified the detached tree");
+        if (PersonalNginxRetention.Inspect(probe with { Target = probe.Target with { Bytes = summary.Bytes + 1 } })) return 68;
+        var sample = Path.Combine(tree.RetainedPath(id), "conf", "mime.types");
+        var stamp = tree.IdentifySharedFile(sample);
+        using (var held = File.Open(sample, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            tree.VerifySharedFile(sample, held.SafeFileHandle, stamp);
+            try
+            {
+                using var second = File.OpenRead(sample);
+                Console.WriteLine("SKIP second reader allowed on protected configuration, no exclusive read lock");
+                return 69;
+            }
+            catch (IOException e) when ((e.HResult & 0xffff) == 32) { }
+            if (PersonalNginxRetention.Inspect(probe)) return 66;
+            Console.WriteLine("PASS personal Helper refused inspection of exclusively held configuration");
+        }
+        if (!PersonalNginxRetention.Inspect(probe) || tree.ReadReceipt(id).Tree != summary) return 67;
+        Console.WriteLine("PASS original protected inventory accepted after release without UAC");
+        return 0;
+    }
+
     // The SSH service station cannot host a second interactive desktop. Use the
     // disposable owner's standard account token across all file and pipe awaits.
     internal static async Task<int> RunAsync(string sid, Guid first, Guid second)

@@ -57,6 +57,11 @@ if (args is ["--expiry-fixture-audit", var auditFile])
     WindowsExpiryFixture.AssertSuccessfulRead(auditFile);
     return;
 }
+if (args is ["--inspect-personal-nginx-retention"])
+{
+    Environment.ExitCode = WindowsPersonalNginxChecks.CheckReadLock();
+    return;
+}
 if (args is ["--personal-nginx-retention", var expectedSid, var firstPipe, var secondPipe])
 {
     Environment.ExitCode = await WindowsPersonalNginxChecks.RunAsync(expectedSid, Guid.ParseExact(firstPipe, "N"),
