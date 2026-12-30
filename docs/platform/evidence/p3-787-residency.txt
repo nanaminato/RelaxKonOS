@@ -1,0 +1,4 @@
+PASS: 100 repository generations reopen the same native worktree and protected accounts and run real Git status
+PASS: 100 repository ALCs are collected even while callers retain their completed credential request tasks
+PASS: 100 actual Git execution contexts are collectible without accumulated generations
+PASS: Git rejects duplicate retired build keys

@@ -892,3 +892,6 @@ p2-783-remove.txt -text whitespace=cr-at-eol
 p2-783-clean.txt -text whitespace=cr-at-eol
 p5-786-proxy.txt -text whitespace=cr-at-eol
 p5-786-clean.txt -text whitespace=cr-at-eol
+p3-787-quick1.txt -text whitespace=cr-at-eol
+p3-787-buildkit.txt -text whitespace=cr-at-eol
+p3-787-residency.txt -text whitespace=cr-at-eol

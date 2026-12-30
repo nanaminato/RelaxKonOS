@@ -1,0 +1,23 @@
+module 8c183acd301dff592283914d12e2e404de545f98fb08c56bf713d2fea002a3a3
+bundle: OK
+tests/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+PASS MB-03 HOST HTTPS: trust required and depth-one checkout [id]
+PASS MB-03 CONTAINER HTTPS: trust required and depth-one checkout [id]
+BuildKit version: v0.35.2
+Builder full HostConfig bytes: 1293
+PASS GIT BUILDKIT SUCCESS: [id]; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT HISTORY REMOVE receipt and no redispatch
+PASS GIT BUILDKIT HISTORY REMOVED receipt and no redispatch
+PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup
+PASS GIT BUILDKIT CANCEL: [id]; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT SOCKET: real CLI reached original engine, replacement listener received no cleanup connection
+PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent
+PASS GIT BUILDKIT CRASH RECOVERY: [id]; original receipt and dispatch gate
+PASS GIT BUILDKIT CRASH RECOVERY: [id]; original receipt and dispatch gate
+PASS GIT BUILDKIT NO REPLAY: 3 real dispatches, no restart cleanup dispatch
+PASS MB-03 PRIVATE DOCKER CLEANUP: dedicated container and network removed
+PASS isolated private BuildKit acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed
