@@ -24,7 +24,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
-/** Disposable emulator only. Raw codes and credentials never enter instrumentation arguments or results. */
+/** Dedicated test packages only. Raw codes and credentials never enter instrumentation arguments or results. */
 class CatalogHandoffReviewTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -37,29 +37,40 @@ class CatalogHandoffReviewTest {
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-(deployment|volume)-[a-f0-9]{32}")))
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
-        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val tablet = InstrumentationRegistry.getArguments().getString("tabletReview")
+        require(if (tablet == null) app.packageName == "app.relaxkonos.mobile.statelesscheck"
+                else tablet == "true" && android.os.Build.MODEL == "SM-X510" &&
+                    app.packageName == "app.relaxkonos.mobile.statelesscheck.tablet")
         val socket = LocalServerSocket(name)
         try {
             socket.accept().use { client ->
                 require(client.peerCredentials.uid in setOf(0, 2000))
                 client.soTimeout = 110_000
-                exercise(app, client, name)
+                exercise(app, client, name, tablet != null)
             }
         } finally { socket.close() }
     }
 
-    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String) {
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, tablet: Boolean) {
         val input = client.inputStream.bufferedReader()
         val output = client.outputStream.bufferedWriter()
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
         send(name)
         val host = input.readLine().split(' ')
-        require(host.size == 4 && host[0].toInt() in 1024..65535 && host[1] == "rktest" &&
-            host[3].matches(Regex("[A-Za-z0-9_-]{43}")))
-        val applicationId = UUID.fromString(host[2]).toString()
+        require(host.size == (if (tablet) 5 else 4) && host[0].toInt() in 1024..65535 && host[1] == "rktest" &&
+            host.last().matches(Regex("[A-Za-z0-9_-]{43}")))
+        if (tablet) require(host[2].matches(Regex("[A-F0-9]{64}")))
+        val applicationId = UUID.fromString(host[host.size - 2]).toString()
         val session = app.container.session
         val logged = runBlocking {
-            session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), host[1], host[3].toCharArray()) {}
+            val url = if (tablet) "https://127.0.0.1:" + host[0] else "http://10.0.2.2:" + host[0]
+            if (tablet) {
+                check(app.container.gateway.hostOperatingSystem(url) is ApiResult.Transport)
+                val tls = requireNotNull(ServerCertificateTrust.review(url))
+                check(tls.fingerprint == host[2] && tls.previous == null && tls.tunnelBinding == null)
+                ServerCertificateTrust.trust(tls)
+            }
+            session.login(ServerConnectionIdentityRules.direct(url), host[1], host.last().toCharArray()) {}
         }
         check(logged is ApiResult.Success)
         val owner = session.state.value as SessionState.Active

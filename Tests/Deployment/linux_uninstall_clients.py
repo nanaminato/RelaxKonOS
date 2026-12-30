@@ -40,7 +40,8 @@ def reserve_tablet(stack, directory=None):
 def android_target(device, kind):
     tablet = type(device) is int
     if tablet:
-        require(device > 0 and kind in ("certificate", "certificate-batch", "compose-tablet", "backup-tablet", "nginx", "inbound", "principal", "subscription",
+        require(device > 0 and kind in ("certificate", "certificate-batch", "compose-tablet", "backup-tablet",
+                                        "deployment-tablet", "volume-tablet", "nginx", "inbound", "principal", "subscription",
                                         "draft", "retire", "retire-uninstall"), "Invalid tablet handoff")
     else:
         require(isinstance(device, str) and re.fullmatch(r"emulator-[0-9]+", device), "Invalid emulator")
@@ -67,13 +68,13 @@ def android_target(device, kind):
 
 
 def android_client(stack, device, port, target, password, kind):
-    tablet_batch = type(device) is int and kind in ("compose", "backup")
-    adb, android, runner, extras = android_target(device, kind + "-tablet" if tablet_batch else kind)
+    tablet_relay = type(device) is int and kind in ("compose", "backup", "deployment", "volume")
+    adb, android, runner, extras = android_target(device, kind + "-tablet" if tablet_relay else kind)
     name = "rk-" + ("inbound" if kind in ("principal", "subscription", "draft", "retire", "retire-uninstall") else kind) + "-" + secrets.token_hex(16)
     local = android("forward", "tcp:0", "localabstract:" + name)
     require(local.isdigit() and 1024 <= int(local) <= 65535, "No Android control socket")
     stack.callback(android, "forward", "--remove", "tcp:" + local)
-    if tablet_batch or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
+    if tablet_relay or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
         android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
         stack.callback(android, "reverse", "--remove", f"tcp:{port}")
     if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
@@ -100,7 +101,7 @@ def android_client(stack, device, port, target, password, kind):
     else:
         case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest#linuxSystem"
         pipe = "composePipe"
-    timeout = 160 if tablet_batch or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90
+    timeout = 160 if tablet_relay or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90
     stream, send, finish = instrument(stack, adb, android, runner, extras, case, pipe, name, local, timeout)
     send(str(port).encode() + b" " + target + b" " + password + b"\n")
     return stream, send, finish
@@ -251,7 +252,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             elif kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
                 pattern = rb"[A-F0-9]{64} " + (kind.encode() + b":1" if kind in ("retire", "retire-uninstall") else identifier)
             elif kind in ("deployment", "volume"):
-                pattern = identifier
+                pattern = (rb"[A-F0-9]{64} " if tablet_transport else b"") + identifier
             elif kind == "compose":
                 pattern = (rb"[A-F0-9]{64} rkhttp[a-f0-9]{32},rkhttp[a-f0-9]{32}" if tablet_transport
                            else rb"rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?")
@@ -314,7 +315,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
                 require(re.fullmatch(rb"uplan-[a-f0-9]{32}( bkm-[a-f0-9]{64}){2}", pair)
                         and len(set(pair.split())) == 3, "Invalid bookmark approval")
             elif kind == "deployment":
-                require(re.fullmatch(b"uplan-[a-f0-9]{32} dpl-" + target.replace(b"-", b"") + b"-[a-f0-9]{64}", pair),
+                require(re.fullmatch(b"uplan-[a-f0-9]{32} dpl-" + target.split()[-1].replace(b"-", b"") + b"-[a-f0-9]{64}", pair),
                         "Invalid retained deployment approval")
             elif kind == "backup":
                 names = target.split()[-1].replace(b"-", b"").split(b",")

@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import runpy
 import secrets
+import ssl
 import shutil
 import sqlite3
 import subprocess
@@ -177,7 +178,7 @@ def exercise(api, params):
     return handoff
 
 
-def verify(program, data, identity, pid, remove, install, receive_approval, confirm_client_closed):
+def verify(program, data, identity, pid, remove, install, receive_approval, confirm_client_closed, bootstrap, tablet_pin):
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('ps', '-aq') and not docker('volume', 'ls', '-q')
@@ -200,8 +201,10 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     def restart():
         subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=15)
         subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=40)
+        tls = ssl.create_default_context(cadata=bootstrap()) if bootstrap else None
         for _ in range(200):
-            client = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+            client = (http.client.HTTPSConnection('127.0.0.1', 5000, timeout=2, context=tls) if tls
+                      else http.client.HTTPConnection('127.0.0.1', 5000, timeout=2))
             try:
                 client.request('GET', '/healthz')
                 if client.getresponse().status == 200:
@@ -286,10 +289,14 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     else:
         print('PASS installed service retained a real single-service template and named volume', flush=True)
 
+    def login():
+        # The volume review happens after reinstall, so resolve the current certificate here.
+        return password + ' ' + (tablet_pin() + ' ' if bootstrap else '') + aid
+
     flag = Path('/opt/test-deployment-client')
     volume_test = Path('/opt/test-deployment-volume').is_file()
     if flag.is_file() and not volume_test:
-        plan, code = receive_approval(flag.read_text(), password+' '+aid, 140)
+        plan, code = receive_approval(flag.read_text(), login(), 140)
         assert re.fullmatch('uplan-[a-f0-9]{32}', plan)
     else:
         grant = session(aid=aid)
@@ -386,7 +393,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         for name in copies:
             (default/name).unlink()
         print('PASS custom deployment root retired only the selected instance and preserved default ledgers', flush=True)
-    assert install() == identity
+    assert install(tls=bool(bootstrap)) == identity
     if custom or separate:
         configure_storage()
         restart()
@@ -409,7 +416,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         print('PASS all three grants individually refused replay before shutdown', flush=True)
     print('PASS restored original installation identity, scoped removal receipt, retained volume and refused replay', flush=True)
     if volume_test:
-        removed, = receive_approval(flag.read_text(), password+' '+aid, 38, count=1)
+        removed, = receive_approval(flag.read_text(), login(), 38, count=1)
         assert re.fullmatch('uplan-[a-f0-9]{32}', removed) and removed != plan
         assert not location.exists() and not docker('volume', 'ls', '-q')
         restart()

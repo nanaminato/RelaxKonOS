@@ -65,7 +65,7 @@ def check_joint_session():
     print("PASS failed tablet check releases desktop teardowns and remains a failure")
 
 
-def check_tablet_batch(kind, case, wire):
+def check_tablet_relay(kind, case, wire):
     commands = []
     sent = []
 
@@ -103,9 +103,11 @@ def check_exclusive_tablet():
 
 def main():
     check_exclusive_tablet()
+    for kind in ("deployment", "volume"):
+        check_tablet_relay(kind, "Catalog", b"5011 rktest pin records private\n")
     check_joint_session()
-    check_tablet_batch("compose", "Compose", b"5011 pin records private\n")
-    check_tablet_batch("backup", "Backup", b"5011 rktest pin records private\n")
+    check_tablet_relay("compose", "Compose", b"5011 pin records private\n")
+    check_tablet_relay("backup", "Backup", b"5011 rktest pin records private\n")
     adb, _, runner, flags = target(7)
     assert adb == ["adb", "-t", "7"] and ".tablet.test/" in runner
     assert flags == ["--user", "0", "-e", "tabletReview", "true"]

@@ -496,11 +496,13 @@ if deployment_fixture.is_file():
     subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
 tablet_compose = Path('/opt/test-compose-tablet').is_file()
 tablet_backup = Path('/opt/test-backup-tablet').is_file()
-identity = install(tls=receiving or certificate_removal or tablet_compose or tablet_backup)
+tablet_deployment = Path('/opt/test-deployment-tablet').is_file()
+identity = install(tls=receiving or certificate_removal or tablet_compose or tablet_backup or tablet_deployment)
 if deployment_fixture.is_file():
     import runpy
     runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install,
-                                                     receive_approval, confirm_client_closed)
+                                                     receive_approval, confirm_client_closed,
+                                                     tablet_bootstrap if tablet_deployment else None, tablet_pin)
     sys.exit(0)
 if certificate_removal:
     import secrets

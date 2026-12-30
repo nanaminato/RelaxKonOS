@@ -39,6 +39,11 @@ elif [[ $# == 5 && ( $4 == --compose-batch-desktop || $4 == --compose-batch-andr
     batch_compose=1
     set -- "$1" "$2" "$3" "--compose-${4##*-}" "$5"
 fi
+tablet_deployment=0
+if [[ $# == 5 && ( $4 == --deployment-tablet || $4 == --deployment-volume-tablet ) ]]; then
+    tablet_deployment=1
+    set -- "$1" "$2" "$3" "${4%-tablet}-android" "$5"
+fi
 batch_deployment=0
 if [[ ${4:-} == --deployment-batch-uninstall ]]; then
     batch_deployment=1
@@ -284,6 +289,10 @@ else
             capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN,CAP_BPF)
             # Create a daemon and registry entirely inside the boot's private network.
             cp "$(dirname "$0")/linux_system_deployment_live.py" "$root/opt/"
+            if (( tablet_deployment )); then
+                install -D -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
+                touch "$root/opt/test-deployment-tablet"
+            fi
             if [[ $batch_deployment == 1 ]]; then
                 touch "$root/opt/test-deployment-batch"
             fi

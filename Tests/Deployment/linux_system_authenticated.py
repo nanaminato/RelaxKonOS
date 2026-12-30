@@ -26,8 +26,10 @@ def bootstrap_context(cfg):
 
 
 # Even anonymous route checks before the login prompt use this bootstrap.
-if Path("/opt/test-compose-tablet").is_file() or Path("/opt/test-backup-tablet").is_file():
-    if Path("/opt/test-backup-tablet").is_file():
+if any(Path(f"/opt/test-{kind}-tablet").is_file() for kind in ("compose", "backup", "deployment")):
+    if Path("/opt/test-deployment-tablet").is_file():
+        assert sys.argv[3:] == ["--deployment-uninstall"]
+    elif Path("/opt/test-backup-tablet").is_file():
         assert sys.argv[3:] == ["--backup-removal"]
     else:
         assert sys.argv[3:] in (["--compose-retain"], ["--compose-discard"])
