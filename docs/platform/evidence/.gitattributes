@@ -971,3 +971,7 @@ p3-822-postgresql.txt -text whitespace=cr-at-eol
 p3-822-denied.txt -text whitespace=cr-at-eol
 p3-822-mysql.txt -text whitespace=cr-at-eol
 p3-822-uninstall.txt -text whitespace=cr-at-eol
+p5-823-system.txt -text whitespace=cr-at-eol
+p5-823-user.txt -text whitespace=cr-at-eol
+p5-823-system-live.txt -text whitespace=cr-at-eol
+p5-823-live.txt -text whitespace=cr-at-eol

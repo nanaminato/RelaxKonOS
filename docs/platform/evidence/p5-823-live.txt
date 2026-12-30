@@ -1,0 +1,7 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser fsync EIO after real database directory removal, snapshot and identity intact, purge failure receipt uplan-82bc43415e9040e09dc36c96f872ce07
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser original installation and keys, three database markers and quick_check verified after reinstall
+PASS LinuxUser subsequent confirmed purge completed with independent file intact
