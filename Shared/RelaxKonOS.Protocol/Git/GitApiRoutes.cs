@@ -54,6 +54,7 @@ public static class GitApiRoutes
     public const string Stage = $"/{V1}/git/worktrees/{{id}}/stage";
     public const string Unstage = $"/{V1}/git/worktrees/{{id}}/unstage";
     public const string Builds = $"/{V1}/git/builds";
+    public const string BuildOperation = Builds + "/{id:guid}";
     public const string BuildCredentials = Builds + "/credentials";
     public const string BuildCredentialRemovalReview = BuildCredentials + "/{credentialId:guid}/removal/review";
     public const string BuildCredentialRemovalApply = BuildCredentials + "/{credentialId:guid}/removal/apply";

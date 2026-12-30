@@ -57,6 +57,11 @@ internal static class GitCapabilityChecks
         if ((await git.ListFavoritesAsync()).Count != 0) throw new InvalidOperationException("Unexpected test repository.");
         await RejectAsync<UnauthorizedAccessException>(() => git.AddFavoriteAsync(new("wt_test", "name")));
         await RejectAsync<UnauthorizedAccessException>(() => git.RemoveFavoriteAsync("fav_test", "revision"));
+        await RejectAsync<UnauthorizedAccessException>(() => git.ListBuildHistoryAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => git.GetBuildOperationAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => git.ReviewBuildHistoryRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => git.ApplyBuildHistoryRemovalAsync(null!));
+        await RejectAsync<UnauthorizedAccessException>(() => git.GetBuildHistoryRemovalReceiptAsync("invalid"));
         await RejectAsync<UnauthorizedAccessException>(() => git.ListBuildCredentialsAsync());
         await RejectAsync<UnauthorizedAccessException>(() => git.ReviewBuildCredentialRemovalAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => git.GetBuildCredentialRemovalReceiptAsync("invalid"));
@@ -75,6 +80,7 @@ internal static class GitCapabilityChecks
         await git.RemoveFavoriteAsync(favorite.FavoriteId, favorite.Revision);
         await git.DeleteCredentialAccountAsync("account");
         await BuildCredentialsAsync(git, transport);
+        await BuildHistoryAsync(git, transport);
         transport.BeforeResponse = () => session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
@@ -97,7 +103,7 @@ internal static class GitCapabilityChecks
                 var strings = labels.RootElement.GetProperty("Strings");
                 string Expected(string key) => key.StartsWith("git.", StringComparison.Ordinal)
                     ? strings.GetProperty(key).GetString()! : LocalizedText.Get(key);
-                if (!Expected("git.build.confirm").Contains("{2}") || string.IsNullOrWhiteSpace(Expected("git.build.lookup")))
+                if (!Expected("git.history.confirmBuild").Contains("{4}") || !Expected("git.build.confirm").Contains("{2}") || string.IsNullOrWhiteSpace(Expected("git.build.lookup")))
                     throw new InvalidOperationException($"Missing Git credential labels for {culture}.");
                 navigation.Request = null;
                 navigation.SettingsApp = null;
@@ -237,6 +243,74 @@ internal static class GitCapabilityChecks
         Console.WriteLine("PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation");
     }
 
+    private static async Task BuildHistoryAsync(IServerGit git, GitTransport transport)
+    {
+        var id = Guid.NewGuid();
+        var item = new GitBuildOperationDto(id, "https://example.invalid/source.git", "refs/heads/main",
+            new string('a', 40), ".", "Dockerfile", "succeeded", null, "image", "id", DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow, ["internal-log"]);
+        var plan = $"uplan-{Guid.NewGuid():N}";
+        var review = new GitHistoryRemovalReview(plan, GitHistoryRemovalReview.Target, id, DateTimeOffset.UtcNow.AddMinutes(2), "proof");
+        var receipt = new GitHistoryRemovalReceipt(plan, review.DataId, id);
+        var submits = 0;
+        var confirmations = 0;
+        var running = true;
+        var lookups = 0;
+        static HttpResponseMessage Ok(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+        transport.BuildRoute = async request =>
+        {
+            var builds = GitApiRoutes.Builds;
+            var path = request.RequestUri!.PathAndQuery;
+            if (request.Method == HttpMethod.Get && path == builds) return Ok(new[] { item });
+            if (request.Method == HttpMethod.Get && path == $"{builds}/{id:D}")
+                return Ok(running ? item with { State = "running", FinishedAt = null } : item);
+            if (request.Method == HttpMethod.Post && path == $"{builds}/{id:D}/removal/review") return Ok(review);
+            if (request.Method == HttpMethod.Post && path == $"{builds}/{id:D}/removal/apply")
+            {
+                var payload = await request.Content!.ReadFromJsonAsync<GitHistoryRemovalRequest>();
+                if (payload != new GitHistoryRemovalRequest(review, review.DataId, id))
+                    throw new InvalidOperationException("Wrong build history approval.");
+                submits++;
+                throw new HttpRequestException("Lost response");
+            }
+            if (request.Method == HttpMethod.Get && path == $"{builds}/history/removal/receipts/{plan}")
+            {
+                lookups++;
+                return Ok(receipt);
+            }
+            throw new InvalidOperationException("Unexpected build history route.");
+        };
+        var vm = new GitClientViewModel(git, key => key == "git.history.confirmBuild" ? "{0} {1} {2} {3} {4}" : key);
+        vm.ShowConfirmAsync = message =>
+        {
+            if (message != $"{id} {item.RepositoryUrl} {item.Reference} {item.CommitSha} {plan}")
+                throw new InvalidOperationException("Wrong history confirmation.");
+            if (++confirmations == 1) vm.BuildOperationId = Guid.NewGuid().ToString();
+            return Task.FromResult(true);
+        };
+        await vm.LoadBuildHistoryCommand.ExecuteAsync(null);
+        vm.SelectedBuild = vm.RecentBuilds.Single();
+        if (vm.BuildOperationId != id.ToString() || vm.SelectedBuild.Label.Contains("internal-log"))
+            throw new InvalidOperationException("Unexpected history list.");
+        await vm.RemoveBuildHistoryCommand.ExecuteAsync(null);
+        if (confirmations != 0 || submits != 0 || vm.BuildHistoryMessage != "git.history.unavailable")
+            throw new InvalidOperationException("Running build reached confirmation.");
+        running = false;
+        await vm.RemoveBuildHistoryCommand.ExecuteAsync(null);
+        if (vm.SelectedBuild != null || confirmations != 1 || submits != 0)
+            throw new InvalidOperationException("Target changed while confirming.");
+        vm.BuildOperationId = id.ToString();
+        await vm.RemoveBuildHistoryCommand.ExecuteAsync(null);
+        if (submits != 1 || vm.HistoryReceiptPlan != plan || vm.BuildHistoryMessage != "git.build.unknown")
+            throw new InvalidOperationException("Lost history receipt was not recoverable.");
+        await vm.LookupHistoryReceiptCommand.ExecuteAsync(null);
+        if (lookups != 1 || submits != 1 || vm.RecentBuilds.Count != 0 || vm.BuildOperationId.Length != 0 ||
+            vm.BuildHistoryMessage != "git.history.removedBuild" || vm.BuildHistoryBusy)
+            throw new InvalidOperationException("Incorrect history receipt recovery.");
+        transport.BuildRoute = null;
+        Console.WriteLine("PASS Git build history by ID, running or changed target refused and lost receipt recovered without a second apply");
+    }
+
     private sealed class GitTransport : HttpMessageHandler
     {
         public int Calls { get; private set; }
@@ -250,7 +324,7 @@ internal static class GitCapabilityChecks
                 throw new InvalidOperationException("The Git SDK used an unexpected authenticated connection.");
 
             var path = request.RequestUri.AbsolutePath;
-            if (BuildRoute is not null && path.StartsWith(GitApiRoutes.BuildCredentials, StringComparison.Ordinal))
+            if (BuildRoute is not null && path.StartsWith(GitApiRoutes.Builds, StringComparison.Ordinal))
                 return BuildRoute(request);
             var snapshot = new GitWorktreeSnapshot("wt_" + new string('a', 48), "/private/project", "project",
                 GitHeadKind.Unborn, "main", null, null, new string('c', 64), new string('d', 64),

@@ -28,6 +28,11 @@ public interface IServerGit
     Task<GitCredentialRemovalReview> ReviewBuildCredentialRemovalAsync(Guid credentialId, CancellationToken cancellationToken = default);
     Task<GitCredentialRemovalReceipt> ApplyBuildCredentialRemovalAsync(GitCredentialRemovalRequest request, CancellationToken cancellationToken = default);
     Task<GitCredentialRemovalReceipt?> GetBuildCredentialRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<GitBuildOperationDto>> ListBuildHistoryAsync(CancellationToken cancellationToken = default);
+    Task<GitBuildOperationDto?> GetBuildOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
+    Task<GitHistoryRemovalReview> ReviewBuildHistoryRemovalAsync(Guid operationId, CancellationToken cancellationToken = default);
+    Task<GitHistoryRemovalReceipt> ApplyBuildHistoryRemovalAsync(GitHistoryRemovalRequest request, CancellationToken cancellationToken = default);
+    Task<GitHistoryRemovalReceipt?> GetBuildHistoryRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitCredentialAccountDto>> ListCredentialAccountsAsync(CancellationToken cancellationToken = default);
     Task<GitCredentialAccountDto> SaveCredentialAccountAsync(GitCredentialAccountRequest request, CancellationToken cancellationToken = default);
     Task<bool> DeleteCredentialAccountAsync(string accountId, CancellationToken cancellationToken = default);

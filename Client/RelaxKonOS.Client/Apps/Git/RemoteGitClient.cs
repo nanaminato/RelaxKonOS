@@ -67,6 +67,23 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
             ? TrySendAsync<GitCredentialRemovalReceipt>(GitApiRoutes.BuildCredentialRemovalReceipt.Replace("{planId}", planId), cancellationToken)
             : throw new ArgumentException("Invalid removal plan.", nameof(planId));
 
+    public Task<IReadOnlyList<GitBuildOperationDto>> ListBuildHistoryAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<IReadOnlyList<GitBuildOperationDto>>(HttpMethod.Get, GitApiRoutes.Builds, null, cancellationToken);
+
+    public Task<GitBuildOperationDto?> GetBuildOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        TrySendAsync<GitBuildOperationDto>(GitApiRoutes.BuildOperation.Replace("{id:guid}", operationId.ToString("D")), cancellationToken);
+
+    public Task<GitHistoryRemovalReview> ReviewBuildHistoryRemovalAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        SendAsync<GitHistoryRemovalReview>(HttpMethod.Post, GitApiRoutes.BuildHistoryRemovalReview.Replace("{operationId:guid}", operationId.ToString("D")), null, cancellationToken);
+
+    public Task<GitHistoryRemovalReceipt> ApplyBuildHistoryRemovalAsync(GitHistoryRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<GitHistoryRemovalReceipt>(HttpMethod.Post, GitApiRoutes.BuildHistoryRemovalApply.Replace("{operationId:guid}", request.ConfirmedOperationId.ToString("D")), request, cancellationToken);
+
+    public Task<GitHistoryRemovalReceipt?> GetBuildHistoryRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
+        GitApiRoutes.IsBuildRemovalPlan(planId)
+            ? TrySendAsync<GitHistoryRemovalReceipt>(GitApiRoutes.BuildHistoryRemovalReceipt.Replace("{planId}", planId), cancellationToken)
+            : throw new ArgumentException("Invalid removal plan.", nameof(planId));
+
     public Task<IReadOnlyList<GitCredentialAccountDto>> ListCredentialAccountsAsync(CancellationToken cancellationToken = default)
         => SendAsync<IReadOnlyList<GitCredentialAccountDto>>(HttpMethod.Get, GitApiRoutes.CredentialAccounts, null, cancellationToken);
     public Task<GitCredentialAccountDto> SaveCredentialAccountAsync(GitCredentialAccountRequest request, CancellationToken cancellationToken = default)

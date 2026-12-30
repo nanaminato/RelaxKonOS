@@ -73,6 +73,21 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     public Task<GitCredentialRemovalReceipt?> GetBuildCredentialRemovalReceiptAsync(string planId, CancellationToken cancellationToken) =>
         ManageAsync(token => Client.GetBuildCredentialRemovalReceiptAsync(planId, token), cancellationToken);
 
+    public Task<IReadOnlyList<GitBuildOperationDto>> ListBuildHistoryAsync(CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.ListBuildHistoryAsync(token), cancellationToken);
+
+    public Task<GitBuildOperationDto?> GetBuildOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.GetBuildOperationAsync(operationId, token), cancellationToken);
+
+    public Task<GitHistoryRemovalReview> ReviewBuildHistoryRemovalAsync(Guid operationId, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.ReviewBuildHistoryRemovalAsync(operationId, token), cancellationToken);
+
+    public Task<GitHistoryRemovalReceipt> ApplyBuildHistoryRemovalAsync(GitHistoryRemovalRequest request, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.ApplyBuildHistoryRemovalAsync(request, token), cancellationToken);
+
+    public Task<GitHistoryRemovalReceipt?> GetBuildHistoryRemovalReceiptAsync(string planId, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.GetBuildHistoryRemovalReceiptAsync(planId, token), cancellationToken);
+
     public Task<IReadOnlyList<GitCredentialAccountDto>> ListCredentialAccountsAsync(CancellationToken cancellationToken) =>
         ManageAsync(token => Client.ListCredentialAccountsAsync(token), cancellationToken);
 

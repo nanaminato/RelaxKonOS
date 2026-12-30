@@ -95,7 +95,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
     {
         var result = await presenter.ShowDialogAsync<bool?>(owner, localize("git.dialog.confirm"),
             dialog => BuildConfirmDialog(message, dialog),
-            new RelaxKonOS.Core.Primitives.Size(400, 180));
+            message.Contains('\n') ? new RelaxKonOS.Core.Primitives.Size(540, 320) : new RelaxKonOS.Core.Primitives.Size(400, 180));
         return result ?? false;
     }
 

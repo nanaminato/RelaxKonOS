@@ -44,6 +44,32 @@
                         <SelectableTextBlock Text="{Binding BuildCredentialMessage}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Expander>
+                <Expander Header="{loc:Loc git.history.builds}" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="8" IsEnabled="{Binding !BuildHistoryBusy}">
+                        <TextBlock Text="{loc:Loc git.history.scopeBuilds}" TextWrapping="Wrap" />
+                        <Button Content="{loc:Loc git.history.refreshBuilds}" Command="{Binding LoadBuildHistoryCommand}" />
+                        <ComboBox ItemsSource="{Binding RecentBuilds}" SelectedItem="{Binding SelectedBuild, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc git.history.builds}"
+                                  PlaceholderText="{loc:Loc git.history.recentBuilds}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{ReflectionBinding Label}" TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox Text="{Binding BuildOperationId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     PlaceholderText="{loc:Loc git.history.operationId}" AutomationProperties.Name="{loc:Loc git.history.operationId}" />
+                            <Button Grid.Column="1" Command="{Binding RemoveBuildHistoryCommand}" Content="{loc:Loc git.build.remove}" />
+                        </Grid>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox Text="{Binding HistoryReceiptPlan, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     PlaceholderText="{loc:Loc git.build.plan}" AutomationProperties.Name="{loc:Loc git.build.plan}" />
+                            <Button Grid.Column="1" Command="{Binding LookupHistoryReceiptCommand}" Content="{loc:Loc git.build.lookup}" />
+                        </Grid>
+                        <SelectableTextBlock Text="{Binding BuildHistoryMessage}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Expander>
                 <WrapPanel ItemSpacing="8" LineSpacing="6">
                     <Button Command="{Binding SearchWorktreesCommand}" IsEnabled="{Binding !IsSearching}" Content="{loc:Loc git.discovery.start}" />
                     <Button Command="{Binding CancelDiscoveryCommand}" IsVisible="{Binding IsSearching}" Content="{loc:Loc git.discovery.cancel}" />
