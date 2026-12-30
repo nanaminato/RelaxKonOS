@@ -2239,6 +2239,24 @@ function Test-ManagedNginxUninstall {
                 if (!$siteLeaves.create.id -or !$siteLeaves.update.id -or $siteLeaves.create.id -eq $siteLeaves.update.id -or
                     $siteLeaves.create.fingerprintSha256 -ceq $siteLeaves.update.fingerprintSha256) { throw 'Expected two distinct leaves.' }
                 Write-Output 'PASS WindowsSystem issued two distinct managed leaves for the same published host'
+                Grant-Access CertificateCreateSelfSigned 'certificates/self-signed'
+                $conflict = Invoke-CertificateFixtureRequest POST 'certificates/self-signed' @{
+                    domains=@('create.example.test','collision.example.test');validityDays=7
+                } 202 ([guid]::NewGuid())
+                if (!$conflict.certificateId -or !$conflict.operationId -or
+                    $conflict.certificateId -in @($siteLeaves.create.id,$siteLeaves.update.id)) { throw 'Invalid conflicting request.' }
+                $siteLeaves.conflict = $conflict
+            }
+            $failed = $siteLeaves.conflict
+            Wait-CertificateFixtureOperation $failed.certificateId $failed.operationId 'certificate.primary_domain_conflict'
+            Invoke-CertificateFixtureRequest GET "certificates/$($failed.certificateId)" $null 404
+            if (Test-Path -LiteralPath "$data\server\managed-certificates\$($failed.certificateId)") {
+                throw 'Failed registration left a material directory.'
+            }
+            if ($Remove) {
+                Write-Output 'PASS WindowsSystem same failed operation after Core replacements, missing by ID and on disk with empty inventory'
+            } else {
+                Write-Output 'PASS WindowsSystem duplicate primary domain refused before publishing files, failed certificate ID returned 404'
             }
         } finally { $http.Dispose() }
     }

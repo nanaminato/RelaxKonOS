@@ -809,7 +809,7 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 
 要覆盖真实监听站点的发布、更新和撤回，单独改用 `-ExerciseNginxPublicationRecoveryOnly`。要求测试虚拟机有一个本机非回环 IPv4 地址。此项会在动态端口创建 IPv4 通配监听，启动前将 Nginx HTTP 访问限制为 127.0.0.1，仅提供随机测试标记。脚本分别通过回环和本机网卡地址检查正文及 403 拒绝，不改变防火墙。每次交接期间均会终止测试 Core，更新时额外独占暂存文件，检查未确认状态和原文件，释放后再重启 Core。最后核对站点端口关闭和回环对照站点存活。系统事件日志须记录三次 Core 异常退出（7031）和 60 秒重启延迟。脚本在默认卸载的独立性检查处暂停，跨过最后一次重启时间，对六个服务采样，要求全部已禁用、停止且进程号为零。
 
-要验证证书库绑定，改用 `-ExerciseNginxCertificatePublicationOnly`。需要同目录下的 `WindowsCertificateFixtureClient.ps1`，系统版隔离机的 TCP 443 必须空闲。脚本沿用上述访问限制，额外启用 HTTPS 通配监听，使用自签名测试证书。为避免主域名唯一约束，两张证书分别以 `create.example.test` 和 `update.example.test` 为主域名，均覆盖 `published.example.test`。发布、更新均在重启后核对原站点记录中的证书 ID 和实际 SNI 握手的 SHA-256 指纹。撤回后检查 443 已关闭，按各自评审修订删除两张测试证书。不要在生产主机运行。
+要验证证书库绑定，改用 `-ExerciseNginxCertificatePublicationOnly`。需要同目录下的 `WindowsCertificateFixtureClient.ps1`，系统版隔离机的 TCP 443 必须空闲。脚本沿用上述访问限制，额外启用 HTTPS 通配监听，使用自签名测试证书。为避免主域名唯一约束，两张证书分别以 `create.example.test` 和 `update.example.test` 为主域名，均覆盖 `published.example.test`。额外用第一个主域名发起冲突签发，核对失败回执、按 ID 读取 404 和未创建证书目录，删除两张有效证书后再核对同一失败操作。发布、更新均在重启后核对原站点记录中的证书 ID 和实际 SNI 握手的 SHA-256 指纹。撤回后检查 443 已关闭，按各自评审修订删除两张测试证书。不要在生产主机运行。
 
 同样条件下改用 `-ExerciseNginxBookmarkOnly`，用真实运行的回环站点和一条临时账号书签检查联合卸载。先默认卸载并重装，核对站点与书签均保留。然后撤销一份授权，确认即使显式选中 Nginx 也不得进入停服。另签一份授权，验证站点保留仍阻止平台清空。使用有效授权和 `-RemoveComponents nginx` 保留卸载，核对第 4、5 阶段处理软件并核实回执后才进入第 6 阶段。重装后验证书签回执、内容、重放拒绝及保留站点。
 
