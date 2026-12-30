@@ -14,6 +14,7 @@ using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.Server.Storage;
 
 internal static class CatalogUpdateChecks
 {
@@ -213,12 +214,19 @@ internal static class CatalogUpdateChecks
             Check(staleDeploy.StatusCode == HttpStatusCode.Conflict && operations.Read().Length == 0, "Ordinary revision submission must atomically reject stale definition ticks before queueing.");
         using (var bypass = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.Deploy(app.Id), new DeployApplicationRequest(new(ImageReference: target.ImageReference), before.UpdatedAt, true), RelaxKonOsJsonOptions.Default))
             Check(bypass.StatusCode == HttpStatusCode.Conflict && operations.Read().Length == 0, "Generic deployment cannot bypass the catalog upgrade gate.");
+        using (LocalEngineWrites.TryBuild() ?? throw new Exception("Git admission failed before catalog update"))
+        using (var busy = await http.PostAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default))
+            Check(busy.StatusCode == HttpStatusCode.Conflict && operations.Read().Length == 0 &&
+                catalog.Find(app.Id) == before && !controlled.Started.Task.IsCompleted,
+                "A conflict must leave the application and operation key untouched.");
         DeploymentOperationDto queued;
         using (var accepted = await http.PostAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) {
             Check(accepted.StatusCode == HttpStatusCode.Accepted, "Confirmed exact update must queue a durable operation.");
             queued = (await accepted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default))!;
         }
         await controlled.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        LocalEngineWriteChecks.DenyBuild();
+        Console.WriteLine("PASS deployment update 409 without allocation, original key accepted, active worker blocks Git");
         Check(catalog.Find(app.Id) == before && operations.Read().Length == 1 && manager.CatalogUpdatePreview(app.Id, target.Version).Blockers.Contains(ApplicationDeploymentProblemCodes.ResourceConflict),
             "Queueing and failed preflight must not mark the template activated.");
         using (var replay = await http.PostAsJsonAsync(route, request, RelaxKonOsJsonOptions.Default)) Check((await replay.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default))!.OperationId == queued.OperationId, "Same key must return the original operation.");
@@ -309,7 +317,18 @@ internal static class CatalogUpdateChecks
         operations.Update(pending.Operation.OperationId, current => current with { State = DeploymentOperationState.Running,
             Stage = DeploymentStage.Creating, StartedAt = DateTimeOffset.UtcNow }, "test-dispatched");
         var callCount = controlled.Calls.Count;
-        await coordinator.StartAsync(default);
+        using (LocalEngineWrites.TryBuild() ?? throw new Exception("Unexpected writer before recovery"))
+        {
+            await coordinator.StartAsync(default).WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.Delay(650);
+            Check(coordinator.Get(pending.Operation.OperationId)!.State == DeploymentOperationState.Running
+                && controlled.Calls.Count == callCount, "Busy recovery must preserve the original responsibility.");
+            Expect(() => coordinator.Start(reinstall, "catalog-test", "blocked-reinstall"), ApplicationDeploymentProblemCodes.ResourceConflict);
+        }
+        using (var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+            while (coordinator.Get(pending.Operation.OperationId)!.State == DeploymentOperationState.Running)
+                await Task.Delay(20, wait.Token);
+        Console.WriteLine("PASS deferred recovery kept original active receipt during build, then reconciled without redispatch");
         Check(coordinator.Start(reinstall, "catalog-test", "original-reinstall").OperationId == pending.Operation.OperationId
             && coordinator.Get(pending.Operation.OperationId)!.RecoveryProblemCode == ApplicationDeploymentService.RetainedOutcomeUnknown
             && controlled.Calls.Count == callCount,
@@ -407,6 +426,11 @@ internal static class CatalogUpdateChecks
             Check(refused.StatusCode == HttpStatusCode.Conflict && catalog.FindByName(request.Name) is null
                 && compose.ManagedDeployCalls == 0, "Server-side Compose parser rejection must precede allocation and dispatch.");
         compose.ManagedPreviewProblem = null;
+        using (LocalEngineWrites.TryBuild() ?? throw new Exception("Unexpected writer before install"))
+        using (var busy = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default))
+            Check(busy.StatusCode == HttpStatusCode.Conflict && catalog.FindByName(request.Name) is null &&
+                compose.ManagedDeployCalls == 0, "Git conflict must precede catalog allocation.");
+        Console.WriteLine("PASS Git conflict before template allocation, no Compose dispatch");
         using var response = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.CatalogInstall, request, RelaxKonOsJsonOptions.Default);
         if (response.StatusCode != HttpStatusCode.Accepted)
             throw new InvalidOperationException($"Managed catalog install returned {(int)response.StatusCode}. {await response.Content.ReadAsStringAsync()}");

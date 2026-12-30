@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.Storage;
 using System.Collections.Concurrent;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.Docker;
@@ -28,6 +29,11 @@ internal sealed class ApplicationDeploymentCoordinator(
     private readonly ConcurrentDictionary<Guid, Task> _running = new();
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource> _pendingInstallReceipts = new();
     private bool _ready;
+    private readonly CancellationTokenSource _stopRecovery = new();
+    private Task _recovery = Task.CompletedTask;
+
+    internal static IDisposable RequireEngine() => LocalEngineWrites.TryChange()
+        ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
 
     /// <summary>
     /// Queues one operation, or returns the operation already bound to this idempotency key. The same
@@ -64,24 +70,37 @@ internal sealed class ApplicationDeploymentCoordinator(
                 if (_running.Count >= Math.Max(1, options.MaximumConcurrentOperations))
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
 
-                var entry = operations.Create(application.Id, application.Name, request.Kind, actor, key, fingerprint,
-                    ApplicationDeploymentService.Resources(application.Id), out var created);
-                if (created)
+                var admission = RequireEngine();
+                var transferred = false;
+                try
                 {
-                    var retainedLifecycle = request.Kind == DeploymentOperationKind.Reinstall
-                        || request.Kind == DeploymentOperationKind.Delete && application.CatalogTemplateId is not null;
-                    var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
-                    TaskCompletionSource? receipt = null;
-                    if (request.ManagedComposeInstall || awaitInstallReceipt)
+                    var entry = operations.Create(application.Id, application.Name, request.Kind, actor, key, fingerprint,
+                        ApplicationDeploymentService.Resources(application.Id), out var created);
+                    if (created)
                     {
-                        receipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                        _pendingInstallReceipts[entry.Operation.OperationId] = receipt;
+                        var retainedLifecycle = request.Kind == DeploymentOperationKind.Reinstall
+                            || request.Kind == DeploymentOperationKind.Delete && application.CatalogTemplateId is not null;
+                        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
+                        TaskCompletionSource? receipt = null;
+                        if (request.ManagedComposeInstall || awaitInstallReceipt)
+                        {
+                            receipt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                            _pendingInstallReceipts[entry.Operation.OperationId] = receipt;
+                        }
+                        _cancellations[entry.Operation.OperationId] = cancellation;
+                        _running[entry.Operation.OperationId] = Task.Run(async () =>
+                        {
+                            using (admission)
+                                await RunAsync(entry.Operation, request, actor, cancellation, retainedLifecycle, receipt?.Task);
+                        }, CancellationToken.None);
+                        transferred = true;
                     }
-                    _cancellations[entry.Operation.OperationId] = cancellation;
-                    _running[entry.Operation.OperationId] = Task.Run(
-                        () => RunAsync(entry.Operation, request, actor, cancellation, retainedLifecycle, receipt?.Task), CancellationToken.None);
+                    return entry.Operation;
                 }
-                return entry.Operation;
+                finally
+                {
+                    if (!transferred) admission.Dispose();
+                }
             });
         }
     }
@@ -304,6 +323,7 @@ internal sealed class ApplicationDeploymentCoordinator(
         }
         catch (ApplicationDeploymentException) { return; }
 
+        List<DeploymentEntry> deferred = [];
         foreach (var entry in entries.Where(x => ApplicationDeploymentOperationStore.Active(x.Operation)
             || x.Operation.RecoveryProblemCode is ApplicationManagedComposeDispatch.OutcomeUnknown
                 or ApplicationDeploymentProblemCodes.CandidateUnverified))
@@ -342,38 +362,71 @@ internal sealed class ApplicationDeploymentCoordinator(
                 KeepComposeFenced(entry);
                 continue;
             }
-            // A queued record means the process stopped before its worker was ever launched, so no
-            // side effect exists and there is nothing to recover.
-            var recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted,
-                ApplicationDeploymentProblemCodes.Interrupted, null);
-            var rechecking = entry.Operation.RecoveryProblemCode == ApplicationDeploymentProblemCodes.CandidateUnverified;
-            if (entry.Operation.State == DeploymentOperationState.Running || rechecking)
-            {
-                try { recovery = await service.RecoverAsync(entry, cancellationToken); }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-                catch
-                {
-                    recovery = rechecking || entry.CandidateContainerId is not null
-                        ? ApplicationDeploymentService.UnverifiedCandidate
-                        : new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
-                            ApplicationDeploymentProblemCodes.RecoveryUnknown);
-                }
-                if (rechecking && recovery == ApplicationDeploymentService.UnverifiedCandidate) continue;
-            }
-            if (recovery.State is not (DeploymentOperationState.Succeeded or DeploymentOperationState.Failed
-                or DeploymentOperationState.Interrupted))
-                recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
-                    ApplicationDeploymentProblemCodes.RecoveryUnknown);
-
-            Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, recovery.RecoveryProblemCode);
+            if (!await TryRecoverAsync(entry, cancellationToken))
+                deferred.Add(entry);
         }
+        // The original operation still fences mutations of its own application.
+        // A busy engine must not delay host startup or fabricate a failed outcome.
+        if (deferred.Count != 0)
+            _recovery = RecoverWhenAvailableAsync(deferred);
         lock (_gate) _ready = true;
+    }
+
+    private async Task RecoverWhenAvailableAsync(List<DeploymentEntry> entries)
+    {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(_stopRecovery.Token, lifetime.ApplicationStopping);
+        try
+        {
+            foreach (var entry in entries)
+            {
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(500), stopping.Token);
+                    if (await TryRecoverAsync(entry, stopping.Token)) break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
+    }
+
+    private async Task<bool> TryRecoverAsync(DeploymentEntry entry, CancellationToken cancellationToken)
+    {
+        // A queued record means the process stopped before its worker was ever launched, so no
+        // side effect exists and there is nothing to recover.
+        var recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Interrupted,
+            ApplicationDeploymentProblemCodes.Interrupted, null);
+        var rechecking = entry.Operation.RecoveryProblemCode == ApplicationDeploymentProblemCodes.CandidateUnverified;
+        if (entry.Operation.State == DeploymentOperationState.Running || rechecking)
+        {
+            // Recovery may remove an uncommitted candidate or restore the
+            // previous container. Do not issue those writes during a build.
+            using var admission = LocalEngineWrites.TryChange();
+            if (admission == null) return false;
+            try { recovery = await service.RecoverAsync(entry, cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch
+            {
+                recovery = rechecking || entry.CandidateContainerId is not null
+                    ? ApplicationDeploymentService.UnverifiedCandidate
+                    : new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
+                        ApplicationDeploymentProblemCodes.RecoveryUnknown);
+            }
+            if (rechecking && recovery == ApplicationDeploymentService.UnverifiedCandidate) return true;
+        }
+        if (recovery.State is not (DeploymentOperationState.Succeeded or DeploymentOperationState.Failed
+            or DeploymentOperationState.Interrupted))
+            recovery = new ApplicationDeploymentRecovery(DeploymentOperationState.Failed, ApplicationDeploymentProblemCodes.Interrupted,
+                ApplicationDeploymentProblemCodes.RecoveryUnknown);
+
+        Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, recovery.RecoveryProblemCode);
+        return true;
     }
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         lock (_gate) _ready = false;
-        try { await Task.WhenAll(_running.Values).WaitAsync(cancellationToken); }
+        _stopRecovery.Cancel();
+        try { await Task.WhenAll(_running.Values.Append(_recovery)).WaitAsync(cancellationToken); }
         catch (OperationCanceledException) { }
     }
 

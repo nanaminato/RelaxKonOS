@@ -86,6 +86,9 @@ public static class ApplicationDeploymentEndpoints
                                 await dispatch.PreflightAsync(template.CompileTopology(Guid.NewGuid(), request.HostPort, fields), ct);
                             }
                             await RequireControlAsync(http);
+                            // Refuse before committing a definition. Start takes its own
+                            // overlapping permit for the worker after this handoff.
+                            using var admission = ApplicationDeploymentCoordinator.RequireEngine();
                             var application = await manager.CreateAsync(bound.Definition, actor, ct, template, write);
                             var operation = coordinator.Start(new DeploymentRequest(application.Id, DeploymentOperationKind.Deploy,
                                 bound.Source, ExpectedUpdatedAt: application.UpdatedAt, ManagedComposeInstall: template.IsMultiService), actor, Key(http), awaitInstallReceipt: true);
