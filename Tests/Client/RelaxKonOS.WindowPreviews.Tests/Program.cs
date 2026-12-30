@@ -451,7 +451,7 @@ if (args.Contains("--certificates-only"))
         var labels = new HashSet<string>(StringComparer.Ordinal);
         var statuses = new HashSet<string>(StringComparer.Ordinal);
         var certificates = new RelaxKonOS.App.Certificates.CertificateManagerViewModel(
-            null!, new FirewallTestPermissions(), localization);
+            null!, new FirewallTestPermissions(), localization, static () => true);
         foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
         {
             settings.Language = culture;

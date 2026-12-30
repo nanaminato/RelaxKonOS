@@ -33,10 +33,11 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     }
     private string _lastOperationLogText = string.Empty;
     private CancellationTokenSource? _operationCts;
-    private Guid? _activeOperationId;
+    private readonly Func<bool> _isConnectionCurrent;
+    private CertificateOperationDto? _activeOperation;
     private bool _cancelRequested;
 
-    public CertificateManagerViewModel(IServerCertificates client, IAppPermissionScope permissions, ISystemLanguage language)
+    public CertificateManagerViewModel(IServerCertificates client, IAppPermissionScope permissions, ISystemLanguage language, Func<bool> isConnectionCurrent)
     {
         // Filtered DataGridCollectionView can apply a removal at the unfiltered source index.
         // Enumerate the current rows on refresh instead of forwarding positional changes.
@@ -52,6 +53,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         WeakEventHandlerManager.Subscribe<ISystemLanguage, SystemLanguageChangedEventArgs, CertificateManagerViewModel>(
             language, nameof(ISystemLanguage.LanguageChanged), OnLanguageChanged);
         _permissions = permissions;
+        _isConnectionCurrent = isConnectionCurrent;
         ChallengeTypes =
         [
             Option(CertificateChallengeType.DirectHttp01, "certificates.challenge.direct_http01"),
@@ -133,7 +135,11 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
 
     public async Task<string> LoadRenewalHistoryAsync(Guid id)
     {
-        var attempts = await _client.GetRenewalHistoryAsync(id);
+        if (!HasReadPermission) return Text("certificates.permission.read_required");
+        var attempts = await _client.GetRenewalHistoryAsync(id, WorkspaceLifetime);
+        if (!HasReadPermission) return Text("certificates.permission.read_required");
+        if (attempts.Any(row => row.Operation.CertificateId != id || row.Operation.Kind != "renew"))
+            return Text("certificates.error.request_failed");
         if (attempts.Count == 0) return Text("certificates.renewal.empty");
         return string.Join(Environment.NewLine + Environment.NewLine, attempts.Select(attempt =>
         {
@@ -322,7 +328,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         StatusText = Status("certificates.status.loading");
         try
         {
-            var certificates = await _client.ListAsync();
+            var certificates = await _client.ListAsync(WorkspaceLifetime);
             if (!HasReadPermission)
             {
                 ClearList();
@@ -385,8 +391,8 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         PreflightText = Status("certificates.preflight.running");
         try
         {
-            var result = await _client.PreflightAsync(new CertificatePreflightRequest(domains, challengeType.Value));
-            if (version == _preflightVersion) PreflightText = FormatPreflight(result);
+            var result = await _client.PreflightAsync(new CertificatePreflightRequest(domains, challengeType.Value), WorkspaceLifetime);
+            if (version == _preflightVersion && HasManagePermission) PreflightText = FormatPreflight(result);
         }
         catch (CertificateApiException exception)
         {
@@ -433,11 +439,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             AcceptedTerms,
             keyAlgorithm.Value,
             UsesHttpChallenge && PublicReachabilityConfirmed);
-        var succeeded = await RunOperationAsync(
-            Text("certificates.operation.request"),
-            ct => _client.RequestAsync(request, ct),
-            onSuccess: async op => { if (op.CertificateId is { } id) await SelectCertificateAsync(id, ct: default); },
-            ct: default);
+        var succeeded = await RunOperationAsync("issue", null, ct => _client.RequestAsync(request, ct));
         if (!succeeded) EditorStatus = OperationText;
         return succeeded;
     }
@@ -463,10 +465,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
             return ReportEditorError(Status("certificates.validation.validity_days_invalid"), nameof(SelfSignedValidityDays));
         }
         var request = new CreateSelfSignedCertificateRequest(parsed, keyAlgorithm.Value, SelfSignedValidityDays);
-        var succeeded = await RunOperationAsync(
-            Text("certificates.operation.create_self_signed"),
-            ct => _client.CreateSelfSignedAsync(request, ct),
-            onSuccess: async op => { if (op.CertificateId is { } id) await SelectCertificateAsync(id, ct: default); }, ct: default);
+        var succeeded = await RunOperationAsync("create-self-signed", null, ct => _client.CreateSelfSignedAsync(request, ct));
         if (!succeeded) EditorStatus = OperationText;
         return succeeded;
     }
@@ -498,7 +497,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         if (!CanActOnSelected || SelectedCertificate is not { } selected || ConfirmCertificateActionAsync is not { } confirm) return;
         CertificateDto? detail;
         IsLoading = true;
-        try { detail = await _client.GetAsync(selected.Id); }
+        try { detail = await _client.GetAsync(selected.Id, WorkspaceLifetime); }
         catch (Exception) { StatusText = Status("certificates.error.request_failed"); return; }
         finally { IsLoading = false; }
         if (!ReferenceEquals(selected, SelectedCertificate) || !CanActOnSelected) return;
@@ -515,7 +514,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         if (!await confirm(Format("certificates.confirm.delete", detail.PrimaryDomain),
                 Format("certificates.confirm.delete_message", detail.FingerprintSha256, review.VersionCount, impact), action) ||
             !ReferenceEquals(selected, SelectedCertificate) || !CanActOnSelected) return;
-        await RunOperationAsync(action, ct => _client.DeleteAsync(selected.Id, new(true, review.Revision), ct), null, default);
+        await RunOperationAsync("delete", selected.Id, ct => _client.DeleteAsync(selected.Id, new(true, review.Revision), ct));
     }
 
     public Func<CertificateDto[], Func<bool>, Task<CertificateDto[]?>>? PickUninstallCertificatesAsync { get; set; }
@@ -620,19 +619,19 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     /// <summary>Requests cancellation while continuing to observe the same server operation until its real terminal state.</summary>
     public async Task CancelActiveOperationAsync()
     {
-        if (_operationCts is not { } observation || _activeOperationId is not { } operationId || _cancelRequested) return;
+        if (!CanCancelOperation || _operationCts is not { } observation || _activeOperation is not { } original) return;
         _cancelRequested = true;
         CancelOperationCommand.NotifyCanExecuteChanged();
         try
         {
-            var operation = await _client.CancelOperationAsync(operationId, observation.Token);
-            if (operation is null) throw new InvalidOperationException("Cancellation receipt is unavailable.");
-            if (ReferenceEquals(_operationCts, observation) && _activeOperationId == operationId && operation is not null)
+            var operation = await _client.CancelOperationAsync(original.OperationId, observation.Token);
+            if (operation == null || !Matches(original, operation)) throw new InvalidOperationException("Cancellation receipt is unavailable.");
+            if (ReferenceEquals(_operationCts, observation) && CanObserve(original))
                 OperationText = Status("certificates.operation.progress", OperationName(operation.Kind), OperationStage(operation.Stage));
         }
         catch (Exception)
         {
-            if (ReferenceEquals(_operationCts, observation) && _activeOperationId == operationId && !observation.IsCancellationRequested)
+            if (ReferenceEquals(_operationCts, observation) && CanObserve(original) && !observation.IsCancellationRequested)
             {
                 _cancelRequested = false;
                 StatusText = Status("certificates.operation.cancel_request_failed");
@@ -654,15 +653,19 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
                     Format($"certificates.confirm.{kindKey}_message", identity), action)) return;
             if (!ReferenceEquals(target, SelectedCertificate) || !Allowed()) return;
         }
-        await RunOperationAsync(
-            action,
-            ct => start(target.Id, ct),
-            onSuccess: async op => { if (op.CertificateId is { } id) await SelectCertificateAsync(id, ct: default); },
-            ct: default);
+        await RunOperationAsync(kindKey == "deploy" ? "deploy-kestrel" : kindKey, target.Id, ct => start(target.Id, ct));
     }
 
-    private async Task<bool> RunOperationAsync(string label, Func<CancellationToken, Task<CertificateOperationDto>> start, Func<CertificateOperationDto, Task>? onSuccess, CancellationToken ct)
+    private bool CanObserve(CertificateOperationDto original) =>
+        ReferenceEquals(_activeOperation, original) && HasManagePermission;
+
+    private static bool Matches(CertificateOperationDto original, CertificateOperationDto? observed) =>
+        observed != null && observed.OperationId == original.OperationId &&
+        observed.Kind == original.Kind && observed.CertificateId == original.CertificateId;
+
+    private async Task<bool> RunOperationAsync(string kind, Guid? target, Func<CancellationToken, Task<CertificateOperationDto>> start)
     {
+        var label = OperationName(kind);
         if (IsLoading || IsOperationRunning) return false;
         if (!HasManagePermission)
         {
@@ -671,7 +674,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         }
 
         _operationCts?.Dispose();
-        _operationCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _operationCts = CancellationTokenSource.CreateLinkedTokenSource(WorkspaceLifetime);
         _cancelRequested = false;
         var token = _operationCts.Token;
         OperationLog = string.Empty;
@@ -691,9 +694,23 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
                 OperationText = Status("certificates.operation.rejected", ProblemText(operation.ProblemCode));
                 return false;
             }
-            _activeOperationId = operation.OperationId;
+            if (!HasManagePermission || operation.Kind != kind || operation.CertificateId is not { } certificateId ||
+                certificateId == Guid.Empty || (target.HasValue && target != certificateId))
+            {
+                OperationText = Status("certificates.operation.observation_stopped", operation.OperationId);
+                return false;
+            }
+            _activeOperation = operation;
             CancelOperationCommand.NotifyCanExecuteChanged();
-            operation = await PollOperationAsync(operation, token);
+            var result = await PollOperationAsync(operation, token);
+            if (result == null || !CanObserve(operation))
+            {
+                OperationText = Status("certificates.operation.observation_stopped", operation.OperationId);
+                return false;
+            }
+            _activeOperation = null;
+            CancelOperationCommand.NotifyCanExecuteChanged();
+            operation = result;
             if (IsPendingRevocation(operation))
             {
                 OperationText = Status("certificates.operation.recovery_pending", operation.OperationId, ProblemText(operation.ProblemCode));
@@ -704,7 +721,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
                 case CertificateOperationState.Succeeded:
                 {
                     OperationText = Status("certificates.operation.succeeded", label);
-                    if (onSuccess is not null) await onSuccess(operation);
+                    if (kind != "delete") await SelectCertificateAsync(certificateId, token);
                     await RefreshAsync();
                     return true;
                 }
@@ -719,7 +736,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            OperationText = Status("certificates.operation.observation_stopped", _activeOperationId?.ToString("D") ?? "—");
+            OperationText = Status("certificates.operation.observation_stopped", _activeOperation?.OperationId.ToString("D") ?? "—");
             return false;
         }
         catch (CertificateApiException exception)
@@ -735,20 +752,24 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         finally
         {
             IsOperationRunning = false;
-            _activeOperationId = null;
+            _activeOperation = null;
             _operationCts?.Dispose();
             _operationCts = null;
         }
     }
 
-    private async Task<CertificateOperationDto> PollOperationAsync(CertificateOperationDto operation, CancellationToken cancellationToken)
+    private async Task<CertificateOperationDto?> PollOperationAsync(CertificateOperationDto original, CancellationToken token)
     {
+        var operation = original;
         while ((operation.State is CertificateOperationState.Queued or CertificateOperationState.Running) && !IsPendingRevocation(operation))
         {
             OperationText = Status("certificates.operation.progress", OperationName(operation.Kind), OperationStage(operation.Stage));
-            await Task.Delay(PollInterval, cancellationToken);
-            var updated = await _client.GetOperationAsync(operation.OperationId, cancellationToken);
-            if (updated is null) break;
+            await Task.Delay(PollInterval, token);
+            if (!CanObserve(original)) return null;
+            CertificateOperationDto? updated;
+            try { updated = await _client.GetOperationAsync(original.OperationId, token); }
+            catch (Exception) { return null; } // Observation loss is not a terminal server failure.
+            if (!CanObserve(original) || updated == null || !Matches(original, updated)) return null;
             operation = updated;
         }
         return operation;
@@ -764,7 +785,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         try
         {
             var fresh = await _client.GetAsync(id, ct);
-            if (fresh is not null) { Certificates.Add(fresh); RevealCertificate(fresh); }
+            if (HasReadPermission && fresh?.Id == id) { Certificates.Add(fresh); RevealCertificate(fresh); }
         }
         catch (Exception) { /* selection is best-effort; RefreshAsync already re-reads the list */ }
     }
@@ -807,20 +828,21 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         return CertificateStatusText.Join("\n", lines);
     }
 
-    private bool HasReadPermission => _permissions.IsGranted(AppPermissions.ServerCertificatesRead);
+    private bool HasReadPermission => !WorkspaceLifetime.IsCancellationRequested && _isConnectionCurrent() &&
+        _permissions.IsGranted(AppPermissions.ServerCertificatesRead);
     private bool HasManagePermission => HasReadPermission && _permissions.IsGranted(AppPermissions.ServerCertificatesManage);
     private bool CanRefresh => HasReadPermission && !IsLoading && !IsOperationRunning;
     private bool CanManage => HasManagePermission && !IsLoading && !IsOperationRunning;
     private bool CanRequest => CanManage;
     private bool CanActOnSelected => !IsListStale && CanManage && SelectedCertificate is not null;
     private bool CanRenewOrRevokeSelected => CanActOnSelected && SelectedCertificate is { Kind: CertificateKind.Acme } certificate && certificate.Status != CertificateStatus.Revoked;
-    private bool CanCancelOperation => IsOperationRunning && _activeOperationId is not null && !_cancelRequested;
+    private bool CanCancelOperation => HasManagePermission && IsOperationRunning && _activeOperation is not null && !_cancelRequested;
 
     private string OperationName(string? kind) => kind switch
     {
-        "issue" or "request" => Text("certificates.operation.request"),
+        "issue" => Text("certificates.operation.request"),
         "create-self-signed" => Text("certificates.operation.create_self_signed"),
-        "deploy-kestrel" or "deploy" => Text("certificates.operation.deploy"),
+        "deploy-kestrel" => Text("certificates.operation.deploy"),
         "renew" => Text("certificates.operation.renew"),
         "revoke" => Text("certificates.operation.revoke"),
         "delete" => Text("certificates.operation.delete"),

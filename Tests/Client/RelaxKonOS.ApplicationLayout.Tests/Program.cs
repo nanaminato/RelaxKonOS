@@ -412,7 +412,13 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
 {
     settings.Language = culture;
     appearance.Apply(mode, AppearancePreferencesDto.Default, SystemStyleIds.WindowsLike);
-    var certificateVm = new RelaxKonOS.App.Certificates.CertificateManagerViewModel(null!, new LayoutCertificatePermissions(), localization);
+    string CertificateLabel(string key)
+    {
+        var text = RelaxKonOS.App.Certificates.CertificateLocalization.Resolve(localization, key);
+        Check(text != key, $"Missing {culture} certificate label {key}.");
+        return text;
+    }
+    var certificateVm = new RelaxKonOS.App.Certificates.CertificateManagerViewModel(null!, new LayoutCertificatePermissions(), localization, static () => true);
     var now = DateTimeOffset.UtcNow;
     var certificate = new RelaxKonOS.Protocol.Certificates.CertificateDto(Guid.NewGuid(), "192.168.1.2", ["192.168.1.2", "server.example.test"], "CN=192.168.1.2", "123", "123", now, now.AddDays(365),
         RelaxKonOS.Protocol.Certificates.CertificateStatus.Active, RelaxKonOS.Protocol.Certificates.CertificateChallengeType.Dns01,
@@ -443,8 +449,8 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
     var renewed = certificate with { Renewal = new(true, 1, now.AddDays(1), false, [new(true, failure)]) };
     certificateVm.Certificates[0] = renewed;
     certificateVm.SelectedCertificate = renewed;
-    Check(certificateVm.SelectedRenewalText.Contains(LocalizedText.Get("certificates.renewal.automatic"))
-        && certificateVm.SelectedRenewalText.Contains(LocalizedText.Get("certificates.renewal.state.failed"))
+    Check(certificateVm.SelectedRenewalText.Contains(CertificateLabel("certificates.renewal.automatic"))
+        && certificateVm.SelectedRenewalText.Contains(CertificateLabel("certificates.renewal.state.failed"))
         && !certificateVm.SelectedRenewalText.Contains("{0}") && !certificateVm.SelectedRenewalText.Contains("[missing:"),
         "Renewal failure has localized source, status and formatted times.");
     var historyRequested = false;
@@ -453,12 +459,12 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
     host.Content = renewalView; host.Width = 800; host.Height = 650;
     Dispatcher.UIThread.RunJobs();
     Check(renewalView.GetVisualDescendants().OfType<DataGrid>().Single().Columns[0].Header as string
-        == LocalizedText.Get("certificates.column.domain"), "The application assembly resolves the certificate grid headers.");
+        == CertificateLabel("certificates.column.domain"), "The application assembly resolves the certificate grid headers.");
     Check(renewalView.GetVisualDescendants().OfType<TextBlock>()
-        .Any(text => text.Text == LocalizedText.Get("certificates.status_value.active")),
+        .Any(text => text.Text == CertificateLabel("certificates.status_value.active")),
         "The application assembly resolves the certificate status cells.");
     Check(!renewalView.GetVisualDescendants().OfType<Expander>().Any(), "Renewal history is a separate view and preserves certificate table space.");
-    var historyButton = renewalView.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == LocalizedText.Get("certificates.renewal.title"));
+    var historyButton = renewalView.GetVisualDescendants().OfType<Button>().Single(button => button.Content as string == CertificateLabel("certificates.renewal.title"));
     historyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     Check(historyRequested, "Renewal history action invokes the current navigation callback.");
     var searchBox = renewalView.FindControl<TextBox>("CertificateSearch")!;
@@ -500,18 +506,18 @@ foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
     host.Content = overview;
     Dispatcher.UIThread.RunJobs();
     Check(overview.GetVisualDescendants().OfType<TextBlock>()
-        .Any(text => text.Text == LocalizedText.Get("certificates.overview.total")),
+        .Any(text => text.Text == CertificateLabel("certificates.overview.total")),
         "The application assembly resolves the overview labels.");
     var runs = new RelaxKonOS.App.Certificates.Views.CertificateRenewalRunsView { DataContext = certificateVm };
     host.Content = runs;
     Dispatcher.UIThread.RunJobs();
     Check(runs.GetVisualDescendants().OfType<DataGrid>().Single().Columns[0].Header as string
-        == LocalizedText.Get("certificates.renewal.source"), "The application assembly resolves the renewal grid headers.");
+        == CertificateLabel("certificates.renewal.source"), "The application assembly resolves the renewal grid headers.");
     var loginRequired = new RelaxKonOS.App.Certificates.Views.CertificateLoginRequiredView(localization);
     host.Content = loginRequired;
     Dispatcher.UIThread.RunJobs();
     Check(loginRequired.FindControl<TextBlock>("Notice")!.Text
-        == LocalizedText.Get("certificates.login_required"), "The certificate sign-in prompt resolves from the application assembly.");
+        == CertificateLabel("certificates.login_required"), "The certificate sign-in prompt resolves from the application assembly.");
     host.Content = httpsView;
     if (culture == "zh-CN")
     {

@@ -71,7 +71,7 @@ internal static class FusedWorkspaceChecks
         using var tunnelModel = new TunnelManagerViewModel(null!, false, key => TunnelsLocalization.Resolve(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>(), key, key));
         using var forwardModel = new PortForwardingViewModel(new PortForwardingService(null!, new PortForwardingSettingsStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "unused-forward-settings.json"))), key => PortForwardingLocalization.Resolve(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>(), key, key));
         var dockerModel = new DockerManagerViewModel(DispatchProxy.Create<IServerDockerResources, HeaderPreviewPermissions>(), DockerLocalization.ForLanguage(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()));
-        var certificateModel = new CertificateManagerViewModel(null!, permissions, RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>());
+        var certificateModel = new CertificateManagerViewModel(null!, permissions, RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>(), static () => true);
         var webModel = new WebServerManagerViewModel(null!, null!, new WebServerWindowConnection(auth), auth.CurrentServer?.Platform, permissions, null!, CurrentNginxChecks.Language);
         var deploymentModel = new ApplicationDeploymentsViewModel(null!, permissions, key => ApplicationDeploymentsLocalization.Resolve(RelaxKonOS.Client.App.Services.GetRequiredService<RelaxKonOS.Client.Services.LocalizationService>(), key, key));
         var filesModel = new FileServicesViewModel(null!, permissions, () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);

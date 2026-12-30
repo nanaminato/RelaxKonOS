@@ -26,7 +26,7 @@ internal static class CertificateEditorChecks
         {
             var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
             var stub = (CertificateEditorClient)(object)client;
-            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language)
+            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true)
             {
                 Domains = "example.test", ContactEmail = "test@example.test", AcceptedTerms = true,
                 SelfSignedDomains = "example.test"
@@ -101,6 +101,7 @@ internal static class CertificateEditorChecks
         }
         CheckPreflight(language);
         VerifyCancellationObservation(language);
+        VerifyReceiptScope(language);
         Console.WriteLine("Certificate editor checks passed.");
     }
     private static void CheckEditorLayout(ISystemLanguage language)
@@ -109,7 +110,7 @@ internal static class CertificateEditorChecks
         {
             var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
             var stub = (CertificateEditorClient)(object)client;
-            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true);
             var manager = new WindowManagerService();
             manager.Attach(new Canvas { Width = 1024, Height = 768 });
             var owner = manager.Create(new WindowCreateOptions(new("test.layout"), "Owner", new TextBlock(),
@@ -221,7 +222,7 @@ internal static class CertificateEditorChecks
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
         var stub = (CertificateEditorClient)(object)client;
-        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true);
         var previous = vm.StatusText.Resolve();
         vm.PreflightCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.HasEditorStatus && vm.StatusText.Resolve() == previous, "Validation stays in the request editor.");
@@ -241,13 +242,79 @@ internal static class CertificateEditorChecks
             "Changing to DNS clears the HTTP check and its confirmation.");
     }
 
+    private static void VerifyReceiptScope(ISystemLanguage language)
+    {
+        var cases = new[] { "id", "certificate", "kind", "missing", "transport", "switched", "closed" }.Select(reason =>
+        {
+            var client = DispatchProxy.Create<IServerCertificates, CertificateCancellationClient>();
+            var stub = (CertificateCancellationClient)(object)client;
+            var lifetime = new CancellationTokenSource();
+            var active = true;
+            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, () => active)
+            { SelfSignedDomains = "example.test", WorkspaceLifetime = lifetime.Token };
+            var operation = vm.TryCreateSelfSignedCertificateAsync();
+            return (reason, stub, vm, lifetime, operation, disconnect: (Action)(() => active = false));
+        }).ToArray();
+        PumpCancellationUntil(() => cases.All(item => item.stub.ReadCalls == 1));
+        foreach (var (reason, stub, vm, lifetime, _, disconnect) in cases)
+        {
+            var success = stub.Operation with { State = CertificateOperationState.Succeeded, Stage = "succeeded" };
+            if (reason == "switched") disconnect();
+            if (reason == "closed")
+            {
+                lifetime.Cancel();
+                Check(stub.ObservationToken.IsCancellationRequested, "Closing the workspace stops local observation.");
+            }
+            if (reason is "switched" or "closed")
+            {
+                vm.CancelActiveOperationAsync().GetAwaiter().GetResult();
+                Check(stub.CancelCalls == 0 && !vm.CancelOperationCommand.CanExecute(null),
+                    "An expired workspace refuses cancellation.");
+            }
+            if (reason == "id")
+            {
+                stub.CancelReply = success with { CertificateId = Guid.NewGuid() };
+                vm.CancelActiveOperationAsync().GetAwaiter().GetResult();
+                Check(stub.CancelCalls == 1 && vm.CancelOperationCommand.CanExecute(null) && vm.IsOperationRunning &&
+                    vm.StatusText.Resolve() == CertificateLocalization.Resolve(language, "certificates.operation.cancel_request_failed"),
+                    "A substituted cancellation receipt leaves observation active and allows explicit retry.");
+            }
+            if (reason == "transport") stub.Read.SetException(new IOException("test disconnect"));
+            else stub.Read.SetResult(reason switch
+            {
+                "id" => success with { OperationId = Guid.NewGuid() },
+                "certificate" => success with { CertificateId = Guid.NewGuid() },
+                "kind" => success with { Kind = "renew" },
+                "missing" => null,
+                _ => success
+            });
+        }
+        PumpCancellationUntil(() => cases.All(item => item.operation.IsCompleted));
+        foreach (var (reason, stub, vm, lifetime, operation, _) in cases)
+        {
+            lifetime.Dispose();
+            Check(!operation.GetAwaiter().GetResult() && stub.ListCalls == 0 && stub.ReadCalls == 1 &&
+                vm.OperationText.Resolve().Contains(stub.Operation.OperationId.ToString("D")),
+                $"The original operation stays unconfirmed without refreshing the list after {reason}.");
+        }
+
+        var wrong = DispatchProxy.Create<IServerCertificates, CertificateCancellationClient>();
+        var invalid = (CertificateCancellationClient)(object)wrong;
+        invalid.Operation = invalid.Operation with { Kind = "delete", State = CertificateOperationState.Succeeded };
+        var rejected = new CertificateManagerViewModel(wrong, new FirewallTestPermissions(), language, static () => true)
+        { SelfSignedDomains = "example.test" };
+        Check(!rejected.TryCreateSelfSignedCertificateAsync().GetAwaiter().GetResult() &&
+            invalid.ReadCalls == 0 && invalid.ListCalls == 0, "The editor refuses a different action at submission.");
+        Console.WriteLine("PASS desktop certificate receipt identity, transport loss, session switch and closed workspace");
+    }
+
     private static void VerifyCancellationObservation(ISystemLanguage language)
     {
         foreach (var terminal in new[] { CertificateOperationState.Cancelled, CertificateOperationState.Succeeded })
         {
             var client = DispatchProxy.Create<IServerCertificates, CertificateCancellationClient>();
             var stub = (CertificateCancellationClient)(object)client;
-            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language)
+            var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true)
             { SelfSignedDomains = "example.test" };
             var submitted = vm.TryCreateSelfSignedCertificateAsync();
             Check(vm.IsOperationRunning && vm.CancelOperationCommand.CanExecute(null), "Only a server operation with a known ID can request cancellation.");
@@ -269,7 +336,7 @@ internal static class CertificateEditorChecks
         }
         var disconnectedClient = DispatchProxy.Create<IServerCertificates, CertificateCancellationClient>();
         var disconnected = (CertificateCancellationClient)(object)disconnectedClient;
-        var disconnectedVm = new CertificateManagerViewModel(disconnectedClient, new FirewallTestPermissions(), language)
+        var disconnectedVm = new CertificateManagerViewModel(disconnectedClient, new FirewallTestPermissions(), language, static () => true)
         { SelfSignedDomains = "example.test" };
         var observation = disconnectedVm.TryCreateSelfSignedCertificateAsync();
         PumpCancellationUntil(() => disconnected.ReadCalls > 0);
@@ -284,7 +351,7 @@ internal static class CertificateEditorChecks
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
         var stub = (CertificateEditorClient)(object)client;
-        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true);
         var view = new CertificateRenewalRunsView { DataContext = vm };
         var window = new Window { Width = 296, Height = 340, Content = view };
         void Refresh()
@@ -370,7 +437,7 @@ internal static class CertificateEditorChecks
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
         var stub = (CertificateEditorClient)(object)client;
-        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true);
         var today = DateTimeOffset.UtcNow;
         var first = target with { NotAfter = today.AddDays(1), PrimaryDomain = new string('x', 55) + ".example.test" };
         stub.Rows = [
@@ -458,7 +525,7 @@ internal static class CertificateEditorChecks
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
         var stub = (CertificateEditorClient)(object)client;
-        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true);
         var other = target with { Id = Guid.NewGuid(), PrimaryDomain = "other.example.test" };
         target = target with { PrimaryDomain = new string('a', 55) + ".example.test", FingerprintSha256 = new string('F', 64) };
         stub.Rows = [target, other];
@@ -582,7 +649,7 @@ internal static class CertificateEditorChecks
     {
         var client = DispatchProxy.Create<IServerCertificates, CertificateEditorClient>();
         var stub = (CertificateEditorClient)(object)client;
-        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language);
+        var vm = new CertificateManagerViewModel(client, new FirewallTestPermissions(), language, static () => true);
         var target = new CertificateDto(Guid.NewGuid(), "api.example.test", ["api.example.test"], null,
             null, null, null, null, CertificateStatus.Active, CertificateChallengeType.Dns01,
             CertificateKeyAlgorithm.EcdsaP256, null, null, null, null, DateTimeOffset.UtcNow,
@@ -805,9 +872,10 @@ public class CertificateEditorClient : DispatchProxy
 
 public class CertificateCancellationClient : DispatchProxy
 {
-    public CertificateOperationDto Operation = new(Guid.NewGuid(), null, "create-self-signed", CertificateOperationState.Running, "running", null, null, null);
+    public CertificateOperationDto Operation = new(Guid.NewGuid(), Guid.NewGuid(), "create-self-signed", CertificateOperationState.Running, "running", null, null, null);
     public TaskCompletionSource<CertificateOperationDto?> Read = new();
-    public int CancelCalls, ReadCalls;
+    public int CancelCalls, ReadCalls, ListCalls;
+    public CertificateOperationDto? CancelReply;
     public Guid CancelledId;
     public CancellationToken ObservationToken;
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
@@ -815,11 +883,13 @@ public class CertificateCancellationClient : DispatchProxy
         "CreateSelfSignedAsync" => Task.FromResult(Operation),
         "CancelOperationAsync" => Cancel(args!),
         "GetOperationAsync" => Observe(args!),
-        "ListAsync" => Task.FromResult<IReadOnlyList<CertificateDto>>([]),
+        "ListAsync" => List(),
         _ => throw new NotSupportedException(method.Name),
     };
+    private Task<IReadOnlyList<CertificateDto>> List()
+    { ListCalls++; return Task.FromResult<IReadOnlyList<CertificateDto>>([]); }
     private Task<CertificateOperationDto?> Cancel(object?[] args)
-    { CancelCalls++; CancelledId = (Guid)args[0]!; return Task.FromResult<CertificateOperationDto?>(Operation with { Stage = "cancel-requested" }); }
+    { CancelCalls++; CancelledId = (Guid)args[0]!; return Task.FromResult<CertificateOperationDto?>(CancelReply ?? Operation with { Stage = "cancel-requested" }); }
     private Task<CertificateOperationDto?> Observe(object?[] args)
     { ReadCalls++; ObservationToken = (CancellationToken)args[1]!; return Read.Task; }
 }

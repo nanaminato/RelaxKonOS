@@ -83,7 +83,8 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
     private async Task OpenWorkspaceAsync(IExternalAppContext context, IExternalAppWindowHandle? existing)
     {
         var title = Text("certificates.title");
-        var model = new CertificateManagerViewModel(context.Certificates, context.Permissions, context.SystemLanguage);
+        var model = new CertificateManagerViewModel(context.Certificates, context.Permissions, context.SystemLanguage,
+            () => context.ServerConnection.IsCurrent && context.HasAuthenticatedServer);
         IExternalAppWindowHandle window = null!;
         var workspace = CertificateManagerWorkspace.Create(model,
             () => window.ShowDialogAsync<bool>(Text("certificates.request.title"),
