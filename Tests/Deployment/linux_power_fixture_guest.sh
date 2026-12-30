@@ -13,7 +13,7 @@ diagnostics() {
     report "FAIL line=$line code=$code"
     if [[ -f /run/check.log ]]; then
         systemctl show relaxkonos-server.service relaxkonos-proxy-expiry.service -p LoadState -p ActiveState -p Result -p ExecMainStatus >&5 || :
-        grep -Eo 'command not found|No such file or directory|Required system tool is missing: [a-z0-9]+|permission denied|[a-z0-9.-]+\.sh: line [0-9]+|Failed to [a-z]+ [a-z.-]+|Health check failed|not installed|timed out|No space left on device|read-only file system|unrecognized option' /run/check.log | tail -6 >&5 || :
+        grep -Eo 'LinuxUser test step [0-9]+ failed|command not found|No such file or directory|Required system tool is missing: [a-z0-9]+|permission denied|[a-z0-9.-]+\.sh: line [0-9]+|Failed to [a-z]+ [a-z.-]+|Health check failed|not installed|timed out|No space left on device|read-only file system|unrecognized option' /run/check.log | tail -6 >&5 || :
     fi
 }
 trap 'diagnostics $LINENO' ERR
@@ -25,6 +25,57 @@ mkdir -p /etc/ssl /var/lib/dbus
 [[ -f /etc/ssl/openssl.cnf ]] || printf '[req]\ndistinguished_name=dn\n[dn]\n' > /etc/ssl/openssl.cnf
 sha256sum -c /mnt/bundle.sha
 if [[ ! -d /opt/bundle ]]; then unzip -qq /mnt/server.zip -d /opt/bundle; fi
+if [[ -f /mnt/user.sh ]]; then
+    home=/home/rktest
+    record=$home/state/relaxkonos/install-state.json
+    step=initial
+    if [[ ! -f phase ]]; then
+        printf 'rktest:x:1100:1100:tester:/home/rktest:/bin/bash\n' >> /etc/passwd
+        printf 'rktest:x:1100:\n' >> /etc/group
+        printf 'rktest:!:20000:0:99999:7:::\n' >> /etc/shadow
+        printf 'auth required pam_unix.so\naccount required pam_unix.so\nsession required pam_unix.so\n' > /etc/pam.d/login
+        install -d -m 700 -o 1100 -g 1100 "$home"
+        chmod -R a+rX /opt/bundle
+    else
+        step=$(cat phase)
+        [[ $(cat previous) != "$(cat /proc/sys/kernel/random/boot_id)" ]]
+        sha256sum -c record.sha
+        rm -- "$home/ready"
+    fi
+    report "begin LinuxUser $step"
+    setpriv --reuid=1100 --regid=1100 --clear-groups env -i PATH=/usr/bin:/usr/sbin HOME="$home" \
+        bash /mnt/user.sh "$step" &
+    child=$!
+    if [[ $step == record ]]; then
+        wait "$child"
+        sha256sum -c record.sha
+        report 'PASS LinuxUser incomplete identity refused on cold boot, record unchanged'
+        report DONE
+        exit 0
+    fi
+    for i in {1..900}; do
+        if [[ -s $home/ready ]]; then
+            [[ -f $home/ready && ! -L $home/ready && -f $record && ! -L $record ]]
+            point=$(cat "$home/ready")
+            if [[ $step == initial ]]; then
+                [[ $point == database ]]
+                report 'PASS LinuxUser healthy, captured identity and seeded three databases'
+            else
+                [[ $step == database && $point == record ]]
+                report 'PASS LinuxUser new boot, original keys and three SQLite markers recovered, quick_check passed'
+            fi
+            sha256sum "$record" > record.sha
+            cat /proc/sys/kernel/random/boot_id > previous
+            printf '%s\n' "$point" >phase
+            sync -f /root
+            report "SHUTDOWN $point"
+            exit 0
+        fi
+        if ! kill -0 "$child" 2>/dev/null; then wait "$child"; exit 96; fi
+        sleep .2
+    done
+    exit 97
+fi
 base=/opt/bundle/deployment/bootstrap
 store=/var/lib/relaxkonos
 state=$store/install-state.json

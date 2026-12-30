@@ -22,7 +22,7 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def create(directory, image, bundle, sha):
+def create(directory, image, bundle, sha, user):
     assert checksum(bundle) == sha and re.fullmatch("[a-f0-9]{64}", sha)
     signatures = {name: value for value, name in (row.split() for row in (image/"sha256").read_text().splitlines())}
     for name in ("boot.img", "disk.gz"):
@@ -36,6 +36,9 @@ def create(directory, image, bundle, sha):
     script = Path(__file__).with_name("linux_power_fixture_guest.sh").read_bytes().replace(b"\r\n", b"\n")
     for short, data in [("TEST.SH", script), ("BUNDLE.SHA", (sha + "  /mnt/server.zip\n").encode())]:
         iso.add_fp(io.BytesIO(data), len(data), iso_path="/" + short + ";1")
+    if user:
+        user_test = Path(__file__).with_name("linux_power_fixture_user.sh").read_bytes().replace(b"\r\n", b"\n")
+        iso.add_fp(io.BytesIO(user_test), len(user_test), iso_path="/USER.SH;1")
     iso.write(str(directory/"boot.iso"))
     iso.close()
 
@@ -97,13 +100,14 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("sha")
+    parser.add_argument("--user", action="store_true")
     parser.add_argument("--vmrun", required=True, type=Path)
     args = parser.parse_args()
     directory = args.directory.absolute()
     if (not __debug__ or directory.exists() or directory.resolve() != directory or
             not re.fullmatch(r"test-[a-zA-Z0-9]+", directory.name)):
         raise ValueError("Expected an unused test directory")
-    vm = create(directory, directory.parent, args.bundle, args.sha)
+    vm = create(directory, directory.parent, args.bundle, args.sha, args.user)
     print("PASS prepared new isolated guest with verified server archive and private disk", flush=True)
 
     def control(*cmd):
