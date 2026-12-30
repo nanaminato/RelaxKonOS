@@ -46,6 +46,9 @@ internal sealed partial class NginxWebServerManager
     {
         if (OperatingSystem.IsWindows())
             return await InstallWindowsManagedAsync(layout, request, progress, cancellationToken);
+        if (OperatingSystem.IsLinux() && layout.Root == LinuxNginxRetention.DefaultRoot &&
+            !NginxManagedPaths.MarkerAbsent(Path.Combine(layout.Root, LinuxNginxRetention.Witness)))
+            return new WebServerOperationResult("webserver.configuration_changed");
         using var existing = NginxPackageMarker.Acquire(layout.Root);
         if (existing == null && !NginxManagedPaths.MarkerAbsent(layout.MarkerPath))
             return new WebServerOperationResult("webserver.configuration_changed");
@@ -185,7 +188,8 @@ internal sealed partial class NginxWebServerManager
             if (marker != null && !marker.Matches())
                 return new WebServerOperationResult("webserver.configuration_changed");
             var uninstall = UsesSystemPackageManagedExecutable()
-                ? await privilegedNginx.UninstallPackageAsync(cancellationToken)
+                ? await privilegedNginx.UninstallPackageAsync(OperatingSystem.IsLinux() && isManaged &&
+                    layout.Root == LinuxNginxRetention.DefaultRoot, cancellationToken)
                 : new PrivilegedOperationResult(true);
             if (!uninstall.Success)
             {

@@ -22,7 +22,7 @@ public interface IPrivilegedNginxOperations
         CancellationToken cancellationToken = default);
     /// <summary>Read-only resolution of the package the host would install. It changes nothing.</summary>
     Task<PrivilegedOperationResult> QueryPackageAsync(CancellationToken cancellationToken = default);
-    Task<PrivilegedOperationResult> UninstallPackageAsync(CancellationToken cancellationToken = default);
+    Task<PrivilegedOperationResult> UninstallPackageAsync(bool defaultManagedStorage, CancellationToken cancellationToken = default);
     Task<PrivilegedOperationResult> TestConfigurationAsync(CancellationToken cancellationToken = default);
     Task<PrivilegedOperationResult> GetRuntimeStatusAsync(CancellationToken cancellationToken = default);
     Task<PrivilegedOperationResult> WriteManagedFileAsync(string path, byte[] content, CancellationToken cancellationToken = default);
@@ -63,8 +63,9 @@ public sealed class PrivilegedNginxOperations(RelaxKonOS.Server.Privileged.IPriv
         ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageInstall,
             ComponentId: "nginx", OperationId: RelaxKonOS.Server.Installations.InstallationExecutionContext.Progress.Value?.OperationId,
             PackageExpectation: expectation), cancellationToken);
-    public Task<PrivilegedOperationResult> UninstallPackageAsync(CancellationToken cancellationToken = default) =>
-        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxPackageUninstall), cancellationToken);
+    public Task<PrivilegedOperationResult> UninstallPackageAsync(bool defaultManagedStorage, CancellationToken cancellationToken = default) =>
+        ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxPackageUninstall,
+            NginxManagedStorage: defaultManagedStorage), cancellationToken);
     public Task<PrivilegedOperationResult> QueryPackageAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageQuery, ComponentId: "nginx"), cancellationToken);
     public Task<PrivilegedOperationResult> TestConfigurationAsync(CancellationToken cancellationToken = default) =>

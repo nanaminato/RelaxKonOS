@@ -518,6 +518,8 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 ### 受管 Nginx 保留目录
 
+Linux 的本地 Helper 操作 `NginxPackageUninstall` 必须显式传递布尔字段 `nginxManagedStorage`。除操作号、版本及关联信息外不接受其他参数。只有固定的默认受管安装传递 `true`，系统集成与自定义路径传递 `false`。该字段不能用于其他操作。Helper 在默认根存在可信创建凭据时独立核对程序和文件树，不接收调用者传入的路径或文件清单。成功移除包本身不授予站点处置权。该检查不开放 Linux 的保留目录 HTTP 操作。
+
 Windows 专属 Helper 的本地认证管道提供只读 `InspectPersonalNginxRetention`。请求仅含保留记录及绑定用户、工作区与数据库的摘要。Helper 对照本机所有者 SID、固定安装根、保护记录及原始或恢复中的文件树独立核验，只返回是否相符。系统版和到期服务管道拒绝该操作。此请求没有传入路径、写文件或删除目录的权限。
 
 Windows 两种模式下要求 `WebServersManage` 和当前工作区控制权。下列路径以 `/api/v1.0/webservers/nginx/retained` 为前缀，响应禁止缓存。服务端只接受目录编号，不接收磁盘路径。

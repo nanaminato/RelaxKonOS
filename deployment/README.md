@@ -126,7 +126,7 @@ Windows 个人版移除专属 Helper 时只清理受保护的 `payload`、`paylo
 
 在无 RelaxKonOS 服务的隔离 Windows 11 虚拟机，用管理员 PowerShell 7.5 或更高版本运行 [专属 Helper 文件保留验收](../Tests/Deployment/WindowsPersonalHelperAcceptance.ps1) 的 `-Bundle <已核对摘要的整包解压根目录> -ConfirmMachineChanges`。脚本创建一次性本地普通账号和配置目录，在该 SID 下安装实际服务，两次安装、移除并核对保留文件，最后清理测试样本和账号。它直接调用已提权的脚本，不覆盖桌面 UAC 或 Server 停服。
 
-Linux 系统版的 Nginx 存储初始化可在测试机以 root 运行 `python3 Tests/Deployment/linux_nginx_storage_checks.py`。它读取安装器的实际初始化逻辑，在私有临时目录使用系统的 nobody 账号编号检查权限、重装和归属变更，不安装服务或调用包管理器。
+Linux 系统版的 Nginx 存储初始化可在测试机以 root 运行 `python3 Tests/Deployment/linux_nginx_storage_checks.py`。它读取安装器的实际初始化逻辑，在私有临时目录使用系统的 nobody 账号编号检查权限、重装和归属变更，不安装服务或调用包管理器。 追加 `--harness <已核对摘要的 Linux 自包含 RelaxKonOS.Server.Tests 路径>` 可复验 Helper 清单，测试使用模拟包回调，独立核对凭据权限和保留内容。
 
 如需加验 Windows 个人版 Nginx 保留目录，先在仓库运行 `dotnet publish Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests -r win-x64 -c Release --self-contained true -o <测试程序目录>`。在同一台干净虚拟机核对整包、测试程序及两个验收脚本的摘要，将 [Nginx 验收脚本](../Tests/Deployment/WindowsPersonalNginxAcceptance.ps1) 和官方 `nginx-1.30.6.zip`（SHA-256 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`）与专属 Helper 验收脚本放在同一目录。确认没有 Nginx 服务或进程，再为上面的命令追加 `-NginxOwnerHarness <测试程序目录>`。
 

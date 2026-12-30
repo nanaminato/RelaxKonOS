@@ -25,6 +25,13 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "operation id is required");
         if (request.Correlation is not { } correlation || !correlation.IsValid())
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "valid correlation metadata is required");
+        if (request.Operation == PrivilegedOperationKind.NginxPackageUninstall || request.NginxManagedStorage != null)
+        {
+            if (request.NginxManagedStorage == null || request != new PrivilegedOperationRequest(
+                    PrivilegedOperationKind.NginxPackageUninstall, OperationId: operationId,
+                    Version: request.Version, Correlation: correlation, NginxManagedStorage: request.NginxManagedStorage))
+                return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Nginx package storage scope");
+        }
         if (request.Operation is PrivilegedOperationKind.FirewallUfwGuard or PrivilegedOperationKind.FirewallWindowsGuard || request.FirewallGuard != null)
             return await ExecuteFirewallGuardAsync(request);
         if (request.Operation is PrivilegedOperationKind.SquidPublishListener or PrivilegedOperationKind.SquidListenerReceipt)
@@ -425,7 +432,7 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.NginxServiceIdle => await ConfirmNginxServiceIdleAsync(),
                 PrivilegedOperationKind.NginxFirstWebsiteCheck => await CheckNginxFirstWebsiteAsync(),
                 PrivilegedOperationKind.NginxPackageInstall => await InstallNginxPackageAsync(request.PackageVersion),
-                PrivilegedOperationKind.NginxPackageUninstall => await UninstallNginxPackageAsync(),
+                PrivilegedOperationKind.NginxPackageUninstall => await UninstallNginxPackageAsync(request.NginxManagedStorage == true),
                 PrivilegedOperationKind.ComponentPackageQuery => await QueryComponentPackageAsync(request.ComponentId, request.OperationId),
                 PrivilegedOperationKind.ComponentPackageRecover => await RecoverComponentPackageAsync(request.PackageRecovery, request.OperationId),
                 PrivilegedOperationKind.ComponentPackageChange => await ChangeComponentPackageAsync(request.ComponentId, request.PackageExpectation, request.PackageChange, request.OperationId),

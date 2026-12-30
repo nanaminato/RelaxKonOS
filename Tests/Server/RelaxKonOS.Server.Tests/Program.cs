@@ -1,4 +1,9 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--linux-nginx-retention-checks", var nginxStorage] && OperatingSystem.IsLinux())
+{
+    await LinuxNginxRetentionChecks.RunAsync(nginxStorage);
+    return;
+}
 if (args is ["--frpc-linux-live", var targetService, var controlPort, var localPort, var remotePort])
 {
     await FrpcLinuxLiveChecks.RunAsync(targetService, int.Parse(controlPort), int.Parse(localPort), int.Parse(remotePort));
@@ -92,6 +97,7 @@ if (args is ["--p5-uninstall-only"])
     await InboundCredentialUninstallChecks.RunAsync();
     if (OperatingSystem.IsWindows()) NginxRetentionChecks.Run();
     WebServerChecks.VerifyUninstallCapabilities();
+    await WebServerChecks.VerifyNginxPackageScopeAsync();
     return;
 }
 if (args is ["--logs-timeline-only"])
@@ -706,6 +712,7 @@ if (args.Contains("--webserver-only"))
 {
     WebServerChecks.VerifyStaticSiteRootValidation();
     WebServerChecks.VerifyUninstallCapabilities();
+    await WebServerChecks.VerifyNginxPackageScopeAsync();
     WebServerChecks.VerifySiteConcurrency();
     await WebServerChecks.VerifyWebServerProviderRoutingAsync();
     var webRoot = Path.Combine(Path.GetTempPath(), "relaxkon-webserver-" + Guid.NewGuid().ToString("N"));
@@ -878,6 +885,7 @@ if (args.Contains("--webserver-sites-only"))
 {
     WebServerChecks.VerifyStaticSiteRootValidation();
     WebServerChecks.VerifyUninstallCapabilities();
+    await WebServerChecks.VerifyNginxPackageScopeAsync();
     WebServerChecks.VerifySiteConcurrency();
     Console.WriteLine("Web site concurrency and contract checks passed.");
     return;

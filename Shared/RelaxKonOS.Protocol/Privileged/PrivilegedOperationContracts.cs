@@ -613,7 +613,8 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null,
     [property: JsonPropertyName("frpcQuery")] FrpcServiceQuery? FrpcQuery = null,
     [property: JsonPropertyName("frpcPublication")] FrpcPublicationCommand? FrpcPublication = null,
-    [property: JsonPropertyName("retainedNginx")] PersonalNginxInspection? RetainedNginx = null);
+    [property: JsonPropertyName("retainedNginx")] PersonalNginxInspection? RetainedNginx = null,
+    [property: JsonPropertyName("nginxManagedStorage")] bool? NginxManagedStorage = null);
 
 /// <summary>Read-only, bounded check against the personal Helper's own protected installation.</summary>
 public sealed record PersonalNginxInspection(RelaxKonOS.Protocol.WebServers.NginxRetainedInventory Target, string Owner);

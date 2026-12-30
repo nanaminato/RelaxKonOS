@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.WebServer;
 using System.Text;
 using System.Text.Json;
 using SambaServiceEntry = RelaxKonOS.Server.FileServices.SambaServiceEntry;
@@ -118,9 +119,23 @@ public static partial class PrivilegedOperationExecutor
         return await RunAptAsync( ["install", "--yes", "--no-install-recommends", package, "acl"], TimeSpan.FromMinutes(10), "nginx package install failed");
     }
 
-    static Task<PrivilegedOperationResult> UninstallNginxPackageAsync() => !OperatingSystem.IsLinux() || !File.Exists("/usr/bin/apt-get")
-        ? Task.FromResult(Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx package operation is unavailable"))
-        : RunFixedCommandAsync("/usr/bin/dpkg", ["--remove", "nginx"], TimeSpan.FromMinutes(10), "nginx package uninstall failed");
+    static async Task<PrivilegedOperationResult> UninstallNginxPackageAsync(bool managedStorage)
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/apt-get"))
+            return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx package operation is unavailable");
+        Task<PrivilegedOperationResult> Remove() => RunFixedCommandAsync("/usr/bin/dpkg", ["--remove", "nginx"],
+            TimeSpan.FromMinutes(10), "nginx package uninstall failed");
+        if (!managedStorage || !LinuxNginxRetention.HasProof(LinuxNginxRetention.Platform)) return await Remove();
+        try
+        {
+            var storage = new LinuxNginxRetention(LinuxNginxRetention.Platform);
+            return await storage.RemovePackageAsync(Remove, () => LinuxNginxRetention.BinaryPresent());
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return Fail(65, PrivilegedProblemCode.Conflict, "Nginx retention inventory unverified");
+        }
+    }
 
     /// <summary>
     /// Read-only. Asks the host package manager which Nginx package it would install and which exact

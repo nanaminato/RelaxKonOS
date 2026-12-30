@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 
-def check(source, account="nobody"):
+def check(source, account="nobody", harness=None):
     if sys.platform != "linux" or os.geteuid() != 0:
         raise SystemExit("Run the filesystem checks on a Linux test host as root.")
     user = pwd.getpwnam(account)
@@ -74,10 +74,31 @@ def check(source, account="nobody"):
         invoke(other, False)
         assert not (previous.parent / proof.name).exists()
         print("PASS preexisting empty and populated storage not adopted, symbolic parent refused")
+        if harness:
+            base = root / "inventory"
+            base.mkdir()
+            invoke(base)
+            directory = base / "webserver" / "nginx"
+            (directory / "empty").mkdir(mode=0o750)
+            (directory / "site").write_bytes(b"data")
+            (directory / ".relaxkonos-managed").write_bytes(
+                b"RelaxKonOS owns this Nginx installation. Do not move this marker.\n")
+            for path in directory.iterdir():
+                os.chown(path, user.pw_uid, user.pw_gid)
+            subprocess.run([harness, "--linux-nginx-retention-checks", str(base)], check=True, timeout=60)
+            record = (directory / ".helper-retained.json").stat()
+            assert record.st_uid == 0 and record.st_gid == user.pw_gid and stat.S_IMODE(record.st_mode) == 0o440
+            assert (directory / "site").read_bytes() == b"data" and (directory / "empty").is_dir()
+            assert not (directory / ".relaxkonos-managed").exists()
+            print("PASS protected inventory mode, service group and retained contents verified independently")
     assert not root.exists()
     print("PASS isolated root and temporary files removed")
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--harness", type=Path, help="Verified self-contained Linux Server.Tests executable")
+    args = parser.parse_args()
     check((Path(__file__).resolve().parents[2] / "deployment/linux/install-relaxkonos-services.sh")
-          .read_text(encoding="utf-8"))
+          .read_text(encoding="utf-8"), harness=args.harness)

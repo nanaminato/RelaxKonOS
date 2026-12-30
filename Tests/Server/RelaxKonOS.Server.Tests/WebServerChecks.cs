@@ -548,6 +548,28 @@ private sealed class RetirementTransport(Func<PrivilegedOperationRequest, Cancel
         execute(request, cancellationToken);
 }
 
+internal static async Task VerifyNginxPackageScopeAsync()
+{
+    foreach (var managed in new[] { true, false })
+    {
+        var calls = 0;
+        var client = new PrivilegedNginxOperations(new RetirementTransport((request, _) =>
+        {
+            var expected = new PrivilegedOperationRequest(PrivilegedOperationKind.NginxPackageUninstall,
+                NginxManagedStorage: managed);
+            TestAssert.Assert(request == expected, "Package removal must use an explicit storage scope without paths.");
+            var encoded = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(request);
+            TestAssert.Assert(System.Text.Json.JsonSerializer.Deserialize<PrivilegedOperationRequest>(encoded) == expected,
+                "Package scope must survive the wire contract.");
+            calls++;
+            return Task.FromResult(new PrivilegedOperationResult(true));
+        }));
+        TestAssert.Assert((await client.UninstallPackageAsync(managed)).Success && calls == 1,
+            "Package storage scope must reach the Helper exactly once.");
+    }
+    Console.WriteLine("PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.");
+}
+
 internal static async Task VerifyWebServerProviderRoutingAsync()
 {
     var provider = new FakeWebServerProvider();
