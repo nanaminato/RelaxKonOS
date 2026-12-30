@@ -1,0 +1,11 @@
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete Windows PowerShell stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser scope refusal before data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser scope refusal after data approval, six completed steps, correct recovery flag and replay refused
+PASS isolated nanami personal handoff, original profile and Helper boundary unchanged
