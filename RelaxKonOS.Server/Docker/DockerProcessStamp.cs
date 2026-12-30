@@ -1,12 +1,17 @@
-using Microsoft.Win32.SafeHandles;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Text.Json.Serialization;
+using Microsoft.Win32.SafeHandles;
 
 namespace RelaxKonOS.Server.Docker;
 
 // Private journal evidence, never accepted over HTTP. A different resource revision or
 // a Core restart cannot prove that a disconnected native command has stopped running.
-internal sealed record DockerProcessStamp(Guid Boot, string Namespace, int Pid)
+internal sealed partial record DockerProcessStamp(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? Boot,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Namespace,
+    int Pid,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? WindowsCreated)
 {
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int ProbeProcess(int pid, int signal);
@@ -103,7 +108,7 @@ internal sealed record DockerProcessStamp(Guid Boot, string Namespace, int Pid)
             }
             if (pid <= 1 || File.ReadAllText($"/proc/{pid}/comm").Trim() != "dockerd" ||
                 !File.ReadLines($"/proc/{pid}/status").Any(line => line == "Uid:\t0\t0\t0\t0")) return null;
-            return new(boot, ns, pid);
+            return new(boot, ns, pid, null);
         }
         catch (Exception ex) when (ex is IOException or SocketException or UnauthorizedAccessException or FormatException)
         {
@@ -114,7 +119,10 @@ internal sealed record DockerProcessStamp(Guid Boot, string Namespace, int Pid)
 
     internal bool SupersededBy(DockerProcessStamp? current)
     {
-        if (!OperatingSystem.IsLinux() || current == null || Boot == Guid.Empty || current.Boot == Guid.Empty ||
+        if (current == null) return false;
+        if (OperatingSystem.IsWindows()) return WindowsSupersededBy(current);
+        if (!OperatingSystem.IsLinux() || WindowsCreated != null || current.WindowsCreated != null ||
+            Boot == null || current.Boot == null || Boot == Guid.Empty || current.Boot == Guid.Empty ||
             Pid <= 1 || current.Pid <= 1 || ProbeProcess(current.Pid, 0) != 0 && Marshal.GetLastPInvokeError() != 1)
             return false;
         if (Boot != current.Boot) return true;

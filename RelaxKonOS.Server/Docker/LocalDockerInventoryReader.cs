@@ -42,7 +42,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         var service = await AuthorizeServiceAsync(engine, scope, ct);
         if (service == null) return null;
         var selected = service.Endpoint;
-        using var reader = Open(selected, trackProcess: health != null);
+        using var reader = Open(selected, trackProcess: OperatingSystem.IsLinux() && health != null);
         var attempt = health?.EngineInfo.Begin();
         try
         {
@@ -63,7 +63,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
 
     internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, DockerApiHealth? health, CancellationToken ct)
     {
-        using var reader = Open(grant.Endpoint, trackProcess: health != null);
+        using var reader = Open(grant.Endpoint, trackProcess: OperatingSystem.IsLinux() && health != null);
         var attempt = health?.Inventory.Begin();
         var snapshot = await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, ct);
         ct.ThrowIfCancellationRequested();
@@ -168,13 +168,22 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             return reader;
         }
         if (OperatingSystem.IsWindows() && endpoint == "npipe:////./pipe/docker_engine")
-            return new(endpoint, async ct =>
+        {
+            LocalDockerInventoryReader? reader = null;
+            reader = new(endpoint, async ct =>
             {
                 var pipe = new NamedPipeClientStream(".", "docker_engine", PipeDirection.InOut,
                     PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
-                try { await pipe.ConnectAsync(ct); return pipe; }
+                try
+                {
+                    await pipe.ConnectAsync(ct);
+                    if (trackProcess) reader!.DaemonProcess = DockerProcessStamp.CaptureWindows(pipe.SafePipeHandle);
+                    return pipe;
+                }
                 catch { pipe.Dispose(); throw; }
             });
+            return reader;
+        }
         throw new NotSupportedException();
     }
 

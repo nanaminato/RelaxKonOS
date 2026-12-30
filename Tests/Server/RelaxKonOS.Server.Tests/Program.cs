@@ -266,6 +266,11 @@ if (args is ["--docker-live-crash-worker", var crashLedger, var crashCompose, va
     await DockerChecks.RunLiveCrashWorkerAsync(crashLedger, crashCompose, crashProject);
     return;
 }
+if (OperatingSystem.IsWindows() && args is ["--docker-peer-witness", var peerId])
+{
+    await DockerWindowsPeerChecks.ServeAsync(Guid.ParseExact(peerId, "N"));
+    return;
+}
 if (args is ["--docker-recovery-worker", var recoveryRoot, var recoveryPhase])
 {
     await DockerProcessRecoveryChecks.RunWorkerAsync(recoveryRoot, recoveryPhase);

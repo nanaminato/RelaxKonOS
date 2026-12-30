@@ -169,6 +169,7 @@ internal static class DockerResourceChecks
 
     internal static async Task RunAsync()
     {
+        if (OperatingSystem.IsWindows()) await DockerWindowsPeerChecks.RunAsync();
         VerifyDeploymentBuild();
         VerifyVolumes();
         VerifyImageRemoval();
