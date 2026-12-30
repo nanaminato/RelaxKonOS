@@ -1,0 +1,13 @@
+FIXTURE EXIT 0
+PASS standard owner token and elevated personal worker completed journal recovery with no retained entries
+PASS owner installed pinned Nginx through dedicated Helper, removed executable and read protected witness
+PASS owner pipe verified protected contents and rejected altered inventory
+PASS dedicated Helper rejected readable content and witness denying delete sharing and accepted both after release
+PASS refused receipt preserved protected recovery journal, original identity required
+PASS fresh confirmation committed original SQLite receipt once and removed protected journal
+PASS personal Helper running with verified payload, owner, Nginx and runtime roots, fixture bytes intact round 1
+PASS personal Helper removed service, programs and config, preserved active and retained site fixtures, FRP and unrelated file round 1
+PASS personal Helper running with verified payload, owner, Nginx and runtime roots, fixture bytes intact round 2
+PASS personal Helper removed service, programs and config, preserved active and retained site fixtures, FRP and unrelated file round 2
+PASS temporary personal Helper owner, profile and fixture directory removed
+PASS dedicated personal Helper run complete
