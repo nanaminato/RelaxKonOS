@@ -474,7 +474,10 @@ UNIT
             cp "$(dirname "$0")/../Server/nginx_client_handoff.py" "$root/opt/"
         fi
         if [[ ${4:-} == --guardian-mobile ]]; then
-            if (( tablet_guardian )); then touch "$root/opt/test-guardian-tablet"; fi
+            if (( tablet_guardian )); then
+                install -D -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
+                touch "$root/opt/test-guardian-tablet"
+            fi
             cp "$(dirname "$0")/linux_guardian_mobile.py" "$root/opt/"
             success='PASS isolated Guardian mobile recovery'
         fi

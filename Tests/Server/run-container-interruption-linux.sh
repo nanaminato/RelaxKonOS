@@ -109,7 +109,10 @@ if [[ $# -eq 4 ]]; then
     [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
     cp "$(dirname "$0")/nginx_client_handoff.py" "$work/opt/"
     engine_args+=(--bind="$clients:/opt/nginx-clients")
-    if (( tablet_recovery )); then touch "$work/opt/test-recovery-tablet"; fi
+    if (( tablet_recovery )); then
+        install -D -m 0644 /etc/ssl/openssl.cnf "$work/etc/ssl/openssl.cnf"
+        touch "$work/opt/test-recovery-tablet"
+    fi
 fi
 ulimit -c 0
 # Resource tests start an isolated daemon. Only the interruption test shares the host Docker socket.
