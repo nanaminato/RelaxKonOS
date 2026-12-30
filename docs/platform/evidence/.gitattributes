@@ -701,3 +701,6 @@ p5-673-backup-pass.txt -text whitespace=cr-at-eol
 p5-674-backup-pass.txt -text whitespace=cr-at-eol
 p5-672-backup-checks.txt -text whitespace=cr-at-eol
 p5-674-clean.txt -text whitespace=cr-at-eol
+p5-675-backup-pass.txt -text whitespace=cr-at-eol
+p5-676-backup-pass.txt -text whitespace=cr-at-eol
+p5-677-backup-checks.txt -text whitespace=cr-at-eol
