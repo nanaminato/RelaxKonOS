@@ -152,6 +152,7 @@
     "certificates.problem.terms_not_accepted": "続行する前に証明書プロバイダーの利用規約に同意してください。",
     "certificates.problem.contact_invalid": "有効な連絡先メールアドレスを入力してください。",
     "certificates.problem.contact_unavailable": "この証明書の連絡先メールアドレスを使用できません。",
+    "certificates.problem.primary_domain_conflict": "このメインドメインは他の証明書で使用中です。既存の証明書を確認するか、別のメインドメインを選択してください。",
     "certificates.problem.domains_invalid": "1 つ以上のドメイン名が無効です。",
     "certificates.problem.wildcard_requires_dns01": "ワイルドカード証明書には DNS-01 チャレンジが必要です。",
     "certificates.problem.challenge_mode_invalid": "選択したチャレンジの種類が無効です。",

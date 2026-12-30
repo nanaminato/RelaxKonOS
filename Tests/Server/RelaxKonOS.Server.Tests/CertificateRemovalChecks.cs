@@ -59,6 +59,78 @@ internal static class CertificateRemovalChecks
         Console.WriteLine("PASS certificate unknown entries, hard link, Nginx key and chain drift retained Kestrel and material");
     }
 
+    internal static async Task VerifyRegistrationAsync(string root)
+    {
+        Directory.CreateDirectory(root);
+        var db = Path.Combine(root, "host.db");
+        var env = new TestHostEnvironment(root);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = db }).Build();
+        var options = new CertificateOptions { StorageRoot = Path.Combine(root, "material") };
+        FileCertificateStore Open() => new(env, options, new CertificateMetadataRepository(env, config));
+        using var connection = new SqliteConnection("Data Source=" + db);
+        await HostGlobalMigrationRunner.MigrateAsync(connection.ConnectionString, default);
+        try
+        {
+            var first = Guid.NewGuid();
+            var second = Guid.NewGuid();
+            const string name = "register.example.test";
+            var store = Open();
+            await store.SaveAsync(CertificateChecks.CreateMaterial(first, name), default);
+            var original = (await store.GetAsync(first, default))!;
+            var conflict = CertificateChecks.CreateMaterial(second, name);
+            try { await Open().SaveAsync(conflict, default); throw new Exception("Duplicate primary name was admitted."); }
+            catch (CertificateOperationException e) when (e.ProblemCode == "certificate.primary_domain_conflict") { }
+            Assert(!Directory.Exists(Path.Combine(options.StorageRoot, second.ToString("D"))) &&
+                (await Open().GetAsync(first, default))?.Version == original.Version &&
+                await Open().GetNginxPathsAsync(first, default) != null, "Conflict wrote files or changed the registered leaf.");
+
+            // A separate reader must see the committed version until file publication succeeds.
+            var writer = new CertificateMetadataRepository(env, config);
+            var interrupted = new IOException("Simulate interrupted publication.");
+            try
+            {
+                await writer.SaveAsync(original with { Version = Guid.NewGuid().ToString("N") }, async () =>
+                {
+                    Assert((await Open().GetAsync(first, default))?.Version == original.Version,
+                        "A reader observed the candidate before file publication.");
+                    throw interrupted;
+                }, default);
+                throw new Exception("Interrupted update was committed.");
+            }
+            catch (IOException e) when (e == interrupted) { }
+            Assert((await Open().GetAsync(first, default))?.Version == original.Version,
+                "Failed publication replaced the previously committed version.");
+            Console.WriteLine("PASS independent SQLite reader observed original version before and after failed publication");
+
+            // A file-only store provides a valid complete index and key without a committed SQLite row.
+            var files = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Storage:Provider"] = "memory" }).Build();
+            var disk = new FileCertificateStore(env, options, new CertificateMetadataRepository(env, files));
+            await disk.SaveAsync(conflict, default);
+            var reopened = Open();
+            Assert(await disk.GetAsync(second, default) != null && await reopened.GetAsync(second, default) == null &&
+                await reopened.LoadCurrentAsync(second, default) == null && await reopened.GetNginxPathsAsync(second, default) == null,
+                "An unregistered material index reappeared by ID.");
+            await connection.OpenAsync();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM certificate_records";
+            await command.ExecuteNonQueryAsync();
+            Assert((await Open().ListAsync(default)).Count == 0 && (await disk.ListAsync(default)).Count == 2,
+                "An empty SQLite store discovered unregistered files or destroyed them.");
+
+            var blocked = Guid.NewGuid();
+            var path = Path.Combine(options.StorageRoot, blocked.ToString("D"));
+            File.WriteAllText(path, "retain");
+            try { await reopened.SaveAsync(CertificateChecks.CreateMaterial(blocked, name), default); throw new Exception("Expected blocked output."); }
+            catch (IOException) { }
+            Assert((await Open().ListAsync(default)).Count == 0 && File.ReadAllText(path) == "retain",
+                "A failed material write committed a phantom row or changed the blocking file.");
+            Console.WriteLine("PASS SQLite certificate duplicate refused before disk, unregistered indexes ignored after reopen and empty ledger, failed write rolled back");
+        }
+        finally { SqliteConnection.ClearPool(connection); }
+    }
+
     internal static async Task VerifyPersistentAsync(string root)
     {
         Directory.CreateDirectory(root);
@@ -143,7 +215,7 @@ internal static class CertificateRemovalChecks
             command.CommandText = "UPDATE certificate_records SET primary_domain='edited.example.test'";
             command.ExecuteNonQuery();
             await Refuse(record);
-            await repository.SaveAsync(record, default);
+            await repository.SaveAsync(record, () => Task.CompletedTask, default);
 
             var other = Guid.NewGuid();
             await store.SaveAsync(CertificateChecks.CreateMaterial(other, "other.example.test"), default);

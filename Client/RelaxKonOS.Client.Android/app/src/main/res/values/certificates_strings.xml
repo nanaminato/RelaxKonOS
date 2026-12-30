@@ -79,6 +79,7 @@
     <string name="certificates_problem_acme">Issuer or challenge validation failed. Review public DNS/HTTP and server diagnostics.</string>
     <string name="certificates_problem_contact">ACME contact email is invalid or unavailable.</string>
     <string name="certificates_problem_dns">Host DNS lookup failed or returned no addresses.</string>
+    <string name="certificates_problem_primary_domain_conflict">Another certificate already uses this primary domain. Review the existing certificate or choose a different primary domain.</string>
     <string name="certificates_problem_input">The server rejected certificate input. Review names, challenge, key and validity.</string>
     <string name="certificates_problem_revocation_unknown">The CA revocation result needs verification.</string>
     <string name="certificates_problem_revocation_cleanup">The CA confirmed revocation. Local cleanup is pending.</string>

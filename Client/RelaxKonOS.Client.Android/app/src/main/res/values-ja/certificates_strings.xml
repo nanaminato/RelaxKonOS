@@ -79,6 +79,7 @@
     <string name="certificates_problem_acme">発行元またはチャレンジ検証が失敗しました。公開 DNS/HTTP とサーバー診断を確認してください。</string>
     <string name="certificates_problem_contact">ACME 連絡先メールが無効または未設定です。</string>
     <string name="certificates_problem_dns">ホストの DNS 解決が失敗したか、アドレスがありません。</string>
+    <string name="certificates_problem_primary_domain_conflict">このメインドメインは他の証明書で使用中です。既存の証明書を確認するか、別のメインドメインを選択してください。</string>
     <string name="certificates_problem_input">サーバーが証明書入力を拒否しました。名前・チャレンジ・鍵・有効期間を確認してください。</string>
     <string name="certificates_problem_revocation_unknown">CA の失効結果の確認が必要です。</string>
     <string name="certificates_problem_revocation_cleanup">CA が失効を確認しました。ローカルの後処理は保留中です。</string>

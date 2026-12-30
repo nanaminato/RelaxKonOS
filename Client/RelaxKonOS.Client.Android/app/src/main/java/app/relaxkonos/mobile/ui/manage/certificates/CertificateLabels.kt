@@ -60,6 +60,7 @@ import app.relaxkonos.mobile.core.net.*
     "certificate.read_failed" -> R.string.certificates_read_failed
     "elevation-required" -> R.string.error_elevation_required
     "certificate.admin_required", "certificate.port80_elevation_required" -> R.string.certificates_admin_required
+    "certificate.primary_domain_conflict" -> R.string.certificates_problem_primary_domain_conflict
     "certificate.domains_invalid", "certificate.request_invalid", "certificate.key_algorithm_invalid", "certificate.validity_days_invalid", "certificate.challenge_mode_invalid", "certificate.wildcard_requires_dns01" -> R.string.certificates_problem_input
     "certificate.terms_not_accepted" -> R.string.certificates_problem_terms
     "certificate.contact_invalid", "certificate.contact_unavailable" -> R.string.certificates_problem_contact

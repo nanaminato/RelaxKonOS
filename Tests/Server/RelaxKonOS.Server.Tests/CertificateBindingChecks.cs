@@ -219,6 +219,7 @@ internal static class CertificateBindingChecks
         TestAssert.Assert(renewal.Attempts.Count == 5 && renewal.Attempts.All(attempt => attempt.Operation.CertificateId == id)
             && renewal.Attempts.All(attempt => attempt.Operation.OperationId != automaticRenewal.OperationId),
             "Renewal history exceeded its bound or included another certificate's executions.");
+        await CertificateRemovalChecks.VerifyRegistrationAsync(Path.Combine(root, "registration"));
         await CertificateRemovalChecks.VerifyPersistentAsync(Path.Combine(root, "removal"));
         await CertificateRemovalChecks.VerifyRefusalAsync(manager, ledger, registry, metadata, options.StorageRoot);
         var beforeInbound = (await manager.GetAsync(id, default))!.DeletionReview!;

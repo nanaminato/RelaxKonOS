@@ -79,6 +79,7 @@
     <string name="certificates_problem_acme">签发方或挑战验证失败，请核对公网 DNS/HTTP 与服务端诊断。</string>
     <string name="certificates_problem_contact">ACME 联系邮箱无效或缺失。</string>
     <string name="certificates_problem_dns">服务器 DNS 查询失败或未返回地址。</string>
+    <string name="certificates_problem_primary_domain_conflict">已有证书使用该主域名。请检查已有证书，或选择其他主域名。</string>
     <string name="certificates_problem_input">服务端拒绝证书输入，请核对名称、挑战、密钥与有效期。</string>
     <string name="certificates_problem_revocation_unknown">CA 撤销结果待核验。</string>
     <string name="certificates_problem_revocation_cleanup">CA 已确认撤销，本地清理待完成。</string>

@@ -152,6 +152,7 @@
     "certificates.problem.terms_not_accepted": "继续前请接受证书提供商的服务条款。",
     "certificates.problem.contact_invalid": "请输入有效的联系邮箱。",
     "certificates.problem.contact_unavailable": "此证书没有可用的联系邮箱。",
+    "certificates.problem.primary_domain_conflict": "已有证书使用该主域名。请检查已有证书，或选择其他主域名。",
     "certificates.problem.domains_invalid": "一个或多个域名无效。",
     "certificates.problem.wildcard_requires_dns01": "通配符证书需要 DNS-01 验证。",
     "certificates.problem.challenge_mode_invalid": "所选验证类型无效。",

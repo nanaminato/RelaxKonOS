@@ -62,26 +62,28 @@ internal sealed partial class FileCertificateStore : ICertificateStore
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            EnsureSafeCertificateRoot(material.Id);
-            CreateProtectedDirectory(certificateRoot);
-            CreateProtectedDirectory(Path.Combine(certificateRoot, "versions"));
-            CreateProtectedDirectory(versionRoot);
-            await WriteProtectedAsync(Path.Combine(versionRoot, "certificate.pem"), material.CertificatePem, cancellationToken);
-            await WriteProtectedAsync(Path.Combine(versionRoot, "fullchain.pem"), material.CertificatePem, cancellationToken);
-            await WriteProtectedAsync(Path.Combine(versionRoot, "private.key"), material.PrivateKeyPem, cancellationToken);
-            // Nginx sites reference these stable files rather than a version directory. Renewal
-            // can therefore prune old versions without leaving a deployed virtual host pointing
-            // at a missing PEM file.
-            await WriteAtomicallyAsync(Path.Combine(certificateRoot, "nginx-fullchain.pem"), material.CertificatePem, cancellationToken);
-            await WriteAtomicallyAsync(Path.Combine(certificateRoot, "nginx-private.key"), material.PrivateKeyPem, cancellationToken);
             var now = DateTimeOffset.UtcNow;
             var metadata = new StoredCertificate(material.Id, version, normalizedDomains[0], normalizedDomains, material.ChallengeType, material.KeyAlgorithm,
                 certificate.Issuer, certificate.SerialNumber, certificate.Thumbprint,
                 new DateTimeOffset(certificate.NotBefore.ToUniversalTime()), new DateTimeOffset(certificate.NotAfter.ToUniversalTime()),
                 CertificateStatus.Active, material.CreatedAt, now, material.ContactEmail, null, null, material.LastRenewalAt, material.LastRenewalProblemCode,
                 material.Kind, FormatSha256Fingerprint(certificate.RawData));
-            await WriteAtomicallyAsync(Path.Combine(certificateRoot, "current.json"), JsonSerializer.Serialize(metadata, Json), cancellationToken);
-            await _metadata.SaveAsync(metadata, cancellationToken);
+            await _metadata.SaveAsync(metadata, async () =>
+            {
+                EnsureSafeCertificateRoot(material.Id);
+                CreateProtectedDirectory(certificateRoot);
+                CreateProtectedDirectory(Path.Combine(certificateRoot, "versions"));
+                CreateProtectedDirectory(versionRoot);
+                await WriteProtectedAsync(Path.Combine(versionRoot, "certificate.pem"), material.CertificatePem, cancellationToken);
+                await WriteProtectedAsync(Path.Combine(versionRoot, "fullchain.pem"), material.CertificatePem, cancellationToken);
+                await WriteProtectedAsync(Path.Combine(versionRoot, "private.key"), material.PrivateKeyPem, cancellationToken);
+                // Nginx sites reference these stable files rather than a version directory. Renewal
+                // can therefore prune old versions without leaving a deployed virtual host pointing
+                // at a missing PEM file.
+                await WriteAtomicallyAsync(Path.Combine(certificateRoot, "nginx-fullchain.pem"), material.CertificatePem, cancellationToken);
+                await WriteAtomicallyAsync(Path.Combine(certificateRoot, "nginx-private.key"), material.PrivateKeyPem, cancellationToken);
+                await WriteAtomicallyAsync(Path.Combine(certificateRoot, "current.json"), JsonSerializer.Serialize(metadata, Json), cancellationToken);
+            }, cancellationToken);
             PruneOldVersions(certificateRoot, version);
         }
         finally { _gate.Release(); }
@@ -89,7 +91,7 @@ internal sealed partial class FileCertificateStore : ICertificateStore
 
     public async Task<StoredCertificate?> GetAsync(Guid certificateId, CancellationToken cancellationToken)
     {
-        if (await _metadata.GetAsync(certificateId, cancellationToken) is { } persisted) return persisted;
+        if (_metadata.UsesSqlite) return await _metadata.GetAsync(certificateId, cancellationToken);
         return await ReadMaterialIndexAsync(certificateId, cancellationToken);
     }
 
@@ -158,8 +160,7 @@ internal sealed partial class FileCertificateStore : ICertificateStore
 
     public async Task<IReadOnlyList<StoredCertificate>> ListAsync(CancellationToken cancellationToken)
     {
-        var persisted = await _metadata.ListAsync(cancellationToken);
-        if (persisted.Count != 0) return persisted;
+        if (_metadata.UsesSqlite) return await _metadata.ListAsync(cancellationToken);
         if (!Directory.Exists(_root)) return [];
         var results = new List<StoredCertificate>();
         foreach (var directory in Directory.EnumerateDirectories(_root))
@@ -325,8 +326,8 @@ internal sealed partial class FileCertificateStore : ICertificateStore
             var current = await GetAsync(certificateId, cancellationToken);
             if (current is null) return;
             var updated = current with { RenewalWindowStart = window?.Start, RenewalWindowEnd = window?.End, UpdatedAt = DateTimeOffset.UtcNow };
-            await WriteAtomicallyAsync(Path.Combine(CertificateRoot(certificateId), "current.json"), JsonSerializer.Serialize(updated, Json), cancellationToken);
-            await _metadata.SaveAsync(updated, cancellationToken);
+            await _metadata.SaveAsync(updated, () => WriteAtomicallyAsync(Path.Combine(CertificateRoot(certificateId), "current.json"),
+                JsonSerializer.Serialize(updated, Json), cancellationToken), cancellationToken);
         }
         finally { _gate.Release(); }
     }
@@ -345,8 +346,8 @@ internal sealed partial class FileCertificateStore : ICertificateStore
                 LastRenewalProblemCode = problemCode,
                 UpdatedAt = DateTimeOffset.UtcNow
             };
-            await WriteAtomicallyAsync(Path.Combine(CertificateRoot(certificateId), "current.json"), JsonSerializer.Serialize(updated, Json), cancellationToken);
-            await _metadata.SaveAsync(updated, cancellationToken);
+            await _metadata.SaveAsync(updated, () => WriteAtomicallyAsync(Path.Combine(CertificateRoot(certificateId), "current.json"),
+                JsonSerializer.Serialize(updated, Json), cancellationToken), cancellationToken);
         }
         finally { _gate.Release(); }
     }
@@ -360,8 +361,8 @@ internal sealed partial class FileCertificateStore : ICertificateStore
             var current = await GetAsync(certificateId, cancellationToken);
             if (current is null) return;
             var updated = current with { Status = status, UpdatedAt = DateTimeOffset.UtcNow };
-            await WriteAtomicallyAsync(Path.Combine(CertificateRoot(certificateId), "current.json"), JsonSerializer.Serialize(updated, Json), cancellationToken);
-            await _metadata.SaveAsync(updated, cancellationToken);
+            await _metadata.SaveAsync(updated, () => WriteAtomicallyAsync(Path.Combine(CertificateRoot(certificateId), "current.json"),
+                JsonSerializer.Serialize(updated, Json), cancellationToken), cancellationToken);
         }
         finally { _gate.Release(); }
     }

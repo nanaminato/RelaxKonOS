@@ -20,14 +20,31 @@ internal sealed class CertificateMetadataRepository
         _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
     }
 
-    public async Task SaveAsync(StoredCertificate certificate, CancellationToken cancellationToken)
+    internal bool UsesSqlite => _enabled;
+
+    // Reserve the primary name under the SQLite writer lock before exposing any new
+    // files. Readers see the old row until all material and its index are published.
+    internal async Task SaveAsync(StoredCertificate certificate, Func<Task> publish, CancellationToken cancellationToken)
     {
-        if (!_enabled) return;
+        if (!_enabled)
+        {
+            await publish();
+            return;
+        }
+
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
+        using var transaction = connection.BeginTransaction();
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         PrepareWrite(command, certificate, insertOnly: false);
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        try { await command.ExecuteNonQueryAsync(cancellationToken); }
+        catch (SqliteException e) when (e.SqliteExtendedErrorCode == 2067) // UNIQUE primary_domain
+        {
+            throw new CertificateOperationException("certificate.primary_domain_conflict", e);
+        }
+        await publish();
+        transaction.Commit();
     }
 
     internal static void PrepareWrite(SqliteCommand command, StoredCertificate certificate, bool insertOnly)

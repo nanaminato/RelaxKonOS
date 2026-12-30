@@ -152,6 +152,7 @@
     "certificates.problem.terms_not_accepted": "Accept the certificate provider terms of service before continuing.",
     "certificates.problem.contact_invalid": "Enter a valid contact email address.",
     "certificates.problem.contact_unavailable": "A contact email address is unavailable for this certificate.",
+    "certificates.problem.primary_domain_conflict": "Another certificate already uses this primary domain. Review the existing certificate or choose a different primary domain.",
     "certificates.problem.domains_invalid": "One or more domain names are invalid.",
     "certificates.problem.wildcard_requires_dns01": "Wildcard certificates require a DNS-01 challenge.",
     "certificates.problem.challenge_mode_invalid": "The selected challenge type is invalid.",
