@@ -1468,6 +1468,18 @@ function Test-GitBuildStorage {
     $saved = ($raw | ConvertFrom-Json).credentials
     if (!$created.id -or $created.name -cne 'fixture' -or $saved.Count -ne 1 -or !$saved[0].protectedToken -or
         $saved[0].owner -ne $subject -or $saved[0].id -ne $created.id -or $raw.Contains($value)) { throw 'Unexpected Git credential storage.' }
+    $remove = "$route/$($created.id)/removal"
+    function New-GitApproval {
+        $review = Invoke-BookmarkTest "$remove/review" '' | ConvertFrom-Json
+        if ($review.planId -cnotmatch '^uplan-[0-9a-f]{32}$' -or $review.credentialId -cne $created.id -or
+            $review.dataId -cne 'git.credentials' -or !$review.proof) { throw 'Invalid Git review.' }
+        @{review=$review;confirmedDataId='git.credentials';confirmedCredentialId=$created.id}
+    }
+    function Assert-GitReceipt($Receipt) {
+        if ($Receipt.credentialId -cne $created.id -or $Receipt.dataId -cne 'git.credentials' -or
+            $Receipt.planId -cne $approval.review.planId) { throw 'Unexpected Git receipt.' }
+    }
+    $stale = New-GitApproval | ConvertTo-Json -Depth 6 -Compress
     $stamp = (Get-FileHash -LiteralPath $ledger).Hash
     if ((Restart-GitFixture) -ne $subject -or @(Invoke-BookmarkTest $route '' 200 GET | ConvertFrom-Json).Count) {
         throw 'Reset exposed previous Git storage or account changed.'
@@ -1482,14 +1494,26 @@ function Test-GitBuildStorage {
     if ($reopened.Count -ne 1 -or $reopened[0].id -ne $created.id) { throw 'Missing original Git credential.' }
     Assert-GitStorage
     Write-Output "PASS $modeLabel original Git build owner, credential ID, installation identity, keys and ledger after reinstall"
-    $null = Restart-GitFixture
-    $copy = "$outside-builds.json"
-    [IO.File]::Move($ledger,$copy)
+    $null = Invoke-BookmarkTest "$remove/apply" $stale 409
+    if ((Get-FileHash -LiteralPath $ledger).Hash -cne $stamp) { throw 'Stale Git removal changed the ledger.' }
+    $approval = New-GitApproval
+    $request = $approval | ConvertTo-Json -Depth 6 -Compress
+    Assert-GitReceipt (Invoke-BookmarkTest "$remove/apply" $request | ConvertFrom-Json)
+    $removedStamp = (Get-FileHash -LiteralPath $ledger).Hash
+    Assert-GitReceipt (Invoke-BookmarkTest "$remove/apply" $request | ConvertFrom-Json)
+    if ((Restart-GitFixture -Custom) -ne $subject -or @(Invoke-BookmarkTest $route '' 200 GET | ConvertFrom-Json).Count) {
+        throw 'Unexpected Git credential after removal.'
+    }
+    Assert-GitReceipt (Invoke-BookmarkTest "$route/removal/receipts/$($approval.review.planId)" '' 200 GET | ConvertFrom-Json)
+    if ((Get-FileHash -LiteralPath $ledger).Hash -cne $removedStamp -or $removedStamp -ceq $stamp) {
+        throw 'Git removal receipt was rewritten or never persisted.'
+    }
+    Write-Output "PASS $modeLabel old Git review refused after reinstall, reviewed removal, idempotent replay and receipt after restart"
     $purged = Invoke-Removal $flags
     if ($personalRecords) { Assert-PersonalRecordRemoval $purged $true @() }
-    if ((Test-Path -LiteralPath $data) -or (Get-FileHash -LiteralPath $copy).Hash -cne $stamp) { throw 'Unexpected final purge.' }
-    Remove-Item -LiteralPath $outside,$copy
-    Write-Output "PASS $modeLabel final purge only after transferring Git fixture, outside copy intact"
+    if (Test-Path -LiteralPath $data) { throw 'Unexpected final purge.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output "PASS $modeLabel final purge with Git receipt only and no transfer"
 }
 
 function Test-CustomNginxStorage {
