@@ -958,3 +958,5 @@ p2-816-workers.txt -text whitespace=cr-at-eol
 p2-816-native.txt -text whitespace=cr-at-eol
 p2-817-publication.txt -text whitespace=cr-at-eol
 p2-817-retry.txt -text whitespace=cr-at-eol
+p5-818-removal.txt -text whitespace=cr-at-eol
+p5-818-local.txt -text whitespace=cr-at-eol

@@ -1,0 +1,6 @@
+PASS service removal waited for the original process after SCM stopped
+PASS service registration and process replacement refused before stopping
+PASS stopped service without a process needs no further stop
+PASS idle services pinned until deletion or rollback with manual, delayed and disabled startup preserved
+PASS rollback refuses changed service identity and startup mode
+PASS windowsUser cross-process deployment exclusion and release after failure

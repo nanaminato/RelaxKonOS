@@ -1,0 +1,43 @@
+PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved
+PASS WindowsSystem create awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem create receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem create port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live create 76ef27e2-35b8-4894-84e4-4f5be9e67c14 recovered after drain under original service and master
+PASS WindowsSystem update awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem locked update stage preserved prior records and rollback, matched Helper proof but remained unconfirmed
+PASS WindowsSystem update receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem update port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live update 4e54e7eb-acb4-47d6-a7d9-048f04cf6055 recovered after drain under original service and master
+PASS WindowsSystem withdraw awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem withdraw receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem withdrawal closed the previously verified live port
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live withdraw f0af315d-d433-4ca8-8546-59ea4e9ac494 recovered after drain under original service and master
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+PASS WindowsSystem six frozen services stayed disabled and stopped across queued Core restart at 60000 ms
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem Nginx publication recovery exercise complete
+PASS independent versioned Nginx host matched 390 package files
+PASS independent component test copy removed
+PASS nanami WindowsSystem test services, programs, components, data, test account and profile absent, verified staging removed
+00:48:56
+RelaxKonOSGuardian Stopped Disabled 0
+RelaxKonOSServer Stopped Disabled 0
+RelaxKonOSProxyExpiry Stopped Disabled 0
+RelaxKonOSCertificateRenewal Stopped Disabled 0
+RelaxKonOSSubscriptionRefresh Stopped Disabled 0
+RelaxKonOSPrivilegedHelper Stopped Disabled 0
+RelaxKonOSComponent-Nginx-1FCCF67C9260 Running Auto 8000
+00:48:25 7031 RelaxKonOSServer 60000
+00:48:07 7031 RelaxKonOSServer 60000
+00:47:55 7031 RelaxKonOSServer 60000
