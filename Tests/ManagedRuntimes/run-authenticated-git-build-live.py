@@ -1,4 +1,5 @@
 """Verify production Git build HTTP receipts using the private MB-03 Engine and HTTPS source."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import json
 import os
@@ -52,7 +53,7 @@ def run(root, server, pam_fixture, commit):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     key = secrets.token_hex(16)
 
-    def request(path, token=None, body=None, expected=200):
+    def request(path, token=None, body=None, expected=200, timeout=6):
         headers = {"Idempotency-Key": key}
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -60,7 +61,7 @@ def run(root, server, pam_fixture, commit):
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(base + path, headers=headers, data=body)
         try:
-            with opener.open(req, timeout=6) as reply:
+            with opener.open(req, timeout=timeout) as reply:
                 assert reply.status == expected, f"Unexpected HTTP {reply.status} at {path}"
                 return json.load(reply)
         except urllib.error.HTTPError as error:
@@ -113,6 +114,50 @@ def run(root, server, pam_fixture, commit):
             token = request("/api/v1.0/auth/login", body=json.dumps({**credentials, "clientPlatform": 1,
                 "deviceName": "Isolated BuildKit acceptance", "clientVersion": "0.2.2"}).encode())["tokens"]["accessToken"]
             assert request(route, token) == []
+            # Hold a real Engine write at SIGTERM. Observe the signal before
+            # submitting Git and release the process only after the refusal.
+            def docker(*args):
+                return subprocess.check_output([env["MB03_DOCKER"], *args], env=env, text=True, timeout=6).strip()
+
+            gate = root / "stop-gate"
+            gate.mkdir()
+            gate.chmod(0o755)
+            witness = "mb03-stop-" + secrets.token_hex(6)
+            cid = docker("run", "-d", "--pull=never", "--name", witness, "--network=none", "--read-only",
+                         "--cap-drop=ALL", "--stop-signal=SIGTERM", "--stop-timeout=12",
+                         "--mount", f"type=bind,src={gate},dst=/gate,readonly", "--entrypoint", "/bin/sh",
+                         env["MB03_TEST_IMAGE"], "-c",
+                         "trap 'echo stopping; while [ ! -f /gate/done ]; do sleep .1; done; exit 0' TERM; "
+                         "echo ready; while :; do sleep .1; done")
+            try:
+                wait(process, lambda: "ready" in docker("logs", cid).splitlines(), "stop witness ready")
+                containers = "/api/v1.0/docker/container-changes/"
+                stop = dict(containerId=cid, name=witness, state="running", action="stop", force=False)
+                review_stop = request(containers + "review", token, json.dumps(stop).encode())
+                confirm = json.dumps({"review": review_stop, "confirmed": True}).encode()
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending = pool.submit(request, containers + "apply", token, confirm, timeout=20)
+                    try:
+                        def stopping():
+                            if pending.done():
+                                pending.result()
+                                raise RuntimeError("Container stop completed before Git admission")
+                            return "stopping" in docker("logs", cid).splitlines()
+
+                        wait(process, stopping, "native SIGTERM")
+                        assert request(route, token, body, 409)["problemCode"] == "git-build.busy"
+                        assert request(route, token) == [] and not pending.done()
+                    finally:
+                        (gate / "done").touch()
+                    stopped = pending.result()
+                assert stopped["success"] and stopped["phase"] == "verified"
+                assert stopped["operationId"] == review_stop["operationId"]
+                assert docker("inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", cid) == "exited 0"
+                assert docker("logs", cid).splitlines().count("stopping") == 1
+                print(f"PASS AUTHENTICATED Docker stop {stopped['operationId']} held at SIGTERM, "
+                      "Git 409 git-build.busy with empty history, one signal and clean exit")
+            finally:
+                docker("rm", "-fv", cid)
             with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
                 headers = (f"POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n"
                            f"Idempotency-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
