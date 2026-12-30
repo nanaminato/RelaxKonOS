@@ -81,6 +81,7 @@ internal fun installationProblemLabel(value: String): String = stringResource(wh
     InstallationProblemCodes.NOT_CANCELLABLE -> R.string.installation_problem_not_cancellable
     InstallationProblemCodes.INTERRUPTED -> R.string.installation_problem_interrupted
     InstallationProblemCodes.CANCELLED -> R.string.installation_problem_cancelled
+    "tunnel.runtime_security_blocked" -> R.string.tunnels_security_blocked
     InstallationProblemCodes.HELPER_PROTOCOL -> R.string.installation_problem_helper_protocol
     InstallationProblemCodes.NOT_SUPPORTED -> R.string.installation_problem_not_supported
     InstallationProblemCodes.FAILED -> R.string.installation_problem_failed

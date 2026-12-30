@@ -1,4 +1,5 @@
 ﻿using RelaxKonOS.Server.Installations;
+using RelaxKonOS.ManagedRuntimes;
 using RelaxKonOS.Protocol.Installations;
 using System.Diagnostics;
 using System.Formats.Tar;
@@ -111,11 +112,12 @@ public sealed class FrpRuntimeManager(IHostEnvironment environment, RelaxKonOS.M
                     await progress.ReportAsync(new InstallationProgress(InstallationStage.Extracting, Cancellable: !OperatingSystem.IsWindows()), ct);
                     await ExtractExpectedExecutablesAsync(release, archive, staging, ct);
                     await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: !OperatingSystem.IsWindows()), ct);
-                    if (!VersionMatches(await RunVersionAsync(Path.Combine(staging, FrpcName()), ct), release.Version) || !VersionMatches(await RunVersionAsync(Path.Combine(staging, FrpsName()), ct), release.Version)) return CompleteInstallationFailure(release.Version, "tunnel.runtime_health_check_failed");
+                    if (!VersionMatches(await RunVersionAsync(Path.Combine(staging, FrpcName()), ct, installing: true), release.Version) || !VersionMatches(await RunVersionAsync(Path.Combine(staging, FrpsName()), ct, installing: true), release.Version)) return CompleteInstallationFailure(release.Version, "tunnel.runtime_health_check_failed");
                     Directory.CreateDirectory(Path.GetDirectoryName(finalDirectory)!);
                     await WriteReleaseIntegrityAsync(staging, release.Version, ct);
                     Directory.Move(staging, finalDirectory);
                 }
+                catch (Exception ex) when (WindowsFileProtection.Blocked(ex)) { throw; }
                 catch (RuntimeInstallException ex) { return CompleteInstallationFailure(release.Version, ex.ProblemCode); }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return CompleteInstallationFailure(release.Version, "tunnel.runtime_install_timeout"); }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
@@ -123,7 +125,7 @@ public sealed class FrpRuntimeManager(IHostEnvironment environment, RelaxKonOS.M
                 finally { if (File.Exists(archive)) File.Delete(archive); if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true); }
             }
             await progress.ReportAsync(new InstallationProgress(InstallationStage.HealthChecking, Cancellable: !OperatingSystem.IsWindows()), ct);
-            if (!await VerifyReleaseIntegrityAsync(release.Version, ct) || !VersionMatches(await RunVersionAsync(ExecutablePath(release.Version), ct), release.Version)) return CompleteInstallationFailure(release.Version, "tunnel.runtime_health_check_failed");
+            if (!await VerifyReleaseIntegrityAsync(release.Version, ct) || !VersionMatches(await RunVersionAsync(ExecutablePath(release.Version), ct, installing: true), release.Version)) return CompleteInstallationFailure(release.Version, "tunnel.runtime_health_check_failed");
             if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
             {
                 await progress.ReportAsync(new InstallationProgress(InstallationStage.Installing, Cancellable: false), ct);
@@ -140,10 +142,9 @@ public sealed class FrpRuntimeManager(IHostEnvironment environment, RelaxKonOS.M
 
             return new TunnelOperationResultDto(true, TunnelConnectionState.SavedNotApplied);
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception ex) when (WindowsFileProtection.Blocked(ex))
         {
-
-            throw;
+            return CompleteInstallationFailure(release.Version, "tunnel.runtime_security_blocked");
         }
         finally { _gate.Release(); }
     }
@@ -385,7 +386,7 @@ public sealed class FrpRuntimeManager(IHostEnvironment environment, RelaxKonOS.M
     private static string CurrentRid() => OperatingSystem.IsWindows() ? (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "win-arm64" : "win-x64") : (System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "linux-arm64" : "linux-x64");
     private static string FrpcName() => OperatingSystem.IsWindows() ? "frpc.exe" : "frpc";
     private static string FrpsName() => OperatingSystem.IsWindows() ? "frps.exe" : "frps";
-    private static async Task<string?> RunVersionAsync(string executable, CancellationToken ct)
+    private static async Task<string?> RunVersionAsync(string executable, CancellationToken ct, bool installing = false)
     {
         if (!File.Exists(executable)) return null;
         using var p = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true } };
@@ -400,7 +401,7 @@ public sealed class FrpRuntimeManager(IHostEnvironment environment, RelaxKonOS.M
             var value = await output;
             return p.ExitCode == 0 && !string.IsNullOrWhiteSpace(value) ? value.Trim()[..Math.Min(128, value.Trim().Length)] : null;
         }
-        catch { return null; }
+        catch (Exception ex) when (!installing || !WindowsFileProtection.Blocked(ex)) { return null; }
     }
     private static TunnelRuntimeDto Invalid(string code, string? path = null) => new(RuntimeId, TunnelRuntimeMode.External, TunnelRuntimeState.ExternalInvalid, null, path, code);
     private TunnelOperationResultDto CompleteInstallationFailure(string version, string problemCode)

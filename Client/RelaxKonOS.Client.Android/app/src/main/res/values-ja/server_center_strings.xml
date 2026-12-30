@@ -22,6 +22,7 @@
     <string name="installation_problem_failed">インストールに失敗しました。ホストの診断を確認してください。</string>
     <string name="installation_problem_file_reference_unavailable">パッケージ参照が期限切れか無効です。再選択してください。</string>
     <string name="installation_problem_health_check_failed">インストール後のヘルスチェックに失敗しました。</string>
+    <string name="tunnels_security_blocked">Windows のセキュリティソフトが FRP ファイルをブロックしました。サーバーの保護の履歴を確認してください。</string>
     <string name="installation_problem_helper_protocol">特権ヘルパーのプロトコルを利用できません。</string>
     <string name="installation_problem_idempotency_conflict">このキーには別のインストール設定が紐付いています。</string>
     <string name="installation_problem_idempotency_required">元の要求キーが必要です。</string>

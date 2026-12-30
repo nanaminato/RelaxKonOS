@@ -5,6 +5,7 @@ internal static class FrpcAppliedStateChecks
         FrpcInstanceChecks.Run();
         FrpcSystemdChecks.Run();
         FrpcWindowsChecks.Run();
+        if (OperatingSystem.IsWindows()) await FrpcWindowsChecks.CheckProtectionAsync();
         await FrpcObservationChecks.RunAsync();
         var profile = new TunnelServerProfile { Id = Guid.NewGuid(), Revision = 1 };
         var first = new TunnelDefinition { Id = Guid.NewGuid(), ServerProfileId = profile.Id, Revision = 1, Enabled = true };

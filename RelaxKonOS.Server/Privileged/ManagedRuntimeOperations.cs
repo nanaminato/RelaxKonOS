@@ -10,6 +10,7 @@ public sealed class ManagedRuntimeOperations(IPrivilegedOperationTransport trans
 
     public static string Problem(PrivilegedOperationResult result) => result.ProblemCode switch
     {
+        PrivilegedProblemCode.FileBlockedByProtection => "tunnel.runtime_security_blocked",
         PrivilegedProblemCode.HelperUnavailable or PrivilegedProblemCode.TimedOut => "privileged-helper-unavailable",
         PrivilegedProblemCode.ResourceNotAllowed or PrivilegedProblemCode.AccessDenied => "tunnel.runtime_helper_policy_denied",
         _ => "tunnel.runtime_start_failed",

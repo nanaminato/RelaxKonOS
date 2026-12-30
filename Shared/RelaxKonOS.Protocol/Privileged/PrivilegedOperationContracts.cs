@@ -464,6 +464,7 @@ public enum PrivilegedProblemCode
     TimedOut,
     RestartRequired,
     InternalError,
+    FileBlockedByProtection,
 }
 
 /// <summary>

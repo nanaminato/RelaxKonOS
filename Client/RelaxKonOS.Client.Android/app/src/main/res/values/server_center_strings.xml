@@ -22,6 +22,7 @@
     <string name="installation_problem_failed">Installation failed. Check host diagnostics.</string>
     <string name="installation_problem_file_reference_unavailable">The package reference is expired or unavailable. Select the package again.</string>
     <string name="installation_problem_health_check_failed">The installed runtime failed its health check.</string>
+    <string name="tunnels_security_blocked">Windows security software blocked an FRP file. Check the protection history on the server before retrying.</string>
     <string name="installation_problem_helper_protocol">The privileged helper protocol is unavailable.</string>
     <string name="installation_problem_idempotency_conflict">This key belongs to different installation options.</string>
     <string name="installation_problem_idempotency_required">The original request key is required.</string>

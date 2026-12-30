@@ -91,6 +91,10 @@ if (args.Contains("--direct-compensation-wire-only"))
     return;
 }
 string FormatInstallationProblem(string code) => DesktopInstallationText.FormatProblemCode(code);
+const string blockedKey = "installation.problem.tunnel.runtime_security_blocked";
+Check(LocalizedText.Get(blockedKey) != blockedKey &&
+    FormatInstallationProblem("tunnel.runtime_security_blocked") == LocalizedText.Get(blockedKey),
+    "FRP protection block resolves in the installation panel without opening Tunnels");
 // Grant acceptance and cancellation both preserve the original Nginx operation identity.
 foreach (var grant in new[] { true, false })
 {

@@ -1,5 +1,7 @@
 # FRP 集成规范
 
+Windows 安装时，Helper 与 Server 根据 [Win32 错误 225、226](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-) 或对应文件 I/O HRESULT 识别系统防护拦截。Helper 返回 `FileBlockedByProtection`，安装台账使用 `tunnel.runtime_security_blocked`，桌面安装面板与隧道应用均提示检查宿主保护历史。文件缺失、访问被拒、校验失败或错误消息中出现防护名称都不能单独证明发生拦截。若安全软件已异步移除文件而只留下文件缺失错误，仍需在宿主核对事件。未自动为归档或安装目录添加例外。
+
 Server 子进程的原生观察使用运行中的 `FrpTunnelProvider` 保留的句柄。宿主通过 `FrpRuntime:ObservedChildPath` 指定规范化的绝对路径，通过 `FrpRuntime:ObservedChildSha256` 独立指定该可执行文件的 SHA-256。归档校验值与可执行文件校验值分开。重启 Server 后配置生效。缺少固定值时该进程没有可验证的原生观察结果，配置档、进程号或文件名均不能授予观察权限。
 
 Windows 在启动期间固定映像并保留启动证明，Linux 复核运行映像与参数。SQLite 的授权、绑定和发布表由启用隧道模块的启动流程建立，新库没有默认授权。实际观察仍要求单目标授权。[Ubuntu 独立服务验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#frpc-实机补验)覆盖 Helper IPC、真实回环流量切换和旧引用拒绝。评审发布要求重载能力、双端流量证据和预置恢复密钥，缺少条件时禁止切换。Windows 独立服务、Helper 在切换中断电以及非回环服务的发布仍待验收。

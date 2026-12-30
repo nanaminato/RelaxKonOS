@@ -1,7 +1,59 @@
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Runtimes;
 
 internal static class FrpcWindowsChecks
 {
+    internal static async Task CheckProtectionAsync()
+    {
+        foreach (var code in new[] { 225, 226, 2, 5, 32 })
+        {
+            bool blocked = code is 225 or 226;
+            if (WindowsFileProtection.Blocked(new System.ComponentModel.Win32Exception(code)) != blocked ||
+                WindowsFileProtection.Blocked(new IOException("fixture", unchecked((int)0x80070000) | code)) != blocked ||
+                WindowsFileProtection.Blocked(new IOException("ERROR_VIRUS_INFECTED", code)))
+                throw new Exception("Incorrect Windows protection classification.");
+        }
+        var root = Directory.CreateTempSubdirectory("rk-frp-block-");
+        try { await CheckRefusalAsync(root.FullName); }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static async Task CheckRefusalAsync(string root)
+    {
+        var reply = new PrivilegedOperationResult(false, 1, ProblemCode: PrivilegedProblemCode.FileBlockedByProtection);
+        var transport = new SystemAuthenticationTransport(JsonSerializer.Deserialize<PrivilegedOperationResult>(
+            JsonSerializer.Serialize(reply))!);
+        var manager = new FrpRuntimeManager(new TestHostEnvironment(root), new FixtureHttpClientFactory([]),
+            Microsoft.Extensions.Options.Options.Create(new FrpRuntimeOptions()), new ManagedRuntimeOperations(transport),
+            new TestRuntimeDownloadProxyProvider());
+        using var archive = new MemoryStream([1, 2, 3]);
+        var result = await manager.InstallManagedFrpcFromArchiveAsync("v0.73.0", archive, archive.Length,
+            new SilentInstallationProgress(), CancellationToken.None);
+        if (result.Succeeded || result.ProblemCode != "tunnel.runtime_security_blocked" ||
+            transport.LastRequest?.ManagedRuntime?.Action != ManagedRuntimeAction.Install ||
+            Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Any())
+            throw new Exception("Blocked FRP installation was activated, misreported or left staging files.");
+        var copyTransport = new CapturingPrivilegedTransport();
+        var copyManager = new FrpRuntimeManager(new TestHostEnvironment(root), new FixtureHttpClientFactory([]),
+            Microsoft.Extensions.Options.Options.Create(new FrpRuntimeOptions()), new ManagedRuntimeOperations(copyTransport),
+            new TestRuntimeDownloadProxyProvider());
+        using var denied = new BlockedArchive();
+        var copy = await copyManager.InstallManagedFrpcFromArchiveAsync("v0.73.0", denied, 1,
+            new SilentInstallationProgress(), CancellationToken.None);
+        if (copy.Succeeded || copy.ProblemCode != result.ProblemCode || copyTransport.LastRequest != null ||
+            Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Any())
+            throw new Exception("Blocked local archive reached the Helper or left staging files.");
+        Console.WriteLine("PASS Windows protection codes, blocked archive copy and Helper reply, unchanged FRP activation and no staging files.");
+    }
+
+    private sealed class BlockedArchive : MemoryStream
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(new IOException("fixture", unchecked((int)0x800700E2)));
+    }
+
     internal static void Run()
     {
         const string binary = @"C:\Program Files\frp\frpc.exe";

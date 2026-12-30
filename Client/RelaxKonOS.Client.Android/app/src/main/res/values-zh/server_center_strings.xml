@@ -22,6 +22,7 @@
     <string name="installation_problem_failed">安装失败，请查看服务器诊断。</string>
     <string name="installation_problem_file_reference_unavailable">安装包引用已过期或不可用，请重新选择安装包。</string>
     <string name="installation_problem_health_check_failed">安装后的运行时未通过健康检查。</string>
+    <string name="tunnels_security_blocked">Windows 安全软件已拦截 FRP 文件。请先在服务器上查看保护历史记录。</string>
     <string name="installation_problem_helper_protocol">提权助手协议不可用。</string>
     <string name="installation_problem_idempotency_conflict">该幂等键已绑定其他安装选项。</string>
     <string name="installation_problem_idempotency_required">缺少原提交的幂等键。</string>

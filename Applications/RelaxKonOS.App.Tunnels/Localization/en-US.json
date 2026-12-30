@@ -309,6 +309,7 @@
     "tunnels.problem.tunnel.runtime_no_previous_version": "No previous FRP runtime version is available.",
     "tunnels.problem.tunnel.runtime_previous_unhealthy": "The previous FRP runtime version did not pass its health check.",
     "tunnels.problem.tunnel.runtime_release_not_configured": "No trusted FRP runtime release is configured for this platform and version.",
+    "tunnels.problem.tunnel.runtime_security_blocked": "Windows security software blocked an FRP file. Check the protection history on the server before retrying.",
     "tunnels.problem.tunnel.runtime_start_failed": "The managed FRP runtime could not be started.",
     "tunnels.problem.privileged-helper-unavailable": "The privileged helper is unavailable. Check that it is running on the host and its connection settings match.",
     "tunnels.problem.tunnel.runtime_helper_policy_denied": "The host privileged helper denied this runtime operation. Check the trusted version and managed directory settings.",

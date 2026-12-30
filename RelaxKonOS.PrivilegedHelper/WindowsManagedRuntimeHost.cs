@@ -36,6 +36,9 @@ internal static partial class WindowsManagedRuntimeHost
             if (request.Runtime == ManagedRuntime.Nginx) return await NginxAsync(request, policy);
             return await FrpAsync(request, policy);
         }
+        catch (Exception error) when (request.Runtime is ManagedRuntime.Frpc or ManagedRuntime.Frps &&
+            RelaxKonOS.ManagedRuntimes.WindowsFileProtection.Blocked(error))
+        { return Failure(PrivilegedProblemCode.FileBlockedByProtection); }
         catch (UnauthorizedAccessException) { return Failure(PrivilegedProblemCode.ResourceNotAllowed); }
         catch (Exception error) when (error is IOException or InvalidDataException or JsonException or FormatException or ArgumentException)
         { return Failure(PrivilegedProblemCode.InvalidRequest); }
