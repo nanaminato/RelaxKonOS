@@ -707,3 +707,7 @@ p5-677-backup-checks.txt -text whitespace=cr-at-eol
 p5-677-desktop2.txt -text whitespace=cr-at-eol
 p5-677-android2.txt -text whitespace=cr-at-eol
 p5-677-clean.txt -text whitespace=cr-at-eol
+p5-678-certificate-pass.txt -text whitespace=cr-at-eol
+p5-679-certificate-pass.txt -text whitespace=cr-at-eol
+p5-678-certificate-checks.txt -text whitespace=cr-at-eol
+p5-679-clean.txt -text whitespace=cr-at-eol

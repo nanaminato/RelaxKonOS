@@ -1,0 +1,6 @@
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS Windows ordered certificate selection up to 16 distinct leaves
+PASS Linux ordered certificate selection, duplicate record, malformed list and shared limit
+Certificate editor checks passed.
+BUILD SUCCESSFUL in 27s

@@ -1,0 +1,20 @@
+PASS verified systemd runner
+PASS starting LinuxSystem leaf certificate batch approval and uninstall
+PASS LinuxSystem authenticated self-signed issuance under bootstrap HTTPS
+PASS LinuxSystem certificate metadata and material blocked purge before stop
+PASS LinuxSystem missing grant, missing revision and stale pre-deployment review denied, served TLS leaf unchanged
+PASS LinuxSystem certificate purpose, plan, review tamper, cancellation, repeat and premature receipt checks
+PASS LinuxSystem revoked certificate approval and purge refused before stop
+PASS LinuxSystem duplicate certificate, revoked last grant and final directory drift refused before stop
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS LinuxSystem two authorized leaf directories removed in caller order, retained third key unchanged
+PASS LinuxSystem certificate stage six removed only the authorized material and retained platform data
+PASS LinuxSystem both certificate grants and combined replay refused after reinstall
+PASS LinuxSystem certificate approval replay refused under original installation identity
+PASS LinuxSystem separate receipt for the first certificate in the ordered batch
+PASS LinuxSystem certificate scoped receipt, retained sibling ID and fingerprint after reinstall uplan[id]
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem certificate handoff and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

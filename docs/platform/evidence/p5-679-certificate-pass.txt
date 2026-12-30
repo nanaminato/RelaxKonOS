@@ -1,0 +1,9 @@
+PASS Windows 679 fresh VM, verified Server and certificate script
+PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused
+PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged
+PASS WindowsSystem duplicate certificate, revoked last authorization and final directory drift refused before stop
+PASS WindowsSystem stage 6 removed two certificates in order, retained leaf and key hashes intact
+PASS WindowsSystem both certificate receipts verified, individual and combined replay refused
+PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified uplan-d0e3233653d44d529030963b0916224c
+PASS WindowsSystem online deletion by exact review followed by clean purge
+PASS removed temporary Windows account and profile
