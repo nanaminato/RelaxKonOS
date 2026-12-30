@@ -1,0 +1,11 @@
+task Ready result 0
+program=False data=False helper=False services=0
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser pinned Kestrel replacement, missing grant, missing revision and stale deletion refused
+PASS WindowsUser review tamper, purpose, revoke, reuse, premature receipt and purge checks before stop
+PASS WindowsUser duplicate certificate, revoked last authorization and final directory drift refused before stop
+PASS WindowsUser stage 6 removed two certificates in order, retained leaf and key hashes intact
+PASS WindowsUser both certificate receipts verified, individual and combined replay refused
+PASS WindowsUser same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified
+PASS WindowsUser online deletion by exact review followed by clean purge
+PASS WindowsUser case exercise complete
