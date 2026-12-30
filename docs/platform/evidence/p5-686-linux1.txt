@@ -1,0 +1,11 @@
+archive 5c248cbe349593499387a0f8644adc9da721377087018011b302f529cf4513cd 302499840
+PASS verified systemd runner
+PASS starting LinuxSystem external Mihomo selective uninstall
+PASS live external selector, unchanged YAML and process, empty authenticated catalog before and after Core restart 478 392 494
+PASS Mihomo-only receipt and retained reinstall left external process, selector and YAML untouched
+PASS purge and fresh install kept external Mihomo independent, no auto-import of profiles or subscriptions
+PASS independent external Mihomo
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed
