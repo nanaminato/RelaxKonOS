@@ -919,3 +919,5 @@ p5-797-pass.txt -text whitespace=cr-at-eol
 p5-797-host.txt -text whitespace=cr-at-eol
 p5-798-owner.txt -text whitespace=cr-at-eol
 p5-798-clean.txt -text whitespace=cr-at-eol
+p5-799-history.txt -text whitespace=cr-at-eol
+p5-799-clean.txt -text whitespace=cr-at-eol
