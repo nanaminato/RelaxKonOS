@@ -245,6 +245,39 @@ class ReleaseInventoryChecks(unittest.TestCase):
             for suffix in ('.zip', '.zip.sha256', '.zip.json'):
                 (self.root.parent / (self.root.name + suffix)).unlink(missing_ok=True)
 
+    def test_linux_packagers_ship_deployment_files_without_keeper_build_tree(self):
+        source = self.root / 'linux'
+        source.mkdir()
+        expected = {p.name: p.read_bytes() for p in (ROOT / 'deployment/linux').iterdir()
+                    if p.is_file() and p.suffix in ('.py', '.sh', '.example')}
+        for name, content in expected.items():
+            (source / name).write_bytes(content)
+        for name in ('InboundCheckpointKeeper/bin/Release/app.dll',
+                     'InboundCheckpointKeeper/obj/.NETCoreApp,Version=v10.0.AssemblyAttributes.cs',
+                     'InboundCheckpointKeeper/Program.cs', 'local.env'):
+            target = source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(b'local only')
+        scripts = ROOT / 'deployment/packaging'
+        shell = (scripts / 'package-relaxkonos.sh').read_text(encoding='utf-8')
+        function = 'copy_linux_deployment_files() {' + shell.split('copy_linux_deployment_files() {', 1)[1].split('\n}', 1)[0] + '\n}'
+        bash = shutil.which('bash') if os.name != 'nt' else 'C:/Program Files/Git/bin/bash.exe'
+        result = subprocess.run([bash, '-s'], cwd=self.root, text=True, capture_output=True,
+                                input='set -eu\n' + function + '\ncopy_linux_deployment_files linux bash-result\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        results = ['bash-result']
+        powershell = shutil.which('pwsh') or shutil.which('powershell.exe')
+        if powershell:
+            ps = (scripts / 'New-RelaxKonOSRelease.ps1').read_text(encoding='utf-8-sig')
+            fn = 'function Copy-LinuxDeploymentFiles' + ps.split('function Copy-LinuxDeploymentFiles', 1)[1].split('\n}', 1)[0] + '\n}'
+            result = subprocess.run([powershell, '-NoProfile', '-Command',
+                "$ErrorActionPreference='Stop'\n" + fn + '\nCopy-LinuxDeploymentFiles linux ps-result'],
+                cwd=self.root, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            results.append('ps-result')
+        for directory in results:
+            self.assertEqual({p.name: p.read_bytes() for p in (self.root / directory).iterdir()}, expected)
+
     def test_packagers_reject_missing_user_launcher_before_archiving(self):
         for script_name, function_name in (('package-relaxkonos.sh', 'complete_package'),
                                             ('New-RelaxKonOSRelease.ps1', 'Complete-Package')):

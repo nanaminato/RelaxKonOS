@@ -110,6 +110,16 @@ function Compress-PortableArchive([string] $Source, [string] $Archive) {
     } finally { $zip.Dispose() }
 }
 
+function Copy-LinuxDeploymentFiles([string] $Source, [string] $Destination) {
+    # The independent checkpoint keeper is built and deployed separately.
+    $null = New-Item -ItemType Directory -Path $Destination -Force
+    foreach ($name in @('inbound_checkpoint_registry.py', 'install-relaxkonos-module-host.sh',
+        'install-relaxkonos-privileged-helper-development.sh', 'install-relaxkonos-services.sh',
+        'privileged-helper-administrators.example', 'privileged-helper-roots.example')) {
+        Copy-Item -LiteralPath (Join-Path $Source $name) -Destination $Destination -Force
+    }
+}
+
 function Complete-Package($Package, [hashtable] $Payload) {
     $required = @($Payload.Values)
     if ($Package.Kind -eq 'server' -and $platform -eq 'linux') {
@@ -218,8 +228,11 @@ Publish-Component 'RelaxKonOS.ServerModuleHost\RelaxKonOS.ServerModuleHost.cspro
 Copy-Item -LiteralPath (Join-Path $projectRoot 'deployment\bootstrap') -Destination (Join-Path $serverPackage.Directory 'deployment\bootstrap') -Recurse -Force
 if ($platform -eq 'linux') {
     Copy-Item -LiteralPath (Join-Path $projectRoot 'deployment\verify-release-inventory.py') -Destination (Join-Path $serverPackage.Directory 'deployment\verify-release-inventory.py') -Force
+    Copy-LinuxDeploymentFiles (Join-Path $projectRoot 'deployment\linux') (Join-Path $serverPackage.Directory 'deployment\linux')
 }
-Copy-Item -LiteralPath (Join-Path $projectRoot ("deployment\$platform")) -Destination (Join-Path $serverPackage.Directory ("deployment\$platform")) -Recurse -Force
+else {
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'deployment\windows') -Destination (Join-Path $serverPackage.Directory 'deployment\windows') -Recurse -Force
+}
 if ($platform -eq 'linux') {
     Copy-Item -LiteralPath (Join-Path $projectRoot 'deployment\user') -Destination (Join-Path $serverPackage.Directory 'deployment\user') -Recurse
     $serverPayload['launcher'] = 'deployment/user/relaxkon'

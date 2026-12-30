@@ -441,7 +441,7 @@ set -C
 sha256sum < second.ref | cut -d' ' -f1 > "$new_receipt"
 ```
 
-使用 .NET 10 SDK 在仓库根目录运行以下发布命令。保管机需要 ASP.NET Core 10 运行时、`/usr/bin/python3` 和前述 SQLite 版本。将完整发布目录部署到保管方管理的只读路径。读取进程按登记账号运行，建议在独立挂载命名空间内将登记目录、程序和 TLS 材料全部只读挂载。私钥只供该服务使用。仅在隔离管理网对明确指定的恢复主机开放，避免代理或共享出口地址冒充客户端。IP 限制不验证用户身份。
+Linux Server 包仅携带登记工具 `inbound_checkpoint_registry.py` 和部署脚本、配置样例。独立保管服务从仓库单独发布，项目源码、`bin` 和 `obj` 目录不进入 Server 包。使用 .NET 10 SDK 在仓库根目录运行以下发布命令。保管机需要 ASP.NET Core 10 运行时、`/usr/bin/python3` 和前述 SQLite 版本。将完整发布目录部署到保管方管理的只读路径。读取进程按登记账号运行，建议在独立挂载命名空间内将登记目录、程序和 TLS 材料全部只读挂载。私钥只供该服务使用。仅在隔离管理网对明确指定的恢复主机开放，避免代理或共享出口地址冒充客户端。IP 限制不验证用户身份。
 
 ```bash
 dotnet publish deployment/linux/InboundCheckpointKeeper -c Release --self-contained false \

@@ -61,6 +61,17 @@ publish_deployment_tools() {
 
 }
 
+copy_linux_deployment_files() {
+  # Ship the registry CLI, never the independent keeper project or its build tree.
+  local source=$1 destination=$2 name
+  mkdir -p "$destination"
+  for name in inbound_checkpoint_registry.py install-relaxkonos-module-host.sh \
+      install-relaxkonos-privileged-helper-development.sh install-relaxkonos-services.sh \
+      privileged-helper-administrators.example privileged-helper-roots.example; do
+    cp -a -- "$source/$name" "$destination/"
+  done
+}
+
 complete_package() {
   local kind="$1" payload="$2" hash files path length digest separator=
   if [[ $kind == server ]]; then
@@ -126,7 +137,7 @@ if [[ $PACKAGE_KIND == all || $PACKAGE_KIND == server ]]; then
   mkdir -p "$BUNDLE/deployment"
   cp -- "$PROJECT_ROOT/deployment/verify-release-inventory.py" "$BUNDLE/deployment/verify-release-inventory.py"
   cp -a "$PROJECT_ROOT/deployment/bootstrap" "$BUNDLE/deployment/bootstrap"
-  cp -a "$PROJECT_ROOT/deployment/linux" "$BUNDLE/deployment/linux"
+  copy_linux_deployment_files "$PROJECT_ROOT/deployment/linux" "$BUNDLE/deployment/linux"
   cp -a "$PROJECT_ROOT/deployment/user" "$BUNDLE/deployment/user"
   (
     new_package database-module-publish
