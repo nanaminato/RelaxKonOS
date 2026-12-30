@@ -61,6 +61,7 @@ param(
     [switch] $ExerciseRunningNginxOnly,
     [switch] $ExerciseNginxReloadRecoveryOnly,
     [switch] $ExerciseNginxWithdrawalRecoveryOnly,
+    [switch] $ExerciseNginxPublicationRecoveryOnly,
     [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxRecoveryOnly,
     [switch] $ExerciseNginxDesktopOnly,
@@ -92,7 +93,7 @@ $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -o
 $desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
-if ($ExerciseNginxWithdrawalRecoveryOnly) { $ExerciseNginxReloadRecoveryOnly = $true }
+if ($ExerciseNginxWithdrawalRecoveryOnly -or $ExerciseNginxPublicationRecoveryOnly) { $ExerciseNginxReloadRecoveryOnly = $true }
 if ($ExerciseNginxReloadRecoveryOnly) { $ExerciseRunningNginxOnly = $true }
 $runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
@@ -150,7 +151,7 @@ if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
 if ($ExerciseComponentBatchOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentBatchOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the component batch case separately.' }
-if (($ExerciseNginxOnly -or $ExerciseNginxWithdrawalRecoveryOnly) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Publication checks require PowerShell 7.5 or later.' }
+if (($ExerciseNginxOnly -or $ExerciseNginxWithdrawalRecoveryOnly -or $ExerciseNginxPublicationRecoveryOnly) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Publication checks require PowerShell 7.5 or later.' }
 if ($exerciseNginx) {
     $nginxArchive = Join-Path $PSScriptRoot 'nginx-1.30.6.zip'
     if ((Get-FileHash -LiteralPath $nginxArchive).Hash -ne 'c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e' -or
@@ -1902,22 +1903,36 @@ function Test-StoppedNginxPublications {
     }
 }
 
-function Start-NginxWithdrawal([string]$endpoint, [string]$directory) {
+function Start-NginxPublication([string]$endpoint, [string]$directory, [string]$change, [int]$bindingPort) {
     $prior = Invoke-BookmarkTest $endpoint '' 200 GET | ConvertFrom-Json -DateKind String
-    if (!$prior.revision -or $prior.records.Count -ne 1 -or $prior.records[0].id -cne 'published' -or
-        $prior.pendingOperationId) { throw 'Missing reviewed publication.' }
-    $intent = @{expectedRevision=$prior.revision;withdrawId='published';withdrawUpdatedAt=$prior.records[0].updatedAt}
+    $first = $change -eq 'create'
+    $file = "$directory\published.conf"
+    $metadata = "$directory\sites.json"
+    if (!$prior.revision -or $prior.pendingOperationId -or
+        ($first -and ($prior.records.Count -or (Test-Path -LiteralPath $file) -or (Test-Path -LiteralPath $metadata))) -or
+        (!$first -and ($prior.records.Count -ne 1 -or $prior.records[0].id -cne 'published'))) {
+        throw 'Missing reviewed publication or unexpected previous state.'
+    }
+    $intent = @{expectedRevision=$prior.revision}
+    if ($change -eq 'withdraw') {
+        $intent.withdrawId = 'published'
+        $intent.withdrawUpdatedAt = $prior.records[0].updatedAt
+    } else {
+        $intent.definition = @{id='published';name=$change;rootPath="$nginx\html\$change"
+            bindings=@(@{domain='published.example.test';port=$bindingPort})}
+        if (!$first) { $intent.definition.expectedUpdatedAt = $prior.records[0].updatedAt }
+    }
     $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxConfigurationWrite';target=$instance} | ConvertTo-Json -Compress)
     $review = Invoke-BookmarkTest "$endpoint/preview" ($intent | ConvertTo-Json -Depth 12 -Compress) | ConvertFrom-Json -DateKind String
     $id = [guid]$review.operationId
     if ($id -eq [guid]::Empty -or $review.siteId -cne 'published' -or $review.expectedRevision -cne $prior.revision) {
-        throw 'Wrong withdrawal review.'
+        throw 'Wrong publication review.'
     }
     $draft = @{
-        Id=$id; Revision=$prior.revision
+        Id=$id; Revision=$prior.revision; Port=$bindingPort
         Stage="$directory\sites.$($id.ToString('N')).stage"
-        PriorConfig=(Get-FileHash -LiteralPath "$directory\published.conf").Hash
-        PriorRecords=(Get-FileHash -LiteralPath "$directory\sites.json").Hash
+        PriorConfig=if (!$first) { (Get-FileHash -LiteralPath $file).Hash }
+        PriorRecords=if (!$first) { (Get-FileHash -LiteralPath $metadata).Hash }
     }
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false
@@ -1935,17 +1950,26 @@ function Start-NginxWithdrawal([string]$endpoint, [string]$directory) {
     } catch { $client.Dispose(); throw }
 }
 
-function Assert-NginxWithdrawal([string]$endpoint, [string]$directory, $draft, [string]$candidateHash) {
+function Assert-NginxPublication([string]$endpoint, [string]$directory, $draft, [string]$change, [string]$candidateHash, [string]$configDigest) {
+    $removed = $change -eq 'withdraw'
     $receipt = Invoke-BookmarkTest "$endpoint/operations/$($draft.Id)" '' 200 GET | ConvertFrom-Json -DateKind String
     $current = Invoke-BookmarkTest $endpoint '' 200 GET | ConvertFrom-Json -DateKind String
-    if ($receipt.operationId -ne $draft.Id -or $receipt.outcome -cne 'committed' -or !$receipt.withdrawn -or
+    if ($receipt.operationId -ne $draft.Id -or $receipt.outcome -cne 'committed' -or $receipt.withdrawn -ne $removed -or
         $current.pendingOperationId -or !$current.revision -or $current.revision -ceq $draft.Revision -or
-        $current.records.Count -or (Test-Path -LiteralPath "$directory\published.conf") -or
+        (Test-Path -LiteralPath "$directory\published.conf") -eq $removed -or
         (Get-ChildItem -LiteralPath $directory -Force | Where-Object Name -Match '\.(stage|rollback)$') -or
         (Get-FileHash -LiteralPath "$directory\sites.json").Hash -cne $candidateHash) {
-        throw 'Interrupted withdrawal did not commit the exact candidate.'
+        throw 'Interrupted publication did not commit the exact candidate.'
     }
-    Write-Output 'PASS WindowsSystem withdrawal receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files'
+    if ($removed) {
+        if ($current.records.Count -or $receipt.updatedAt) { throw 'Unexpected remaining record.' }
+    } elseif ($current.records.Count -ne 1 -or $current.records[0].id -cne 'published' -or
+        $current.records[0].name -cne $change -or $current.records[0].updatedAt -cne $receipt.updatedAt -or
+        $current.records[0].bindings[0].port -ne $draft.Port -or
+        (Get-FileHash -LiteralPath "$directory\published.conf").Hash -cne $configDigest) {
+        throw 'Recovered publication does not match the staged site.'
+    }
+    Write-Output "PASS WindowsSystem $change receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files"
 }
 
 function Test-ManagedNginxUninstall {
@@ -2165,10 +2189,30 @@ function Test-ManagedNginxUninstall {
         Write-Output 'PASS WindowsUser Nginx receipt after reinstall, revoked plan absent, spent code refused and final purge complete'
         return
     }
-    function Assert-LiveSite {
+    function Assert-PublishedRoute([string]$change, $successor) {
+        $listeners = @(Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq $bindingPort)
+        if ($change -eq 'withdraw') {
+            if ($listeners.Count) { throw 'Removed site still listening.' }
+            Write-Output 'PASS WindowsSystem withdrawal closed the previously verified live port'
+            return
+        }
+        if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '0.0.0.0' -or
+            $listeners[0].OwningProcess -ne $successor.Id -or $successor.HasExited) { throw 'Unexpected published port owner.' }
+        # These requests never carry platform credentials. Only a generated marker is served.
+        $request = @{Headers=@{Host='published.example.test'};NoProxy=$true;TimeoutSec=4
+            MaximumRedirection=0;SkipHttpErrorCheck=$true}
+        $allowed = Invoke-WebRequest @request -Uri "http://127.0.0.1:$bindingPort/live.txt"
+        $denied = Invoke-WebRequest @request -Uri "http://$($interfaceIp):$bindingPort/live.txt"
+        if ($allowed.StatusCode -ne 200 -or [Text.Encoding]::UTF8.GetString($allowed.RawContentStream.ToArray()) -cne "$marker-$change" -or
+            $denied.StatusCode -ne 403 -or [Text.Encoding]::UTF8.GetString($denied.RawContentStream.ToArray()).Contains($marker) -or
+            $successor.HasExited) { throw 'Unexpected content or access policy on published site.' }
+        Write-Output "PASS WindowsSystem $change port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker"
+    }
+    function Assert-LiveSite([int]$otherPort = 0) {
         $service = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOSComponent-Nginx-%'")
         $current = @(Get-Process nginx -ErrorAction Stop)
         $listeners = @(Get-NetTCPConnection -State Listen | Where-Object { $_.OwningProcess -in $current.Id })
+        if ($otherPort) { $listeners = @($listeners | Where-Object LocalPort -ne $otherPort) }
         if ($service.Count -ne 1 -or $service[0].State -ne 'Running' -or $service[0].StartMode -ne 'Auto' -or
             $service[0].ProcessId -ne $hostPid -or $current.Count -lt 2 -or
             @($current | Where-Object { $_.Path -ne "$nginx\nginx.exe" }).Count -or
@@ -2204,6 +2248,19 @@ function Test-ManagedNginxUninstall {
             if ($ExerciseRunningNginxOnly) {
                 $config = $config.Replace('location / {', 'location = /drain.txt { root html; limit_rate 1k; } location / {')
                 [IO.File]::WriteAllText("$nginx\html\drain.txt", ('x' * 65536))
+            }
+            if ($ExerciseNginxPublicationRecoveryOnly) {
+                $interfaceIp = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
+                    Where-Object { $_.IPAddress -ne '127.0.0.1' -and !$_.SkipAsSource } |
+                    Select-Object -First 1 -ExpandProperty IPAddress
+                if (!$interfaceIp) { throw 'A guest interface is required for the access denial check.' }
+                # Site records render wildcard listeners. Deny non-loopback clients at HTTP scope
+                # before the first publication and throughout every restart.
+                $config = $config.Replace('http { server {', 'http { server_tokens off; allow 127.0.0.1; deny all; include conf.d/*.conf; server {')
+                foreach ($name in 'create','update') {
+                    $folder = New-Item -ItemType Directory -Path "$nginx\html\$name"
+                    [IO.File]::WriteAllText("$($folder.FullName)\live.txt", "$marker-$name")
+                }
             }
             [IO.File]::WriteAllText("$nginx\conf\nginx.conf", $config)
         } finally { $lease.Stop() }
@@ -2249,92 +2306,7 @@ function Test-ManagedNginxUninstall {
         } finally { [IO.File]::WriteAllBytes($pidFile, $originalPid) }
         Assert-NginxRuntimeState 'running'
         Write-Output 'PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved'
-        # Hold a real response open so a successful signal cannot pass for a completed reload.
-        $null = $worker.Handle
-        $withdrawal = $null
-        $download = [Net.Sockets.TcpClient]::new()
-        try {
-            $download.ReceiveTimeout = 5000
-            $download.Connect([Net.IPAddress]::Loopback, $sitePort)
-            $stream = $download.GetStream()
-            $request = [Text.Encoding]::ASCII.GetBytes("GET /drain.txt HTTP/1.0`r`nHost: localhost`r`n`r`n")
-            $stream.Write($request, 0, $request.Length)
-            $line = [IO.StreamReader]::new($stream).ReadLine()
-            if ($line -notmatch '^HTTP/1\.[01] 200 ') { throw 'Missing slow response.' }
-            $candidate = $config.Replace('location / {', "location = /generation { return 200 '$marker'; } location / {")
-            if ($ExerciseNginxWithdrawalRecoveryOnly) {
-                # The stopped site's wildcard listener is never started. Add its
-                # include on disk only after starting the loopback control site.
-                $candidate = $candidate.Replace('http { server {', 'http { include conf.d/*.conf; server {')
-                $endpoint = "webservers/$instance/publication-records"
-                $directory = "$nginx\conf\conf.d\relaxkonos.d"
-            }
-            [IO.File]::WriteAllText("$nginx\conf\nginx.conf", $candidate)
-            $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
-            $oldResponse = Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$sitePort/generation" -SkipHttpErrorCheck -TimeoutSec 5 -MaximumRedirection 0
-            if ($oldResponse.StatusCode -ne 404) { throw 'Expected old route before dispatch.' }
-            if ($ExerciseNginxWithdrawalRecoveryOnly) {
-                $withdrawal = Start-NginxWithdrawal $endpoint $directory
-                $reload = $withdrawal.Id
-            } else {
-                $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxLifecycle';target=$instance} | ConvertTo-Json -Compress)
-                $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
-                Assert-TestListener
-                $reply = Invoke-WebRequest @http -Uri "http://127.0.0.1:$port/api/v1.0/webservers/$instance/lifecycle/reload"
-                $headers.Remove('Idempotency-Key')
-                $reload = [guid]($reply.Content | ConvertFrom-Json).operationId
-                if ($reply.StatusCode -ne 202 -or $reload -eq [guid]::Empty) { throw 'Missing reload admission.' }
-            }
-            $limit = [DateTime]::UtcNow.AddSeconds(10)
-            do {
-                Start-Sleep -Milliseconds 100
-                # nginx -s reload briefly runs the same image outside the master's tree.
-                $next = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$masterId" |
-                    Where-Object { $_.ProcessId -ne $worker.Id -and $_.ExecutablePath -eq "$nginx\nginx.exe" } |
-                    ForEach-Object { Get-Process -Id $_.ProcessId })
-            } while ($next.Count -ne 1 -and [DateTime]::UtcNow -lt $limit)
-            if ($next.Count -ne 1) { throw 'Missing successor.' }
-            $null = $next[0].Handle
-            Start-Sleep -Milliseconds 700
-            if ($ExerciseNginxWithdrawalRecoveryOnly) {
-                if ($withdrawal.Request.IsCompleted -or $worker.HasExited -or $next[0].HasExited -or
-                    (Test-Path -LiteralPath "$directory\published.conf") -or
-                    (Get-FileHash -LiteralPath "$directory\published.conf.rollback").Hash -cne $withdrawal.PriorConfig -or
-                    (Get-FileHash -LiteralPath "$directory\sites.json").Hash -cne $withdrawal.PriorRecords) {
-                    throw 'Expected a pending withdrawal with original config backup and records.'
-                }
-                $candidateHash = (Get-FileHash -LiteralPath $withdrawal.Stage).Hash
-                Write-Output 'PASS WindowsSystem live withdrawal awaiting drain with prior records untouched, rollback config matched and candidate stage hashed'
-            } else {
-                $pending = Invoke-BookmarkTest "webservers/operations/$reload" '' 200 GET | ConvertFrom-Json
-                if ($pending.operationId -ne "$reload" -or $pending.state -ine 'Running' -or
-                    $worker.HasExited -or $next[0].HasExited) {
-                    throw "Unexpected reload state $($pending.state) originalExited=$($worker.HasExited) successorExited=$($next[0].HasExited)"
-                }
-                Write-Output 'PASS WindowsSystem reload still Running after successor started with old worker serving a throttled download'
-            }
-            if ($ExerciseNginxReloadRecoveryOnly) {
-                $proofFile = "$nginx\.helper-last-reload.json"
-                $before = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
-                $core = Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
-                $null = $core.Handle
-                Assert-TestListener
-                if ($before.Id -ne "$reload" -or $before.Master -ne $masterId -or $before.Generation -or
-                    $core.HasExited -or !$core.Path.StartsWith("$program\",[StringComparison]::OrdinalIgnoreCase) -or
-                    $worker.HasExited -or $next[0].HasExited) { throw 'Unexpected pending proof or service.' }
-                $core.Kill()
-                if (!$core.WaitForExit(5000) -or $worker.HasExited) { throw 'Missed the live handover.' }
-                Write-Output 'PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation'
-            }
-        } finally {
-            $download.Dispose()
-            if ($withdrawal) { $withdrawal.Client.Dispose(); $withdrawal.Body.Dispose() }
-            if ($ExerciseNginxWithdrawalRecoveryOnly -and (Test-Path -LiteralPath "$nginx\conf\conf.d\relaxkonos.d\published.conf")) {
-                # Do not leave a wildcard site in the service's startup graph on failed admission.
-                [IO.File]::WriteAllText("$nginx\conf\nginx.conf", $config)
-            }
-        }
-        if ($ExerciseNginxReloadRecoveryOnly) {
+        function Connect-ReplacementCore([int]$previousPid) {
             $limit = [DateTime]::UtcNow.AddSeconds(60)
             if ((Get-Service RelaxKonOSServer).Status -eq 'Stopped') { Start-Service -Name RelaxKonOSServer }
             while ($true) {
@@ -2342,37 +2314,183 @@ function Test-ManagedNginxUninstall {
                 catch { if ([DateTime]::UtcNow -ge $limit) { throw }; Start-Sleep -Milliseconds 500 }
             }
             Connect-NginxTest
-            if ($core.Id -eq (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId) {
+            if ($previousPid -eq (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId) {
                 throw 'Expected replacement Core.'
             }
         }
-        if ($ExerciseNginxWithdrawalRecoveryOnly) {
-            Assert-NginxWithdrawal $endpoint $directory $withdrawal $candidateHash
-            if (!$worker.HasExited -or $next[0].HasExited -or @(Get-Process nginx).Count -ne 2) { throw 'Wrong successor.' }
-        } else {
-            $limit = [DateTime]::UtcNow.AddSeconds(20)
-            do {
-                Start-Sleep -Milliseconds 250
-                $completed = Invoke-BookmarkTest "webservers/operations/$reload" '' 200 GET | ConvertFrom-Json
-            } while ($completed.state -eq 'Running' -and [DateTime]::UtcNow -lt $limit)
-            if ($completed.operationId -ne "$reload" -or $completed.instanceId -ne $instance -or $completed.state -ine 'Succeeded' -or
-                !$worker.HasExited -or $next[0].HasExited -or @(Get-Process nginx).Count -ne 2) { throw 'Reload outcome not proven.' }
-        }
-        Assert-LiveSite
-        $probe = Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$sitePort/generation" -TimeoutSec 5 -MaximumRedirection 0
-        if ($probe.StatusCode -ne 200 -or [Text.Encoding]::UTF8.GetString($probe.RawContentStream.ToArray()) -cne $marker) {
-            throw 'Wrong route after managed reload.'
-        }
-        if ($ExerciseNginxReloadRecoveryOnly) {
-            $after = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
-            $generation = "$($next[0].Id)/$($next[0].StartTime.ToUniversalTime().Ticks)"
-            if ($after.Id -ne "$reload" -or $after.Master -ne $masterId -or $after.Graph -cne $before.Graph -or
-                $after.Graph -cnotmatch '^[a-fA-F0-9]{64}$' -or $after.Generation -cne $generation) {
-                throw 'New operation, configuration or generation during recovery.'
+        function Test-NginxHandover([string]$change, [int]$bindingPort = 0) {
+            $worker = @(Get-Process nginx | Where-Object { $_.Id -ne $masterId -and $_.Path -eq "$nginx\nginx.exe" })
+            if ($worker.Count -ne 1) { throw 'Expected one initial worker.' }
+            $worker = $worker[0]
+            # Hold a real response open so a successful signal cannot pass for a completed reload.
+            $null = $worker.Handle
+            $draft = $null
+            $configDigest = $null
+            $publishing = $change -ne 'reload'
+            $endpoint = "webservers/$instance/publication-records"
+            $directory = "$nginx\conf\conf.d\relaxkonos.d"
+            $download = [Net.Sockets.TcpClient]::new()
+            try {
+                $download.ReceiveTimeout = 5000
+                $download.Connect([Net.IPAddress]::Loopback, $sitePort)
+                $stream = $download.GetStream()
+                $request = [Text.Encoding]::ASCII.GetBytes("GET /drain.txt HTTP/1.0`r`nHost: localhost`r`n`r`n")
+                $stream.Write($request, 0, $request.Length)
+                $line = [IO.StreamReader]::new($stream).ReadLine()
+                if ($line -notmatch '^HTTP/1\.[01] 200 ') { throw 'Missing slow response.' }
+                if (!$ExerciseNginxPublicationRecoveryOnly) {
+                    $candidate = $config.Replace('location / {', "location = /generation { return 200 '$marker'; } location / {")
+                    if ($ExerciseNginxWithdrawalRecoveryOnly) {
+                        # The stopped site's wildcard listener is never started. Add its
+                        # include on disk only after starting the loopback control site.
+                        $candidate = $candidate.Replace('http { server {', 'http { include conf.d/*.conf; server {')
+                    }
+                    [IO.File]::WriteAllText("$nginx\conf\nginx.conf", $candidate)
+                    $oldResponse = Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$sitePort/generation" -SkipHttpErrorCheck -TimeoutSec 5 -MaximumRedirection 0
+                    if ($oldResponse.StatusCode -ne 404) { throw 'Expected old route before dispatch.' }
+                }
+                if ($publishing) {
+                    $draft = Start-NginxPublication $endpoint $directory $change $bindingPort
+                    $reload = $draft.Id
+                } else {
+                    $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxLifecycle';target=$instance} | ConvertTo-Json -Compress)
+                    $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+                    Assert-TestListener
+                    $reply = Invoke-WebRequest @http -Uri "http://127.0.0.1:$port/api/v1.0/webservers/$instance/lifecycle/reload"
+                    $headers.Remove('Idempotency-Key')
+                    $reload = [guid]($reply.Content | ConvertFrom-Json).operationId
+                    if ($reply.StatusCode -ne 202 -or $reload -eq [guid]::Empty) { throw 'Missing reload admission.' }
+                }
+                $limit = [DateTime]::UtcNow.AddSeconds(10)
+                do {
+                    Start-Sleep -Milliseconds 100
+                    # nginx -s reload briefly runs the same image outside the master's tree.
+                    $next = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$masterId" |
+                        Where-Object { $_.ProcessId -ne $worker.Id -and $_.ExecutablePath -eq "$nginx\nginx.exe" } |
+                        ForEach-Object { Get-Process -Id $_.ProcessId })
+                } while ($next.Count -ne 1 -and [DateTime]::UtcNow -lt $limit)
+                if ($next.Count -ne 1) { throw 'Missing successor.' }
+                $null = $next[0].Handle
+                Start-Sleep -Milliseconds 700
+                if ($publishing) {
+                    $file = "$directory\published.conf"
+                    $metadata = "$directory\sites.json"
+                    if ($draft.Request.IsCompleted -or $worker.HasExited -or $next[0].HasExited -or
+                        (Test-Path -LiteralPath $file) -eq ($change -eq 'withdraw')) { throw 'Expected pending publication.' }
+                    if ($change -eq 'create') {
+                        if ((Test-Path -LiteralPath "$file.rollback") -or (Test-Path -LiteralPath $metadata)) { throw 'Unexpected prior site.' }
+                    } elseif ((Get-FileHash -LiteralPath "$file.rollback").Hash -cne $draft.PriorConfig -or
+                        (Get-FileHash -LiteralPath $metadata).Hash -cne $draft.PriorRecords) { throw 'Prior records or rollback changed.' }
+                    if ($change -ne 'withdraw') {
+                        $configDigest = (Get-FileHash -LiteralPath $file).Hash
+                        if ($configDigest -ceq $draft.PriorConfig) { throw 'Site config did not change.' }
+                    }
+                    $candidateHash = (Get-FileHash -LiteralPath $draft.Stage).Hash
+                    Write-Output "PASS WindowsSystem $change awaiting drain, prior metadata and rollback state verified, candidate stage hashed"
+                } else {
+                    $pending = Invoke-BookmarkTest "webservers/operations/$reload" '' 200 GET | ConvertFrom-Json
+                    if ($pending.operationId -ne "$reload" -or $pending.state -ine 'Running' -or
+                        $worker.HasExited -or $next[0].HasExited) {
+                        throw "Unexpected reload state $($pending.state) originalExited=$($worker.HasExited) successorExited=$($next[0].HasExited)"
+                    }
+                    Write-Output 'PASS WindowsSystem reload still Running after successor started with old worker serving a throttled download'
+                }
+                if ($ExerciseNginxReloadRecoveryOnly) {
+                    $proofFile = "$nginx\.helper-last-reload.json"
+                    $before = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
+                    $core = Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+                    $null = $core.Handle
+                    Assert-TestListener
+                    if ($before.Id -ne "$reload" -or $before.Master -ne $masterId -or $before.Generation -or
+                        $core.HasExited -or !$core.Path.StartsWith("$program\",[StringComparison]::OrdinalIgnoreCase) -or
+                        $worker.HasExited -or $next[0].HasExited) { throw 'Unexpected pending proof or service.' }
+                    $core.Kill()
+                    if (!$core.WaitForExit(5000) -or $worker.HasExited) { throw 'Missed the live handover.' }
+                    Write-Output 'PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation'
+                }
+            } finally {
+                $download.Dispose()
+                if ($draft) { $draft.Client.Dispose(); $draft.Body.Dispose() }
+                if ($ExerciseNginxWithdrawalRecoveryOnly -and (Test-Path -LiteralPath "$nginx\conf\conf.d\relaxkonos.d\published.conf")) {
+                    # Do not leave a wildcard site in the service's startup graph on failed admission.
+                    [IO.File]::WriteAllText("$nginx\conf\nginx.conf", $config)
+                }
             }
-            Write-Output 'PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover'
+            if ($ExerciseNginxReloadRecoveryOnly) {
+                if ($change -eq 'update') {
+                    # A confirmed worker generation alone cannot authorize different or unreadable records.
+                    $held = [IO.File]::Open($draft.Stage, 'Open', 'Read', 'None')
+                    try {
+                        Connect-ReplacementCore $core.Id
+                        $receipt = Invoke-BookmarkTest "$endpoint/operations/$reload" '' 200 GET | ConvertFrom-Json
+                        $waiting = Invoke-BookmarkTest $endpoint '' 200 GET | ConvertFrom-Json
+                        $sealed = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
+                        if ($receipt.outcome -cne 'unconfirmed' -or $waiting.pendingOperationId -ne $reload -or
+                            $sealed.Id -ne $reload -or !$sealed.Generation -or
+                            (Get-FileHash -LiteralPath "$file.rollback").Hash -cne $draft.PriorConfig -or
+                            (Get-FileHash -LiteralPath $metadata).Hash -cne $draft.PriorRecords) {
+                            throw 'Locked stage must block commit despite a confirmed handover.'
+                        }
+                        Write-Output 'PASS WindowsSystem locked update stage preserved prior records and rollback, matched Helper proof but remained unconfirmed'
+                    } finally { $held.Dispose() }
+                    $previousPid = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+                    Restart-Service -Name RelaxKonOSServer
+                    Connect-ReplacementCore $previousPid
+                } else { Connect-ReplacementCore $core.Id }
+            }
+            if ($publishing) {
+                Assert-NginxPublication $endpoint $directory $draft $change $candidateHash $configDigest
+                if (!$worker.HasExited -or $next[0].HasExited -or @(Get-Process nginx).Count -ne 2) { throw 'Wrong successor.' }
+            } else {
+                $limit = [DateTime]::UtcNow.AddSeconds(20)
+                do {
+                    Start-Sleep -Milliseconds 250
+                    $completed = Invoke-BookmarkTest "webservers/operations/$reload" '' 200 GET | ConvertFrom-Json
+                } while ($completed.state -eq 'Running' -and [DateTime]::UtcNow -lt $limit)
+                if ($completed.operationId -ne "$reload" -or $completed.instanceId -ne $instance -or $completed.state -ine 'Succeeded' -or
+                    !$worker.HasExited -or $next[0].HasExited -or @(Get-Process nginx).Count -ne 2) { throw 'Reload outcome not proven.' }
+            }
+            if ($ExerciseNginxPublicationRecoveryOnly) {
+                Assert-PublishedRoute $change $next[0]
+                if ($change -eq 'withdraw') { Assert-LiveSite } else { Assert-LiveSite $bindingPort }
+            } else {
+                Assert-LiveSite
+                $probe = Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$sitePort/generation" -TimeoutSec 5 -MaximumRedirection 0
+                if ($probe.StatusCode -ne 200 -or [Text.Encoding]::UTF8.GetString($probe.RawContentStream.ToArray()) -cne $marker) {
+                    throw 'Wrong route after managed reload.'
+                }
+            }
+            if ($ExerciseNginxReloadRecoveryOnly) {
+                $after = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
+                $generation = "$($next[0].Id)/$($next[0].StartTime.ToUniversalTime().Ticks)"
+                if ($after.Id -ne "$reload" -or $after.Master -ne $masterId -or $after.Graph -cne $before.Graph -or
+                    $after.Graph -cnotmatch '^[a-fA-F0-9]{64}$' -or $after.Generation -cne $generation) {
+                    throw 'New operation, configuration or generation during recovery.'
+                }
+                Write-Output 'PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover'
+            }
+            if ($ExerciseNginxPublicationRecoveryOnly) {
+                Write-Output "PASS WindowsSystem live $change $reload recovered after drain under original service and master"
+            } else {
+                Write-Output "PASS WindowsSystem reload $reload succeeded after drain with original SCM host and master, new worker, old HTTP fixture and changed route 404 to 200"
+            }
         }
-        Write-Output "PASS WindowsSystem reload $reload succeeded after drain with original SCM host and master, new worker, old HTTP fixture and changed route 404 to 200"
+        if ($ExerciseNginxPublicationRecoveryOnly) {
+            $reservation = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+            $reservation.ExclusiveAddressUse = $true
+            $reservation.Start()
+            try { $bindingPort = $reservation.LocalEndpoint.Port } finally { $reservation.Stop() }
+            foreach ($change in 'create','update','withdraw') {
+                Test-NginxHandover $change $bindingPort
+                if ((Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash -cne $configHash) {
+                    throw 'Main config changed across publication.'
+                }
+            }
+        } else {
+            if ($ExerciseNginxWithdrawalRecoveryOnly) { Test-NginxHandover 'withdraw' }
+            else { Test-NginxHandover 'reload' }
+            $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
+        }
     }
     if ($runningNginx) { Assert-LiveSite }
     Check-PurgeRefused
