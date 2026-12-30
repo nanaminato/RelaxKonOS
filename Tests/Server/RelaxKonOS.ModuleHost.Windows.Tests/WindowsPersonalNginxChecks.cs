@@ -1,4 +1,6 @@
 using System.IO.Pipes;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using System.Text.RegularExpressions;
@@ -116,15 +118,20 @@ internal static class WindowsPersonalNginxChecks
         await Run(ManagedRuntimeAction.Start);
         await ExpectBody(first);
         await Write(second);
-        var operation = Guid.NewGuid();
-        foreach (var action in new[] { ManagedRuntimeAction.Reload, ManagedRuntimeAction.Status })
+        async Task<Guid> ReloadAndVerify(Func<Task> probe)
         {
-            var result = await helper.ApplyWindowsRuntimeAsync(action, nginxReloadId: operation);
-            if (!result.Success) throw new InvalidOperationException(result.ProblemCode.ToString());
-            if (result is not { NginxRunning: true, NginxReloadReceipt: { Succeeded: true } receipt }
-                || receipt.OperationId != operation) throw new InvalidDataException();
-            await ExpectBody(second);
+            var operation = Guid.NewGuid();
+            foreach (var action in new[] { ManagedRuntimeAction.Reload, ManagedRuntimeAction.Status })
+            {
+                var result = await helper.ApplyWindowsRuntimeAsync(action, nginxReloadId: operation);
+                if (!result.Success) throw new InvalidOperationException(result.ProblemCode.ToString());
+                if (result is not { NginxRunning: true, NginxReloadReceipt: { Succeeded: true } receipt }
+                    || receipt.OperationId != operation) throw new InvalidDataException();
+                await probe();
+            }
+            return operation;
         }
+        var operation = await ReloadAndVerify(() => ExpectBody(second));
         log.WriteLine("PASS personal owner reloaded loopback HTTP and queried original receipt over dedicated Helper pipe");
         try
         {
@@ -141,6 +148,73 @@ internal static class WindowsPersonalNginxChecks
         await ExpectUnknown(operation);
         await ExpectBody(second);
         log.WriteLine("PASS owner could not read private proof, foreign operation and changed graph and worker refused");
+
+        // Two synthetic leaves have the same name and serve identical bodies.
+        // A successful HTTPS request alone cannot prove which slot is active.
+        const string host = "reload.example.test";
+        async Task<string> CreateLeaf(string slot)
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=" + host, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            var names = new SubjectAlternativeNameBuilder();
+            names.AddDnsName(host);
+            request.CertificateExtensions.Add(names.Build());
+            var now = DateTimeOffset.UtcNow;
+            using var leaf = request.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(2));
+            foreach (var (suffix, content) in new[] { (".pem", leaf.ExportCertificatePem()), (".key", key.ExportPkcs8PrivateKeyPem()) })
+            {
+                var path = Path.Combine(root, "conf", slot + suffix);
+                var written = await helper.WriteManagedFileAsync(path, Encoding.ASCII.GetBytes(content));
+                if (!written.Success) throw new InvalidOperationException(written.ProblemCode.ToString());
+            }
+            return leaf.GetCertHashString(HashAlgorithmName.SHA256);
+        }
+
+        async Task VerifyLeaf(string expected)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+            using var socket = new System.Net.Sockets.TcpClient();
+            await socket.ConnectAsync(System.Net.IPAddress.Loopback, port, timeout.Token);
+            using var stream = new SslStream(socket.GetStream(), false, (_, cert, _, errors) =>
+                cert != null && (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == 0 &&
+                cert.GetCertHashString(HashAlgorithmName.SHA256) == expected);
+            await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = host, AllowTlsResume = false,
+                CertificateChainPolicy = new X509ChainPolicy { DisableCertificateDownloads = true,
+                    RevocationMode = X509RevocationMode.NoCheck }
+            }, timeout.Token);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"GET / HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n"), timeout.Token);
+            using var reader = new StreamReader(stream, Encoding.ASCII);
+            var response = (await reader.ReadToEndAsync(timeout.Token)).Split("\r\n\r\n", 2);
+            if (response.Length != 2 || (!response[0].StartsWith("HTTP/1.1 200 ", StringComparison.Ordinal)
+                && !response[0].StartsWith("HTTP/1.0 200 ", StringComparison.Ordinal))
+                || response[1] != second) throw new InvalidDataException();
+        }
+
+        var primary = await CreateLeaf("primary");
+        var alternate = await CreateLeaf("alternate");
+        if (primary == alternate) throw new InvalidDataException();
+        Guid? previousId = null;
+        foreach (var (slot, fingerprint) in new[] { ("primary", primary), ("alternate", alternate), ("primary", primary) })
+        {
+            var text = $$"""
+                worker_processes 1;
+                events { worker_connections 64; }
+                http { server { listen 127.0.0.1:{{port}} ssl; server_name {{host}};
+                    ssl_certificate {{slot}}.pem; ssl_certificate_key {{slot}}.key;
+                    location / { return 200 "{{second}}"; } } }
+                """;
+            var written = await helper.WriteManagedFileAsync(entry, Encoding.UTF8.GetBytes(text));
+            if (!written.Success) throw new InvalidOperationException(written.ProblemCode.ToString());
+            if (previousId is { } old)
+            {
+                await ExpectUnknown(old);
+                await VerifyLeaf(slot == "alternate" ? primary : alternate);
+            }
+            previousId = await ReloadAndVerify(() => VerifyLeaf(fingerprint));
+        }
+        log.WriteLine("PASS personal TLS primary to alternate and back, fresh SNI pins and bodies, stale graph denied before reload");
     }
 
     private static async Task<int> Exercise(string sid, Guid first, Guid second, string data)
