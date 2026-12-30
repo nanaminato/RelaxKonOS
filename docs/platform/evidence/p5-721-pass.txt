@@ -1,0 +1,14 @@
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal Compose exact order, reversed projects and substituted backup batch refused
+PASS personal backup selection, swapped receipts, browser substitution and final purge
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks
+PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine
+PASS WindowsSystem duplicate project and revoked final grant blocked the entire Compose batch
+PASS WindowsSystem simulated project volume blocked uninstall before service stop
+PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs
+PASS WindowsSystem removed both Compose sources in order, sibling and ledger intact
+PASS read-only fixture observed 23 connections and 180 GETs
+PASS WindowsSystem replay of either Compose grant refused after reinstall
+PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling
+PASS removed temporary Windows account and profile

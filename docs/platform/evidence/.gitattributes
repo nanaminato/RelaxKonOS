@@ -777,3 +777,5 @@ p5-719-vm2.txt -text whitespace=cr-at-eol
 p5-719-clean.txt -text whitespace=cr-at-eol
 p5-720-pass.txt -text whitespace=cr-at-eol
 p5-720-clean.txt -text whitespace=cr-at-eol
+p5-721-pass.txt -text whitespace=cr-at-eol
+p5-721-clean.txt -text whitespace=cr-at-eol
