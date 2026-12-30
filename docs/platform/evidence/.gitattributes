@@ -986,3 +986,5 @@ p4-828-reboot.txt -text whitespace=cr-at-eol
 p4-829-keeper.txt -text whitespace=cr-at-eol
 p4-829-origin.txt -text whitespace=cr-at-eol
 p4-829-live.txt -text whitespace=cr-at-eol
+p3-830-checks.txt -text whitespace=cr-at-eol
+p3-830-buildkit.txt -text whitespace=cr-at-eol

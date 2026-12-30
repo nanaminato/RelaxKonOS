@@ -1,0 +1,51 @@
+--observations-only
+PASS Engine HTTP review while building, 409 before dispatch, one host call after drain, replay during build
+PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Compose file authorization, closed pinned input protocol, bounded reads, reply validation and revocation.
+--docker-observation-only
+PASS Git busy before residency, overlapping Docker writers, failed admission, cancellation and cleanup
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.
+PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.
+PASS Compose bounded YAML, explicit variables, missing profiles, external inputs and unsafe mounts.
+PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+--stack-operations-only
+PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build
+PASS DOCKER STACK: durable ledger, idempotent replay, per-project exclusion, partial-failure classification, cancellation, and restart reconciliation verified.
+--docker-control-only
+PASS DOCKER ENGINE: lifecycle route, action mapping, confirmation, host dispatch, and outcome reporting verified.
+--docker-proxy-only
+PASS DOCKER PROXY: value rules, credential visibility, build-argument delivery, Docker Desktop upstream read, per-layer reporting, protected storage, and fail-closed behaviour verified.
+--docker-resources-only
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+--docker-reviewed-recovery-only
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.
+--docker-process-recovery-only
+Docker cross-process recovery passed: operation=9d6c1101-eb86-4ab8-8174-673c500f541b, state=Running, effects=1.
+--module-boundary-milestones-only
+PASS MB05 OWNER 28: Clean Docker startup opens the original ledger without resolving Compose
+PASS MB05 OWNER 29: Docker queued work retains a real lease while its Compose action is in progress
+PASS MB05 OWNER 30: Docker Stop timeout preserves a non-cooperative Compose task
+PASS MB05 OWNER 31: Docker shutdown keeps the original receipt and lease through asynchronous scope cleanup
+PASS MB05 OWNER 32: Docker actual shutdown completion preserves its durable active record for original restart observation
+PASS MB05 OWNER 33: Docker restart observes the original operation and never replays Compose
