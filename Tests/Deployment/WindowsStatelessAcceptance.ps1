@@ -59,6 +59,7 @@ param(
     [switch] $ExerciseTunnelDesktopOnly,
     [switch] $ExerciseNginxOnly,
     [switch] $ExerciseRunningNginxOnly,
+    [switch] $ExerciseNginxReloadRecoveryOnly,
     [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxRecoveryOnly,
     [switch] $ExerciseNginxDesktopOnly,
@@ -90,6 +91,7 @@ $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -o
 $desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
+if ($ExerciseNginxReloadRecoveryOnly) { $ExerciseRunningNginxOnly = $true }
 $runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
 $remoteBackup = $ExerciseBackupRemoteBatchOnly -or $ExerciseBackupAndroidOnly
@@ -2237,7 +2239,32 @@ function Test-ManagedNginxUninstall {
                 throw "Unexpected reload state $($pending.state) originalExited=$($worker.HasExited) successorExited=$($next[0].HasExited)"
             }
             Write-Output 'PASS WindowsSystem reload still Running after successor started with old worker serving a throttled download'
+            if ($ExerciseNginxReloadRecoveryOnly) {
+                $proofFile = "$nginx\.helper-last-reload.json"
+                $before = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
+                $core = Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+                $null = $core.Handle
+                Assert-TestListener
+                if ($before.Id -ne "$reload" -or $before.Master -ne $masterId -or $before.Generation -or
+                    $core.HasExited -or !$core.Path.StartsWith("$program\",[StringComparison]::OrdinalIgnoreCase) -or
+                    $worker.HasExited -or $next[0].HasExited) { throw 'Unexpected pending proof or service.' }
+                $core.Kill()
+                if (!$core.WaitForExit(5000) -or $worker.HasExited) { throw 'Missed the live handover.' }
+                Write-Output 'PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation'
+            }
         } finally { $download.Dispose() }
+        if ($ExerciseNginxReloadRecoveryOnly) {
+            $limit = [DateTime]::UtcNow.AddSeconds(60)
+            if ((Get-Service RelaxKonOSServer).Status -eq 'Stopped') { Start-Service -Name RelaxKonOSServer }
+            while ($true) {
+                try { Assert-TestListener; Assert-Health; break }
+                catch { if ([DateTime]::UtcNow -ge $limit) { throw }; Start-Sleep -Milliseconds 500 }
+            }
+            Connect-NginxTest
+            if ($core.Id -eq (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId) {
+                throw 'Expected replacement Core.'
+            }
+        }
         $limit = [DateTime]::UtcNow.AddSeconds(20)
         do {
             Start-Sleep -Milliseconds 250
@@ -2249,6 +2276,15 @@ function Test-ManagedNginxUninstall {
         $probe = Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$sitePort/generation" -TimeoutSec 5 -MaximumRedirection 0
         if ($probe.StatusCode -ne 200 -or [Text.Encoding]::UTF8.GetString($probe.RawContentStream.ToArray()) -cne $marker) {
             throw 'Wrong route after managed reload.'
+        }
+        if ($ExerciseNginxReloadRecoveryOnly) {
+            $after = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
+            $generation = "$($next[0].Id)/$($next[0].StartTime.ToUniversalTime().Ticks)"
+            if ($after.Id -ne "$reload" -or $after.Master -ne $masterId -or $after.Graph -cne $before.Graph -or
+                $after.Graph -cnotmatch '^[a-fA-F0-9]{64}$' -or $after.Generation -cne $generation) {
+                throw 'New operation, configuration or generation during recovery.'
+            }
+            Write-Output 'PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover'
         }
         Write-Output "PASS WindowsSystem reload $reload succeeded after drain with original SCM host and master, new worker, old HTTP fixture and changed route 404 to 200"
     }
