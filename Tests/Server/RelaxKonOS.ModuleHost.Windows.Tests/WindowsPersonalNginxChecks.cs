@@ -1,4 +1,8 @@
 using System.IO.Pipes;
+using Microsoft.Extensions.Hosting;
+using RelaxKonOS.Protocol.Certificates;
+using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 using System.Net.Security;
 using System.Security.Cryptography.X509Certificates;
 using System.Runtime.InteropServices;
@@ -73,7 +77,7 @@ internal static class WindowsPersonalNginxChecks
             return await WindowsIdentity.RunImpersonatedAsync(token, () => Exercise(sid, first, second, data));
     }
 
-    private static async Task CheckReload(PrivilegedNginxOperations helper, string root, StreamWriter log)
+    private static async Task CheckReload(PrivilegedNginxOperations helper, string root, string data, StreamWriter log)
     {
         using var reservation = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         reservation.ExclusiveAddressUse = true;
@@ -152,7 +156,7 @@ internal static class WindowsPersonalNginxChecks
         // Two synthetic leaves have the same name and serve identical bodies.
         // A successful HTTPS request alone cannot prove which slot is active.
         const string host = "reload.example.test";
-        async Task<string> CreateLeaf(string slot)
+        (string Certificate, string Key, string Fingerprint) Issue()
         {
             using var key = RSA.Create(2048);
             var request = new CertificateRequest("CN=" + host, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -160,14 +164,19 @@ internal static class WindowsPersonalNginxChecks
             names.AddDnsName(host);
             request.CertificateExtensions.Add(names.Build());
             var now = DateTimeOffset.UtcNow;
-            using var leaf = request.CreateSelfSigned(now.AddMinutes(-5), now.AddHours(2));
-            foreach (var (suffix, content) in new[] { (".pem", leaf.ExportCertificatePem()), (".key", key.ExportPkcs8PrivateKeyPem()) })
+            using var leaf = request.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(2));
+            return (leaf.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), leaf.GetCertHashString(HashAlgorithmName.SHA256));
+        }
+        async Task<string> CreateLeaf(string slot)
+        {
+            var (chain, secret, pin) = Issue();
+            foreach (var (suffix, content) in new[] { (".pem", chain), (".key", secret) })
             {
                 var path = Path.Combine(root, "conf", slot + suffix);
                 var written = await helper.WriteManagedFileAsync(path, Encoding.ASCII.GetBytes(content));
                 if (!written.Success) throw new InvalidOperationException(written.ProblemCode.ToString());
             }
-            return leaf.GetCertHashString(HashAlgorithmName.SHA256);
+            return pin;
         }
 
         async Task VerifyLeaf(string expected)
@@ -215,6 +224,52 @@ internal static class WindowsPersonalNginxChecks
             previousId = await ReloadAndVerify(() => VerifyLeaf(fingerprint));
         }
         log.WriteLine("PASS personal TLS primary to alternate and back, fresh SNI pins and bodies, stale graph denied before reload");
+
+        // Use the production stable paths. Renewing the pair does not change
+        // nginx.conf, so only a receipt bound to the actual inputs can detect it.
+        var server = Path.Combine(data, "server");
+        var storage = Path.Combine(server, "managed-certificates");
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = server });
+        builder.Configuration["Storage:Provider"] = "memory";
+        var store = new FileCertificateStore(builder.Environment, new() { StorageRoot = storage },
+            new CertificateMetadataRepository(builder.Environment, builder.Configuration));
+        var certificateId = Guid.NewGuid();
+        async Task<string> Renew()
+        {
+            var (chain, secret, pin) = Issue();
+            await store.SaveAsync(new CertificateMaterial(certificateId, [host], CertificateChallengeType.WebRootHttp01,
+                CertificateKeyAlgorithm.Rsa2048, null, chain, secret, DateTimeOffset.UtcNow), default);
+            return pin;
+        }
+        var firstPin = await Renew();
+        var paths = await store.GetNginxPathsAsync(certificateId, default) ?? throw new InvalidDataException();
+        var stable = $$"""
+            worker_processes 1;
+            events { worker_connections 64; }
+            http { server { listen 127.0.0.1:{{port}} ssl; server_name {{host}};
+                ssl_certificate "{{paths.FullChainPath.Replace('\\', '/')}}";
+                ssl_certificate_key "{{paths.PrivateKeyPath.Replace('\\', '/')}}";
+                location / { return 200 "{{second}}"; } } }
+            """;
+        var applied = await helper.WriteManagedFileAsync(entry, Encoding.UTF8.GetBytes(stable));
+        if (!applied.Success) throw new InvalidOperationException(applied.ProblemCode.ToString());
+        var initialId = await ReloadAndVerify(() => VerifyLeaf(firstPin));
+        var nextPin = await Renew();
+        if (firstPin == nextPin || await store.GetNginxPathsAsync(certificateId, default) != paths)
+            throw new InvalidDataException();
+        await ExpectUnknown(initialId);
+        if (await helper.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Reload, nginxReloadId: initialId)
+            is not { Success: false, ProblemCode: PrivilegedProblemCode.RecoveryRequired, NginxReloadReceipt: null })
+            throw new InvalidDataException();
+        await VerifyLeaf(firstPin);
+        var newId = await ReloadAndVerify(() => VerifyLeaf(nextPin));
+        using (File.Open(paths.PrivateKeyPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            await ExpectUnknown(newId);
+        var restored = await helper.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Status, nginxReloadId: newId);
+        if (restored is not { Success: true, NginxReloadReceipt: { Succeeded: true } recovered } || recovered.OperationId != newId)
+            throw new InvalidDataException();
+        await VerifyLeaf(nextPin);
+        log.WriteLine("PASS stable certificate store paths, old query and replay refused, previous leaf live until fresh reload, key writer blocks proof");
     }
 
     private static async Task<int> Exercise(string sid, Guid first, Guid second, string data)
@@ -248,7 +303,7 @@ internal static class WindowsPersonalNginxChecks
             bool verified = false;
             try
             {
-                await CheckReload(new PrivilegedNginxOperations(client), Path.Combine(parent, "nginx"), log);
+                await CheckReload(new PrivilegedNginxOperations(client), Path.Combine(parent, "nginx"), data, log);
                 verified = true;
             }
             catch (Exception e)

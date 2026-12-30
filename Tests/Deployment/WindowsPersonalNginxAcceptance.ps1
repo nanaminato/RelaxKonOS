@@ -87,7 +87,7 @@ try {
         }
     }
     Wait-OwnerStage ''
-    if ((Get-Content -LiteralPath $status | Where-Object { $_ -cmatch '^PASS ' }).Count -ne 8 -or
+    if ((Get-Content -LiteralPath $status | Where-Object { $_ -cmatch '^PASS ' }).Count -ne 9 -or
         [IO.Directory]::GetFileSystemEntries("$root\webserver").Length) { throw 'Unexpected retained entries.' }
     Write-Output 'PASS standard owner token and elevated personal worker completed journal recovery with no retained entries'
 } finally {
