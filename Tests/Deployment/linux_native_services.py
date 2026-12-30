@@ -1,15 +1,89 @@
 """Exercise real external services only in linux_system_guardian_boot.sh's disposable root."""
 import hashlib
 import http.client
+import json
 import os
 from pathlib import Path
 import socket
+import shutil
 import subprocess
 import time
 import uuid
 
 
-def exercise(install, remove, program, data, pid):
+def exercise_personal(bundle, verify):
+    home = Path('/home/rktest')
+    state = home / 'state/relaxkonos'
+    program = home / 'data/relaxkonos/server'
+    env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', USER='rktest', LOGNAME='rktest', HOME=str(home),
+               XDG_CONFIG_HOME=str(home / 'config'), XDG_STATE_HOME=str(home / 'state'),
+               XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'))
+    assert home.stat().st_uid == 1100 and not state.exists() and not program.exists()
+
+    def engine(*args, uncertain=False):
+        result = subprocess.run([bundle / 'deployment/user/relaxkon', *args], env=env, cwd=home,
+                                user=1100, group=1100, extra_groups=[], capture_output=True, timeout=100)
+        if uncertain:
+            if args[0] == 'stop':
+                assert result.returncode == 1
+            else:
+                assert result.returncode == 64 and b'Server identity is uncertain' in result.stderr
+        elif result.returncode:
+            raise AssertionError(('LinuxUser', args[0], result.returncode))
+
+    def install():
+        engine('install', '--bundle', str(bundle), '--port', '18082', '--guardian-enabled', 'false')
+        engine('status')
+        process = int((state / 'run/server.pid').read_text())
+        assert process > 1 and Path(f'/proc/{process}').stat().st_uid == 1100
+        assert Path(f'/proc/{process}/exe').samefile(program / 'current/server/RelaxKonOS.Server')
+        client = http.client.HTTPConnection('127.0.0.1', 18082, timeout=5)
+        try:
+            client.request('GET', '/healthz')
+            assert client.getresponse().status == 200
+        finally:
+            client.close()
+        return json.loads((state / 'install-state.json').read_text())['installationId']
+
+    def uninstall(purge):
+        process = int((state / 'run/server.pid').read_text())
+        engine('uninstall', *(['--delete-data', '--confirm-delete-data'] if purge else ['--retain-data']))
+        assert not program.exists() and not (state / 'run/server.pid').exists()
+        assert not Path(f'/proc/{process}/exe').exists()
+        assert state.exists() != purge
+
+    if shutil.which('awk', path=env['PATH']) is None:
+        print('PASS LinuxUser fixture has no awk on the launcher path')
+    first = install()
+    record = state / 'run/server.starttime'
+    process = int((state / 'run/server.pid').read_text())
+    stamp = record.read_bytes()
+    expected = Path(f'/proc/{process}/stat').read_bytes().rsplit(b') ', 1)[1].split()[19]
+    assert stamp.strip() == expected and record.stat().st_uid == 1100
+    try:
+        record.write_bytes(str(int(expected) + 1).encode() + b'\n')
+        engine('status', uncertain=True)
+        engine('start', uncertain=True)
+        engine('stop', uncertain=True)
+        assert Path(f'/proc/{process}/exe').samefile(program / 'current/server/RelaxKonOS.Server')
+    finally:
+        record.write_bytes(stamp)
+    engine('status')
+    print('PASS LinuxUser start time matched proc, drift refused status, duplicate start and stop, restored identity healthy')
+    verify('after first personal installation')
+    uninstall(False)
+    verify('after retained personal uninstall')
+    assert install() == first
+    verify('after same-identity personal reinstall')
+    uninstall(True)
+    verify('after first personal purge')
+    assert install() != first
+    verify('after new-identity personal reinstall')
+    uninstall(True)
+    verify('after final personal purge')
+
+
+def exercise(install, remove, program, data, pid, bundle):
     if (Path('/run/systemd/container').read_text().strip() != 'systemd-nspawn'
             or {name for _, name in socket.if_nameindex()} != {'lo'}
             or program.exists() or data.exists()):
@@ -107,22 +181,27 @@ shutdown_lifetime 1 seconds
             raise RuntimeError('External services failed to start')
         before = processes()
         verify('before platform installation')
-        first = install()
-        verify('after first installation')
-        remove(installation=first)
-        assert not program.exists() and data.is_dir() and not pid('server') and not pid('guardian')
-        verify('after retained uninstall')
-        assert install() == first
-        verify('after same-identity reinstall')
-        remove('--remove-data', installation=first)
-        assert not program.exists() and not data.exists() and not pid('server') and not pid('guardian')
-        verify('after first purge')
-        second = install()
-        assert second != first
-        verify('after new-identity reinstall')
-        remove('--remove-data', installation=second)
-        assert not program.exists() and not data.exists() and not pid('server') and not pid('guardian')
-        verify('after final purge')
+        personal = Path('/opt/test-native-user').is_file()
+        if personal:
+            exercise_personal(bundle, verify)
+        else:
+            first = install()
+            verify('after first installation')
+            remove(installation=first)
+            assert not program.exists() and data.is_dir() and not pid('server') and not pid('guardian')
+            verify('after retained uninstall')
+            assert install() == first
+            verify('after same-identity reinstall')
+            remove('--remove-data', installation=first)
+            assert not program.exists() and not data.exists() and not pid('server') and not pid('guardian')
+            verify('after first purge')
+            second = install()
+            assert second != first
+            verify('after new-identity reinstall')
+            remove('--remove-data', installation=second)
+            assert not program.exists() and not data.exists() and not pid('server') and not pid('guardian')
+            verify('after final purge')
     finally:
         systemctl('stop', *services)
-    print('PASS LinuxSystem independent Nginx and Squid lifecycle')
+    mode = 'LinuxUser' if personal else 'LinuxSystem'
+    print('PASS', mode, 'independent Nginx and Squid lifecycle')

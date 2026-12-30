@@ -496,7 +496,7 @@ if deployment_fixture.is_file():
     subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
 if Path('/opt/linux_native_services.py').is_file():
     import runpy
-    runpy.run_path('/opt/linux_native_services.py')['exercise'](install, remove, program, data, pid)
+    runpy.run_path('/opt/linux_native_services.py')['exercise'](install, remove, program, data, pid, bundle)
     sys.exit(0)
 
 tablet_compose = Path('/opt/test-compose-tablet').is_file()

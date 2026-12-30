@@ -108,7 +108,7 @@ Windows 系统版卸载在停止每个需移除的运行中服务前核对服务
 
 默认系统卸载保留组件的二进制、配置、托管标记、数据库、共享所有权记录和 Guardian 定义。Windows Nginx、Mihomo、FRP 使用独立 SCM 服务；Linux FRP 使用独立 systemd unit。卸载 Server/Guardian/Helper 不停止这些独立组件，原路径重装按持久化托管记录和实际服务状态恢复管理。
 
-Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。独立于平台数据目录的 Nginx 站点和 Squid 配置在平台清空后仍由原服务使用。可在隔离 Ubuntu 上用[系统版私有启动脚本](../Tests/Deployment/linux_system_guardian_boot.sh)的 `--native-services` 场景核对保留、清空与重装期间的直连和代理访问。卸载时可以保留平台数据，也可以显式请求清空。平台数据与第三方组件分开选择。
+Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。独立于平台数据目录的 Nginx 站点和 Squid 配置在平台清空后仍由原服务使用。可在隔离 Ubuntu 上用[系统版私有启动脚本](../Tests/Deployment/linux_system_guardian_boot.sh)的 `--native-services`（系统版）或 `--native-services-user`（普通用户运行个人版）场景核对保留、清空与重装期间的直连和代理访问。卸载时可以保留平台数据，也可以显式请求清空。平台数据与第三方组件分开选择。
 
 保留数据卸载把系统部署配置存入数据根的受保护 `deployment/` 目录，原路径重装复用其中的 JWT 密钥、审计实例标识和审计签名密钥。Windows 删除程序目录前显式断开指向持久化 Server 数据的 junction。数据保护密钥仍由原服务账户的宿主 Data Protection 提供者保管；不要删除或更换服务账户及其密钥目录。组件现有状态查询核对实际运行时、Nginx 托管标记和 SMB 所有权，保留记录不代表进程仍在运行。Mihomo 和 Nginx 的固定宿主路径是特权操作契约的一部分，不随自定义通用数据根移动。
 
@@ -244,6 +244,8 @@ Linux 服务端发布包必须包含 `deployment/verify-release-inventory.py`。
 Linux System Mode 使用 SSH 用户及 sudo 安装时，安装后的防火墙探测和规则添加也必须通过同一 sudo 身份执行。防火墙诊断失败会写入该操作的受限诊断附件；主机防火墙未启用时，成功回执的 `firewallStatus` 为 `disabled`，不会启用防火墙或添加无效规则。
 
 Linux 系统版的安装、升级、修复、配置、回滚和卸载引擎在解析系统根前独占 /run/relaxkonos-bootstrap.lock。锁不可用时拒绝继续。卸载从首次预检到退出持有锁，在确认后首次停服前、停止定时器后、停止 Core 后以及删除服务和程序前核对同一轮修订。修订包括规范路径、选择项、程序与数据根、当前版本链接、安装记录、主要可执行文件、服务与定时器文件和环境文件的文件系统身份。目录只核对身份和权限，普通文件额外核对大小、修改与元数据变更时间。发现替换、额外 systemd 配置或待重载单元时停止。修订只在本次进程内保存，不能冻结第三方写入，也不包含所有业务目录内容。
+
+Linux 个人版通过 Bash 直接读取 `/proc/<pid>/stat` 启动时间，记录 Server 与 Guardian 的进程身份。核对时同时检查进程所有者和执行文件。若 `status` 报告身份无法核实，请先核对当前进程、启动时间与原记录，不要据此重复启动或终止进程。
 
 Linux 个人版对四个 XDG 根分别解析实际路径。相同、嵌套或解析为文件系统根的目录不能用于生命周期操作。当前安装记录不接受目录名中的控制字符、双引号和反斜杠。卸载默认保留数据，不能重复或混用 --retain-data 和 --delete-data。只有 --delete-data 可配合 --confirm-delete-data。停服前后核对安装记录、清单、目录身份、当前激活链接和可执行文件。明确清空时还会在平台未决事务检查后复核同一轮修订。若停服后出现变化，保留文件供核实，服务可能已停止。
 

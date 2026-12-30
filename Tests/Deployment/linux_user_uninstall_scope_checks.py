@@ -124,6 +124,37 @@ echo purge-check-ok
         self.assertEqual(self.server.exists(), expected != 0)
         return result
 
+    def test_read_process_start_with_no_tools_or_simple_name_assumptions(self):
+        # The kernel can include ')' and whitespace in comm. Exercise the exact shipped
+        # function with an empty PATH and compare it with an independent proc read.
+        import shutil
+        executable = self.home / "wait )\n ) test"
+        shutil.copy('/bin/sleep', executable)
+        source = ENGINE.read_text()
+        parser = source[source.index("process_start_time() {"):source.index("record_process() {")]
+        with subprocess.Popen([executable, "15"]) as process:
+            try:
+                info = Path(f"/proc/{process.pid}/stat").read_bytes()
+                self.assertIn(executable.name.encode(), info)
+                expected = info.rsplit(b') ', 1)[1].split()[19]
+                result = subprocess.run(['/bin/bash', '-eu', '-c', parser + 'process_start_time "$1"',
+                                         'check', str(process.pid)], env={'PATH': str(self.home / 'empty')},
+                                        capture_output=True, timeout=5)
+                self.assertEqual((result.returncode, result.stdout.strip()), (0, expected))
+            finally:
+                process.terminate()
+
+    def test_status_refuses_unverified_start_time(self):
+        directory = self.home / 'state/run'
+        directory.mkdir(mode=0o700)
+        (directory / 'server.pid').write_text(str(os.getpid()))
+        for value in ('', 'not-a-number', '0'):
+            (directory / 'server.starttime').write_text(value)
+            result = subprocess.run(['bash', ENGINE, 'status'], capture_output=True, env=self.env, timeout=5)
+            self.assertEqual(result.returncode, 64)
+            self.assertIn(b'Server identity is uncertain', result.stderr)
+            self.assertNotIn(b'is stopped', result.stdout)
+
     def test_invalid_preservation_refuses_retry(self):
         (self.home / "deny").touch()
         (self.home / "invert").touch()

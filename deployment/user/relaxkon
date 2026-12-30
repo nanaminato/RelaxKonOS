@@ -62,7 +62,24 @@ assert_distinct_roots() {
     checked+=("$a")
   done
 }
-process_start_time() { [[ -r /proc/$1/stat ]] && awk '{sub(/^.*\) /,""); if ($1 != "Z") print $20}' /proc/$1/stat; }
+process_start_time() {
+  # /proc/PID/stat field 2 may contain spaces, parentheses and even newlines.
+  # Consume the entire record, then count from the state after the last ") ".
+  local line
+  local -a fields
+  [[ $1 =~ ^[1-9][0-9]*$ && -r /proc/$1/stat ]] || return 1
+  line=$(<"/proc/$1/stat") || return 1
+  [[ $line == "$1 ("*") "* ]] || return 1
+  read -r -a fields <<< "${line##*) }" || return 1
+  [[ ${fields[0]:-} != Z && ${fields[0]:-} != X && ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "${fields[19]}"
+}
+record_process() {
+  local pid=$1 record=$2
+  printf '%s\n' "$pid" > "$record.pid" || return 1
+  process_start_time "$pid" > "$record.starttime" || return 1
+  chmod 600 "$record.pid" "$record.starttime"
+}
 guardian_pid_if_live() {
   local pid started record=$data_root/guardian/run/guardian
   [[ -e $data_root/guardian || -L $data_root/guardian ]] || return 1
@@ -855,13 +872,13 @@ env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
 os.execve(sys.argv[2],[sys.argv[2]],env)
 ' "$independent" "$guardian" </dev/null >> "$independent/guardian.log" 2>&1 9>&- &
     guardian_pid=$!
-    printf '%s\n' "$guardian_pid" > "$data_root/guardian/run/guardian.pid"; process_start_time "$guardian_pid" > "$data_root/guardian/run/guardian.starttime"
+    record_process "$guardian_pid" "$data_root/guardian/run/guardian" || return 1
   fi
   fi
   cd -- "$(dirname "$binary")"
   if [[ $foreground == true ]]; then exec 9>&-; exec "$binary"; fi
   nohup "$binary" >> "$state_root/logs/server.log" 2>&1 9>&- & pid=$!
-  printf '%s\n' "$pid" > "$state_root/run/server.pid"; process_start_time "$pid" > "$state_root/run/server.starttime"; chmod 600 "$state_root/run/"server.*
+  record_process "$pid" "$state_root/run/server" || return 1
   echo "Started RelaxKonOS User Mode (pid $pid)."
 }
 wait_ready() {
@@ -880,7 +897,10 @@ wait_ready() {
 stop() {
   local pid guardian_pid= guardian_started= server_started= deadline
   pid=$(read_pid) || { [[ $? == 1 ]] || return 1; pid=; }
-  [[ -z $pid ]] || server_started=$(process_start_time "$pid" || true)
+  if [[ -n $pid ]]; then
+    server_started=$(<"$state_root/run/server.starttime")
+    [[ $server_started =~ ^[0-9]+$ && $(process_start_time "$pid") == "$server_started" ]] || return 1
+  fi
   if [[ ${1:-all} == server ]]; then
     guardian_pid=
   elif guardian_pid=$(guardian_pid_if_live); then
@@ -905,7 +925,11 @@ status() {
   load_listen_host
   load_guardian_choice
   local pid
-  pid=$(read_pid) || { echo "RelaxKonOS User Mode is stopped."; return 1; }
+  pid=$(read_pid) || {
+    [[ $? == 1 ]] || fail "Server identity is uncertain"
+    echo "RelaxKonOS User Mode is stopped."
+    return 1
+  }
   if [[ -S $state_root/run/server.sock ]] && command -v curl >/dev/null && curl --unix-socket "$state_root/run/server.sock" --fail --silent --show-error --max-time 2 http://localhost/ready >/dev/null 2>&1 && curl --fail --silent --max-time 2 "http://127.0.0.1:$port/healthz" >/dev/null 2>&1; then
     echo "RelaxKonOS User Mode is running (pid $pid, listening on $listen_host:$port)."
   else
