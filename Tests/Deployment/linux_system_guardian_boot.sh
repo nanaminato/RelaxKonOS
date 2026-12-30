@@ -361,6 +361,9 @@ else
         echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
         echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
+        if [[ -f $root/opt/test-inbound-uninstall ]]; then
+            cp "$(dirname "$0")/linux_inbound_source.py" "$root/opt/"
+        fi
         success='PASS isolated recovery roles'
         if (( tablet_records )); then
             install -D -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"

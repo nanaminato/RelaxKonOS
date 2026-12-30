@@ -905,8 +905,7 @@ if certificate_removal:
                 subprocess.run(['systemctl', 'stop', *units], check=True, timeout=35)
                 assert not any(pid(role) for role in roles)
 
-            try:
-                restore_inbound(before_handoff)
+            def expect_rejection():
                 start_checked()
                 deadline = time.monotonic() + 25
                 for unit in units:
@@ -918,12 +917,8 @@ if certificate_removal:
                         assert time.monotonic() < deadline, 'Expected recovery refusal from ' + unit
                         time.sleep(.25)
                 assert before_handoff == {file: file.read_bytes() for file in before_handoff}
-                print('PASS LinuxSystem Core and expiry service refused coherent old files at startup with exit 66')
-            finally:
-                stop_checked()
-                restore_inbound(latest)
 
-            try:
+            def expect_healthy():
                 start_checked()
                 expiry_pid = pid('proxy-expiry')
                 assert expiry_pid
@@ -942,12 +937,38 @@ if certificate_removal:
                 else:
                     raise AssertionError('Matching checkpoint did not restore service health')
                 assert pid('proxy-expiry') == expiry_pid and pid('server') and not pid('guardian')
+
+            try:
+                restore_inbound(before_handoff)
+                expect_rejection()
+                print('PASS LinuxSystem Core and expiry service refused coherent old files at startup with exit 66')
+                stop_checked()
+                restore_inbound(latest)
+                expect_healthy()
                 print('PASS LinuxSystem matching reference restored HTTPS health with independent expiry service running')
             finally:
                 stop_checked()
+                restore_inbound(latest)
                 for dropin in dropins:
                     dropin.unlink()
                 subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
+
+            import runpy
+            custodian = runpy.run_path('/opt/linux_inbound_source.py')['custodian']
+            with custodian(instance, current, dropins) as seen:
+                try:
+                    restore_inbound(before_handoff)
+                    expect_rejection()
+                    assert len(seen) == 2
+                    print('PASS LinuxSystem two distinct HTTPS challenges, both installed processes rejected pre-handoff ledger')
+                    stop_checked()
+                    restore_inbound(latest)
+                    expect_healthy()
+                    assert len(seen) == 4
+                    print('PASS LinuxSystem HTTPS health and independent expiry restored via pinned custodian, AF_UNIX and PrivateNetwork retained')
+                finally:
+                    stop_checked()
+                    restore_inbound(latest)
         control.unlink()
         remove()
         assert not program.exists() and data.exists()
