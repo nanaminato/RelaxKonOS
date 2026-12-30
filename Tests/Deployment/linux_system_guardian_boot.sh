@@ -39,6 +39,11 @@ if [[ $# == 5 && $4 == --guardian-tablet ]]; then
     tablet_guardian=1
     set -- "$1" "$2" "$3" --guardian-mobile "$5"
 fi
+git_uninstall=0
+if [[ $# == 4 && $4 == --git-uninstall ]]; then
+    git_uninstall=1
+    set -- "$1" "$2" "$3" --storage-only
+fi
 git_channel=
 if [[ $# == 5 && $4 == --git-desktop ]]; then
     git_channel=$(realpath -e -- "$5")
@@ -172,6 +177,7 @@ if [[ ${4:-} == --storage-only ]]; then
         cp "$(dirname "$0")/../Server/nginx_client_handoff.py" "$root/opt/"
     fi
     touch "$root/opt/test-storage-only"
+    if (( git_uninstall )); then touch "$root/opt/test-git-uninstall"; fi
     echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
     echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
     echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"

@@ -221,7 +221,7 @@ if sys.argv[4] in ("git-history-remove", "git-history-receipt"):
     sys.exit(0)
 
 
-if sys.argv[4] in ("git-remove", "git-receipts"):
+if sys.argv[4] in ("git-remove", "git-receipts", "git-authorize"):
     import secrets
     route = "git/builds/credentials"
     receipts = route + "/removal/receipts/"
@@ -254,6 +254,35 @@ if sys.argv[4] in ("git-remove", "git-receipts"):
         return receipt
 
     assert api(route) == []
+    if sys.argv[4] == "git-authorize":
+        base = "git/builds/uninstall/"
+        history, = api("git/builds")
+        target = dict(dataId="git.history", recordId=history["id"])
+        old = api(base + "review", "POST", target)
+        secret = create("fixture-uninstall")
+        api(base + "authorize", "POST", dict(review=old, confirmedTarget=target), 409)
+        codes = []
+        for current, field in [(target, "operationId"),
+                               (dict(dataId="git.credentials", recordId=secret["id"]), "credentialId")]:
+            review = api(base + "review", "POST", current)
+            assert review["target"] == current
+            body = dict(review=review, confirmedTarget=current)
+            api(base + "authorize", "POST", dict(body, review=dict(review, proof="invalid")), 409)
+            granted = api(base + "authorize", "POST", body)
+            assert granted["planId"] == review["planId"] and granted["target"] == current
+            codes.append(granted["authorizationId"])
+            receipt = {"dataId": current["dataId"], "planId": review["planId"], field: current["recordId"]}
+            if field == "operationId":
+                with (work / "git-history-receipt").open("x") as stream:
+                    json.dump(receipt, stream)
+            else:
+                checkpoint.write_text(json.dumps(json.loads(checkpoint.read_bytes()) + [receipt]))
+        with (work / "git-codes").open("x") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(",".join(codes))
+        print("PASS LinuxUser Git stale ledger and tampering refused, history then credential authorized")
+        sys.exit(0)
+
     first = create("fixture-selected")
     path, stale = removal(first)
     second = create("fixture-preserved")

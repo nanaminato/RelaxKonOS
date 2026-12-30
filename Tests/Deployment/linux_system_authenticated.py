@@ -118,7 +118,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
 
 
 if sys.argv[3:] in (["--git-store"], ["--git-reset"], ["--git-remove"], ["--git-receipt"],
-                    ["--git-history"], ["--git-history-receipt"]):
+                    ["--git-history"], ["--git-history-receipt"], ["--git-authorize"]):
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
     assert Path("/opt/test-storage-only").is_file()
     route = "git/builds/credentials"
@@ -126,6 +126,39 @@ if sys.argv[3:] in (["--git-store"], ["--git-reset"], ["--git-remove"], ["--git-
     token = api("auth/login", dict(identifier=user, password=sys.stdin.readline().strip(), clientPlatform="linux",
                                    deviceName="Private Git storage", clientVersion="1.0"))["tokens"]["accessToken"]
     checkpoint = Path("/run/private-git-review.json")
+    if sys.argv[3:] == ["--git-authorize"]:
+        assert Path("/opt/test-git-uninstall").is_file()
+        base = "git/builds/uninstall/"
+        secret, = api(route)
+        item, = api("git/builds")
+        first = dict(dataId="git.credentials", recordId=secret["id"])
+        second = dict(dataId="git.history", recordId=item["id"])
+        api(base + "review?x=1", first, 400)
+        api(base + "review", dict(first, path="untrusted"), 400)
+        api(base + "review", dict(first, dataId="git.builds"), 400)
+        online = api(route + "/" + secret["id"] + "/removal/review", method="POST")
+        copied = {k: online[k] for k in ("planId", "expiresAt", "proof")}
+        api(base + "authorize", dict(review=dict(copied, target=first), confirmedTarget=first), 409)
+
+        def issue(target, prefix):
+            review = api(base + "review", target)
+            assert review["target"] == target
+            body = dict(review=review, confirmedTarget=target)
+            api(base + "authorize", dict(body, confirmedTarget=second if target == first else first), 400)
+            grant = api(base + "authorize", body)
+            assert grant["planId"] == review["planId"] and grant["target"] == target
+            assert re.fullmatch(prefix + "-" + target["recordId"].replace("-", "") + "-[a-f0-9]{64}", grant["authorizationId"])
+            api(base + "authorize", body, 409)
+            return grant
+
+        cancelled = issue(first, "gcr")["authorizationId"]
+        api(base + "revoke", dict(authorizationId=cancelled), 204)
+        grants = [issue(first, "gcr"), issue(second, "ghr")]
+        assert api(route) == [secret] and api("git/builds") == [item]
+        with checkpoint.open("w") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(dict(cancelled=cancelled, grants=grants), stream)
+        sys.exit(0)
     if sys.argv[3:] == ["--git-history"]:
         item, = api("git/builds")
         assert item["state"] == "cancelled" and item["logs"] == ["fixture-output"]

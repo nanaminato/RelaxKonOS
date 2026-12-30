@@ -1,0 +1,10 @@
+PASS LinuxUser Git stale review, wrong ID or target, tampering and extra query rejected without ledger change
+PASS LinuxUser three reviewed Git credential removals, preserved sibling and same-name replacement on replay
+PASS LinuxUser seeded Git history blocked purge before shutdown
+PASS LinuxUser Git stale ledger and tampering refused, history then credential authorized
+PASS LinuxUser Git reverse-order two stage 6 receipts, retained sibling receipts and private ledger
+PASS LinuxUser Git build credential receipts reopened after retained reinstall
+PASS LinuxUser history receipt reopened and original key rejected after retained reinstall
+PASS LinuxUser Git receipts alone allowed confirmed purge with no manual file transfer
+status 0
+PASS LinuxUser temporary uploads removed

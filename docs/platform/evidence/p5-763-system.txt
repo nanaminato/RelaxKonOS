@@ -1,0 +1,17 @@
+PASS verified systemd runner
+PASS starting LinuxSystem isolated Git storage retention
+PASS LinuxSystem authenticated Git build credential stored protected, absent from reset profile and preserved before shutdown
+PASS LinuxSystem Git wrong purpose, query, wrong target, replay, revoked, duplicate and purge mix denied
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS LinuxSystem Git two stage 6 receipts match grants and retained custom ledger, old key retired
+PASS LinuxSystem Git retained reinstall refused grants, returned both receipts and refused old build key
+PASS Core registered custom deployment root, retained after config reset, rejected purge before stop
+PASS LinuxSystem registered Nginx site survived reset and blocked purge with Core and Guardian unchanged
+PASS LinuxSystem previous Compose source after reset blocked purge before Core and Guardian shutdown
+PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem registered storage and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed

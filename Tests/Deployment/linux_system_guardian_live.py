@@ -57,6 +57,8 @@ def run(script, *args, expect=0):
         if deployment_fixture.is_file() or Path('/opt/linux_nginx_retention_live.py').is_file():
             raise AssertionError((script, result.returncode, expect))
         for line in result.stdout.splitlines()[-12:]:
+            if re.search(r"(?:gcr|ghr)-", line):
+                continue
             if not re.search('secret|password|token|key|credential|authorization', line, re.I):
                 print(('FAIL deploy ' if Path('/opt/test-guardian-watch').is_file() else '') + line[:180])
         raise AssertionError((script, result.returncode, expect))
@@ -98,6 +100,12 @@ def remove(*options, expect=0, installation=None):
     if "--history-authorization" in options:
         expected.append(("ProcessExplicitBusinessData", "browser.history"))
         assert not re.search(r"(hst|bkm)-[a-f0-9]{64}", output)
+    if "--git-authorizations" in options:
+        assert "gcr-" not in output and "ghr-" not in output
+        for code in options[options.index("--git-authorizations") + 1].split(","):
+            kind, resource, _ = code.split("-")
+            target = {"gcr": "git.credentials.", "ghr": "git.history."}[kind] + resource
+            expected.append(("ProcessExplicitBusinessData", target))
     if "--proxy-authorizations" in options:
         for code in options[options.index("--proxy-authorizations") + 1].split(","):
             kind, resource, _ = code.split("-")
@@ -2528,7 +2536,58 @@ def verify_custom_deployment_root():
                          createdAt='2026-01-01T00:00:00Z', finishedAt='2026-01-01T00:01:00Z', logs=['fixture-output'])
         fixture['builds'].append(dict(owner=owner, keyHash=key, requestHash='a'*64, operation=operation, dispatchStarted=True))
         ledger.write_text(json.dumps(fixture))
-        if Path('/opt/nginx-clients').is_dir():
+        if Path('/opt/test-git-uninstall').is_file():
+            def activate_git():
+                with override.open('x') as stream:
+                    stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
+                try:
+                    restart()
+                finally:
+                    override.unlink()
+                    subprocess.run(['systemctl', 'daemon-reload'], check=True)
+
+            activate_git()
+            checkpoint = Path('/run/private-git-review.json')
+            git_action('--git-authorize')
+            approvals = json.loads(checkpoint.read_bytes())
+            checkpoint.unlink()
+            grants = approvals['grants']
+            csv = ','.join(g['authorizationId'] for g in grants)
+            saved = ledger.read_bytes()
+            running = pid('server')
+            remove('--git-authorizations', approvals['cancelled'], expect=66)
+            remove('--git-authorizations', csv, '--remove-data', expect=64)
+            remove('--git-authorizations', csv + ',' + csv, expect=64)
+            assert pid('server') == running and pid('guardian') == previous_guardian and ledger.read_bytes() == saved
+            print('PASS LinuxSystem Git wrong purpose, query, wrong target, replay, revoked, duplicate and purge mix denied')
+            remove('--git-authorizations', csv)
+            assert not program.exists() and data.is_dir()
+            removed = ledger.read_bytes()
+            result = json.loads(removed)
+            assert not result['credentials'] and not result['builds']
+            assert b'fixture-output' not in removed and b'github.com' not in removed
+            credential, = result['credentialRemovals']
+            history, = result['historyRemovals']
+            assert credential['owner'] == history['owner'] == owner and credential['workspace'] == history['workspace']
+            assert credential['credentialId'] == fixture['credentials'][0]['id'] and credential['planId'] == grants[0]['planId']
+            assert history['operationId'] == operation['id'] and history['keyHash'] == key and history['planId'] == grants[1]['planId']
+            print('PASS LinuxSystem Git two stage 6 receipts match grants and retained custom ledger, old key retired')
+            assert install() == identity and ledger.read_bytes() == removed
+            previous_guardian = pid('guardian')
+            running = pid('server')
+            remove('--git-authorizations', csv, expect=66)
+            assert pid('server') == running
+            activate_git()
+            for kind, action, field, row in [('credentials', '--git-receipt', 'credentialId', credential),
+                                             ('history', '--git-history-receipt', 'operationId', history)]:
+                with checkpoint.open('x') as stream:
+                    os.fchmod(stream.fileno(), 0o600)
+                    json.dump({'planId': row['planId'], 'dataId': 'git.' + kind, field: row[field]}, stream)
+                git_action(action)
+            assert ledger.read_bytes() == removed
+            print('PASS LinuxSystem Git retained reinstall refused grants, returned both receipts and refused old build key')
+            restart()
+        elif Path('/opt/nginx-clients').is_dir():
             import runpy
             with override.open('x') as stream:
                 stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')

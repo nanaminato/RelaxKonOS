@@ -90,13 +90,13 @@ PY
     export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
-if [[ ${4:-} == --git-removal || ${4:-} == --git-history ]]; then
+if [[ ${4:-} == --git-removal || ${4:-} == --git-history || ${4:-} == --git-uninstall ]]; then
     [[ $# == 4 && $guardian == false ]]
     install_candidate
     before=$(installation_id)
     keys=$(identity_digest)
     python3 -I -B "$auth_check" "$state" "$data" "$work" git-remove
-    if [[ $4 == --git-history ]]; then
+    if [[ $4 == --git-history || $4 == --git-uninstall ]]; then
         "$engine" stop
         ledger="$state/server/git-builds/builds.json"
         python3 -I - "$ledger" <<'PY'
@@ -123,14 +123,48 @@ PY
         kill -0 "$pid"
         sha256sum --check --status seeded
         echo 'PASS LinuxUser seeded Git history blocked purge before shutdown'
-        python3 -I -B "$auth_check" "$state" "$data" "$work" git-history-remove
+        if [[ $4 == --git-history ]]; then
+            python3 -I -B "$auth_check" "$state" "$data" "$work" git-history-remove
+        fi
     fi
-    sha256sum "$state/server/git-builds/builds.json" > original
-    "$engine" uninstall --retain-data > retained
+    if [[ $4 == --git-uninstall ]]; then
+        python3 -I -B "$auth_check" "$state" "$data" "$work" git-authorize
+        pair=$(<"$work/git-codes")
+        sha256sum "$ledger" > approved
+        if "$engine" uninstall --git-authorizations "$pair" --delete-data --confirm-delete-data 2>refusal; then exit 1; fi
+        if "$engine" uninstall --git-authorizations "$pair,$pair" 2>refusal; then exit 1; fi
+        [[ $(cat "$state/run/server.pid") == "$pid" ]]
+        sha256sum --check --status approved
+        "$engine" uninstall --retain-data --git-authorizations "$pair" > retained
+        python3 -I - "$ledger" "$work/git-codes" <<'PY'
+import json, pathlib, sys
+ledger, grants = map(pathlib.Path, sys.argv[1:])
+saved = json.loads(ledger.read_bytes())
+assert not saved['builds'] and not saved['credentials']
+assert len(saved['credentialRemovals']) == 4 and len(saved['historyRemovals']) == 1
+assert ledger.stat().st_mode & 0o077 == 0
+lines = pathlib.Path('retained').read_text()
+assert 'gcr-' not in lines and 'ghr-' not in lines
+receipt, = [json.loads(x.split(' ',1)[1]) for x in lines.splitlines() if x.startswith('uninstall-execution ')]
+assert receipt['succeeded'] and not receipt['failed'] and not receipt['notExecuted']
+assert [x['targetId'] for x in receipt['completed'] if x['stage'] == 'ProcessExplicitBusinessData'] == [
+    kind + code[4:36] for kind, code in zip(('git.history.', 'git.credentials.'), grants.read_text().split(','), strict=True)]
+PY
+        echo 'PASS LinuxUser Git reverse-order two stage 6 receipts, retained sibling receipts and private ledger'
+        sha256sum "$ledger" > original
+    else
+        sha256sum "$state/server/git-builds/builds.json" > original
+        "$engine" uninstall --retain-data > retained
+    fi
     install_candidate
     [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+    if [[ $4 == --git-uninstall ]]; then
+        pid=$(cat "$state/run/server.pid")
+        if "$engine" uninstall --git-authorizations "$pair" 2>refusal; then exit 1; fi
+        [[ $(cat "$state/run/server.pid") == "$pid" ]]
+    fi
     python3 -I -B "$auth_check" "$state" "$data" "$work" git-receipts
-    if [[ $4 == --git-history ]]; then
+    if [[ $4 == --git-history || $4 == --git-uninstall ]]; then
         python3 -I -B "$auth_check" "$state" "$data" "$work" git-history-receipt
     fi
     sha256sum --check --status original
