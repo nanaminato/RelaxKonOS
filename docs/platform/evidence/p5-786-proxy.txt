@@ -1,0 +1,13 @@
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser blocked incomplete selection, removed profile and orphan in order, purge False
+PASS WindowsUser rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 7
+PASS WindowsUser same identity and spent proxy approvals refused before stop
+PASS WindowsUser browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser blocked incomplete selection, removed profile and orphan in order, purge True
+PASS WindowsUser rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 8
+PASS WindowsUser proxy exercise complete
