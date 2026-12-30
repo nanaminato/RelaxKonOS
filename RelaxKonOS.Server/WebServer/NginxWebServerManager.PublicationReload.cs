@@ -9,6 +9,7 @@ internal sealed partial class NginxWebServerManager
     private sealed record PublicationDraft(Guid Id, string Directory, string SiteId, bool UpdateBinding,
         WebServerSiteDto[] Sites, string? Previous, string? PreviousConfig)
     {
+        public PublicationCheckpoint? Before { get; set; }
         public PublicationCheckpoint? Prepared { get; set; }
     }
 
@@ -67,7 +68,7 @@ internal sealed partial class NginxWebServerManager
         var backup = Path.Combine(directory, checkpoint.SiteId + ".conf.rollback");
         if (!IsAbsent(backup))
         {
-            if (!checkpoint.TrackedReload || checkpoint.PreviousConfig == null ||
+            if (!UsesSystemPackageNginx(instance) || checkpoint.PreviousConfig == null ||
                 checkpoint.Revision != await PublicationGraphAsync(instance, sites, directory, checkpoint.SiteId,
                     checkpoint.PreviousConfig, ct) ||
                 !await MatchesMetadataAsync(new NginxDirectorySource([directory]), backup, checkpoint.PreviousConfig, ct) ||

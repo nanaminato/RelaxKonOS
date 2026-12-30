@@ -272,10 +272,41 @@ internal static partial class NginxNativeChecks
         using (var store = Open())
         {
             await store.StartAsync(default);
+            var before = new PublicationCheckpoint("owned", false, new string('a', 64), new string('b', 64),
+                new string('c', 64), false, new string('d', 64), new(null));
+            var after = before with { Undo = null, TrackedReload = true, Revision = new string('e', 64) };
+            async Task Reject(PublicationCheckpoint next)
+            {
+                try
+                {
+                    await store.PreparePublicationAsync(id, next, default);
+                    throw new InvalidOperationException("Invalid publication phase accepted.");
+                }
+                catch (InvalidDataException) { }
+            }
+            var abandoned = review with { OperationId = Guid.NewGuid() };
+            await store.BeginPublicationAsync("instance", actor, abandoned, default);
+            await store.PreparePublicationAsync(abandoned.OperationId, before, default);
+            await store.FinishPublicationAsync(abandoned.OperationId, new(abandoned.OperationId, "owned", null, true));
+            TestAssert.Assert(await store.PendingPublicationAsync("instance", actor, default) == abandoned.OperationId,
+                "A rollback checkpoint cannot prove a successful withdrawal.");
+            await store.RecoverPublicationsAsync((_, op, _, proof, _) =>
+                Task.FromResult<NginxPublicationResult?>(new(op, proof.SiteId, null, true)), default);
+            TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", abandoned.OperationId, actor, default)
+                is { Outcome: "acknowledged" }, "A restored pre-reload file still needs explicit acknowledgement.");
             await store.BeginPublicationAsync("instance", actor, review, default);
-            await store.PreparePublicationAsync(id, new("owned", false, new string('a', 64), new string('b', 64),
-                new string('c', 64), true, new string('d', 64)), default);
+            await Reject(before with { TrackedReload = true });
+            await Reject(before with { Undo = new("unexpected") });
+            await store.PreparePublicationAsync(id, before, default);
+            await Reject(before);
+            await Reject(after with { SiteId = "other" });
+            await Reject(after with { Candidate = new string('0', 64) });
+            await Reject(after with { PreviousConfig = null });
+            await store.PreparePublicationAsync(id, after, default);
+            await Reject(before);
+            await Reject(after);
             await store.StopAsync(default);
+            Console.WriteLine("PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint");
         }
         var visits = 0;
         Task<NginxPublicationResult?> Inspect(string instance, Guid op, bool withdraw, PublicationCheckpoint checkpoint,

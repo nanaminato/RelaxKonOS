@@ -103,7 +103,7 @@ internal sealed partial class WebServerOperationStore
             if (complete && item.PublicationCheckpoint != null)
             {
                 var checkpoint = ReadPublicationCheckpoint(item);
-                complete = result!.SiteId == checkpoint.SiteId && (result.Record == null ||
+                complete = checkpoint.Undo == null && result!.SiteId == checkpoint.SiteId && (result.Record == null ||
                     result.Record.Id == checkpoint.SiteId && result.Record.ServerId == item.InstanceId);
                 retire = complete && checkpoint.TrackedReload;
             }

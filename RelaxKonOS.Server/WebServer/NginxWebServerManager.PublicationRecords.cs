@@ -131,7 +131,8 @@ internal sealed partial class NginxWebServerManager
     }
 
     private async Task<string?> PublicationRevisionAsync(WebServerDto instance, IReadOnlyList<WebServerSiteDto> records,
-        CancellationToken ct, bool observeOnly = false, IReadOnlyDictionary<string, string>? routeBackups = null)
+        CancellationToken ct, bool observeOnly = false, IReadOnlyDictionary<string, string>? routeBackups = null,
+        OriginalConfiguration? original = null)
     {
         try
         {
@@ -142,7 +143,8 @@ internal sealed partial class NginxWebServerManager
             var binary = new NginxDirectorySource([bin]);
             var executable = binary.Identify(instance.ExecutablePath);
             var source = new NginxDirectorySource([Path.GetDirectoryName(entry)!]);
-            var reader = new NginxConfigurationReader(source, TimeProvider.System);
+            var reader = new NginxConfigurationReader(original == null ? source : new OriginalSource(source, original),
+                TimeProvider.System);
             var stamp = instance.Id + "." + executable;
             var graph = await reader.ReadGraphAsync(stamp, entry, ct);
             var enabled = IsAcmeHttp01Enabled(directory);

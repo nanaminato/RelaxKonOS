@@ -186,13 +186,22 @@ internal sealed partial class NginxWebServerManager
             var draft = await PublicationDraftAsync(fence?.PublicationId, instance, directory, siteId, existing.HttpsEnabled,
                 sites, existing, priorMetadata, cancellationToken);
             if (fence != null) await fence.Begin(cancellationToken);
+            if (draft != null && UsesSystemPackageNginx(instance) &&
+                !await ProtectConfigurationAsync(instance, draft, null, cancellationToken)) return null;
             if (!await MoveNginxFileAsync(config, backup, overwrite: false, cancellationToken)) return null;
             try
             {
                 var problem = await ReloadAfterTestAsync(instance, cancellationToken, publication: draft);
                 if (problem == UnverifiedSiteReload) return null;
+                if (problem != null && draft?.Before is { } before && draft.Prepared == null)
+                {
+                    await RestoreUnsentPublicationAsync(instance, directory, draft.Id, before, cancellationToken);
+                    return null;
+                }
                 if (problem != null)
                 {
+                    if (draft?.Before != null && !await MatchesMetadataAsync(new Native.NginxDirectorySource([directory]),
+                            backup, draft.PreviousConfig, cancellationToken)) return null;
                     if (await MoveNginxFileAsync(backup, config, overwrite: false, cancellationToken))
                         _ = await ReloadAfterTestAsync(instance, cancellationToken);
                     return null;
@@ -205,7 +214,7 @@ internal sealed partial class NginxWebServerManager
             finally
             {
                 // A lost Helper reply can still mean the withdrawal is live.
-                if (draft?.Prepared == null && File.Exists(backup) && !File.Exists(config))
+                if (draft?.Before == null && File.Exists(backup) && !File.Exists(config))
                     _ = await MoveNginxFileAsync(backup, config, overwrite: false, CancellationToken.None);
             }
         }

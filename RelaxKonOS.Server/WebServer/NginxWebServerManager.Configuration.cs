@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.WebServer.Native;
 using RelaxKonOS.Server.Docker;
 
 namespace RelaxKonOS.Server.WebServer;
@@ -46,7 +47,10 @@ internal sealed partial class NginxWebServerManager
             logger.LogWarning("Nginx site save rejected because an existing configuration is not owned by RelaxKonOS. InstanceId={InstanceId}, SiteId={SiteId}, Configuration={Configuration}", instance.Id, site.Id, config);
             return "webserver.site_save_failed";
         }
-        var stage = Path.Combine(directory, $"relaxkonos.{Guid.NewGuid():N}.conf");
+        var protect = publication != null && UsesSystemPackageNginx(instance);
+        var stage = protect ? PublicationConfigStage(directory, publication!.Id)
+            : Path.Combine(directory, $"relaxkonos.{Guid.NewGuid():N}.conf");
+        if (!IsAbsent(stage)) return "webserver.site_save_failed";
         var backup = config + ".rollback";
         var acmeChallengeRoot = site.AcmeHttp01 || IsAcmeHttp01Enabled(directory) ? webRootChallenges.RootPath : null;
         var reuseBackup = File.Exists(backup);
@@ -66,6 +70,8 @@ internal sealed partial class NginxWebServerManager
             if (previousSite != null && (!hadExisting || !IsRelaxKonOsSiteConfig(config)
                 || !await MatchesRecordAsync(directory, previousSite, cancellationToken)))
                 throw new WebServerSiteConflictException("webserver.site_changed");
+            if (protect && !await ProtectConfigurationAsync(instance, publication!, configuration, cancellationToken))
+                return "webserver.site_save_failed";
             if (hadExisting && !await MoveNginxFileAsync(config, backup, overwrite: reuseBackup, cancellationToken)) return "webserver.site_save_failed";
             if (!await MoveNginxFileAsync(stage, config, overwrite: false, cancellationToken)) return "webserver.site_save_failed";
             if (reloadId is { } tracked)
@@ -85,6 +91,18 @@ internal sealed partial class NginxWebServerManager
                     return reloadProblem;
             }
 
+            if (publication?.Before is { } before && publication.Prepared == null)
+            {
+                await RestoreUnsentPublicationAsync(instance, directory, publication.Id, before, completionToken);
+                return reloadProblem;
+            }
+            if (publication?.Before is { } sent)
+            {
+                var source = new NginxDirectorySource([directory]);
+                if (!await MatchesMetadataAsync(source, config, sent.Undo!.CandidateConfig, completionToken) ||
+                    !await MatchesMetadataAsync(source, backup, sent.PreviousConfig, completionToken))
+                    return UnverifiedSiteReload;
+            }
             if (!await DeleteNginxFileAsync(config, completionToken) && preserveUnverifiedReload)
                 throw new NginxWebRootCleanupException();
             if (preserveUnverifiedReload)
@@ -105,9 +123,9 @@ internal sealed partial class NginxWebServerManager
         }
         finally
         {
-            if (File.Exists(stage) && !await DeleteNginxFileAsync(stage, CancellationToken.None) && preserveUnverifiedReload)
+            if (publication?.Before == null && File.Exists(stage) && !await DeleteNginxFileAsync(stage, CancellationToken.None) && preserveUnverifiedReload)
                 throw new NginxWebRootCleanupException();
-            if (reloadId is null && File.Exists(backup) && !File.Exists(config))
+            if (publication?.Before == null && reloadId is null && File.Exists(backup) && !File.Exists(config))
             {
                 if (!await MoveNginxFileAsync(backup, config, overwrite: false, CancellationToken.None) && preserveUnverifiedReload)
                     throw new NginxWebRootCleanupException();
@@ -177,7 +195,12 @@ internal sealed partial class NginxWebServerManager
         if (testProblem is not null) return testProblem;
         var running = await RunningAsync(instance, cancellationToken);
         if (running is null) return "webserver.site_reload_failed";
-        if (!running.Value) return null;
+        if (!running.Value)
+        {
+            if (publication?.Before == null) return null;
+            publication.Prepared = await StagePublicationAsync(instance, publication, false, cancellationToken);
+            return publication.Prepared != null ? null : "webserver.site_save_failed";
+        }
         if (UsesSystemPackageNginx(instance))
         {
             if (publication != null) return await ReloadPublicationAsync(instance, publication, cancellationToken);

@@ -8,9 +8,10 @@ namespace RelaxKonOS.Server.WebServer;
 
 // Only the operation-scoped stage holds the proposed records. The protected
 // checkpoint binds it to the verified graph, old files and the required reload evidence.
+internal sealed record PublicationUndo(string? CandidateConfig);
 internal sealed record PublicationCheckpoint(string SiteId, bool UpdateBinding,
     string? Previous, string Candidate, string Revision,
-    [property: System.Text.Json.Serialization.JsonRequired] bool TrackedReload, string? PreviousConfig);
+    [property: System.Text.Json.Serialization.JsonRequired] bool TrackedReload, string? PreviousConfig, PublicationUndo? Undo = null);
 
 internal sealed partial class WebServerOperationStore
 {
@@ -39,8 +40,19 @@ internal sealed partial class WebServerOperationStore
         {
             RequireReady();
             var item = _operations[id];
-            if (item.Publication is not { Outcome: "inProgress" } || item.PublicationCheckpoint != null)
+            if (item.Publication is not { Outcome: "inProgress" } ||
+                checkpoint.Undo != null && (checkpoint.TrackedReload ||
+                    item.Publication.Withdrawn != (checkpoint.Undo.CandidateConfig == null)))
                 throw new InvalidDataException();
+            if (item.PublicationCheckpoint != null)
+            {
+                // Replace the pre-dispatch rollback proof atomically. Once a
+                // reload could have escaped, a rollback is never inferred.
+                var before = ReadPublicationCheckpoint(item);
+                if (before.Undo == null || checkpoint.Undo != null ||
+                    before with { Undo = null, Revision = checkpoint.Revision, TrackedReload = checkpoint.TrackedReload } != checkpoint)
+                    throw new InvalidDataException();
+            }
             var prepared = item with { PublicationCheckpoint = PublicationProtector(item).Protect(
                 JsonSerializer.Serialize(checkpoint, Json)) };
             if (!ValidPublication(prepared)) throw new InvalidDataException();
@@ -105,7 +117,7 @@ internal sealed partial class WebServerOperationStore
                         continue;
                 }
                 result = await reconcile(item.InstanceId, item.OperationId, item.Publication!.Withdrawn, checkpoint, ct);
-                if (result == null || result.OperationId != item.OperationId || result.SiteId != checkpoint.SiteId ||
+                if (checkpoint.Undo != null || result == null || result.OperationId != item.OperationId || result.SiteId != checkpoint.SiteId ||
                     result.Withdrawn != item.Publication.Withdrawn || (result.Record == null) != result.Withdrawn ||
                     result.Record != null && (result.Record.Id != checkpoint.SiteId || result.Record.ServerId != item.InstanceId))
                     continue;

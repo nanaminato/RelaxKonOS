@@ -49,15 +49,18 @@ internal sealed partial class NginxWebServerManager
         var stage = MetadataStage(directory, draft.Id);
         var content = JsonSerializer.Serialize(draft.Sites, SiteJson);
         var source = new NginxDirectorySource([directory]);
-        if (!IsAbsent(stage) || !await WriteNginxFileAsync(stage, content, ct)) return null;
+        if (draft.Before == null && (!IsAbsent(stage) || !await WriteNginxFileAsync(stage, content, ct))) return null;
         var image = await source.CaptureAsync(stage, ct);
         if (!image.Bytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(content))) return null;
+        if (draft.Before is { } pending && (Fingerprint(image) != pending.Candidate ||
+            !await MatchesMetadataAsync(source, Path.Combine(directory, draft.SiteId + ".conf"),
+                pending.Undo!.CandidateConfig, ct))) return null;
         var revision = await PublicationGraphAsync(instance, draft.Sites, directory, draft.SiteId,
-            tracked ? draft.PreviousConfig : null, ct);
+            draft.PreviousConfig, ct);
         if (revision == null || !await MatchesMetadataAsync(source, Path.Combine(directory, "sites.json"), draft.Previous, ct))
             return null;
         var checkpoint = new PublicationCheckpoint(draft.SiteId, draft.UpdateBinding, draft.Previous,
-            Fingerprint(image), revision, tracked, tracked ? draft.PreviousConfig : null);
+            Fingerprint(image), revision, tracked, draft.PreviousConfig);
         await operations.PreparePublicationAsync(draft.Id, checkpoint, ct);
         return checkpoint;
     }
@@ -97,6 +100,13 @@ internal sealed partial class NginxWebServerManager
             var source = new NginxDirectorySource([directory]);
             var path = Path.Combine(directory, "sites.json");
             var stage = MetadataStage(directory, id);
+            if (checkpoint.Undo != null)
+            {
+                if (!checkpoint.TrackedReload && UsesSystemPackageNginx(instance) &&
+                    withdrawn == (checkpoint.Undo.CandidateConfig == null))
+                    await RestoreUnsentPublicationAsync(instance, directory, id, checkpoint, ct);
+                return null; // Never commit a change which did not reach reload.
+            }
             var backup = Path.Combine(directory, $"sites.{id:N}.rollback");
             var staged = !IsAbsent(stage);
             var image = await source.CaptureAsync(staged ? stage : path, ct);
