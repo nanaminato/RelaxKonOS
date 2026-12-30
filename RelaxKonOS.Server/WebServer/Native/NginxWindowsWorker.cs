@@ -43,7 +43,7 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
 
     // Independently started nginx has no platform Job. Require a complete process
     // census and exactly the configured children of the verified, still-open master.
-    private int[]? IndependentWorkers()
+    private int[]? IndependentWorkers(bool managed)
     {
         using var search = new ManagementObjectSearcher(new ManagementScope(@"root\cimv2"),
             new ObjectQuery("SELECT ProcessId,ParentProcessId,ExecutablePath FROM Win32_Process WHERE Name='nginx.exe'"),
@@ -56,8 +56,14 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
             using (row)
             {
                 if (row["ProcessId"] is not uint id || id is <= 4 or > int.MaxValue ||
-                    row["ParentProcessId"] is not uint parent || row["ExecutablePath"] is not string path ||
-                    !path.Equals(executable, StringComparison.OrdinalIgnoreCase)) return null;
+                    row["ParentProcessId"] is not uint parent || row["ExecutablePath"] is not string path) return null;
+                if (!path.Equals(executable, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Other installations are independent of this SCM registration.
+                    // Never filter a foreign child of the pinned master.
+                    if (managed && parent != master.Id && id != master.Id) continue;
+                    return null;
+                }
                 if (id == master.Id) { found = true; continue; }
                 if (parent != master.Id || !workers.Add((int)id) || workers.Count > workerCount) return null;
             }
@@ -65,10 +71,10 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
         return found && workers.Count == workerCount && !master.HasExited ? workers.ToArray() : null;
     }
 
-    private int[]? WorkerIds()
+    private int[]? WorkerIds(bool managed)
     {
         if (workerCount is < 1 or > 32 || !Member(master) || master.StartTime.ToUniversalTime() != _masterStart) return null;
-        if (job == null) return IndependentWorkers();
+        if (job == null) return IndependentWorkers(managed);
         // Windows can create one console host per nginx process. Size the
         // census for the complete Job, but never count a console as a worker.
         var capacity = 2 * (workerCount + 1);
@@ -95,14 +101,16 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
         return foundMaster && workers.Count == workerCount ? workers.ToArray() : null;
     }
 
-    private GenerationSet? Observe(IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct)
+    // Only the managed service can use process evidence alone. Native site edits
+    // still require verified listener ownership and route probes on each pass.
+    private GenerationSet? Observe(IReadOnlyList<NginxRouteCheck>? checks, CancellationToken ct, bool managed = false)
     {
         ct.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(_disposed, this);
         GenerationSet? generation = new();
         try
         {
-            if (WorkerIds() is not { } ids) return null;
+            if (WorkerIds(managed) is not { } ids) return null;
             foreach (var id in ids)
             {
                 ct.ThrowIfCancellationRequested();
@@ -118,8 +126,8 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
                 }
                 finally { process?.Dispose(); }
             }
-            if (!NginxWindowsListeners.Owns(generation.Members, executable, checks, ct)
-                || WorkerIds() is not { } confirmed || !ids.SequenceEqual(confirmed) || !generation.Alive) return null;
+            if (!managed && (checks == null || !NginxWindowsListeners.Owns(generation.Members, executable, checks, ct))
+                || WorkerIds(managed) is not { } confirmed || !ids.SequenceEqual(confirmed) || !generation.Alive) return null;
             var result = generation;
             generation = null;
             return result;
@@ -127,6 +135,40 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
         catch (Exception error) when (error is ArgumentException or InvalidOperationException or Win32Exception
             or NotSupportedException or UnauthorizedAccessException or ManagementException or COMException) { return null; }
         finally { generation?.Dispose(); }
+    }
+
+    internal static async Task<bool> ReloadManagedAsync(Process master, string executable, int count,
+        Func<bool> verifyMaster, Func<CancellationToken, Task<bool>> dispatch, CancellationToken ct)
+    {
+        if (!CanReload(count) || !verifyMaster()) return false;
+        using var observer = new NginxWindowsWorker(null, master, executable, count);
+        using var original = observer.Observe(null, ct, managed: true);
+        if (original == null || !verifyMaster() || !original.Alive) return false;
+        var started = DateTime.UtcNow;
+        if (!await dispatch(ct)) return false;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(12));
+        try
+        {
+            foreach (var (owner, _) in original.Members)
+            {
+                await owner.WaitForExitAsync(deadline.Token);
+                if (owner.ExitCode != 0) return false;
+            }
+            // The Windows master starts replacements before retiring old workers.
+            // A crash followed by a later respawn is not evidence of a reload.
+            var retired = original.Members.Max(w => w.Owner.ExitTime.ToUniversalTime());
+            while (!master.HasExited)
+            {
+                using var next = observer.Observe(null, deadline.Token, managed: true);
+                if (next != null)
+                    return next.Members.All(w => w.StartedUtc >= started && w.StartedUtc <= retired)
+                        && verifyMaster() && next.Alive && !master.HasExited && !deadline.IsCancellationRequested;
+                await Task.Delay(75, deadline.Token);
+            }
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
     }
 
     internal string Generation => _workers is { Alive: true } workers

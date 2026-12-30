@@ -12,6 +12,7 @@ using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.WebServer;
+using RelaxKonOS.Server.WebServer.Native;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
@@ -197,9 +198,7 @@ internal static partial class WindowsManagedRuntimeHost
         {
             ManagedRuntimeAction.Test => await NginxCommandAsync(root, ["-t"]),
             ManagedRuntimeAction.Stop => await StopNginxAsync(root),
-            ManagedRuntimeAction.Reload => WindowsComponentService.NginxStatus(root) == true
-                ? await NginxCommandAsync(root, ["-s", "reload"])
-                : Failure(PrivilegedProblemCode.RecoveryRequired),
+            ManagedRuntimeAction.Reload => await ReloadNginxAsync(root),
             ManagedRuntimeAction.Start => await StartNginxAsync(root),
             ManagedRuntimeAction.Restart => await RestartNginxAsync(root),
             _ => Failure(PrivilegedProblemCode.InvalidRequest),
@@ -548,6 +547,43 @@ internal static partial class WindowsManagedRuntimeHost
     }
     private static async Task<PrivilegedOperationResult> NginxCommandAsync(string root, string[] arguments)
         => await RunAsync(Path.Combine(root, "nginx.exe"), root, new[] { "-p", root.Replace('\\', '/') + "/", "-c", "conf/nginx.conf" }.Concat(arguments).ToArray(), checkNginxBind: arguments is ["-t"]);
+    internal static int ManagedWorkerCount(ReadOnlyMemory<byte> entry)
+    {
+        var directives = NginxSyntax.Parse(entry, CancellationToken.None).Directives;
+        var workers = directives.Where(d => d.Name.Value == "worker_processes").ToArray();
+        if (workers.Length == 0 && !directives.Any(d => d.Name.Value == "include")) return 1;
+        if (workers is not [{ Name: { Quoted: false, Escaped: false }, Block: null,
+                Arguments: [{ Quoted: false, Escaped: false, Value: var value }] }] ||
+            value.Length is < 1 or > 2 || value[0] == '0' || !value.All(char.IsAsciiDigit) ||
+            !int.TryParse(value, out var count) || !NginxWindowsWorker.CanReload(count)) return 0;
+        return count;
+    }
+
+    private static async Task<PrivilegedOperationResult> ReloadNginxAsync(string root)
+    {
+        var unknown = Failure(PrivilegedProblemCode.RecoveryRequired);
+        var executable = Path.Combine(root, "nginx.exe");
+        var entry = Path.Combine(root, "conf", "nginx.conf");
+        using var binary = File.OpenRead(executable);
+        using var config = File.OpenRead(entry);
+        if (config.Length > 16 * 1024 * 1024 || !await VerifyIntegrityAsync(root, "nginx.exe")) return unknown;
+        var bytes = new byte[checked((int)config.Length)];
+        await config.ReadExactlyAsync(bytes);
+        var count = ManagedWorkerCount(bytes);
+        if (count == 0 || WindowsComponentService.ReadVerifiedProcess(ComponentKind.Nginx, root) is not { } state)
+            return unknown;
+        using var master = Process.GetProcessById(state.ProcessId);
+        _ = master.SafeHandle;
+        bool VerifyMaster() => !master.HasExited && master.StartTime.ToUniversalTime() == state.StartedAt &&
+            WindowsComponentService.NginxStatus(root) == true &&
+            WindowsComponentService.ReadVerifiedProcess(ComponentKind.Nginx, root) is { } current &&
+            current.ProcessId == state.ProcessId && current.StartedAt == state.StartedAt;
+
+        return await NginxWindowsWorker.ReloadManagedAsync(master, executable, count, VerifyMaster,
+            async _ => (await NginxCommandAsync(root, ["-s", "reload"])).Success, CancellationToken.None)
+            ? new PrivilegedOperationResult(true) : unknown;
+    }
+
     private static async Task<PrivilegedOperationResult> StartNginxAsync(string root)
     {
         if (NginxRunning(root)) return new PrivilegedOperationResult(true);

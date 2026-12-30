@@ -23,6 +23,16 @@ internal static partial class NginxNativeChecks
     [SupportedOSPlatform("windows")]
     internal static async Task WindowsReloadAsync(string archive)
     {
+        foreach (var (source, expected) in new (string, int)[]
+        {
+            ("events {} http { include conf.d/*.conf; }", 1), ("include main.conf;", 0),
+            ("# worker_processes 1;\nworker_processes 30;", 30), ("worker_processes 31;", 0),
+            ("worker_processes 01;", 0), ("worker_processes 0;", 0), ("worker_processes auto;", 0),
+            ("worker_processes '1';", 0), ("worker_processes 1; worker_processes 2;", 0)
+        })
+            TestAssert.Assert(WindowsManagedRuntimeHost.ManagedWorkerCount(Encoding.UTF8.GetBytes(source)) == expected,
+                "Managed reload must resolve a single bounded worker count.");
+        Console.WriteLine("PASS managed Nginx worker count default, explicit upper limit and ambiguous configurations.");
         foreach (var workers in new[] { 1, 2, 4, 30, 31, 32 })
             await WindowsReloadAsync(archive, workers);
     }
@@ -185,9 +195,15 @@ internal static partial class NginxNativeChecks
                 !wrongSize.Owns(checks, ct),
                 "The process census must match the job and the configured worker count.");
             Console.WriteLine($"PASS pinned {workers} worker(s) with matching independent and Job identity, wrong count refused.");
+            Task<bool> Managed(int count, Func<bool> verified, Func<CancellationToken, Task<bool>> signal) =>
+                NginxWindowsWorker.ReloadManagedAsync(master, executable, count, verified, signal, ct);
+            TestAssert.Assert(!await Managed(workers, () => false, DispatchAsync)
+                && !await Managed(workers == 1 ? 2 : 1, () => true, DispatchAsync) && _signals == 0,
+                "Managed reload must not signal with stale service identity or wrong worker count.");
             if (workers > 30)
             {
-                TestAssert.Assert(await worker.ReloadAsync(checks, DispatchAsync, ct) == SiteReload.Unknown
+                TestAssert.Assert(!await Managed(workers, () => true, DispatchAsync)
+                    && await worker.ReloadAsync(checks, DispatchAsync, ct) == SiteReload.Unknown
                     && await independent.ReloadAsync(checks, DispatchAsync, ct) == SiteReload.Unknown
                     && _signals == 0 && worker.Owns(checks, ct) && independent.Owns(checks, ct)
                     && await NginxRouteChecks.VerifyAsync(checks, true, ct),
@@ -279,6 +295,19 @@ internal static partial class NginxNativeChecks
                 "The control certificate changed.");
             Console.WriteLine("PASS HTTPS control site responded with the pinned leaf through every reload.");
             await store.StopAsync(default);
+            if (workers == 1)
+            {
+                TestAssert.Assert(!await Managed(1, () => true, _ => Task.FromResult(true))
+                    && worker.Owns(removal, ct), "A signal acknowledgement alone must not confirm a managed reload.");
+                var dispatched = false;
+                TestAssert.Assert(!await Managed(1, () => !dispatched, async token => dispatched = await DispatchAsync(token))
+                    && dispatched, "Lost service identity after dispatch must prevent confirmation.");
+                Console.WriteLine("PASS managed Nginx no turnover after successful dispatch and changed service after real reload both unconfirmed.");
+            }
+            TestAssert.Assert(await Managed(workers, () => true, DispatchAsync)
+                && !worker.Owns(removal, ct) && await NginxRouteChecks.VerifyAsync(removal, false, ct),
+                "Managed reload requires a complete successor generation and preserved routes.");
+            Console.WriteLine($"PASS managed Nginx {workers} worker(s) replaced under original master with HTTP and TLS control intact.");
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
