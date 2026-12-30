@@ -924,3 +924,5 @@ p5-799-clean.txt -text whitespace=cr-at-eol
 p5-800-case.txt -text whitespace=cr-at-eol
 p5-800-clean.txt -text whitespace=cr-at-eol
 p5-800-assertions.txt -text whitespace=cr-at-eol
+p5-801-case.txt -text whitespace=cr-at-eol
+p5-801-clean.txt -text whitespace=cr-at-eol

@@ -1,0 +1,15 @@
+task Ready result 0
+program=False data=False helper=False services=0
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser separate online backup deletion and replay refusal
+PASS WindowsUser three verified backups under a registered custom root
+PASS WindowsUser backup-recovery protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsUser duplicate backup, invalid last grant and changed last ciphertext blocked before stop
+PASS WindowsUser sealed backup removed at stage six, platform data retained
+PASS WindowsUser separate online receipt retained after reinstall
+PASS WindowsUser same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsUser two ordered backup receipts, unselected ciphertext unchanged and all replays refused
+PASS WindowsUser custom backup outside default store, same directory receipt without recovery key
+PASS WindowsUser isolated fixture handoff and confirmed purge
+PASS WindowsUser case exercise complete

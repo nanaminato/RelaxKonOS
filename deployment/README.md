@@ -594,7 +594,7 @@ python Tests/Deployment/android_system_handoff.py --kind backup --device emulato
 
 隧道场景将 `--kind backup` 改成 `--kind tunnel-definition` 或 `--kind tunnel-profile`，每次从空安装开始。检查撤销后拒绝、保留密文、同身份重装后的原回执和未选记录，以及旧码重放拒绝。脚本检查模拟器、隔离测试包和安装材料，创建临时普通账号。完成后核对安装目录、服务、测试账号与平台数据均已移除，再清理上传目录。若连接中断先核对机器现状及回执，避免重复卸载。
 
-Windows 个人版的定义备份整机验收使用空白 Windows 虚拟机和本地测试账号的非管理员交互桌面。将 `WindowsCertificateFixtureClient.ps1` 与验收脚本放在同一目录，并与个人版数据根放在同一卷。通过 PowerShell 7.5 或更高版本运行 `WindowsStatelessAcceptance.ps1 -Mode windowsUser -Bundle <解压目录> -ExerciseBackupBatchOnly -ConfirmMachineChanges`，也可以用 `-ExerciseBackupUninstallOnly` 单验默认目录。在隐藏输入提示中输入当前测试账号密码，或从本地传入 SecureString 类型的 `-PersonalOwnerPassword`。三次安装与三次卸载均需在桌面确认专属 Helper 的 UAC。脚本使用固定证书指纹的本机 HTTPS 连接，核对当前账号、进程与控制权，不创建或删除个人版账号。个人版完整流程待实机复验。
+Windows 个人版的定义备份整机验收使用空白 Windows 虚拟机和本地测试账号的非管理员交互桌面。将 `WindowsCertificateFixtureClient.ps1` 与验收脚本放在同一目录，并与个人版数据根放在同一卷。通过 PowerShell 7.5 或更高版本运行 `WindowsStatelessAcceptance.ps1 -Mode windowsUser -Bundle <解压目录> -ExerciseBackupBatchOnly -ConfirmMachineChanges`，也可以用 `-ExerciseBackupUninstallOnly` 单验默认目录。在隐藏输入提示中输入当前测试账号密码，或从本地传入 SecureString 类型的 `-PersonalOwnerPassword`。三次安装与三次卸载均需在桌面确认专属 Helper 的 UAC。脚本使用固定证书指纹的本机 HTTPS 连接，核对当前账号、进程与控制权，不创建或删除个人版账号。[第 667 轮](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-backup-batch-667)已验个人版自定义目录的单份在线删除、批量移除、重装和清空，未单独执行默认目录场景。
 
 两种 Windows 版本的上述两个场景均先单独在线删除一份备份，拒绝重复提交。保留卸载后重装，分别核对在线删除与卸载删除的回执。仅在当前一次性测试范围内移出测试目录并执行最后的清空。
 
