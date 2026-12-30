@@ -428,6 +428,35 @@ python3 -I "$registry" latest "$db" "$instance" | cmp - second.ref
 - `latest` 每次打开只读连接，在同一快照核实连续序号和实例，向管道或文件写出含 LF 的 78 字节。仅在退出码为 0 且已收到完整输出时提供给 HTTPS 读取端。其他情况应拒绝读取，不返回上一次结果。命令拒绝时返回非零且不打印核对值。
 - 这项检查能拒绝已登记旧值和基于过期前值的写入。核对值本身不含顺序，保管方仍须验证新值来源和时序。未登记过的旧备份、整库回退、历史尾部被删除及保管账号失陷，均需在工具之外防护。请独立保留不可覆盖的登记记录并核实存储代次。严禁将保管库与应用副本一起还原。
 
+#### 使用独立 HTTPS 读取端核对登记库
+
+[InboundCheckpointKeeper](linux/InboundCheckpointKeeper/Program.cs)供 Linux 保管机在受控恢复窗口内单独运行。它仅为固定的安装实例提供上述 GET 接口。读取端只调用随发布目录携带的 `inbound_checkpoint_registry.py latest`。每次请求都重新核对登记库，并将返回的完整 78 字节与启动时由独立渠道提供的 SHA-256 比较。即使数据库被换成结构完整的旧副本，当前摘要仍能阻止旧值被发出。
+
+**先保护独立摘要。** 在可信源导出成功、登记完成并逐字节复核一致后，为这次导出计算摘要。保留与安装身份及登记顺序的关联，将摘要放在登记库和恢复目标之外、由独立权限控制且能确认最新性的存储中。不要在恢复时从待验证的登记库重新生成。以下示例中的 `new_receipt` 必须是新文件名。
+
+```bash
+set -euo pipefail
+umask 077
+set -C
+sha256sum < second.ref | cut -d' ' -f1 > "$new_receipt"
+```
+
+使用 .NET 10 SDK 在仓库根目录运行以下发布命令。保管机需要 ASP.NET Core 10 运行时、`/usr/bin/python3` 和前述 SQLite 版本。将完整发布目录部署到保管方管理的只读路径。读取进程按登记账号运行，建议在独立挂载命名空间内将登记目录、程序和 TLS 材料全部只读挂载。私钥只供该服务使用。仅在隔离管理网对明确指定的恢复主机开放，避免代理或共享出口地址冒充客户端。IP 限制不验证用户身份。
+
+```bash
+dotnet publish deployment/linux/InboundCheckpointKeeper -c Release --self-contained false \
+    -p:UseAppHost=false -o artifacts/keeper
+```
+
+在保管机通过可信渠道核实本次恢复所用的实例 ID、允许读取的来源 IPv4、证书和独立摘要后启动。参数依次为监听 IPv4、端口、允许来源 IPv4、实例 ID、数据库绝对路径、服务器 PEM 证书绝对路径和对应的 PEM 私钥绝对路径。标准输入只接收 64 位十六进制摘要及单个 LF，随后必须关闭。下面的地址仅供示例。叶证书需匹配 URL 的主机名或 IP，应用侧登记的证书指纹与此处的导出摘要用途不同。
+
+```bash
+dotnet /opt/keeper/InboundCheckpointKeeper.dll 192.0.2.10 8443 192.0.2.20 \
+    "$instance" "$db" /etc/keeper/server.pem /etc/keeper/server.key < "$verified_receipt"
+```
+
+启动后输出 `ready` 和实际端口。缺库、读取失败、登记值与独立摘要不符时返回 HTTP 503，不返回核对值。日志中 `registry refused` 表示核对未通过，`registry served` 表示已写出匹配值。服务没有 HTTP 写入接口。恢复完成后停止监听。变更登记后要重新独立核实并携带新摘要启动。若旧库与独立摘要同时回退，或可信源未及时登记最新撤销，该机制无法发现。此时须保持隔离并人工核实。
+
 #### Linux 系统版的套接字中继
 
 Linux 到期服务启用了 `PrivateNetwork=yes` 和 `RestrictAddressFamilies=AF_UNIX`。请保留这些限制。Linux 上的 CLI、Core 和到期服务都通过固定路径 `/run/relaxkonos-inbound-checkpoint.sock` 连接独立保管方，TLS 在调用进程中完成。Windows 系统版直接连接 HTTPS。Linux 中继只转发字节，不负责选择参照、终止 TLS 或提供证书。必须由恢复管理员在应用数据目录外配置，指向 URL 对应的同一主机与端口。

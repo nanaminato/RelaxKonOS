@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../inbound_checkpoint_registry.py" Link="inbound_checkpoint_registry.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
