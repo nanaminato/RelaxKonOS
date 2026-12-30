@@ -378,8 +378,92 @@ else
 fi
 # The Server writes only its Nginx ownership marker here; Nginx itself remains configured by
 # the distribution-owned /etc/nginx/nginx.conf and nginx.service.
-install -d -o root -g "$SERVICE_GROUP" -m 0710 "$DATA_ROOT/webserver"
-install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 "$WEBSERVER_DATA"
+# A package marker does not establish ownership of pre-existing data. Only
+# attest a new, still-private directory underneath the fixed service root.
+if [[ "$DATA_ROOT" == /var/lib/relaxkonos ]]; then
+  python3 -I - "$DATA_ROOT" "$SERVICE_USER" <<'NGINX_STORAGE' || exit 66
+import ctypes, os, pwd, stat, struct, sys
+
+base, account = sys.argv[1:]
+user = pwd.getpwnam(account)
+uid, gid = user.pw_uid, user.pw_gid
+proof = ".nginx-storage"
+directory = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY | os.O_CLOEXEC
+
+def require(ok):
+    if not ok:
+        raise SystemExit("Unexpected Nginx storage ownership or directory identity.")
+
+def trusted(fd):
+    info = os.fstat(fd)
+    require(info.st_uid == 0 and not info.st_mode & 0o022)
+
+def identity(fd):
+    # Linux statx via AT_EMPTY_PATH. Never infer creation time from ctime.
+    call = getattr(ctypes.CDLL(None), "statx", None)
+    buf = ctypes.create_string_buffer(256)
+    if call is None or call(fd, b"", 0x1000, 0xfff, buf) or struct.unpack_from("=I", buf)[0] & 0x900 != 0x900:
+        return None
+    sec, ns = struct.unpack_from("=qI", buf, 80)
+    info = os.fstat(fd)
+    if not info.st_ino or sec <= 0 or ns >= 1000000000:
+        return None
+    return f"{uid}:{gid}:{os.major(info.st_dev)}:{os.minor(info.st_dev)}:{info.st_ino}:{sec}:{ns}\n".encode("ascii")
+
+require(os.path.realpath(base) == base)
+root = os.open(base, directory)
+trusted(root)
+try:
+    os.mkdir("webserver", 0o700, dir_fd=root)
+except FileExistsError:
+    pass
+parent = os.open("webserver", directory, dir_fd=root)
+trusted(parent)
+require(os.fstat(parent).st_dev == os.fstat(root).st_dev)
+try:
+    receipt = os.open(proof, os.O_NOFOLLOW | os.O_NONBLOCK | os.O_RDONLY, dir_fd=parent)
+except FileNotFoundError:
+    receipt = None
+fresh = False
+if receipt is None:
+    try:
+        os.mkdir("nginx", 0o700, dir_fd=parent)
+        fresh = True
+    except FileExistsError:
+        pass
+child = os.open("nginx", directory, dir_fd=parent)
+entry = os.fstat(child)
+require(entry.st_dev == os.fstat(parent).st_dev)
+if fresh:
+    require(entry.st_uid == 0 and not os.listdir(child))
+else:
+    require((entry.st_uid, entry.st_gid) == (uid, gid) and not entry.st_mode & 0o022)
+stamp = identity(child)
+if receipt is not None:
+    info = os.fstat(receipt)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == 0
+            and info.st_gid == gid and stat.S_IMODE(info.st_mode) == 0o440
+            and info.st_dev == entry.st_dev and stamp and os.read(receipt, 256) == stamp)
+elif fresh and uid and gid and stamp:
+    receipt = os.open(proof, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+    require(os.write(receipt, stamp) == len(stamp))
+    os.fchown(receipt, 0, gid)
+    os.fchmod(receipt, 0o440)
+    os.fsync(receipt)
+    os.fsync(parent)
+if fresh:
+    os.fchown(child, uid, gid)
+    os.fchmod(child, 0o750)
+    os.fsync(child)
+os.fchown(parent, 0, gid)
+os.fchmod(parent, 0o710)
+os.fsync(parent)
+os.fsync(root)
+NGINX_STORAGE
+else
+  install -d -o root -g "$SERVICE_GROUP" -m 0710 "$DATA_ROOT/webserver"
+  install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 "$WEBSERVER_DATA"
+fi
 
 install_docker_access_policy() {
   if [[ "$DOCKER_ACCESS" != true ]]; then
