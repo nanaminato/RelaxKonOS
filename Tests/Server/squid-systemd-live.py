@@ -356,13 +356,128 @@ def verify_publications(root, marker):
         assert api(acknowledge, approval) == accepted and api(proof(crash)) == accepted
         assert api(endpoint) == dict(blocked, pendingOperationId=None)
         check('managed publication: SIGKILL after admission, no replay, disk unchanged, exact revision acknowledgement releases barrier')
-    result = committed(plan(update))
-    assert result['record']['name'] == 'Updated'
-    snapshot = api(endpoint)
+    if interrupt:
+        import ctypes
+        import select
+        import signal
+        def interrupt_metadata():
+            # Observe the operation ledger rename after reload without a
+            # production failpoint. Reject the run if the commit already won.
+            operation = crash["review"]["operationId"]
+            stage = folder / ("sites." + uuid.UUID(operation).hex + ".stage")
+            original = (folder / "sites.json").read_bytes()
+            core, daemon = processes
+            libc = ctypes.CDLL(None)
+            watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+            assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(data), 0x80) >= 0
+            lost.clear()
+            thread = threading.Thread(target=dispatch)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and thread.is_alive():
+                    if not select.select([watch], [], [], .2)[0]:
+                        continue
+                    if ledger.name.encode() not in os.read(watch, 65536) or not stage.exists():
+                        continue
+                    core.send_signal(signal.SIGSTOP)
+                    if any(row["operationId"] == operation and row.get("publicationCheckpoint")
+                           for row in json.loads(ledger.read_bytes())):
+                        break
+                    core.send_signal(signal.SIGCONT)
+                else:
+                    raise AssertionError("missed metadata checkpoint")
+            finally:
+                os.close(watch)
+                core.kill()
+                core.wait(timeout=12)
+            thread.join(timeout=10)
+            daemon.terminate()
+            daemon.wait(timeout=15)
+            assert lost == [True] and stage.is_file() and (folder / "sites.json").read_bytes() == original
+            return operation, stage, original
+
+        update["definition"]["bindings"] = [dict(domain="updated.example.test", port=18085)]
+        crash = plan(update)
+        operation, stage, original = interrupt_metadata()
+        proposed = stage.read_bytes()
+        assert b"updated.example.test" in proposed and b"updated.example.test" not in ledger.read_bytes()
+        live = config.read_bytes()
+        assert b"updated.example.test" in live
+        identity = config.stat().st_ino
+        check("managed publication: killed Core after successful reload before metadata commit")
+        # Same bytes on a replacement inode must not authorize recovery.
+        previous = folder / "sites.json"
+        held = folder / "original.held"
+        previous.rename(held)
+        previous.write_bytes(original)
+        processes = start()
+        assert api(proof(crash))["outcome"] == "unconfirmed" and stage.read_bytes() == proposed
+        assert previous.read_bytes() == original and api(endpoint)["pendingOperationId"] == operation
+        stop()
+        previous.unlink()
+        held.rename(previous)
+        config.write_bytes(live + b"# external change\n")
+        processes = start()
+        assert api(proof(crash))["outcome"] == "unconfirmed" and stage.read_bytes() == proposed
+        assert previous.read_bytes() == original and config.read_bytes().endswith(b"# external change\n")
+        stop()
+        check("managed publication: identical metadata replacement and external graph edit preserved pending recovery")
+        config.write_bytes(live)
+        master = int(Path("/run/nginx.pid").read_text())
+        children = Path(f"/proc/{master}/task/{master}/children")
+        workers = set(children.read_text().split())
+        assert workers
+        processes = start()
+        snapshot = api(endpoint)
+        assert snapshot["pendingOperationId"] is None and snapshot["revision"]
+        assert previous.read_bytes() == proposed and not stage.exists()
+        assert not list(folder.glob("*.rollback"))
+        restored, = snapshot["records"]
+        receipt = api(proof(crash))
+        assert receipt == dict(operationId=operation, outcome="committed", withdrawn=False,
+                               updatedAt=restored["updatedAt"]) and restored["name"] == "Updated"
+        stop()
+        processes = start()
+        assert api(proof(crash)) == receipt and api(endpoint) == snapshot
+        assert config.stat().st_ino == identity and config.read_bytes() == live
+        assert set(children.read_text().split()) == workers
+        check("managed publication: exact staged metadata recovered once, original receipt, no config rewrite or reload")
+    else:
+        result = committed(plan(update))
+        assert result['record']['name'] == 'Updated'
+        snapshot = api(endpoint)
     record, = snapshot['records']
     withdrawal = dict(expectedRevision=snapshot['revision'], withdrawId='published', withdrawUpdatedAt=record['updatedAt'])
     change = plan(withdrawal)
-    assert committed(change)['withdrawn'] is True
+    if interrupt:
+        crash = change
+        operation, stage, original = interrupt_metadata()
+        assert not config.exists() and json.loads(stage.read_bytes()) == []
+        held = folder / "candidate.held"
+        stage.rename(held)
+        stage.write_bytes(held.read_bytes())
+        processes = start()
+        assert api(proof(change))["outcome"] == "unconfirmed"
+        assert api(endpoint)["pendingOperationId"] == operation and previous.read_bytes() == original
+        stop()
+        stage.unlink()
+        held.rename(stage)
+        # Model another stop after parking the old metadata in the recovery
+        # path, then require the original withdrawal receipt after restart.
+        backup = stage.with_suffix(".rollback")
+        previous.rename(backup)
+        workers = set(children.read_text().split())
+        assert workers
+        processes = start()
+        receipt = api(proof(change))
+        assert receipt == dict(operationId=operation, outcome="committed", withdrawn=True, updatedAt=None)
+        assert not backup.exists() and not stage.exists() and json.loads(previous.read_bytes()) == []
+        assert set(children.read_text().split()) == workers
+        assert api(endpoint)["pendingOperationId"] is None
+        check("managed withdrawal: killed before metadata commit, refused replacement stage, resumed parked metadata without reload")
+    else:
+        assert committed(change)['withdrawn'] is True
     assert api(endpoint)['records'] == [] and not config.exists() and Path('/var/www/site/probe').read_bytes() == marker
     check('external edit retained, no writable revision on drift, updated publication withdrawn without removing site data')
     if Path('/opt/nginx-publication-clients').exists():
