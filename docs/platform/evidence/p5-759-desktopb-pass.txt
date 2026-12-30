@@ -1,0 +1,4 @@
+PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation
+Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.
+Git sign-in, permission navigation and session-bound retry passed in three languages.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.

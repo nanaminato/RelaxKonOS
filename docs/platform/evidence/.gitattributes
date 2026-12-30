@@ -851,3 +851,6 @@ p5-757-credential-check.txt -text whitespace=cr-at-eol
 p5-758-schema.txt -text whitespace=cr-at-eol
 p5-758-purge.txt -text whitespace=cr-at-eol
 p3-758-engine.txt -text whitespace=cr-at-eol
+p5-759-system1-pass.txt -text whitespace=cr-at-eol
+p5-759-clean-pass.txt -text whitespace=cr-at-eol
+p5-759-desktopb-pass.txt -text whitespace=cr-at-eol
