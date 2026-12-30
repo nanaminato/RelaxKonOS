@@ -1,6 +1,12 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+nginx_retention=0
+if [[ $# == 4 && $4 == --nginx-retention ]]; then
+    nginx_retention=1
+    # Reuse the private PAM and TLS bootstrap.
+    set -- "$1" "$2" "$3" --certificate-removal
+fi
 frp_suite=
 if [[ $# == 5 && $4 == --running-frp-uninstall ]]; then
     frp_suite=$(realpath -e -- "$5")
@@ -531,6 +537,29 @@ UNIT
     fi
     cp "$(dirname "$0")/linux_system_guardian_live.py" "$root/opt/verify.py"
 fi
+usr_binding="--bind-ro=$usr:/usr"
+if [[ $nginx_retention == 1 ]]; then
+    # A private overlay receives the real dpkg operation, with an isolated
+    # database for the installed distribution nginx package only.
+    test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
+    [[ $work =~ ^/var/tmp/rk-guardian-boot\.[A-Za-z0-9]{8}$ && $(realpath "$work") == "$work" ]]
+    test "$(dpkg-query -W -f='${Status}' nginx)" = 'install ok installed'
+    test "$(dpkg-query -S /usr/sbin/nginx)" = 'nginx: /usr/sbin/nginx'
+    [[ -f /usr/sbin/nginx && ! -L /usr/sbin/nginx ]]
+    usr=$work/private-usr
+    mkdir "$usr" "$work/upper" "$work/cow"
+    mount -t overlay overlay -o "lowerdir=/usr,upperdir=$work/upper,workdir=$work/cow" "$usr"
+    trap 'umount -- "$usr" && rm -rf -- "$work"' EXIT
+    [[ $(findmnt -rn -o FSTYPE -M "$usr") == overlay ]]
+    usr_binding="--bind=$usr:/usr"
+    mkdir -p "$root"/{etc/nginx,var/{lib/dpkg/{info,updates,triggers,parts},log/nginx,lib/nginx}}
+    dpkg-query -s nginx >"$root/var/lib/dpkg/status"
+    cp -- /var/lib/dpkg/info/nginx.* "$root/var/lib/dpkg/info/"
+    cp /var/lib/dpkg/info/format "$root/var/lib/dpkg/info/format"
+    : >"$root/var/lib/dpkg/available"
+    cp "$(dirname "$0")/linux_nginx_retention_live.py" "$root/opt/"
+    success='PASS LinuxSystem Nginx package and separate retained content removal'
+fi
 cat >"$root/etc/systemd/system/rkguardian.service" <<'UNIT'
 [Unit]
 DefaultDependencies=no
@@ -546,7 +575,7 @@ UNIT
 run_boot() {
     timeout -k 10 420 "$nspawn" --quiet --settings=no --machine="rk-guardian-$RANDOM-$$" \
         --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
-        "${capabilities[@]}" --directory="$root" --bind-ro="$usr:/usr" --bind="$root/opt/local:/usr/local" --boot \
+        "${capabilities[@]}" --directory="$root" "$usr_binding" --bind="$root/opt/local:/usr/local" --boot \
         -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || {
             tail -6 "$work/boot.log"
             if [[ ${4:-} == --samba || ${4:-} == --guardian-reboot ]]; then tail -15 "$root/opt/verify.log"; fi

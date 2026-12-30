@@ -38,7 +38,9 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
-        if Path('/opt/test-backup-removal').is_file() or Path('/opt/test-inbound-uninstall').is_file() or Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file() or Path('/opt/test-certificate-uninstall').is_file():
+        if (Path('/opt/test-backup-removal').is_file() or Path('/opt/test-inbound-uninstall').is_file()
+                or Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file()
+                or Path('/opt/test-certificate-uninstall').is_file() or Path('/opt/linux_nginx_retention_live.py').is_file()):
             print('FAIL business uninstall checkpoint', result.returncode, 'expected', expect)
             for line in result.stdout.splitlines():
                 if line.startswith('uninstall-execution '):
@@ -52,7 +54,7 @@ def run(script, *args, expect=0):
                 status = subprocess.check_output(['systemctl', 'show', key, '-p',
                     'MainPID,ExecMainCode,ExecMainStatus,ActiveState,SubState,NRestarts'], text=True)
                 print('FAIL', key, ' '.join(status.splitlines()))
-        if deployment_fixture.is_file():
+        if deployment_fixture.is_file() or Path('/opt/linux_nginx_retention_live.py').is_file():
             raise AssertionError((script, result.returncode, expect))
         for line in result.stdout.splitlines()[-12:]:
             if not re.search('secret|password|token|key|credential|authorization', line, re.I):
@@ -122,6 +124,10 @@ def remove(*options, expect=0, installation=None):
         for approval in options[options.index("--certificate-authorizations") + 1].split(","):
             expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
         assert "crt-" not in output
+    if "--nginx-retention-authorization" in options:
+        code = options[options.index("--nginx-retention-authorization") + 1]
+        expected.append(("ProcessExplicitBusinessData", "webserver.nginx-retained." + code.split("-")[1]))
+        assert "ngx-" not in output
     if "--inbound-authorization" in options:
         approval = options[options.index("--inbound-authorization") + 1]
         prefix = {"inp": "proxy.principals.", "inc": "proxy.inbound.",
@@ -527,6 +533,10 @@ if certificate_removal:
         subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', action],
                        input=password + '\n', text=True, check=True, timeout=190 if action == '--inbound-runtime' else 100)
 
+    if Path('/opt/linux_nginx_retention_live.py').is_file():
+        import runpy
+        runpy.run_path('/opt/linux_nginx_retention_live.py')['exercise'](install, remove, exercise, identity, data, pid)
+        sys.exit(0)
     if Path('/opt/test-inbound-uninstall').is_file():
         if Path('/opt/test-inbound-runtime').is_file():
             import hashlib
