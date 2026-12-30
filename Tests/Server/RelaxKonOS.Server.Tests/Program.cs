@@ -68,6 +68,11 @@ if (args is ["--smb-samples-only"])
     SmbNativeSamples.Check();
     return;
 }
+if (args is ["--database-control-only"] && OperatingSystem.IsLinux())
+{
+    await DatabaseControlRecoveryChecks.RunAsync();
+    return;
+}
 if (args is ["--database-linux-external-mysql"] && OperatingSystem.IsLinux())
 {
     await DatabaseMaintenanceEvidenceChecks.RunAsync();

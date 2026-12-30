@@ -23,11 +23,7 @@ public static partial class PrivilegedOperationExecutor
             || ((request.Operation == PrivilegedOperationKind.MySqlQuery) != (request.MySql is null)) || request.MySql is null && (request.MySqlSecrets is not null || request.MySqlTls is not null))
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "database.request_invalid");
 
-        if (!OperatingSystem.IsLinux() || !File.Exists("/etc/os-release")
-                                       || !File.ReadAllLines("/etc/os-release").Contains("ID=ubuntu")
-                                       || !File.ReadAllLines("/etc/os-release").Contains("VERSION_ID=\"24.04\"")
-                                       || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64
-                                       || !Directory.Exists("/run/systemd/system"))
+        if (!MySupportedHost())
             return MyReply(new MySqlState(false, 0, false, null, false, false, null, null, "database.platform_unsupported"));
 
         await MyGate.WaitAsync();
@@ -146,12 +142,26 @@ public static partial class PrivilegedOperationExecutor
             (request.Action is not (MySqlAction.Start or MySqlAction.Stop or MySqlAction.Verify) || intent.Phase == "Prepared");
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatformGuard("linux")]
+    private static bool MySupportedHost()
+    {
+        if (!OperatingSystem.IsLinux() || !File.Exists("/etc/os-release") || !Directory.Exists("/run/systemd/system")
+            || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.X64)
+            return false;
+        var release = File.ReadAllLines("/etc/os-release");
+        return release.Contains("ID=ubuntu") && release.Contains("VERSION_ID=\"24.04\"");
+    }
+
     private static MyLedger MyReadLedger(string path)
     {
-        if (File.Exists(path) && new FileInfo(path).Length > 2_097_152) throw new PgFailure("database.state_invalid");
-        var ledger = File.Exists(path)
-            ? JsonSerializer.Deserialize<MyLedger>(File.ReadAllBytes(path), PgJson) ?? throw new PgFailure("database.state_invalid")
-            : new MyLedger(1, false, null, null, []);
+        if (!DatabaseControlRecovery.HasLedger(path)) return new MyLedger(1, false, null, null, []);
+        if (new FileInfo(path).Length > 2_097_152) throw new PgFailure("database.state_invalid");
+        return MyDecode(File.ReadAllBytes(path));
+    }
+
+    private static MyLedger MyDecode(byte[] bytes)
+    {
+        var ledger = JsonSerializer.Deserialize<MyLedger>(bytes, PgJson) ?? throw new PgFailure("database.state_invalid");
         if (ledger.Revision < 1 || ledger.Instance == Guid.Empty || ledger.Instance is not null && !ledger.Installed && !ledger.Retained
             || MySqlMaintenancePolicy.Artifacts(ledger.Version) is null
             || ledger.Receipts is null || ledger.Pending is { } saved && !MyValidPending(ledger, saved))
@@ -182,7 +192,8 @@ public static partial class PrivilegedOperationExecutor
 
     private static MyLedger MySave(MyLedger ledger)
     {
-        PgAtomic(MyRoot + "/state.json", JsonSerializer.SerializeToUtf8Bytes(ledger, PgJson));
+        PgNoLinks(MyRoot + "/state.json");
+        DatabaseControlRecovery.WriteLedger(MyRoot + "/state.json", JsonSerializer.SerializeToUtf8Bytes(ledger, PgJson));
         return ledger;
     }
 

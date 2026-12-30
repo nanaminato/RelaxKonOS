@@ -8,11 +8,16 @@ public static partial class PrivilegedOperationExecutor
     private static string PgLedgerPath(Guid? instance) =>
         instance is { } id ? $"{PgRoot}/instance-{id:N}.json" : PgRoot + "/state.json";
 
-    private static PgLedger[] PgReadAdditional(bool flush = true) =>
-        Directory.EnumerateFiles(PgRoot, "instance-*.json")
+    private static PgLedger[] PgReadAdditional(bool flush = true, Guid? recovering = null)
+    {
+        foreach (var path in DatabaseControlRecovery.ProtectedLedgers(PgRoot))
+            if (path != PgLedgerPath(recovering)) DatabaseControlRecovery.HasLedger(path);
+        return Directory.EnumerateFiles(PgRoot, "instance-*.json")
+            .Where(path => path != PgLedgerPath(recovering))
             .Select(path => Guid.TryParseExact(Path.GetFileNameWithoutExtension(path)["instance-".Length..], "N", out var id)
                             && id != Guid.Empty ? PgRead(id, flush) : throw new PgFailure("database.state_invalid"))
             .ToArray();
+    }
 
     private static Guid? PgTarget(PostgreSqlInstallationRequest? request) =>
         request?.Command?.InstanceId ?? request?.AccountCommand?.InstanceId ?? request?.AdminRecovery?.InstanceId

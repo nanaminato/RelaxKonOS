@@ -186,11 +186,17 @@ public static partial class PrivilegedOperationExecutor
     {
         var path = PgLedgerPath(instance);
         PgNoLinks(path);
-        if (!File.Exists(path) && instance is not null) throw new PgFailure("database.state_invalid");
-        if (!File.Exists(path)) return new PgLedger(1, null, null, null, null, 5432, null, null, [], [], []);
+        var present = DatabaseControlRecovery.HasLedger(path);
+        if (!present && instance is not null) throw new PgFailure("database.state_invalid");
+        if (!present) return new PgLedger(1, null, null, null, null, 5432, null, null, [], [], []);
         if (new FileInfo(path).Length > 2097152) throw new PgFailure("database.state_invalid");
         if (flush) LinuxDirectorySync.Flush(PgRoot);
-        var value = JsonSerializer.Deserialize<PgLedger>(File.ReadAllBytes(path), PgJson) ?? throw new PgFailure("database.state_invalid");
+        return PgDecode(File.ReadAllBytes(path), instance);
+    }
+
+    private static PgLedger PgDecode(byte[] bytes, Guid? instance)
+    {
+        var value = JsonSerializer.Deserialize<PgLedger>(bytes, PgJson) ?? throw new PgFailure("database.state_invalid");
         if (value.LedgerInstance != instance || value.Databases is null || value.Accounts is null || value.Revision < 1 || value.Receipts is null || value.Receipts.Any(x => x.Id == Guid.Empty || string.IsNullOrEmpty(x.Identity))
             || value.Receipts.Select(x => x.Id).Distinct().Count() != value.Receipts.Count
             || value.Port is < 1024 or > 65535 || value.Instance == Guid.Empty
@@ -204,7 +210,9 @@ public static partial class PrivilegedOperationExecutor
     private static void PgWrite(PgLedger value)
     {
         if (value.Receipts.Count > 10000) throw new PgFailure("database.state_capacity");
-        PgAtomic(PgLedgerPath(value.LedgerInstance), JsonSerializer.SerializeToUtf8Bytes(value, PgJson));
+        var path = PgLedgerPath(value.LedgerInstance);
+        PgNoLinks(path);
+        DatabaseControlRecovery.WriteLedger(path, JsonSerializer.SerializeToUtf8Bytes(value, PgJson));
     }
     private static void PgAtomic(string path, byte[] value)
     {

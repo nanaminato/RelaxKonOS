@@ -829,6 +829,8 @@ try:
         owner = os.lstat(pg_root)
         guard(stat.S_ISDIR(owner.st_mode) and owner.st_uid == 0 and not owner.st_mode & 0o022)
         path = pg_root + "/state.json"
+        require(os.path.lexists(path) or not os.path.lexists(path + ".authority-key"),
+                "Recover the PostgreSQL control record before removing its backup executor.", 66)
         if os.path.lexists(path):
             pg = read(path)
             guard(isinstance(pg, dict) and pg["Pending"] is None)

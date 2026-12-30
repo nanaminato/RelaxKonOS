@@ -163,6 +163,9 @@ class RetainedComponentChecks(unittest.TestCase):
         for path in ("etc/relaxkonos/proxy", "etc/systemd/system", "data/guardian", "data/server",
                      "program/versions/1/server", "program/versions/1/guardian", "var/lib"):
             (root / path).mkdir(parents=True)
+        # The uninstaller requires root-only writes here even when the SSH user's umask is 002.
+        for folder in (root / "var", root / "var/lib"):
+            folder.chmod(0o755)
         (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\nrelaxkonos-server:x:0:0::/case/data:/bin/false\n")
         (root / "etc/group").write_text("root:x:0:\n")
         self.installation = "rki-" + uuid.uuid4().hex
@@ -333,6 +336,12 @@ echo guardian-uninstall-ok
         control = self.root / "var/lib/relaxkonos/postgresql-control"
         control.mkdir(mode=0o700, parents=True)
         path = control / "state.json"
+        marker = control / "state.json.authority-key"
+        marker.touch(mode=0o600)
+        for flags in ([], ["--remove-data"]):
+            self.uninstall(*flags, expected=66)
+            self.assertNotIn("stop ", (self.root / "calls").read_text())
+        marker.unlink()
         for policy, pending in (({"Enabled": True}, None), ({"Enabled": 0}, None), (None, {"Phase": "Prepared"})):
             path.write_text(json.dumps(dict(Pending=pending, BackupSchedule=policy)))
             path.chmod(0o600)

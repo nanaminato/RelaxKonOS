@@ -16,6 +16,9 @@ if (OperatingSystem.IsWindows() && args.FirstOrDefault() == "--nginx-reconcile")
 if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--nginx-reconcile")
     return await NginxNativePublication.ReconcileAsync(args[1..]);
 
+if (OperatingSystem.IsLinux() && args.FirstOrDefault() == "--database-control")
+    return await PrivilegedOperationExecutor.DatabaseControlAsync(args[1..]);
+
 if (args.FirstOrDefault() == "runtime-source")
     return await RuntimeSourceCommand.RunAsync(args[1..]);
 
