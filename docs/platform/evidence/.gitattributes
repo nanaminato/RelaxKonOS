@@ -1031,3 +1031,5 @@ p2-851-clean.txt -text whitespace=cr-at-eol
 p2-852-certificate-binding.txt -text whitespace=cr-at-eol
 p2-852-certificate-replay.txt -text whitespace=cr-at-eol
 p2-852-regression.txt -text whitespace=cr-at-eol
+p2-852-blank.txt -text whitespace=cr-at-eol
+p2-852-clean.txt -text whitespace=cr-at-eol

@@ -1,0 +1,57 @@
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:53385.
+Health check passed.
+Installation completed. http://127.0.0.1:53385
+PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved
+PASS WindowsSystem issued two distinct managed leaves for the same published host
+PASS WindowsSystem duplicate primary domain refused before publishing files, failed certificate ID returned 404
+PASS WindowsSystem blank provider seed matched SQLite operation, certificate and binding rows plus synthetic retry via API
+PASS WindowsSystem create awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem create receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem create port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker
+PASS WindowsSystem create recovered matching managed certificate ID and live SNI SHA256 on first successor
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live create 6fed662e-8916-4358-9e18-6cc85908daba recovered after drain under original service and master
+PASS WindowsSystem blank provider create matched SQLite operation, certificate and binding rows plus synthetic retry via API
+PASS WindowsSystem update awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem locked update stage preserved prior records and rollback, matched Helper proof but remained unconfirmed
+PASS WindowsSystem update receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem update port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker
+PASS WindowsSystem update recovered matching managed certificate ID and live SNI SHA256 on first successor
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live update c3dadb27-f8fe-4b0f-811e-3e551af4f09b recovered after drain under original service and master
+PASS WindowsSystem blank provider update matched SQLite operation, certificate and binding rows plus synthetic retry via API
+PASS WindowsSystem withdraw awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem withdraw receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem withdrawal closed the previously verified live port
+PASS WindowsSystem withdrawal also closed the HTTPS listener
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live withdraw aaef9d53-897f-4f52-9ad4-dc541fcb7395 recovered after drain under original service and master
+PASS WindowsSystem blank provider withdraw matched SQLite operation, certificate and binding rows plus synthetic retry via API
+PASS WindowsSystem withdrawal released both original certificates, reviewed deletions and empty inventory
+PASS WindowsSystem same failed operation after Core replacements, missing by ID and on disk with empty inventory
+PASS WindowsSystem blank provider no certificate or binding rows after deletion, failed operation retained in SQLite
+PASS WindowsSystem restored original Core settings bytes
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+PASS WindowsSystem six frozen services stayed disabled and stopped across queued Core restart at 60000 ms
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:53385.
+Health check passed.
+Installation completed. http://127.0.0.1:53385
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:53385.
+Health check passed.
+Installation completed. http://127.0.0.1:53385
+The data directory was removed.
+Uninstallation completed.
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem Nginx blank provider TLS publication recovery exercise complete
