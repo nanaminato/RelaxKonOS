@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][string] $Bundle,
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
     [switch] $ExerciseBusinessDataRetention,
+    [switch] $ExerciseNginxStorageOnly,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExercisePartialDataOnly,
     [switch] $ExercisePartialDatabaseOnly,
@@ -150,6 +151,10 @@ if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $remoteCertifi
 $personal = $Mode -eq 'windowsUser'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($ExerciseNginxStorageOnly -and ($personal -or
+    @($PSBoundParameters.Keys | Where-Object { $_ -notin 'Mode','Bundle','ExerciseNginxStorageOnly','ConfirmMachineChanges' }).Count)) {
+    throw 'Run the storage-only case separately on a clean Windows system VM.'
+}
 if ($ExerciseTailscaleDisable -and ($personal -or !$ExerciseSqlitePurgeOnly)) {
     throw 'The SCM disable test requires windowsSystem and ExerciseSqlitePurgeOnly.'
 }
@@ -1402,6 +1407,70 @@ function Open-RecordFixtureClient {
     foreach ($key in $headers.Keys) { $client.DefaultRequestHeaders.Add($key, [string]$headers[$key]) }
     return $client
 }
+function Test-CustomNginxStorage {
+    Import-AcceptanceSqlite
+    $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
+    $bytes = [IO.File]::ReadAllBytes($config)
+    $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
+    $siteRoot = Join-Path $data 'server\custom-nginx'
+    $site = Join-Path $siteRoot 'fixture.conf'
+    if ($settings.ContainsKey('NginxManaged') -or (Test-Path -LiteralPath $siteRoot)) { throw 'Expected an empty Nginx fixture.' }
+
+    function Start-StorageCore {
+        Start-Service RelaxKonOSServer
+        for ($i = 0; $i -lt 60; $i++) {
+            try { Assert-Health; return } catch { Start-Sleep -Milliseconds 500 }
+        }
+        throw 'Core failed to start.'
+    }
+    function Assert-StorageRoot {
+        $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$data\server\relaxkonos.db;Mode=ReadOnly;Pooling=False")
+        try {
+            $db.Open()
+            $cmd = $db.CreateCommand()
+            try {
+                $cmd.CommandText = "SELECT COUNT(*) FROM nginx_storage_roots WHERE relative_path='server\custom-nginx'"
+                if ($cmd.ExecuteScalar() -ne 1) { throw 'Missing custom Nginx registration.' }
+            } finally { $cmd.Dispose() }
+        } finally { $db.Dispose() }
+    }
+    $settings.NginxManaged = @{InstallationRoot=$siteRoot}
+    Stop-Service RelaxKonOSServer
+    try {
+        [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 40 -Compress))
+        Start-StorageCore
+        Assert-StorageRoot
+        Stop-Service RelaxKonOSServer
+    } finally { [IO.File]::WriteAllBytes($config, $bytes) }
+    Start-StorageCore
+    Assert-StorageRoot
+    [void][IO.Directory]::CreateDirectory($siteRoot)
+    $stream = [IO.File]::Open($site, 'CreateNew', 'Write', 'None')
+    try { $stream.WriteByte(71); $stream.Flush($true) } finally { $stream.Dispose() }
+    $stamp = (Get-FileHash -LiteralPath $site).Hash
+    $flags = @{RemoveData=$true;ConfirmRemoveData=$true}
+    $reason = 'purge-blocked retained=webserver.nginx. Data was preserved.'
+    Assert-Blocked $flags $reason
+    if ((Get-FileHash -LiteralPath $site).Hash -cne $stamp) { throw 'Site changed during refusal.' }
+    Write-Output 'PASS WindowsSystem custom Nginx registration blocked purge after configuration reset without stopping services'
+    $null = Invoke-Removal @{}
+    Install-Candidate
+    $again = Read-Identity
+    for ($i=0; $i -lt $original.Count; $i++) {
+        if ($original[$i] -cne $again[$i]) { throw 'Retained identity changed.' }
+    }
+    Assert-StorageRoot
+    Assert-Blocked $flags $reason
+    if ((Get-FileHash -LiteralPath $site).Hash -cne $stamp) { throw 'Retained site changed.' }
+    Write-Output 'PASS WindowsSystem custom Nginx root, installation identity, keys and site survived reinstall and repeated preflight'
+    $saved = "$outside-site.conf"
+    [IO.File]::Move($site,$saved)
+    $null = Invoke-Removal $flags
+    if ((Test-Path -LiteralPath $data) -or (Get-FileHash -LiteralPath $saved).Hash -cne $stamp) { throw 'Unexpected final purge.' }
+    Remove-Item -LiteralPath $outside,$saved
+    Write-Output 'PASS WindowsSystem final purge only after transferring the site, external copy intact'
+}
+
 function Test-ManagedNginxUninstall {
     $nginx = Join-Path $data 'webserver\nginx'
     $saved = Join-Path $PSScriptRoot 'retained-nginx'
@@ -3679,6 +3748,10 @@ if ($personalBrowser) {
 
 Install-Candidate
 $original = Read-Identity
+if ($ExerciseNginxStorageOnly) {
+    Test-CustomNginxStorage
+    return
+}
 if ($exerciseRecords) {
     $modeLabel = if ($personalBrowser) { 'WindowsUser' } else { 'WindowsSystem' }
     if (!$personalBrowser) {
