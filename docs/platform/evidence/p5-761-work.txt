@@ -1,0 +1,11 @@
+PASS Git refuses removal of a running build
+PASS Git refuses history removal during image cleanup
+PASS Git history removal binds owner, record, data category and ledger and refuses staged revocation
+PASS Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS Git history receipt survives module release
+PASS Git rejects retired build keys before preflight without dispatching again
+PASS Git rejects duplicate retired build keys
+PASS isolated Linux module work checks
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
