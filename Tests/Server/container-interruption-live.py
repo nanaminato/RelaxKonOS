@@ -53,6 +53,29 @@ env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONM
            GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
            Jwt__Issuer='RelaxKonOS.Server', Jwt__Audience='RelaxKonOS.Client', Certificate__StorageRoot=str(data/'certificates'))
 
+tablet_tls = None
+if Path('/opt/test-recovery-tablet').is_file():
+    import hashlib
+    import ssl
+    assert engine_test and Path('/opt/deployment-volume-live.py').is_file() and Path('/opt/nginx-clients').is_dir()
+    # Both blank catalogs use the same private HTTPS endpoint, outside the reset data tree.
+    tls_dir = Path('/opt/recovery-tls')
+    tls_dir.mkdir(mode=0o700)
+    leaf = tls_dir / 'leaf.crt'
+    private_key = tls_dir / 'leaf.key'
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+                    '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost',
+                    '-out', leaf, '-keyout', private_key], capture_output=True, check=True, timeout=20)
+    for item in (leaf, private_key):
+        item.chmod(0o600)
+        os.chown(item, 1101, 1101)
+    os.chown(tls_dir, 1101, 1101)
+    public = leaf.read_text()
+    tablet_pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(public)).hexdigest().upper()
+    tablet_tls = ssl.create_default_context(cadata=public)
+    env.update(ASPNETCORE_URLS='https://127.0.0.1:15514', Kestrel__Certificates__Default__Path=str(leaf),
+               Kestrel__Certificates__Default__KeyPath=str(private_key))
+
 env['Modules__Docker__Enabled'] = 'true'
 for module in ('Terminal', 'Firewall', 'SystemPerformance', 'Git', 'Tailscale', 'WebServer'):
     env[f'Modules__{module}__Enabled'] = 'false'
@@ -63,7 +86,8 @@ log = open('/tmp/service.log', 'wb')
 
 
 def api(path, payload=None, expected=200, method=None, key=None, disconnect_when=None, expected_problem=None):
-    connection = http.client.HTTPConnection('127.0.0.1', 15514, timeout=35)
+    connection = (http.client.HTTPSConnection('127.0.0.1', 15514, timeout=35, context=tablet_tls) if tablet_tls
+                  else http.client.HTTPConnection('127.0.0.1', 15514, timeout=35))
     try:
         headers = {'Content-Type': 'application/json'}
         if key:
@@ -1719,8 +1743,11 @@ try:
                                 login_as('Volume verification')
                             else:
                                 verify(name)
+                        login = password + '\n' + descriptor
+                        if tablet_tls:
+                            login += '\n' + tablet_pin
                         runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
-                            password + '\n' + descriptor, stage, by_stage=True, android_only=True, android_takeover=True)
+                            login, stage, by_stage=True, android_only=True, android_takeover=True)
                     fixture['verification_args'] = dict(mobile=mobile)
                 if feature in ('template', 'compose'):
                     fixture['catalog_fixture'] = True

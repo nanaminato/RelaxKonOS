@@ -1,6 +1,12 @@
 #!/bin/bash
 # Ubuntu test host, root. Private Core and Helper. Only the default mode shares the local Engine.
 set -euo pipefail
+if [[ $# == 4 && $3 == --private-deployment-tablet ]]; then
+    set -- "$1" "$2" --private-deployment-volumes "$4"
+    tablet_recovery=1
+else
+    tablet_recovery=0
+fi
 release=$(realpath -- "$1")
 nspawn=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $release/server/RelaxKonOS.Server && -x $release/privileged-helper/RelaxKonOS.PrivilegedHelper ]]
@@ -103,6 +109,7 @@ if [[ $# -eq 4 ]]; then
     [[ $(stat -c '%u:%a' "$clients") == "$SUDO_UID:700" ]]
     cp "$(dirname "$0")/nginx_client_handoff.py" "$work/opt/"
     engine_args+=(--bind="$clients:/opt/nginx-clients")
+    if (( tablet_recovery )); then touch "$work/opt/test-recovery-tablet"; fi
 fi
 ulimit -c 0
 # Resource tests start an isolated daemon. Only the interruption test shares the host Docker socket.

@@ -118,8 +118,8 @@ Server 秘密存储保留当前定义/不可变修订引用的原版本以及最
 
 ### 受管卷恢复与控制权交接验收
 
-在隔离 Ubuntu 上使用解压的系统版发布目录和 systemd-nspawn。给 SSH 账户创建空的私有目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`，权限 0700。用 sudo 保留该账户的 SUDO_UID，运行 [run-container-interruption-linux.sh](../../../../Tests/Server/run-container-interruption-linux.sh) 并依次传入发布目录、nspawn 可执行文件、`--private-deployment-volumes` 和私有目录。此模式启动独立 Docker。省略私有目录时仅运行服务端检查。
+在隔离 Ubuntu 上使用解压的系统版发布目录和 systemd-nspawn。给 SSH 账户创建空的私有目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`，权限 0700。用 sudo 保留该账户的 SUDO_UID，运行 [run-container-interruption-linux.sh](../../../../Tests/Server/run-container-interruption-linux.sh) 并依次传入发布目录、nspawn 可执行文件、`--private-deployment-volumes` 和私有目录。此模式启动独立 Docker。省略私有目录时仅运行服务端检查。SM-X510 主用户使用 `--private-deployment-tablet` 和私有目录。两次空目录使用同一临时 HTTPS 监听，测试应用在 PAM 登录前核对经 SSH 传入的证书指纹。
 
-使用 `-PrelaxkonIsolatedReview=true` 构建应用与 androidTest 并安装到专用模拟器。等待私有目录的 login 就绪后，调用 [drive_nginx_handoff.exercise](../../../../Tests/Server/drive_nginx_handoff.py) 并传入 SSH 连接、目录、`None`、adb 路径、模拟器序列号和 `deployment_recovery=True`。结束后清理测试包、临时目录与信号文件。不要记录 login、令牌或导出的文件内容。
+使用 `-PrelaxkonIsolatedReview=true` 构建应用与 androidTest 并安装到专用模拟器。等待私有目录的 login 就绪后，调用 [drive_nginx_handoff.exercise](../../../../Tests/Server/drive_nginx_handoff.py) 并传入 SSH 连接、目录、`None`、adb 路径、模拟器序列号和 `deployment_recovery=True`。实体平板构建另加 `-PrelaxkonTabletReview=true`，模拟器序列号位置传入 `None`，并指定已核对的 `tablet_transport`。结束后清理测试包、临时目录与信号文件。不要记录 login、令牌或导出的文件内容。
 
 [DeploymentRecoveryLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentRecoveryLiveTest.kt) 经生产会话和仓库恢复两版定义，核对只读和读写挂载、同键重放与冲突，再导出。Linux 客户端重新登录接管后，原令牌仍能查看修订，重放恢复和导出应同时返回 403。服务端独立重启并从空目录复核回传文件。本项不操作系统文件选择器，不包含卷数据备份。
