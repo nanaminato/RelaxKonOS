@@ -1,0 +1,5 @@
+PASS blank storage provider retains SQLite renewal and journal replay
+certificate.renewal_handoff_offline
+certificate.renewal_handoff_core
+PASS certificate scan bidirectional handoff, missing evidence, queued work and stale owner rejection
+Certificate creation replay checks passed.

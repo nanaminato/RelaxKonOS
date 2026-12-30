@@ -1,0 +1,10 @@
+PASS detached TLS binding preserved shared material, non-ACME and stale renewal denied.
+PASS certificate missing and malformed key, mismatched index, manual and automatic renewal denied.
+PASS CERTIFICATE HTTP RECEIPT DRAIN: operation=e41dbf42-724c-44f5-a34c-fee4f6984f48
+PASS CERTIFICATE ORDER OBSERVATION DRAIN: original d84426c8-2fd1-4cf9-93c8-58f307441fee, one lease through task, response and cleanup
+PASS independent SQLite reader observed original version before and after failed publication
+PASS SQLite certificate duplicate refused before disk, unregistered indexes ignored after reopen and empty ledger, failed write rolled back
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS certificate unknown entries, hard link, Nginx key and chain drift retained Kestrel and material
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
+Certificate binding, live facts, and deployment replay checks passed.
