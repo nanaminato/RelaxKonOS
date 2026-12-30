@@ -2149,6 +2149,10 @@ function Test-ManagedNginxUninstall {
         try {
             $sitePort = $lease.LocalEndpoint.Port
             $config = "worker_processes 1; events {} http { server { listen 127.0.0.1:$sitePort; location / { root html; } } }"
+            if ($ExerciseRunningNginxOnly) {
+                $config = $config.Replace('location / {', 'location = /drain.txt { root html; limit_rate 1k; } location / {')
+                [IO.File]::WriteAllText("$nginx\html\drain.txt", ('x' * 65536))
+            }
             [IO.File]::WriteAllText("$nginx\conf\nginx.conf", $config)
         } finally { $lease.Stop() }
         $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
@@ -2193,6 +2197,60 @@ function Test-ManagedNginxUninstall {
         } finally { [IO.File]::WriteAllBytes($pidFile, $originalPid) }
         Assert-NginxRuntimeState 'running'
         Write-Output 'PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved'
+        # Hold a real response open so a successful signal cannot pass for a completed reload.
+        $null = $worker.Handle
+        $download = [Net.Sockets.TcpClient]::new()
+        try {
+            $download.ReceiveTimeout = 5000
+            $download.Connect([Net.IPAddress]::Loopback, $sitePort)
+            $stream = $download.GetStream()
+            $request = [Text.Encoding]::ASCII.GetBytes("GET /drain.txt HTTP/1.0`r`nHost: localhost`r`n`r`n")
+            $stream.Write($request, 0, $request.Length)
+            $line = [IO.StreamReader]::new($stream).ReadLine()
+            if ($line -notmatch '^HTTP/1\.[01] 200 ') { throw 'Missing slow response.' }
+            $candidate = $config.Replace('location / {', "location = /generation { return 200 '$marker'; } location / {")
+            [IO.File]::WriteAllText("$nginx\conf\nginx.conf", $candidate)
+            $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
+            $oldResponse = Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$sitePort/generation" -SkipHttpErrorCheck -TimeoutSec 5 -MaximumRedirection 0
+            if ($oldResponse.StatusCode -ne 404) { throw 'Expected old route before dispatch.' }
+            $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxLifecycle';target=$instance} | ConvertTo-Json -Compress)
+            $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+            Assert-TestListener
+            $reply = Invoke-WebRequest @http -Uri "http://127.0.0.1:$port/api/v1.0/webservers/$instance/lifecycle/reload"
+            $headers.Remove('Idempotency-Key')
+            $reload = [guid]($reply.Content | ConvertFrom-Json).operationId
+            if ($reply.StatusCode -ne 202 -or $reload -eq [guid]::Empty) { throw 'Missing reload admission.' }
+            $limit = [DateTime]::UtcNow.AddSeconds(10)
+            do {
+                Start-Sleep -Milliseconds 100
+                # nginx -s reload briefly runs the same image outside the master's tree.
+                $next = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$masterId" |
+                    Where-Object { $_.ProcessId -ne $worker.Id -and $_.ExecutablePath -eq "$nginx\nginx.exe" } |
+                    ForEach-Object { Get-Process -Id $_.ProcessId })
+            } while ($next.Count -ne 1 -and [DateTime]::UtcNow -lt $limit)
+            if ($next.Count -ne 1) { throw 'Missing successor.' }
+            $null = $next[0].Handle
+            Start-Sleep -Milliseconds 700
+            $pending = Invoke-BookmarkTest "webservers/operations/$reload" '' 200 GET | ConvertFrom-Json
+            if ($pending.operationId -ne "$reload" -or $pending.state -ine 'Running' -or
+                $worker.HasExited -or $next[0].HasExited) {
+                throw "Unexpected reload state $($pending.state) originalExited=$($worker.HasExited) successorExited=$($next[0].HasExited)"
+            }
+            Write-Output 'PASS WindowsSystem reload still Running after successor started with old worker serving a throttled download'
+        } finally { $download.Dispose() }
+        $limit = [DateTime]::UtcNow.AddSeconds(20)
+        do {
+            Start-Sleep -Milliseconds 250
+            $completed = Invoke-BookmarkTest "webservers/operations/$reload" '' 200 GET | ConvertFrom-Json
+        } while ($completed.state -eq 'Running' -and [DateTime]::UtcNow -lt $limit)
+        if ($completed.operationId -ne "$reload" -or $completed.instanceId -ne $instance -or $completed.state -ine 'Succeeded' -or
+            !$worker.HasExited -or $next[0].HasExited -or @(Get-Process nginx).Count -ne 2) { throw 'Reload outcome not proven.' }
+        Assert-LiveSite
+        $probe = Invoke-WebRequest -NoProxy -Uri "http://127.0.0.1:$sitePort/generation" -TimeoutSec 5 -MaximumRedirection 0
+        if ($probe.StatusCode -ne 200 -or [Text.Encoding]::UTF8.GetString($probe.RawContentStream.ToArray()) -cne $marker) {
+            throw 'Wrong route after managed reload.'
+        }
+        Write-Output "PASS WindowsSystem reload $reload succeeded after drain with original SCM host and master, new worker, old HTTP fixture and changed route 404 to 200"
     }
     if ($runningNginx) { Assert-LiveSite }
     Check-PurgeRefused
