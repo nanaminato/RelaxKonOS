@@ -1,0 +1,6 @@
+PASS WindowsSystem Record durable test marker, current boot and remaining installation record verified before power cut
+PASS WindowsSystem Record boot changed and installation record hash intact
+PASS WindowsSystem Record Kernel-Power event 41 on new boot, system event record 6613
+PASS WindowsSystem Record interruption bootChanged=True, incomplete identity refused before installation, sole record unchanged
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS nanami no test services, data, components or accounts, verified process interruption staging removed
