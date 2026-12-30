@@ -810,3 +810,5 @@ p2-743-drain-observed.txt -text whitespace=cr-at-eol
 p2-743-check.txt -text whitespace=cr-at-eol
 p2-744-linux.txt -text whitespace=cr-at-eol
 p2-744-check.txt -text whitespace=cr-at-eol
+p2-745-linux.txt -text whitespace=cr-at-eol
+p2-745-check.txt -text whitespace=cr-at-eol

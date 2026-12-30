@@ -374,6 +374,88 @@ def verify_publications(root, marker):
                 time.sleep(.05)
             raise AssertionError("missing durable native receipt retirement")
 
+        def interrupt_before_reload(kind):
+            global processes
+            operation = crash["review"]["operationId"]
+            target = "published.conf.rollback" if kind == "withdraw" else "published.conf"
+            native = native_receipt(operation)
+            stage = folder / ("sites." + uuid.UUID(operation).hex + ".stage")
+            parked = folder / "published.conf.rollback"
+            metadata = folder / "sites.json"
+            expected = api(endpoint)
+            before = None if not config.exists() else (config.stat().st_ino, config.read_bytes())
+            records = None if not metadata.exists() else (metadata.stat().st_ino, metadata.read_bytes())
+            master = int(Path("/run/nginx.pid").read_text())
+            children = Path(f"/proc/{master}/task/{master}/children")
+            workers = set(children.read_text().split())
+            assert workers and not native.exists()
+            core, daemon = processes
+            libc = ctypes.CDLL(None)
+            watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+            assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(folder), 0x80) >= 0
+            lost.clear()
+            thread = threading.Thread(target=dispatch)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and thread.is_alive():
+                    if not select.select([watch], [], [], .2)[0]:
+                        continue
+                    if target.encode() + bytes(1) in os.read(watch, 65536):
+                        core.send_signal(signal.SIGSTOP)
+                        break
+                else:
+                    raise AssertionError("missed pre-reload configuration move")
+            finally:
+                os.close(watch)
+                core.kill()
+                core.wait(timeout=12)
+            thread.join(timeout=10)
+            daemon.terminate()
+            daemon.wait(timeout=15)
+            assert lost == [True] and not native.exists() and stage.is_file()
+            assert any(row["operationId"] == operation and row.get("publicationCheckpoint")
+                       for row in json.loads(ledger.read_bytes()))
+            if before:
+                assert (parked.stat().st_ino, parked.read_bytes()) == before
+            assert config.exists() == (kind != "withdraw")
+            if kind == "update":
+                assert b"updated.example.test" in config.read_bytes()
+                # Neither a change elsewhere in the include graph nor a
+                # replacement of the live candidate may be rolled back.
+                old_anchor = anchor.read_bytes()
+                anchor.write_bytes(old_anchor + b"# unrelated\n")
+                current = config.stat().st_ino
+                processes = start()
+                assert api(proof(crash))["outcome"] == "unconfirmed"
+                assert parked.exists() and stage.exists() and config.stat().st_ino == current
+                stop()
+                anchor.write_bytes(old_anchor)
+                held = folder / "new.held"
+                config.rename(held)
+                config.write_bytes(held.read_bytes())
+                processes = start()
+                assert api(proof(crash))["outcome"] == "unconfirmed"
+                assert parked.exists() and stage.exists() and config.stat().st_ino != current
+                stop()
+                config.unlink()
+                held.rename(config)
+                check("pre-reload rollback refused foreign graph and same-byte config replacement")
+            processes = start()
+            pending = api(endpoint)
+            assert pending == dict(expected, pendingOperationId=operation)
+            assert api(proof(crash))["outcome"] == "unconfirmed"
+            assert before == (None if not config.exists() else (config.stat().st_ino, config.read_bytes()))
+            assert records == (None if not metadata.exists() else (metadata.stat().st_ino, metadata.read_bytes()))
+            assert not parked.exists() and not stage.exists() and not native.exists()
+            assert not (folder / ("relaxkonos." + uuid.UUID(operation).hex + ".stage")).exists()
+            assert set(children.read_text().split()) == workers
+            api(commit, crash, 409)
+            approval = dict(confirmed=True, expectedRevision=pending["revision"])
+            assert api(proof(crash) + "/acknowledge", approval)["outcome"] == "acknowledged"
+            assert api(endpoint) == expected
+            check(f"pre-reload {kind}: original config and revision restored, no reload, manual acknowledgement required")
+
         def interrupt_metadata():
             # Pause Core at Helper admission, wait for systemctl and the
             # root-owned terminal record, then kill Core before it can
@@ -427,6 +509,8 @@ def verify_publications(root, marker):
 
         retired(receipt["operationId"])
         update["definition"]["bindings"] = [dict(domain="updated.example.test", port=18085)]
+        crash = plan(update)
+        interrupt_before_reload("update")
         crash = plan(update)
         operation, stage, original = interrupt_metadata()
         proposed = stage.read_bytes()
@@ -506,6 +590,8 @@ def verify_publications(root, marker):
     change = plan(withdrawal)
     if interrupt:
         crash = change
+        interrupt_before_reload("withdraw")
+        crash = change = plan(withdrawal)
         operation, stage, original = interrupt_metadata()
         assert not config.exists() and json.loads(stage.read_bytes()) == []
         held = folder / "candidate.held"
@@ -544,6 +630,9 @@ def verify_publications(root, marker):
             previous.unlink()
             initial = api(endpoint)
             assert initial["revision"] and not initial["records"] and not initial["pendingOperationId"]
+            if not promoted:
+                crash = plan(dict(expectedRevision=initial["revision"], definition=site))
+                interrupt_before_reload("create")
             crash = plan(dict(expectedRevision=initial["revision"], definition=site))
             operation, stage, original = interrupt_metadata()
             assert original is None and not previous.exists()
