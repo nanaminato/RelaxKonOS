@@ -210,6 +210,18 @@ def main():
                 if target in rows:
                     if len(boots) != phase:
                         raise RuntimeError("Boot identity mismatch")
+                    if args.user and not args.block_error:
+                        checkpoints = [
+                            ("initial", "PASS LinuxUser healthy, captured identity and seeded three databases"),
+                            ("database", "PASS LinuxUser new boot, original keys and three SQLite markers recovered, quick_check passed"),
+                            ("record", "PASS LinuxUser incomplete identity refused on cold boot, record unchanged"),
+                        ]
+                        step, result = checkpoints[phase - 1]
+                        expected = ["offline disk verified", "begin LinuxUser " + step, result, target]
+                        if not cut_id and phase == 1:
+                            expected.insert(2, "PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall")
+                        if [row for row in rows if row in expected] != expected:
+                            raise RuntimeError("Missing LinuxUser recovery checkpoints")
                     if args.block_error:
                         start = "begin LinuxUser initial" if args.user else "begin LinuxSystem initial"
                         recovered = ("PASS recovered identity and three SQLite markers after remount" if args.user else
@@ -232,10 +244,6 @@ def main():
                         if (rows[-1] != target or rows.count(target) != 1 or "offline disk verified" not in rows
                                 or "reboot: Power down" in text):
                             raise RuntimeError("Unexpected power checkpoint")
-                        if args.user:
-                            start = "begin LinuxUser " + ("initial" if phase == 1 else "database")
-                            if rows.count(start) != 1 or rows.index(start) >= rows.index(target):
-                                raise RuntimeError("Unexpected LinuxUser checkpoint")
                         cut()
                     elif phase < 3:
                         check_fixture("serial.log")

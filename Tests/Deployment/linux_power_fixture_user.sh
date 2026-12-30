@@ -58,7 +58,7 @@ if [[ ${1:-} == -I && ${2:-} == - && ${3:-} == purge ]]; then
 import os, pathlib, sys, time
 phase = os.environ["RK_POINT"]
 state = pathlib.Path(sys.argv[3])
-assert phase in ("database","record") and state == pathlib.Path.home() / "state/relaxkonos"
+assert phase in ("database","record","writer") and state == pathlib.Path.home() / "state/relaxkonos"
 target = state / (".purge-sqlite" if phase == "database" else "install-state.json")
 def observe(event, args):
     if event != "os.remove" or args[0] != str(target):
@@ -82,7 +82,24 @@ def signal():
     os.rename(pending, ready)
     return ready.parent
 
-if os.getenv("RK_BLOCK_ERROR"):
+if phase == "writer":
+    fdopen = os.fdopen
+    def hook(fd, mode="r", *args, **kwargs):
+        stream = fdopen(fd, mode, *args, **kwargs)
+        if mode == "wb":
+            write = stream.write
+            def partial(data):
+                count = write(data)
+                if data.startswith(b"RKSQL2"):
+                    stream.flush()
+                    assert os.fstat(fd).st_nlink == 0 and not (state / ".purge-sqlite").exists()
+                    pathlib.Path("/run/rkpower/anonymous").touch(exist_ok=False)
+                    os._exit(92)
+                return count
+            stream.write = partial
+        return stream
+    os.fdopen = hook
+elif os.getenv("RK_BLOCK_ERROR"):
     flush = os.fsync
     def watch(fd):
         if not os.path.samefile(fd, state) or (state / "server").exists():
@@ -116,14 +133,18 @@ HOOK
     # Stabilize the pre-uninstall fixture, including the comparison identity.
     # No fixture sync of the user filesystem occurs at the actual breakpoint.
     sync -f "$HOME"
-    if [[ -n ${RK_BLOCK_ERROR:-} ]]; then
+    if [[ -n ${RK_BLOCK_ERROR:-} || $1 == writer ]]; then
         sync -f "$state"
         if RK_POINT=$1 PATH="$HOME/hook:$PATH" "$engine" uninstall --delete-data --confirm-delete-data >failure 2>&1; then
             exit 96
         else
             [[ $? == 66 ]]
         fi
-        grep -Fq 'Data removal stopped. Inspect remaining data and identity before reinstalling.' failure
+        if [[ $1 == writer ]]; then
+            [[ -f /run/rkpower/anonymous && ! -e $state/.purge-sqlite && ! -e $data/server ]]
+        else
+            grep -Fq 'Data removal stopped. Inspect remaining data and identity before reinstalling.' failure
+        fi
         python3 -I - <<'PY'
 import json, pathlib
 lines = pathlib.Path("failure").read_text().splitlines()
@@ -145,6 +166,15 @@ case $1 in
         identity >original
         "$engine" stop
         probe seed
+        if [[ -z ${RK_BLOCK_ERROR:-} && ! -e /mnt/cut.id ]]; then
+            interrupt writer
+            probe check
+            install_candidate
+            [[ $(identity) == "$(cat original)" && ! -e $state/.purge-sqlite ]]
+            "$engine" stop
+            probe check
+            touch /run/rkpower/writer-recovered
+        fi
         interrupt database
         ;;
     database)

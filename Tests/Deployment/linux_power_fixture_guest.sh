@@ -65,6 +65,10 @@ if [[ -f /mnt/user.sh ]]; then
             point=$(cat "/run/rkpower/ready")
             if [[ $step == initial ]]; then
                 [[ $point == database ]]
+                if [[ ! -f /mnt/cut.id ]]; then
+                    [[ -f /run/rkpower/writer-recovered ]]
+                    report 'PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall'
+                fi
                 report 'PASS LinuxUser healthy, captured identity and seeded three databases'
             else
                 [[ $step == database && $point == record ]]
