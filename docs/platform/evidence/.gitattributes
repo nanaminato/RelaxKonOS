@@ -1036,3 +1036,7 @@ p2-852-clean.txt -text whitespace=cr-at-eol
 p1-853-receipts.txt -text whitespace=cr-at-eol
 p1-855-receipts.txt -text whitespace=cr-at-eol
 p1-856-receipts.txt -text whitespace=cr-at-eol
+p5-857-before.txt -text whitespace=cr-at-eol
+p5-857-suite.txt -text whitespace=cr-at-eol
+p5-857-user857a.txt -text whitespace=cr-at-eol
+p5-857-sys857a.txt -text whitespace=cr-at-eol

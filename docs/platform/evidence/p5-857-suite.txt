@@ -1,0 +1,36 @@
+test_aliases_and_nested_roots_rejected_before_lock (__main__.UserRootChecks.test_aliases_and_nested_roots_rejected_before_lock) ... ok
+test_all_stopped_databases_verified_before_any_recovery (__main__.UserRootChecks.test_all_stopped_databases_verified_before_any_recovery) ... ok
+test_browser_approval_order (__main__.UserRootChecks.test_browser_approval_order) ... ok
+test_changed_manifest_after_read (__main__.UserRootChecks.test_changed_manifest_after_read) ... ok
+test_clean_private_installation (__main__.UserRootChecks.test_clean_private_installation) ... ok
+test_coordinator_cannot_skip_program_removal (__main__.UserRootChecks.test_coordinator_cannot_skip_program_removal) ... ok
+test_data_approval_cannot_authorize_program_removal (__main__.UserRootChecks.test_data_approval_cannot_authorize_program_removal) ... ok
+test_inactive_record_and_aliased_manifest (__main__.UserRootChecks.test_inactive_record_and_aliased_manifest) ... ok
+test_interrupted_purge_needs_the_original_nonempty_wal (__main__.UserRootChecks.test_interrupted_purge_needs_the_original_nonempty_wal) ... ok
+test_invalid_preservation_after_approval (__main__.UserRootChecks.test_invalid_preservation_after_approval) ... ok
+test_invalid_preservation_refuses_retry (__main__.UserRootChecks.test_invalid_preservation_refuses_retry) ... ok
+test_mihomo_data_and_unverified_parent (__main__.UserRootChecks.test_mihomo_data_and_unverified_parent) ... ok
+test_post_stop_revision_change (__main__.UserRootChecks.test_post_stop_revision_change) ... ok
+test_preexisting_recovery_blocks_removal_before_stop (__main__.UserRootChecks.test_preexisting_recovery_blocks_removal_before_stop) ... ok
+test_read_process_start_with_no_tools_or_simple_name_assumptions (__main__.UserRootChecks.test_read_process_start_with_no_tools_or_simple_name_assumptions) ... ok
+test_recover_stopped_database_and_uncheckpointed_wal (__main__.UserRootChecks.test_recover_stopped_database_and_uncheckpointed_wal) ... ok
+test_recovery_rejects_malformed_stream_and_aliases (__main__.UserRootChecks.test_recovery_rejects_malformed_stream_and_aliases) ... ok
+test_retry_requires_the_same_private_receipt (__main__.UserRootChecks.test_retry_requires_the_same_private_receipt) ... ok
+test_separate_history_approval (__main__.UserRootChecks.test_separate_history_approval) ... ok
+test_status_refuses_unverified_start_time (__main__.UserRootChecks.test_status_refuses_unverified_start_time) ... ok
+test_strict_purge_diagnostics (__main__.UserRootChecks.test_strict_purge_diagnostics) ... ok
+test_sync_config_removal_keeps_manifest_and_record (__main__.UserRootChecks.test_sync_config_removal_keeps_manifest_and_record) ... ok
+test_sync_database_unlink_restores_from_snapshot (__main__.UserRootChecks.test_sync_database_unlink_restores_from_snapshot) ... ok
+test_sync_identity_unlink_keeps_manifest_and_record (__main__.UserRootChecks.test_sync_identity_unlink_keeps_manifest_and_record) ... ok
+test_sync_manifest_unlink_keeps_record (__main__.UserRootChecks.test_sync_manifest_unlink_keeps_record) ... ok
+test_sync_record_unlink_stops_before_lock_release (__main__.UserRootChecks.test_sync_record_unlink_stops_before_lock_release) ... ok
+test_sync_recovery_parent_before_copy_and_on_retry (__main__.UserRootChecks.test_sync_recovery_parent_before_copy_and_on_retry) ... ok
+test_sync_snapshot_unlink_keeps_identity (__main__.UserRootChecks.test_sync_snapshot_unlink_keeps_identity) ... ok
+test_sync_state_removal_cannot_report_success (__main__.UserRootChecks.test_sync_state_removal_cannot_report_success) ... ok
+
+----------------------------------------------------------------------
+Ran 29 tests in 13.363s
+
+OK
+
+PASS LinuxUser fsync failures, recovery parent first creation and second attempt
