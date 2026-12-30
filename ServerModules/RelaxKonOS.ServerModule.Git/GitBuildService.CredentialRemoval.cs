@@ -59,11 +59,7 @@ public sealed partial class GitBuildService
                 !CanRemove(owner, credentialId) || !IsCurrent()) return false;
             bool Current() => !cancellationToken.IsCancellationRequested && canCommit();
             if (!Current()) return false;
-            return Save(_ledger with
-            {
-                Credentials = [.. _ledger.Credentials.Where(c => c.Id != credentialId)],
-                CredentialRemovals = [.. _ledger.CredentialRemovals, new CredentialRemoval(owner, workspace, planId, credentialId)]
-            }, Current);
+            return Save(RemoveReviewed(_ledger, GitCredentialRemovalReview.Target, owner, workspace, credentialId, planId), Current);
         }
     }
 

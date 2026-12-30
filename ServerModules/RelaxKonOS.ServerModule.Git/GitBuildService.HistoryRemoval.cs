@@ -39,14 +39,10 @@ public sealed partial class GitBuildService
             Ensure();
             if (owner == Guid.Empty || workspace == Guid.Empty || !GitApiRoutes.IsBuildRemovalPlan(planId) ||
                 HasRemoval(planId) || revision != _revision ||
-                RemovableHistory(owner, operationId) is not { } entry || !IsCurrent()) return false;
+                RemovableHistory(owner, operationId) == null || !IsCurrent()) return false;
             bool Current() => !cancellationToken.IsCancellationRequested && canCommit();
             if (!Current()) return false;
-            return Save(_ledger with
-            {
-                Builds = [.. _ledger.Builds.Where(b => b.Operation.Id != operationId)],
-                HistoryRemovals = [.. _ledger.HistoryRemovals, new HistoryRemoval(owner, workspace, planId, operationId, entry.KeyHash)]
-            }, Current);
+            return Save(RemoveReviewed(_ledger, GitHistoryRemovalReview.Target, owner, workspace, operationId, planId), Current);
         }
     }
 

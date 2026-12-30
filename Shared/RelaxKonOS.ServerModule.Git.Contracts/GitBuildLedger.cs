@@ -20,6 +20,29 @@ public static class GitBuildLedger
         public HistoryRemoval[] HistoryRemovals { get; init; } = [];
         public CredentialRemoval[] CredentialRemovals { get; init; } = [];
     }
+
+    // Both live and offline callers publish this transition and its receipt as a single replacement.
+    public static Ledger RemoveReviewed(Ledger ledger, string dataId, Guid owner, Guid workspace, Guid id, string plan)
+    {
+        if (owner == Guid.Empty || workspace == Guid.Empty || !GitApiRoutes.IsBuildRemovalPlan(plan) ||
+            ledger.Builds.Any(IsUnsettled) || ledger.CredentialRemovals.Any(r => r.PlanId == plan) ||
+            ledger.HistoryRemovals.Any(r => r.PlanId == plan)) throw new InvalidDataException();
+        if (dataId == GitCredentialRemovalReview.Target && ledger.Credentials.Any(c => c.Id == id && c.Owner == owner))
+            return ledger with
+            {
+                Credentials = [.. ledger.Credentials.Where(c => c.Id != id)],
+                CredentialRemovals = [.. ledger.CredentialRemovals, new CredentialRemoval(owner, workspace, plan, id)]
+            };
+        if (dataId == GitHistoryRemovalReview.Target &&
+            ledger.Builds.SingleOrDefault(b => b.Operation.Id == id && b.Owner == owner) is { } entry)
+            return ledger with
+            {
+                Builds = [.. ledger.Builds.Where(b => b.Operation.Id != id)],
+                HistoryRemovals = [.. ledger.HistoryRemovals, new HistoryRemoval(owner, workspace, plan, id, entry.KeyHash)]
+            };
+        throw new InvalidDataException();
+    }
+
     public const int MaximumLedgerBytes = 32 * 1024 * 1024;
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
