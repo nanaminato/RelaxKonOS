@@ -1,0 +1,48 @@
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS pinned 1 worker(s) with matching independent and Job identity, wrong count refused.
+Graph 9bc445d49d63be6776dc583e91ac236a489363ac2bacb970ada11e69c600f9fd -> 9bc445d49d63be6776dc583e91ac236a489363ac2bacb970ada11e69c600f9fd
+Operation 137ad4f86b30406cba1242184362eba2: Restored, validation=True, reload=True, probe=False.
+Graph 9bc445d49d63be6776dc583e91ac236a489363ac2bacb970ada11e69c600f9fd -> 69cdb93fc3293923988aebd23394ef0621e0ea154e918f428544d89f64cbeb19
+Operation 1f1755b8d9dd4ccaa826cef2e94cbfaf: Verified, validation=True, reload=True, probe=True.
+Graph 69cdb93fc3293923988aebd23394ef0621e0ea154e918f428544d89f64cbeb19 -> 4fc70bfd61e9a57c57fbc159ab0edd6ea1afafa351692aea473880124c848626
+Operation 662a13ee3c314077b903f84532bb1cf4: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS isolated Windows nginx process tree drained.
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS pinned 2 worker(s) with matching independent and Job identity, wrong count refused.
+Graph 9f2b48180ba3c9ec0bd511781101ad51a7f150fa2f2bf708db7d32b009725206 -> 9f2b48180ba3c9ec0bd511781101ad51a7f150fa2f2bf708db7d32b009725206
+Operation 7db167766a6b4a4c835c69397c56c43f: Restored, validation=True, reload=True, probe=False.
+Graph 9f2b48180ba3c9ec0bd511781101ad51a7f150fa2f2bf708db7d32b009725206 -> 6c573b703e0ce0f69981ee1ca9dc4ba789bc3dc2edb6a44ff7eeb35860527dab
+Operation bb963c7f553942c1b3b5260bcf6bfa46: Verified, validation=True, reload=True, probe=True.
+Graph 6c573b703e0ce0f69981ee1ca9dc4ba789bc3dc2edb6a44ff7eeb35860527dab -> 9a96b93976f5ca616a22fb6259c449e9c761b76f68bb3a9ab31897b0ed88c1df
+Operation dd5115817c4d4169a4c99155d2e42eb9: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS isolated Windows nginx process tree drained.
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS pinned 4 worker(s) with matching independent and Job identity, wrong count refused.
+Graph b8aada3c0fa4d78c6d0d659c9fae9eaaca84a5e8542ded8b704f05f4172c2bc7 -> b8aada3c0fa4d78c6d0d659c9fae9eaaca84a5e8542ded8b704f05f4172c2bc7
+Operation 21da7e98e82840ce9399f38ed54099ea: Restored, validation=True, reload=True, probe=False.
+Graph b8aada3c0fa4d78c6d0d659c9fae9eaaca84a5e8542ded8b704f05f4172c2bc7 -> e7bad3450c26f82439dde9a9a1f20b935bcaf25481cd7ffa52dc8e459d154ca7
+Operation 30e4c159ba094ae8b4aff68f71b4d137: Verified, validation=True, reload=True, probe=True.
+Graph e7bad3450c26f82439dde9a9a1f20b935bcaf25481cd7ffa52dc8e459d154ca7 -> d0980c8e225f825f19a5e85f3018a31418dc7ea521cff536ba39267ab6829ea7
+Operation d5e7b1802c924e09a70f18cb35a63555: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS isolated Windows nginx process tree drained.
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS pinned 30 worker(s) with matching independent and Job identity, wrong count refused.
+Graph 324bf954cc67f3bd76f8f710667d885bde2895c4f4418973efb26c8f8077c67d -> 324bf954cc67f3bd76f8f710667d885bde2895c4f4418973efb26c8f8077c67d
+Operation 6d2aed076db74ff5bab4baac48eac5fe: Restored, validation=True, reload=True, probe=False.
+Graph 324bf954cc67f3bd76f8f710667d885bde2895c4f4418973efb26c8f8077c67d -> cb25de8cd0cd57394bdd27816dd34f614af10edb3e3f01c86cc00214432a942e
+Operation a775df6a1f0e43348bea0e339213e5b9: Verified, validation=True, reload=True, probe=True.
+Graph cb25de8cd0cd57394bdd27816dd34f614af10edb3e3f01c86cc00214432a942e -> 128676ba515999e0211dbb0ba65db772ff965e2a82a6ece9a9182581de054262
+Operation ba9ab29876174de799ebacff7f71be75: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS isolated Windows nginx process tree drained.
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS pinned 31 worker(s) with matching independent and Job identity, wrong count refused.
+PASS 31 workers retained, no reload signal, original HTTP and HTTPS verified.
+PASS isolated Windows nginx process tree drained.
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS pinned 32 worker(s) with matching independent and Job identity, wrong count refused.
+PASS 32 workers retained, no reload signal, original HTTP and HTTPS verified.
+PASS isolated Windows nginx process tree drained.

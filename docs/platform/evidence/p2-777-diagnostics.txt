@@ -1,0 +1,40 @@
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+Job True count 65 total 65 written 528
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+conhost
+Job owns False, independent True probe True
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS pinned 32 worker(s) with matching independent and Job identity, wrong count refused.
+Graph bf5bb94c63da0d45f476d14b9883ad5a4e5911b445d4b4c576a821bfa6b2e652 -> c7fd19fef596799de59bf10821cb31f1271fcb06227bceeb7f74eb30562f10b2
+Operation e3d46fecfb3b4fcdb4ec744377b5d14a: RecoveryRequired, validation=True, reload=, probe=.
+2026/12/30 19:41:50 [alert] 48672#52748: no more than 60 processes can be spawned
