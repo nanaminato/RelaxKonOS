@@ -1,5 +1,7 @@
 """Run only under run-container-interruption-linux.sh, with a private login and database."""
 import base64
+from contextlib import contextmanager
+import struct
 from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
@@ -1188,6 +1190,48 @@ def exited_waitable(process):
     return True
 
 
+@contextmanager
+def activation_pid_file(mode):
+    """Test only the disposable systemd-activated daemon. Restore the same file on every exit."""
+    if not engine_test:
+        yield
+        return
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.connect('/run/docker.sock')
+        peer = struct.unpack('3i', probe.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        assert peer[:2] == (1, 0)
+    path = Path('/run/docker.pid')
+    saved = path.with_name('rk-saved.pid')
+    assert not os.path.lexists(saved) and path.is_file() and not path.is_symlink()
+    stat = path.stat()
+    pid = int(path.read_text())
+    assert pid > 1 and stat.st_uid == 0
+    assert pid in map(int, Path('/sys/fs/cgroup/system.slice/docker.service/cgroup.procs').read_text().split())
+    assert mode in ('private', 'absent', 'conflict', 'link')
+    if mode != 'private':
+        path.rename(saved)
+    try:
+        if mode == 'private':
+            path.chmod(0o600)
+        elif mode == 'conflict':
+            path.write_text('1\n')
+            path.chmod(0o644)
+        elif mode == 'link':
+            path.symlink_to(saved)
+        code = subprocess.run(['/usr/bin/test', '-r', path], user=1101, group=1101,
+                              extra_groups=[os.stat('/run/docker.sock').st_gid], timeout=5).returncode
+        assert code == (1 if mode in ('private', 'absent') else 0)
+        yield
+    finally:
+        if mode == 'private':
+            path.chmod(stat.st_mode & 0o777)
+        else:
+            saved.replace(path)
+        assert path.stat().st_ino == stat.st_ino and int(path.read_text()) == pid
+
+
 def divergent_resolution(keep_waitable=False):
     global core
     assert engine_test or (private and daemon.poll() is None)
@@ -1199,7 +1243,8 @@ def divergent_resolution(keep_waitable=False):
                            BEGIN SELECT RAISE(ABORT, 'missing engine response'); END""")
         db.close()
         try:
-            api(path + 'apply', dict(review=proof, confirmed=True), 503)
+            with activation_pid_file('private' if resource == 'container' else 'absent'):
+                api(path + 'apply', dict(review=proof, confirmed=True), 503)
         finally:
             with sqlite3.connect(data/'relaxkonos.db') as db:
                 db.execute('DROP TRIGGER lose_ack')
@@ -1237,9 +1282,22 @@ def divergent_resolution(keep_waitable=False):
         core = launch()
         assert purge_status() == 66
         print('PASS original dockerd clean exit remains waitable and visible across Core restart')
-    stale = api(base + 'review', target)
+    if engine_test:
+        core.kill()
+        core.wait(timeout=15)
+        core = launch()
+        for mode in ('conflict', 'link'):
+            with activation_pid_file(mode):
+                api(base + 'review', target, 409)
+        assert purge_status() == 66
+        print('PASS systemd activation conflicting readable PID and symlink block review after Core restart')
+    with activation_pid_file('absent'):
+        stale = api(base + 'review', target)
     assert stale['change']['effect'] == 'diverged' and stale['change']['observedName'] == 'rk-external'
-    unchanged = api(base + 'review', volume)
+    with activation_pid_file('private'):
+        unchanged = api(base + 'review', volume)
+    if engine_test:
+        print('PASS root-only and absent PID at dispatch and review, socket peer PID 1 and dedicated service cgroup')
     assert unchanged['change']['effect'] == 'unchanged' and unchanged['change']['observedState'] == 'absent'
     assert unchanged['change']['currentRevision'] == unchanged['change']['beforeRevision']
     assert not unchanged['change'].get('observedId')

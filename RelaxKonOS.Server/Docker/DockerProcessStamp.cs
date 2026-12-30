@@ -28,13 +28,45 @@ internal sealed record DockerProcessStamp(Guid Boot, string Namespace, int Pid)
     internal static DockerProcessStamp? Capture(Socket socket) => Read(socket);
     internal static DockerProcessStamp? RunningService() => Read(null);
 
-    private static int ServicePid()
+    private const string ServiceGroup = "/system.slice/docker.service";
+
+    private static int ServicePid(bool activated = false)
     {
+        const string path = "/run/docker.pid";
         if (File.ReadAllText("/proc/1/comm").Trim() != "systemd" ||
-            !int.TryParse(File.ReadAllText("/run/docker.pid").Trim(), out var pid) || pid <= 1 ||
-            !File.ReadLines($"/proc/{pid}/cgroup").Any(l => l.EndsWith(":/system.slice/docker.service", StringComparison.Ordinal)))
+            new FileInfo(path).LinkTarget != null || Directory.Exists(path)) return 0;
+
+        string value;
+        try { value = File.ReadAllText(path).Trim(); }
+        catch (Exception error) when (activated && error is UnauthorizedAccessException or FileNotFoundException)
+        {
+            // This is an already connected root-owned activation socket. Do not
+            // let background probes use a service group to initiate activation.
+            return ActivatedGroupPid();
+        }
+
+        // Never override readable contradictory evidence with a different PID.
+        if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out var pid) || pid <= 1 ||
+            !File.ReadLines($"/proc/{pid}/cgroup").Any(l => l.EndsWith(":" + ServiceGroup, StringComparison.Ordinal)))
             return 0;
         return pid;
+    }
+
+    private static int ActivatedGroupPid()
+    {
+        // Only the service's own cgroup v2 processes, never delegated children.
+        var candidate = 0;
+        var count = 0;
+        foreach (var line in File.ReadLines("/sys/fs/cgroup" + ServiceGroup + "/cgroup.procs"))
+        {
+            if (++count > 128 || !int.TryParse(line, out var pid) || pid <= 1) return 0;
+            if (File.ReadAllText($"/proc/{pid}/comm").Trim() != "dockerd") continue;
+            if (candidate != 0 || !File.ReadLines($"/proc/{pid}/cgroup").Contains("0::" + ServiceGroup))
+                return 0;
+            candidate = pid;
+        }
+        return candidate;
     }
 
     private static DockerProcessStamp? Read(Socket? socket)
@@ -60,9 +92,13 @@ internal sealed record DockerProcessStamp(Guid Boot, string Namespace, int Pid)
                 if (pid == 1)
                 {
                     // A systemd-activated socket reports the listener's credentials.
-                    pid = ServicePid();
-                    if (pid <= 1 || !File.ReadAllText($"/proc/{pid}/cmdline").Split('\0')
-                        .Any(arg => arg is "fd://" or "-Hfd://" or "--host=fd://")) return null;
+                    pid = ServicePid(activated: true);
+                    if (pid <= 1) return null;
+                    var argv = File.ReadAllText($"/proc/{pid}/cmdline").Split('\0');
+                    if (Path.GetFileName(argv[0]) != "dockerd" ||
+                        !argv.Skip(1).Any(arg => arg is "-Hfd://" or "--host=fd://") &&
+                        !argv.Zip(argv.Skip(1)).Any(pair => pair.First is "-H" or "--host" && pair.Second == "fd://") ||
+                        ServicePid(activated: true) != pid) return null;
                 }
             }
             if (pid <= 1 || File.ReadAllText($"/proc/{pid}/comm").Trim() != "dockerd" ||
