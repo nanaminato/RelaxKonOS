@@ -18,6 +18,8 @@ version_entered = threading.Event()
 version_stall = threading.Event()
 version_error = threading.Event()
 version_denied = threading.Event()
+version_allowed = threading.Event()
+version_ok = threading.Event()
 inspect_entered = threading.Event()
 inspect_stall = threading.Event()
 inspect_error = threading.Event()
@@ -82,6 +84,11 @@ class Latency(http.server.BaseHTTPRequestHandler):
                             and not (version and version_error.is_set())
                             and not (inspecting and inspect_error.is_set())
                             and not (info and info_error.is_set()) and not (resource and list_error.is_set()))
+            if version and response['Allow']:
+                version_allowed.set()
+            if (self.path == '/AuthZPlugin.AuthZRes' and request.get('RequestMethod') == 'GET'
+                    and request.get('RequestUri') == '/v1.47/version' and request.get('ResponseStatusCode') == 200):
+                version_ok.set()
             if not response['Allow']:
                 if version:
                     version_denied.set()

@@ -152,7 +152,18 @@ check('Engine denied inspection, successful network list did not close the incid
 hold_containers.set()
 assert containers_waiting.wait(15)
 with (data/'module-management/host.lock').open('r+b') as host_lock:
-    fcntl.flock(host_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    # The other probes briefly own host.lock while confirming a sample.
+    # Keep the container response paused until the test really owns the lock.
+    deadline = time.monotonic() + 4
+    while True:
+        try:
+            fcntl.flock(host_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            break
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.025)
+    assert not images_requested.is_set()
     release_containers.set()
     assert not images_requested.wait(2), 'standby continued into image list after handoff'
     with (data/'module-management/docker-inventory.lock').open('r+b') as inventory_lock:
@@ -238,11 +249,24 @@ check(f'Core network probe recovered original alert={network_incident}, count=1,
 verify(1, version_incident, version=True)
 version_denied.clear()
 assert version_denied.wait(15)
+version_entered.clear()
+version_allowed.clear()
+version_ok.clear()
 version_error.clear()
 until = time.monotonic() + 18
-while len(api('event-alerts/events?type=docker.version_timeout')['items']) != 2:
-    assert time.monotonic() < until
+while True:
+    event_count = len(api('event-alerts/events?type=docker.version_timeout')['items'])
+    if event_count == 2:
+        break
+    if time.monotonic() >= until:
+        with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
+            row = db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name='docker-version' "
+                             "AND source_instance_id=?", (uuid.UUID(env['Observability__InstanceId']).hex,)).fetchone()
+        raise AssertionError(f'version entered={version_entered.is_set()} allowed={version_allowed.is_set()} '
+                             f'ok={version_ok.is_set()} ledger={row} http={event_count}')
     time.sleep(.25)
+assert version_entered.is_set() and version_allowed.is_set() and version_ok.is_set()
+check('Core version GET allowed, Engine returned 200, two HTTP events')
 verify(2, version_incident, version=True)
 check(f'Core version probe recovered original alert={version_incident}, count=1, no info or lists')
 assert inspect_entered.is_set() and not entered.is_set() and not list_entered.is_set()
