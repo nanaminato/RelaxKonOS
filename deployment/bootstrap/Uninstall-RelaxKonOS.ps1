@@ -1095,11 +1095,19 @@ function Write-InstallationFile([string] $Path, $Record) {
     $temp = Join-Path ([IO.Path]::GetDirectoryName($Path)) ([guid]::NewGuid().ToString('N') + '.tmp')
     $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
     $writer = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
-    try { $writer.Write($bytes,0,$bytes.Length); $writer.Flush($true) } finally { $writer.Dispose() }
-    if ([IO.File]::Exists($Path)) {
-        [void](Get-FileStamp $Path)
-        [IO.File]::Replace($temp, $Path, [Management.Automation.Language.NullString]::Value)
-    } else { [IO.File]::Move($temp, $Path) }
+    # Only clean up a file we successfully created. Never remove a collision
+    # or a new occupant of the temporary name after a successful publication.
+    $published = $false
+    try {
+        try { $writer.Write($bytes,0,$bytes.Length); $writer.Flush($true) } finally { $writer.Dispose() }
+        if ([IO.File]::Exists($Path)) {
+            [void](Get-FileStamp $Path)
+            [IO.File]::Replace($temp, $Path, [Management.Automation.Language.NullString]::Value)
+        } else { [IO.File]::Move($temp, $Path) }
+        $published = $true
+    } finally {
+        if (!$published) { [IO.File]::Delete($temp) }
+    }
 }
 function Save-RetainedIdentity {
     $retainedDeployment = Join-Path $DataRoot 'deployment'
