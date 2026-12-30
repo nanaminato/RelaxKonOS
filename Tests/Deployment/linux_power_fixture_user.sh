@@ -66,10 +66,15 @@ def observe(event, args):
     assert not (state / "server").exists() and target.is_file()
     if phase == "record":
         assert not (state / "install-manifest.json").exists() and not (state / ".purge-sqlite").exists()
-    with (pathlib.Path.home() / "ready").open("x") as stream:
+    if phase == "database":
+        assert target.stat().st_size and target.stat().st_nlink == 1 and target.stat().st_mode & 0o777 == 0o600
+        assert (state / "install-manifest.json").is_file()
+    # Publish the breakpoint atomically in volatile memory only.
+    ready = pathlib.Path("/run/rkpower/ready")
+    pending = ready.with_suffix(".pending")
+    with pending.open("x") as stream:
         stream.write(phase)
-        stream.flush()
-        os.fsync(stream.fileno())
+    os.rename(pending, ready)
     time.sleep(180)
     os._exit(92)
 sys.addaudithook(observe)
@@ -80,6 +85,9 @@ fi
 exec /usr/bin/python3 "$@"
 HOOK
     chmod 700 hook/python3
+    # Stabilize the pre-uninstall fixture, including the comparison identity.
+    # No fixture sync of the user filesystem occurs at the actual breakpoint.
+    sync -f "$HOME"
     RK_POINT=$1 PATH="$HOME/hook:$PATH" "$engine" uninstall --delete-data --confirm-delete-data
     return 93
 }

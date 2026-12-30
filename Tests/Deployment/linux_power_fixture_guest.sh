@@ -40,8 +40,9 @@ if [[ -f /mnt/user.sh ]]; then
         step=$(cat phase)
         [[ $(cat previous) != "$(cat /proc/sys/kernel/random/boot_id)" ]]
         sha256sum -c record.sha
-        rm -- "$home/ready"
     fi
+    [[ $(findmnt -n -o FSTYPE /run) == tmpfs && ! -e /run/rkpower ]]
+    install -d -m 700 -o 1100 -g 1100 /run/rkpower
     report "begin LinuxUser $step"
     setpriv --reuid=1100 --regid=1100 --clear-groups env -i PATH=/usr/bin:/usr/sbin HOME="$home" \
         bash /mnt/user.sh "$step" &
@@ -54,9 +55,9 @@ if [[ -f /mnt/user.sh ]]; then
         exit 0
     fi
     for i in {1..900}; do
-        if [[ -s $home/ready ]]; then
-            [[ -f $home/ready && ! -L $home/ready && -f $record && ! -L $record ]]
-            point=$(cat "$home/ready")
+        if [[ -s /run/rkpower/ready ]]; then
+            [[ -f /run/rkpower/ready && ! -L /run/rkpower/ready && -f $record && ! -L $record ]]
+            point=$(cat "/run/rkpower/ready")
             if [[ $step == initial ]]; then
                 [[ $point == database ]]
                 report 'PASS LinuxUser healthy, captured identity and seeded three databases'
@@ -67,6 +68,23 @@ if [[ -f /mnt/user.sh ]]; then
             sha256sum "$record" > record.sha
             cat /proc/sys/kernel/random/boot_id > previous
             printf '%s\n' "$point" >phase
+            if [[ -f /mnt/cut.id ]]; then
+                # Durably record only the harness phase. The uninstaller must
+                # order its own deletes without an extra filesystem-wide flush.
+                python3 -I - <<'PY'
+import os
+for name in ("record.sha", "previous", "phase", "."):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+PY
+                kill -0 "$child"
+                report "CUT $point $(cat /mnt/cut.id)"
+                sleep 90
+                exit 94
+            fi
             sync -f /root
             report "SHUTDOWN $point"
             exit 0

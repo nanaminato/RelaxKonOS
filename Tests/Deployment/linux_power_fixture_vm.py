@@ -103,10 +103,9 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("sha")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--user", action="store_true")
-    mode.add_argument("--confirm-two-hard-power-cuts", action="store_true",
-                      help="Allow two abrupt power losses on this new disposable LinuxSystem disk")
+    parser.add_argument("--user", action="store_true", help="Test LinuxUser instead of LinuxSystem")
+    parser.add_argument("--confirm-two-hard-power-cuts", action="store_true",
+                        help="Allow two abrupt power losses only on the newly created disposable disk")
     parser.add_argument("--vmrun", required=True, type=Path)
     args = parser.parse_args()
     directory = args.directory.absolute()
@@ -117,6 +116,7 @@ def main():
     vm = create(directory, directory.parent, args.bundle, args.sha, args.user, cut_id)
     disk = (directory/"guest-flat.vmdk").stat()
     print("PASS prepared new isolated guest with verified server archive and private disk", flush=True)
+    print("Mode", "LinuxUser" if args.user else "LinuxSystem", "archive", args.sha, flush=True)
 
     def control(*cmd):
         result = subprocess.run([str(args.vmrun), "-T", "ws", *cmd], stdin=subprocess.DEVNULL,
@@ -135,18 +135,23 @@ def main():
             time.sleep(1)
         return False
 
-    def cut():
-        # The generated ISO supplies a unique marker over the guest serial
-        # port. Never act on an existing guest, a timeout or a failed check.
-        if not cut_id or vm.resolve(strict=True) != directory/"rk-power.vmx" or not running():
-            raise RuntimeError("Unexpected guest")
-        for name in ("guest-flat.vmdk", "guest.vmdk", "boot.iso", "serial.log"):
+    def check_fixture(*extra_files):
+        for name in ("rk-power.vmx", "guest-flat.vmdk", "guest.vmdk", "boot.iso", *extra_files):
             path = directory/name
             if path.resolve(strict=True) != path or path.stat().st_nlink != 1:
                 raise RuntimeError("Unexpected fixture link")
         current = (directory/"guest-flat.vmdk").stat()
-        if (current.st_dev, current.st_ino) != (disk.st_dev, disk.st_ino):
+        if current.st_size != disk.st_size or not current.st_ino or (
+                current.st_dev, current.st_ino) != (disk.st_dev, disk.st_ino):
             raise RuntimeError("Unexpected disk")
+        # VMware can update the CID on every boot. The single extent must
+        # always reference the original local disk, with no parent or snapshot.
+        descriptor = (directory/"guest.vmdk").read_text(encoding="ascii").splitlines()
+        extents = [row.strip() for row in descriptor
+                   if row.strip() and not row.lstrip().startswith("#") and "=" not in row]
+        if extents != [f'RW {disk.st_size // 512} FLAT "guest-flat.vmdk" 0'] or any(
+                row.strip().lower().startswith("parentfilenamehint") for row in descriptor):
+            raise RuntimeError("Unexpected disk extent")
         fields = {k.lower(): v for k, v in re.findall(r'^([\w.:-]+)\s*=\s*"([^"]*)"', vm.read_text(), re.M)}
         if (fields.get("displayname") != "RelaxKonOS disposable power " + directory.name or
                 fields.get("isolation.tools.hgfs.disable") != "TRUE" or
@@ -156,6 +161,12 @@ def main():
                 any(re.fullmatch(r"(ide|scsi|sata|nvme)\d+:\d+\.present", k) and v == "TRUE" and
                     k not in ("ide0:0.present", "ide1:0.present") for k, v in fields.items())):
             raise RuntimeError("Unexpected guest configuration")
+
+    def cut():
+        # Only an explicit request and the fresh serial marker may reach this path.
+        if not cut_id or not running():
+            raise RuntimeError("Unexpected guest")
+        check_fixture("serial.log")
         control("stop", str(vm), "hard")
 
     serial = directory/"serial.log"
@@ -164,6 +175,7 @@ def main():
     for phase, target in enumerate([*points, "DONE"], 1):
         if running() or serial.exists():
             raise RuntimeError("Fixture was not cold")
+        check_fixture()
         control("start", str(vm), "nogui")
         deadline = time.monotonic() + 350
         printed = 0
@@ -195,7 +207,13 @@ def main():
                         if (rows[-1] != target or rows.count(target) != 1 or "offline disk verified" not in rows
                                 or "reboot: Power down" in text):
                             raise RuntimeError("Unexpected power checkpoint")
+                        if args.user:
+                            start = "begin LinuxUser " + ("initial" if phase == 1 else "database")
+                            if rows.count(start) != 1 or rows.index(start) >= rows.index(target):
+                                raise RuntimeError("Unexpected LinuxUser checkpoint")
                         cut()
+                    elif phase < 3:
+                        check_fixture("serial.log")
                     break
             else:
                 raise TimeoutError("No verified checkpoint")
