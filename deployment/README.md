@@ -811,6 +811,8 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 
 要验证证书库绑定，改用 `-ExerciseNginxCertificatePublicationOnly`。需要同目录下的 `WindowsCertificateFixtureClient.ps1`，系统版隔离机的 TCP 443 必须空闲。脚本沿用上述访问限制，额外启用 HTTPS 通配监听，使用自签名测试证书。为避免主域名唯一约束，两张证书分别以 `create.example.test` 和 `update.example.test` 为主域名，均覆盖 `published.example.test`。额外用第一个主域名发起冲突签发，核对失败回执、按 ID 读取 404 和未创建证书目录，删除两张有效证书后再核对同一失败操作。发布、更新均在重启后核对原站点记录中的证书 ID 和实际 SNI 握手的 SHA-256 指纹。撤回后检查 443 已关闭，按各自评审修订删除两张测试证书。不要在生产主机运行。
 
+另可单独运行 `-ExerciseNginxBlankProviderOnly`。此项沿用上述系统版证书发布条件，在测试安装的 Core 主机配置中将 `Storage:Provider` 设为一个空格并重启 Core，完成后恢复配置原始字节。仅在空的续期尝试表中为自签名叶证书插入一条模拟失败记录，供 API 核对连续失败数和重试时间。创建、换证和撤回重启后只读检查 SQLite 的操作结果、证书总数及当前站点绑定，删除两张证书后核对空清单和原失败操作。该记录由最终整机清空一并移除。此项不验证外部 CA 或实际续期请求。
+
 同样条件下改用 `-ExerciseNginxBookmarkOnly`，用真实运行的回环站点和一条临时账号书签检查联合卸载。先默认卸载并重装，核对站点与书签均保留。然后撤销一份授权，确认即使显式选中 Nginx 也不得进入停服。另签一份授权，验证站点保留仍阻止平台清空。使用有效授权和 `-RemoveComponents nginx` 保留卸载，核对第 4、5 阶段处理软件并核实回执后才进入第 6 阶段。重装后验证书签回执、内容、重放拒绝及保留站点。
 
 `-ExerciseNginxBookmarkConflictOnly` 使用同一隔离环境，额外通过正常接口预先生成回执，并在本次新建的测试数据库上临时限制同一账号只能写一条书签回执。在组件核验后让书签回执写入失败，核对执行回执的已完成、失败及未执行项，检查停服数据库后撤除测试索引。仅用于一次性测试库。

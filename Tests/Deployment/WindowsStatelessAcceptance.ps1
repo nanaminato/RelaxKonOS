@@ -64,6 +64,7 @@ param(
     [switch] $ExerciseNginxWithdrawalRecoveryOnly,
     [switch] $ExerciseNginxPublicationRecoveryOnly,
     [switch] $ExerciseNginxCertificatePublicationOnly,
+    [switch] $ExerciseNginxBlankProviderOnly,
     [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxRecoveryOnly,
     [switch] $ExerciseNginxDesktopOnly,
@@ -99,6 +100,7 @@ $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -o
 $desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
+if ($ExerciseNginxBlankProviderOnly) { $ExerciseNginxCertificatePublicationOnly = $true }
 if ($ExerciseNginxCertificatePublicationOnly) {
     if ($Mode -ne 'windowsSystem' -or (Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 443)) {
         throw 'Certificate publication needs an isolated Windows system installation and unused TCP port 443.'
@@ -2206,6 +2208,66 @@ function Test-ManagedNginxUninstall {
         Write-Output 'PASS WindowsUser Nginx receipt after reinstall, revoked plan absent, spent code refused and final purge complete'
         return
     }
+    function Test-PublicationDatabase([ValidateSet('seed','create','update','withdraw','removed')][string]$Step) {
+        $database = "$data\server\relaxkonos.db"
+        if ((Read-Identity)[0] -cne $original[0] -or
+            ((Get-Item -LiteralPath $database -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-Content -LiteralPath $hostPath -Raw | ConvertFrom-Json).Storage.Provider -cne ' ') {
+            throw 'Wrong temporary storage configuration.'
+        }
+        $access = if ($Step -eq 'seed') { 'ReadWrite' } else { 'ReadOnly' }
+        $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$database;Mode=$access;Pooling=False")
+        try {
+            $db.Open()
+            $query = $db.CreateCommand()
+            $null = $query.Parameters.AddWithValue('@failed', [string]$siteLeaves.conflict.certificateId)
+            $null = $query.Parameters.AddWithValue('@operation', [string]$siteLeaves.conflict.operationId)
+            $query.CommandText = @"
+SELECT count(*) FROM certificate_operations WHERE operation_id=@operation AND certificate_id=@failed
+ AND state='Failed' AND problem_code='certificate.primary_domain_conflict' AND completed_at IS NOT NULL
+"@
+            if ($query.ExecuteScalar() -ne 1) { throw 'Missing rejected operation in SQLite.' }
+            $query.Parameters.Clear()
+            $query.CommandText = 'SELECT count(*) FROM certificate_records'
+            $count = if ($Step -eq 'removed') { 0 } else { 2 }
+            if ($query.ExecuteScalar() -ne $count) { throw 'Unexpected certificate count in SQLite.' }
+            $query.CommandText = 'SELECT count(*) FROM nginx_certificate_bindings'
+            $bound = $Step -in 'create','update'
+            if ($query.ExecuteScalar() -ne [int]$bound) { throw 'Unexpected SQLite site binding count.' }
+            if ($bound) {
+                $null = $query.Parameters.AddWithValue('@instance', [string]$instance)
+                $null = $query.Parameters.AddWithValue('@leaf', [string]$siteLeaves[$Step].id)
+                $query.CommandText = @"
+SELECT count(*) FROM nginx_certificate_bindings b JOIN certificate_records c ON c.certificate_id=b.certificate_id
+ WHERE b.instance_id=@instance AND b.site_id='published' AND b.certificate_id=@leaf AND length(b.deployment_stamp)>0
+"@
+                if ($query.ExecuteScalar() -ne 1) { throw 'SQLite binding disagrees with the recovered certificate.' }
+                $query.Parameters.Clear()
+            }
+            if ($Step -eq 'seed') {
+                # Synthetic retry only. Self-signed material cannot dispatch an ACME renewal.
+                $query.CommandText = @"
+INSERT INTO certificate_renewal_attempts(attempt_id,certificate_id,operation_id,started_at,completed_at,problem_code,retry_after)
+SELECT @attempt,certificate_id,@renew,@now,@now,'certificate.fixture_failure',@retry FROM certificate_records
+WHERE certificate_id=@id AND NOT EXISTS (SELECT 1 FROM certificate_renewal_attempts)
+"@
+                $null = $query.Parameters.AddWithValue('@id', [string]$siteLeaves.create.id)
+                $null = $query.Parameters.AddWithValue('@attempt', [guid]::NewGuid().ToString('D'))
+                $null = $query.Parameters.AddWithValue('@renew', [guid]::NewGuid().ToString('D'))
+                $null = $query.Parameters.AddWithValue('@now', [DateTimeOffset]::UtcNow.ToString('O'))
+                $null = $query.Parameters.AddWithValue('@retry', $retryAt.ToString('O'))
+                if ($query.ExecuteNonQuery() -ne 1) { throw 'Could not insert the isolated retry fixture.' }
+            }
+        } finally { $db.Dispose() }
+        if ($Step -ne 'removed') {
+            $info = Invoke-BookmarkTest "certificates/$($siteLeaves.create.id)" '' 200 GET | ConvertFrom-Json -DateKind String
+            if ($info.renewal.automaticEnabled -or $info.renewal.consecutiveFailures -ne 1 -or
+                [DateTimeOffset]::Parse($info.renewal.retryAfter) -ne $retryAt) { throw 'Lost synthetic renewal retry.' }
+            Write-Output "PASS WindowsSystem blank provider $Step matched SQLite operation, certificate and binding rows plus synthetic retry via API"
+        } else {
+            Write-Output 'PASS WindowsSystem blank provider no certificate or binding rows after deletion, failed operation retained in SQLite'
+        }
+    }
     function Set-PublicationCertificates([switch]$Remove) {
         Assert-TestListener
         $handler = [Net.Http.HttpClientHandler]::new()
@@ -2634,18 +2696,54 @@ function Test-ManagedNginxUninstall {
             $reservation.ExclusiveAddressUse = $true
             $reservation.Start()
             try { $bindingPort = $reservation.LocalEndpoint.Port } finally { $reservation.Stop() }
-            if ($ExerciseNginxCertificatePublicationOnly) {
-                $siteLeaves = @{}
-                Set-PublicationCertificates
-            }
-            $publicationStart = Get-Date
-            foreach ($change in 'create','update','withdraw') {
-                Test-NginxHandover $change $bindingPort
-                if ((Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash -cne $configHash) {
-                    throw 'Main config changed across publication.'
+            $hostBytes = $null
+            try {
+                if ($ExerciseNginxBlankProviderOnly) {
+                    Import-AcceptanceSqlite
+                    Assert-NginxIdentity
+                    $hostPath = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
+                    if ((Get-Item -LiteralPath $hostPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                        throw 'Unexpected Core settings link.'
+                    }
+                    $settings = Get-Content -LiteralPath $hostPath -Raw | ConvertFrom-Json -AsHashtable -DateKind String
+                    if ($settings.Storage.DatabasePath -ine "$data\server\relaxkonos.db" -or $settings.Storage.Provider) {
+                        throw 'Expected the original default provider.'
+                    }
+                    $settings.Storage.Provider = ' '
+                    $previousPid = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+                    $hostBytes = [IO.File]::ReadAllBytes($hostPath)
+                    [IO.File]::WriteAllText($hostPath, ($settings | ConvertTo-Json -Depth 100))
+                    Restart-Service -Name RelaxKonOSServer
+                    Connect-ReplacementCore $previousPid
+                    Assert-LiveSite
+                }
+                if ($ExerciseNginxCertificatePublicationOnly) {
+                    $siteLeaves = @{}
+                    Set-PublicationCertificates
+                    if ($ExerciseNginxBlankProviderOnly) {
+                        $retryAt = [DateTimeOffset]::UtcNow.AddHours(1)
+                        Test-PublicationDatabase seed
+                    }
+                }
+                $publicationStart = Get-Date
+                foreach ($change in 'create','update','withdraw') {
+                    Test-NginxHandover $change $bindingPort
+                    if ($ExerciseNginxBlankProviderOnly) { Test-PublicationDatabase $change }
+                    if ((Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash -cne $configHash) {
+                        throw 'Main config changed across publication.'
+                    }
+                }
+                if ($ExerciseNginxCertificatePublicationOnly) { Set-PublicationCertificates -Remove }
+                if ($ExerciseNginxBlankProviderOnly) { Test-PublicationDatabase removed }
+            } finally {
+                if ($hostBytes) {
+                    [IO.File]::WriteAllBytes($hostPath, $hostBytes)
+                    if ((Get-FileHash -LiteralPath $hostPath).Hash -cne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($hostBytes))) {
+                        throw 'Core settings were not restored.'
+                    }
+                    Write-Output 'PASS WindowsSystem restored original Core settings bytes'
                 }
             }
-            if ($ExerciseNginxCertificatePublicationOnly) { Set-PublicationCertificates -Remove }
         } else {
             if ($ExerciseNginxWithdrawalRecoveryOnly) { Test-NginxHandover 'withdraw' }
             else { Test-NginxHandover 'reload' }
