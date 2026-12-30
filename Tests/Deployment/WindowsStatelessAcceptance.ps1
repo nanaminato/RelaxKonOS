@@ -16,6 +16,7 @@ param(
     [switch] $ExerciseRetirementUninstallOnly,
     [switch] $ExerciseInboundRuntimeOnly,
     [switch] $ExerciseInboundUninstallOnly,
+    [switch] $RemoteInboundCheckpoint,
     [switch] $ExerciseInboundDesktopOnly,
     [switch] $ExerciseInboundAndroidOnly,
     [switch] $InboundPrincipal,
@@ -80,6 +81,10 @@ $ErrorActionPreference = 'Stop'
 if ($ExerciseGitUninstall) { $ExerciseGitStorageOnly = $true }
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
+if ($RemoteInboundCheckpoint -and (!$ExerciseInboundUninstallOnly -or $Mode -ne 'windowsSystem' -or
+    ![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected)) {
+    throw 'Use a private controller pipe for the Windows system inbound uninstall test.'
+}
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
 $inboundKinds = @($InboundPrincipal,$InboundSubscription,$InboundDraft,$InboundRetirement,$RetirementHandoff | Where-Object { $_ })
 if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
@@ -3768,6 +3773,21 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
     if ($instance -eq [guid]::Empty -or $instance -ne [guid]$expiry.Observability.InstanceId) {
         throw 'The two services must have the same instance ID.'
     }
+    if ($RemoteInboundCheckpoint) {
+        # Synthetic exports only. Send through the controller's private
+        # channel, never in test logs, service environment or HTTP requests.
+        [Console]::WriteLine("KEEPER INIT $instance $Earlier $latest")
+        $remote = [Console]::ReadLine() | ConvertFrom-Json
+        if ($remote.Url -cnotmatch ('^https://[0-9.]+:[0-9]+/v1/inbound/' + $instance + '/latest$') -or
+            $remote.Pin -cnotmatch '^[0-9A-F]{64}$' -or $remote.Authority -cnotmatch '^[A-Za-z0-9+/]{1,8192}={0,2}$') {
+            throw 'Invalid test keeper configuration.'
+        }
+        Test-InboundCheckpointPair $remote -CrossHost
+        [Console]::WriteLine('KEEPER FINISH')
+        if ([Console]::ReadLine() -cne 'VERIFIED') { throw 'Remote service request counts did not match.' }
+        Write-Output 'PASS WindowsSystem two remote rollback refusals and two independent matching reads confirmed'
+        return
+    }
     Add-Type -Path (Join-Path $PSScriptRoot 'WindowsInboundCheckpointFixture.cs')
     $fixture = [WindowsInboundCheckpointFixture]::new($instance, $Earlier)
     try { Test-InboundCheckpointPair $fixture } finally { $fixture.Dispose() }
@@ -3775,9 +3795,9 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
 }
 
 # Called only with Guardian and both service processes stopped.
-function Test-InboundCheckpointPair($Keeper = $null) {
+function Test-InboundCheckpointPair($Keeper = $null, [switch]$CrossHost) {
     if ($Keeper) {
-        $kind = 'HTTPS'
+        $kind = if ($CrossHost) { 'remote HTTPS' } else { 'HTTPS' }
         $settings = @(
             "RELAXKONOS_INBOUND_RECOVERY_URL=$($Keeper.Url)"
             "RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256=$($Keeper.Pin)"
@@ -3787,7 +3807,8 @@ function Test-InboundCheckpointPair($Keeper = $null) {
         $kind = 'manual'
         $settings = @("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$Earlier")
     }
-    $before = if ($Keeper) { $Keeper.Count } else { 0 }
+    $localKeeper = $Keeper -and !$CrossHost
+    $before = if ($localKeeper) { $Keeper.Count } else { 0 }
     $scm = (Get-Process -Name services).Id
     foreach ($unit in $units) {
         $source = 'checkpoint-' + [guid]::NewGuid().ToString('N')
@@ -3809,7 +3830,7 @@ function Test-InboundCheckpointPair($Keeper = $null) {
                     (Get-Service $unit).Status -ne 'Stopped' -or (Get-InboundFixtureReference) -cne $latest) {
                     throw 'Service did not refuse the earlier generation.'
                 }
-                if ($Keeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
+                if ($localKeeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
                 Write-Output "PASS WindowsSystem $kind $unit refused stale recovery reference with exit 66 and preserved current files"
             } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
         } finally {
@@ -3819,7 +3840,10 @@ function Test-InboundCheckpointPair($Keeper = $null) {
             Remove-Event -SourceIdentifier $source -ErrorAction SilentlyContinue
         }
     }
-    if ($Keeper) { $Keeper.Publish($latest) }
+    if ($CrossHost) {
+        [Console]::WriteLine('KEEPER RESTORE')
+        if ([Console]::ReadLine() -cne 'RESTORED') { throw 'Remote registry not restored.' }
+    } elseif ($Keeper) { $Keeper.Publish($latest) }
     else { $settings = @("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$latest") }
     $running = @{}
     foreach ($unit in $units) {
@@ -3827,10 +3851,10 @@ function Test-InboundCheckpointPair($Keeper = $null) {
         try {
             Start-Service $unit
             $running[$unit] = (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId
-            if ($Keeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
+            if ($localKeeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
         } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
     }
-    if ($Keeper -and $Keeper.Count -ne 4) { throw 'Expected four independent HTTPS challenges.' }
+    if ($localKeeper -and $Keeper.Count -ne 4) { throw 'Expected four independent HTTPS challenges.' }
     Start-Service RelaxKonOSGuardian
     for ($attempt=0; $attempt -lt 40; $attempt++) {
         try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
@@ -3840,7 +3864,7 @@ function Test-InboundCheckpointPair($Keeper = $null) {
         if (!$running[$unit] -or $running[$unit] -ne (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId -or
             (Get-Item -LiteralPath $keys[$unit]).GetValueNames() -contains 'Environment') { throw 'Unexpected restart or test environment.' }
     }
-    if ($Keeper -and $Keeper.Count -ne 4) { throw 'Unexpected HTTPS retry.' }
+    if ($localKeeper -and $Keeper.Count -ne 4) { throw 'Unexpected HTTPS retry.' }
     Write-Output "PASS WindowsSystem $kind installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health"
 }
 
