@@ -13,7 +13,7 @@ namespace RelaxKonOS.Server.Endpoints;
 /// translated here: they carry their own problem code, and the request pipeline maps every
 /// <see cref="IProblemException"/> through <see cref="ProblemMapping"/>.
 /// </summary>
-public static class GitBuildEndpoints
+public static partial class GitBuildEndpoints
 {
     public static IEndpointRouteBuilder MapGitBuildEndpoints(this IEndpointRouteBuilder app)
     {
@@ -108,6 +108,7 @@ public static class GitBuildEndpoints
             if (!(await authorization.AuthorizeAsync(http.User, null, manage)).Succeeded) return Results.Forbid();
             return receipt == null ? Results.NotFound() : Results.Ok(receipt);
         }).RequireAuthorization(manage).WithTags("GitBuilds");
+        MapBuildUninstall(app);
         return app;
     }
 

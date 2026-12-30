@@ -533,7 +533,7 @@ write_install_manifest() {
 # so a tampered manifest can never redirect deletion outside the XDG tree.
 assert_manifest_scope() {
   local observed phase=${2:-installed}
-  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" "$remaining_revision" "$phase" "$browser_selection" <<'PY'
+  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" "$remaining_revision" "$phase" "$business_selection" <<'PY'
 import hashlib, json, os, re, stat, subprocess, sys
 data, config, state, cache, retention, keep, version, previous, remaining, phase, authorization = sys.argv[1:]
 def require(ok):
@@ -1186,7 +1186,7 @@ user_uninstall_step() {
     revision)
       assert_manifest_scope "$retention"
       ;;
-    independence|bookmarks|browser.history)
+    independence|bookmarks|browser.history|git.credentials.*|git.history.*)
       if [[ $1 != independence ]]; then assert_manifest_scope "$retention" || return 1; fi
       if read_pid >/dev/null; then return 1; else [[ $? == 1 ]] || return 1; fi
       if [[ $choice == keep ]]; then
@@ -1239,10 +1239,11 @@ uninstall() {
     [[ $confirmed == true ]] || fail "deleting data requires explicit confirmation"
   fi
   assert_manifest_scope "$retention"
-  local last_browser= data_approval=
+  local last_business= data_approval=
   local -a steps=(freeze revision independence)
   if [[ $bookmark_authorization != none ]]; then steps+=(bookmarks); fi
   if [[ $history_authorization != none ]]; then steps+=(browser.history); fi
+  steps+=("${git_targets[@]}")
   if [[ $choice == remove ]]; then steps+=(guardian); fi
   steps+=(programs)
   if [[ $retention == delete ]]; then steps+=(data); fi
@@ -1254,20 +1255,21 @@ uninstall() {
     read -r stamp prior_receipt <<< "$prior"
     action=resume-user-uninstall
   fi
-  coproc USER_PLAN { exec "$binary" "$action" "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" none "$browser_selection" 9>&-; }
+  coproc USER_PLAN { exec "$binary" "$action" "$removal_revision" "$retention" "$choice" "$data_root" "$state_root" none "$business_selection" 9>&-; }
   coordinator=$USER_PLAN_PID
   exec {reader}<&"${USER_PLAN[0]}" {writer}>&"${USER_PLAN[1]}"
   if [[ -n $resume_plan ]]; then printf '%s\n' "$prior_receipt" >&"$writer"; fi
   IFS= read -r -t 30 -u "$reader" line || exit 66
   [[ $line == "plan "* ]] || exit 66
-  plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "$browser_selection" "${line#plan }" <<'PY'
+  plan_id=$(python3 -I - "$removal_revision" "$retention" "$choice" "$business_selection" "${line#plan }" <<'PY'
 import json, re, sys
 revision, retention, guardian, authorization, line = sys.argv[1:]
 plan = json.loads(line)
 identifier = plan["planId"]
 if not re.fullmatch("uplan-[0-9a-f]{32}", identifier) or plan != dict(
         planId=identifier, revision=revision, retention=retention, guardian=guardian, components="none", businessTargets=[
-            "browser.bookmarks" if code.startswith("bkm-") else "browser.history"
+            "browser.bookmarks" if code.startswith("bkm-") else "browser.history" if code.startswith("hst-") else
+            ("git.credentials." if code.startswith("gcr-") else "git.history.") + code[4:36]
             for code in authorization.split(",") if code != "none"]):
     sys.exit(66)
 print(identifier)
@@ -1278,14 +1280,14 @@ PY
     IFS= read -r -t 30 -u "$reader" line || exit 66
     # A blocked post-stop ledger inspection fails revision even when the
     # engine confirmed the XDG roots. No independence request follows.
-    if [[ $step == independence && ( $retention == delete || $browser_selection != none ) && $line == "receipt "* ]]; then
+    if [[ $step == independence && ( $retention == delete || $business_selection != none ) && $line == "receipt "* ]]; then
       result=66
       step=revision
       break
     fi
-    if [[ -n $last_browser && ( $step == browser.history || $step == guardian || $step == programs ) && $line == "receipt "* ]]; then
+    if [[ -n $last_business && ( $step == browser.history || $step == git.* || $step == guardian || $step == programs ) && $line == "receipt "* ]]; then
       result=66
-      step=$last_browser
+      step=$last_business
       break
     fi
     [[ $line == "$step" ]] || exit 66
@@ -1298,7 +1300,7 @@ PY
       if [[ $step == revision ]]; then
         printf 'revision %s\n' "$removal_revision" >&"$writer"
       else
-        if [[ $step == bookmarks || $step == browser.history ]]; then last_browser=$step; fi
+        if [[ $step == bookmarks || $step == browser.history || $step == git.* ]]; then last_business=$step; fi
         printf '%s ok\n' "$step" >&"$writer"
       fi
     else
@@ -1311,7 +1313,7 @@ PY
   fi
   wait "$coordinator" || status=$?
   [[ $status == "$result" ]] || exit 66
-  python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "$browser_selection" "$data_approval" "${line#receipt }" <<'PY' || exit 66
+  python3 -I - "$plan_id" "$removal_revision" "$choice" "$retention" "$result" "$step" "$business_selection" "$data_approval" "${line#receipt }" <<'PY' || exit 66
 import json, sys
 plan, revision, guardian, retention, result, last, authorization, data_approval, line = sys.argv[1:]
 receipt = json.loads(line)
@@ -1322,6 +1324,9 @@ for code in authorization.split(","):
         expected.append(("bookmarks","ProcessExplicitBusinessData","browser.bookmarks"))
     elif code.startswith("hst-"):
         expected.append(("browser.history","ProcessExplicitBusinessData","browser.history"))
+    elif code.startswith(("gcr-", "ghr-")):
+        target = ("git.credentials." if code.startswith("gcr-") else "git.history.") + code[4:36]
+        expected.append((target,"ProcessExplicitBusinessData",target))
     elif code != "none":
         sys.exit(66)
 if guardian == "remove":
@@ -1348,7 +1353,7 @@ for key, group in (("completed","Completed"),("failed","Failed"),("notExecuted",
 print("uninstall-execution " + line)
 PY
   if (( result != 0 )); then
-    if [[ $retention == delete && $browser_selection == none &&
+    if [[ $retention == delete && $business_selection == none &&
           ( $step == guardian || ( $choice == absent && $step == programs ) ) ]]; then
       user_retry save "$plan_id" "${line#receipt }" || exit 66
     fi
@@ -1409,7 +1414,7 @@ case "$subcommand" in
   repair) bundle=; if [[ $# == 2 && $1 == --bundle ]]; then bundle=$2; elif [[ $# != 0 ]]; then fail "repair accepts only --bundle"; fi; repair "$bundle";;
   rollback) [[ $# == 0 ]] || fail "rollback accepts no options"; rollback;;
   uninstall)
-    retention= confirmed=false keep_guardian=false bookmark_authorization=none history_authorization=none resume_plan=
+    retention= confirmed=false keep_guardian=false bookmark_authorization=none history_authorization=none git_authorizations= resume_plan=
     while [[ $# -gt 0 ]]; do
       case "$1" in
         --resume-plan)
@@ -1421,6 +1426,10 @@ case "$subcommand" in
         --history-authorization)
           [[ $history_authorization == none && ${2:-} =~ ^hst-[a-f0-9]{64}$ ]] || fail "invalid history authorization"
           history_authorization="$2"; shift ;;
+        --git-authorizations)
+          [[ -z $git_authorizations && ${2:-} =~ ^(gcr|ghr)-[0-9a-f]{32}-[0-9a-f]{64}(,(gcr|ghr)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] ||
+            fail "invalid Git authorizations"
+          git_authorizations="$2"; shift ;;
         --retain-data|--delete-data)
           [[ -z $retention ]] || fail "choose one retention policy"
           retention=${1#--}; retention=${retention%-data} ;;
@@ -1430,14 +1439,29 @@ case "$subcommand" in
       esac
       shift
     done
-    browser_selection=$bookmark_authorization
+    business_selection=$bookmark_authorization
     if [[ $history_authorization != none ]]; then
-      if [[ $browser_selection == none ]]; then browser_selection=$history_authorization
-      else browser_selection+=",$history_authorization"; fi
+      if [[ $business_selection == none ]]; then business_selection=$history_authorization
+      else business_selection+=",$history_authorization"; fi
     fi
     retention=${retention:-retain}
+    git_targets=()
+    if [[ -n $git_authorizations ]]; then
+      [[ $retention == retain && -z $resume_plan ]] || fail "Git authorizations require data retention"
+      declare -A selected_git=()
+      IFS=, read -ra approvals <<< "$git_authorizations"
+      for approval in "${approvals[@]}"; do
+        if [[ $approval == gcr-* ]]; then kind=git.credentials; else kind=git.history; fi
+        target=$kind.${approval:4:32}
+        [[ ! ${selected_git[$target]+present} ]] || fail "duplicate Git record"
+        selected_git[$target]=1
+        git_targets+=("$target")
+      done
+      if [[ $business_selection == none ]]; then business_selection=$git_authorizations
+      else business_selection+=",$git_authorizations"; fi
+    fi
     [[ $confirmed == false || $retention == delete ]] || fail "confirmation requires --delete-data"
-    [[ -z $resume_plan || ( $confirmed == true && $keep_guardian == false && $browser_selection == none ) ]] ||
+    [[ -z $resume_plan || ( $confirmed == true && $keep_guardian == false && $business_selection == none ) ]] ||
       fail "retry requires confirmed purge without retained Guardian or business actions"
     uninstall "$retention" "$confirmed"
     ;;

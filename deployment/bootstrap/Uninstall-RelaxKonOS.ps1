@@ -8,6 +8,7 @@ param(
     [string] $DataRoot = (Join-Path $env:ProgramData 'RelaxKonOS'),
     [switch] $RemoveData,
     [string] $RemoveComponents = '',
+    [string] $GitAuthorizations = '',
     [string] $ProxyAuthorizations = '',
     [string] $TunnelAuthorizations = '',
     [string] $BackupAuthorizations = '',
@@ -58,6 +59,19 @@ if ($HistoryAuthorization) {
     }
     $businessTargets += 'browser.history'
     $approvalIds += $HistoryAuthorization
+}
+if ($GitAuthorizations) {
+    if ($RemoveData -or $ResumePlan -or $GitAuthorizations.Length -gt 1631 -or
+        $GitAuthorizations -cnotmatch '\A(gcr|ghr)-[0-9a-f]{32}-[0-9a-f]{64}(,(gcr|ghr)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
+        throw 'Invalid Git approvals or uninstall mode.'
+    }
+    foreach ($approval in ($GitAuthorizations -split ',')) {
+        $kind = if ($approval.StartsWith('gcr-')) { 'git.credentials' } else { 'git.history' }
+        $target = $kind + '.' + $approval.Substring(4,32)
+        if ($target -cin $businessTargets) { throw 'Duplicate Git record.' }
+        $businessTargets += $target
+        $approvalIds += $approval
+    }
 }
 if ($ProxyAuthorizations) {
     if ($ResumePlan -or $ProxyAuthorizations.Length -gt 1631 -or
@@ -199,6 +213,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     if ($ComposeAuthorizations) { $elevationArguments += @('-ComposeAuthorizations', $ComposeAuthorizations) }
     if ($BackupAuthorizations) { $elevationArguments += @('-BackupAuthorizations', $BackupAuthorizations) }
     if ($TunnelAuthorizations) { $elevationArguments += @('-TunnelAuthorizations', $TunnelAuthorizations) }
+    if ($GitAuthorizations) { $elevationArguments += @('-GitAuthorizations', $GitAuthorizations) }
     if ($ProxyAuthorizations) { $elevationArguments += @('-ProxyAuthorizations', $ProxyAuthorizations) }
     if ($BookmarkAuthorization) { $elevationArguments += @('-BookmarkAuthorization', $BookmarkAuthorization) }
     if ($HistoryAuthorization) { $elevationArguments += @('-HistoryAuthorization', $HistoryAuthorization) }

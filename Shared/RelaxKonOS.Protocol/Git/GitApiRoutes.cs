@@ -5,7 +5,7 @@ namespace RelaxKonOS.Protocol.Git;
 /// <summary>Routes for the server-side Git repository integration. Shared by server endpoint registration and client URL composition.</summary>
 public static class GitApiRoutes
 {
-    public const string CapabilityContractVersion = "2.2";
+    public const string CapabilityContractVersion = "2.3";
 
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Favorites = $"/{V1}/git/favorites";
@@ -63,6 +63,15 @@ public static class GitApiRoutes
     public const string BuildHistoryRemovalReview = Builds + "/{operationId:guid}/removal/review";
     public const string BuildHistoryRemovalApply = Builds + "/{operationId:guid}/removal/apply";
     public const string BuildHistoryRemovalReceipt = Builds + "/history/removal/receipts/{planId}";
+
+    public const string BuildUninstallReview = Builds + "/uninstall/review";
+    public const string BuildUninstallAuthorize = Builds + "/uninstall/authorize";
+    public const string BuildUninstallRevoke = Builds + "/uninstall/revoke";
+
+    public static bool IsBuildAuthorization(string? id) =>
+        id is { Length: 101 } && id[..4] is "gcr-" or "ghr-" && id[36] == '-' &&
+        Guid.TryParseExact(id.AsSpan(4, 32), "N", out var record) && record != Guid.Empty &&
+        id.AsSpan(4, 32).SequenceEqual(record.ToString("N")) && id[37..].All(char.IsAsciiHexDigitLower);
 
     public static bool IsBuildRemovalPlan(string? id) =>
         id is { Length: 38 } && id.StartsWith("uplan-", StringComparison.Ordinal) &&

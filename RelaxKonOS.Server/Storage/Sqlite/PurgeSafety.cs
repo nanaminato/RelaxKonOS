@@ -383,6 +383,13 @@ internal static class PurgeSafety
         }
     }
 
+    internal static string[] ReadGitBuildRoots(SqliteTransaction transaction)
+    {
+        using var check = transaction.Connection!.CreateCommand();
+        check.Transaction = transaction;
+        return ReadRoots(check, "main.git_build_roots").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    }
+
     internal static string[] ReadDeploymentRoots(SqliteTransaction transaction)
     {
         using var check = transaction.Connection!.CreateCommand();

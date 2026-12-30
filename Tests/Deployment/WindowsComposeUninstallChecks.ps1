@@ -35,6 +35,26 @@ if ($selection.Selection -cne "$previous,$code" -or ($businessTargets -join ',')
     throw 'Approval ordering changed.'
 }
 $profiles = 0..15 | ForEach-Object { 'prf-' + $_.ToString('x32') + '-' + ('b'*64) }
+$gitPair = "gcr-$index-" + ('a'*64) + ",ghr-$index-" + ('b'*64)
+foreach ($installMode in 'windowsUser','windowsSystem') {
+    $git = & $select -Mode $installMode -GitAuthorizations $gitPair -ProxyAuthorizations $ordered[2] -HistoryAuthorization $ordered[1]
+    if ($git.Selection -cne "$($ordered[1]),$gitPair,$($ordered[2])" -or
+        ($git.Targets -join ',') -cne "browser.history,git.credentials.$index,git.history.$index,proxy.subscriptions.$index") {
+        throw 'Unexpected Git approval order.'
+    }
+    foreach ($badGit in @(
+        @{GitAuthorizations=$gitPair; RemoveData=$true},
+        @{GitAuthorizations=$gitPair; ResumePlan="uplan-$index"},
+        @{GitAuthorizations=$gitPair; ProxyAuthorizations=($profiles -join ',')},
+        @{GitAuthorizations=($gitPair + ",ghr-$index-" + ('d'*64))},
+        @{GitAuthorizations=$gitPair.ToUpperInvariant()},
+        @{GitAuthorizations=$ordered[2]}
+    )) {
+        try { & $select -Mode $installMode @badGit | Out-Null; throw 'Invalid Git selection accepted.' }
+        catch { if ($_.Exception.Message -notin @('Duplicate Git record.', 'Invalid Git approvals or uninstall mode.', 'Too many selected records.')) { throw } }
+    }
+}
+Write-Output 'PASS Windows Git retain-only selection, order, invalid IDs, duplicate, retry and shared limit'
 $proxyPair = $ordered[2..3] -join ','
 $personalProxy = & $select -Mode windowsUser -BookmarkAuthorization $ordered[0] -ProxyAuthorizations $proxyPair -RemoveData
 if ($personalProxy.Selection -cne "$($ordered[0]),$proxyPair" -or

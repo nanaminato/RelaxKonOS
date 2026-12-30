@@ -93,3 +93,29 @@ public sealed record GitHistoryRemovalReceipt(
     [property: JsonPropertyName("planId")] string PlanId,
     [property: JsonPropertyName("dataId")] string DataId,
     [property: JsonPropertyName("operationId")] Guid OperationId);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitBuildUninstallTarget(
+    [property: JsonPropertyName("dataId")] string DataId,
+    [property: JsonPropertyName("recordId")] Guid RecordId);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitBuildUninstallReview(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("target")] GitBuildUninstallTarget Target,
+    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt,
+    [property: JsonPropertyName("proof")] string Proof);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitBuildUninstallRequest(
+    [property: JsonPropertyName("review")] GitBuildUninstallReview Review,
+    [property: JsonPropertyName("confirmedTarget")] GitBuildUninstallTarget ConfirmedTarget);
+
+public sealed record GitBuildUninstallAuthorization(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("target")] GitBuildUninstallTarget Target,
+    [property: JsonPropertyName("authorizationId")] string AuthorizationId,
+    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitBuildUninstallRevoke([property: JsonPropertyName("authorizationId")] string AuthorizationId);

@@ -27,6 +27,9 @@ using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
 
+using RelaxKonOS.Protocol.Git;
+using RelaxKonOS.Server.Git;
+
 namespace RelaxKonOS.Server.Stateless;
 
 internal readonly record struct BusinessRemovalScope(Guid UserId, Guid WorkspaceId, Guid DeviceId, Guid SessionId)
@@ -51,21 +54,22 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 {
     internal sealed record Grant(string PlanId, BusinessRemovalScope Scope, string? BrowserDataId, BrowserInventory? Inventory,
         ProxyRemovalSelection? Proxy, ProxyUninstallEvidence? Evidence, FrpcAccessStore.DraftRemoval? Tunnel,
-        BackupUninstallSelection? Backup, ComposeUninstallSelection? Compose, CertificateUninstallSelection? Certificate, InboundRecordTransition? Inbound, NginxRetainedSelection? Nginx, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp, DeploymentUninstallSelection? Deployment = null)
+        BackupUninstallSelection? Backup, ComposeUninstallSelection? Compose, CertificateUninstallSelection? Certificate, InboundRecordTransition? Inbound, NginxRetainedSelection? Nginx, long SecurityVersion, string Method, DateTimeOffset GrantedAt, DateTimeOffset ExpiresAt, string DatabaseStamp, DeploymentUninstallSelection? Deployment = null, GitBuildUninstallSelection? Git = null)
     {
-        internal string Kind => Deployment != null ? DeploymentUninstallSelection.Kind : Nginx != null ? NginxRetainedSelection.Kind : Inbound?.Kind == InboundRecordKind.Retirement ? "proxy.inbound-retirement" :
+        internal string Kind => Git != null ? Git.DataId : Deployment != null ? DeploymentUninstallSelection.Kind : Nginx != null ? NginxRetainedSelection.Kind : Inbound?.Kind == InboundRecordKind.Retirement ? "proxy.inbound-retirement" :
             Inbound?.Kind == InboundRecordKind.Draft ? "proxy.inbound-drafts" :
             Inbound?.Kind == InboundRecordKind.Subscription ? "proxy.inbound-subscriptions" :
             Inbound?.Kind == InboundRecordKind.Principal ? "proxy.principals" :
             Inbound != null ? "proxy.inbound" : Certificate != null ? CertificateUninstallSelection.Kind : Compose != null ? ComposeUninstallSelection.Kind : Backup != null ? BackupUninstallSelection.Kind : Tunnel?.Target.DataId ?? Proxy?.DataId ?? BrowserDataId ?? throw new InvalidDataException();
-        internal Guid? RecordId => Deployment?.ApplicationId ?? Nginx?.Target.Id ?? Inbound?.RecordId ?? Certificate?.CertificateId ?? Compose?.RecordId ?? Backup?.BackupId ?? Tunnel?.Target.RecordId ?? Proxy?.RecordId;
+        internal Guid? RecordId => Git?.RecordId ?? Deployment?.ApplicationId ?? Nginx?.Target.Id ?? Inbound?.RecordId ?? Certificate?.CertificateId ?? Compose?.RecordId ?? Backup?.BackupId ?? Tunnel?.Target.RecordId ?? Proxy?.RecordId;
         internal string Resource => RecordId is Guid id ? $"{Kind}.{id:N}" : Kind;
         internal string Key => Inbound != null ? "proxy.inbound" : RecordId == null ? $"{Kind}.{Scope.UserId:N}" : Resource;
-        internal string Revision => Deployment?.Revision ?? Nginx?.Target.Revision ?? Inbound?.Revision ?? Certificate?.Revision ?? Compose?.Revision ?? Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
+        internal string Revision => Git?.Revision ?? Deployment?.Revision ?? Nginx?.Target.Revision ?? Inbound?.Revision ?? Certificate?.Revision ?? Compose?.Revision ?? Backup?.Revision ?? Tunnel?.Digest ?? Proxy?.Revision ?? Inventory!.Revision;
         internal bool Matches(RelaxKonOsDbContext db, BackupUninstallBatch? backups = null, Action<string>? bindCompose = null,
             Action<string>? bindCertificate = null, IProxyPlatformPaths? paths = null, bool sealedOnly = false, bool offline = false,
-            Action<DeploymentUninstallRoots>? bindDeployment = null)
+            Action<DeploymentUninstallRoots>? bindDeployment = null, GitBuildUninstallBatch? gitBatch = null)
         {
+            if (Git != null) return (gitBatch ?? new GitBuildUninstallBatch()).Matches(db, Scope, Git);
             if (Deployment != null) return Deployment.Bind(db, DirectoryOf(db), bindDeployment);
             if (Nginx != null) return Nginx.Matches(db, Scope, offline);
             if (Inbound != null)
@@ -93,7 +97,13 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             var owner = Scope.UserId;
             if (Inventory == null ? BrowserDataId != null :
                 BrowserDataId is not (BookmarkRemovalReview.Target or HistoryRemovalReview.Target)) return false;
-            if (Deployment != null)
+            if (Git != null)
+            {
+                if (Inventory != null || Proxy != null || Evidence != null || Tunnel != null || Backup != null || Compose != null ||
+                    Certificate != null || Inbound != null || Nginx != null || Deployment != null || !Git.Valid ||
+                    Git.PlanId != PlanId || ExpiresAt > Git.ExpiresAt) return false;
+            }
+            else if (Deployment != null)
             {
                 if (Inventory != null || Proxy != null || Evidence != null || Tunnel != null || Backup != null || Compose != null ||
                     Certificate != null || Inbound != null || Nginx != null || !Deployment.Valid || Deployment.PlanId != PlanId ||
@@ -216,7 +226,8 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     private static string Id(Grant grant, string json)
     {
-        var prefix = grant.Deployment != null ? $"dpl-{grant.Deployment.ApplicationId:N}-" :
+        var prefix = grant.Git != null ? (grant.Git.DataId == GitCredentialRemovalReview.Target ? "gcr-" : "ghr-") +
+            grant.Git.RecordId.ToString("N") + "-" : grant.Deployment != null ? $"dpl-{grant.Deployment.ApplicationId:N}-" :
             grant.Nginx != null ? $"ngx-{grant.Nginx.Target.Id:N}-" :
             grant.Inbound?.Kind == InboundRecordKind.Retirement ? $"inr-{grant.Inbound.RecordId:N}-" :
             grant.Inbound?.Kind == InboundRecordKind.Draft ? $"ind-{grant.Inbound.RecordId:N}-" :
@@ -231,7 +242,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
 
     internal static bool BackupId(string? id) => BackupRecoveryApiRoutes.IsUninstallAuthorizationId(id);
 
-    internal static bool ValidId(string? id) => ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(id) || WebServerApiRoutes.IsRetainedAuthorization(id) || ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || DockerApiRoutes.IsSourceAuthorization(id) || BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
+    internal static bool ValidId(string? id) => GitApiRoutes.IsBuildAuthorization(id) || ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(id) || WebServerApiRoutes.IsRetainedAuthorization(id) || ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || DockerApiRoutes.IsSourceAuthorization(id) || BackupId(id) || BrowserApiRoutes.IsUninstallAuthorizationId(id) ||
         BrowserApiRoutes.IsHistoryUninstallAuthorizationId(id) || ProxyApiRoutes.IsUninstallAuthorizationId(id) || TunnelApiRoutes.IsUninstallAuthorizationId(id);
 
     internal static Grant? Read(RelaxKonOsDbContext db, string id, bool requireSealed)
@@ -348,6 +359,14 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         return result == null ? null : new(selected.PlanId, selected.ApplicationId, result.Value.Id, result.Value.Expiry);
     }
 
+    internal GitBuildUninstallAuthorization? AuthorizeGitBuild(ClaimsPrincipal user,
+        GitBuildUninstallSelection selected, CancellationToken ct)
+    {
+        if (BusinessRemovalScope.From(user) is not { } scope || !selected.Valid) return null;
+        var result = Issue(scope, user, selected.PlanId, selected.ExpiresAt, null, null, null, ct, git: selected);
+        return result == null ? null : new(selected.PlanId, new(selected.DataId, selected.RecordId), result.Value.Id, result.Value.Expiry);
+    }
+
     internal DockerSourceUninstallAuthorization? AuthorizeCompose(ClaimsPrincipal user,
         ComposeUninstallSelection selected, CancellationToken ct)
     {
@@ -379,7 +398,8 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         string? state, CancellationToken ct, FrpcAccessStore.DraftRemoval? tunnel = null, StopProbe? probe = null,
         BackupUninstallSelection? backup = null, ComposeUninstallSelection? compose = null, string? browserDataId = null,
         CertificateUninstallSelection? certificate = null, Func<bool>? validateCertificate = null, IProxyPlatformPaths? certificatePaths = null,
-        InboundRecordTransition.Pending? inbound = null, NginxRetainedSelection? nginx = null, DeploymentUninstallSelection? deployment = null)
+        InboundRecordTransition.Pending? inbound = null, NginxRetainedSelection? nginx = null, DeploymentUninstallSelection? deployment = null,
+        GitBuildUninstallSelection? git = null)
     {
         if (BusinessRemovalScope.From(user) != scope || !long.TryParse(user.FindFirstValue("security_version"), out var version) ||
             !long.TryParse(user.FindFirstValue("exp"), out var exp) || exp is <= 0 or > 253402300799) return null;
@@ -398,7 +418,7 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             if (proxy != null && !string.Equals(ProxyUninstallEvidence.StateDirectory(directory), state,
                 OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) return null;
             var grant = new Grant(plan, scope, browserDataId, expected, proxy, proxy == null ? null : ProxyUninstallEvidence.Capture(directory),
-                tunnel, backup, compose, certificate, inbound?.Selection, nginx, version, user.FindFirstValue("amr")!, granted, expiry, Stamp(db), deployment);
+                tunnel, backup, compose, certificate, inbound?.Selection, nginx, version, user.FindFirstValue("amr")!, granted, expiry, Stamp(db), deployment, git);
             if (!grant.Current(db) || !grant.Matches(db, paths: inbound?.Paths ?? certificatePaths)) return null;
             if (!Exists(db)) db.Database.ExecuteSqlRaw(Schema);
             if (!Exists(db)) return null;

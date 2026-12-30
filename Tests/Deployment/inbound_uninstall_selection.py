@@ -30,6 +30,16 @@ def main():
         assert parse("--certificate-authorizations", bad).returncode == 64
     assert parse("--certificate-authorizations", batch, flag, grant).returncode == 64
     print("PASS Linux ordered certificate selection, duplicate record, malformed list and shared limit")
+    git = "--git-authorizations"
+    pair = f"gcr-{key}-" + "a" * 64 + f",ghr-{key}-" + "b" * 64
+    combined = parse(flag, grant, git, pair)
+    assert combined.returncode == 0 and combined.stdout.splitlines() == [
+        pair + "," + grant, f"git.credentials.{key},git.history.{key},proxy.inbound.{key}"]
+    for invalid in [(git, grant), (git, pair.upper()), (git, pair, git, pair), (git, pair, "--remove-data"),
+                    (git, pair, "--resume-plan", "uplan-" + key), (git, pair, "--certificate-authorizations", batch),
+                    (git, pair + f",ghr-{key}-" + "a" * 64)]:
+        assert parse(*invalid).returncode == 64
+    print("PASS Linux Git retain-only selection, order, invalid IDs, duplicate, retry and shared limit")
     nginx = f"ngx-{key}-" + "a" * 64
     retained = "--nginx-retention-authorization"
     final = parse(retained, nginx, flag, grant)

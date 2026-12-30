@@ -597,6 +597,7 @@ private static async Task VerifyGitBuildRetentionAsync(string root, string conne
     await HostGlobalMigrationRunner.MigrateAsync(connection, default);
     Directory.CreateDirectory(custom);
     path = Path.Combine(custom, "builds.json");
+    GitBuildUninstallChecks.Run(connection, relative, path, secret, done with { DispatchStarted = false });
     Write(new([secret], [entry]));
     CheckPurgeCli(root, false, "retained=git.credentials unresolved=git.builds");
     File.Delete(path);

@@ -6,6 +6,7 @@ DATA_ROOT=/var/lib/relaxkonos
 REMOVE_DATA=false
 bookmark_authorization=none
 history_authorization=none
+git_authorizations=
 proxy_authorizations=
 tunnel_authorizations=
 backup_authorizations=
@@ -25,7 +26,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorizations LIST] [--compose-authorizations LIST] [--deployment-authorization dpl-...] [--certificate-authorizations LIST] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--nginx-retention-authorization ngx-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--git-authorizations LIST] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorizations LIST] [--compose-authorizations LIST] [--deployment-authorization dpl-...] [--certificate-authorizations LIST] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--nginx-retention-authorization ngx-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -54,6 +55,9 @@ while [[ $# -gt 0 ]]; do
     --tunnel-authorizations)
       [[ -z $tunnel_authorizations && ${2:-} =~ ^(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}(,(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
       tunnel_authorizations="$2"; shift 2 ;;
+    --git-authorizations)
+      [[ -z $git_authorizations && ${2:-} =~ ^(gcr|ghr)-[0-9a-f]{32}-[0-9a-f]{64}(,(gcr|ghr)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
+      git_authorizations="$2"; shift 2 ;;
     --proxy-authorizations)
       [[ -z $proxy_authorizations && ${2:-} =~ ^(prf|sub)-[0-9a-f]{32}-[0-9a-f]{64}(,(prf|sub)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
       proxy_authorizations="$2"; shift 2 ;;
@@ -80,7 +84,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z $resume_plan || ( $bookmark_authorization == none && $history_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
-[[ ( -z $backup_authorizations && -z $compose_authorizations && -z $deployment_authorization && -z $certificate_authorizations && -z $inbound_authorization && -z $nginx_retention_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
+[[ ( -z $git_authorizations && -z $backup_authorizations && -z $compose_authorizations && -z $deployment_authorization && -z $certificate_authorizations && -z $inbound_authorization && -z $nginx_retention_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
@@ -90,13 +94,15 @@ if [[ $history_authorization != none ]]; then
   business_targets+=(browser.history)
 fi
 declare -A selected_records=()
-for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorizations" "$compose_authorizations" "$deployment_authorization" "$certificate_authorizations" "$inbound_authorization" "$nginx_retention_authorization"; do
+for batch in "$git_authorizations" "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorizations" "$compose_authorizations" "$deployment_authorization" "$certificate_authorizations" "$inbound_authorization" "$nginx_retention_authorization"; do
   [[ -n $batch ]] || continue
   if [[ $business_selection == none ]]; then business_selection=$batch
   else business_selection+=",$batch"; fi
   IFS=, read -ra approvals <<< "$batch"
   for approval in "${approvals[@]}"; do
     case $approval in
+      gcr-*) kind=git.credentials ;;
+      ghr-*) kind=git.history ;;
       prf-*) kind=proxy.profiles ;;
       sub-*) kind=proxy.subscriptions ;;
       tpf-*) kind=tunnels.profiles ;;
@@ -122,8 +128,8 @@ for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authoriza
 done
 business_csv=$(IFS=,; echo "${business_targets[*]}")
 pending_selection=$business_selection
-# A fresh preflight can check the original manifest only until the first backup
-# is removed. From then on, the live coordinator checks every pending backup
+# After the first Git or backup removal only the live coordinator can
+# verify the remaining approvals for that ledger
 # against its own committed ledger before each unlink. Keep preflighting all
 # later categories in the separate host process.
 advance_business_preflight() {
@@ -131,7 +137,11 @@ advance_business_preflight() {
   # consumed grant would block the subsequent Guardian and program steps.
   [[ $1 == bookmarks || $1 == browser.history || -n ${selected_records[$1]+present} ]] || return 0
   last_business=$1
-  if [[ $1 == application-deployments.definition-backup.* ]]; then
+  if [[ $1 == git.* ]]; then
+    while [[ $pending_selection == gcr-* || $pending_selection == ghr-* ]]; do
+      if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
+    done
+  elif [[ $1 == application-deployments.definition-backup.* ]]; then
     while [[ $pending_selection == bdf-* ]]; do
       if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
     done
@@ -1422,7 +1432,7 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence|bookmarks|browser.history|proxy.profiles.*|proxy.subscriptions.*|proxy.inbound.*|proxy.principals.*|proxy.inbound-subscriptions.*|proxy.inbound-drafts.*|proxy.inbound-retirement.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*|application-deployments.instances.*|certificates.leaves.*|webserver.nginx-retained.*) require_stopped "${frozen_units[@]}"; check_removal ;;
+    independence|bookmarks|browser.history|git.credentials.*|git.history.*|proxy.profiles.*|proxy.subscriptions.*|proxy.inbound.*|proxy.principals.*|proxy.inbound-subscriptions.*|proxy.inbound-drafts.*|proxy.inbound-retirement.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*|application-deployments.instances.*|certificates.leaves.*|webserver.nginx-retained.*) require_stopped "${frozen_units[@]}"; check_removal ;;
     components) cleanup_selected_components ;;
     verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;

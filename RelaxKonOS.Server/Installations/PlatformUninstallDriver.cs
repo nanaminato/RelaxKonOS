@@ -66,7 +66,7 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         var inventory = new UninstallHostInventory(revision, windows, mode == ServerInstallMode.LinuxUser ? data + "/server" : data, state,
             guardian == "absent" ? [] : [new("guardian", guardianService, "relaxkonos.guardian", false, [])],
             [], grants?.Select(g => new UninstallBusinessDataDescriptor(g.Resource, removal!.ResourcePath(g),
-                g.Nginx != null ? "relaxkonos.webservers" : g.Inbound != null ? "relaxkonos.proxy-server" : g.Certificate != null ? "relaxkonos.certificates" : g.Compose != null ? "relaxkonos.docker" : g.Backup != null || g.Deployment != null ? "relaxkonos.application-deployments" : g.Tunnel != null ? "relaxkonos.tunnels" : g.Proxy == null ? "relaxkonos.browser" : "relaxkonos.proxy",
+                g.Git != null ? "relaxkonos.git" : g.Nginx != null ? "relaxkonos.webservers" : g.Inbound != null ? "relaxkonos.proxy-server" : g.Certificate != null ? "relaxkonos.certificates" : g.Compose != null ? "relaxkonos.docker" : g.Backup != null || g.Deployment != null ? "relaxkonos.application-deployments" : g.Tunnel != null ? "relaxkonos.tunnels" : g.Proxy == null ? "relaxkonos.browser" : "relaxkonos.proxy",
                 g.Revision, g.Revision, false, true, [])).ToArray() ?? [], [], []);
         var plan = coordinator.BuildPlan(selection, inventory, removal);
         if (!plan.CanExecute) return 66;
@@ -204,7 +204,9 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
             !plan.Selection.ConfirmedBusinessDataIds.Contains(id)) throw new InvalidDataException();
         var step = id == BookmarkRemovalReview.Target ? "bookmarks" : id;
         if (await RequestAsync(step, ct) != step + " ok" || !records.Apply(id, stoppedRevision, ct))
-            return records.DeploymentRemovalUncertain
+            return records.GitRemovalUncertain
+                ? (false, errorPrefix + "git_removal_uncertain", "Check the Git ledger and the original removal receipt before retrying.")
+                : records.DeploymentRemovalUncertain
                 ? (false, errorPrefix + "deployment_removal_uncertain", "Check the retained deployment receipt and secret publication before retrying.")
                 : records.NginxRemovalUncertain
                 ? (false, errorPrefix + "nginx_removal_uncertain", "Check the retained directory and removal receipt before retrying.")

@@ -20,6 +20,9 @@ using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
 
+using RelaxKonOS.Protocol.Git;
+using RelaxKonOS.Server.Git;
+
 namespace RelaxKonOS.Server.Stateless;
 
 // One authorization per resource. The engine and coordinator agree on
@@ -28,6 +31,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     IProxyPlatformPaths? inboundPaths = null)
 {
     private readonly IProxyPlatformPaths _paths = inboundPaths ?? RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths.ForOfflineInstallation(directory);
+    private readonly GitBuildUninstallBatch _git = new();
+    internal bool GitRemovalUncertain { get; private set; }
     internal bool DeploymentRemovalUncertain { get; private set; }
     internal bool NginxRemovalUncertain { get; private set; }
     internal bool InboundRemovalUncertain { get; private set; }
@@ -45,6 +50,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     private readonly Dictionary<Guid, string> _composePaths = [];
     private readonly BackupUninstallBatch _backups = new();
     internal string ResourcePath(BusinessUninstall.Grant grant) =>
+        grant.Git != null ? _git.FilePath :
         grant.Deployment != null ? DeploymentRoots.Catalog :
         grant.Nginx != null ? grant.Nginx.PathOnDisk() :
         grant.Inbound != null ? InboundRecordTransition.Ledger(_paths) :
@@ -61,7 +67,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         var offset = BrowserApiRoutes.IsUninstallAuthorizationId(items[0]) ? 1 : 0;
         if (offset < items.Length && BrowserApiRoutes.IsHistoryUninstallAuthorizationId(items[offset])) offset++;
         if (offset == items.Length) return true;
-        if (mode == ServerInstallMode.LinuxUser || items.Length - offset > 16) return false;
+        if (items.Length - offset > 16) return false;
 
         // A second nonce for the same kind and record still selects the same target.
         var targets = new HashSet<string>(StringComparer.Ordinal);
@@ -75,6 +81,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             }
             return true;
         }
+        if (!ReadBatch(GitApiRoutes.IsBuildAuthorization)) return false;
+        if (mode == ServerInstallMode.LinuxUser) return offset == items.Length;
         if (!ReadBatch(RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId)) return false;
         if (!ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId)) return false;
         if (!ReadBatch(BusinessUninstall.BackupId)) return false;
@@ -126,7 +134,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private bool Verify(RelaxKonOsDbContext db, bool requireSealed)
     {
-        if (Committed || purge && ids.Any(id => ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(id) || WebServerApiRoutes.IsRetainedAuthorization(id) || ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
+        if (Committed || purge && ids.Any(id => GitApiRoutes.IsBuildAuthorization(id) || ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(id) || WebServerApiRoutes.IsRetainedAuthorization(id) || ProxyServerRoutes.IsInboundAuthorization(id) || CertificateApiRoutes.IsUninstallAuthorization(id) || BusinessUninstall.BackupId(id) || DockerApiRoutes.IsSourceAuthorization(id)) || !CheckSchema(db)) return false;
         var current = new BusinessUninstall.Grant[ids.Length];
         if (grants != null) grants.CopyTo(current, 0);
         for (var i = next; i < ids.Length; i++)
@@ -134,7 +142,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             var value = BusinessUninstall.Read(db, ids[i], requireSealed);
             if (value == null || grants != null && grants[i] != value || !value.Matches(db, _backups,
                 path => _composePaths[value.Compose!.RecordId] = path,
-                path => _certificatePaths[value.Certificate!.CertificateId] = path, _paths, requireSealed, offline: true, bindDeployment: roots => _deploymentRoots = roots)) return false;
+                path => _certificatePaths[value.Certificate!.CertificateId] = path, _paths, requireSealed, offline: true, bindDeployment: roots => _deploymentRoots = roots, gitBatch: _git)) return false;
             current[i] = value;
         }
         if (current.Select(g => g.Resource).Distinct().Count() != ids.Length) return false;
@@ -205,9 +213,10 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
     internal bool DisjointRows(UninstallBusinessDataDescriptor first, UninstallBusinessDataDescriptor second)
     {
         bool Known(UninstallBusinessDataDescriptor target) =>
-            target.Path == DatabasePath && target.CurrentRevision == target.ExpectedRevision &&
-            grants?.Any(g => g.Resource == target.DataId && g.Revision == target.CurrentRevision) == true;
-        return first.DataId != second.DataId && Known(first) && Known(second);
+            target.CurrentRevision == target.ExpectedRevision &&
+            grants?.Any(g => g.Resource == target.DataId && g.Revision == target.CurrentRevision &&
+                (g.Git != null ? target.Path == _git.FilePath : target.Path == DatabasePath && ResourcePath(g) == DatabasePath)) == true;
+        return first.DataId != second.DataId && first.Path == second.Path && Known(first) && Known(second);
     }
 
     internal string? ReviewPurge()
@@ -238,6 +247,16 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             bool Safe() => Verify(db, true) && !ct.IsCancellationRequested &&
                 (!purge || expectedRevision != null && ReviewPurge() == expectedRevision);
             var owner = grant.Scope.UserId;
+            if (grant.Git is { } git)
+            {
+                using var tx = db.Database.BeginTransaction();
+                if (!Safe() || !_git.Commit(git, grant.Scope, StillApproved, () => GitRemovalUncertain = true, ct) ||
+                    !StillApproved() || !BusinessUninstall.Consume(db, id)) return false;
+                tx.Commit();
+                GitRemovalUncertain = false;
+                next++;
+                return true;
+            }
             if (grant.Deployment is { } deployment)
             {
                 using var tx = db.Database.BeginTransaction();

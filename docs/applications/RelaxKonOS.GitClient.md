@@ -16,7 +16,7 @@
 
 分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
 
-> server.git 2.2。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
+> server.git 2.3。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
 
@@ -670,7 +670,7 @@ Git 构建只接受报告单一指定容器端点的专用 remote builder。Linu
 
 ### 构建源凭据的单项移除
 
-`server.git` 2.2 的构建源凭据接口位于 `/api/v1.0/git/builds/credentials`，与 Git 仓库账号分开。使用当前控制会话调用下列接口。评审、执行与回执的成功响应均禁止缓存和传递引用来源。
+`server.git` 2.3 的构建源凭据接口位于 `/api/v1.0/git/builds/credentials`，与 Git 仓库账号分开。使用当前控制会话调用下列接口。评审、执行与回执的成功响应均禁止缓存和传递引用来源。
 
 | 相对路由 | 行为 |
 | --- | --- |
@@ -702,10 +702,21 @@ Git 构建只接受报告单一指定容器端点的专用 remote builder。Linu
 
 - 只有空目录、尚未创建的目录或不含凭据和构建记录的合法台账可以通过这项检查。
 - 进行中、派发结果未知、清理未确认、台账异常或存在临时文件的目录返回 `unresolved=git.builds`。清空评审不会恢复构建、调用 Docker 或改写回执。
-- 构建凭据及已结案历史分别返回 `retained=git.credentials` 和 `retained=git.history`。当前存储中的构建凭据和已结案历史可分别在线移除，只有移除回执和幂等键摘要时可清空。暂未接入卸载授权交接，仍有保留项时应保留数据卸载。
+- 构建凭据及已结案历史分别返回 `retained=git.credentials` 和 `retained=git.history`。当前存储中的构建凭据和已结案历史可分别在线移除，只有移除回执和幂等键摘要时可清空。仍有保留项时可以保留数据卸载，并单独授权卸载器移除选定记录。
 
 Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会阻止新构建，未设置 `DOCKER_HOST` 时只接受当前配置唯一指向 `unix:///var/run/docker.sock`。私有套接字需显式提供 `unix:///绝对路径`，路径分段仅允许 ASCII 字母、数字、点、下划线和短横线，拒绝单独的点和双点。预检、后台复核、构建、镜像读取和失败清理都固定首次选中的端点。CLI 子进程移除继承的上下文、TLS 选项、`BUILDX_BUILDER` 和 `BUILDKIT_HOST`，再绑定原地址。此限制无法识别同路径下替换的守护进程，也不证明套接字后没有代理。
 
 Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 完整认证 HTTP 已实测客户端丢弃受理响应后按原键查询。真实构建继续运行，终态及日志按原 ID 可读。见 [Git HTTP 实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
+
+### 构建记录与卸载授权
+
+`server.git` 2.3 支持在保留平台数据的卸载中处理构建凭据和已结案历史。使用部署管理权限及当前控制会话，在对应的存储配置生效时调用 `/api/v1.0/git/builds/uninstall/` 下的 POST 接口。仅支持安装数据树内的默认目录及本机登记过的自定义目录。调用方不能指定文件路径。
+
+1. 向 `review` 提交 `dataId` 和 `recordId`。前者取 `git.credentials` 或 `git.history`，后者分别为凭据 ID 或构建操作 ID。评审返回 `planId`、`target`、`expiresAt` 和 `proof`。在线移除的评审不能用于卸载。
+2. 核对类型和记录后，向 `authorize` 提交原样的 `review` 与单独确认的 `confirmedTarget`。授权返回计划、目标、`authorizationId` 和截止时间。评审有效期两分钟，授权还受会话和控制租约限制。重复提交同一评审会失败。重新授权同一目标会替换旧授权。
+3. 放弃操作时向 `revoke` 提交 `authorizationId`。成功返回 204。请勿把授权、证明或登录凭据写入日志。
+4. Linux 系统版卸载脚本和个人版 `relaxkon uninstall` 接受 `--git-authorizations LIST`，Windows 两种模式接受 `-GitAuthorizations LIST`。按预期顺序传入逗号分隔的授权，凭据以 `gcr-` 开头，历史以 `ghr-` 开头。记录类授权合计最多 16 项，同一类型和 ID 只能选一次。禁止与清空或恢复旧卸载计划合用。
+
+授权本身不会删除记录。正常停机时 Core 再次验证并封存授权，卸载器随后验证账号、安装、台账身份和内容，按顺序更新记录和回执。每项独立提交。中途失败时请核对卸载回执与重装后的原计划回执，尤其是 `git_removal_uncertain`。查询方式与在线移除相同。只有本次执行自身已经核实的写入可以推进同一批的台账版本。重新启动后不能继续使用旧授权。删除历史不会删除构建镜像。
