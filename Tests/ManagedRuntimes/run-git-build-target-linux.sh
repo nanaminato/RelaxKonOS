@@ -47,7 +47,23 @@ DOCKER_HOST=tcp://127.0.0.1:1 "${worker[@]}" remote "$sha"
 [[ ! -e $root/invocations ]]
 "${worker[@]}" profile "$sha"
 [[ $(cat "$root/commands") == context && $(wc -l < "$root/invocations") == 1 ]]
-python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$root/private.sock"
+python3 - "$root/private.sock" <<'PY' &
+import socket, sys
+with socket.socket(socket.AF_UNIX) as listener:
+    listener.bind(sys.argv[1])
+    listener.listen(4)
+    while True:
+        with listener.accept()[0] as connection:
+            if connection.recv(512).startswith(b"HEAD /_ping "):
+                connection.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+PY
+server=$!
+trap 'kill "$server" 2>/dev/null || true; wait "$server" || true; rm -rf -- "$root"' EXIT
+for attempt in $(seq 1 100); do
+    [[ -S "$root/private.sock" ]] && break
+    sleep .02
+done
+[[ -S "$root/private.sock" ]]
 DOCKER_HOST="unix://$root/private.sock" BUILDKIT_HOST=tcp://127.0.0.1:1 BUILDX_BUILDER=other DOCKER_TLS_VERIFY=1 \
     "${worker[@]}" private "$sha"
 [[ $(cat "$root/commands") == $'context\nprivate' && $(wc -l < "$root/invocations") == 2 ]]

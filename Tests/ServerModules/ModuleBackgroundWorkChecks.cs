@@ -191,6 +191,28 @@ internal static partial class ModuleBackgroundWorkChecks
                 && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-release-blocked",
                 "replacing the Docker socket after dispatch blocks cancellation cleanup and replay");
         }
+        foreach (bool dispatched in new[] { false, true })
+        {
+            await using var fixture = new Fixture();
+            await fixture.Runner.StartSharedListenerAsync();
+            fixture.Runner.HoldBuildPreflight = !dispatched;
+            var key = dispatched ? "changed-responder-cleanup" : "changed-responder-dispatch";
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            await (dispatched ? fixture.Runner.BuildEntered : fixture.Runner.PreflightEntered).Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Runner.SwitchResponder();
+            if (dispatched) fixture.Proxy.Cancel(owner, operation.Id);
+            fixture.Runner.PreflightCleanup.TrySetResult();
+            fixture.Runner.Cleanup.TrySetResult();
+            await fixture.Idle();
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+            check(replay.Id == operation.Id && fixture.Runner.Cleanups == 0 && (dispatched
+                ? replay is { State: "interrupted", ProblemCode: "git-build.image-cleanup-unverified" } &&
+                  fixture.Runner.Builds == 1 && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default)
+                      == "module-release-blocked"
+                : replay is { State: "failed", ProblemCode: "git-build.builder-unavailable" } && fixture.Runner.Builds == 0),
+                dispatched ? "same Docker listener with a different responder blocks cancellation cleanup and preserves replay"
+                    : "same Docker listener with a different responder blocks build dispatch");
+        }
         await using (var fixture = new Fixture())
         {
             fixture.Runner.CleanupExitCode = 1;
@@ -438,10 +460,70 @@ internal static partial class ModuleBackgroundWorkChecks
             _listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             _listener.Bind(new UnixDomainSocketEndPoint(ExpectedHost[7..]));
             _listener.Listen(1);
+            _ = AnswerAsync(_listener);
         }
+        private Process? _peer;
+        private static async Task AnswerAsync(Socket listener)
+        {
+            try
+            {
+                while (true)
+                {
+                    using var connection = await listener.AcceptAsync();
+                    var bytes = new byte[256];
+                    var received = await connection.ReceiveAsync(bytes);
+                    if (bytes.AsSpan(0, received).StartsWith("HEAD /_ping "u8))
+                        await connection.SendAsync("HTTP/1.1 200 OK\r\n\r\n"u8.ToArray());
+                }
+            }
+            catch (Exception e) when (e is SocketException or ObjectDisposedException or OperationCanceledException) { }
+        }
+
+        internal async Task StartSharedListenerAsync()
+        {
+            _listener!.Dispose();
+            _listener = null;
+            var setup = new ProcessStartInfo("/usr/bin/python3") { UseShellExecute = false, RedirectStandardOutput = true };
+            setup.ArgumentList.Add("-I");
+            setup.ArgumentList.Add("-c");
+            setup.ArgumentList.Add("""
+                import os, socket, sys, pathlib
+                s = socket.socket(socket.AF_UNIX)
+                s.bind(sys.argv[1])
+                s.listen(1)
+                print("ready", flush=True)
+                while True:
+                    with s.accept()[0] as conn:
+                        assert conn.recv(256).startswith(b"HEAD /_ping ")
+                        reply = b"HTTP/1.1 200 OK\r\n\r\n"
+                        if pathlib.Path(sys.argv[2]).exists():
+                            # Same listening socket, original process still alive.
+                            child = os.fork()
+                            if not child:
+                                conn.sendall(reply)
+                                os._exit(0)
+                            os.waitpid(child, 0)
+                        else:
+                            conn.sendall(reply)
+                """);
+            setup.ArgumentList.Add(ExpectedHost[7..]);
+            setup.ArgumentList.Add(Path.Combine(_directory.FullName, "handoff"));
+            _peer = Process.Start(setup)!;
+            if (await _peer.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(5)) != "ready")
+                throw new IOException("Shared listener unavailable.");
+        }
+
+        internal void SwitchResponder() => File.WriteAllText(Path.Combine(_directory.FullName, "handoff"), "");
+
         public void Dispose()
         {
             _listener?.Dispose();
+            if (_peer != null)
+            {
+                if (!_peer.HasExited) _peer.Kill(entireProcessTree: true);
+                _peer.WaitForExit();
+                _peer.Dispose();
+            }
             _directory.Delete(true);
         }
         internal readonly TaskCompletionSource Build = new(TaskCreationOptions.RunContinuationsAsynchronously);

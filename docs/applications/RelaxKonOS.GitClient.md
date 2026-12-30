@@ -710,7 +710,11 @@ Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会�
 
 [GitBuildSocket](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildSocket.cs) 在预检前以 `O_PATH | O_CLOEXEC` 打开选定的 Unix 套接字，后台任务接管同一个文件描述符，清理完成后释放。每次调用 Docker 时，`--host` 与 `DOCKER_HOST` 均指向模块进程的 `/proc/<pid>/fd/<fd>`。CLI 和 Buildx 需要能读取该引用。命令开始和正常返回时用 `statx` 复核原路径的文件类型、设备号和 inode。即使路径在校验后被重新绑定，CLI 仍连接原套接字。无法核查时拒绝继续使用该端点。
 
-派发前的后台复核发现替换时不执行构建。已派发后的清理无法核实时，操作保留 `git-build.image-cleanup-unverified`，阻止释放和重新派发。同一监听套接字转交给其他进程、激活服务重启以及代理后端替换仍需要独立的进程凭据。
+派发前的后台复核发现替换时不执行构建。已派发后的清理无法核实时，操作保留 `git-build.image-cleanup-unverified`，阻止释放和重新派发。
+
+Linux x64 和 arm64 的 [GitBuildResponder](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildResponder.cs) 在每次 Docker 命令开始和正常返回时，向固定描述符发出不带凭据的 `HEAD /_ping`，每次核对限时 3 秒。要求 HTTP 200，通过 `SO_PASSCRED` 和 `recvmsg` 核对响应状态行前缀的内核进程、用户和组凭据，以 `pidfd` 跟踪首次响应进程是否仍在运行。复核沿用提交时保留的进程句柄。首次响应进程已退出或发送者变化时，本次构建不再使用该套接字。内核不支持、权限不足、响应不合要求或不支持的架构均不能通过构建器预检。Docker 访问策略需允许此只读请求。
+
+这些检查只观察命令边界上的本机响应进程。命令执行期间短暂换手、多个进程同时处理同一监听器、代理内部切换后端仍不能由这项检查证明。它也不验证初次选择的引擎是否可信。
 
 Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 

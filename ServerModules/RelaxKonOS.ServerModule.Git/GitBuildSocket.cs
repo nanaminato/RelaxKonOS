@@ -11,6 +11,7 @@ internal sealed class GitBuildSocket : IDisposable
 {
     private readonly string _path;
     private SafeFileHandle? _handle;
+    private GitBuildResponder? _responder;
 
     private GitBuildSocket(string path, SafeFileHandle handle) => (_path, _handle) = (path, handle);
 
@@ -32,11 +33,29 @@ internal sealed class GitBuildSocket : IDisposable
     internal GitBuildSocket Transfer()
     {
         var handle = _handle ?? throw Unavailable();
+        var transferred = new GitBuildSocket(_path, handle) { _responder = _responder };
         _handle = null;
-        return new GitBuildSocket(_path, handle);
+        _responder = null;
+        return transferred;
     }
 
-    internal string CheckedHost()
+    internal async Task<string> VerifyAsync(CancellationToken ct)
+    {
+        var host = CheckedHost();
+        try
+        {
+            _responder ??= new GitBuildResponder();
+            await _responder.VerifyAsync(host["unix://".Length..], ct);
+            return CheckedHost();
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            throw Unavailable();
+        }
+    }
+
+    private string CheckedHost()
     {
         var handle = _handle ?? throw Unavailable();
         var pinned = $"/proc/{Environment.ProcessId}/fd/{handle.DangerousGetHandle()}";
@@ -58,7 +77,11 @@ internal sealed class GitBuildSocket : IDisposable
         return (value.DeviceMajor, value.DeviceMinor, value.Inode);
     }
 
-    public void Dispose() => Interlocked.Exchange(ref _handle, null)?.Dispose();
+    public void Dispose()
+    {
+        Interlocked.Exchange(ref _responder, null)?.Dispose();
+        Interlocked.Exchange(ref _handle, null)?.Dispose();
+    }
 
     private static GitBuildProblem Unavailable() => new("git-build.builder-unavailable", 503);
 
