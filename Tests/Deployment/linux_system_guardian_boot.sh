@@ -13,6 +13,11 @@ if [[ $# == 5 && ( $4 == --certificate-batch-desktop || $4 == --certificate-batc
     batch_certificate=1
     set -- "$1" "$2" "$3" "--certificate-${4##*-}" "$5"
 fi
+tablet_backup=0
+if [[ $# == 5 && $4 == --backup-batch-tablet ]]; then
+    tablet_backup=1
+    set -- "$1" "$2" "$3" --backup-batch-android "$5"
+fi
 batch_backup=0
 if [[ $# == 4 && $4 == --backup-batch ]]; then
     batch_backup=1
@@ -384,6 +389,10 @@ UNIT
         if [[ $4 == --backup-removal || $4 == --backup-custom ]]; then
             if [[ $4 == --backup-custom ]]; then touch "$root/opt/test-backup-custom"; fi
             if (( batch_backup )); then touch "$root/opt/test-backup-batch"; fi
+            if (( tablet_backup )); then
+                install -D -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
+                touch "$root/opt/test-backup-tablet"
+            fi
             touch "$root/opt/test-backup-removal"
             success='PASS LinuxSystem definition backup retention and removal'
         fi

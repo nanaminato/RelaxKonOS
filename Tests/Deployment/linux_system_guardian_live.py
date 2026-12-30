@@ -442,6 +442,21 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     print('PASS LinuxSystem Docker watch upgrade and rollback')
     raise SystemExit(0)
 
+def tablet_bootstrap():
+    # Trust only the installed bootstrap certificate. The key never leaves Core's host.
+    cfg = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/server.env').read_text().splitlines() if '=' in line)
+    public = subprocess.run(['openssl', 'pkcs12', '-in', cfg['Kestrel__Certificates__Default__Path'],
+                             '-nokeys', '-clcerts', '-passin', 'stdin'], check=True, capture_output=True,
+                            input=cfg['Kestrel__Certificates__Default__Password'] + '\n', text=True).stdout
+    return public[public.index('-----BEGIN CERTIFICATE-----'):].strip()
+
+
+def tablet_pin():
+    import hashlib
+    import ssl
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(tablet_bootstrap())).hexdigest().upper()
+
+
 def receive_approval(client_kind, login, size, *, count=2):
     import runpy
     import stat
@@ -480,7 +495,8 @@ if deployment_fixture.is_file():
     assert not Path('/run/docker.sock').exists()
     subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
 tablet_compose = Path('/opt/test-compose-tablet').is_file()
-identity = install(tls=receiving or certificate_removal or tablet_compose)
+tablet_backup = Path('/opt/test-backup-tablet').is_file()
+identity = install(tls=receiving or certificate_removal or tablet_compose or tablet_backup)
 if deployment_fixture.is_file():
     import runpy
     runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install,
@@ -977,14 +993,7 @@ if Path('/opt/test-compose-discard').is_file():
             targets = [second, project] if batch else [project]
             selection = ','.join(targets)
             if tablet_compose:
-                import ssl
-                # Trust only the installed bootstrap certificate. The key never leaves Core's host.
-                cfg = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/server.env').read_text().splitlines() if '=' in line)
-                public = subprocess.run(['openssl', 'pkcs12', '-in', cfg['Kestrel__Certificates__Default__Path'],
-                                         '-nokeys', '-clcerts', '-passin', 'stdin'], check=True, capture_output=True,
-                                        input=cfg['Kestrel__Certificates__Default__Password'] + '\n', text=True).stdout
-                cert = ssl.PEM_cert_to_DER_cert(public[public.index('-----BEGIN CERTIFICATE-----'):].strip())
-                selection = hashlib.sha256(cert).hexdigest().upper() + ' ' + selection
+                selection = tablet_pin() + ' ' + selection
             revoked, active = receive_approval(client_kind, password + ' ' + selection, 204 * len(targets) - 1)
             pairs = [value.split(',') for value in (revoked, active)]
             assert all(len(codes) == len(targets) for codes in pairs)
@@ -1119,6 +1128,9 @@ if Path('/opt/test-backup-removal').is_file():
     custom = Path('/opt/test-backup-custom').is_file()
     batch = Path('/opt/test-backup-batch').is_file()
     store = 'custom/backups' if custom else 'backup-recovery'
+    if tablet_backup:
+        assert batch and custom and Path('/opt/test-backup-client').read_text() == 'android'
+
     def verify_backup():
         version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
         subprocess.run([sys.executable, '/opt/recovery-roles.py', version, 'rktest', '--backup-removal'],
@@ -1136,8 +1148,13 @@ if Path('/opt/test-backup-removal').is_file():
         try:
             subprocess.run(['systemctl', 'daemon-reload'], check=True)
             subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
+            tls = None
+            if tablet_backup:
+                import ssl
+                tls = ssl.create_default_context(cadata=tablet_bootstrap())
             for _ in range(200):
-                health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+                health = (http.client.HTTPSConnection('127.0.0.1', 5000, timeout=2, context=tls) if tls
+                          else http.client.HTTPConnection('127.0.0.1', 5000, timeout=2))
                 try:
                     health.request('GET', '/healthz')
                     if health.getresponse().status == 200:
@@ -1169,8 +1186,10 @@ if Path('/opt/test-backup-removal').is_file():
         application = str(uuid.UUID(handoff['application']))
         backup = str(uuid.UUID(handoff['offlineId']))
         targets = [str(uuid.UUID(handoff['firstId'])), backup] if batch else [backup]
-        plans, approvals = receive_approval(client_kind, password + ' ' + application + ' ' + ','.join(targets),
-                                             281 if batch else 140)
+        selection = application + ' ' + ','.join(targets)
+        if tablet_backup:
+            selection = tablet_pin() + ' ' + selection
+        plans, approvals = receive_approval(client_kind, password + ' ' + selection, 281 if batch else 140)
         old_plans = {handoff['offlinePlan'], handoff.get('firstPlan')}
         old_codes = {approved, handoff['revoked'], handoff.get('firstApproval')}
         assert len(set(plans.split(','))) == len(targets)
@@ -1244,7 +1263,7 @@ if Path('/opt/test-backup-removal').is_file():
     print('PASS LinuxSystem stage six removed selected definition backup before program removal')
     if client_flag.is_file():
         confirm_client_closed()
-    assert install() == identity
+    assert install(tls=tablet_backup) == identity
     if batch or client_flag.is_file():
         running = pid('server')
         remove('--backup-authorizations', approved, expect=66)

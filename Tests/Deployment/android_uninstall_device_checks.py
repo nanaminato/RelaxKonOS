@@ -65,7 +65,7 @@ def check_joint_session():
     print("PASS failed tablet check releases desktop teardowns and remains a failure")
 
 
-def check_tablet_compose():
+def check_tablet_batch(kind, case, wire):
     commands = []
     sent = []
 
@@ -73,16 +73,16 @@ def check_tablet_compose():
         commands.append(args)
         return "55600" if args[0] == "forward" else ""
 
-    args = target(7, kind="compose-tablet")
+    args = target(7, kind=kind + "-tablet")
     with patch("linux_uninstall_clients.android_target", return_value=(args[0], android, *args[2:])) as select, \
             patch("linux_uninstall_clients.instrument", return_value=(None, sent.append, None)) as launch, ExitStack() as stack:
-        android_client(stack, 7, 5011, b"pin projects", b"private", "compose")
-        select.assert_called_once_with(7, "compose-tablet")
-        assert launch.call_args.args[5].endswith("ComposeHandoffReviewTest#linuxSystem")
-        assert sent == [b"5011 pin projects private\n"]
+        android_client(stack, 7, 5011, b"pin records", b"private", kind)
+        select.assert_called_once_with(7, kind + "-tablet")
+        assert launch.call_args.args[5].endswith(case + "HandoffReviewTest#linuxSystem")
+        assert sent == [wire]
     assert commands[1:] == [("reverse", "--no-rebind", "tcp:5011", "tcp:5011"),
                             ("reverse", "--remove", "tcp:5011"), ("forward", "--remove", "tcp:55600")]
-    print("PASS tablet Compose Linux TLS relay, private framing and scoped cleanup")
+    print("PASS tablet", case, "Linux TLS relay, private framing and scoped cleanup")
 
 
 def check_exclusive_tablet():
@@ -104,7 +104,8 @@ def check_exclusive_tablet():
 def main():
     check_exclusive_tablet()
     check_joint_session()
-    check_tablet_compose()
+    check_tablet_batch("compose", "Compose", b"5011 pin records private\n")
+    check_tablet_batch("backup", "Backup", b"5011 rktest pin records private\n")
     adb, _, runner, flags = target(7)
     assert adb == ["adb", "-t", "7"] and ".tablet.test/" in runner
     assert flags == ["--user", "0", "-e", "tabletReview", "true"]

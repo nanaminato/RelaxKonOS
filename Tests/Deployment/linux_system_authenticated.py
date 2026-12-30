@@ -26,8 +26,11 @@ def bootstrap_context(cfg):
 
 
 # Even anonymous route checks before the login prompt use this bootstrap.
-if Path("/opt/test-compose-tablet").is_file():
-    assert sys.argv[3:] in (["--compose-retain"], ["--compose-discard"])
+if Path("/opt/test-compose-tablet").is_file() or Path("/opt/test-backup-tablet").is_file():
+    if Path("/opt/test-backup-tablet").is_file():
+        assert sys.argv[3:] == ["--backup-removal"]
+    else:
+        assert sys.argv[3:] in (["--compose-retain"], ["--compose-discard"])
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
     cfg = dict(line.split("=", 1) for line in Path("/etc/relaxkonos/server.env").read_text().splitlines() if "=" in line)
     management = bootstrap_context(cfg)
