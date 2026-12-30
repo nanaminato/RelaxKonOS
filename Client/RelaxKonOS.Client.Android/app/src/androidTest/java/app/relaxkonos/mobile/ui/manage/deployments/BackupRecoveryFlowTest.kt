@@ -1,6 +1,8 @@
 package app.relaxkonos.mobile.ui.manage.deployments
 
 import android.os.SystemClock
+import androidx.compose.runtime.mutableStateOf
+import app.relaxkonos.mobile.testing.IsolatedDocumentPicker
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.rememberScrollState
@@ -43,9 +45,9 @@ class BackupRecoveryFlowTest {
     private val revocations = java.util.concurrent.atomic.AtomicInteger()
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(text(id)))
-    private fun show() {
+    private fun setupRepository(wrap: (RelaxKonGateway) -> RelaxKonGateway = { it }): Pair<AuthSession, BackupRecoveryRepository> {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
-        val gateway = object : RelaxKonGateway by app.container.gateway {
+        val base = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.BACKUP_RECOVERY, ServerCapabilities.APPLICATION_DEPLOYMENTS), privilegedOperations = true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
@@ -85,6 +87,7 @@ class BackupRecoveryFlowTest {
                 preflights++; return ApiResult.Success(BackupPreflight(backupId, applicationId, "review-restored", true, false, listOf("review blocker")))
             }
         }
+        val gateway = wrap(base)
         val session = AuthSession(gateway)
         runBlocking { session.login(ServerConnectionIdentityRules.direct("https://backup-review.invalid"), "review", "test".toCharArray()) {} }
         val owner = session.state.value as SessionState.Active
@@ -98,11 +101,67 @@ class BackupRecoveryFlowTest {
             override fun read(): ByteArray? = null
             override fun write(bytes: ByteArray) = Unit
         }), journal)
+        return session to repository
+    }
+    private fun show() {
+        val (session, repository) = setupRepository()
+        val owner = session.state.value as SessionState.Active
         rule.runOnUiThread { editor = BackupRecoveryEditor(session, repository, owner, applicationId, scope) }
         rule.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { BackupRecoveryContent(editor) } } }
         rule.waitUntil(5_000) { !editor.state.loading && reads == 1 }
     }
     @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+
+    @Test fun isolatedDocumentPickerValidatesRegistrationBeforeDescriptorRestore() {
+        val picker = IsolatedDocumentPicker()
+        val app = DeploymentApplication("11111111-2222-3333-4444-555555555555", "review", "image", "web",
+            "running", "running", "http", 2, null, 80, null, "127.0.0.1", null, null, null, null, null,
+            "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z")
+        val bundle = "12345678-1234-1234-1234-123456789abc"
+        val bytes = """{"Manifest":{"Domain":"application-deployments.descriptor.${app.id}","BundleId":"$bundle","SchemaVersion":1}}""".toByteArray()
+        val restored = mutableListOf<DeploymentDescriptor>()
+        val registered = mutableStateOf(listOf(app))
+        var refreshes = 0
+        val (session, repository) = setupRepository { base ->
+            object : RelaxKonGateway by base {
+                override suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String): ApiResult<DeploymentDescriptor> {
+                    check(id == app.id)
+                    return ApiResult.Success(DeploymentDescriptor.read(bytes))
+                }
+                override suspend fun restoreDeploymentDescriptor(serverUrl: String, accessToken: String, file: DeploymentDescriptor): ApiResult<DeploymentApplication> {
+                    restored.add(file)
+                    return ApiResult.Success(app)
+                }
+            }
+        }
+        val owner = session.state.value as SessionState.Active
+        rule.setContent { MaterialTheme { Column {
+            DescriptorTransfer(owner, true, exportId = app.id, repository = repository)
+            DescriptorTransfer(owner, true, existing = registered.value, repository = repository, refresh = { refreshes++ })
+        } } }
+        action(R.string.descriptor_export).performClick()
+        picker.save(app.id + ".rkdeploy")
+        fun selectFile(message: Int) {
+            action(R.string.descriptor_restore).performClick()
+            picker.open("rkdeploy")
+            val prompt = rule.activity.getString(message, app.id)
+            rule.waitUntil(5_000) { rule.onAllNodesWithText(prompt).fetchSemanticsNodes().isNotEmpty() }
+            rule.runOnIdle { assertTrue(restored.isEmpty()); assertEquals(0, refreshes) }
+        }
+        val confirm = rule.onNode(hasClickAction() and hasText(text(R.string.descriptor_restore)) and hasAnyAncestor(isDialog()))
+        selectFile(R.string.descriptor_exists)
+        confirm.assertIsNotEnabled()
+        action(R.string.common_cancel).performClick()
+        rule.runOnIdle { registered.value = emptyList() }
+        selectFile(R.string.descriptor_confirm)
+        confirm.assertIsEnabled().performClick()
+        rule.waitUntil(5_000) { refreshes == 1 }
+        rule.runOnIdle {
+            assertArrayEquals(bytes, restored.single().bytes())
+            assertEquals(app.id, restored.single().applicationId)
+            assertEquals(bundle.replace("-", ""), restored.single().key)
+        }
+    }
 
     @Test fun uninstallNeedsSeparateConfirmationAndDoesNotExposeTheCodeInSemantics() {
         onManifests = { ApiResult.Success(listOf(manifest.copy(state = "verified"))) }

@@ -271,6 +271,16 @@ Docker 引擎与镜像源变更确认须绑定原登录、事实和动作；`Doc
 
 默认策略保存成功、草稿关闭后再次投递旧保存须无异常、无新确认且不重发。捕获放弃确认的旧“继续编辑 / 放弃修改”按钮，取消后重新打开确认，再投递旧按钮须保留当前决定和草稿；当前继续编辑仍保留原选择，当前明确放弃才关闭草稿，写入次数保持零。
 
+## 业务定义的系统文件选择器
+
+用无账号、未挂载同步目录的一次性 API 35 平板模拟器，保持系统 DocumentsUI 默认本地下载目录为空。用 `-PrelaxkonIsolatedReview=true :app:assembleDebug :app:assembleDebugAndroidTest` 构建隔离包。只在该模拟器显式传入 `am instrument -w -r -e disposablePicker true -e class <用例列表> app.relaxkonos.mobile.statelesscheck.test/androidx.test.runner.AndroidJUnitRunner`。类名前缀为 `app.relaxkonos.mobile.ui.manage.`，按逗号连接下列完整用例。缺少开关时用例跳过，不能算作通过。
+
+- `guardian.GuardianCancellationFlowTest#isolatedDocumentPickerRoundTripRequiresExplicitRestore` 检查保存、重选、取消后零提交、再次选取后只提交一次，以及停服且未启用自启动的恢复结果。
+- `deployments.BackupRecoveryFlowTest#isolatedDocumentPickerValidatesRegistrationBeforeDescriptorRestore` 检查同名应用 ID 已登记时禁用恢复，移除模拟登记后重新选择，核对定义文件、应用 ID、幂等键与刷新次数。
+- `proxy.ProxyTaskFlowTest#isolatedDocumentPickerRestoresSubscriptionOnlyAfterNewLink` 检查上限大小的文件、空链接禁用、HTTP 链接拒绝和 HTTPS 链接确认，核对请求字节，禁止自动刷新订阅或激活。
+
+这组测试使用模拟宿主和合成数据，通过真实系统选择器将文件保存为随机名称。测试后销毁一次性模拟器。实体设备、真实密文、接收端密钥与跨宿主恢复须另行验证。
+
 ## Guardian 操作确认
 
 Guardian 生命周期与删除确认须绑定原登录、完整目标及动作；暂停、刷新、切换选择或关闭后旧确认不得执行，新确认仅执行一次。`GuardianViewModelTest` 检查原确认失效、同账号重新登录和确认期间暂停后台读取；`GuardianCancellationFlowTest` 使用生产页面在冻结 Compose 帧时暂停/恢复 Activity，确认撤下并直接投递旧回调验证零发送，再重新打开并实际确认一次。隔离工作负载不替代真实守护进程的启停与删除验收。

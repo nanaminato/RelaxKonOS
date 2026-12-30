@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.manage.proxy
 
 import android.graphics.Bitmap
+import app.relaxkonos.mobile.testing.IsolatedDocumentPicker
 import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -78,13 +79,16 @@ class ProxyTaskFlowTest {
     }
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     @After fun cleanup() { rule.mainClock.autoAdvance = true; rule.runOnUiThread { store.clear() } }
-    private fun start(withTasks: Boolean = true) {
+    private val payload = ByteArray(SubscriptionBackupLimit) { (it * 7).toByte() }
+    private val restores = mutableListOf<SubscriptionRestore>()
+    private fun start(withTasks: Boolean = true, withSubscription: Boolean = false) {
+        val subscription = ProxySubscription("88888888-8888-8888-8888-888888888888", "review", profile.id, false, null)
         tasks = withTasks
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = withSubscription))
             override suspend fun proxyOverview(serverUrl: String, accessToken: String): ApiResult<ProxyOverview> {
                 overviewReads++
                 return if (failOverview) ApiResult.Transport(null) else ApiResult.Success(overview)
@@ -101,7 +105,16 @@ class ProxyTaskFlowTest {
             override suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit> {
                 assertEquals(profile.id, id); yamlSaves += yaml; return ApiResult.Success(Unit)
             }
-            override suspend fun proxySubscriptions(serverUrl: String, accessToken: String): ApiResult<List<ProxySubscription>> = ApiResult.Success(emptyList())
+            override suspend fun proxySubscriptions(serverUrl: String, accessToken: String): ApiResult<List<ProxySubscription>> =
+                ApiResult.Success(if (withSubscription) listOf(subscription) else emptyList())
+            override suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
+                check(id == subscription.id)
+                return ApiResult.Success(payload.copyOf())
+            }
+            override suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore): ApiResult<ProxySubscription> {
+                restores.add(request)
+                return ApiResult.Success(subscription.copy(id = "99999999-9999-9999-9999-999999999999"))
+            }
             override suspend fun proxyControllerConfiguration(serverUrl: String, accessToken: String) =
                 ApiResult.Success(ProxyControllerConfiguration(ProxyRoutingMode.Rule, "", ProxyDns(false, false, null, "")))
             override suspend fun proxyDownloadOptions(serverUrl: String, accessToken: String) = ApiResult.Success(downloadOptions)
@@ -192,6 +205,35 @@ class ProxyTaskFlowTest {
         } }
         rule.waitUntil(5_000) { !model.state.busy && model.state.overview is ApiResult.Success }
     }
+    @Test fun isolatedDocumentPickerRestoresSubscriptionOnlyAfterNewLink() {
+        val picker = IsolatedDocumentPicker()
+        showProfile = true
+        start(withTasks = false, withSubscription = true)
+        tab(R.string.workspace_profiles)
+        rule.onNodeWithText(text(R.string.mihomo_backup)).performScrollTo().performClick()
+        picker.save("subscription.rksub")
+        rule.onNode(hasText(text(R.string.mihomo_restore)) and hasClickAction()).performScrollTo().performClick()
+        picker.open("rksub")
+        rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.mihomo_restore_hint)).fetchSemanticsNodes().isNotEmpty() }
+        val confirm = rule.onNode(hasClickAction() and hasText(text(R.string.mihomo_restore)) and hasAnyAncestor(isDialog()))
+        confirm.assertIsNotEnabled()
+        val url = "https://subscription.invalid/new"
+        val field = rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        field.performTextReplacement("http://subscription.invalid/invalid")
+        confirm.performClick()
+        rule.runOnIdle { assertTrue(restores.isEmpty()) }
+        field.performTextReplacement(url)
+        confirm.performClick()
+        rule.waitUntil(5_000) { restores.isNotEmpty() && !model.state.busy }
+        rule.runOnIdle {
+            val body = org.json.JSONObject(restores.single().body().toByteArray().decodeToString())
+            assertTrue(body.getBoolean("confirmed"))
+            assertEquals(url, body.getString("sourceUrl"))
+            assertArrayEquals(payload, java.util.Base64.getDecoder().decode(body.getString("data")))
+            assertTrue(queued.isEmpty() && imports.isEmpty() && model.state.pending.isEmpty())
+        }
+    }
+
     private fun tab(id: Int) = rule.onAllNodesWithText(text(id)).filter(hasClickAction()).onFirst()
         .performScrollTo().performClick().assertIsSelected()
     private fun prepareAdoptionRecord() {

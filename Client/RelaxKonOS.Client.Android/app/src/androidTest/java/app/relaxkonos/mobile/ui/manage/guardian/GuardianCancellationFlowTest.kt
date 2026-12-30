@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.manage.guardian
 
 import androidx.activity.ComponentActivity
 import app.relaxkonos.mobile.testing.finishReviewHost
+import app.relaxkonos.mobile.testing.IsolatedDocumentPicker
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,10 @@ class GuardianCancellationFlowTest {
     private val deletions = mutableListOf<String>()
     private val workload = GuardianWorkload("job", "Job", "running", "running", 10, 0, null, 0,
         "/bin/job", "/tmp", false, "review", null, null)
+    private val payload = ByteArray(12_347) { (it * 31).toByte() }
+    private val restores = mutableListOf<ByteArray>()
+    private val restored = workload.copy(id = "restored", name = "Restored", desiredState = "stopped",
+        actualState = "stopped", processId = null, enabledOnBoot = false)
     private val visible = mutableStateOf(true)
     private val compact = mutableStateOf(false)
     private var delayWorkloads = false
@@ -71,7 +76,15 @@ class GuardianCancellationFlowTest {
             }
             override suspend fun guardianWorkloads(serverUrl: String, accessToken: String): ApiResult<List<GuardianWorkload>> =
                 if (delayWorkloads) kotlin.coroutines.suspendCoroutine { pendingWorkloads = it }
-                else ApiResult.Success(rows)
+                else ApiResult.Success(if (restores.isEmpty()) rows else rows + restored)
+            override suspend fun guardianBackup(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
+                check(id == workload.id)
+                return ApiResult.Success(payload.copyOf())
+            }
+            override suspend fun guardianRestore(serverUrl: String, accessToken: String, data: ByteArray): ApiResult<String> {
+                restores.add(data.copyOf())
+                return ApiResult.Success(restored.id)
+            }
             override suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String): ApiResult<List<GuardianLog>> = ApiResult.Success(emptyList())
             override suspend fun guardianDelete(serverUrl: String, accessToken: String, id: String): ApiResult<GuardianOperation> {
                 deletions.add(id)
@@ -121,6 +134,37 @@ class GuardianCancellationFlowTest {
         field.assertDoesNotExist()
         Assert.assertEquals(top, anchor.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 2f)
         rule.runOnIdle { Assert.assertEquals(0, actions); Assert.assertTrue(deletions.isEmpty()) }
+    }
+
+    @Test fun isolatedDocumentPickerRoundTripRequiresExplicitRestore() {
+        val picker = IsolatedDocumentPicker()
+        show(withWorkload = true)
+        rule.onNodeWithText("Job").performClick()
+        rule.waitUntil(5_000) { model.state.value.definition?.id == "job" && !model.state.value.loading }
+        rule.onNodeWithText(text(R.string.guardian_transfer_export)).performScrollTo().assertIsEnabled().performClick()
+        picker.save("workload.rkguardian")
+        rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
+        rule.waitUntil(5_000) { model.canTransfer(owner) }
+        fun selectFile() {
+            rule.onNodeWithText(text(R.string.guardian_transfer_import)).assertIsEnabled().performClick()
+            picker.open("rkguardian")
+            rule.waitUntil(5_000) {
+                rule.onAllNodesWithText(text(R.string.guardian_transfer_import_title)).fetchSemanticsNodes().isNotEmpty()
+            }
+            rule.runOnIdle { Assert.assertTrue(restores.isEmpty()) }
+        }
+        selectFile()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.waitUntil(5_000) { model.canTransfer(owner) }
+        selectFile()
+        rule.onNode(hasText(text(R.string.guardian_transfer_import)) and hasAnyAncestor(isDialog()))
+            .assertIsEnabled().performClick()
+        rule.waitUntil(5_000) { model.state.value.workloads.any { it.id == restored.id } && !model.state.value.loading }
+        rule.runOnIdle {
+            Assert.assertArrayEquals(payload, restores.single())
+            Assert.assertEquals(listOf(workload, restored), model.state.value.workloads)
+            Assert.assertFalse(model.state.value.unknown || model.state.value.error)
+        }
     }
 
     @Test fun detailBackRestoresScrolledWorkloadForBothBackActions() {
