@@ -1,0 +1,13 @@
+PASS WindowsSystem fresh managed Nginx graph with empty records and a full revision
+PASS WindowsSystem stopped managed Nginx create, configuration test, record and scoped receipt
+PASS WindowsSystem Core killed after managed config promotion with original rollback, switched bytes, staged candidate and untouched metadata
+PASS WindowsSystem stopped pre-reload rollback restores prior revision and bytes, clears stages and awaits explicit acknowledgement
+PASS WindowsSystem stopped Nginx metadata lock after config switch preserves old records and unconfirmed receipt withdraw=False
+PASS WindowsSystem Core restart and fresh login recovered exact staged metadata and original operation without starting Nginx withdraw=False
+PASS WindowsSystem stopped Nginx metadata lock after config switch preserves old records and unconfirmed receipt withdraw=True
+PASS WindowsSystem Core restart and fresh login recovered exact staged metadata and original operation without starting Nginx withdraw=True
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS removed temporary Windows account and profile
