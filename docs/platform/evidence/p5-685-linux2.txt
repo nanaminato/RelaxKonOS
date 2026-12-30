@@ -1,0 +1,17 @@
+archive 9856f8b4bc147875dd3130ea4cfafbe0f548f978b0d4a66055a16a47491e44d7 380323840
+PASS verified systemd runner
+PASS starting LinuxSystem FRP retention and selective uninstall
+PASS production Helper started FRPS and two connected FRPC instances with loopback traffic
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS unrelated Mihomo check and platform removal preserved both tunnels, three PIDs and configurations
+PASS same identity reinstall observed independent FRP services without restarting them
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS platform purge preserved both tunnels, fresh installation rediscovered the same three processes
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS explicit FRP receipt, three units and programs removed, three private configurations retained
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem running FRP selective uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed
