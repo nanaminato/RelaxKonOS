@@ -32,6 +32,30 @@ internal static class GitBuildLiveChecks
         var operation = await client.GetBuildOperationAsync(row.Id, ct);
         if (operation is not { RepositoryUrl: "https://github.com/example/project.git", Reference: "refs/heads/main",
                 State: "cancelled", Logs: ["fixture-output"] } || operation.CommitSha != new string('a', 40)) return 72;
+        var reviewed = false;
+        var displayed = false;
+        vm.BuildUninstallLifetime = ct;
+        vm.CanManageBuildUninstall = () => !ct.IsCancellationRequested;
+        vm.PickBuildUninstallAsync = (items, current) =>
+            Task.FromResult(current() && items.Length == 2 ? items.Reverse().ToArray() : null);
+        vm.ConfirmBuildUninstallAsync = (rows, current) =>
+        {
+            reviewed = current() && rows.Length == 2 && rows[0].Contains(operation.Id.ToString()) &&
+                rows[1].Contains(credential.Id.ToString()) && rows.All(r => !r.Contains("fixture-output"));
+            return Task.FromResult(reviewed);
+        };
+        vm.ShowBuildUninstallAsync = (grants, current) =>
+        {
+            displayed = current() && grants.Length == 2 && grants[0].Target == new GitBuildUninstallTarget("git.history", operation.Id) &&
+                grants[1].Target == new GitBuildUninstallTarget("git.credentials", credential.Id) &&
+                grants.All(g => GitApiRoutes.IsBuildAuthorization(g.AuthorizationId));
+            return Task.CompletedTask;
+        };
+        await vm.PrepareBuildUninstallCommand.ExecuteAsync(null);
+        if (!reviewed || !displayed || vm.BuildUninstallMessage != "git.uninstall_closed" ||
+            (await client.ListBuildHistoryAsync(ct)).Single().Id != operation.Id ||
+            (await client.ListBuildCredentialsAsync(ct)).Single().Id != credential.Id) return 76;
+
         var count = 0;
         vm.ShowConfirmAsync = message =>
         {
@@ -54,7 +78,7 @@ internal static class GitBuildLiveChecks
             vm.HistoryReceiptPlan == vm.BuildReceiptPlan || (await client.ListBuildCredentialsAsync(ct)).Count != 0 ||
             (await client.ListBuildHistoryAsync(ct)).Count != 0) return 75;
         GC.KeepAlive(picker);
-        Console.WriteLine("PASS Desktop Git picker removed fixture credential and history and checked separate receipts");
+        Console.WriteLine("PASS Desktop Git picker revoked two grants before online removal and checked separate receipts");
         return 0;
     }
 }

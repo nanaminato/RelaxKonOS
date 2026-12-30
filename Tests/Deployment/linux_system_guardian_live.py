@@ -2597,6 +2597,15 @@ def verify_custom_deployment_root():
 
                 def verify(stage):
                     assert stage == 'desktop'
+                    db = sqlite3.connect('file:/var/lib/relaxkonos/server/relaxkonos.db?mode=ro', uri=True)
+                    try:
+                        rows = db.execute("SELECT resource, state, length(document) FROM business_uninstall_grants").fetchall()
+                        assert sorted(rows) == [
+                            ('git.credentials.' + fixture['credentials'][0]['id'].replace('-', ''), 2, 0),
+                            ('git.history.' + operation['id'].replace('-', ''), 2, 0)]
+                    finally:
+                        db.close()
+                    print('PASS Desktop Git handoff selected both records and closed with both grants revoked and documents cleared')
                     result = json.loads(ledger.read_bytes())
                     assert not result['credentials'] and not result['builds']
                     credential, = result['credentialRemovals']

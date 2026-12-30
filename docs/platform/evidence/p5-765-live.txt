@@ -1,0 +1,17 @@
+PASS verified systemd runner
+PASS starting LinuxSystem private Git desktop
+PASS Desktop Git picker revoked two grants before online removal and checked separate receipts
+PASS LinuxSystem authenticated Git build credential stored protected, absent from reset profile and preserved before shutdown
+PASS Desktop Git handoff selected both records and closed with both grants revoked and documents cleared
+PASS LinuxSystem desktop Git credential and history receipts matched disk, reopened after restart, old key refused
+PASS Core registered custom deployment root, retained after config reset, rejected purge before stop
+PASS LinuxSystem registered Nginx site survived reset and blocked purge with Core and Guardian unchanged
+PASS LinuxSystem previous Compose source after reset blocked purge before Core and Guardian shutdown
+PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem registered storage and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed
