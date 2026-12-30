@@ -723,15 +723,17 @@ if ($LASTEXITCODE -ne 0) { throw 'Unable to protect managed certificate storage.
 # the Server service SID needs Modify so first installation does not fail before that boundary.
 # Synchronous CreateFile handles require Synchronize alongside ReadAttributes on each ancestor.
 # Neither right inherits to children or grants permission to list the proxy root.
-& icacls $proxyData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') ("*" + $subscriptionSid + ':(RA,S)') | Out-Null
+& icacls $proxyData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') ("*" + $subscriptionSid + ':(RA,S)') ("*" + $expirySid + ':(RA,S)') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Cannot protect proxy root.' }
 foreach ($relative in @('state','config','state\inbound','config\inbound','expiry-audit')) {
     $path = Join-Path $proxyData $relative
     if (-not (Test-Path -LiteralPath $path)) { New-Item -ItemType Directory -Path $path | Out-Null }
     $item = Get-Item -LiteralPath $path -Force
     if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe proxy expiry directory.' }
-    if ($relative -in @('state','config')) { continue }
-    & icacls $path /grant:r ("*" + $expirySid + ':(OI)(CI)M') | Out-Null
+    # The expiry SID pins each ancestor of the inbound ledger and head.
+    # Ancestor metadata access must never propagate to sibling records.
+    $rights = if ($relative -in @('state','config')) { '(RA,S)' } else { '(OI)(CI)M' }
+    & icacls $path /grant:r ("*" + $expirySid + ':' + $rights) | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot grant access to proxy expiry storage.' }
 }
 # Keep controller and inbound data out of the worker's write scope.

@@ -2,7 +2,7 @@
 
 Linux 系统版卸载时，桌面 SSH 预览单独列出代理到期服务。卸载器会在停服前核对服务标记、文件权限、运行账号及实际进程的可执行文件和参数。无法证明归属，或仍有依赖到期处理的受管 sing-box 注册时，卸载会被阻止。
 
-Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `RelaxKonOSProxyExpiry` 独立启动 `proxy-expiry-worker`，无 HTTP 监听器，按秒检查到期索引。它使用既有密钥环、受保护的发布记录、审计和本地 Helper，不创建替代密钥。Core 与工作进程在同一状态目录使用跨进程互斥，进入后重新读取授权与原事务。凭据标识重复、值不符、停用或入站授权缩减时不能继续使用旧授权。发布后回复不确定须以原操作回执和实际摘要核对。
+Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `RelaxKonOSProxyExpiry` 独立启动 `proxy-expiry-worker`，无 HTTP 监听器，按秒检查到期索引。它使用既有密钥环、受保护的发布记录、审计和本地 Helper，不创建替代密钥。Windows 安装器为到期服务 SID 在 `Proxy`、`Proxy\state` 和 `Proxy\config` 上单独授予不继承的 `ReadAttributes` 和 `Synchronize`，供读取账本和授权头时逐层固定父目录。这三项授权不允许列目录或读取其他文件。写入范围仍限于两个入站子目录和到期审计目录。Core 与工作进程在同一状态目录使用跨进程互斥，进入后重新读取授权与原事务。凭据标识重复、值不符、停用或入站授权缩减时不能继续使用旧授权。发布后回复不确定须以原操作回执和实际摘要核对。
 
 管理端读取、导出、签发订阅和提交队列操作时，如果入站台账缺失对应授权头、与授权头不匹配、无法解密或无法解析，返回 HTTP 409 和 `proxy_server.recovery_required`。当台账和授权头同时缺失，但任一目录仍有卸载封存文件（.uninstall），或台账目录留有到期索引（.expiry 或 .expiry.new）时，读取、到期调度和写入均要求恢复。[两种系统版的恢复与清空检查](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-uninstall-494)已验证残留文件得到保留。恢复时应核对原安装身份、原始台账与授权头，不能用封存候选自行重建凭据。匿名订阅下载仍统一返回 404。恢复前核对服务状态和最近可信的授权头，确认原安装密钥可用。不要用旧备份覆盖当前授权头。即使一同带上源密钥环，另一实例也不能使用复制的加密台账、到期索引和授权头。
 

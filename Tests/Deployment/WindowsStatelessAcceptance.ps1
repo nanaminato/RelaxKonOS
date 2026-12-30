@@ -230,6 +230,19 @@ function Assert-Health {
 }
 function Assert-SubscriptionPermissions([string]$Server, [string]$Root) {
     $sid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSSubscriptionRefresh')).Translate([Security.Principal.SecurityIdentifier])
+    $expiry = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSProxyExpiry')).Translate([Security.Principal.SecurityIdentifier])
+    foreach ($entry in 'Proxy','Proxy\state','Proxy\config','Proxy\config\profiles','Proxy\logs','Proxy\engines') {
+        $acl = Get-Acl -LiteralPath (Join-Path $Root $entry)
+        $rules = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
+            Where-Object { $_.IdentityReference -eq $expiry })
+        if ($entry -in 'Proxy','Proxy\state','Proxy\config') {
+            if ($rules.Count -ne 1 -or $rules[0].AccessControlType -ne 'Allow' -or $rules[0].IsInherited -or
+                $rules[0].InheritanceFlags -ne 'None' -or $rules[0].PropagationFlags -ne 'None' -or
+                $rules[0].FileSystemRights -ne [Security.AccessControl.FileSystemRights]'ReadAttributes, Synchronize') {
+                throw "Unexpected expiry SID rights for $entry."
+            }
+        } elseif ($rules.Count) { throw "Expiry SID has unexpected access to $entry." }
+    }
     $ancestor = Get-Acl -LiteralPath (Join-Path $Root 'Proxy')
     $top = @($ancestor.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) |
         Where-Object { $_.IdentityReference -eq $sid })
@@ -3397,6 +3410,81 @@ function Test-BusinessOrder {
     if ((Test-Path -LiteralPath $probe) -or (Compare-Object $before $after)) { throw 'Coordinator changed the host.' }
     Write-Output 'PASS WindowsSystem coordinator refused category inversions and repeated record before inventory or stop'
 }
+# Independent calculation over this fixture's ciphertext. Only the installed
+# services can authenticate it under their service SIDs and original key ring.
+function Get-InboundFixtureReference {
+    $ledger = Join-Path $data 'Proxy\state\inbound\proxy-server.protected'
+    $head = Join-Path $data 'Proxy\config\inbound\proxy-server.head'
+    $hex = (Get-FileHash -LiteralPath $ledger).Hash + (Get-FileHash -LiteralPath $head).Hash
+    return 'RK-INBOUND-1-' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Convert]::FromHexString($hex)))
+}
+
+function Test-InboundServiceCheckpoint([string]$Earlier) {
+    $units = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry')
+    $keys = @{}
+    foreach ($unit in $units) {
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$unit"
+        $service = Get-CimInstance Win32_Service -Filter "Name='$unit'"
+        if ($service.StartName -ne 'NT AUTHORITY\LocalService' -or $service.State -ne 'Running' -or
+            (Get-Item -LiteralPath $key).GetValueNames() -contains 'Environment') { throw 'Unexpected service registration.' }
+        $keys[$unit] = $key
+    }
+    Stop-Service RelaxKonOSGuardian
+    Stop-Service -Name $units
+    $latest = Get-InboundFixtureReference
+    if ($Earlier -cnotmatch '^RK-INBOUND-1-[0-9A-F]{64}$' -or $Earlier -ceq $latest) { throw 'Expected a different reference.' }
+    $scm = (Get-Process -Name services).Id
+    foreach ($unit in $units) {
+        $source = 'checkpoint-' + [guid]::NewGuid().ToString('N')
+        # Windows can truncate the image name in process trace events.
+        # Match the service manager's child to its own termination by PID.
+        $filter = "ProcessName LIKE 'RelaxKonOS.Ser%'"
+        $null = Register-CimIndicationEvent -SourceIdentifier $source -Query (
+            "SELECT * FROM Win32_ProcessStopTrace WHERE $filter AND ExitStatus=66")
+        try {
+            $null = Register-CimIndicationEvent -SourceIdentifier "$source-start" -Query (
+                "SELECT * FROM Win32_ProcessStartTrace WHERE $filter AND ParentProcessID=$scm")
+            New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value @(
+                "RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$Earlier") | Out-Null
+            try {
+                try { Start-Service $unit -ErrorAction Stop } catch [Microsoft.PowerShell.Commands.ServiceCommandException] {}
+                $spawn = Wait-Event -SourceIdentifier "$source-start" -Timeout 12
+                $stopped = Wait-Event -SourceIdentifier $source -Timeout 12
+                if (!$spawn -or !$stopped -or $stopped.SourceEventArgs.NewEvent.ExitStatus -ne 66 -or
+                    $stopped.SourceEventArgs.NewEvent.ProcessID -ne $spawn.SourceEventArgs.NewEvent.ProcessID -or
+                    (Get-Service $unit).Status -ne 'Stopped' -or (Get-InboundFixtureReference) -cne $latest) {
+                    throw 'Service did not refuse the earlier generation.'
+                }
+                Write-Output "PASS WindowsSystem $unit refused stale recovery reference with exit 66 and preserved current files"
+            } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
+        } finally {
+            Unregister-Event -SourceIdentifier "$source-start" -ErrorAction SilentlyContinue
+            Remove-Event -SourceIdentifier "$source-start" -ErrorAction SilentlyContinue
+            Unregister-Event -SourceIdentifier $source
+            Remove-Event -SourceIdentifier $source -ErrorAction SilentlyContinue
+        }
+    }
+    $running = @{}
+    foreach ($unit in $units) {
+        New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value @(
+            "RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$latest") | Out-Null
+        try {
+            Start-Service $unit
+            $running[$unit] = (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId
+        } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
+    }
+    Start-Service RelaxKonOSGuardian
+    for ($attempt=0; $attempt -lt 40; $attempt++) {
+        try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+    }
+    Assert-Health
+    foreach ($unit in $units) {
+        if (!$running[$unit] -or $running[$unit] -ne (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId -or
+            (Get-Item -LiteralPath $keys[$unit]).GetValueNames() -contains 'Environment') { throw 'Unexpected restart or test environment.' }
+    }
+    Write-Output 'PASS WindowsSystem installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health'
+}
+
 function Test-InboundCredentialUninstall {
     if ($ExerciseInboundUninstallOnly) { Test-BusinessOrder }
     function Invoke-Draft([string]$method, [string]$route, [hashtable]$body, [string]$problem = '', [guid]$key = [guid]::NewGuid()) {
@@ -3761,6 +3849,7 @@ function Test-InboundCredentialUninstall {
             if ($accepted.principalId -ne $target.id -or $accepted.planId -cne $review.planId) { throw 'Wrong principal grant.' }
         }
         if ($ExerciseInboundUninstallOnly) {
+            $preHandoffReference = Get-InboundFixtureReference
             $selectedLeaf = Offer-Leaf $free
             $certificateOptions = @{CertificateAuthorizations=$selectedLeaf.authorizationId}
             Assert-Blocked @{CertificateAuthorizations=$stale.authorizationId;InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
@@ -4117,6 +4206,7 @@ function Test-InboundCredentialUninstall {
             Write-Output 'PASS WindowsSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall'
         } finally { $http.Dispose() }
     }
+    if ($ExerciseInboundUninstallOnly) { Test-InboundServiceCheckpoint $preHandoffReference }
     if ($InboundDraft) { Complete-InboundRetirement; return }
     # End product verification before disposing of the isolated, synthetic ledger.
     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null

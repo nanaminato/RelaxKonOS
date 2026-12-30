@@ -362,7 +362,7 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 2. 恢复时从独立保管方取回最新参照，在启动任何服务前执行 `RelaxKonOS.Server inbound-checkpoint verify < checkpoint.trusted`。示例重定向适用于 Bash 或 Windows 的 cmd.exe，Windows 程序名加 `.exe`。保留原始字节，格式为 ASCII 前缀 `RK-INBOUND-1-`、64 个大写十六进制字符和一个 LF。不要经过文本管道或编辑器转换。
 3. 核对成功返回 0，不输出业务数据。64 表示参数或重定向错误，66 表示未能确认一致，可能是记录缺失、状态未完成、密钥或版本不匹配。非零退出、参照不可信或无法证明它是最新版本时，保持隔离，调查撤销与发布记录。不要在恢复目标上重新导出作为参照。核对一致后仍要检查运行引擎及当前到期情况，再恢复流量。
 
-[Linux 系统版实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-checkpoint-672)使用服务账号和组、原 HOME 及实例 ID 即可，核对不需要传入 JWT 或 Helper 秘密。Windows 安装器将配置和入站目录访问权授给专用服务 SID，仅以普通 LocalService 运行缺少该权限，管理员会话也不能代替服务密钥环。Windows 服务身份的执行路径仍待验证，不要放宽目录权限。该步骤由管理员执行，服务启动时不会自动联系外部保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
+[Linux 系统版实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-checkpoint-672)使用服务账号和组、原 HOME 及实例 ID 即可，核对不需要传入 JWT 或 Helper 秘密。Windows 安装器将配置和入站目录访问权授给专用服务 SID，仅以普通 LocalService 运行缺少该权限，管理员会话也不能代替服务密钥环。Windows 服务身份的执行路径仍待验证，不要放宽目录权限。Windows 系统版安装和保留重装期间，安装器仅向到期服务 SID 增加 `Proxy`、`Proxy\state` 与 `Proxy\config` 三个目录本身的读取属性和同步权限，供服务逐层核对路径。这些权限不继承到其他文件或子目录。核对步骤由管理员执行，服务启动时不会自动联系外部保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
 
 ### 恢复期间在两个服务启动前核对
 
