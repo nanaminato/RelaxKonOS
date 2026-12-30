@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.WebServers;
 
 namespace RelaxKonOS.Server.WebServer;
@@ -42,12 +43,37 @@ internal sealed partial class WebServerOperationStore
         await _gate.WaitAsync(ct);
         try
         {
-            RequireReady();
+            // A failed ledger load already retained its recovery lease. Do
+            // not reopen admission or turn that module failure into a Core
+            // startup failure in the next hosted service.
+            if (!_ready) return;
             pending = _operations.Values.Where(item => item.Publication is { Outcome: "unconfirmed" }
                 && item.PublicationCheckpoint != null).ToArray();
         }
         finally { _gate.Release(); }
 
+        if (pending.Length == 0) return;
+        using var work = await AdmitPublicationAsync(ct);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Token);
+        try
+        {
+            await ReconcilePendingPublicationsAsync(pending, reconcile, linked.Token);
+        }
+        catch (OperationCanceledException) when (linked.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            await _gate.WaitAsync(CancellationToken.None);
+            try { _ready = false; }
+            finally { _gate.Release(); }
+            work.Fail(error);
+            _logger.LogError(error, "Nginx publication recovery failed. Web-server operation admission remains closed.");
+        }
+    }
+
+    private async Task ReconcilePendingPublicationsAsync(PersistedOperation[] pending,
+        Func<string, Guid, bool, PublicationCheckpoint, CancellationToken, Task<NginxPublicationResult?>> reconcile,
+        CancellationToken ct)
+    {
         foreach (var item in pending)
         {
             ct.ThrowIfCancellationRequested();

@@ -12,12 +12,8 @@ namespace RelaxKonOS.Server.WebServer;
 internal sealed class NginxPublicationRecovery(WebServerOperationStore operations,
     NginxWebServerManager manager) : IHostedService
 {
-    public async Task StartAsync(CancellationToken cancellationToken)
-    {
-        using var work = await operations.AdmitPublicationAsync(cancellationToken);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, work.Token);
-        await operations.RecoverPublicationsAsync(manager.RecoverPublicationAsync, linked.Token);
-    }
+    public Task StartAsync(CancellationToken cancellationToken) =>
+        operations.RecoverPublicationsAsync(manager.RecoverPublicationAsync, cancellationToken);
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

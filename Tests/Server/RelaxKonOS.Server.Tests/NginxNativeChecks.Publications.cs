@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.WebServer.Native;
@@ -66,8 +67,8 @@ internal static partial class NginxNativeChecks
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "memory" }).Build();
         var keys = new EphemeralDataProtectionProvider();
-        WebServerOperationStore Open(IDataProtectionProvider? provider = null) => new(host, new HostOperationJournal(host, config),
-            NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases(), publicationKeys: provider ?? keys);
+        WebServerOperationStore Open(IDataProtectionProvider? provider = null, TestResidentBackgroundLeases? leases = null) => new(host, new HostOperationJournal(host, config),
+            NullLogger<WebServerOperationStore>.Instance, leases ?? new TestResidentBackgroundLeases(), publicationKeys: provider ?? keys);
         var ledger = Path.Combine(root, "data", "webserver-operations.json");
         var actor = new string('a', 64);
         var foreign = new string('b', 64);
@@ -150,7 +151,33 @@ internal static partial class NginxNativeChecks
                 "Untrusted key or substituted actor started recovery.");
             await store.StopAsync(default);
         }
+        async Task AssertClosed(WebServerOperationStore store)
+        {
+            try
+            {
+                await store.PendingPublicationAsync("instance", actor, default);
+                throw new InvalidOperationException("Exposed state from a failed recovery.");
+            }
+            catch (ModuleUnavailableException) { }
+        }
+        var failedSave = new TestResidentBackgroundLeases();
         await File.WriteAllTextAsync(ledger, sealedLedger);
+        using (var store = Open(leases: failedSave))
+        {
+            await store.StartAsync(default);
+            var temporary = Directory.CreateDirectory(ledger + ".tmp");
+            try
+            {
+                await store.RecoverPublicationsAsync((_, op, _, checkpoint, _) =>
+                    Task.FromResult<NginxPublicationResult?>(new(op, checkpoint.SiteId, null, true)), default);
+                await AssertClosed(store);
+                TestAssert.Assert(failedSave is { Active: 1, RecoveryRequired: 1 } &&
+                    !WebServerOperationStore.SettledForPurge(ledger, out _),
+                    "Failed publication receipt persistence must retain recovery ownership.");
+            }
+            finally { temporary.Delete(); }
+        }
+        // Reopen the actual ledger left by the failed write.
         using (var store = Open())
         {
             await store.StartAsync(default);
@@ -176,5 +203,15 @@ internal static partial class NginxNativeChecks
             "Ledger contains no signed command or site content.");
         await File.WriteAllTextAsync(ledger, json.Replace("committed", "unconfirmed"));
         TestAssert.Assert(!WebServerOperationStore.SettledForPurge(ledger, out _), "Contradictory receipts block purge.");
+        var failedLoad = new TestResidentBackgroundLeases();
+        using (var store = Open(leases: failedLoad))
+        {
+            await store.StartAsync(default);
+            await store.RecoverPublicationsAsync(Inspect, default);
+            await AssertClosed(store);
+            TestAssert.Assert(failedLoad is { Active: 1, Acquired: 1, RecoveryRequired: 1 } && visits == 1,
+                "Invalid ledger must not acquire a second lease or inspect a site.");
+        }
+        Console.WriteLine("PASS bad ledger and failed publication receipt write isolated with recovery ownership retained");
     }
 }
