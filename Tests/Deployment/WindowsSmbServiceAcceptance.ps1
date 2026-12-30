@@ -421,7 +421,7 @@ function Invoke-InstallationHandoff([pscredential]$Credential) {
     } finally {
         $headers.Authorization = $previous
         Invoke-FixtureRequest 'auth/logout' @{refreshToken=$firstRefresh} 204
-        Invoke-FixtureRequest $active $null 403
+        Invoke-FixtureRequest $active $null 401
         Write-Output 'PASS expired original session denied active operation lookup.'
     }
 }

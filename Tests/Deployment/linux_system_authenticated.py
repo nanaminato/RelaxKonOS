@@ -739,7 +739,7 @@ if sys.argv[3:] == ["--proxy-activation"]:
                 token = refreshed["accessToken"]
                 read_only(operation)
                 api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
-                api("proxy-server/operations/" + operation, expected=(401, 403))
+                api("proxy-server/operations/" + operation, expected=401)
                 token = session["accessToken"]
                 assert export(live, 200)["content"].startswith("vless://")
                 print("PASS proxy handover, former controller and refresh denied restart and export, logout denied receipt")
@@ -1953,7 +1953,7 @@ if sys.argv[3:] == ["--tunnel-roles"]:
         token = refreshed["accessToken"]
         check_role(False)
         api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
-        api(route, expected=(401, 403))
+        api(route, expected=401)
         token = owner["accessToken"]
         check_role(True)
         print("PASS FRPC configured state without token after handover and refresh, logout revoked reads, successor retained access")
@@ -2051,7 +2051,7 @@ if sys.argv[3:] in (["--recovery-roles"], ["--recovery-roles", "--bookmark-remov
     ]
 
     def verify_settings(*, controller=False, revoked=False):
-        denied = (401, 403) if revoked else 403
+        denied = 401 if revoked else 403
         for route in (browser, registry + "/keys?scope=workspace&path=Workspace",
                       registry + "/summary", app_settings,
                       workspace + "/preferences", workspace + "/terminal-settings",
@@ -2100,10 +2100,10 @@ if sys.argv[3:] in (["--recovery-roles"], ["--recovery-roles", "--bookmark-remov
     if removal:
         observer_denied()
     api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
-    observe((401, 403))
+    observe(401)
     verify_settings(revoked=True)
-    check_webserver_observer((401, 403))
-    transfers((401, 403))
+    check_webserver_observer(401)
+    transfers(401)
     print("PASS refreshed observer denied all eight transfers, logout revoked reads")
     token = second["accessToken"]
     observe()
@@ -2136,10 +2136,10 @@ if sys.argv[3:] in (["--recovery-roles"], ["--recovery-roles", "--bookmark-remov
         assert api(bookmarks) == []
         print("PASS concurrent bookmark confirmations returned 200 and 409, two removed once and replay rejected")
     api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
-    observe((401, 403))
+    observe(401)
     verify_settings(revoked=True)
-    check_webserver_observer((401, 403))
-    transfers((401, 403))
+    check_webserver_observer(401)
+    transfers(401)
     print("PASS active controller reached recovery key checks and lost access after logout")
     print("PASS Browser settings, bookmarks and history followed handoff, refresh and both logouts")
     print("PASS Web Server observations survived handoff and refresh, management and both previews forbidden, both logouts revoked access")
@@ -2192,7 +2192,7 @@ if sys.argv[3:] == ["--docker-handover"]:
 
     def revoked():
         for route in observations:
-            api(route, expected=(401, 403))
+            api(route, expected=401)
 
     first = sign_in("System acceptance observer")
     outstanding = {"first": first}
@@ -2294,9 +2294,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         del outstanding["second"]
         revoked()
         print("PASS logout of both sessions revoked", len(observations), "observation routes")
-        api("docker/containers/" + missing, expected=(401, 403))
-        api(engine_path + "review", restart, expected=(401, 403))
-        api(engine_receipt, expected=(401, 403))
+        api("docker/containers/" + missing, expected=401)
+        api(engine_path + "review", restart, expected=401)
+        api(engine_receipt, expected=401)
         print("PASS engine reviews and receipt scope across control transfer, refresh and logout")
         print("PASS active controller reached Docker inspect, logout revoked management")
     finally:
@@ -2902,7 +2902,7 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
         print("PASS system Guardian journal and Core heartbeat checkpoint", flush=True)
 if not sys.argv[3:]:
     api("auth/logout", dict(refreshToken=acceptance_session["refreshToken"]), expected=204)
-    api("event-alerts/alerts", expected=(401, 403))
+    api("event-alerts/alerts", expected=401)
     print("PASS system acceptance logout revoked observation", flush=True)
 if failures:
     sys.exit("Failed: " + ", ".join(failures))
