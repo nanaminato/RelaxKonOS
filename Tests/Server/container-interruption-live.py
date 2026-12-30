@@ -1141,7 +1141,7 @@ def manual_resolution():
     print('PASS missing Engine acknowledgement, Core kill, owner and session checks, drift, resolution, encrypted receipt, no replay', operation)
 
 
-def replace_private_daemon(*, before_start=None):
+def replace_private_daemon(*, before_start=None, keep_waitable=False):
     global daemon
     if engine_test:
         assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
@@ -1156,7 +1156,15 @@ def replace_private_daemon(*, before_start=None):
     previous = daemon.pid
     argv = daemon.args
     daemon.terminate()
-    assert daemon.wait(timeout=30) == 0
+    if keep_waitable:
+        # Leave the group leader waitable. The OS still recognizes the old
+        # PID, even though Docker has shut down and released its data root.
+        deadline = time.monotonic() + 30
+        while not exited_waitable(daemon):
+            assert time.monotonic() < deadline, 'private dockerd shutdown timeout'
+            time.sleep(.1)
+    else:
+        assert daemon.wait(timeout=30) == 0
     if before_start:
         before_start()
     daemon = subprocess.Popen(argv, stdout=log, stderr=log)
@@ -1171,7 +1179,17 @@ def replace_private_daemon(*, before_start=None):
     raise TimeoutError('Replacement private Docker daemon')
 
 
-def divergent_resolution():
+def exited_waitable(process):
+    status = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    if status is None:
+        return False
+    assert status.si_code == os.CLD_EXITED and status.si_status == 0 and status.si_pid == process.pid
+    os.kill(process.pid, 0)
+    return True
+
+
+def divergent_resolution(keep_waitable=False):
+    global core
     assert engine_test or (private and daemon.poll() is None)
     base = 'docker/resolutions/'
     def lose(resource, path, change):
@@ -1200,7 +1218,25 @@ def divergent_resolution():
     for row in (target, volume):
         api(base + 'review', row, 409)
     assert purge_status() == 66
-    replace_private_daemon()
+    retained = None
+    if keep_waitable:
+        assert private and not engine_test
+        core.kill()
+        core.wait(timeout=15)
+        core = launch()
+        assert purge_status() == 66
+        for row in (target, volume):
+            api(base + 'review', row, 409)
+        print('PASS Core restart with original daemon alive retains both review and purge barriers')
+        retained = daemon
+    replace_private_daemon(keep_waitable=keep_waitable)
+    if retained:
+        assert exited_waitable(retained)
+        core.kill()
+        core.wait(timeout=15)
+        core = launch()
+        assert purge_status() == 66
+        print('PASS original dockerd clean exit remains waitable and visible across Core restart')
     stale = api(base + 'review', target)
     assert stale['change']['effect'] == 'diverged' and stale['change']['observedName'] == 'rk-external'
     unchanged = api(base + 'review', volume)
@@ -1223,10 +1259,17 @@ def divergent_resolution():
                                problemCode='docker.current_state_accepted')
         assert api(path + 'operations/' + row['operationId']) == receipt
         assert api(path + 'apply', dict(review=original, confirmed=True)) == receipt
+        if row == target:
+            assert api(base + 'pending') == [volume] and purge_status() == 66
         print('PASS', row['resource'], effect, 'accepted without retry', row['operationId'])
+    assert api(base + 'pending') == []
     assert docker('inspect', '--format', '{{.Id}}', 'rk-external-again') == subject
     assert 'rk-removed' not in docker('volume', 'ls', '-q').splitlines()
     assert purge_status() == 0
+    if retained:
+        assert exited_waitable(retained)
+        assert retained.wait(timeout=2) == 0
+        print('PASS container and volume accepted with old PID still present, no replay, purge released only after both receipts')
     docker('rm', subject)
     print('PASS daemon change required, second turnover, forged effect and changed facts invalidate review')
 
@@ -1768,6 +1811,13 @@ try:
             subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
                            stdout=subprocess.DEVNULL, timeout=30, check=True)
             resolution_clients()
+        raise SystemExit(0)
+    if private and os.environ.get('RK_PRIVATE_EXIT') == '1':
+        assert not engine_test and not plugin and daemon.poll() is None
+        assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+        subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
+                       stdout=subprocess.DEVNULL, timeout=30, check=True)
+        divergent_resolution(keep_waitable=True)
         raise SystemExit(0)
     if private and os.environ.get('RK_PRIVATE_BUILDS') == '1':
         image_build()

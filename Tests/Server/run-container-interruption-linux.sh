@@ -12,6 +12,9 @@ nspawn=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $release/server/RelaxKonOS.Server && -x $release/privileged-helper/RelaxKonOS.PrivilegedHelper ]]
 [[ ${3:-} == --private-ledgers || -x /usr/bin/docker ]]
 case ${3:-} in
+    --private-exit)
+        [[ $# == 3 && -x /usr/bin/dockerd ]]
+        engine_args=(--capability=CAP_NET_ADMIN --setenv=RK_PRIVATE_RESOURCES=1 --setenv=RK_PRIVATE_EXIT=1) ;;
     --private-ledgers) engine_args=(--setenv=RK_PRIVATE_LEDGERS=1) ;;
     --private-engine) [[ -x /usr/bin/dockerd ]]; engine_args=(--capability=CAP_NET_ADMIN,CAP_SYS_PTRACE) ;;
     --private-resources|--private-volumes|--private-builds|--private-storage|--private-deployment-alerts|--private-deployment-volumes|--private-deployment-secrets|--private-deployment-template|--private-deployment-compose|--private-deployment-compose-removal|--private-deployment-removal|--private-deployment-handoff|--private-deployment-sites|--private-deployment-detach|--private-deployment-tls)

@@ -1,3 +1,4 @@
+using Microsoft.Win32.SafeHandles;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 
@@ -9,6 +10,20 @@ internal sealed record DockerProcessStamp(Guid Boot, string Namespace, int Pid)
 {
     [DllImport("libc", EntryPoint = "kill", SetLastError = true)]
     private static extern int ProbeProcess(int pid, int signal);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PollDescriptor
+    {
+        public int Descriptor;
+        public short Events;
+        public short ReturnedEvents;
+    }
+
+    [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
+    private static extern long PidfdOpen(long number, int pid, uint flags);
+
+    [DllImport("libc", EntryPoint = "poll", SetLastError = true)]
+    private static extern int Poll(ref PollDescriptor descriptor, nuint count, int milliseconds);
 
     internal static DockerProcessStamp? Capture(Socket socket) => Read(socket);
     internal static DockerProcessStamp? RunningService() => Read(null);
@@ -67,8 +82,24 @@ internal sealed record DockerProcessStamp(Guid Boot, string Namespace, int Pid)
             Pid <= 1 || current.Pid <= 1 || ProbeProcess(current.Pid, 0) != 0 && Marshal.GetLastPInvokeError() != 1)
             return false;
         if (Boot != current.Boot) return true;
-        // A changed namespace, permission failure, zombie or reused PID is insufficient.
-        return Namespace == current.Namespace && Pid != current.Pid &&
-            ProbeProcess(Pid, 0) == -1 && Marshal.GetLastPInvokeError() == 3; // ESRCH
+        if (string.IsNullOrEmpty(Namespace) || Namespace != current.Namespace || Pid == current.Pid) return false;
+        if (ProbeProcess(Pid, 0) == -1)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            if (error == 3) return true; // ESRCH
+            if (error != 1) return false; // EPERM alone proves nothing.
+        }
+
+        // A parent may keep the exited daemon waitable. A process pidfd (no
+        // PIDFD_THREAD) reports POLLIN only after the entire group exits.
+        // Never infer exit from a dead leader, a timeout or an inaccessible PID.
+        if (RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64)) return false;
+        var fd = PidfdOpen(434, Pid, 0);
+        if (fd < 0) return false;
+        using var handle = new SafeFileHandle((nint)fd, ownsHandle: true);
+        var descriptor = new PollDescriptor { Descriptor = checked((int)fd), Events = 1 };
+        var ready = Poll(ref descriptor, 1, 0);
+        GC.KeepAlive(handle);
+        return ready == 1 && descriptor.ReturnedEvents is 1 or 17; // POLLIN with optional POLLHUP
     }
 }
