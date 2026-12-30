@@ -12,7 +12,7 @@
     "proxy.uninstall_profile": "Inactive profile  {0} (revision {2})\n{1}",
     "proxy.uninstall_subscription": "Subscription  {2}  {0}\nLinked profile  {1}",
     "proxy.uninstall_orphan": "Orphaned subscription  {0}\nMissing profile  {1}",
-    "proxy.uninstall_pick": "System installations only. Select up to 16 records in removal order. Reviewing keeps all records intact.",
+    "proxy.uninstall_pick": "Select up to 16 records in removal order. Reviewing keeps all records intact.",
     "proxy.uninstall_review": "Review selection ({0}/16)",
     "proxy.uninstall_reveal": "Show one-time codes",
     "proxy.uninstall_revoke": "Close and request revocation",

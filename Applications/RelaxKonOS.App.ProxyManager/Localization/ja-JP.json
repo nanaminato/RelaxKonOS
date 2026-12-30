@@ -12,7 +12,7 @@
     "proxy.uninstall_profile": "停止中のプロファイル  {0}（リビジョン {2}）\n{1}",
     "proxy.uninstall_subscription": "購読  {2}  {0}\n関連プロファイル  {1}",
     "proxy.uninstall_orphan": "リンク切れの購読  {0}\n見つからないプロファイル  {1}",
-    "proxy.uninstall_pick": "システム版のみ。削除順に最大 16 件を選択します。確認時点では削除されません。",
+    "proxy.uninstall_pick": "削除順に最大 16 件を選択します。確認時点では削除されません。",
     "proxy.uninstall_review": "選択を確認（{0}/16）",
     "proxy.uninstall_reveal": "ワンタイムコードを表示",
     "proxy.uninstall_revoke": "閉じて取り消しを要求",

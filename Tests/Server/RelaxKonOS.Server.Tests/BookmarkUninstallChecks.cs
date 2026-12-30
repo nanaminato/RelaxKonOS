@@ -214,8 +214,9 @@ internal static class BookmarkUninstallChecks
             var b = Add();
             var list = $"{a.AuthorizationId},{b.AuthorizationId}";
             var rows = new OfflineBusinessRemoval(directory, list, false);
-            TestAssert.True(rows.Inspect(true) == null && !OfflineBusinessRemoval.ValidSelection(list, ServerInstallMode.LinuxUser) &&
-                !OfflineBusinessRemoval.ValidSelection($"{list},{a.AuthorizationId}", ServerInstallMode.WindowsSystem), "Require sealed, distinct system approvals.");
+            TestAssert.True(rows.Inspect(true) == null && OfflineBusinessRemoval.ValidSelection(list, ServerInstallMode.WindowsUser) &&
+                !OfflineBusinessRemoval.ValidSelection(list, ServerInstallMode.LinuxUser) &&
+                !OfflineBusinessRemoval.ValidSelection($"{list},{a.AuthorizationId}", ServerInstallMode.WindowsSystem), "Require sealed, distinct proxy approvals in an eligible installation.");
             batch.StoppedAsync(default).GetAwaiter().GetResult();
             var targets = rows.Inspect(true)!.Select(g => new UninstallBusinessDataDescriptor(
                 g.Resource, file, "relaxkonos.proxy", g.Revision, g.Revision, false, true, [])).ToArray();

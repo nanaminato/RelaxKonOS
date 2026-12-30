@@ -14,7 +14,7 @@ public static partial class ProxyEndpoints
     private static string UninstallScope(string scope) => "uninstall/" + scope;
 
     private static BusinessUninstall? ProxyHandoff(HttpContext context) =>
-        context.RequestServices.GetService<IServerModeResolver>()?.Mode == ServerMode.System
+        context.RequestServices.GetService<IServerModeResolver>()?.Supports(ServerHostFeature.Proxy) == true
             ? context.RequestServices.GetService<BusinessUninstall>() : null;
 
     private static void MapProxyUninstallEndpoints(IEndpointRouteBuilder app)

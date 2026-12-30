@@ -60,7 +60,7 @@ if ($HistoryAuthorization) {
     $approvalIds += $HistoryAuthorization
 }
 if ($ProxyAuthorizations) {
-    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $ProxyAuthorizations.Length -gt 1631 -or
+    if ($ResumePlan -or $ProxyAuthorizations.Length -gt 1631 -or
         $ProxyAuthorizations -cnotmatch '\A(prf|sub)-[0-9a-f]{32}-[0-9a-f]{64}(,(prf|sub)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid proxy approvals or uninstall mode.'
     }

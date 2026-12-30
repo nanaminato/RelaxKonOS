@@ -189,7 +189,7 @@
     <string name="mihomo_profile_removal_audit_incomplete">記録を削除しましたが、最終監査ログを書き込めませんでした。</string>
     <string name="mihomo_handoff">アンインストール時に削除</string>
     <string name="mihomo_handoff_missing">関連プロファイルなし</string>
-    <string name="mihomo_handoff_choose">システム版専用。削除順に最大 16 件選択してください。</string>
+    <string name="mihomo_handoff_choose">削除順に最大 16 件選択してください。</string>
     <string name="mihomo_handoff_empty">選択可能な記録がありません。使用中のプロファイルと購読の関連を確認してください。</string>
     <string name="mihomo_handoff_review">確認（%1$d）</string>
     <string name="mihomo_handoff_confirm">%1$s までに順番を確認してください。ホストのアンインストール時に暗号化済み購読 URL を含む次の記録が完全に削除されます。発行すると以前のコードが無効になります。記録は今すぐ削除されません。</string>
@@ -200,5 +200,5 @@
     <string name="mihomo_handoff_close">閉じて取り消す</string>
     <string name="mihomo_handoff_unknown">承認状態が不明です。ホストの受領記録を確認し、期限が切れるまでお待ちください。</string>
     <string name="mihomo_handoff_revoked">発行済みのコードを取り消しました。</string>
-    <string name="mihomo_handoff_blocked">確認できません。システム版、制御権限、タスクと参照を確認し、更新してください。</string>
+    <string name="mihomo_handoff_blocked">確認できません。インストールモード、制御権限、タスクと参照を確認し、更新してください。</string>
 </resources>

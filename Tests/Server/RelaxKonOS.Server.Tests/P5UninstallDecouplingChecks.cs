@@ -378,10 +378,13 @@ internal static class P5UninstallDecouplingChecks
             Personal([bookmarks, history, ..backups[..14], Code("cps"), Code("dpl")]) &&
             !Personal([..backups, Code("dpl")]) && !Personal(Code("dpl"), Code("dpl", 2)) &&
             !Personal(Code("dpl"), Code("cps")) &&
-            selection.Except([bookmarks, history, Code("bdf"), Code("cps"), Code("dpl")]).All(code =>
+            Personal(bookmarks, history, Code("sub"), Code("prf"), Code("bdf"), Code("cps"), Code("dpl")) &&
+            Personal(Code("prf"), Code("sub")) && !Personal(Code("bdf"), Code("sub")) &&
+            !Personal(Code("sub"), Code("sub", nonce: 'b')) && !Personal([Code("prf"), ..backups]) &&
+            selection.Except([bookmarks, history, Code("sub"), Code("prf"), Code("bdf"), Code("cps"), Code("dpl")]).All(code =>
                 !Personal(code) && !Personal(code, backups[0]) && !Personal(backups[0], code)) &&
             !OfflineBusinessRemoval.ValidSelection(bookmarks, (ServerInstallMode)99),
-            "Windows personal uninstall permits browser data, backups, Compose sources and one retained instance in order.");
+            "Windows personal uninstall permits browser data, proxy records, backups, Compose sources and one retained instance in order.");
         var full = Enumerable.Range(1, 16).Select(i => Code("sub", i)).ToArray();
         TestAssert.Assert(Accepted([bookmarks, history, ..full[..15], Code("dpl")]) &&
             !Accepted([..full, Code("dpl")]) && !OfflineBusinessRemoval.ValidSelection(Code("dpl"), ServerInstallMode.LinuxUser),

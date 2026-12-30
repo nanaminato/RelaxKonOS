@@ -4837,7 +4837,7 @@ Linux 系统版卸载时显式选择 Mihomo，仅检查受管运行时残留。�
 
 ### 平台卸载时删除指定代理记录
 
-Linux 和 Windows 系统版支持先在线授权，再由[本机卸载引擎](../../deployment/README.md#随卸载删除指定代理记录)逐条处理。需要持有代理管理权限的当前控制端。个人版不提供这些操作。API 前缀为 `/api/v1.0/proxy`。
+Linux 系统版和两种 Windows 安装均支持先在线授权，再由[本机卸载引擎](../../deployment/README.md#随卸载删除指定代理记录)逐条处理。需要持有代理管理权限的当前控制端。Linux 个人版不提供这些操作。Windows 个人版使用安装所有者数据目录中的代理状态和审计记录。API 前缀为 `/api/v1.0/proxy`。
 
 1. 对 `profiles/{id}/uninstall/review` 或 `subscriptions/{id}/uninstall/review` 发送 POST。核对记录和有效期。停用档案必须没有订阅或发布引用。订阅不能关联活动档案、待处理草稿、调度计划或未结束任务。可单独选择失联订阅。不能提前授权删除仍被所选订阅引用的档案。
 2. 对同一记录的 `uninstall/authorize` 发送 POST。正文提交原始 `review` 和明确确认的 `confirmedProfileId` 或 `confirmedSubscriptionId`。立即移除和卸载的证明不能混用。响应含 `planId`、`dataId`、`recordId`、`authorizationId` 和 `expiresAt`。同一记录再次授权会作废旧码。停服前可向 `POST /api/v1.0/proxy/uninstall/revoke` 提交 `{"authorizationId":"…"}` 撤销，成功返回 204，后续需要重新评审。卸载评审、签发和撤销均禁止查询参数。成功响应要求 `Cache-Control: no-store` 和 `Referrer-Policy: no-referrer`。

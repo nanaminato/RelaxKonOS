@@ -139,9 +139,9 @@ Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核
 
 ### 随卸载删除指定代理记录
 
-两个系统版可组合删除已授权的代理档案和订阅。可在桌面代理管理器 1.0.1 的订阅页使用“卸载时删除…”，也可从 [Android 代理管理器](../Client/RelaxKonOS.Client.Android/docs/features/Proxy.md#系统版卸载授权) 选择记录，或按[代理逐条授权流程](../docs/applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录)取得短期授权码。Linux 系统版追加 `--proxy-authorizations "$codes"`，Windows 系统版追加 `-ProxyAuthorizations $codes`。用英文逗号连接 1 至 16 个互异目标的授权码，不加空格。只在可信主机上使用，注意进程参数可能对本机其他账号可见。避免在日志、脚本和命令历史中保存授权码。
+Linux 系统版、Windows 系统版和 Windows 个人版可组合删除已授权的代理档案和订阅。可在桌面代理管理器 1.0.1 的订阅页使用“卸载时删除…”，也可从 [Android 代理管理器](../Client/RelaxKonOS.Client.Android/docs/features/Proxy.md#平台卸载授权) 选择记录，或按[代理逐条授权流程](../docs/applications/RelaxKonOS.ProxyManager.Design.md#平台卸载时删除指定代理记录)取得短期授权码。Linux 系统版追加 `--proxy-authorizations "$codes"`，两种 Windows 安装均追加 `-ProxyAuthorizations $codes`。用英文逗号连接 1 至 16 个互异目标的授权码，不加空格。只在可信主机上使用，注意进程参数可能对本机其他账号可见。避免在日志、脚本和命令历史中保存授权码。
 
-可以同时提供书签授权。引擎先删除获批书签，再依次处理代理记录。即使选择保留平台数据，已授权并提交的记录也会永久删除。清空平台数据时，遗漏任何保留项都会阻止清空。核对 `ProcessExplicitBusinessData` 的 `proxy.profiles.<记录ID>` 和 `proxy.subscriptions.<记录ID>` 行，ID 为 32 位小写十六进制。后续失败不会回滚已提交项。需要重启服务重试时，应重新核对剩余记录并授权。
+可以同时提供书签和历史授权。引擎先删除获批的书签和历史，再依次处理代理记录。即使选择保留平台数据，已授权并提交的记录也会永久删除。清空平台数据时，遗漏任何保留项都会阻止清空。核对 `ProcessExplicitBusinessData` 的 `proxy.profiles.<记录ID>` 和 `proxy.subscriptions.<记录ID>` 行，ID 为 32 位小写十六进制。后续失败不会回滚已提交项。需要重启服务重试时，应重新核对剩余记录并授权。
 
 ### 随卸载删除指定隧道记录
 
@@ -562,7 +562,7 @@ Linux 系统版使用 `--certificate-batch-desktop <私有目录>` 或 `--certif
 
 Linux 系统版、Windows 系统版和 Windows 个人版可通过 [Compose 项目卸载授权](../docs/applications/RelaxKonOS.DockerManager.md#卸载时删除-compose-项目源文件) 取得一次性授权，Linux 传入 `--compose-authorizations <列表>`，Windows 传入 `-ComposeAuthorizations <列表>`。列表是以半角逗号分隔的单个字符串，每个已下线项目使用单独的授权码。项目不得重复，与其他非浏览器目标共用 16 个名额。预检核对全部目标，第 6 阶段按传入顺序逐项提交。后续项目失败时先核对已完成项，再为剩余项目重新授权。不能合并清空或续跑。Windows 要求 Server 和卸载器均可读本机 Docker 引擎管道。个人版由安装所有者在非提权桌面执行。Linux 卸载器核对安装记录、root 管理的 Docker 访问策略和服务账户实际组成员资格，仅向此次业务预检与协调进程保留已获授权的 Docker 组。引擎不可达、出现引用或项目证据变化时停止。授权值不应写入命令历史和日志。
 
-卸载时移除已校验定义备份，请逐份取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#卸载时移除定义备份)。Linux 系统卸载脚本传入 `--backup-authorizations <列表>`，Windows 系统版和个人版均传入 `-BackupAuthorizations <列表>`。Windows 个人版依次处理书签、历史、定义备份、Compose 项目源文件和单个已保留的模板实例，每类都可单独选择。不要在公开日志里记录授权值。按移除顺序用半角逗号连接授权码，不能重复选择同一备份。与其他非浏览器目标共用 16 项上限。限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
+卸载时移除已校验定义备份，请逐份取得[专用卸载授权](../docs/applications/RelaxKonOS.BackupRecovery.Contract.md#卸载时移除定义备份)。Linux 系统卸载脚本传入 `--backup-authorizations <列表>`，Windows 系统版和个人版均传入 `-BackupAuthorizations <列表>`。Windows 个人版依次处理书签、历史、出站代理档案与订阅、定义备份、Compose 项目源文件和单个已保留的模板实例，每类都可单独选择。不要在公开日志里记录授权值。按移除顺序用半角逗号连接授权码，不能重复选择同一备份。与其他非浏览器目标共用 16 项上限。限默认备份目录和 Server 数据树内已登记的备份目录，不能同时清空数据或续跑旧计划。没有授权时继续保留。重装后可按原计划查询回执。
 
 要用 Android 控制端交接单份备份或单条隧道记录，先按[隧道交接](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#隧道定义和空档案卸载交接)或[备份交接](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#定义备份卸载交接)准备隔离模拟器。仅在已核准安装、重装、清空的空白 Windows 系统版虚拟机上运行。用带已核实主机密钥的 SSH 配置，准备 `C:\rk<编号>`，将本地同一份 `WindowsStatelessAcceptance.ps1` 和已核验的 `server<编号>.zip` 上传到其中，解包到新的 `bundle` 子目录。使用 PowerShell 7 和仅回环转发。不要手工调用内部开关 `-ExerciseBackupAndroidOnly` 或 `-ExerciseTunnelAndroid`，这些分支需要驱动提供的私有管道。在开发机仓库根目录执行以下命令。
 

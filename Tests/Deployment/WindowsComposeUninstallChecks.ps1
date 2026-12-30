@@ -35,6 +35,20 @@ if ($selection.Selection -cne "$previous,$code" -or ($businessTargets -join ',')
     throw 'Approval ordering changed.'
 }
 $profiles = 0..15 | ForEach-Object { 'prf-' + $_.ToString('x32') + '-' + ('b'*64) }
+$proxyPair = $ordered[2..3] -join ','
+$personalProxy = & $select -Mode windowsUser -BookmarkAuthorization $ordered[0] -ProxyAuthorizations $proxyPair -RemoveData
+if ($personalProxy.Selection -cne "$($ordered[0]),$proxyPair" -or
+    ($personalProxy.Targets -join ',') -cne "browser.bookmarks,proxy.subscriptions.$index,proxy.profiles.$index") {
+    throw 'Wrong personal proxy order.'
+}
+foreach ($badProxy in @(
+    @{ProxyAuthorizations="$proxyPair,$($ordered[2])"}, @{ProxyAuthorizations=$proxyPair; ResumePlan=('uplan-' + ('a'*32))},
+    @{ProxyAuthorizations=($profiles -join ','); BackupAuthorizations=$previous}
+)) {
+    try { & $select -Mode windowsUser @badProxy | Out-Null; throw 'Invalid personal proxy selection accepted.' }
+    catch { if ($_.Exception.Message -notin @('Duplicate proxy record.', 'Invalid proxy approvals or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+Write-Output 'PASS Windows personal proxy order, duplicate, resume and combined limit'
 $personalSources = & $select -Mode windowsUser -BackupAuthorizations $previous -ComposeAuthorizations $code
 if ($personalSources.Selection -cne "$previous,$code" -or ($personalSources.Targets -join ',') -cne "$prior,$target") {
     throw 'Wrong personal backup and Compose order.'

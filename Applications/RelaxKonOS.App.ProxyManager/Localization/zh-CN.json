@@ -12,7 +12,7 @@
     "proxy.uninstall_profile": "停用档案  {0}（修订 {2}）\n{1}",
     "proxy.uninstall_subscription": "订阅  {2}  {0}\n关联档案  {1}",
     "proxy.uninstall_orphan": "失联订阅  {0}\n缺失的档案  {1}",
-    "proxy.uninstall_pick": "仅限系统版。按删除顺序选择最多 16 项。评审不会删除记录。",
+    "proxy.uninstall_pick": "按删除顺序选择最多 16 项。评审不会删除记录。",
     "proxy.uninstall_review": "评审所选项（{0}/16）",
     "proxy.uninstall_reveal": "显示一次性授权码",
     "proxy.uninstall_revoke": "关闭并尝试撤销",
