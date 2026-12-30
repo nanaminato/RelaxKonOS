@@ -1,0 +1,2 @@
+PASS no service or process reference, empty service registry, 390 cached files match the 695 archive
+PASS isolated 695 host cache removed after confirming empty service registry

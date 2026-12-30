@@ -740,3 +740,6 @@ p5-697-draft1.txt -text whitespace=cr-at-eol
 p5-699w-draft1.txt -text whitespace=cr-at-eol
 p5-704-vm2.txt -text whitespace=cr-at-eol
 p5-704-clean.txt -text whitespace=cr-at-eol
+p5-703w-nginx1.txt -text whitespace=cr-at-eol
+p5-709-cache.txt -text whitespace=cr-at-eol
+p5-709-clean.txt -text whitespace=cr-at-eol
