@@ -7,9 +7,10 @@ using RelaxKonOS.Protocol.WebServers;
 namespace RelaxKonOS.Server.WebServer;
 
 // Only the operation-scoped stage holds the proposed records. The protected
-// checkpoint binds it to the graph verified after reload and the previous metadata.
+// checkpoint binds it to the verified graph, old files and the required reload evidence.
 internal sealed record PublicationCheckpoint(string SiteId, bool UpdateBinding,
-    string? Previous, string Candidate, string Revision);
+    string? Previous, string Candidate, string Revision,
+    [property: System.Text.Json.Serialization.JsonRequired] bool TrackedReload, string? PreviousConfig);
 
 internal sealed partial class WebServerOperationStore
 {
@@ -17,6 +18,19 @@ internal sealed partial class WebServerOperationStore
         (_publicationKeys ?? throw new InvalidOperationException()).CreateProtector(
             "RelaxKonOS.Nginx.Publication.v1", item.InstanceId, item.OperationId.ToString("N"),
             item.Actor!, item.Publication!.Withdrawn ? "withdraw" : "publish");
+
+    private PublicationCheckpoint ReadPublicationCheckpoint(PersistedOperation item) =>
+        JsonSerializer.Deserialize<PublicationCheckpoint>(
+            PublicationProtector(item).Unprotect(item.PublicationCheckpoint!), Json)
+            ?? throw new InvalidDataException();
+
+    private async Task SchedulePublicationRetirementAsync(Guid id)
+    {
+        // Never retire a Helper receipt until the public outcome is durable.
+        // The existing startup scan owns any retry interrupted by shutdown.
+        using var work = await AdmitPublicationAsync(CancellationToken.None);
+        work.Run(token => RetireNativeReceiptsAsync([id], token));
+    }
 
     internal async Task PreparePublicationAsync(Guid id, PublicationCheckpoint checkpoint, CancellationToken ct)
     {
@@ -78,11 +92,18 @@ internal sealed partial class WebServerOperationStore
         {
             ct.ThrowIfCancellationRequested();
             NginxPublicationResult? result;
+            PublicationCheckpoint checkpoint;
             try
             {
-                var checkpoint = JsonSerializer.Deserialize<PublicationCheckpoint>(
-                    PublicationProtector(item).Unprotect(item.PublicationCheckpoint!), Json);
-                if (checkpoint == null) continue;
+                checkpoint = ReadPublicationCheckpoint(item);
+                if (checkpoint.TrackedReload)
+                {
+                    if (_nativeOperations == null) continue;
+                    var observed = await _nativeOperations.QueryReloadReceiptAsync(item.OperationId, ct);
+                    if (observed is not { Success: true, NginxReloadReceipt: { Succeeded: true } receipt }
+                        || receipt.OperationId != item.OperationId || !(await _nativeOperations.ConfirmServiceIdleAsync(ct)).Success)
+                        continue;
+                }
                 result = await reconcile(item.InstanceId, item.OperationId, item.Publication!.Withdrawn, checkpoint, ct);
                 if (result == null || result.OperationId != item.OperationId || result.SiteId != checkpoint.SiteId ||
                     result.Withdrawn != item.Publication.Withdrawn || (result.Record == null) != result.Withdrawn ||
@@ -106,11 +127,12 @@ internal sealed partial class WebServerOperationStore
                 await PersistSiteAsync(item with
                 {
                     Stage = "committed", State = WebServerOperationState.Succeeded, CompletedAt = DateTimeOffset.UtcNow,
-                    ProblemCode = "", PublicationCheckpoint = null,
+                    ProblemCode = "", PublicationCheckpoint = null, NativeReceiptRetirementPending = checkpoint.TrackedReload,
                     Publication = item.Publication with { Outcome = "committed", UpdatedAt = result.Record?.UpdatedAt }
                 });
             }
             finally { _gate.Release(); }
+            if (checkpoint.TrackedReload) await SchedulePublicationRetirementAsync(item.OperationId);
         }
     }
 }

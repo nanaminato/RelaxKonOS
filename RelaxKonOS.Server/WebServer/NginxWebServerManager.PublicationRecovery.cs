@@ -42,30 +42,42 @@ internal sealed partial class NginxWebServerManager
 
     private static string MetadataStage(string directory, Guid id) => Path.Combine(directory, $"sites.{id:N}.stage");
 
-    private async Task<bool> CommitSiteRecordsAsync(WebServerDto instance, string directory,
-        IReadOnlyList<WebServerSiteDto> sites, string siteId, bool updateBinding, Guid? operation,
-        string? previous, CancellationToken ct)
+    private async Task<PublicationCheckpoint?> StagePublicationAsync(WebServerDto instance,
+        PublicationDraft draft, bool tracked, CancellationToken ct)
     {
-        if (operation is not { } id) return await WriteSiteMetadataAsync(directory, sites, ct);
-
-        // Only a successful configuration test and reload reaches this point.
-        // A deployment or website publication has its own transaction owner.
-        var ordered = sites.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-        var stage = MetadataStage(directory, id);
-        var path = Path.Combine(directory, "sites.json");
-        var content = JsonSerializer.Serialize(ordered, SiteJson);
+        var directory = draft.Directory;
+        var stage = MetadataStage(directory, draft.Id);
+        var content = JsonSerializer.Serialize(draft.Sites, SiteJson);
         var source = new NginxDirectorySource([directory]);
-        if (!IsAbsent(stage) || !await WriteNginxFileAsync(stage, content, ct)) return false;
+        if (!IsAbsent(stage) || !await WriteNginxFileAsync(stage, content, ct)) return null;
         var image = await source.CaptureAsync(stage, ct);
-        if (!image.Bytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(content))) return false;
-        var revision = await PublicationRevisionAsync(instance, ordered, ct, observeOnly: true);
-        if (revision == null) return false;
-        var candidate = Fingerprint(image);
-        await operations.PreparePublicationAsync(id, new(siteId, updateBinding, previous, candidate, revision), ct);
-        if (!await MatchesMetadataAsync(source, path, previous, ct) ||
-            !await MatchesMetadataAsync(source, stage, candidate, ct) ||
-            !await MoveNginxFileAsync(stage, path, overwrite: previous != null, ct)) return false;
-        return await MatchesMetadataAsync(source, path, candidate, ct);
+        if (!image.Bytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(content))) return null;
+        var revision = await PublicationGraphAsync(instance, draft.Sites, directory, draft.SiteId,
+            tracked ? draft.PreviousConfig : null, ct);
+        if (revision == null || !await MatchesMetadataAsync(source, Path.Combine(directory, "sites.json"), draft.Previous, ct))
+            return null;
+        var checkpoint = new PublicationCheckpoint(draft.SiteId, draft.UpdateBinding, draft.Previous,
+            Fingerprint(image), revision, tracked, tracked ? draft.PreviousConfig : null);
+        await operations.PreparePublicationAsync(draft.Id, checkpoint, ct);
+        return checkpoint;
+    }
+
+    private async Task<bool> CommitSiteRecordsAsync(WebServerDto instance, string directory,
+        IReadOnlyList<WebServerSiteDto> sites, PublicationDraft? draft, CancellationToken ct)
+    {
+        if (draft == null) return await WriteSiteMetadataAsync(directory, sites, ct);
+        var checkpoint = draft.Prepared ?? await StagePublicationAsync(instance, draft, false, ct);
+        if (checkpoint == null) return false;
+        var stage = MetadataStage(directory, draft.Id);
+        var path = Path.Combine(directory, "sites.json");
+        var source = new NginxDirectorySource([directory]);
+        if (!await MatchesMetadataAsync(source, path, checkpoint.Previous, ct) ||
+            !await MatchesMetadataAsync(source, stage, checkpoint.Candidate, ct) ||
+            !await FinalizePublicationGraphAsync(instance, draft.Sites, directory, checkpoint, ct) ||
+            !await MatchesMetadataAsync(source, path, checkpoint.Previous, ct) ||
+            !await MatchesMetadataAsync(source, stage, checkpoint.Candidate, ct) ||
+            !await MoveNginxFileAsync(stage, path, overwrite: checkpoint.Previous != null, ct)) return false;
+        return await MatchesMetadataAsync(source, path, checkpoint.Candidate, ct);
     }
 
     private static async Task<bool> MatchesMetadataAsync(NginxDirectorySource source, string file,
@@ -96,7 +108,12 @@ internal sealed partial class NginxWebServerManager
             async Task<bool> GraphMatchesAsync() =>
                 checkpoint.Revision == await PublicationRevisionAsync(instance, sites, ct, observeOnly: true);
 
-            if (!await GraphMatchesAsync()) return null;
+            if (staged)
+            {
+                if (!await MatchesMetadataAsync(source, backup, IsAbsent(backup) ? null : checkpoint.Previous, ct) ||
+                    !await MatchesMetadataAsync(source, path, IsAbsent(backup) ? checkpoint.Previous : null, ct)) return null;
+            }
+            if (!await FinalizePublicationGraphAsync(instance, sites, directory, checkpoint, ct)) return null;
             if (staged)
             {
                 // Never replace an unexpected destination during recovery. Keep

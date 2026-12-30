@@ -134,17 +134,21 @@ internal sealed partial class NginxWebServerManager
                     throw new WebServerSiteConflictException("website.recheck_required");
                 cancellationToken.ThrowIfCancellationRequested();
             }
-            var applyProblem = await WriteSiteConfigurationAsync(instance, site, cancellationToken, index >= 0 ? sites[index] : null, recordTrackedBinding, preserveUnverifiedReload: detach is not null, requireAbsent: fence != null && index < 0);
+            var original = index >= 0 ? sites[index] : null;
+            var changesTls = site.HttpsEnabled || original?.HttpsEnabled == true;
+            if (index >= 0) sites[index] = site; else sites.Add(site);
+            var draft = await PublicationDraftAsync(fence?.PublicationId, instance, directory, site.Id, changesTls,
+                sites, original, priorMetadata, cancellationToken);
+            var applyProblem = await WriteSiteConfigurationAsync(instance, site, cancellationToken, original,
+                recordTrackedBinding, preserveUnverifiedReload: detach is not null, requireAbsent: fence != null && index < 0,
+                publication: draft);
             if (applyProblem is not null)
             {
                 logger.LogWarning("Nginx site save failed before metadata was committed. InstanceId={InstanceId}, SiteId={SiteId}, Problem={Problem}, SitesDirectory={SitesDirectory}", instance.Id, site.Id, applyProblem, directory);
                 throw new WebServerSiteApplyException(applyProblem);
             }
             if (recordTrackedBinding is not null) return site; // The receipt-backed reconciliation owns metadata and backup retirement.
-            var changesTls = site.HttpsEnabled || index >= 0 && sites[index].HttpsEnabled;
-            if (index >= 0) sites[index] = site; else sites.Add(site);
-            if (!await CommitSiteRecordsAsync(instance, directory, sites, site.Id, changesTls,
-                    fence?.PublicationId, priorMetadata, cancellationToken))
+            if (!await CommitSiteRecordsAsync(instance, directory, sites, draft, cancellationToken))
                 throw new WebServerSiteApplyException("webserver.site_save_failed");
             if (changesTls) await RecordCertificateBindingAsync(instance, site, directory, cancellationToken);
             logger.LogInformation("Nginx site saved successfully. InstanceId={InstanceId}, SiteId={SiteId}, ListenPort={ListenPort}, SitesDirectory={SitesDirectory}", instance.Id, site.Id, site.Bindings[0].Port, directory);
@@ -179,18 +183,31 @@ internal sealed partial class NginxWebServerManager
             var config = Path.Combine(directory, $"{siteId}.conf");
             if (!IsRelaxKonOsSiteConfig(config) || existing is null || !await MatchesRecordAsync(directory, existing, cancellationToken)) return null;
             var backup = config + ".rollback";
+            var draft = await PublicationDraftAsync(fence?.PublicationId, instance, directory, siteId, existing.HttpsEnabled,
+                sites, existing, priorMetadata, cancellationToken);
             if (fence != null) await fence.Begin(cancellationToken);
             if (!await MoveNginxFileAsync(config, backup, overwrite: false, cancellationToken)) return null;
             try
             {
-                if (await ReloadAfterTestAsync(instance, cancellationToken) is not null) { _ = await MoveNginxFileAsync(backup, config, overwrite: false, cancellationToken); _ = await ReloadAfterTestAsync(instance, cancellationToken); return null; }
-                if (!await DeleteNginxFileAsync(backup, cancellationToken)) return null;
-                if (!await CommitSiteRecordsAsync(instance, directory, sites, siteId, existing.HttpsEnabled,
-                        fence?.PublicationId, priorMetadata, cancellationToken)) return null;
+                var problem = await ReloadAfterTestAsync(instance, cancellationToken, publication: draft);
+                if (problem == UnverifiedSiteReload) return null;
+                if (problem != null)
+                {
+                    if (await MoveNginxFileAsync(backup, config, overwrite: false, cancellationToken))
+                        _ = await ReloadAfterTestAsync(instance, cancellationToken);
+                    return null;
+                }
+                if (draft?.Prepared == null && !await DeleteNginxFileAsync(backup, cancellationToken)) return null;
+                if (!await CommitSiteRecordsAsync(instance, directory, sites, draft, cancellationToken)) return null;
                 if (existing?.HttpsEnabled == true) await metadata.SetBindingAsync(instance.Id, siteId, null, cancellationToken);
                 return true;
             }
-            finally { if (File.Exists(backup) && !File.Exists(config)) _ = await MoveNginxFileAsync(backup, config, overwrite: false, CancellationToken.None); }
+            finally
+            {
+                // A lost Helper reply can still mean the withdrawal is live.
+                if (draft?.Prepared == null && File.Exists(backup) && !File.Exists(config))
+                    _ = await MoveNginxFileAsync(backup, config, overwrite: false, CancellationToken.None);
+            }
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }

@@ -22,7 +22,8 @@ internal sealed partial class WebServerOperationStore
             || item.IdempotencyKey != $"{PublicationKind}:{item.OperationId:N}" || item.Actor is not { Length: 64 }
             || !item.Actor.All(char.IsAsciiHexDigitLower) || string.IsNullOrWhiteSpace(item.InstanceId)
             || item.StartedAt == null || item.SiteChange != null || item.Integration != null || item.WebRoot != null
-            || item.Compensation != null || item.NativeReceiptRetirementPending || item.SnapshotId != null
+            || item.Compensation != null || item.WebRootReceiptIds != null || item.SnapshotId != null
+            || item.NativeReceiptRetirementPending && proof.Outcome != "committed"
             || item.Stage != proof.Outcome || proof.UpdatedAt.HasValue != (proof.Outcome == "committed" && !proof.Withdrawn))
             return false;
         return proof.Outcome switch
@@ -90,6 +91,7 @@ internal sealed partial class WebServerOperationStore
 
     internal async Task FinishPublicationAsync(Guid id, NginxPublicationResult? result)
     {
+        var retire = false;
         await _gate.WaitAsync(CancellationToken.None);
         try
         {
@@ -98,13 +100,22 @@ internal sealed partial class WebServerOperationStore
             if (item.Publication is not { Outcome: "inProgress" } proof) throw new InvalidDataException();
             var complete = result != null && result.OperationId == id && result.Withdrawn == proof.Withdrawn
                 && (result.Record == null) == proof.Withdrawn;
+            if (complete && item.PublicationCheckpoint != null)
+            {
+                var checkpoint = ReadPublicationCheckpoint(item);
+                complete = result!.SiteId == checkpoint.SiteId && (result.Record == null ||
+                    result.Record.Id == checkpoint.SiteId && result.Record.ServerId == item.InstanceId);
+                retire = complete && checkpoint.TrackedReload;
+            }
             await PersistSiteAsync(complete ? item with
             {
+                NativeReceiptRetirementPending = retire,
                 PublicationCheckpoint = null, Stage = "committed", State = WebServerOperationState.Succeeded, CompletedAt = DateTimeOffset.UtcNow,
                 Publication = proof with { Outcome = "committed", UpdatedAt = result!.Record?.UpdatedAt }
             } : UnconfirmedPublication(item));
         }
         finally { _gate.Release(); }
+        if (retire) await SchedulePublicationRetirementAsync(id);
     }
 
     internal async Task<NginxPublicationReceipt?> AcknowledgePublicationAsync(string instance, Guid id, string actor, CancellationToken ct)

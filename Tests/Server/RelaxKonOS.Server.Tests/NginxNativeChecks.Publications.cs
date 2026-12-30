@@ -55,6 +55,7 @@ internal static partial class NginxNativeChecks
                 && signed != Sign(intent, "other") && signed != Sign(intent, expires: 101),
                 "Publication review binds the complete action, target, revision and expiry.");
             await PublicationRecoveryAsync(sandbox.FullName, signed);
+            await TrackedPublicationAsync(sandbox.CreateSubdirectory("tracked").FullName, signed);
             key[0] = 1;
             TestAssert.Assert(signed != Sign(intent), "Changing login invalidates review.");
         }
@@ -121,7 +122,7 @@ internal static partial class NginxNativeChecks
         }
         var removed = review with { Withdraw = true, OperationId = Guid.NewGuid() };
         var expected = new PublicationCheckpoint("owned", true, new string('b', 64),
-            new string('c', 64), new string('d', 64));
+            new string('c', 64), new string('d', 64), false, null);
         using (var store = Open())
         {
             await store.StartAsync(default);
@@ -229,5 +230,91 @@ internal static partial class NginxNativeChecks
                 && failure == failedQuarantine.RecoveryError) { }
         }
         Console.WriteLine("PASS failed quarantine still reports both startup and recovery errors on stop");
+    }
+
+    private sealed class PublicationHelper(Guid id) : IPrivilegedOperationTransport
+    {
+        internal string Mode = "missing";
+        internal int Retirements;
+        internal readonly TaskCompletionSource FirstRetirement = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request.Operation == PrivilegedOperationKind.NginxServiceIdle)
+                return Task.FromResult(new PrivilegedOperationResult(Mode != "busy"));
+            TestAssert.Assert(request.OperationId == id, "Wrong publication receipt requested.");
+            if (request.Operation == PrivilegedOperationKind.NginxReloadReceipt)
+                return Task.FromResult(Mode == "missing" ? new PrivilegedOperationResult(false)
+                    : new PrivilegedOperationResult(true, NginxReloadReceipt: new(Mode == "foreign" ? Guid.NewGuid() : id,
+                        Mode != "failed")));
+            TestAssert.Assert(request.Operation == PrivilegedOperationKind.NginxRetireReloadReceipt,
+                "Recovery dispatched a new command.");
+            var retired = Interlocked.Increment(ref Retirements) > 1;
+            FirstRetirement.TrySetResult();
+            return Task.FromResult(new PrivilegedOperationResult(retired));
+        }
+    }
+
+    private static async Task TrackedPublicationAsync(string root, NginxPublicationReview signed)
+    {
+        var host = new TestHostEnvironment(root);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "memory" }).Build();
+        var keys = new EphemeralDataProtectionProvider();
+        var actor = new string('a', 64);
+        var review = signed with { Withdraw = true };
+        var id = review.OperationId;
+        var helper = new PublicationHelper(id);
+        var leases = new TestResidentBackgroundLeases();
+        WebServerOperationStore Open() => new(host, new HostOperationJournal(host, config),
+            NullLogger<WebServerOperationStore>.Instance, leases, new PrivilegedNginxOperations(helper), publicationKeys: keys);
+        var ledger = Path.Combine(root, "data", "webserver-operations.json");
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            await store.BeginPublicationAsync("instance", actor, review, default);
+            await store.PreparePublicationAsync(id, new("owned", false, new string('a', 64), new string('b', 64),
+                new string('c', 64), true, new string('d', 64)), default);
+            await store.StopAsync(default);
+        }
+        var visits = 0;
+        Task<NginxPublicationResult?> Inspect(string instance, Guid op, bool withdraw, PublicationCheckpoint checkpoint,
+            CancellationToken ct)
+        {
+            visits++;
+            return Task.FromResult<NginxPublicationResult?>(new(op, checkpoint.SiteId, null, true));
+        }
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            foreach (var mode in new[] { "missing", "foreign", "failed", "busy" })
+            {
+                helper.Mode = mode;
+                await store.RecoverPublicationsAsync(Inspect, deadline.Token);
+                TestAssert.Assert(visits == 0 && helper.Retirements == 0 &&
+                    await store.PendingPublicationAsync("instance", actor, default) == id,
+                    "Insufficient native evidence admitted metadata recovery.");
+            }
+            helper.Mode = "success";
+            await store.RecoverPublicationsAsync(Inspect, deadline.Token);
+            await helper.FirstRetirement.Task.WaitAsync(deadline.Token);
+            TestAssert.Assert(visits == 1 && !WebServerOperationStore.SettledForPurge(ledger, out _) &&
+                await store.PublicationAsync("instance", id, actor, default) is { Outcome: "committed" },
+                "The public receipt must precede retirement and purge must wait.");
+            await store.StopAsync(deadline.Token);
+        }
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            await store.RecoverPublicationsAsync(Inspect, deadline.Token);
+            while (Volatile.Read(ref leases.Active) != 0) await Task.Delay(10, deadline.Token);
+            TestAssert.Assert(visits == 1 && helper.Retirements == 2 &&
+                WebServerOperationStore.SettledForPurge(ledger, out _) &&
+                await store.PublicationAsync("instance", id, actor, default) is { Outcome: "committed" },
+                "Restart must retire the original receipt without repeating recovery.");
+            await store.StopAsync(deadline.Token);
+        }
+        Console.WriteLine("PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup");
     }
 }

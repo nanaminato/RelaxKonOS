@@ -24,7 +24,7 @@ internal sealed partial class NginxWebServerManager
 
     private async Task<string?> WriteSiteConfigurationAsync(WebServerDto instance, WebServerSiteDto site, CancellationToken cancellationToken,
         WebServerSiteDto? previousSite = null, Func<WebServerSiteDto, string, Guid>? recordTrackedBinding = null,
-        bool preserveUnverifiedReload = false, bool requireAbsent = false)
+        bool preserveUnverifiedReload = false, bool requireAbsent = false, PublicationDraft? publication = null)
     {
         var directory = GetSitesDirectory(instance);
         if (directory is null) return "webserver.site_save_failed";
@@ -71,12 +71,12 @@ internal sealed partial class NginxWebServerManager
             if (reloadId is { } tracked)
                 return await ReloadTrackedWebsiteBindingAsync(instance, tracked, cancellationToken);
             var completionToken = preserveUnverifiedReload ? CancellationToken.None : cancellationToken;
-            var reloadProblem = await ReloadAfterTestAsync(instance, completionToken, preserveUnverifiedReload);
+            var reloadProblem = await ReloadAfterTestAsync(instance, completionToken, preserveUnverifiedReload, publication);
             switch (reloadProblem)
             {
                 case null:
                 {
-                    if (File.Exists(backup) && !await DeleteNginxFileAsync(backup, completionToken) && preserveUnverifiedReload)
+                    if (publication?.Prepared == null && File.Exists(backup) && !await DeleteNginxFileAsync(backup, completionToken) && preserveUnverifiedReload)
                         throw new NginxWebRootCleanupException();
                     return null;
                 }
@@ -170,7 +170,8 @@ internal sealed partial class NginxWebServerManager
             ? "webserver.site_upstream_unresolvable"
             : "webserver.site_config_test_failed";
 
-    private async Task<string?> ReloadAfterTestAsync(WebServerDto instance, CancellationToken cancellationToken, bool preserveUnverifiedReload = false)
+    private async Task<string?> ReloadAfterTestAsync(WebServerDto instance, CancellationToken cancellationToken, bool preserveUnverifiedReload = false,
+        PublicationDraft? publication = null)
     {
         var testProblem = await TestConfigurationAsync(instance, cancellationToken);
         if (testProblem is not null) return testProblem;
@@ -179,6 +180,7 @@ internal sealed partial class NginxWebServerManager
         if (!running.Value) return null;
         if (UsesSystemPackageNginx(instance))
         {
+            if (publication != null) return await ReloadPublicationAsync(instance, publication, cancellationToken);
             var helper = await RunSystemdNginxOperationAsync("reload", cancellationToken);
             if (preserveUnverifiedReload && helper.ProblemCode == PrivilegedProblemCode.RecoveryRequired)
                 return UnverifiedSiteReload;
