@@ -191,7 +191,7 @@ internal static class PurgeSafety
         check.Transaction = snapshot;
         var tables = ReadTables(check);
         string[] required = ["smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger"];
-        if (SchemaVersion(check, tables) != 44 || required.Any(n => tables.GetValueOrDefault(n) != n)) return false;
+        if (SchemaVersion(check, tables) != HostGlobalMigrationRunner.LatestVersion || required.Any(n => tables.GetValueOrDefault(n) != n)) return false;
         check.CommandText = """
             SELECT NOT EXISTS (SELECT operation_id, owner_hash, target_hash, generation, protected_record
                                FROM smb_share_operations WHERE typeof(pending) <> 'integer' OR pending <> 0)
@@ -258,7 +258,7 @@ internal static class PurgeSafety
             36L => NoPendingResources,
             37L => NoPendingResources + " AND " + NoPendingLifecycle,
             38L or 39L => NoPendingThroughProxy,
-            40L or 41L or 42L or 43L or 44L => NoPendingDocker,
+            >= 40L and <= HostGlobalMigrationRunner.LatestVersion => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -338,7 +338,7 @@ internal static class PurgeSafety
             check.Transaction = snapshot;
             if (!LedgersPresentAndSchedulesSettled(check, out var bound)) return default;
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 45
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = {HostGlobalMigrationRunner.LatestVersion}
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)

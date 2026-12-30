@@ -7,6 +7,8 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 /// user/workspace DbContext: certificates and web servers are machine resources, not tenants.</summary>
 internal static class HostGlobalMigrationRunner
 {
+    internal const int LatestVersion = 45;
+
     public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken,
         string[]? deploymentRoots = null, string? certificateRoot = null, string? composeRoot = null, string? nginxRoot = null,
         string? gitBuildRoot = null)

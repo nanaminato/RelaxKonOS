@@ -991,13 +991,16 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         ("smb_share_operations", "'id','owner','target',1,0,zeroblob(32)")
     })
     {
+        bool Settled() => table switch
+        {
+            "firewall_rule_operations" => PurgeSafety.FirewallSettled(file),
+            "smb_share_operations" => PurgeSafety.SmbOwnershipEmpty(file),
+            _ => PurgeSafety.DockerSettled(file)
+        };
         Run($"INSERT INTO {table} VALUES ({row})");
-        TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, $"Committed pending work in {table} was ignored.");
+        TestAssert.Assert(!Settled() && !PurgeSafety.InspectDatabase(root).Settled, $"Committed pending work in {table} was ignored.");
         Run($"UPDATE {table} SET pending=0");
         TestAssert.Assert(PurgeSafety.InspectDatabase(root).Settled, $"Completed receipt in {table} blocked purge.");
-        if (table == "smb_share_operations") continue;
-        bool Settled() => table == "firewall_rule_operations"
-            ? PurgeSafety.FirewallSettled(file) : PurgeSafety.DockerSettled(file);
         TestAssert.Assert(Settled(), $"Completed {table} prevented deactivation.");
         Run($"BEGIN; ALTER TABLE {table} RENAME TO held; CREATE VIEW {table} AS SELECT * FROM held WHERE 0; COMMIT");
         TestAssert.Assert(!Settled() && !PurgeSafety.InspectDatabase(root).Settled,
@@ -1013,9 +1016,15 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         && !PurgeSafety.InspectDatabase(root).Settled, "Migration evidence must come from the host table.");
     Run("BEGIN; DROP VIEW relaxkonos_host_schema_migrations; " +
         "ALTER TABLE held RENAME TO relaxkonos_host_schema_migrations; COMMIT");
+    const int futureVersion = HostGlobalMigrationRunner.LatestVersion + 1;
+    Run($"INSERT INTO relaxkonos_host_schema_migrations(version,applied_at) VALUES ({futureVersion},CURRENT_TIMESTAMP)");
+    TestAssert.Assert(!PurgeSafety.SmbOwnershipEmpty(file) && !PurgeSafety.DockerSettled(file)
+        && !PurgeSafety.InspectDatabase(root).Settled, "Unknown host schema allowed cleanup or deactivation.");
+    Run($"DELETE FROM relaxkonos_host_schema_migrations WHERE version={futureVersion}");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=45; DROP TABLE git_build_roots");
-    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.SmbOwnershipEmpty(file) && !PurgeSafety.InspectDatabase(root).Settled,
         "Pre-Git build inventory schema can migrate but cannot purge.");
+    Console.WriteLine($"PASS host schema {HostGlobalMigrationRunner.LatestVersion} Docker, firewall and SMB journal checks, future schema refusal and pre-Git migration");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=44; DROP TABLE nginx_storage_roots");
     TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
         "Pre-Nginx inventory schema can migrate but cannot purge.");
@@ -1123,7 +1132,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 45, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == HostGlobalMigrationRunner.LatestVersion, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";
