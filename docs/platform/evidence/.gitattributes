@@ -982,3 +982,4 @@ p4-826-cli.txt -text whitespace=cr-at-eol
 p4-826-live.txt -text whitespace=cr-at-eol
 p4-827-registry.txt -text whitespace=cr-at-eol
 p4-827-system.txt -text whitespace=cr-at-eol
+p4-828-reboot.txt -text whitespace=cr-at-eol
