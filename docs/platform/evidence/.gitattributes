@@ -886,3 +886,7 @@ p5-782-browser.txt -text whitespace=cr-at-eol
 p5-782-cleanup.txt -text whitespace=cr-at-eol
 p2-783-install.txt -text whitespace=cr-at-eol
 p2-783-capacity3.txt -text whitespace=cr-at-eol
+p2-783-reuse.txt -text whitespace=cr-at-eol
+p2-783-capacity4.txt -text whitespace=cr-at-eol
+p2-783-remove.txt -text whitespace=cr-at-eol
+p2-783-clean.txt -text whitespace=cr-at-eol

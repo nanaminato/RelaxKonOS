@@ -1,0 +1,26 @@
+PASS empty WindowsSystem inventory, no-store, path rejection and three retired routes.
+PASS two unregistered sites, included name changed on disk before traffic, stable master and redacted reads after reload.
+PASS mismatched PID denied, out-of-root include partial without revision, restored original view and traffic.
+PASS second unmatched master from same binary blocked full coverage, existing sites retained without revision.
+PASS blocked final receipt after disk edit a49bfdde-6ad6-4414-9096-ca5f8a93283b
+PASS Helper restart 4248 to 9676, Core 5180, pending lookup, replay and competing edit blocked
+PASS independent master PID=9824 started=639342305922351835->639342306018878810 attempts=371
+PASS pending a49bfdde-6ad6-4414-9096-ca5f8a93283b master=9824->9824, old reference, implicit restart, worker and changed consent rejected
+PASS live response mismatch blocked local confirmation of a49bfdde-6ad6-4414-9096-ca5f8a93283b
+PASS online reconciledCandidate a49bfdde-6ad6-4414-9096-ca5f8a93283b, kind=certificate worker=9844/639342306019492563 unchanged, CLI and API replay, live proof without reload claim
+PASS online certificate c92fccf1-b2a3-4e29-a2af-63b3b2835f09 master=9824 worker=9844/639342306019492563->9928/639342306093420174 six routes, replay, ACL and exact configuration
+PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.
+PASS no-policy read-only, stale config conflict and changed binary pin denied
+PASS Windows diskVerified serverName dfa0aa55-d083-43af-a255-db4247d269ca replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort f224125d-2c55-4750-b48c-58abf539bd05 replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort 7bc70b6d-c5a3-4436-88a9-a9444b63101b replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName 4b596ef2-e4ec-4536-b632-753a47667bb4 replay, readback, exact bytes, ACL and stopped service
+PASS blocked final receipt after disk edit 981cb312-07d9-414f-a3df-91c705de3b48
+PASS Helper restart 9676 to 4924, Core 5180, pending lookup, replay and competing edit blocked
+PASS Windows reconciledOriginal 981cb312-07d9-414f-a3df-91c705de3b48, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service
+PASS blocked final receipt after disk edit 15c1cf3a-b737-4f55-8e89-e21ad5e7574a
+PASS Helper restart 4924 to 7944, Core 5180, pending lookup, replay and competing edit blocked
+PASS Windows reconciledCandidate 15c1cf3a-b737-4f55-8e89-e21ad5e7574a, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service
+PASS Windows diskVerified serverName f92dc590-b534-48f4-a722-875dc68b4f35 replay, readback, exact bytes, ACL and stopped service
+PASS independent test Nginx stopped and removed, inventory empty again.
+PASS removed temporary Windows account and profile

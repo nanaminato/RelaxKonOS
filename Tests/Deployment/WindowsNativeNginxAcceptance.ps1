@@ -694,7 +694,7 @@ public static class RecycledNginxFixture
                 try { $testPort.Start() } finally { $testPort.Stop() }
             }
             foreach ($name in 'site','fallback') {
-                if ($Capacity -gt 30) { continue } # Reuse both probe roots from the 30-worker case.
+                if ($Capacity -and $Capacity -ne 4) { continue } # Reuse both probe roots from the first case.
                 $null = New-Item -ItemType Directory -Path "$homePath\$name"
                 [IO.File]::WriteAllText("$homePath\$name\relaxkonos-probe",$name)
             }
@@ -728,10 +728,10 @@ public static class RecycledNginxFixture
         }
         if ($Capacity) {
             $before = Get-WorkerGeneration
-            if ($workerCount -eq 30) {
+            if ($workerCount -in 4,30) {
                 Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
-                Write-Output 'PASS 30 workers replaced twice through installed Helper, original routes restored'
+                Write-Output "PASS $workerCount workers replaced twice through installed Helper, original routes restored"
             } else {
                 $row = Read-Offer $false
                 foreach ($patch in @(
@@ -1137,7 +1137,7 @@ try {
     $unresolved = Invoke-FixtureRequest $native
     if ($unresolved.summary.outcome -cne 'unavailable' -or $unresolved.items.Count) { throw 'Missing launch evidence treated as empty.' }
     if ($ExerciseNativeNginxCapacity) {
-        foreach ($count in 30,31,32) { Test-NativeNginxEdits '' $true $count }
+        foreach ($count in 4,30,31,32) { Test-NativeNginxEdits '' $true $count }
     } elseif ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits '' $true }
     if (!$PurgeWithLiveNginx) {
         $definition = '"C:\nginx\nginx.exe" -p C:/nginx/ -c conf/nginx.conf'
