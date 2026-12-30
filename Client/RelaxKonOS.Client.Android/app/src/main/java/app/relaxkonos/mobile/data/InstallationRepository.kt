@@ -44,13 +44,13 @@ class InstallationRepository(
     suspend fun submit(intent: InstallationSubmission, provider: ElevationAnswerProvider): ApiResult<InstallationOperation> = mutations.withLock {
         val owner = intent.owner
         verify(owner)
-        val saved = journal.pending(owner).firstOrNull { it.key == intent.pending.key }
-        NginxDiagnostics.event("install.submit service=${intent.request.service} kind=${intent.kind} saved=${saved != null} attempted=${saved?.attempted} knownId=${saved?.operationId}")
-        val knownId = saved?.operationId
-        if (saved != null && knownId != null) {
-            return@withLock operation(owner, knownId).also { if (it is ApiResult.Success) journal.complete(saved) }
-        }
-        if (saved?.attempted == true) {
+        val saved = journal.pending(owner).singleOrNull {
+            it.service == intent.request.service && it.kind == intent.kind &&
+                it.key == intent.pending.key && it.fingerprint == intent.pending.fingerprint
+        } ?: return@withLock ApiResult.Transport(null)
+        NginxDiagnostics.event("install.submit service=${intent.request.service} kind=${intent.kind} attempted=${saved.attempted} knownId=${saved.operationId}")
+        if (saved.operationId != null) return@withLock recoverLinked(owner, saved)
+        if (saved.attempted) {
             // Query facts before any explicit replay. An active operation is not proof of this key's ownership.
             when (val active = active(owner, intent.request.service)) {
                 is ApiResult.Problem -> return@withLock active
@@ -58,7 +58,9 @@ class InstallationRepository(
                 is ApiResult.Success -> Unit
             }
         }
-        if (saved != null) journal.update(saved.copy(attempted = true))
+        if (saved !in journal.pending(owner)) return@withLock ApiResult.Transport(null)
+        val attempted = saved.copy(attempted = true)
+        journal.update(attempted)
         val guardedProvider = ElevationAnswerProvider { capability, target ->
             verify(owner)
             val answer = provider.answer(capability, target)
@@ -76,16 +78,18 @@ class InstallationRepository(
         verify(owner)
         when (result) {
             is ApiResult.Success -> {
-                if (result.value.service != intent.request.service || result.value.kind != intent.kind)
+                if (result.value.service != intent.request.service || result.value.kind != intent.kind ||
+                    attempted !in journal.pending(owner) || !matchesLocalIdentity(owner, result.value))
                     return@withLock ApiResult.Transport("Installation response does not match the request.")
                 // Persist the ID before dropping the unresolved request. Failed index writes retain recovery evidence.
-                if (saved != null) journal.update(saved.copy(attempted = true, operationId = result.value.operationId))
+                val linked = attempted.copy(operationId = result.value.operationId)
+                journal.update(linked)
                 record(owner, result.value)
-                if (saved != null) journal.complete(saved)
+                journal.complete(linked)
             }
             is ApiResult.Problem -> {
                 // Only a never-ambiguous explicit preflight refusal proves nothing was queued.
-                if (saved != null && !saved.attempted && result.status in setOf(400, 401, 403)) journal.complete(saved)
+                if (!saved.attempted && result.status in setOf(400, 401, 403)) journal.complete(attempted)
             }
             is ApiResult.Transport -> Unit
         }
@@ -125,7 +129,28 @@ class InstallationRepository(
     private suspend fun lookupOperation(owner: SessionState.Active, id: String): ApiResult<InstallationOperation> {
         val canonical = InstallationRoutes.canonicalId(id)
         val result = read(owner) { url, token -> gateway.installation(url, token, canonical) }
-        return if (result is ApiResult.Success && result.value.operationId != canonical) ApiResult.Transport(null) else result
+        return if (result is ApiResult.Success &&
+            (result.value.operationId != canonical || !matchesLocalIdentity(owner, result.value))) ApiResult.Transport(null) else result
+    }
+
+    private fun matchesLocalIdentity(owner: SessionState.Active, operation: InstallationOperation): Boolean {
+        val resource = index.resourceFor(owner, OperationDomain.Installation, operation.operationId)
+        if (resource != null && resource != operation.service.name) return false
+        return journal.pending(owner).none {
+            it.operationId == operation.operationId && (it.service != operation.service || it.kind != operation.kind)
+        }
+    }
+
+    private suspend fun recoverLinked(owner: SessionState.Active, pending: PendingInstallationRequest): ApiResult<InstallationOperation> {
+        val result = lookupOperation(owner, requireNotNull(pending.operationId))
+        if (result is ApiResult.Success) {
+            if (result.value.service != pending.service || result.value.kind != pending.kind ||
+                pending !in journal.pending(owner)) return ApiResult.Transport(null)
+            record(owner, result.value)
+            verify(owner)
+            journal.complete(pending)
+        }
+        return result
     }
 
     private fun retainObservation(owner: SessionState.Active, operation: InstallationOperation) {
@@ -182,7 +207,7 @@ class InstallationRepository(
     suspend fun active(owner: SessionState.Active, service: InstallationService): ApiResult<InstallationOperation?> {
         return read(owner) { url, token -> gateway.activeInstallation(url, token, service) }.let { result ->
             if (result is ApiResult.Success && result.value != null) {
-                if (result.value.service != service || !result.value.state.active) return ApiResult.Transport("Invalid active installation response.")
+                if (result.value.service != service || !result.value.state.active || !matchesLocalIdentity(owner, result.value)) return ApiResult.Transport("Invalid active installation response.")
                 record(owner, result.value)
             }
             result
@@ -228,14 +253,13 @@ class InstallationRepository(
     }
 
     /** A known ID always takes precedence; otherwise only active discovery is possible on this API. */
-    suspend fun recover(owner: SessionState.Active, pending: PendingInstallationRequest): ApiResult<InstallationOperation?> {
-        verify(owner)
-        require(pending.serviceId == owner.serviceId && pending.account == owner.userName)
-        val id = pending.operationId ?: return active(owner, pending.service)
-        val result = operation(owner, id)
-        if (result is ApiResult.Success) journal.complete(pending)
-        return result
-    }
+    suspend fun recover(owner: SessionState.Active, pending: PendingInstallationRequest): ApiResult<InstallationOperation?> =
+        mutations.withLock {
+            verify(owner)
+            require(pending.serviceId == owner.serviceId && pending.account == owner.userName)
+            if (pending !in journal.pending(owner)) return@withLock ApiResult.Transport(null)
+            if (pending.operationId == null) active(owner, pending.service) else recoverLinked(owner, pending)
+        }
 
     private suspend fun <T> read(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
         verify(owner)

@@ -63,7 +63,10 @@ class InstallationRequestJournal(private val storage: InstallationRequestStorage
     }
 
     @Synchronized
-    fun complete(entry: PendingInstallationRequest) = write(read().filterNot { same(it, entry) })
+    fun complete(entry: PendingInstallationRequest) {
+        val entries = read()
+        if (entry in entries) write(entries - entry)
+    }
 
     private fun same(a: PendingInstallationRequest, b: PendingInstallationRequest) =
         a.serviceId == b.serviceId && a.account == b.account && a.service == b.service && a.key == b.key

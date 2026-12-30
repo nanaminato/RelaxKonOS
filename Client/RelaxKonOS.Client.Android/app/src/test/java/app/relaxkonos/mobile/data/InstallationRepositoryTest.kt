@@ -35,6 +35,69 @@ class InstallationRepositoryTest {
     private val operation = InstallationOperation(id, InstallationService.Nginx, InstallationKind.Install,
         InstallationState.Running, InstallationStage.Preparing, null, null, 1L, null, null, true)
 
+    @Test fun `known retry must not replace a linked request with a different action`() = runTest {
+        val owner = signIn()
+        val intent = repository.prepare(owner, InstallationKind.Install, NginxInstallationRequest(true))
+        val linked = intent.pending.copy(operationId = id, attempted = true)
+        journal.update(linked)
+        gateway.onInstallation = { ApiResult.Success(operation.copy(kind = InstallationKind.Repair)) }
+        val answers = ElevationAnswerProvider { _, _ -> error("Lookup only") }
+        assertTrue(repository.submit(intent, answers) is ApiResult.Transport)
+        assertEquals(listOf(linked), journal.pending(owner))
+        assertTrue(index.forOwner(owner).isEmpty())
+        gateway.onInstallation = { ApiResult.Success(operation) }
+        assertEquals(ApiResult.Success(operation), repository.submit(intent, answers))
+        assertTrue(journal.pending(owner).isEmpty())
+        assertEquals(id, index.forOwner(owner).single().operationId)
+    }
+
+    @Test fun `known recovery rejects another service without recording or clearing`() = runTest {
+        val owner = signIn()
+        val linked = journal.begin(owner, InstallationService.Nginx, InstallationKind.Install, "one")
+            .copy(operationId = id, attempted = true)
+        journal.update(linked)
+        gateway.onInstallation = { ApiResult.Success(operation.copy(service = InstallationService.Frp)) }
+        assertTrue(repository.recover(owner, linked) is ApiResult.Transport)
+        assertEquals(listOf(linked), repository.pending(owner))
+        assertTrue(index.forOwner(owner).isEmpty())
+        gateway.onInstallation = { ApiResult.Success(operation) }
+        assertEquals(ApiResult.Success(operation), repository.recover(owner, linked))
+        assertTrue(repository.pending(owner).isEmpty())
+    }
+
+    @Test fun `known recovery cannot consume a replacement journal row`() = runTest {
+        val owner = signIn()
+        val linked = journal.begin(owner, InstallationService.Nginx, InstallationKind.Install, "one")
+            .copy(operationId = id, attempted = true)
+        journal.update(linked)
+        val replacement = linked.copy(operationId = "10112233-4455-6677-8899-aabbccddeeff")
+        gateway.onInstallation = { journal.update(replacement); ApiResult.Success(operation) }
+        assertTrue(repository.recover(owner, linked) is ApiResult.Transport)
+        assertEquals(listOf(replacement), repository.pending(owner))
+        assertTrue(index.forOwner(owner).isEmpty())
+    }
+
+    @Test fun `hidden installation ID cannot be rebound by a different service`() = runTest {
+        val owner = signIn()
+        index.record(owner, OperationDomain.Installation, InstallationService.Frp.name, id)
+        index.hide(owner, index.forOwner(owner).single())
+        gateway.onInstallation = { ApiResult.Success(operation) }
+        assertTrue(repository.recoverById(owner, id, null, InstallationKind.entries.toSet()) is ApiResult.Transport)
+        assertTrue(index.isHidden(owner, OperationDomain.Installation, id))
+        assertEquals(InstallationService.Frp.name, index.resourceFor(owner, OperationDomain.Installation, id))
+    }
+
+    @Test fun `dismissed intent cannot restart an installation outside its journal`() = runTest {
+        val owner = signIn()
+        val intent = repository.prepare(owner, InstallationKind.Install, NginxInstallationRequest(true))
+        journal.complete(intent.pending)
+        var starts = 0
+        gateway.onStartInstallation = { _, _, _ -> starts++; ApiResult.Success(operation) }
+        assertTrue(repository.submit(intent, ElevationAnswerProvider.Declines) is ApiResult.Transport)
+        assertEquals(0, starts)
+        assertTrue(index.forOwner(owner).isEmpty())
+    }
+
     @Test fun `managed submission uses frozen plan key across lost response and explicit retry`() = runTest {
         val owner = signIn(capability = ServerCapabilities.PROXY)
         val request = ManagedRuntimeInstallationRequest(true, RUNTIME_PLAN)

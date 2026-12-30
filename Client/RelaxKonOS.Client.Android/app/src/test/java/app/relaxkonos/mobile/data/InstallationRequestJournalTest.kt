@@ -39,6 +39,9 @@ class InstallationRequestJournalTest {
         journal.update(alice.copy(attempted = true, operationId = "00112233-4455-6677-8899-aabbccddeeff"))
         assertNotNull(journal.pending(owner()).single().operationId)
         journal.complete(alice)
+        val linked = journal.pending(owner()).single()
+        assertNotNull(linked.operationId)
+        journal.complete(linked)
         assertTrue(journal.pending(owner()).isEmpty())
         assertEquals(bob, journal.pending(owner(account = "bob")).single())
     }

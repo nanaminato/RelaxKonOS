@@ -109,7 +109,7 @@ class DockerControlViewModelTest {
         model.refresh(); advanceUntilIdle()
         val form = requireNotNull(model.requestRecovery(owner))
         model.changeRecoveryId(form, task.operationId); model.identifyRecovery(form, form.draft, true)
-        installationJournal.complete(original)
+        installationJournal.complete(original.copy(attempted = true))
         val replacement = installationJournal.begin(owner, InstallationService.Docker, InstallationKind.Repair, "replacement")
         var reads = 0
         gateway.onInstallation = { reads++; ApiResult.Success(task) }
