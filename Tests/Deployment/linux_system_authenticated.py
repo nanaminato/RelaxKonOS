@@ -1723,7 +1723,8 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
         terminal(issued)
         sibling = api("certificates/" + issued["certificateId"])
         extra = {}
-        if not Path("/opt/test-certificate-client").is_file():
+        batch = not Path("/opt/test-certificate-client").is_file() or Path("/opt/test-certificate-batch").is_file()
+        if batch:
             assert api("privileged/elevation", dict(capability="CertificateCreateSelfSigned",
                        target="certificates/self-signed", password=password))["elevated"]
             draft_key = str(uuid.uuid4())
@@ -1757,7 +1758,7 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
         revoke = "certificates/uninstall/revoke"
         api(revoke, dict(authorizationId=first["authorizationId"]), 204)
         api(revoke, dict(authorizationId=first["authorizationId"]), 404)
-        if not Path("/opt/test-certificate-client").is_file():
+        if batch:
             other_grant = offer(other, other["deletionReview"])
             extra = dict(extra=other_grant)
             assert other_grant["certificateId"] not in (cid, sibling["id"])

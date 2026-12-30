@@ -54,7 +54,9 @@ class CertificateHandoffReviewTest {
         send(name)
         val host = input.readLine().split(' ')
         require(host.size == 5 && host[0].toInt() in 1024..65535 &&
-            host[2].matches(Regex("[A-F0-9]{64}")) && host[3].matches(Regex("[0-9a-f-]{36}")))
+            host[2].matches(Regex("[A-F0-9]{64}")) && host[3].matches(Regex("[0-9a-f-]{36}(,[0-9a-f-]{36})?")))
+        val ids = host[3].split(',')
+        check(ids.distinct().size == ids.size && ids.all { java.util.UUID.fromString(it).toString() == it })
         if (windows) {
             require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![0-9a-f]{60}")))
         } else {
@@ -79,7 +81,7 @@ class CertificateHandoffReviewTest {
             rule.runOnUiThread {
                 model = CertificatesViewModel(session, app.container.certificates, app.container.operationIndex,
                     ElevationAnswerProvider { capability, target ->
-                        val scope = "certificates/" + host[3] + "/uninstall/uplan-[a-f0-9]{32}/[A-F0-9]{64}"
+                        val scope = "certificates/(" + ids.joinToString("|") + ")/uninstall/uplan-[a-f0-9]{32}/[A-F0-9]{64}"
                         if (capability == "certificateDelete" && target.matches(Regex(scope)) && session.state.value === owner)
                             ElevationAnswer(host[1], host[4].toCharArray()) else null
                     })
@@ -89,26 +91,40 @@ class CertificateHandoffReviewTest {
                 MaterialTheme { CertificatesContent(model, owner, {}, true) }
             } }
             rule.waitUntil(25_000) { !model.state.busy && model.state.list != null }
-            check((model.state.list as ApiResult.Success).value.size == 2)
+            check((model.state.list as ApiResult.Success).value.size == ids.size + 1)
             rule.onAllNodesWithText(rule.activity.getString(R.string.workspace_certificates))
                 .filter(hasClickAction()).onFirst().performClick()
             rule.onNodeWithText("localhost").performScrollTo().performClick()
             rule.waitUntil(20_000) { !model.state.busy && model.state.detail != null }
             val leaf = (model.state.detail as ApiResult.Success).value
-            check(leaf.id == host[3] && leaf.fingerprintSha256?.replace(":", "") == host[2] && leaf.deletionReview?.isDefault == true)
+            check(leaf.id == ids.last() && leaf.fingerprintSha256?.replace(":", "") == host[2] && leaf.deletionReview?.isDefault == true)
             send("INVENTORY")
             fun review() {
-                action(R.string.certificates_uninstall_source).performScrollTo().assertIsEnabled().performClick()
-                rule.waitUntil(15_000) { model.uninstallReview != null || model.uninstallMessage != null }
-                check(model.uninstallReview?.certificate == leaf)
-                rule.onNodeWithText(requireNotNull(model.uninstallReview).plan).assertExists()
+                if (ids.size == 1) {
+                    action(R.string.certificates_uninstall_source).performScrollTo().assertIsEnabled().performClick()
+                } else {
+                    action(R.string.certificates_uninstall_batch).performScrollTo().assertIsEnabled().performClick()
+                    action(R.string.certificates_uninstall_review).assertIsNotEnabled()
+                    ids.forEach { id ->
+                        rule.onNode(isToggleable() and hasText(id, substring = true)).assertIsOff().performScrollTo().performClick()
+                    }
+                    action(R.string.certificates_uninstall_review).performClick()
+                }
+                ids.forEachIndexed { index, id ->
+                    rule.waitUntil(15_000) { model.uninstallReview?.certificate?.id == id || model.uninstallMessage != null }
+                    val current = requireNotNull(model.uninstallReview)
+                    check(current.certificate.id == id && model.uninstallGrants.isEmpty())
+                    rule.onNodeWithText(current.plan).assertExists()
+                    if (index != ids.lastIndex) action(R.string.certificates_uninstall_next).performClick()
+                    else check(current.certificate == leaf)
+                }
             }
-            fun issue(): CertificateUninstallGrant {
+            fun issue(): List<CertificateUninstallGrant> {
                 review()
                 action(R.string.certificates_uninstall_issue).performClick()
-                rule.waitUntil(20_000) { model.uninstallGrants.isNotEmpty() || model.uninstallMessage != null }
+                rule.waitUntil(30_000) { model.uninstallGrants.isNotEmpty() || model.uninstallMessage != null }
                 action(R.string.certificates_uninstall_reveal).assertExists()
-                return model.uninstallGrants.single()
+                return model.uninstallGrants.also { check(it.map { grant -> grant.review.certificate.id } == ids) }
             }
             review()
             action(R.string.common_cancel).performClick()
@@ -118,13 +134,14 @@ class CertificateHandoffReviewTest {
             rule.waitUntil(15_000) { !model.state.busy && model.uninstallMessage == R.string.certificates_uninstall_closed }
             check(model.uninstallGrants.isEmpty())
             send("REVOKED")
-            val grant = issue()
-            check(cancelled.id != grant.id && cancelled.review.plan != grant.review.plan)
+            val grants = issue()
+            check(grants.none { item -> cancelled.any { it.id == item.id || it.review.plan == item.review.plan } })
             action(R.string.certificates_uninstall_reveal).performScrollTo().performClick()
             action(R.string.certificates_uninstall_hide).assertExists()
-            check(model.uninstallGrants.singleOrNull() === grant)
-            send(grant.review.plan + " " + cancelled.id + " " + grant.id)
-            check(input.readLine() == "REMOVED" && model.uninstallGrants.singleOrNull() === grant)
+            check(model.uninstallGrants == grants)
+            send(grants.joinToString(",") { it.review.plan } + " " + cancelled.joinToString(",") { it.id } +
+                " " + grants.joinToString(",") { it.id })
+            check(input.readLine() == "REMOVED" && model.uninstallGrants == grants)
             action(R.string.certificates_uninstall_revoke).performClick()
             rule.waitUntil(15_000) { model.uninstallGrants.isEmpty() && model.uninstallMessage == R.string.certificates_uninstall_uncertain }
             send("CLOSED")

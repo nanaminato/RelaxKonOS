@@ -796,18 +796,29 @@ if certificate_removal:
         approved = json.loads(control.read_bytes())
         option = '--certificate-authorizations'
         clients = Path('/opt/test-certificate-client')
+        batch = not clients.is_file() or Path('/opt/test-certificate-batch').is_file()
         if clients.is_file():
             kind = clients.read_text()
             import hashlib
             import ssl
             leaf = data/'server/managed-certificates'/approved['leaf']/'nginx-fullchain.pem'
             pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(leaf.read_text())).hexdigest().upper()
-            plan, revoked, grant = receive_approval(kind, f"{password} {pin} {approved['leaf']}", 242, count=3)
-            assert re.fullmatch('uplan-[a-f0-9]{32}', plan) and plan != approved['plan']
-            prefix = 'crt-' + approved['leaf'].replace('-', '') + '-'
-            assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in (revoked, grant))
+            ids = [approved['extra']['certificateId'], approved['leaf']] if batch else [approved['leaf']]
+            response = receive_approval(kind, f"{password} {pin} {','.join(ids)}", 485 if batch else 242, count=3)
+            plans, revoked, grants = [field.split(',') for field in response]
+            assert len(set(plans + revoked + grants)) == 3 * len(ids)
+            old = [approved['plan']] + ([approved['extra']['planId']] if batch else [])
+            for cid, plan, cancelled, issued in zip(ids, plans, revoked, grants, strict=True):
+                assert re.fullmatch('uplan-[a-f0-9]{32}', plan) and plan not in old
+                prefix = 'crt-' + cid.replace('-', '') + '-'
+                assert all(re.fullmatch(prefix + '[a-f0-9]{64}', code) for code in (cancelled, issued))
             remove(option, approved['grant'], expect=66)
-            approved.update(plan=plan, revoked=revoked, grant=grant)
+            if batch:
+                remove(option, approved['extra']['authorizationId'], expect=66)
+                remove(option, revoked[0], expect=66)
+                approved['extra'].update(planId=plans[0], authorizationId=grants[0])
+                print('PASS LinuxSystem certificate', kind, 'two new plans and exact ordered leaves, previous approvals refused')
+            approved.update(plan=plans[-1], revoked=revoked[-1], grant=grants[-1])
             control.write_text(json.dumps(approved))
             print('PASS LinuxSystem certificate', kind, 'handoff and prior session approval refused')
         remove(option, approved['revoked'], expect=66)
@@ -819,7 +830,7 @@ if certificate_removal:
         stamp = sibling.stat().st_ino
         original_sibling = sibling.read_bytes()
         codes = approved['grant']
-        if not clients.is_file():
+        if batch:
             extra = approved['extra']
             other = material/extra['certificateId']/'nginx-private.key'
             before = other.read_bytes()
@@ -839,7 +850,7 @@ if certificate_removal:
             print('PASS LinuxSystem duplicate certificate, revoked last grant and final directory drift refused before stop')
         remove(option, codes)
         assert data.exists() and not program.exists() and not (material/approved['leaf']).exists()
-        if not clients.is_file():
+        if batch:
             assert not other.parent.exists()
             print('PASS LinuxSystem two authorized leaf directories removed in caller order, retained third key unchanged')
         assert sibling.stat().st_ino == stamp and sibling.read_bytes() == original_sibling
@@ -850,7 +861,7 @@ if certificate_removal:
         identity = install(tls=True)
         assert identity == first_identity
         remove(option, approved['grant'], expect=66)
-        if not clients.is_file():
+        if batch:
             remove(option, extra['authorizationId'], expect=66)
             remove(option, codes, expect=66)
             assert sibling.stat().st_ino == stamp and sibling.read_bytes() == original_sibling

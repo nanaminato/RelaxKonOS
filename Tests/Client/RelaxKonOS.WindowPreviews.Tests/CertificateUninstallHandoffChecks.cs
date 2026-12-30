@@ -43,8 +43,13 @@ internal static class CertificateUninstallHandoffChecks
                 ? account != "rktest" || !Regex.IsMatch(password, @"\A[A-Za-z0-9_-]{43}\z")
                 : !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") ||
                     password.Length != 44 || !password.StartsWith("Aa1!", StringComparison.Ordinal))) return 64;
+            var targets = rawId?.Split(',');
             if (pin is not { Length: 64 } || !pin.All(char.IsAsciiHexDigitUpper) ||
-                !Guid.TryParseExact(rawId, "D", out var id) || id == Guid.Empty) return 64;
+                targets is not { Length: 1 or 2 } || targets.Any(v => !Guid.TryParseExact(v, "D", out var g) || g == Guid.Empty))
+                return 64;
+            var ids = targets.Select(Guid.Parse).ToArray();
+            if (ids.Distinct().Count() != ids.Length) return 64;
+            var id = ids.Last();
             using var http = new HttpClient(new HttpClientHandler
             {
                 UseProxy = false, AllowAutoRedirect = false,
@@ -75,7 +80,7 @@ internal static class CertificateUninstallHandoffChecks
             await entry.ActivateAsync(context, ct);
             host.UpdateLayout();
             if (windows.Windows.Single().View.Content is not CertificateManagerWorkspace { DataContext: CertificateManagerViewModel vm } ||
-                vm.Certificates.Count != 2) return 176;
+                vm.Certificates.Count != ids.Length + 1) return 176;
             var leaf = vm.Certificates.Single(row => row.Id == id);
             if (leaf.FingerprintSha256?.Replace(":", "") != pin || leaf.PrimaryDomain != "localhost") return 177;
             if (linux) Console.WriteLine("INVENTORY");
@@ -85,57 +90,73 @@ internal static class CertificateUninstallHandoffChecks
                 CertificateDto[]? selected = null;
                 var picker = CertificatePackageApp.UninstallPicker(rows, key => CertificateLocalization.Resolve(language, key),
                     current, value => selected = value, () => { });
-                RecordUninstallHandoffChecks.Choose(picker, [Array.IndexOf(rows, leaf)], rows.Length);
+                RecordUninstallHandoffChecks.Choose(picker,
+                    ids.Select(target => Array.FindIndex(rows, row => row.Id == target)).ToArray(), rows.Length);
                 return Task.FromResult(selected);
             };
-            var count = 0;
-            string? plan = null;
+            var plans = new List<string>();
+            var cancel = true;
             vm.ConfirmCertificateActionAsync = (_, message, _) =>
             {
-                plan = Regex.Match(message, "uplan-[0-9a-f]{32}").Value;
-                if (!message.Contains(leaf.PrimaryDomain) || !message.Contains(leaf.FingerprintSha256) ||
-                    !message.Contains(CertificateLocalization.Resolve(language, "certificates.delete.default")) ||
-                    !BrowserApiRoutes.IsRemovalPlanId(plan)) return Task.FromResult(false);
-                return Task.FromResult(++count > 1);
+                var plan = Regex.Match(message, "uplan-[0-9a-f]{32}").Value;
+                var row = vm.Certificates.Single(c => c.Id == ids[plans.Count]);
+                if (!message.Contains(row.PrimaryDomain) || !message.Contains(row.FingerprintSha256!) ||
+                    !message.Contains(CertificateLocalization.Resolve(language, row.Id == id
+                        ? "certificates.delete.default" : "certificates.delete.unbound")) ||
+                    !BrowserApiRoutes.IsRemovalPlanId(plan) || plans.Contains(plan)) return Task.FromResult(false);
+                plans.Add(plan);
+                return Task.FromResult(!cancel || plans.Count < ids.Length);
             };
             stage = 178;
             var command = vm.AuthorizeUninstallCommand;
             if (!command.CanExecute(null)) return stage;
             await command.ExecuteAsync(null).WaitAsync(ct);
-            if (count != 1 || windows.Windows.Count != 1) return 179;
+            if (plans.Count != ids.Length || windows.Windows.Count != 1) return 179;
+            cancel = false;
             string? revoked = null;
             for (var attempt = 2; attempt <= 3; attempt++)
             {
                 stage = attempt == 2 ? 180 : 190;
+                plans.Clear();
                 var issuing = command.ExecuteAsync(null);
-                while (!issuing.IsCompleted && windows.Windows.Count == 1) await Task.Delay(40, ct);
-                if (linux && !issuing.IsCompleted && windows.Windows.Count == 2 &&
-                    windows.Windows.Single(w => w.IsModalDialog).View.Content is StackPanel prompt &&
-                    prompt.Children.OfType<TextBox>().ToArray() is [var user, var secret] && secret.PasswordChar != '\0')
+                var prompts = new HashSet<StackPanel>();
+                while (!issuing.IsCompleted)
                 {
+                    await Task.Delay(40, ct);
+                    if (windows.Windows.Count != 2) continue;
+                    var content = windows.Windows.Single(w => w.IsModalDialog).View.Content;
+                    if (content is Grid) break;
+                    if (!linux || content is not StackPanel prompt || !prompts.Add(prompt)) continue;
+                    if (prompts.Count > ids.Length || prompt.Children.OfType<TextBox>().ToArray() is not [var user, var secret] ||
+                        secret.PasswordChar == '\0') return stage;
                     user.Text = account;
                     secret.Text = password;
                     prompt.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Single(b => b.Classes.Contains("primary"))
                         .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    while (!issuing.IsCompleted && windows.Windows.All(w => !w.IsModalDialog || w.View.Content is not Grid))
-                        await Task.Delay(40, ct);
                 }
-                if (count != attempt || issuing.IsCompleted || windows.Windows.Count != 2 || vm.DeleteCommand.CanExecute(null)) return stage;
+                if (plans.Count != ids.Length || issuing.IsCompleted || windows.Windows.Count != 2 || vm.DeleteCommand.CanExecute(null)) return stage;
                 stage++;
                 host.UpdateLayout();
                 var view = (Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!;
                 var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
                 if (!texts.Any(t => t?.Contains("--certificate-authorizations") == true && t.Contains("-CertificateAuthorizations")) ||
-                    !texts.Any(t => t?.Contains(plan!) == true && t.Contains(id.ToString("D")))) return stage;
+                    plans.Where((plan, i) => !texts.Any(t => t?.Contains(plan) == true && t.Contains(ids[i].ToString("D")))).Any())
+                    return stage;
                 stage++;
                 var field = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();
                 if (field.IsVisible || !string.IsNullOrEmpty(field.Text)) return stage;
                 view.GetVisualDescendants().OfType<CheckBox>().Single().IsChecked = true;
-                var code = field.Text;
-                if (!field.IsVisible || !CertificateApiRoutes.IsUninstallAuthorization(code) || code![4..36] != id.ToString("N")) return stage;
+                var code = field.Text!;
+                var codes = code?.Split(',');
+                if (!field.IsVisible || codes == null || codes.Length != ids.Length ||
+                    codes.Where((c, i) => !CertificateApiRoutes.IsUninstallAuthorization(c) || c[4..36] != ids[i].ToString("N")).Any())
+                    return stage;
                 if (attempt == 3)
                 {
-                    if (revoked == null || revoked == code || await context.Certificates.GetUninstallReceiptAsync(plan!, ct) != null) return 193;
+                    if (revoked == null || revoked.Split(',').Intersect(codes).Any()) return 193;
+                    foreach (var receipt in plans)
+                        if (await context.Certificates.GetUninstallReceiptAsync(receipt, ct) != null) return 193;
+                    var plan = string.Join(",", plans);
                     if (linux) Console.WriteLine($"{plan} {revoked} {code}");
                     else Console.WriteLine(JsonSerializer.Serialize(new { Code = code, Revoked = revoked, Plan = plan }));
                     Console.Out.Flush();
@@ -151,7 +172,8 @@ internal static class CertificateUninstallHandoffChecks
                     return stage + 1;
                 if (attempt == 2)
                 {
-                    if (await context.Certificates.RevokeUninstallAsync(new(code), ct)) return 187;
+                    foreach (var item in codes)
+                        if (await context.Certificates.RevokeUninstallAsync(new(item), ct)) return 187;
                     revoked = code;
                     if (linux) Console.WriteLine("REVOKED");
                 }

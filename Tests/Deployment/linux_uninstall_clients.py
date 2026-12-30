@@ -184,13 +184,15 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             info = wait_for("login", 220)
             require(info.st_uid == directory.st_uid and stat.S_IMODE(info.st_mode) == 0o600, "Unsafe login file")
             with sftp.open(root + "/login", "rb") as login:
-                payload = login.read(155 if kind == "backup" else 146 if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 128)
+                payload = login.read(183 if kind == "certificate" else 155 if kind == "backup" else 146 if kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 128)
             sftp.remove(root + "/login")
             identifier = rb"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
             pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
             if kind == "backup":
                 pattern += b"(?:," + identifier + b")?"
-            elif kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
+            elif kind == "certificate":
+                pattern = rb"[A-F0-9]{64} " + identifier + b"(?:," + identifier + b")?"
+            elif kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
                 pattern = rb"[A-F0-9]{64} " + (kind.encode() + b":1" if kind in ("retire", "retire-uninstall") else identifier)
             elif kind in ("deployment", "volume"):
                 pattern = identifier
@@ -212,7 +214,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             for expected in ("LOGIN", "INVENTORY", "CANCELLED" if kind in ("retire", "volume") else "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
-            pair = stream.readline({"backup": 284, "compose": 410, "proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 244, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244, "retire-uninstall": 244}.get(kind, 216)).strip()
+            pair = stream.readline({"backup": 284, "compose": 410, "proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 487, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244, "retire-uninstall": 244}.get(kind, 216)).strip()
             if kind == "volume":
                 require(re.fullmatch(rb"uplan-[0-9a-f]{32}", pair), "Missing confirmed volume plan")
             elif kind == "retire":
@@ -221,9 +223,15 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             elif kind == "retire-uninstall":
                 require(re.fullmatch(rb"uplan-([0-9a-f]{32}) inr-(?!\1)[0-9a-f]{32}-[0-9a-f]{64} inr-\1-[0-9a-f]{64}", pair),
                         "Invalid retirement approval")
-            elif kind in ("certificate", "inbound", "principal", "subscription", "draft"):
+            elif kind == "certificate":
+                names = target.split()[1].replace(b"-", b"").split(b",")
+                plans = b",".join([b"uplan-[0-9a-f]{32}"] * len(names))
+                codes = b",".join(b"crt-" + name + b"-[a-f0-9]{64}" for name in names)
+                require(len(set(names)) == len(names) and re.fullmatch(plans + b" " + codes + b" " + codes, pair)
+                        and len(set(pair.replace(b",", b" ").split())) == 3 * len(names), "Invalid certificate approvals")
+            elif kind in ("inbound", "principal", "subscription", "draft"):
                 leaf = target.split()[1].replace(b"-", b"")
-                code = {"inbound": b"inc-", "principal": b"inp-", "subscription": b"ins-", "draft": b"ind-", "certificate": b"crt-"}[kind] + leaf + b"-[a-f0-9]{64}"
+                code = {"inbound": b"inc-", "principal": b"inp-", "subscription": b"ins-", "draft": b"ind-"}[kind] + leaf + b"-[a-f0-9]{64}"
                 require(re.fullmatch(b"uplan-[0-9a-f]{32} " + code + b" " + code, pair) and len(set(pair.split())) == 3,
                         "Invalid single-record grant")
             elif kind == "proxy":

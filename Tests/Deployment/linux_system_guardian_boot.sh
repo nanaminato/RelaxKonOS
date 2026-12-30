@@ -1,6 +1,11 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+batch_certificate=0
+if [[ $# == 5 && ( $4 == --certificate-batch-desktop || $4 == --certificate-batch-android ) ]]; then
+    batch_certificate=1
+    set -- "$1" "$2" "$3" "--certificate-${4##*-}" "$5"
+fi
 batch_backup=0
 if [[ $# == 4 && $4 == --backup-batch ]]; then
     batch_backup=1
@@ -191,6 +196,7 @@ else
         set -- "$1" "$2" "$3" --deployment-uninstall "$5"
     elif [[ ${4:-} == --certificate-desktop || ${4:-} == --certificate-android ]]; then
         printf '%s' "${4##*-}" >"$root/opt/test-certificate-client"
+        if (( batch_certificate )); then touch "$root/opt/test-certificate-batch"; fi
         touch "$root/opt/test-certificate-uninstall"
         set -- "$1" "$2" "$3" --certificate-removal "$5"
     elif [[ ${4:-} == --retire-uninstall-desktop || ${4:-} == --retire-uninstall-android || ${4:-} == --retire-desktop || ${4:-} == --retire-android || ${4:-} == --draft-desktop || ${4:-} == --draft-android || ${4:-} == --subscription-desktop || ${4:-} == --subscription-android || ${4:-} == --principal-desktop || ${4:-} == --principal-android || ${4:-} == --inbound-desktop || ${4:-} == --inbound-android ]]; then
