@@ -142,6 +142,7 @@ if ($ExerciseComponentRetryOnly -and @($PSBoundParameters.Keys | Where-Object {
 if ($ExerciseComponentBatchOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExerciseComponentBatchOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the component batch case separately.' }
+if ($ExerciseNginxOnly -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Publication checks require PowerShell 7.5 or later.' }
 if ($exerciseNginx) {
     $nginxArchive = Join-Path $PSScriptRoot 'nginx-1.30.6.zip'
     if ((Get-FileHash -LiteralPath $nginxArchive).Hash -ne 'c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e' -or
@@ -1478,6 +1479,93 @@ function Test-CustomNginxStorage {
     Write-Output 'PASS WindowsSystem final purge only after transferring the site, external copy intact'
 }
 
+function Test-StoppedNginxPublications {
+    $instances = @(Invoke-BookmarkTest 'webservers' '' 200 GET | ConvertFrom-Json | Where-Object {
+        $_.managementMode -eq 'Managed' -and $_.executablePath -eq "$nginx\nginx.exe"
+    })
+    if ($instances.Count -ne 1 -or (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Expected one stopped installation.' }
+    $instance = $instances[0].id
+    $endpoint = "webservers/$instance/publication-records"
+    $directory = "$nginx\conf\conf.d\relaxkonos.d"
+    $metadata = "$directory\sites.json"
+    $config = "$directory\published.conf"
+    function Read-Publication([string]$Route = $endpoint) {
+        Invoke-BookmarkTest $Route '' 200 GET | ConvertFrom-Json -DateKind String
+    }
+    function Review-Publication($Intent) {
+        $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxConfigurationWrite';target=$instance} | ConvertTo-Json -Compress)
+        $review = Invoke-BookmarkTest "$endpoint/preview" ($Intent | ConvertTo-Json -Depth 12 -Compress) | ConvertFrom-Json -DateKind String
+        if ($review.siteId -cne 'published' -or $review.expectedRevision -cne $Intent.expectedRevision -or
+            [guid]$review.operationId -eq [guid]::Empty) { throw 'Review mismatch.' }
+        return @{intent=$Intent;review=$review;confirmed=$true}
+    }
+    function Restart-PublicationServer {
+        $before = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+        Restart-Service -Name RelaxKonOSServer
+        $limit = [DateTime]::UtcNow.AddSeconds(60)
+        while ($true) {
+            try { Assert-TestListener; Assert-Health; break }
+            catch { if ([DateTime]::UtcNow -ge $limit) { throw }; Start-Sleep -Milliseconds 500 }
+        }
+        if ($before -eq (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId -or
+            (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Expected Core restart only.' }
+        Connect-NginxTest
+    }
+    $empty = Read-Publication
+    if ($empty.records.Count -ne 0 -or $empty.revision -cnotmatch '^[a-f0-9]{64}$' -or $empty.pendingOperationId -or
+        !(Test-Path -LiteralPath $directory -PathType Container)) { throw 'Missing initial graph.' }
+    Write-Output 'PASS WindowsSystem fresh managed Nginx graph with empty records and a full revision'
+    $site = @{id='published'; name='Managed'; bindings=@(@{domain='published.example.test';port=18085}); rootPath="$nginx\html"}
+    $create = Review-Publication @{expectedRevision=$empty.revision;definition=$site}
+    $result = Invoke-BookmarkTest "$endpoint/commit" ($create | ConvertTo-Json -Depth 12 -Compress) | ConvertFrom-Json -DateKind String
+    $snapshot = Read-Publication
+    if ($result.operationId -cne $create.review.operationId -or $snapshot.records.Count -ne 1 -or
+        $snapshot.records[0].updatedAt -cne $result.record.updatedAt -or $snapshot.revision -ceq $empty.revision -or
+        (Read-Publication "$endpoint/operations/$($result.operationId)").outcome -cne 'committed') { throw 'Create not proven.' }
+    Write-Output 'PASS WindowsSystem stopped managed Nginx create, configuration test, record and scoped receipt'
+    foreach ($withdraw in @($false,$true)) {
+        $intent = @{expectedRevision=$snapshot.revision}
+        if ($withdraw) {
+            $intent.withdrawId = 'published'
+            $intent.withdrawUpdatedAt = $snapshot.records[0].updatedAt
+        } else {
+            $site.name = 'Updated'
+            $site.bindings[0].port = 18086
+            $site.expectedUpdatedAt = $snapshot.records[0].updatedAt
+            $intent.definition = $site
+        }
+        $change = Review-Publication $intent
+        $id = [guid]$change.review.operationId
+        $proof = "$endpoint/operations/$id"
+        $stage = "$directory\sites.$($id.ToString('N')).stage"
+        $old = (Get-FileHash -LiteralPath $metadata).Hash
+        $held = [IO.File]::Open($metadata,'Open','Read','Read')
+        try { $null = Invoke-BookmarkTest "$endpoint/commit" ($change | ConvertTo-Json -Depth 12 -Compress) 422 }
+        finally { $held.Dispose() }
+        if ((Get-FileHash -LiteralPath $metadata).Hash -cne $old -or (Read-Publication $proof).outcome -cne 'unconfirmed' -or
+            (Read-Publication).pendingOperationId -ne $id -or (Test-Path -LiteralPath $config) -eq $withdraw) { throw 'Missing recovery state.' }
+        $candidate = (Get-FileHash -LiteralPath $stage).Hash
+        if (!$withdraw) { $stamp = (Get-Item -LiteralPath $config).LastWriteTimeUtc; $digest = (Get-FileHash -LiteralPath $config).Hash }
+        Write-Output "PASS WindowsSystem stopped Nginx metadata lock after config switch preserves old records and unconfirmed receipt withdraw=$withdraw"
+        Restart-PublicationServer
+        $snapshot = Read-Publication
+        $receipt = Read-Publication $proof
+        if ($receipt.operationId -ne $id -or $receipt.outcome -cne 'committed' -or $receipt.withdrawn -ne $withdraw -or
+            $snapshot.pendingOperationId -or !$snapshot.revision -or $snapshot.revision -ceq $intent.expectedRevision -or
+            (Get-FileHash -LiteralPath $metadata).Hash -cne $candidate -or
+            (Get-ChildItem -LiteralPath $directory -Force | Where-Object Name -Match '\.(stage|rollback)$') -or
+            (Test-Path -LiteralPath $config) -eq $withdraw) { throw 'Incomplete recovery.' }
+        if ($withdraw) {
+            if ($snapshot.records.Count -or $receipt.updatedAt) { throw 'Stale publication.' }
+        } elseif ($snapshot.records.Count -ne 1 -or $snapshot.records[0].name -cne 'Updated' -or
+            $snapshot.records[0].updatedAt -cne $receipt.updatedAt -or $snapshot.records[0].bindings[0].port -ne 18086 -or
+            (Get-Item -LiteralPath $config).LastWriteTimeUtc -ne $stamp -or (Get-FileHash -LiteralPath $config).Hash -cne $digest) {
+            throw 'Unexpected restored record or rewritten configuration.'
+        }
+        Write-Output "PASS WindowsSystem Core restart and fresh login recovered exact staged metadata and original operation without starting Nginx withdraw=$withdraw"
+    }
+}
+
 function Test-ManagedNginxUninstall {
     $nginx = Join-Path $data 'webserver\nginx'
     $saved = Join-Path $PSScriptRoot 'retained-nginx'
@@ -1639,6 +1727,7 @@ function Test-ManagedNginxUninstall {
     $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
     New-Item -ItemType File -Path "$nginx\html\fixture.txt" -Value $marker | Out-Null
     Check-Site $nginx $true
+    if ($ExerciseNginxOnly -and !$runningNginx) { Test-StoppedNginxPublications }
     if ($runningNginx) { Assert-LiveSite }
     Check-PurgeRefused
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='nginx'} 'purge-blocked retained=webserver.nginx. Data was preserved.'
