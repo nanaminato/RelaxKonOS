@@ -758,3 +758,4 @@ p5-711-drift1.txt -text whitespace=cr-at-eol
 p5-711-windows2.txt -text whitespace=cr-at-eol
 p5-711-schema1.txt -text whitespace=cr-at-eol
 p5-711-uninstall1.txt -text whitespace=cr-at-eol
+p5-710w-backup-batch1.txt -text whitespace=cr-at-eol
