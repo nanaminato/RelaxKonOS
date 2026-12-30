@@ -961,3 +961,5 @@ p2-817-retry.txt -text whitespace=cr-at-eol
 p5-818-removal.txt -text whitespace=cr-at-eol
 p5-818-local.txt -text whitespace=cr-at-eol
 p2-819-owner.txt -text whitespace=cr-at-eol
+p3-820-defender.txt -text whitespace=cr-at-eol
+p3-820-checks.txt -text whitespace=cr-at-eol

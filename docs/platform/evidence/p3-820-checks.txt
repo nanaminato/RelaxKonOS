@@ -1,0 +1,5 @@
+PASS frpc Windows host lineage, generation, registration, argument and stale state fixtures.
+PASS Windows protection codes, blocked archive copy and Helper reply, unchanged FRP activation and no staging files.
+PASS frpc scoped IPC, redaction, malformed requests, mismatched receipts and late revocation.
+PASS: FRP protection block resolves in the installation panel without opening Tunnels
+PASS Android Tunnel, Installation and Frps unit suites 23 tests=128 errors=0 failures=0 skipped=0

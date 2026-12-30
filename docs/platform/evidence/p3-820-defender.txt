@@ -1,0 +1,6 @@
+PASS Windows amd64 official stable FRP v0.73.0 SHA256 matches release metadata
+Defender 1117 2026-12-30T17:11:14Z Trojan:Win32/Kepavll!rfn frps.exe=True result=0x00000000
+Defender 1116 2026-12-30T17:11:01Z Trojan:Win32/Kepavll!rfn frps.exe=True result=0x00000000
+PASS no platform or FRP services, no FRPC or FRPS processes
+PASS original test archive and expanded fixture removed from nanami
+PASS local archive removed without executing or extracting it
