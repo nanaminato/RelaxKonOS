@@ -668,6 +668,8 @@ Windows 与 Linux 完整宿主均实测了认证后的仓库列表、300 秒自�
 
 Git 构建只接受报告单一指定容器端点的专用 remote builder。Linux Release 已验证相似容器名和附加节点在准入前被拒绝。独立 Engine 上的 RootlessKit 仍受宿主用户命名空间限制，实际构建取消与恢复尚待实机联合验收。
 
+Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会阻止新构建，未设置 `DOCKER_HOST` 时只接受当前配置唯一指向 `unix:///var/run/docker.sock`。私有套接字需显式提供 `unix:///绝对路径`，路径分段仅允许 ASCII 字母、数字、点、下划线和短横线，拒绝单独的点和双点。预检、后台复核、构建、镜像读取和失败清理都固定首次选中的端点。CLI 子进程移除继承的上下文、TLS 选项、`BUILDX_BUILDER` 和 `BUILDKIT_HOST`，再绑定原地址。此限制无法识别同路径下替换的守护进程，也不证明套接字后没有代理。
+
 Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 完整认证 HTTP 已实测客户端丢弃受理响应后按原键查询。真实构建继续运行，终态及日志按原 ID 可读。见 [Git HTTP 实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。

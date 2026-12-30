@@ -36,6 +36,19 @@ internal static class GitBuildNativeChecks
         var key = $"native-build-{branch}";
         var ledger = Path.Combine(root, "builds", "builds.json");
 
+        if (mode == "refuse")
+        {
+            try
+            {
+                await git.StartAsync(owner, body, key, ct);
+                throw new InvalidOperationException("Unexpected Git build admission.");
+            }
+            catch (GitBuildProblem error) when (error.Code == "git-build.builder-unavailable") { }
+            Require(!File.Exists(ledger), "refused before recording any build");
+            Console.WriteLine($"PASS Git build target refused before admission ({branch})");
+            return;
+        }
+
         if (mode == "recover")
         {
             var operation = await git.StartAsync(owner, body, key, ct);

@@ -156,7 +156,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             }
             if (_recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
         }
-        await CheckBuilderAsync(ct);
+        var engine = await CheckBuilderAsync(null, ct);
         var resolved = await ResolveAsync(owner, new GitBuildResolveRequest(url, reference, canonical.CredentialId), ct);
         if (!string.Equals(resolved.CommitSha, canonical.CommitSha, StringComparison.Ordinal))
             throw new GitBuildProblem("git-build.ref-moved");
@@ -189,7 +189,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         }
         _ = Task.Run(async () =>
         {
-            try { await ExecuteAsync(owner, canonical, operation.Id, workLease.Stopping); }
+            try { await ExecuteAsync(owner, canonical, operation.Id, engine, workLease.Stopping); }
             catch (Exception error)
             {
                 workLease.RequireRecovery();
@@ -220,7 +220,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         }
     }
 
-    private async Task ExecuteAsync(Guid owner, GitBuildRequest request, Guid id, CancellationToken hostStopping)
+    private async Task ExecuteAsync(Guid owner, GitBuildRequest request, Guid id, string engine, CancellationToken hostStopping)
     {
         var image = $"relaxkonos-git:build-{id:N}";
         var state = "failed";
@@ -235,7 +235,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Clamp(_options.TimeoutMinutes, 1, 120)));
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token, _active[id].Token);
             var ct = linked.Token;
-            await CheckBuilderAsync(ct);
+            await CheckBuilderAsync(engine, ct);
             UpdateEntry(id, entry => entry with { DispatchStarted = false });
             var token = Token(owner, request.CredentialId);
             var uri = request.RepositoryUrl + "?ref=" + Uri.EscapeDataString(request.CommitSha)
@@ -253,10 +253,10 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             ct.ThrowIfCancellationRequested();
             UpdateEntry(id, entry => entry with { DispatchStarted = true });
             buildDispatched = true;
-            var output = await RunAsync("docker", args, env, TimeSpan.FromMinutes(Math.Clamp(_options.TimeoutMinutes, 1, 120)), ct,
+            var output = await RunDockerAsync(engine, args, env, TimeSpan.FromMinutes(Math.Clamp(_options.TimeoutMinutes, 1, 120)), ct,
                 batch => Append(id, batch, token));
             if (output.ExitCode != 0) throw new GitBuildProblem("git-build.build-failed");
-            var inspect = await RunAsync("docker", ["image", "inspect", "--format", "{{.Id}}", image], new Dictionary<string, string>(), TimeSpan.FromSeconds(20), ct);
+            var inspect = await RunDockerAsync(engine, ["image", "inspect", "--format", "{{.Id}}", image], new Dictionary<string, string>(), TimeSpan.FromSeconds(20), ct);
             imageId = inspect.Lines.FirstOrDefault()?.Trim();
             if (inspect.ExitCode != 0 || imageId is null || !Regex.IsMatch(imageId, "^sha256:[a-f0-9]{64}$"))
                 throw new GitBuildProblem("git-build.image-unavailable");
@@ -282,11 +282,11 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             {
                 try
                 {
-                    var removed = await RunAsync("docker", ["image", "rm", image], new Dictionary<string, string>(),
+                    var removed = await RunDockerAsync(engine, ["image", "rm", image], new Dictionary<string, string>(),
                         TimeSpan.FromSeconds(15), CancellationToken.None);
                     if (removed.ExitCode != 0)
                     {
-                        var remaining = await RunAsync("docker", ["image", "ls", "--quiet", "--filter", $"reference={image}"],
+                        var remaining = await RunDockerAsync(engine, ["image", "ls", "--quiet", "--filter", $"reference={image}"],
                             new Dictionary<string, string>(), TimeSpan.FromSeconds(15), CancellationToken.None);
                         if (remaining.ExitCode != 0 || remaining.Lines.Count != 0)
                             throw new GitBuildProblem("git-build.image-cleanup-unverified");
@@ -319,7 +319,37 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         }
     }
 
-    private async Task CheckBuilderAsync(CancellationToken ct)
+    internal Func<string, string?> ReadEnvironment { get; init; } = Environment.GetEnvironmentVariable;
+
+    private async Task<string> SelectEngineAsync(CancellationToken ct)
+    {
+        // A remote context must never be silently redirected to a local image store.
+        if (!string.IsNullOrEmpty(ReadEnvironment("DOCKER_CONTEXT")))
+            throw new GitBuildProblem("git-build.builder-unavailable", 503);
+        var host = ReadEnvironment("DOCKER_HOST");
+        if (string.IsNullOrEmpty(host))
+        {
+            var context = await RunAsync("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+            if (context.ExitCode != 0 || context.Lines is not ["unix:///var/run/docker.sock"])
+                throw new GitBuildProblem("git-build.builder-unavailable", 503);
+            return context.Lines[0];
+        }
+
+        // Support an explicitly configured private socket, never a URL with authority or query options.
+        if (!Regex.IsMatch(host, @"\Aunix://(?:/[a-zA-Z0-9._-]+)+\z") ||
+            host.Split('/').Any(part => part is "." or ".."))
+            throw new GitBuildProblem("git-build.builder-unavailable", 503);
+        return host;
+    }
+
+    private Task<(int ExitCode, List<string> Lines)> RunDockerAsync(string engine, IReadOnlyList<string> args,
+        IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken ct,
+        Action<IReadOnlyList<string>>? onOutput = null) =>
+        RunAsync("docker", ["--host", engine, .. args], new Dictionary<string, string>(environment)
+            { ["DOCKER_HOST"] = engine }, timeout, ct, onOutput);
+
+    private async Task<string> CheckBuilderAsync(string? engine, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(_options.BuilderName)
             || string.IsNullOrWhiteSpace(_options.BuilderContainer) || !Builder.IsMatch(_options.BuilderName)
@@ -327,7 +357,8 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             || !Builder.IsMatch(_options.BuilderNetwork)
             || _options.BuilderNetwork is "host" or "bridge" or "none" or "default")
             throw new GitBuildProblem("git-build.builder-unconfigured", 503);
-        var details = await RunAsync("docker", ["buildx", "inspect", _options.BuilderName], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        engine ??= await SelectEngineAsync(ct);
+        var details = await RunDockerAsync(engine, ["buildx", "inspect", _options.BuilderName], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (details.ExitCode != 0 || !HasExpectedBuilderEndpoint(details.Lines, _options.BuilderContainer))
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
         // The command runner bounds each line. Project only the policy fields, reducing collections to presence flags.
@@ -335,13 +366,13 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             + "\"NanoCpus\":{{json .HostConfig.NanoCpus}},\"CpuQuota\":{{json .HostConfig.CpuQuota}},\"CpuPeriod\":{{json .HostConfig.CpuPeriod}},"
             + "\"NetworkMode\":{{json .HostConfig.NetworkMode}},\"Binds\":{{if index .HostConfig \"Binds\"}}true{{else}}false{{end}},\"Mounts\":{{if index .HostConfig \"Mounts\"}}true{{else}}false{{end}},"
             + "\"VolumesFrom\":{{if index .HostConfig \"VolumesFrom\"}}true{{else}}false{{end}},\"CapAdd\":{{if index .HostConfig \"CapAdd\"}}true{{else}}false{{end}},\"PidMode\":{{json (index .HostConfig \"PidMode\")}}}";
-        var inspect = await RunAsync("docker", ["inspect", "--format", hostPolicy, _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        var inspect = await RunDockerAsync(engine, ["inspect", "--format", hostPolicy, _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (inspect.ExitCode != 0 || inspect.Lines.Count != 1) throw new GitBuildProblem("git-build.builder-unavailable", 503);
-        var identity = await RunAsync("docker", ["inspect", "--format", "{{.Config.User}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        var identity = await RunDockerAsync(engine, ["inspect", "--format", "{{.Config.User}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         var user = identity.Lines.FirstOrDefault()?.Trim();
         if (identity.ExitCode != 0 || string.IsNullOrWhiteSpace(user) || user.Split(':', 2)[0] is "0" or "root")
             throw new GitBuildProblem("git-build.builder-unrestricted", 503);
-        var running = await RunAsync("docker", ["inspect", "--format", "{{.State.Running}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
+        var running = await RunDockerAsync(engine, ["inspect", "--format", "{{.State.Running}}", _options.BuilderContainer], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (running.ExitCode != 0 || running.Lines.FirstOrDefault()?.Trim() != "true")
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
         try
@@ -367,6 +398,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         {
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
         }
+        return engine;
     }
 
     private static bool HasExpectedBuilderEndpoint(IEnumerable<string> lines, string container)

@@ -53,6 +53,34 @@ internal static class ModuleBackgroundWorkChecks
         var requestBody = new GitBuildRequest("https://github.com/example/project.git", "refs/heads/main", new string('a', 40), ".", "Dockerfile");
         await using (var fixture = new Fixture())
         {
+            foreach (var invalid in new[] { "tcp://example.test:2375", "ssh://example.test", "unix://other/run/docker.sock",
+                "unix:///run/../docker.sock", "unix:///tmp/docker.sock?other", "unix:///tmp/a.sock\n" })
+            {
+                fixture.Runner.Host = invalid;
+                await RefusedAsync("invalid-host");
+            }
+            fixture.Runner.Host = null;
+            fixture.Runner.Context = "other";
+            await RefusedAsync("explicit-context");
+            fixture.Runner.Context = null;
+            fixture.Runner.ContextEndpoints = ["tcp://example.test:2375"];
+            await RefusedAsync("remote-context");
+            fixture.Runner.ContextEndpoints = [Runner.Default, Runner.Default];
+            await RefusedAsync("ambiguous-context");
+            check(fixture.Runner.EngineCalls == 0 && fixture.Leases == 0,
+                "Git rejects remote, ambiguous and malformed Docker targets before builder inspection or admission");
+            fixture.Runner.ContextEndpoints = [Runner.Default];
+
+            async Task RefusedAsync(string key)
+            {
+                try
+                {
+                    await fixture.Proxy.StartAsync(owner, requestBody, key, default);
+                    throw new InvalidOperationException("Git accepted an invalid Docker endpoint");
+                }
+                catch (GitBuildProblem error) when (error.Code == "git-build.builder-unavailable") { }
+            }
+
             foreach (var endpoint in new[]
             {
                 new[] { "Endpoint: docker-container://test-container-other" },
@@ -104,6 +132,8 @@ internal static class ModuleBackgroundWorkChecks
         }
         await using (var fixture = new Fixture())
         {
+            fixture.Runner.Host = fixture.Runner.ExpectedHost = "unix:///tmp/private-docker.sock";
+            fixture.Runner.SwitchAfterInspection = true;
             using var http = new CancellationTokenSource();
             var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", http.Token);
             await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5)); http.Cancel();
@@ -114,8 +144,11 @@ internal static class ModuleBackgroundWorkChecks
             var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", default);
             check(replay.Id == operation.Id && fixture.Runner.Builds == 1 && fixture.Leases == 1,
                 "Git build idempotency returns the original record without creating another worker or work lease");
+            fixture.Runner.Host = "unix:///tmp/other-docker.sock";
             fixture.Proxy.Cancel(owner, operation.Id);
             await fixture.Runner.CleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            check(fixture.Runner.EngineCalls == 10 && fixture.Runner.HostChanges == 1,
+                "Git admission, second preflight, dispatch and cancellation cleanup share the initial private socket");
             check(fixture.Leases == 1 && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-active-work",
                 "Git build cancellation retains protection through its operation-owned image cleanup");
             fixture.Runner.Cleanup.TrySetResult(); await fixture.Idle();
@@ -346,7 +379,10 @@ internal static class ModuleBackgroundWorkChecks
         {
             Source = new ModuleWorkLeaseSource(coordinator, this);
             Service = new(environment.ContentRootPath, protection, new GitBuildOptions { RootDirectory = "builds", BuilderName = "test-builder", BuilderContainer = "test-container", BuilderNetwork = "test-network" },
-                Source, runner, services.GetRequiredService<ILogger<GitBuildService>>());
+                Source, runner, services.GetRequiredService<ILogger<GitBuildService>>())
+            {
+                ReadEnvironment = name => name switch { "DOCKER_CONTEXT" => runner.Context, "DOCKER_HOST" => runner.Host, _ => null }
+            };
         }
         public string ModuleId => RelaxKonOS.Server.Startup.ServerModules.GitId;
         public object Resolve(Type type) => Service;
@@ -362,6 +398,12 @@ internal static class ModuleBackgroundWorkChecks
         internal readonly TaskCompletionSource CleanupEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource PreflightEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource PreflightCleanup = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal const string Default = "unix:///var/run/docker.sock";
+        internal string? Host, Context;
+        internal string[] ContextEndpoints = [Default];
+        internal string ExpectedHost = Default;
+        internal int EngineCalls, HostChanges;
+        internal bool SwitchAfterInspection;
         internal string[] BuilderDetails = ["Driver: remote", "Endpoint: docker-container://test-container"];
         internal bool HoldBuildPreflight; private int builderChecks;
         internal bool HasExplicitMounts;
@@ -370,6 +412,18 @@ internal static class ModuleBackgroundWorkChecks
             TimeSpan timeout, CancellationToken ct, Action<IReadOnlyList<string>>? onOutput = null)
         {
             if (file == "git") return (0, [new string('a', 40) + "\trefs/heads/main"]);
+            if (args.SequenceEqual(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]))
+                return (0, [.. ContextEndpoints]);
+            EngineCalls++;
+            if (!args.Take(2).SequenceEqual(["--host", ExpectedHost]) || environment["DOCKER_HOST"] != ExpectedHost)
+                throw new InvalidOperationException("Docker CLI and Buildx must both select the original local engine");
+            if (SwitchAfterInspection && EngineCalls == 1)
+            {
+                Host = "tcp://example.test:2375";
+                Context = "changed";
+                HostChanges++;
+            }
+            args = args.Skip(2).ToArray();
             if (args.Take(2).SequenceEqual(["buildx", "build"]))
             { Builds++; BuildToken = ct; BuildEntered.TrySetResult(); await Build.Task.WaitAsync(ct); return (0, []); }
             if (args.Take(2).SequenceEqual(["image", "rm"]))

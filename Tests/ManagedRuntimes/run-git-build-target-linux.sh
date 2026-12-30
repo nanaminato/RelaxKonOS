@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Run against a published ServerModules.Tests assembly. No running Docker engine is required.
+set -euo pipefail
+umask 077
+tests=$(realpath "${1:?ServerModules.Tests.dll}")
+root=$(mktemp -d /tmp/rk-git-target.XXXXXXXX)
+trap 'rm -rf -- "$root"' EXIT
+REAL_DOCKER=$(command -v docker)
+export HOME="$root" DOCKER_CONFIG="$root/config" TARGET_ROOT="$root" REAL_DOCKER
+mkdir "$root/bin" "$DOCKER_CONFIG"
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS DOCKER_TLS_VERIFY DOCKER_CERT_PATH BUILDX_CONFIG
+"$REAL_DOCKER" --host "unix://$root/private.sock" buildx version >/dev/null
+touch "$root/private-engine"
+cat /proc/sys/kernel/random/uuid > "$root/owner"
+# Use an unreachable endpoint in the temporary CLI profile. Never dispatch a build.
+"$REAL_DOCKER" context create offhost --docker host=tcp://127.0.0.1:1 >/dev/null
+"$REAL_DOCKER" context use offhost >/dev/null
+cat > "$root/bin/docker" <<'CLI'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'invoked\n' >> "$TARGET_ROOT/invocations"
+if [[ $1 == context && $2 == inspect && $# == 4 ]]; then
+    target=$("$REAL_DOCKER" "$@")
+    [[ $target == tcp://127.0.0.1:1 ]]
+    echo "$target"
+    printf 'context\n' >> "$TARGET_ROOT/commands"
+    exit 0
+elif [[ $1 == --host && $2 == "unix://$TARGET_ROOT/private.sock" && $3 == buildx && $4 == inspect && $5 == mb03-live && $# == 5 ]]; then
+    [[ $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} && -z ${BUILDX_BUILDER:-} && -z ${DOCKER_TLS_VERIFY:-} ]]
+    if "$REAL_DOCKER" "$@"; then exit 91; fi
+    printf 'private\n' >> "$TARGET_ROOT/commands"
+else
+    exit 90
+fi
+exit 1
+CLI
+chmod 0700 "$root/bin/docker"
+export PATH="$root/bin:$PATH"
+worker=(dotnet "$tests" --git-build-native-worker refuse "$root")
+sha=$(printf 'a%.0s' {1..40})
+DOCKER_CONTEXT=offhost DOCKER_HOST="unix://$root/private.sock" "${worker[@]}" explicit "$sha"
+DOCKER_HOST=tcp://127.0.0.1:1 "${worker[@]}" remote "$sha"
+[[ ! -e $root/invocations ]]
+"${worker[@]}" profile "$sha"
+[[ $(cat "$root/commands") == context && $(wc -l < "$root/invocations") == 1 ]]
+DOCKER_HOST="unix://$root/private.sock" BUILDKIT_HOST=tcp://127.0.0.1:1 BUILDX_BUILDER=other DOCKER_TLS_VERIFY=1 \
+    "${worker[@]}" private "$sha"
+[[ $(cat "$root/commands") == $'context\nprivate' && $(wc -l < "$root/invocations") == 2 ]]
+printf 'PASS Git module used only local context inspection and one pinned private Buildx inspection, no build or cleanup\n'

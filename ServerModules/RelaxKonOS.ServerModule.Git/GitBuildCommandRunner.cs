@@ -17,6 +17,13 @@ internal sealed class GitBuildCommandRunner : IGitBuildCommandRunner
         using var process = new Process { StartInfo = new ProcessStartInfo(file) { RedirectStandardOutput = true,
             RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetTempPath() } };
         foreach (var arg in args) process.StartInfo.ArgumentList.Add(arg);
+        if (file == "docker")
+        {
+            // The CLI and its Buildx plugin must use the same selected endpoint, including on cancellation.
+            foreach (var name in new[] { "DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_TLS", "DOCKER_TLS_VERIFY",
+                "DOCKER_CERT_PATH", "BUILDX_BUILDER", "BUILDKIT_HOST", "BUILDKIT_TLS", "BUILDKIT_TLS_VERIFY" })
+                process.StartInfo.Environment.Remove(name);
+        }
         foreach (var pair in env) process.StartInfo.Environment[pair.Key] = pair.Value;
         try { if (!process.Start()) throw new GitBuildProblem("git-build.tool-unavailable", 503); }
         catch (System.ComponentModel.Win32Exception) { throw new GitBuildProblem("git-build.tool-unavailable", 503); }

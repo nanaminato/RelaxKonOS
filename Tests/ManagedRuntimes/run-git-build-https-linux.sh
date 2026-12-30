@@ -153,7 +153,14 @@ if [[ -n $tests ]]; then
     cat > "$root/bin/docker" <<'CLI'
 #!/usr/bin/env bash
 set -euo pipefail
-case "$1 $2" in
+if [[ $1 == --host ]]; then
+    [[ $2 == "unix://$MB03_ROOT/docker.sock" && $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} ]]
+    command_pair="$3 $4"
+else
+    command_pair="$1 $2"
+    [[ $command_pair != 'buildx build' && $command_pair != 'image rm' ]]
+fi
+case "$command_pair" in
     'buildx build') printf '%s\n' "$$" >> "$MB03_ROOT/dispatches" ;;
     'image rm')
         touch "$MB03_ROOT/cleanup-entered"
