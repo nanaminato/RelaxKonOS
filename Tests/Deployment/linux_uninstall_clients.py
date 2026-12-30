@@ -116,7 +116,7 @@ def android_client(stack, device, port, target, password, kind):
 def desktop_client(stack, assembly, port, target, password, kind):
     require(Path(assembly).name == "RelaxKonOS.WindowPreviews.Tests.dll" and Path(assembly).is_file(),
             "Missing desktop preview runner")
-    scenario = {"volume": "--linux-retained-volume", "deployment": "--linux-deployment-uninstall-handoff", "backup": "--linux-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
+    scenario = {"volume": "--linux-retained-volume", "deployment": "--linux-deployment-uninstall-handoff", "backup": "--remote-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
                 "history": "--linux-history-uninstall-handoff", "certificate": "--linux-certificate-uninstall-handoff",
                 "inbound": "--linux-inbound-uninstall-handoff",
                 "principal": "--linux-inbound-uninstall-handoff",
@@ -207,7 +207,8 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
             threading.Thread(target=relay.serve_forever, daemon=True).start()
             stack.callback(relay.shutdown)
             client = android_client if device else desktop_client
-            stream, send, finish = client(stack, device or desktop, relay.server_address[1], target, password, kind)
+            login_target = b"rktest " + target if kind == "backup" and not device else target
+            stream, send, finish = client(stack, device or desktop, relay.server_address[1], login_target, password, kind)
             for expected in ("LOGIN", "INVENTORY", "CANCELLED" if kind in ("retire", "volume") else "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)

@@ -59,10 +59,10 @@ internal static class NativeSiteHandoffChecks
                 phase = "Linux retained deployment uninstall";
                 return await RecordUninstallHandoffChecks.LinuxDeploymentAsync(address, language, ct, scenario == "--linux-retained-volume");
             }
-            if (scenario == "--linux-backup-uninstall-handoff")
+            if (scenario == "--remote-backup-uninstall-handoff")
             {
-                phase = "Linux definition backup uninstall";
-                return await RecordUninstallHandoffChecks.LinuxBackupAsync(address, language, ct);
+                phase = "Remote definition backup uninstall";
+                return await RecordUninstallHandoffChecks.RemoteBackupAsync(address, language, ct);
             }
             if (scenario == "--compose-uninstall-handoff")
             {

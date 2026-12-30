@@ -408,7 +408,7 @@ internal static class RecordUninstallHandoffChecks
             if (grant.ApplicationId != expected || grant.AuthorizationId == cancelled || !allowed()) return;
             var view = ApplicationDeploymentsPackageApp.CatalogGrantDialog(grant, Label, allowed, () => { });
             submitted = await SubmitAsync(view, [grant.AuthorizationId], [new Prior(expected, grant.PlanId)], ct,
-                includeLinuxPlans: true);
+                includeRemotePlans: true);
         };
         await model.AuthorizeCatalogUninstallCommand.ExecuteAsync(null);
         if (!submitted) return 144;
@@ -417,28 +417,28 @@ internal static class RecordUninstallHandoffChecks
         return 0;
     }
 
-    internal static async Task<int> LinuxBackupAsync(string address, ISystemLanguage language, CancellationToken ct)
+    internal static async Task<int> RemoteBackupAsync(string address, ISystemLanguage language, CancellationToken ct)
     {
         if (!Console.IsOutputRedirected || !Console.IsInputRedirected) return 64;
         var target = (await Console.In.ReadLineAsync(ct))?.Split(' ');
         var secret = await Console.In.ReadLineAsync(ct);
-        if (target is not { Length: 2 } || !Guid.TryParseExact(target[0], "D", out var application) ||
-            secret == null ||
-            !Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$")) return 64;
-        var ids = target[1].Split(',');
+        if (target is not { Length: 3 } || !Guid.TryParseExact(target[1], "D", out var application) ||
+            secret == null || !(target[0] == "rktest" && Regex.IsMatch(secret, "^[A-Za-z0-9_-]{43}$") ||
+                Regex.IsMatch(target[0], "^rkbook[a-f0-9]{12}$") && Regex.IsMatch(secret, "^Aa1![a-f0-9]{60}$"))) return 64;
+        var ids = target[2].Split(',');
         if (ids.Length is not (1 or 2) || ids.Any(id => !Guid.TryParseExact(id, "D", out _))) return 64;
         var backups = ids.Select(Guid.Parse).ToArray();
         if (backups.Distinct().Count() != backups.Length) return 64;
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
         var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
         await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-            new("rktest", secret, ClientPlatformKind.Windows, "backup-desktop", "1.0.1"), false, false, ct);
+            new(target[0], secret, ClientPlatformKind.Windows, "backup-desktop", "1.0.1"), false, false, ct);
         Console.WriteLine("LOGIN");
         return await BackupAsync(http, session, language, backups, ct, application);
     }
 
     private static async Task<int> BackupAsync(HttpClient http, AuthSession session, ISystemLanguage language,
-        Guid[] expected, CancellationToken ct, Guid? linuxApplication = null)
+        Guid[] expected, CancellationToken ct, Guid? remoteApplication = null)
     {
         var app = new AppId("relaxkonos.application-deployments");
         var permissions = new CertificateCapabilityChecks.Permission(app.Value);
@@ -457,11 +457,11 @@ internal static class RecordUninstallHandoffChecks
         if (model.SelectedApplication?.Model.Name != "backup-fixture") return 131;
         await model.RefreshDefinitionBackupsCommand.ExecuteAsync(null);
         if (expected.Any(id => model.DefinitionBackups.Count(item => item.Id == id) != 1) ||
-            !linuxApplication.HasValue && model.DefinitionBackups.Count != 1 ||
+            !remoteApplication.HasValue && model.DefinitionBackups.Count != 1 ||
             expected.Length == 2 && model.DefinitionBackups.Count != 3) return 132;
-        if (linuxApplication.HasValue)
+        if (remoteApplication.HasValue)
         {
-            if (model.SelectedApplication.Id != linuxApplication.Value) return 136;
+            if (model.SelectedApplication.Id != remoteApplication.Value) return 136;
             Console.WriteLine("INVENTORY");
         }
         if (model.DefinitionBackups.Count == 1) model.SelectedBackup = model.DefinitionBackups.Single();
@@ -490,7 +490,7 @@ internal static class RecordUninstallHandoffChecks
             try { await sdk.RevokeDefinitionBackupUninstallAsync(code, ct); return 134; }
             catch (ApplicationDeploymentClientException error) when (error.StatusCode == 404) { }
         }
-        if (linuxApplication.HasValue) Console.WriteLine("REVOKED");
+        if (remoteApplication.HasValue) Console.WriteLine("REVOKED");
 
         var submitted = false;
         reviewed = 0;
@@ -500,11 +500,11 @@ internal static class RecordUninstallHandoffChecks
                 grants.Any(g => cancelled.Contains(g.AuthorizationId)) || !allowed()) return;
             var view = ApplicationDeploymentsPackageApp.BackupGrantDialog(grants, Label, allowed, () => { });
             submitted = await SubmitAsync(view, grants.Select(g => g.AuthorizationId).ToArray(),
-                grants.Select(g => new Prior(g.BackupId, g.PlanId)).ToArray(), ct, linuxApplication.HasValue);
+                grants.Select(g => new Prior(g.BackupId, g.PlanId)).ToArray(), ct, remoteApplication.HasValue);
         };
         await model.AuthorizeBackupUninstallCommand.ExecuteAsync(null);
         if (!submitted) return 135;
-        if (linuxApplication.HasValue)
+        if (remoteApplication.HasValue)
         {
             if (model.ErrorText.Resolve() != Label("application_deployments.uninstall_uncertain")) return 137;
             Console.WriteLine("CLOSED");
@@ -593,7 +593,7 @@ internal static class RecordUninstallHandoffChecks
     }
 
     private static async Task<bool> SubmitAsync(Control view, IEnumerable<string> codes, IEnumerable<Prior> rows, CancellationToken ct,
-        bool includeLinuxPlans = false, string[]? linuxProxyRevoked = null)
+        bool includeRemotePlans = false, string[]? linuxProxyRevoked = null)
     {
         var window = new Window { Width = 610, Height = 472, Content = view };
         window.Show();
@@ -613,7 +613,7 @@ internal static class RecordUninstallHandoffChecks
                 Console.Out.Flush();
                 return await Task.Run(() => Console.ReadLine(), ct).WaitAsync(ct) == "REMOVED";
             }
-            if (includeLinuxPlans)
+            if (includeRemotePlans)
             {
                 Console.WriteLine(string.Join(",", rows.Select(row => row.Plan)) + " " + field.Text);
                 Console.Out.Flush();
