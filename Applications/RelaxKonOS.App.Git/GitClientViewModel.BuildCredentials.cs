@@ -40,7 +40,7 @@ public sealed partial class GitClientViewModel
         {
             var review = await client.ReviewBuildCredentialRemovalAsync(item.Id);
             if (review.CredentialId != item.Id || review.DataId != GitCredentialRemovalReview.Target ||
-                !GitApiRoutes.IsBuildCredentialRemovalPlan(review.PlanId) || string.IsNullOrWhiteSpace(review.Proof) ||
+                !GitApiRoutes.IsBuildRemovalPlan(review.PlanId) || string.IsNullOrWhiteSpace(review.Proof) ||
                 review.ExpiresAt <= DateTimeOffset.UtcNow)
             {
                 BuildCredentialMessage = localize("git.build.invalidReview");
@@ -71,7 +71,7 @@ public sealed partial class GitClientViewModel
     {
         if (BuildCredentialsBusy) return;
         var plan = BuildReceiptPlan.Trim();
-        if (!GitApiRoutes.IsBuildCredentialRemovalPlan(plan))
+        if (!GitApiRoutes.IsBuildRemovalPlan(plan))
         {
             BuildCredentialMessage = localize("git.build.invalidPlan");
             return;

@@ -49,6 +49,7 @@ internal static partial class ModuleBackgroundWorkChecks
         await VerifyUnreadableLedgerAsync(check);
         await VerifyDispatchRecoveryAsync(check);
         await VerifyGitCredentialRemovalAsync(check);
+        await VerifyGitHistoryRemovalAsync(check);
         if (!OperatingSystem.IsLinux()) return;
         var owner = Guid.NewGuid();
         var requestBody = new GitBuildRequest("https://github.com/example/project.git", "refs/heads/main", new string('a', 40), ".", "Dockerfile");

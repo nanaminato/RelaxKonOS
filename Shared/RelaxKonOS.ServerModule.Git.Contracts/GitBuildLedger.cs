@@ -14,8 +14,10 @@ public static class GitBuildLedger
     public sealed record BuildEntry(Guid Owner, string KeyHash, string RequestHash, GitBuildOperationDto Operation,
         bool? DispatchStarted = null);
     public sealed record CredentialRemoval(Guid Owner, Guid Workspace, string PlanId, Guid CredentialId);
+    public sealed record HistoryRemoval(Guid Owner, Guid Workspace, string PlanId, Guid OperationId, string KeyHash);
     public sealed record Ledger(Credential[] Credentials, BuildEntry[] Builds)
     {
+        public HistoryRemoval[] HistoryRemovals { get; init; } = [];
         public CredentialRemoval[] CredentialRemovals { get; init; } = [];
     }
     public const int MaximumLedgerBytes = 32 * 1024 * 1024;
@@ -97,10 +99,13 @@ public static class GitBuildLedger
         UniqueProperties(document.RootElement);
         var value = JsonSerializer.Deserialize<Ledger>(bytes.Span, Json) ?? throw new JsonException();
         static bool Digest(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigit);
-        if (value.Credentials is null || value.Builds is null || value.CredentialRemovals is null
+        if (value.Credentials is null || value.Builds is null || value.CredentialRemovals is null || value.HistoryRemovals is null
+            || value.HistoryRemovals.Any(r => r is null || r.Owner == Guid.Empty || r.Workspace == Guid.Empty ||
+                r.OperationId == Guid.Empty || !Digest(r.KeyHash) || !GitApiRoutes.IsBuildRemovalPlan(r.PlanId))
             || value.CredentialRemovals.Any(r => r is null || r.Owner == Guid.Empty || r.Workspace == Guid.Empty ||
-                r.CredentialId == Guid.Empty || !GitApiRoutes.IsBuildCredentialRemovalPlan(r.PlanId))
-            || value.CredentialRemovals.Select(r => r.PlanId).Distinct().Count() != value.CredentialRemovals.Length
+                r.CredentialId == Guid.Empty || !GitApiRoutes.IsBuildRemovalPlan(r.PlanId))
+            || value.CredentialRemovals.Select(r => r.PlanId).Concat(value.HistoryRemovals.Select(r => r.PlanId))
+                .Distinct().Count() != value.CredentialRemovals.Length + value.HistoryRemovals.Length
             || value.Credentials.Any(entry => entry is null || entry.Id == Guid.Empty || entry.Owner == Guid.Empty
                 || string.IsNullOrWhiteSpace(entry.Name) || string.IsNullOrWhiteSpace(entry.ProtectedToken))
             || value.Credentials.Select(entry => entry.Id).Concat(value.CredentialRemovals.Select(r => r.CredentialId))
@@ -116,8 +121,10 @@ public static class GitBuildLedger
                 || string.IsNullOrWhiteSpace(operation.RepositoryUrl) || string.IsNullOrWhiteSpace(operation.Reference)
                 || operation.CommitSha is null || !Sha.IsMatch(operation.CommitSha)
                 || string.IsNullOrWhiteSpace(operation.ContextDirectory) || string.IsNullOrWhiteSpace(operation.Dockerfile))
-            || value.Builds.Select(entry => entry.Operation.Id).Distinct().Count() != value.Builds.Length
-            || value.Builds.Select(entry => entry.KeyHash).Distinct(StringComparer.Ordinal).Count() != value.Builds.Length)
+            || value.Builds.Select(entry => entry.Operation.Id).Concat(value.HistoryRemovals.Select(r => r.OperationId))
+                .Distinct().Count() != value.Builds.Length + value.HistoryRemovals.Length
+            || value.Builds.Select(entry => entry.KeyHash).Concat(value.HistoryRemovals.Select(r => r.KeyHash))
+                .Distinct(StringComparer.OrdinalIgnoreCase).Count() != value.Builds.Length + value.HistoryRemovals.Length)
             throw new JsonException("Invalid Git build ledger.");
         return value;
     }

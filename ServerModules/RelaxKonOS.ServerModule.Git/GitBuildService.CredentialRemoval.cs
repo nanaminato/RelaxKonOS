@@ -54,8 +54,8 @@ public sealed partial class GitBuildService
         lock (_gate)
         {
             Ensure();
-            if (owner == Guid.Empty || workspace == Guid.Empty || !GitApiRoutes.IsBuildCredentialRemovalPlan(planId) ||
-                _ledger.CredentialRemovals.Any(r => r.PlanId == planId) || revision != _revision ||
+            if (owner == Guid.Empty || workspace == Guid.Empty || !GitApiRoutes.IsBuildRemovalPlan(planId) ||
+                HasRemoval(planId) || revision != _revision ||
                 !CanRemove(owner, credentialId) || !IsCurrent()) return false;
             bool Current() => !cancellationToken.IsCancellationRequested && canCommit();
             if (!Current()) return false;

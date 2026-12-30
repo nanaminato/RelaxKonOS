@@ -71,3 +71,25 @@ public sealed record GitCredentialRemovalReceipt(
     [property: JsonPropertyName("planId")] string PlanId,
     [property: JsonPropertyName("dataId")] string DataId,
     [property: JsonPropertyName("credentialId")] Guid CredentialId);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitHistoryRemovalReview(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("dataId")] string DataId,
+    [property: JsonPropertyName("operationId")] Guid OperationId,
+    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt,
+    [property: JsonPropertyName("proof")] string Proof)
+{
+    public const string Target = "git.history";
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitHistoryRemovalRequest(
+    [property: JsonPropertyName("review")] GitHistoryRemovalReview Review,
+    [property: JsonPropertyName("confirmedDataId")] string ConfirmedDataId,
+    [property: JsonPropertyName("confirmedOperationId")] Guid ConfirmedOperationId);
+
+public sealed record GitHistoryRemovalReceipt(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("dataId")] string DataId,
+    [property: JsonPropertyName("operationId")] Guid OperationId);

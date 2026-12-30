@@ -149,7 +149,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         lock (_gate)
         {
             Ensure();
-            var replay = _ledger.Builds.FirstOrDefault(x => x.KeyHash == keyHash);
+            var replay = FindReplay(keyHash);
             if (replay is not null)
             {
                 if (replay.Owner != owner || replay.RequestHash != requestHash) throw new GitBuildProblem("git-build.idempotency-conflict");
@@ -166,7 +166,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         lock (_gate)
         {
             Ensure();
-            var previous = _ledger.Builds.FirstOrDefault(x => x.KeyHash == keyHash);
+            var previous = FindReplay(keyHash);
             if (previous is not null)
             {
                 if (previous.Owner != owner || previous.RequestHash != requestHash) throw new GitBuildProblem("git-build.idempotency-conflict");

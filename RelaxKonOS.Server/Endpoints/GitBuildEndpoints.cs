@@ -69,9 +69,42 @@ public static class GitBuildEndpoints
             IGitBuildService service, IAuthorizationService authorization) =>
         {
             Private(http);
-            if (http.Request.QueryString.HasValue || !GitApiRoutes.IsBuildCredentialRemovalPlan(planId)) return Results.BadRequest();
+            if (http.Request.QueryString.HasValue || !GitApiRoutes.IsBuildRemovalPlan(planId)) return Results.BadRequest();
             if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
             var receipt = service.CredentialRemovalReceipt(scope.UserId, scope.WorkspaceId, planId);
+            if (!(await authorization.AuthorizeAsync(http.User, null, manage)).Succeeded) return Results.Forbid();
+            return receipt == null ? Results.NotFound() : Results.Ok(receipt);
+        }).RequireAuthorization(manage).WithTags("GitBuilds");
+
+        app.MapPost(GitApiRoutes.BuildHistoryRemovalReview, async (HttpContext http, Guid operationId,
+            IGitBuildService service, IAuthorizationService authorization) =>
+        {
+            Private(http);
+            if (http.Request.QueryString.HasValue) return Results.BadRequest();
+            if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+            var review = GitHistoryRemoval.Review(service, scope, operationId);
+            if (!(await authorization.AuthorizeAsync(http.User, null, manage)).Succeeded) return Results.Forbid();
+            return review == null ? Results.Conflict() : Results.Ok(review);
+        }).RequireAuthorization(manage).WithTags("GitBuilds");
+
+        app.MapPost(GitApiRoutes.BuildHistoryRemovalApply, (HttpContext http, Guid operationId,
+            GitHistoryRemovalRequest request, IGitBuildService service, IAuthorizationService authorization) =>
+        {
+            Private(http);
+            if (http.Request.QueryString.HasValue) return Results.BadRequest();
+            if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+            bool Current() => authorization.AuthorizeAsync(http.User, null, manage).GetAwaiter().GetResult().Succeeded;
+            var receipt = GitHistoryRemoval.Apply(service, scope, operationId, request, Current, http.RequestAborted);
+            return receipt == null ? Results.Conflict() : Results.Ok(receipt);
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192)).RequireAuthorization(manage).WithTags("GitBuilds");
+
+        app.MapGet(GitApiRoutes.BuildHistoryRemovalReceipt, async (HttpContext http, string planId,
+            IGitBuildService service, IAuthorizationService authorization) =>
+        {
+            Private(http);
+            if (http.Request.QueryString.HasValue || !GitApiRoutes.IsBuildRemovalPlan(planId)) return Results.BadRequest();
+            if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
+            var receipt = service.HistoryRemovalReceipt(scope.UserId, scope.WorkspaceId, planId);
             if (!(await authorization.AuthorizeAsync(http.User, null, manage)).Succeeded) return Results.Forbid();
             return receipt == null ? Results.NotFound() : Results.Ok(receipt);
         }).RequireAuthorization(manage).WithTags("GitBuilds");

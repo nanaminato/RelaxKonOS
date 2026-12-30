@@ -20,6 +20,13 @@ public interface IGitBuildService
 
     GitCredentialRemovalReceipt? CredentialRemovalReceipt(Guid owner, Guid workspace, string planId);
 
+    string? HistoryRemovalRevision(Guid owner, Guid operationId);
+
+    bool RemoveHistory(Guid owner, Guid workspace, Guid operationId, string planId,
+        string revision, Func<bool> canCommit, CancellationToken cancellationToken);
+
+    GitHistoryRemovalReceipt? HistoryRemovalReceipt(Guid owner, Guid workspace, string planId);
+
     Task<GitBuildResolvedDto> ResolveAsync(Guid owner, GitBuildResolveRequest request, CancellationToken cancellationToken);
 
     Task<GitBuildRefDto[]> RefsAsync(Guid owner, GitBuildResolveRequest request, CancellationToken cancellationToken);

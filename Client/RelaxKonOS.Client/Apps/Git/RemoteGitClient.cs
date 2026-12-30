@@ -63,7 +63,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         SendAsync<GitCredentialRemovalReceipt>(HttpMethod.Post, GitApiRoutes.BuildCredentialRemovalApply.Replace("{credentialId:guid}", request.ConfirmedCredentialId.ToString("D")), request, cancellationToken);
 
     public Task<GitCredentialRemovalReceipt?> GetBuildCredentialRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
-        GitApiRoutes.IsBuildCredentialRemovalPlan(planId)
+        GitApiRoutes.IsBuildRemovalPlan(planId)
             ? TrySendAsync<GitCredentialRemovalReceipt>(GitApiRoutes.BuildCredentialRemovalReceipt.Replace("{planId}", planId), cancellationToken)
             : throw new ArgumentException("Invalid removal plan.", nameof(planId));
 

@@ -78,4 +78,87 @@ internal static partial class ModuleBackgroundWorkChecks
             Apply(request) == receipt && git.Credentials(scope.UserId).Length == 2,
             "Git atomic removal receipt survives later writes and module release without deleting a replacement");
     }
+
+    private static async Task VerifyGitHistoryRemovalAsync(Action<bool, string> check)
+    {
+        await using var fixture = new Fixture();
+        var git = fixture.Proxy;
+        var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var owner = scope.UserId;
+        Guid id;
+        var dispatches = 0;
+        if (OperatingSystem.IsLinux())
+        {
+            var op = await git.StartAsync(owner, DispatchRequest, DispatchKey, default);
+            id = op.Id;
+            await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            check(GitHistoryRemoval.Review(git, scope, id) == null, "Git refuses removal of a running build");
+            git.Cancel(owner, id);
+            await fixture.Runner.CleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            check(GitHistoryRemoval.Review(git, scope, id) == null, "Git refuses history removal during image cleanup");
+            fixture.Runner.Cleanup.TrySetResult();
+            await fixture.Idle();
+            dispatches = 1;
+        }
+        else
+        {
+            // The builder is Linux-only. Exercise the same persisted terminal state on other hosts.
+            id = Guid.NewGuid();
+            var now = DateTimeOffset.UtcNow;
+            var operation = new GitBuildOperationDto(id, DispatchRequest.RepositoryUrl, DispatchRequest.Reference,
+                DispatchRequest.CommitSha, DispatchRequest.ContextDirectory, DispatchRequest.Dockerfile, "cancelled",
+                null, null, null, now, now, ["fixture-output"]);
+            var keyHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+                System.Text.Encoding.UTF8.GetBytes(owner.ToString("D") + "\n" + DispatchKey)));
+            var entry = new GitBuildLedger.BuildEntry(owner, keyHash, new string('a', 64), operation, true);
+            Directory.CreateDirectory(Path.GetDirectoryName(fixture.Ledger)!);
+            File.WriteAllBytes(fixture.Ledger, JsonSerializer.SerializeToUtf8Bytes(
+                new GitBuildLedger.Ledger([], [entry]), GitBuildLedger.Json));
+        }
+
+        GitHistoryRemovalRequest Review() =>
+            new(GitHistoryRemoval.Review(git, scope, id)!, GitHistoryRemovalReview.Target, id);
+        GitHistoryRemovalReceipt? Apply(GitHistoryRemovalRequest request, Func<bool>? allowed = null) =>
+            GitHistoryRemoval.Apply(git, scope, id, request, allowed ?? (() => true), default);
+        var stale = Review();
+        var kept = git.SetCredential(owner, new("retain", "fixture-retain"));
+        var request = Review();
+        var plan = request.Review.PlanId;
+        var prior = File.ReadAllBytes(fixture.Ledger);
+        var other = Guid.NewGuid();
+        check(GitHistoryRemoval.Review(git, scope with { UserId = other }, id) == null && Apply(stale) == null &&
+            Apply(request with { ConfirmedOperationId = other }) == null &&
+            Apply(request with { ConfirmedDataId = GitCredentialRemovalReview.Target }) == null &&
+            GitBuildRemovalProof.Verify(scope, GitCredentialRemovalReview.Target, id, plan,
+                request.Review.ExpiresAt, request.Review.Proof) == null &&
+            Apply(request, () => !File.Exists(fixture.Ledger + ".tmp")) == null &&
+            !File.Exists(fixture.Ledger + ".tmp") && prior.SequenceEqual(File.ReadAllBytes(fixture.Ledger)),
+            "Git history removal binds owner, record, data category and ledger and refuses staged revocation");
+        var receipt = new GitHistoryRemovalReceipt(plan, GitHistoryRemovalReview.Target, id);
+        check(Apply(request) == receipt && Apply(request) == receipt && git.Get(owner, id) == null &&
+            git.Credentials(owner).Single() == kept && git.HistoryRemovalReceipt(other, scope.WorkspaceId, plan) == null &&
+            git.HistoryRemovalReceipt(owner, other, plan) == null && git.CredentialRemovalReceipt(owner, scope.WorkspaceId, plan) == null &&
+            !File.ReadAllText(fixture.Ledger).Contains(DispatchRequest.RepositoryUrl, StringComparison.Ordinal),
+            "Git removes only the selected build history, preserving credentials and scoped replay evidence");
+        var saved = GitBuildLedger.ReadLedger(fixture.Ledger);
+        var marker = saved.HistoryRemovals.Single();
+        check(saved.Builds.Length == 0 && marker.OperationId == id &&
+            await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == null &&
+            git.HistoryRemovalReceipt(owner, scope.WorkspaceId, plan) == receipt, "Git history receipt survives module release");
+        var calls = fixture.Runner.EngineCalls;
+        var conflict = false;
+        try { await git.StartAsync(owner, DispatchRequest, DispatchKey, default); }
+        catch (GitBuildProblem error) when (error.Code == "git-build.idempotency-conflict") { conflict = true; }
+        check(conflict && calls == fixture.Runner.EngineCalls && fixture.Runner.Builds == dispatches,
+            "Git rejects retired build keys before preflight without dispatching again");
+        var duplicate = marker with { OperationId = Guid.NewGuid(), PlanId = $"uplan-{Guid.NewGuid():N}" };
+        var rejected = false;
+        try
+        {
+            GitBuildLedger.ParseLedger(JsonSerializer.SerializeToUtf8Bytes(
+                saved with { HistoryRemovals = [marker, duplicate] }, GitBuildLedger.Json));
+        }
+        catch (JsonException) { rejected = true; }
+        check(rejected, "Git rejects duplicate retired build keys");
+    }
 }

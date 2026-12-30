@@ -565,6 +565,21 @@ private static async Task VerifyGitBuildRetentionAsync(string root, string conne
     }
     Write(new([], [done with { DispatchStarted = false }]));
     CheckPurgeCli(root, false, "retained=git.history");
+    var removed = new GitBuildLedger.HistoryRemoval(owner, Guid.NewGuid(), $"uplan-{Guid.NewGuid():N}",
+        done.Operation.Id, done.KeyHash);
+    var receiptOnly = new GitBuildLedger.Ledger([], []) { HistoryRemovals = [removed] };
+    Write(receiptOnly);
+    CheckPurgeCli(root, true);
+    var reviewed = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    Write(receiptOnly with { HistoryRemovals = [removed with { KeyHash = new string('c', 64) }] });
+    var changed = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(reviewed.CanExecute && changed.CanExecute && reviewed.PlanRevision != changed.PlanRevision,
+        "Git replay evidence did not invalidate the purge review.");
+    Write(receiptOnly with { Builds = [done with { DispatchStarted = false }] });
+    CheckPurgeCli(root, false, "unresolved=git.builds");
+    Write(receiptOnly with { CredentialRemovals = [new(owner, removed.Workspace, removed.PlanId, secret.Id)] });
+    CheckPurgeCli(root, false, "unresolved=git.builds");
+    Console.WriteLine("PASS Git history receipts alone can purge, changed markers revise approval, conflicting records block purge.");
     Write(new([secret], []));
     CheckPurgeCli(root, false, "retained=git.credentials");
     File.WriteAllText(path + ".tmp", "private-partial");
