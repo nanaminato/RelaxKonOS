@@ -77,26 +77,21 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             Text("database.account_action." + action) + " · " + account.Database +
             (account.User is null ? "" : " · " + account.User + "@" + account.Host));
         mysql.AuthorizeAccountsAsync = MySqlElevationAsync;
-        _ = mysql.AccountInstallation.RestoreAsync();
         mysql.AdministratorInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySqlAdminRecovery, false, mysql.RefreshAsync, () => AuthorizeInstallationAsync(InstallationServiceId.MySqlAdminRecovery), "mysql-admin-recovery-installation");
         mysql.AdministratorInstallation.PropertyChanged += (_, _) => mysql.Notify();
         mysql.ConfirmAdministratorAsync = () => Confirm("database.mysql_admin_recovery_confirm");
-        _ = mysql.AdministratorInstallation.RestoreAsync();
         mysql.RemoteCertificates = context.Certificates;
         mysql.RemoteInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySqlRemoteAccess, false, mysql.RefreshAsync, () => AuthorizeInstallationAsync(InstallationServiceId.MySqlRemoteAccess), "mysql-remote-installation");
         mysql.RemoteInstallation.PropertyChanged += (_, _) => mysql.Notify();
         mysql.ConfirmRemoteAsync = () => Confirm("database.mysql_remote_confirm");
-        _ = mysql.RemoteInstallation.RestoreAsync();
         mysql.MaintenanceInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.MySqlMaintenance, false, mysql.RefreshAsync, () => AuthorizeInstallationAsync(InstallationServiceId.MySqlMaintenance), "mysql-maintenance-installation");
         mysql.MaintenanceInstallation.PropertyChanged += (_, _) => mysql.Notify();
         mysql.ConfirmMaintenanceAsync = command => Confirm("database.maintenance_confirm",
             command is null ? Text("database.recover") : Text("database.maintenance_action." + command.Action) + " · " + command.Version);
-        _ = mysql.MaintenanceInstallation.RestoreAsync();
         model.MySql = mysql;
-        _ = mysql.Installation.RestoreAsync();
         model.AdminRecoveryInstallation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.PostgreSqlAdminRecovery, false, model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSqlAdminRecovery), "admin-recovery-installation");
@@ -153,8 +148,6 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             await window.ShowDialogAsync<bool>(Text("database.backup_schedule_title"),
                 dialog => new DatabaseConfirmDialog(language, command, value => dialog.Close(value)), new Size(540, 340)) == true;
         backupPolicyTask.PropertyChanged+=(_,_)=>{model.MaintenanceManager.Notify();model.NotifyState();model.AccountManager.Notify();model.RemoteManager.Notify();};
-        _=backupPolicyTask.RestoreAsync();
-        _=maintenanceTask.RestoreAsync();
         view.DataContext = model;
         model.Installation.PropertyChanged += (_, _) => { model.NotifyState(); model.AccountManager.Notify(); };
         model.ChoosePortAsync = async () =>
@@ -170,19 +163,27 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             return await window.ShowDialogAsync<bool>(Text("application.relaxkonos.database.display_name"),
                 dialog => new DatabaseConfirmDialog(language, key, detail, value => dialog.Close(value), target), new Size(540, 280)) == true;
         }
-        var observation = connection.ObserveInvalidation(() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        window.Closed.Register(model.Dispose);
+        void CloseWorkspace()
         {
-            if (!window.Closed.IsCancellationRequested)
-                model.Invalidate();
-        }));
-        window.Closed.Register(() =>
-        {
-            observation.Dispose();
-            model.Dispose();
-        });
-        _ = accountsTask.RestoreAsync();
-        _ = remoteTask.RestoreAsync(); if (permissions.IsGranted(AppPermissions.ServerCertificatesRead)) _ = model.RemoteManager.RefreshCertificatesAsync();
-        _ = model.AdminRecoveryInstallation.RestoreAsync();
-        _ = model.RefreshAsync(); _ = model.Installation.RestoreAsync();
+            void Close()
+            {
+                if (!window.Closed.IsCancellationRequested) window.Window.CloseCommand.Execute(null);
+            }
+            if (Avalonia.Threading.Dispatcher.UIThread.CheckAccess()) Close();
+            else Avalonia.Threading.Dispatcher.UIThread.Post(Close);
+        }
+        var observation = connection.ObserveInvalidation(CloseWorkspace);
+        window.Closed.Register(observation.Dispose);
+        if (window.Closed.IsCancellationRequested || !connection.IsCurrent) return;
+
+        // Register the owner and session lifetime before any workspace read.
+        foreach (var task in new[] { mysql.AccountInstallation, mysql.AdministratorInstallation,
+                     mysql.RemoteInstallation, mysql.MaintenanceInstallation, mysql.Installation,
+                     backupPolicyTask, maintenanceTask, accountsTask, remoteTask, model.AdminRecoveryInstallation,
+                     model.Installation })
+            _ = task.RestoreAsync();
+        if (permissions.IsGranted(AppPermissions.ServerCertificatesRead)) _ = model.RemoteManager.RefreshCertificatesAsync();
+        _ = model.RefreshAsync();
     }
 }
