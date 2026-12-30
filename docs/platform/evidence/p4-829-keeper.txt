@@ -1,0 +1,5 @@
+PASS empty, truncated, CRLF, non-hexadecimal and surplus receipts rejected before listening
+PASS coherent database rollback refused with 503 despite valid history, restored registry read over TLS
+PASS damaged database blocked without rewriting or returning the cached reference
+PASS wrong instance, normalized path, query, credentials, malformed challenge, write and missing register denied
+PASS unauthorized source refused before HTTP with read-only operator mounts

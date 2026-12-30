@@ -1,0 +1,29 @@
+PASS WindowsSystem coordinator refused category inversions and repeated record before inventory or stop
+PASS WindowsSystem orphan proxy-server.protected.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.head.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry.new refused reads, queued changes and purge before stop
+PASS WindowsSystem draft refused certificate handoff and stale online deletion
+PASS WindowsSystem inbound online delete of a disabled access record, bare request and rotated revision refusal
+PASS WindowsSystem changed inbound generation or revoked credential blocked the entire pair
+PASS WindowsSystem enabled access record, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem stage six removed selected certificate then credential uplan-7edf6ebfd7474e1cbf2e7df1a4eaba84
+PASS WindowsSystem selected certificate receipt and retained inbound dependency uplan-baa6307cf1fa44e2b4eaeffd7857eb6d
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-c76bdf3422fc457c82eb745233d3ae76
+PASS WindowsSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS WindowsSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS WindowsSystem principal cancellation, purge refusal, stage six identity and replay
+PASS WindowsSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS WindowsSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied
+PASS WindowsSystem subscription cancellation, purge refusal, stage six identity and replay
+PASS WindowsSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall
+PASS WindowsSystem manual RelaxKonOSServer refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem manual RelaxKonOSProxyExpiry refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem manual installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health
+PASS WindowsSystem remote HTTPS RelaxKonOSServer refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem remote HTTPS RelaxKonOSProxyExpiry refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem remote HTTPS installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health
+PASS WindowsSystem two remote rollback refusals and two independent matching reads confirmed
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS WindowsSystem inbound checkpoint exercise complete
