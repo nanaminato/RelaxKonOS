@@ -9,6 +9,17 @@ namespace RelaxKonOS.Server.WebServer;
 
 internal sealed partial class NginxWebServerManager
 {
+    internal static async Task<bool> WindowsReloadAsync(IPrivilegedNginxOperations helper, Guid id, bool query, CancellationToken ct)
+    {
+        var reply = await helper.ApplyWindowsRuntimeAsync(query ? ManagedRuntimeAction.Status : ManagedRuntimeAction.Reload,
+            cancellationToken: ct, nginxReloadId: id);
+        return reply is { Success: true, NginxRunning: true, NginxReloadReceipt: { Succeeded: true } receipt }
+            && receipt.OperationId == id;
+    }
+
+    private Task<bool> ReloadWindowsInstanceAsync(Guid id, CancellationToken ct) =>
+        WindowsReloadAsync(privilegedNginx, id, query: false, ct);
+
     private string AcmeChallengeRoot => webRootChallenges.RootPath;
 
     /// <summary>Executes an admitted direct operation through the original Core Nginx provider.</summary>
@@ -107,10 +118,15 @@ internal sealed partial class NginxWebServerManager
             public Task<PrivilegedOperationResult> RunTrackedAsync(Guid operationId, CancellationToken cancellationToken) =>
                 nginx.RunTrackedReloadAsync(operationId, cancellationToken);
 
-            public async Task<bool> RunDirectAsync(CancellationToken cancellationToken) => (await nginx.RunNginxAsync(instance.ExecutablePath,
-                instance.ManagementMode == WebServerManagementMode.Managed
-                    ? nginx.ManagedArguments(nginx.GetManagedLayout(), ["-s", "reload"])
-                    : ["-s", "reload"], cancellationToken)).Success;
+            public async Task<bool> RunDirectAsync(CancellationToken cancellationToken)
+            {
+                if (nginx.WindowsManagedPublication(instance))
+                    return await nginx.ReloadWindowsInstanceAsync(OperationId, cancellationToken);
+                return (await nginx.RunNginxAsync(instance.ExecutablePath,
+                    instance.ManagementMode == WebServerManagementMode.Managed
+                        ? nginx.ManagedArguments(nginx.GetManagedLayout(), ["-s", "reload"])
+                        : ["-s", "reload"], cancellationToken)).Success;
+            }
 
             public string ToReloadProblem(PrivilegedProblemCode problem) => ToWebServerProblem(problem, "webserver.reload_failed");
         }

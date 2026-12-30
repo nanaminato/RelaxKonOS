@@ -23,6 +23,15 @@ internal static partial class NginxNativeChecks
     [SupportedOSPlatform("windows")]
     internal static async Task WindowsReloadAsync(string archive)
     {
+        var reload = new ManagedRuntimeRequest(ManagedRuntime.Nginx, ManagedRuntimeAction.Reload, NginxReloadId: Guid.NewGuid());
+        TestAssert.Assert(WindowsRuntimeConfigurationWriter.IsValidRequest(reload)
+            && WindowsRuntimeConfigurationWriter.IsValidRequest(reload with { Action = ManagedRuntimeAction.Status })
+            && !WindowsRuntimeConfigurationWriter.IsValidRequest(reload with { Action = ManagedRuntimeAction.Start })
+            && !WindowsRuntimeConfigurationWriter.IsValidRequest(reload with { NginxReloadId = Guid.Empty })
+            && !WindowsRuntimeConfigurationWriter.IsValidRequest(reload with { Version = "1.30.6" })
+            && !WindowsRuntimeConfigurationWriter.IsValidRequest(reload with { Runtime = ManagedRuntime.Frps, Action = ManagedRuntimeAction.Status }),
+            "A Windows reload operation ID is scoped to Nginx reload and its status query.");
+        Console.WriteLine("PASS managed Nginx reload ID accepted only for reload and proof lookup.");
         foreach (var (source, expected) in new (string, int)[]
         {
             ("events {} http { include conf.d/*.conf; }", 1), ("include main.conf;", 0),
@@ -195,8 +204,14 @@ internal static partial class NginxNativeChecks
                 !wrongSize.Owns(checks, ct),
                 "The process census must match the job and the configured worker count.");
             Console.WriteLine($"PASS pinned {workers} worker(s) with matching independent and Job identity, wrong count refused.");
-            Task<bool> Managed(int count, Func<bool> verified, Func<CancellationToken, Task<bool>> signal) =>
-                NginxWindowsWorker.ReloadManagedAsync(master, executable, count, verified, signal, ct);
+            async Task<bool> Managed(int count, Func<bool> verified, Func<CancellationToken, Task<bool>> signal)
+            {
+                var generation = await NginxWindowsWorker.ReloadManagedAsync(master, executable, count, verified, signal, ct);
+                if (generation == null) return false;
+                TestAssert.Assert(generation == NginxWindowsWorker.ManagedGeneration(master, executable, count),
+                    "Managed reload receipt must identify the active workers.");
+                return true;
+            }
             TestAssert.Assert(!await Managed(workers, () => false, DispatchAsync)
                 && !await Managed(workers == 1 ? 2 : 1, () => true, DispatchAsync) && _signals == 0,
                 "Managed reload must not signal with stale service identity or wrong worker count.");

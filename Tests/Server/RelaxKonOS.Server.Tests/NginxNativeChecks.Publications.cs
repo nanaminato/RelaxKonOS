@@ -238,6 +238,8 @@ internal static partial class NginxNativeChecks
         internal string Mode = "missing";
         internal int Retirements, Seals;
         internal bool? WindowsRunning;
+        internal Guid? WindowsOperation;
+        internal int WindowsQueries;
         internal readonly TaskCompletionSource FirstRetirement = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
@@ -246,6 +248,13 @@ internal static partial class NginxNativeChecks
             {
                 TestAssert.Assert(request.ManagedRuntime is { Runtime: ManagedRuntime.Nginx, Action: ManagedRuntimeAction.Status },
                     "Unexpected Windows command during acknowledgement.");
+                if (request.ManagedRuntime?.NginxReloadId is { } reload)
+                {
+                    WindowsQueries++;
+                    TestAssert.Assert(reload == WindowsOperation, "Wrong managed reload proof requested.");
+                    return Task.FromResult(new PrivilegedOperationResult(Mode != "error", NginxRunning: Mode != "stopped",
+                        NginxReloadReceipt: Mode == "missing" ? null : new(Mode == "foreign" ? Guid.NewGuid() : reload, Mode != "failed")));
+                }
                 return Task.FromResult(new PrivilegedOperationResult(WindowsRunning.HasValue, NginxRunning: WindowsRunning));
             }
             if (request.Operation == PrivilegedOperationKind.NginxServiceIdle)
@@ -367,6 +376,7 @@ internal static partial class NginxNativeChecks
                     catch (InvalidDataException) { }
                 }
                 if (seal) await store.PreparePublicationAsync(op, confirmed, default);
+                helper.WindowsOperation = op;
                 await store.FinishPublicationAsync(op, new(op, "owned", null, true));
                 await store.RecoverPublicationsAsync((_, _, _, _, _) =>
                     throw new InvalidOperationException("Inferred Windows reload success."), default);
@@ -395,6 +405,35 @@ internal static partial class NginxNativeChecks
                 }
             }
             Console.WriteLine("PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed");
+            if (OperatingSystem.IsWindows())
+            {
+                var tracked = review with { OperationId = Guid.NewGuid() };
+                var op = tracked.OperationId;
+                helper.WindowsOperation = op;
+                await store.BeginPublicationAsync("instance", actor, tracked, default);
+                await store.PreparePublicationAsync(op, before, default);
+                await store.PreparePublicationAsync(op, dispatch, default);
+                await store.FinishPublicationAsync(op, null);
+                var inspected = 0;
+                var queries = helper.WindowsQueries;
+                foreach (var mode in new[] { "missing", "foreign", "failed", "stopped", "error", "drift", "match" })
+                {
+                    helper.Mode = mode;
+                    await store.RecoverPublicationsAsync((_, requested, withdrawn, proof, _) =>
+                    {
+                        inspected++;
+                        TestAssert.Assert(requested == op && withdrawn && proof == (dispatch with { WindowsReloadPending = false }),
+                            "Only the exact Windows graph may be recovered.");
+                        return Task.FromResult<NginxPublicationResult?>(mode == "match" ? new(op, "owned", null, true) : null);
+                    }, default);
+                    TestAssert.Assert((await store.PublicationAsync("instance", op, actor, default))?.Outcome ==
+                        (mode == "match" ? "committed" : "unconfirmed"), "Missing reload evidence must keep the barrier.");
+                }
+                TestAssert.Assert(helper.WindowsQueries == queries + 7 && inspected == 2 && helper.Retirements == 0,
+                    "Only positive Windows evidence may trigger graph recovery without systemd retirement.");
+                helper.Mode = "missing";
+                Console.WriteLine("PASS Windows publication recovery requires original successful reload proof, live generation and exact candidate graph");
+            }
             var abandoned = review with { OperationId = Guid.NewGuid() };
             await store.BeginPublicationAsync("instance", actor, abandoned, default);
             await store.PreparePublicationAsync(abandoned.OperationId, before, default);

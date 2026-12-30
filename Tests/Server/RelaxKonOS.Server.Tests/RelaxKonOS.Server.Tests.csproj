@@ -25,6 +25,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/NginxTlsMaterial.cs" Link="NginxTlsMaterial.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/NginxStaticSitePolicy.cs" Link="NginxStaticSitePolicy.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsNginxStaticSiteAccess.cs" Link="WindowsNginxStaticSiteAccess.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsManagedRuntimeHost.NginxReload.cs" Link="WindowsManagedRuntimeHost.NginxReload.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsManagedRuntimeHost.cs" Link="WindowsManagedRuntimeHost.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsComponentArchives.cs" Link="WindowsComponentArchives.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsComponentService.cs" Link="WindowsComponentService.cs" />

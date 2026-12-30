@@ -216,9 +216,7 @@ internal sealed partial class NginxWebServerManager
                 windowsReloadPending: true);
             if (pending == null) return "webserver.site_save_failed";
             publication.Prepared = pending;
-            var reply = await RunNginxAsync(instance.ExecutablePath,
-                ManagedArguments(GetManagedLayout(), ["-s", "reload"]), cancellationToken);
-            if (!reply.Success) return UnverifiedSiteReload;
+            if (!await ReloadWindowsInstanceAsync(publication.Id, cancellationToken)) return UnverifiedSiteReload;
             var sealedGraph = pending with { WindowsReloadPending = false };
             await operations.PreparePublicationAsync(publication.Id, sealedGraph, CancellationToken.None);
             publication.Prepared = sealedGraph;

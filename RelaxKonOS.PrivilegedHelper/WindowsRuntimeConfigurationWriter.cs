@@ -28,6 +28,9 @@ internal static class WindowsRuntimeConfigurationWriter
         if (!Enum.IsDefined(request.Runtime) || !Enum.IsDefined(request.Action)) return false;
         ManagedRuntimeRequest? expected = request.Runtime switch
         {
+            ManagedRuntime.Nginx when request.Action is ManagedRuntimeAction.Reload or ManagedRuntimeAction.Status
+                && request.NginxReloadId is { } reloadId && reloadId != Guid.Empty =>
+                new ManagedRuntimeRequest(request.Runtime, request.Action, NginxReloadId: reloadId),
             ManagedRuntime.Nginx => request.Action == ManagedRuntimeAction.Install
                 ? new ManagedRuntimeRequest(request.Runtime, request.Action, Version: request.Version, ArchivePath: request.ArchivePath)
                 : new ManagedRuntimeRequest(request.Runtime, request.Action),

@@ -13,7 +13,8 @@ public enum ManagedRuntimeAction { Install, Uninstall, Start, Stop, Restart, Rel
 public sealed record ManagedRuntimeRequest(
     ManagedRuntime Runtime, ManagedRuntimeAction Action,
     string? Version = null, Guid? ProfileId = null, string? ArchivePath = null,
-    FrpcServiceConfiguration? Client = null, FrpsServiceConfiguration? Server = null, string? AppliedIdentity = null);
+    FrpcServiceConfiguration? Client = null, FrpsServiceConfiguration? Server = null, string? AppliedIdentity = null,
+    Guid? NginxReloadId = null);
 
 public sealed record FrpcServiceConfiguration(string Host, int Port, TunnelTlsMode TlsMode,
     string? Token, IReadOnlyList<FrpServiceProxy> Proxies);

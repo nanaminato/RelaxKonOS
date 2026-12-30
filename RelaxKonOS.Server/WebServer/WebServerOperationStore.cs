@@ -289,8 +289,16 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
             var operation = await ReadOperationAsync(operationId, stoppingToken);
             if (operation.Stage == DirectReloadUnconfirmedStage)
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
-                return false;
+                if (!OperatingSystem.IsWindows() || operation.Kind != "reload" || _nativeOperations == null)
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, stoppingToken);
+                    return false;
+                }
+                while (!await NginxWebServerManager.WindowsReloadAsync(_nativeOperations, operationId, query: true, stoppingToken))
+                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+                // The Windows helper replaces its one proof on the next tracked
+                // dispatch. There is no per-operation systemd receipt to retire.
+                return await CompleteAsync(operationId, WebServerOperationState.Succeeded, "", null);
             }
             if (operation.WebRoot is not null) return await ReconcileWebRootAsync(operation, stoppingToken);
             var integration = operation.Integration;

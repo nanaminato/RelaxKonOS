@@ -137,15 +137,22 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
         finally { generation?.Dispose(); }
     }
 
-    internal static async Task<bool> ReloadManagedAsync(Process master, string executable, int count,
+    internal static string? ManagedGeneration(Process master, string executable, int count)
+    {
+        using var observer = new NginxWindowsWorker(null, master, executable, count);
+        using var current = observer.Observe(null, CancellationToken.None, managed: true);
+        return current?.Stamp;
+    }
+
+    internal static async Task<string?> ReloadManagedAsync(Process master, string executable, int count,
         Func<bool> verifyMaster, Func<CancellationToken, Task<bool>> dispatch, CancellationToken ct)
     {
-        if (!CanReload(count) || !verifyMaster()) return false;
+        if (!CanReload(count) || !verifyMaster()) return null;
         using var observer = new NginxWindowsWorker(null, master, executable, count);
         using var original = observer.Observe(null, ct, managed: true);
-        if (original == null || !verifyMaster() || !original.Alive) return false;
+        if (original == null || !verifyMaster() || !original.Alive) return null;
         var started = DateTime.UtcNow;
-        if (!await dispatch(ct)) return false;
+        if (!await dispatch(ct)) return null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(12));
         try
@@ -153,7 +160,7 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
             foreach (var (owner, _) in original.Members)
             {
                 await owner.WaitForExitAsync(deadline.Token);
-                if (owner.ExitCode != 0) return false;
+                if (owner.ExitCode != 0) return null;
             }
             // The Windows master starts replacements before retiring old workers.
             // A crash followed by a later respawn is not evidence of a reload.
@@ -163,12 +170,13 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
                 using var next = observer.Observe(null, deadline.Token, managed: true);
                 if (next != null)
                     return next.Members.All(w => w.StartedUtc >= started && w.StartedUtc <= retired)
-                        && verifyMaster() && next.Alive && !master.HasExited && !deadline.IsCancellationRequested;
+                        && verifyMaster() && next.Alive && !master.HasExited && !deadline.IsCancellationRequested
+                        ? next.Stamp : null;
                 await Task.Delay(75, deadline.Token);
             }
-            return false;
+            return null;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
     }
 
     internal string Generation => _workers is { Alive: true } workers

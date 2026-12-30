@@ -119,7 +119,15 @@ internal sealed partial class WebServerOperationStore
             try
             {
                 checkpoint = ReadPublicationCheckpoint(item);
-                if (checkpoint.WindowsReloadPending) continue;
+                if (checkpoint.WindowsReloadPending)
+                {
+                    if (!OperatingSystem.IsWindows() || _nativeOperations == null ||
+                        !await NginxWebServerManager.WindowsReloadAsync(_nativeOperations, item.OperationId, query: true, ct))
+                        continue;
+                    // Recovery still validates the frozen metadata and complete candidate graph.
+                    // Leave the persisted barrier in place until the final ledger commit.
+                    checkpoint = checkpoint with { WindowsReloadPending = false };
+                }
                 if (checkpoint.TrackedReload)
                 {
                     if (_nativeOperations == null) continue;

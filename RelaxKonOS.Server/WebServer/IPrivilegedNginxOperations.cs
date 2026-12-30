@@ -5,7 +5,7 @@ namespace RelaxKonOS.Server.WebServer;
 /// <summary>Closed Nginx package and system-service operations; no executable or argument API.</summary>
 public interface IPrivilegedNginxOperations
 {
-    Task<PrivilegedOperationResult> ApplyWindowsRuntimeAsync(ManagedRuntimeAction action, string? version = null, string? archivePath = null, CancellationToken cancellationToken = default);
+    Task<PrivilegedOperationResult> ApplyWindowsRuntimeAsync(ManagedRuntimeAction action, string? version = null, string? archivePath = null, CancellationToken cancellationToken = default, Guid? nginxReloadId = null);
     Task<PrivilegedOperationResult> RunTrackedReloadAsync(Guid operationId, CancellationToken cancellationToken);
     Task<PrivilegedOperationResult> RunTrackedLifecycleAsync(Guid operationId, NginxSystemServiceAction action, CancellationToken cancellationToken);
     Task<PrivilegedOperationResult> SealPublicationReloadAsync(Guid operationId, CancellationToken cancellationToken);
@@ -34,9 +34,9 @@ public interface IPrivilegedNginxOperations
 
 public sealed class PrivilegedNginxOperations(RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport transport) : IPrivilegedNginxOperations
 {
-    public Task<PrivilegedOperationResult> ApplyWindowsRuntimeAsync(ManagedRuntimeAction action, string? version = null, string? archivePath = null, CancellationToken cancellationToken = default) =>
+    public Task<PrivilegedOperationResult> ApplyWindowsRuntimeAsync(ManagedRuntimeAction action, string? version = null, string? archivePath = null, CancellationToken cancellationToken = default, Guid? nginxReloadId = null) =>
         ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ManagedRuntime,
-            ManagedRuntime: new ManagedRuntimeRequest(ManagedRuntime.Nginx, action, version, ArchivePath: archivePath)), cancellationToken);
+            ManagedRuntime: new ManagedRuntimeRequest(ManagedRuntime.Nginx, action, version, ArchivePath: archivePath, NginxReloadId: nginxReloadId)), cancellationToken);
     public Task<PrivilegedOperationResult> RunTrackedReloadAsync(Guid operationId, CancellationToken cancellationToken) =>
         ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.NginxTrackedReload, OperationId: operationId), cancellationToken);
 
