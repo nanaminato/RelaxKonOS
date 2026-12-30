@@ -1,0 +1,22 @@
+--docker-observation-only
+PASS Git busy before residency, overlapping Docker writers, failed admission, cancellation and cleanup
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+--observations-only
+PASS Engine HTTP review while building, 409 before dispatch, one host call after drain, replay during build
+PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build
+--stack-operations-only
+PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build
+--docker-process-recovery-only
+Docker cross-process recovery passed: operation=b3f5d580-7423-4aca-97d4-32a8e1ebde41, state=Running, effects=1.
+--docker-reviewed-recovery-only
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.
+--module-boundary-milestones-only
+PASS MB05 OWNER 30: Docker Stop timeout preserves a non-cooperative Compose task
+PASS MB05 OWNER 31: Docker shutdown keeps the original receipt and lease through asynchronous scope cleanup
+PASS MB05 OWNER 32: Docker actual shutdown completion preserves its durable active record for original restart observation
+PASS MB05 OWNER 33: Docker restart observes the original operation and never replays Compose
+PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build
+Docker cross-process recovery passed: operation=dc1ea399-2636-428b-b32f-800140f11131, state=Running, effects=1.

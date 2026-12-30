@@ -990,3 +990,5 @@ p3-830-checks.txt -text whitespace=cr-at-eol
 p3-830-buildkit.txt -text whitespace=cr-at-eol
 p3-831-buildkit.txt -text whitespace=cr-at-eol
 p3-832-buildkit.txt -text whitespace=cr-at-eol
+p3-833-windows.txt -text whitespace=cr-at-eol
+p3-833-buildkit.txt -text whitespace=cr-at-eol
