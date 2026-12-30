@@ -1,0 +1,9 @@
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser protected Git build credential blocked purge before shutdown after config reset
+PASS WindowsUser original Git build owner, credential ID, installation identity, keys and ledger after reinstall
+PASS WindowsUser old Git review refused after reinstall, reviewed removal, idempotent replay and receipt after restart
+PASS WindowsUser revoked Git grant, purge mix and duplicates refused before shutdown
+PASS WindowsUser Git stage 6 credential and history receipts, preserved identity and spent grants refused on reinstall
+PASS WindowsUser seeded Git history blocked purge, reviewed removal, original receipts and retired key refused after restart
+PASS WindowsUser final purge with Git receipts only and no transfer
+PASS WindowsUser Git exercise complete
