@@ -109,7 +109,8 @@ $personalDeployment = $Mode -eq 'windowsUser' -and $ExerciseDeploymentUninstallO
 $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
 $personalTunnel = $Mode -eq 'windowsUser' -and $ExerciseTunnelUninstallOnly
 $personalCertificate = $Mode -eq 'windowsUser' -and $ExerciseCertificateUninstallOnly
-$personalRecords = $personalCertificate -or $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
+$personalNginx = $Mode -eq 'windowsUser' -and $ExerciseNginxRetentionOnly
+$personalRecords = $personalNginx -or $personalCertificate -or $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
     $personalBackup -or ($Mode -eq 'windowsUser' -and ($ExerciseBookmarkUninstallOnly -or $ExerciseGitStorageOnly))
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
     throw 'Owner credentials are only used by personal record removal cases.'
@@ -1404,6 +1405,19 @@ function Assert-PersonalBackupStop($Failure, $Previous, [uint32]$HelperId) {
     }
 }
 
+function Assert-EmptyPersonalNginxStorage([string]$Root) {
+    # Only the empty protected component parent can outlive the approved removal.
+    $directory = Get-Item -LiteralPath $Root -Force -ErrorAction Stop
+    if (!$directory.PSIsContainer -or $directory.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Invalid personal component root.'
+    }
+    $remaining = @(Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop)
+    if ($remaining.Count -ne 1 -or !$remaining[0].PSIsContainer -or $remaining[0].Name -cne 'webserver' -or
+        $remaining[0].Attributes -band [IO.FileAttributes]::ReparsePoint -or
+        [IO.Directory]::GetFileSystemEntries($remaining[0].FullName).Length) {
+        throw 'Unexpected personal Nginx or Helper leftovers.'
+    }
+}
 function Assert-PersonalRecordRemoval($Receipt, [bool]$Purge, [string[]]$BusinessTargets) {
     # No Guardian or component removal was requested on the personal installation.
     $targets = @($BusinessTargets) + 'platform.binaries'
@@ -1413,8 +1427,10 @@ function Assert-PersonalRecordRemoval($Receipt, [bool]$Purge, [string[]]$Busines
         ($Receipt.completed[3..($Receipt.completed.Count-1)].targetId -join ',') -cne ($targets -join ',')) {
         throw 'Unexpected personal record removal receipt.'
     }
+    $helperRoot = Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $identity.User.Value)
+    if ($personalNginx) { Assert-EmptyPersonalNginxStorage $helperRoot }
     if ((Test-Path -LiteralPath (Join-Path $data 'runtime.json')) -or
-        (Test-Path -LiteralPath (Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $identity.User.Value)))) {
+        (!$personalNginx -and (Test-Path -LiteralPath $helperRoot))) {
         throw 'Personal runtime or Helper survived removal.'
     }
 }
@@ -1859,7 +1875,8 @@ function Test-StoppedNginxPublications {
 }
 
 function Test-ManagedNginxUninstall {
-    $nginx = Join-Path $data 'webserver\nginx'
+    $baseRoot = if ($personalNginx) { Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $identity.User.Value) } else { $data }
+    $nginx = Join-Path $baseRoot 'webserver\nginx'
     $saved = Join-Path $PSScriptRoot 'retained-nginx'
     $external = Join-Path $receiptRoot 'component-cleanup.json'
     $marker = [guid]::NewGuid().ToString('N')
@@ -1908,7 +1925,7 @@ function Test-ManagedNginxUninstall {
     }
     function Connect-NginxTest {
         $headers.Clear()
-        $body = @{identifier=$accountName; password=$secret; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
+        $body = @{identifier=$accountName; password=$credential.GetNetworkCredential().Password; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
         $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
         $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
     }
@@ -1924,13 +1941,13 @@ function Test-ManagedNginxUninstall {
         $storage = Split-Path -Parent $nginx
         if ((Test-Path -LiteralPath $storage) -or (Invoke-BookmarkTest 'webservers/nginx/retained' '' 200 GET) -cne '[]' -or
             (Test-Path -LiteralPath $storage)) { throw 'Expected empty inventory without creating managed storage.' }
-        Write-Output 'PASS WindowsSystem empty authenticated Nginx inventory before the first install, no directory created'
+        Write-Output "PASS $modeLabel empty authenticated Nginx inventory before the first install, no directory created"
     }
     $null = Invoke-BookmarkTest 'privileged/elevation' '{"capability":"NginxInstall","target":"nginx"}'
     Assert-TestListener
     $http = @{Headers=$headers;TimeoutSec=60;MaximumRedirection=0;NoProxy=$true;SkipHttpErrorCheck=$true;Method='POST'}
     $base = "http://127.0.0.1:$port/api/v1.0/installations"
-    if ($nginxClient) {
+    if ($nginxClient -or $personalNginx) {
         $client = Open-RecordFixtureClient
         $form = [Net.Http.MultipartFormDataContent]::new()
         try {
@@ -1956,14 +1973,97 @@ function Test-ManagedNginxUninstall {
         $operation = [guid]($started.Content | ConvertFrom-Json).operationId
     }
     $headers.Remove('Idempotency-Key')
-    $limit = [DateTime]::UtcNow.AddSeconds(100)
-    do {
-        Start-Sleep -Milliseconds 500
-        $status = Invoke-BookmarkTest "installations/$operation" '' 200 GET | ConvertFrom-Json
-    } while ($status.state -in 'Queued','Running' -and [DateTime]::UtcNow -lt $limit)
-    if ($status.state -ne 'Succeeded' -or $status.operationId -ne "$operation" -or $status.service -ne 'Nginx') {
-        if ($status.problemCode -cmatch '^[a-z._]{1,80}$') { throw "Nginx install failed $($status.problemCode)" }
-        throw 'Nginx operation did not complete.'
+    function Assert-NginxOperation([guid]$operation) {
+        $limit = [DateTime]::UtcNow.AddSeconds(100)
+        do {
+            Start-Sleep -Milliseconds 500
+            $status = Invoke-BookmarkTest "installations/$operation" '' 200 GET | ConvertFrom-Json
+        } while ($status.state -in 'Queued','Running' -and [DateTime]::UtcNow -lt $limit)
+        if ($status.state -ne 'Succeeded' -or $status.operationId -ne "$operation" -or $status.service -ne 'Nginx') {
+            if ($status.problemCode -cmatch '^[a-z._]{1,80}$') { throw "Nginx operation failed $($status.problemCode)" }
+            throw 'Nginx operation did not complete.'
+        }
+    }
+    function Request-RetainedGrant {
+        $review = Invoke-BookmarkTest "$api/$id/uninstall/review" '' | ConvertFrom-Json
+        if ($review.target.id -ne $id -or $review.target.revision -cne $witness.Tree.Revision -or
+            $review.target.files -ne $witness.Tree.Files -or $review.target.bytes -ne $witness.Tree.Bytes) { throw 'Wrong review.' }
+        $route = "$api/$id/uninstall/authorize"
+        $body = @{review=$review;confirmed=$false}
+        Invoke-BookmarkTest $route ($body | ConvertTo-Json -Depth 5 -Compress) 400
+        $body.confirmed = $true
+        $valid = $body | ConvertTo-Json -Depth 5 -Compress
+        $review.target.files++
+        Invoke-BookmarkTest $route ($body | ConvertTo-Json -Depth 5 -Compress) 400
+        $grant = Invoke-BookmarkTest $route $valid | ConvertFrom-Json
+        if ($grant.id -ne $id -or $grant.planId -cne $review.planId -or
+            $grant.authorizationId -cnotmatch ('\Angx-' + $id.ToString('N') + '-[a-f0-9]{64}\z')) { throw 'Wrong grant.' }
+        return $grant
+    }
+    function Get-ReviewedNginxGrants {
+        $entries = @(Invoke-BookmarkTest $api '' 200 GET | ConvertFrom-Json)
+        if ($entries.Count -ne 1 -or $entries[0].id -ne $id -or $entries[0].revision -cne $witness.Tree.Revision) {
+            throw 'Wrong retained inventory.'
+        }
+        $first = Request-RetainedGrant
+        Invoke-BookmarkTest "$api/uninstall/revoke" (@{authorizationId=$first.authorizationId}|ConvertTo-Json -Compress) 204
+        $null = Assert-Blocked @{NginxRetentionAuthorization=$first.authorizationId} $denied
+        $accepted = Request-RetainedGrant
+        return $first, $accepted
+    }
+    function Assert-RetainedNginxReceipt {
+        Assert-Blocked $flags $denied
+        Invoke-BookmarkTest "$api/uninstall/receipts/$($first.planId)" '' 404 GET
+        $receipt = Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 200 GET | ConvertFrom-Json
+        if ($receipt.id -ne $id -or $receipt.revision -cne $witness.Tree.Revision -or $receipt.planId -cne $accepted.planId -or
+            (Invoke-BookmarkTest $api '' 200 GET) -cne '[]') { throw 'Missing Nginx removal receipt.' }
+    }
+    Assert-NginxOperation $operation
+    if ($personalNginx) {
+        # The standard desktop can read but must never edit the SID-protected component tree.
+        if ((Get-FileHash -LiteralPath "$nginx\nginx.exe").Hash -ine
+            'fb41500aa2508f3d9f791e0888c75cacdbf21cd904826ae42a577e762e5858f5') { throw 'Wrong personal Nginx binary.' }
+        $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
+        $sampleHash = (Get-FileHash -LiteralPath "$nginx\html\index.html").Hash
+        $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
+        $removal = [guid](Invoke-BookmarkTest 'installations/Nginx/Uninstall' '{"confirmed":true}' 202 | ConvertFrom-Json).operationId
+        $headers.Remove('Idempotency-Key')
+        Assert-NginxOperation $removal
+        $folders = @(Get-ChildItem -LiteralPath $storage -Force)
+        if ((Test-Path -LiteralPath $nginx) -or $folders.Count -ne 1 -or !$folders[0].PSIsContainer -or
+            $folders[0].Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            $folders[0].Name -cnotmatch '^nginx-retained-[0-9a-f]{32}$') { throw 'Wrong personal retained tree.' }
+        $retained = $folders[0].FullName
+        $sample = Join-Path $retained 'html\index.html'
+        if ((Test-Path -LiteralPath "$retained\nginx.exe") -or
+            (Get-FileHash -LiteralPath "$retained\conf\nginx.conf").Hash -cne $configHash -or
+            (Get-FileHash -LiteralPath $sample).Hash -cne $sampleHash) { throw 'Personal retained site changed.' }
+        Write-Output 'PASS WindowsUser pinned Nginx installed and removed online, sample site and configuration retained without binary'
+        $id = [guid]::ParseExact($folders[0].Name.Substring('nginx-retained-'.Length),'N')
+        $witness = Get-Content -LiteralPath "$retained\.helper-retained.json" -Raw | ConvertFrom-Json
+        if ($witness.Id -ne $id -or $witness.Tree.Files -lt 2 -or $witness.Tree.Bytes -le 0 -or
+            $witness.Tree.Revision -cnotmatch '\A[A-F0-9]{64}\z') { throw 'Invalid personal Nginx witness.' }
+        $api = 'webservers/nginx/retained'
+        $denied = 'Business approval or purge blocked.'
+        $first, $accepted = Get-ReviewedNginxGrants
+        $flags = @{NginxRetentionAuthorization=$accepted.authorizationId}
+        Assert-Blocked @{NginxRetentionAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid retained Nginx approval or uninstall mode.'
+        $locked = [IO.File]::Open($sample,'Open','Read','None')
+        try { Assert-Blocked $flags $denied } finally { $locked.Dispose() }
+        Write-Output 'PASS WindowsUser rejected unconfirmed, altered and revoked plans, mixed purge and locked contents before stop'
+        $result = Invoke-Removal $flags
+        Assert-PersonalRecordRemoval $result $false @(('webserver.nginx-retained.' + $id.ToString('N')))
+        if ($result.completed[3].stage -cne 'ProcessExplicitBusinessData') { throw 'Wrong personal Nginx stage.' }
+        Write-Output 'PASS WindowsUser approved retained tree removed at stage six and no Helper payload or journal remains'
+        Install-Candidate
+        Assert-NginxIdentity
+        Connect-NginxTest
+        Assert-RetainedNginxReceipt
+        $last = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
+        Assert-PersonalRecordRemoval $last $true @()
+        if ($last.completed[-1].stage -cne 'CleanPlatformData' -or (Test-Path -LiteralPath $data)) { throw 'Personal purge incomplete.' }
+        Write-Output 'PASS WindowsUser Nginx receipt after reinstall, revoked plan absent, spent code refused and final purge complete'
+        return
     }
     function Assert-LiveSite {
         $service = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOSComponent-Nginx-%'")
@@ -2214,31 +2314,8 @@ function Test-ManagedNginxUninstall {
         Write-Output 'PASS WindowsSystem Nginx Helper retained the site and a bounded inventory after removing the running component'
         Connect-NginxTest
         $api = 'webservers/nginx/retained'
-        $entries = @(Invoke-BookmarkTest $api '' 200 GET | ConvertFrom-Json)
-        if ($entries.Count -ne 1 -or $entries[0].id -ne $id -or $entries[0].revision -cne $witness.Tree.Revision) {
-            throw 'Wrong retained inventory.'
-        }
-        function Request-RetainedGrant {
-            $review = Invoke-BookmarkTest "$api/$id/uninstall/review" '' | ConvertFrom-Json
-            if ($review.target.id -ne $id -or $review.target.revision -cne $witness.Tree.Revision -or
-                $review.target.files -ne $witness.Tree.Files -or $review.target.bytes -ne $witness.Tree.Bytes) { throw 'Wrong review.' }
-            $route = "$api/$id/uninstall/authorize"
-            $body = @{review=$review;confirmed=$false}
-            Invoke-BookmarkTest $route ($body | ConvertTo-Json -Depth 5 -Compress) 400
-            $body.confirmed = $true
-            $valid = $body | ConvertTo-Json -Depth 5 -Compress
-            $review.target.files++
-            Invoke-BookmarkTest $route ($body | ConvertTo-Json -Depth 5 -Compress) 400
-            $grant = Invoke-BookmarkTest $route $valid | ConvertFrom-Json
-            if ($grant.id -ne $id -or $grant.planId -cne $review.planId -or
-                $grant.authorizationId -cnotmatch ('\Angx-' + $id.ToString('N') + '-[a-f0-9]{64}\z')) { throw 'Wrong grant.' }
-            return $grant
-        }
-        $first = Request-RetainedGrant
-        Invoke-BookmarkTest "$api/uninstall/revoke" (@{authorizationId=$first.authorizationId}|ConvertTo-Json -Compress) 204
         $denied = 'Business approval or purge blocked.'
-        Assert-Blocked @{NginxRetentionAuthorization=$first.authorizationId} $denied
-        $accepted = Request-RetainedGrant
+        $first, $accepted = Get-ReviewedNginxGrants
         $flags = @{NginxRetentionAuthorization=$accepted.authorizationId}
         $sample = Join-Path $retained 'html\fixture.txt'
         $bytes = [IO.File]::ReadAllBytes($sample)
@@ -2419,11 +2496,7 @@ public static class RetainedTreeLock {
         Install-Candidate
         Assert-NginxIdentity
         Connect-NginxTest
-        Assert-Blocked $flags $denied
-        Invoke-BookmarkTest "$api/uninstall/receipts/$($first.planId)" '' 404 GET
-        $receipt = Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 200 GET | ConvertFrom-Json
-        if ($receipt.id -ne $id -or $receipt.revision -cne $witness.Tree.Revision -or $receipt.planId -cne $accepted.planId -or
-            (Invoke-BookmarkTest $api '' 200 GET) -cne '[]') { throw 'Missing Nginx removal receipt.' }
+        Assert-RetainedNginxReceipt
         if ($ExerciseNginxDesktopOnly) {
             $proof = $id.ToString('D') + '|' + $accepted.planId + '|' + $witness.Tree.Revision
             $handoff = Start-DesktopHandoff 'nginx' $proof
@@ -4216,9 +4289,9 @@ if ($personalRecords) {
     if ($ownerAccount.Translate([Security.Principal.SecurityIdentifier]).Value -ne $identity.User.Value) {
         throw 'Use a disposable local Windows account on the isolated desktop.'
     }
-    if ($personalCertificate -and !(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop |
+    if (($personalCertificate -or $personalNginx) -and !(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop |
         Where-Object { $_.SID.Value -eq $identity.User.Value })) {
-        throw 'Use an existing local administrator with an unelevated desktop for certificate grants.'
+        throw 'Use an existing local administrator with an unelevated desktop for certificate or Nginx grants.'
     }
     if (!$PersonalOwnerPassword) { $PersonalOwnerPassword = Read-Host 'Local test account password' -AsSecureString }
     if (!$PersonalOwnerPassword.Length) { throw 'A nonempty password is required.' }
@@ -4367,10 +4440,12 @@ if ($exerciseRecords) {
             return
         }
         if ($exerciseNginx) {
-            Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
+            if (!$personalNginx) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account }
             Test-ManagedNginxUninstall
-            Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
-            if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+            if (!$personalNginx) {
+                Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
+                if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+            }
             Remove-Item -LiteralPath $outside
             return
         }

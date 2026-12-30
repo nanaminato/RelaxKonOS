@@ -341,7 +341,7 @@ MR-03 / MB-04 具名启动在 DNS 发送端已全部确认时，可在原归档�
 
 ### 平台卸载的组件选择（MR-03、MR-04、MR-05、MR-08）
 
-MR-04、MR-05 的 Windows 个人版组件与专属 Helper 共用 SID 目录。[Helper 移除脚本](../../deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1)只删除 Helper 与 ModuleHost 程序和 Helper 配置，保留 Nginx 站点、保留目录和 FRP 私有运行时。即使平台数据选择清空，程序移除阶段也不得扩大前面已核实的组件选择。该变更未增加运行时版本或授权来源。
+MR-04、MR-05 的 Windows 个人版组件与专属 Helper 共用 SID 目录。[Helper 移除脚本](../../deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1)只删除 Helper 与 ModuleHost 程序和 Helper 配置，保留 Nginx 站点、保留目录和 FRP 私有运行时。即使平台数据选择清空，程序移除阶段也不得扩大前面已核实的组件选择。该变更未增加运行时版本或授权来源。MR-05 新增[个人版整机验收入口](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) `-Mode windowsUser -ExerciseNginxRetentionOnly`，将固定归档的在线组件卸载与后续单目录授权分开验证。普通权限桌面的完整交接和重装回执待验。
 
 平台清空不自动选择运行时。本地维护命令只接受[卸载脚本明确给出的组件清单](../../deployment/README.md)，不从环境、设置文件或缺省值扩展选择。SMB、Nginx、FRP、Mihomo 仍按各自的归属和依赖规则处理。显式选择并不保证一定能移除组件，Mihomo 的平台清理仅核对残留。MR-03、MR-04、MR-05、MR-08 共用的维护流程逐步核对未决标记与上一步回执的文件身份和字节，发生偏移时禁止继续清理。138 版将显式组件清理的执行与回执核实交给同一阶段执行器，失败即停止。423 版把整个组件请求接入平台计划第 4、5 阶段。停写及复核通过前不启动组件清理，逐项核实并归档完成前不移除平台程序。424 版将 Linux 系统版跨进程续跑限制在纯检查批次的回执核验失败。425 版将此范围扩展到 Windows 系统版及个人版的 Mihomo 检查，个人版不接续 SMB。MR-03 的 Mihomo 检查仍须重新确认没有残留，FRP 与 Nginx 不跳过原生操作。426 版修复平台归档失败时遗留临时回执的问题。组件管理器仍独立核对原生状态，执行器不授予运行时所有权，也没有增加运行时版本或来源。
 

@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBackupStop','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBackupStop','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -19,6 +19,7 @@ function Assert-Refused([scriptblock]$Action,[string]$Reason) {
     throw "Expected rejection: $Reason"
 }
 $personalRecords = $true
+$personalNginx = $false
 $identity = @{User=@{Value='fixture-sid'}}
 $original = @('fixture-installation')
 $assignment = $ast.Find({param($node) $node -is [Management.Automation.Language.AssignmentStatementAst] -and
@@ -163,6 +164,32 @@ try {
     Assert-PersonalRecordRemoval $receipt $false $leaves
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $leaves[1,0] } $errorText
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $sources } $errorText
+    $storage = [IO.Directory]::CreateTempSubdirectory('rk-nginx-check-')
+    try {
+        $web = $storage.CreateSubdirectory('webserver')
+        Assert-EmptyPersonalNginxStorage $storage.FullName
+        & {
+            $personalNginx = $true
+            function Assert-EmptyPersonalNginxStorage([string]$Root) {
+                if ($Root -cne (Join-Path $env:ProgramFiles 'RelaxKonOS-Personal\fixture-sid')) { throw 'Wrong SID root.' }
+            }
+            $target = 'webserver.nginx-retained.' + ('a'*32)
+            $receipt = @{succeeded=$true; failed=@(); notExecuted=@(); recoveryMaterialPreserved=$true}
+            $receipt.completed = @('plan','revision','plan',$target,'platform.binaries') |
+                ForEach-Object { [pscustomobject]@{targetId=$_} }
+            Assert-PersonalRecordRemoval $receipt $false @($target)
+            Assert-Refused { Assert-PersonalRecordRemoval $receipt $false @('webserver.nginx-retained.' + ('b'*32)) } $errorText
+            Assert-Refused { Assert-PersonalRecordRemoval $receipt $true @($target) } $errorText
+        }
+        foreach ($path in (Join-Path $storage.FullName 'helper.json'), (Join-Path $web.FullName 'pending.json')) {
+            [IO.File]::WriteAllText($path, '{}')
+            try { Assert-Refused { Assert-EmptyPersonalNginxStorage $storage.FullName } 'Unexpected personal Nginx or Helper leftovers.' }
+            finally { [IO.File]::Delete($path) }
+        }
+        $web.Delete()
+        Assert-Refused { Assert-EmptyPersonalNginxStorage $storage.FullName } 'Unexpected personal Nginx or Helper leftovers.'
+    } finally { $storage.Delete() }
+    Write-Output 'PASS personal Nginx only accepts an empty protected webserver directory, rejects Helper or journal remnants'
     Write-Output 'PASS personal certificate receipt order and source substitution refusal'
     Write-Output 'PASS personal tunnel definition receipt and profile substitution refusal'
     Write-Output 'PASS personal proxy profile and subscription order, missing record and swapped receipt refused'
