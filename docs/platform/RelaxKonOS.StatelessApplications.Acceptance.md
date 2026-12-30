@@ -2,7 +2,7 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
-## 第 308 至 573 轮按安装模式复核
+## 第 308 至 574 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |
 | --- | --- | --- |
@@ -11,7 +11,7 @@
 | WindowsUser | [659 包跨进程清空批准前后失败](#purge-approval-557)、[564 包跨进程复验](#business-order-502)、[562 包跨进程复验](#personal-browser-501)、[书签与历史停服交接（跨进程测试）](#personal-browser-500)、[防火墙共享预检与模拟操作](#firewall-retention-390)、[共享预检与模拟操作](#tailscale-disable-386)、[Tailscale 回执变化的模拟删除](#tailscale-purge-384)、[卸载协调器程序与模拟删除](#purge-revision-382) | 仍需在非管理员桌面确认专属 Helper 的 UAC |
 | LinuxUser | [程序修复、三库恢复与清空](#linux-approval-558)、[660 包保留、重装和清空](#purge-approval-557)、[563 包浏览器交接复验](#business-order-502)、[历史和书签联合卸载及重装回执](#browser-history-481)、[三库及事务日志恢复](#linux-user-databases-476)、[恢复文件与桌面预览](#sqlite-recovery-preview-471)、[清空中断后的主库与日志恢复](#sqlite-recovery-470)、[书签撤销及代理拒绝](#revocation-post-463)、[隧道卸载权限拒绝](#tunnel-windows-462)、[自定义 Compose 存储](#compose-storage-452)、[主库与写前日志变化](#database-reinstall-450)、[重装身份配对](#linux-identity-pair-449)、[主库目录删除受阻](#database-stop-445)、[备份清单丢失后的重装](#backup-orphans-440)、[程序删除中断](#partial-program-438)、[缓存删除失败与原身份重装](#partial-data-436)、[首项程序删除前续跑](#user-retry-433)、[Nginx 文件保留](#nginx-removal-431)、[隧道授权拒绝](#tunnel-uninstall-429)、[代理授权拒绝](#proxy-uninstall-425)、[书签卸载与重装](#bookmark-uninstall-423)、[隧道接口权限拒绝](#tunnel-profile-415)、[Tailscale 全部路由](#tailscale-routes-406)、[防火墙责任记录保留](#firewall-retention-390)、[Tailscale 禁用启动与恢复](#tailscale-disable-385)、[Tailscale 台账清空检查](#tailscale-purge-384)、[主库原地变更与清空中断重装](#purge-revision-382)、[异常待启动记录与恢复](#guardian-user-370)、[Guardian 独立运行、业务加密恢复与卸载，浏览器和注册表交接](#guardian-pending-360)、[362 双台账复核](#guardian-journals-362) | 未验证整机断电或台账与锁文件一起回滚 |
 
-[第 573 轮 Windows 停服与进程退出](#windows-exit-573)。[第 572 轮 平板证书与入站账本](#tablet-handoff-572)。[第 571 轮 实体平板交接多张证书至 Ubuntu](#certificate-tablet-571)。[第 570 轮 Ubuntu 外部 Mihomo 保留](#mihomo-running-570)。[第 569 轮 运行中的 FRP 服务在平台卸载和重装后保持运行](#frp-running-569)。[第 568 轮 Windows 双端多张证书](#certificate-windows-568)。[第 567 轮 Ubuntu 双端多张证书](#certificate-clients-567)。[第 566 轮 两种系统版按顺序删除两张证书](#certificate-batch-566)。[第 565 轮 Windows 系统版双端交接多份定义备份](#backup-windows-565)。[第 564 轮 Linux 系统版双端交接多份定义备份](#backup-clients-564)。[第 563 轮 两种系统版同一应用的多份定义备份](#backup-batch-563)。[第 562 轮 Windows 系统版跨机交接两个 Compose 项目](#windows-compose-batch-562)。[第 561 轮 双端交接多个 Compose 项目](#compose-batch-clients-561)。[第 560 轮 系统版多项目 Compose 卸载](#compose-batch-560)。[第 559 轮 Windows 联合卸载中断和重新授权](#windows-deployment-batch-559)。[第 558 轮 Linux 两种模式程序与清空中断](#linux-approval-558)。[第 557 轮清空批准与恢复标志核对](#purge-approval-557)。[第 556 轮书签、历史和多服务模板实例联合交接](#deployment-batch-556)。[第 555 轮 Windows 系统版密文写回中断](#deployment-locked-555)。[第 554 轮秘密替换回归与 Linux 多服务复验](#deployment-recovery-554)。[第 553 轮 Windows 系统版独立秘密根](#deployment-windows-split-553)。[第 552 轮 Linux 系统版独立秘密根](#deployment-split-552)。[第 551 轮 Windows 系统版自定义部署根](#deployment-windows-custom-551)。[第 550 轮自定义备份根回归](#backup-root-550)。[第 549 轮自定义部署目录的系统版交接](#deployment-custom-549)。[第 548 轮多服务 Android 模拟器授权与单卷处置](#deployment-managed-android-548)。[第 547 轮多服务桌面授权与重装后单卷处置](#deployment-managed-desktop-547)。[第 546 轮双服务实例和单卷销毁](#deployment-compose-546)覆盖在线与第 6 阶段交接。[第 545 轮双服务保留式卸载与重装](#deployment-compose-545)在 Ubuntu 私有引擎验证原卷和修订恢复。[第 544 轮多服务激活核对](#deployment-compose-544)覆盖原数据库容器被替换的情形。[第 543 轮双服务模板](#deployment-compose-543)在 Ubuntu 私有引擎验证首次安装及 Core 重启。[第 539 轮单卷独立销毁](#deployment-volume-539)在 Ubuntu 私有 Docker 引擎验证删除、回执和同名替换。[第 535 轮保留实例离线授权](#deployment-uninstall-535)在 Ubuntu 私有系统验证至第 6 阶段，后续程序移除刻意拒绝。[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
+[第 574 轮 会话撤权与轮换](#session-revocation-574)。[第 573 轮 Windows 停服与进程退出](#windows-exit-573)。[第 572 轮 平板证书与入站账本](#tablet-handoff-572)。[第 571 轮 实体平板交接多张证书至 Ubuntu](#certificate-tablet-571)。[第 570 轮 Ubuntu 外部 Mihomo 保留](#mihomo-running-570)。[第 569 轮 运行中的 FRP 服务在平台卸载和重装后保持运行](#frp-running-569)。[第 568 轮 Windows 双端多张证书](#certificate-windows-568)。[第 567 轮 Ubuntu 双端多张证书](#certificate-clients-567)。[第 566 轮 两种系统版按顺序删除两张证书](#certificate-batch-566)。[第 565 轮 Windows 系统版双端交接多份定义备份](#backup-windows-565)。[第 564 轮 Linux 系统版双端交接多份定义备份](#backup-clients-564)。[第 563 轮 两种系统版同一应用的多份定义备份](#backup-batch-563)。[第 562 轮 Windows 系统版跨机交接两个 Compose 项目](#windows-compose-batch-562)。[第 561 轮 双端交接多个 Compose 项目](#compose-batch-clients-561)。[第 560 轮 系统版多项目 Compose 卸载](#compose-batch-560)。[第 559 轮 Windows 联合卸载中断和重新授权](#windows-deployment-batch-559)。[第 558 轮 Linux 两种模式程序与清空中断](#linux-approval-558)。[第 557 轮清空批准与恢复标志核对](#purge-approval-557)。[第 556 轮书签、历史和多服务模板实例联合交接](#deployment-batch-556)。[第 555 轮 Windows 系统版密文写回中断](#deployment-locked-555)。[第 554 轮秘密替换回归与 Linux 多服务复验](#deployment-recovery-554)。[第 553 轮 Windows 系统版独立秘密根](#deployment-windows-split-553)。[第 552 轮 Linux 系统版独立秘密根](#deployment-split-552)。[第 551 轮 Windows 系统版自定义部署根](#deployment-windows-custom-551)。[第 550 轮自定义备份根回归](#backup-root-550)。[第 549 轮自定义部署目录的系统版交接](#deployment-custom-549)。[第 548 轮多服务 Android 模拟器授权与单卷处置](#deployment-managed-android-548)。[第 547 轮多服务桌面授权与重装后单卷处置](#deployment-managed-desktop-547)。[第 546 轮双服务实例和单卷销毁](#deployment-compose-546)覆盖在线与第 6 阶段交接。[第 545 轮双服务保留式卸载与重装](#deployment-compose-545)在 Ubuntu 私有引擎验证原卷和修订恢复。[第 544 轮多服务激活核对](#deployment-compose-544)覆盖原数据库容器被替换的情形。[第 543 轮双服务模板](#deployment-compose-543)在 Ubuntu 私有引擎验证首次安装及 Core 重启。[第 539 轮单卷独立销毁](#deployment-volume-539)在 Ubuntu 私有 Docker 引擎验证删除、回执和同名替换。[第 535 轮保留实例离线授权](#deployment-uninstall-535)在 Ubuntu 私有系统验证至第 6 阶段，后续程序移除刻意拒绝。[第 534 轮 Android 保留实例确认](#deployment-android-534)只计自动化和模拟器。[第 527 轮部署挂载清理](#deployment-mount-527)、[第 528 轮模板重装](#deployment-template-528)、[第 529 轮重装冲突](#deployment-input-529)、[第 530 轮取消清理](#deployment-cancel-530)、[第 531 轮原容器恢复](#deployment-restart-531)、[第 532 轮独立销毁](#deployment-removal-532)与[第 533 轮响应保护](#deployment-desktop-533)中的容器测试只计 Ubuntu 私有系统与独立 Docker 引擎。[桌面浏览器卸载授权专项](#bookmark-desktop-424)只计入客户端自动化。[Compose 单项目源文件删除](#compose-discard-453)使用 Ubuntu 实际引擎与临时 HTTP 宿主，不计入安装模式验收。[Compose 卸载授权双端接入](#compose-clients-456)只计入客户端自动化。[Android 授权弹窗](#compose-android-457)使用模拟器和测试网关。
 
 ## 安装与卸载
 
@@ -11584,3 +11584,32 @@ SM-X510 实体平板，Android API 36，主用户，运行[独立平板测试包
 | p5-692-pack.log | `454a58766acc120939ab894e3a25b99e47c51ceda4b582d81819eecd946635e2` |
 | p5-693-pack.log | `d0d95dedcf2b6b42d0e9d5f65d2ac4ade93ee78a99a818cf7294a63fe19ad06b` |
 | p5-688-clean.log | `bdfb1da25d46a6172fdd61d5d7ac2968a34d79b061667f5d363ba178ea00e9bd` |
+
+<a id="session-revocation-574"></a>
+### 第 574 轮 登录撤权、令牌轮换和客户端请求隔离
+
+- 服务端在环回 HTTP 与临时数据库中验证两份独立登录。先完成刷新，再以已经消费的刷新令牌注销。修复前两枚访问令牌、后继刷新令牌及另一份独立登录均返回 200。早期用例缺少主机权限测试依赖，补齐后才记录该结果。修复后前三项均返回 401，另一份登录仍为 200。注销请求即使携带其他登录的刷新令牌也不会撤销对方。终端和普通观察 Hub 均测试了独立登录隔离、已连接会话中止和过期后拒绝重连。
+- `fe2826291` 调整用户 JWT 和刷新时的登录检查，`c0cab8048` 同步两种系统版测试断言。采用[当前登录协议](../architecture/RelaxKonOS.Protocol.md)后，注销成功或 Core 重启导致原用户登录不存在，受保护的用户 API 应返回 401。早期记录里单独注销后 auth/me 仍为 200 或具名工作区策略返回 403，描述的是当时的实现。有效登录缺少控制权时仍按权限返回 403。
+- Android 客户端请求隔离修复 `d67f4460a` 前有 6 项失败。第 3 次双主机测试已实测旧令牌被拒绝，切换主机后没有重放请求，但回到原主机后的续期失败。新增的两个 HTTP 测试在修复前均失败。`7be0d7c7d` 后 267 个测试套件共 2147 项全部通过，无跳过。客户端行为及真机操作步骤见 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md)。
+- 实机第 1 次未在 Linux 临时通道时限内启动两端，第 2 次在注销后的 401 断言处失败，以上均未通过。第 3 次虽完成两个桌面的独立清理，也保留整体失败。原始失败日志仅列本地摘要。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| p1-699-sessions.log | `01236b3e3849c37d8120be664228a984a25cd8ebca291514eea7d013c64dec5c` | [原始输出](evidence/p1-699-sessions.txt) |
+
+| 其他本地记录 | SHA-256 |
+| --- | --- |
+| p1-690-red.log | `de202f67777f488f1f045fc4f79ce40f11e0e4b8afe98b314af46dd237fec860` |
+| p1-690-green.log | `178c9303d5d6c1c50a959fe5146648f0695698dc523a3bab51dd36b3d392d8f3` |
+| p1-690-all.log | `c2ae86c5e065841d89df30b64addcc0c603036b9fda634e0d7dbe3b5345aba28` |
+| p1-691-switch1.log | `a4632d6820340e208e0d10a5766d74b3b2c911fedd2f92e703b13c2fc35b5d99` |
+| p1-691-switch2.log | `f630b1cc38c72fe1b03f5a0ead15034d6e983c660b8a67687ff0eb9e914272d1` |
+| p1-691-switch3.log | `67e67527459ff41ada96b187f8781cce0e833f8acb968464dda130285f70e433` |
+| p1-694-red2.log | `70c1e64c2cf72c1cbd72d6c6a48f9ae64d0c8469bc7873ecb56c67318c06c1a9` |
+| p1-694-scope.log | `95a33081d99bc8fc93a10a386ac0df2301ab184511fdc0997f9d262c18fbb908` |
+| p1-698-red.log | `5d896520796a05eb9db77c976a30d8c6ed3c8af9a9adbdd9c5d123da3aad804a` |
+| p1-698-green.log | `0f0db57cadee2a97702bbabd829ebbce0f72774a08910baf90fad2d3705d4941` |
+| p1-699-alias.log | `54ef26b5740d83784adba6edfbcd9af87ca9922df0acdb2acbd518f75d65c9fd` |
+| p1-699-session-valid.log | `3d86a95ac27585a4810f11841b52da668dbc48e7f84c1edebbb0643b6d08fd85` |
+| p1-699-terminal-windows.log | `d02de5ab3c9d53f134d318d6107e72823b2e586ca96a24f3bd5afe665ca728bc` |
+| p1-699-host-operation-authorization.log | `3eb6942ad195fd536243d7eb5e3162cf8a497dc1ba4f434cee3080799f3f41bc` |

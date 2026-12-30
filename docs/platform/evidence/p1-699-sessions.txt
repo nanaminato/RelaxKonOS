@@ -1,0 +1,15 @@
+PASS logout rejected both access tokens and rotated refresh, independent login still active
+PASS Server alias
+PASS Server session-valid
+PASS TerminalHub logout isolates concurrent login sessions and refuses expired reattachment.
+PASS ObservationHub logout isolates concurrent login sessions and refuses expired reattachment.
+PASS Server terminal-windows
+PASS Server host-operation-authorization
+PASS dual-host barrier, private order and scoped transport cleanup
+PASS failed tablet check releases desktop teardowns and remains a failure
+PASS uninstall handoff transport, model, owner, TLS case and APK isolation
+PASS Windows certificate handoff distinct plans, revoked and fresh codes in exact leaf order
+PASS Windows Compose client handoff order, fresh grants, exact project scope and response grammar
+PASS Windows backup handoff distinct plans, exact order, item count and code scope
+PASS Android 267 suites, 2147 tests, no failures, errors or skips
+PASS AuthSessionTest 38, AuthRefreshHttpTest 2
