@@ -161,6 +161,10 @@ if [[ ${4:-} == --native-services || ${4:-} == --native-services-user ]]; then
 fi
 if [[ ${4:-} == --storage-only ]]; then
     touch "$root/opt/test-storage-only"
+    echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
+    echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
+    echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
+    cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/git-storage.py"
     success='PASS LinuxSystem registered storage and final purge'
 fi
 if [[ ${4:-} == --database-recovery ]]; then

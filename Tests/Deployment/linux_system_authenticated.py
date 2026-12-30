@@ -114,6 +114,25 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
+if sys.argv[3:] in (["--git-store"], ["--git-reset"]):
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    assert Path("/opt/test-storage-only").is_file()
+    route = "git/builds/credentials"
+    api(route, expected=401)
+    token = api("auth/login", dict(identifier=user, password=sys.stdin.readline().strip(), clientPlatform="linux",
+                                   deviceName="Private Git storage", clientVersion="1.0"))["tokens"]["accessToken"]
+    assert api(route) == []
+    if sys.argv[3:] == ["--git-store"]:
+        import secrets
+        value = secrets.token_urlsafe(40)
+        created = api(route, dict(name="fixture", token=value))
+        assert set(created) == {"id", "name"} and api(route) == [created]
+        file = Path("/var/lib/relaxkonos/server/custom/git/builds.json")
+        stored = file.read_bytes()
+        assert value.encode() not in stored and json.loads(stored)["credentials"][0]["id"] == created["id"]
+    sys.exit(0)
+
+
 if sys.argv[3:] == ["--deployment-uninstall"]:
     import runpy
     assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")

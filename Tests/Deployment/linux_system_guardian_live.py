@@ -2468,10 +2468,22 @@ def verify_custom_deployment_root():
             time.sleep(.15)
         raise AssertionError('Deployment storage restart timeout')
 
+    git_fixture = Path('/opt/test-storage-only').is_file()
+    if git_fixture:
+        import secrets
+        password = secrets.token_urlsafe(32)
+        subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+
+        def git_action(action):
+            version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+            subprocess.run([sys.executable, '/opt/git-storage.py', version, 'rktest', action],
+                           input=password + '\n', text=True, check=True, timeout=65)
+
     settings = directory/'deployment-root.env'
     with settings.open('x') as stream:
         stream.write('ApplicationDeployments__RootDirectory=data/custom/history\n'
                      'BackupRecovery__RootDirectory=data/custom/backups\n'
+                     'GitBuilds__RootDirectory=data/custom/git\n'
                      f'NginxManaged__InstallationRoot={data}/server/custom/nginx\n'
                      f'DockerCompose__DataDirectory={data}/server/custom/stacks\n')
     with override.open('x') as stream:
@@ -2483,6 +2495,11 @@ def verify_custom_deployment_root():
             assert db.execute('SELECT relative_path FROM application_deployment_roots ORDER BY relative_path').fetchall() == [
                 ('server/custom/backups',), ('server/custom/history',)]
             assert db.execute('SELECT relative_path FROM nginx_storage_roots').fetchall() == [('server/custom/nginx',)]
+            assert db.execute('SELECT relative_path FROM git_build_roots').fetchall() == [('server/custom/git',)]
+            if git_fixture:
+                git_action('--git-store')
+                ledger = data/'server/custom/git/builds.json'
+                original = ledger.read_bytes()
             assert db.execute('SELECT relative_path FROM docker_compose_roots').fetchall() == [('server/custom/stacks',)]
         finally:
             db.close()
@@ -2490,6 +2507,16 @@ def verify_custom_deployment_root():
         override.unlink()
         settings.unlink()
         restart()
+    if git_fixture:
+        git_action('--git-reset')
+        running = pid('server')
+        denial = remove('--remove-data', '--keep-guardian', expect=66)
+        assert 'purge-blocked retained=git.credentials. Data was preserved.' in denial.splitlines()
+        assert pid('server') == running and pid('guardian') == previous_guardian and not marker.exists()
+        assert ledger.read_bytes() == original
+        ledger.unlink()
+        ledger.parent.rmdir()
+        print('PASS LinuxSystem authenticated Git build credential stored protected, absent from reset profile and preserved before shutdown')
     root = data/'server/custom/history'
     root.mkdir(parents=True, exist_ok=True)
     catalog = root/'catalog.json'
