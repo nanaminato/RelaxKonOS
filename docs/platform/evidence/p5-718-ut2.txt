@@ -1,0 +1,25 @@
+test_aliases_and_nested_roots_rejected_before_lock (__main__.UserRootChecks.test_aliases_and_nested_roots_rejected_before_lock) ... ok
+test_all_stopped_databases_verified_before_any_recovery (__main__.UserRootChecks.test_all_stopped_databases_verified_before_any_recovery) ... ok
+test_browser_approval_order (__main__.UserRootChecks.test_browser_approval_order) ... ok
+test_changed_manifest_after_read (__main__.UserRootChecks.test_changed_manifest_after_read) ... ok
+test_clean_private_installation (__main__.UserRootChecks.test_clean_private_installation) ... ok
+test_coordinator_cannot_skip_program_removal (__main__.UserRootChecks.test_coordinator_cannot_skip_program_removal) ... ok
+test_data_approval_cannot_authorize_program_removal (__main__.UserRootChecks.test_data_approval_cannot_authorize_program_removal) ... ok
+test_inactive_record_and_aliased_manifest (__main__.UserRootChecks.test_inactive_record_and_aliased_manifest) ... ok
+test_interrupted_purge_needs_the_original_nonempty_wal (__main__.UserRootChecks.test_interrupted_purge_needs_the_original_nonempty_wal) ... ok
+test_invalid_preservation_after_approval (__main__.UserRootChecks.test_invalid_preservation_after_approval) ... ok
+test_invalid_preservation_refuses_retry (__main__.UserRootChecks.test_invalid_preservation_refuses_retry) ... ok
+test_mihomo_data_and_unverified_parent (__main__.UserRootChecks.test_mihomo_data_and_unverified_parent) ... ok
+test_post_stop_revision_change (__main__.UserRootChecks.test_post_stop_revision_change) ... ok
+test_preexisting_recovery_blocks_removal_before_stop (__main__.UserRootChecks.test_preexisting_recovery_blocks_removal_before_stop) ... ok
+test_read_process_start_with_no_tools_or_simple_name_assumptions (__main__.UserRootChecks.test_read_process_start_with_no_tools_or_simple_name_assumptions) ... ok
+test_recover_stopped_database_and_uncheckpointed_wal (__main__.UserRootChecks.test_recover_stopped_database_and_uncheckpointed_wal) ... ok
+test_recovery_rejects_malformed_stream_and_aliases (__main__.UserRootChecks.test_recovery_rejects_malformed_stream_and_aliases) ... ok
+test_retry_requires_the_same_private_receipt (__main__.UserRootChecks.test_retry_requires_the_same_private_receipt) ... ok
+test_separate_history_approval (__main__.UserRootChecks.test_separate_history_approval) ... ok
+test_status_refuses_unverified_start_time (__main__.UserRootChecks.test_status_refuses_unverified_start_time) ... ok
+test_strict_purge_diagnostics (__main__.UserRootChecks.test_strict_purge_diagnostics) ... ok
+Ran 21 tests in 10.568s
+OK
+status 0
+PASS isolated Linux scope fixture removed

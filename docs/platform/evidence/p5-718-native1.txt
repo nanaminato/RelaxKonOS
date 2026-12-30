@@ -1,0 +1,17 @@
+archive b2925857723759560a0ee86eb81e265e45538c7c670720bc11306932901282d6 279347200
+PASS verified systemd runner
+PASS starting isolated LinuxUser independent Nginx and Squid verification
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests before platform installation
+PASS LinuxUser fixture has no awk on the launcher path
+PASS LinuxUser start time matched proc, drift refused status, duplicate start and stop, restored identity healthy
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after first personal installation
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after retained personal uninstall
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after same-identity personal reinstall
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after first personal purge
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after new-identity personal reinstall
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after final personal purge
+PASS LinuxUser independent Nginx and Squid lifecycle
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed
