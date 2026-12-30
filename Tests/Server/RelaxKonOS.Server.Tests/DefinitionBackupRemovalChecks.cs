@@ -16,8 +16,7 @@ internal static class DefinitionBackupRemovalChecks
 {
     private static readonly BusinessRemovalScope Scope = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
 
-    // The Windows personal host allows application deployments but cannot receive
-    // the system uninstaller's backup handoff.
+    // Neither mode has a BusinessUninstall issuer in this online-only host.
     private sealed class ModeFixture : IServerModeResolver
     {
         public ServerMode Mode { get; set; } = ServerMode.System;
@@ -80,13 +79,16 @@ internal static class DefinitionBackupRemovalChecks
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
         var mode = (ModeFixture)services.GetRequiredService<IServerModeResolver>();
-        mode.Mode = ServerMode.User;
-        using (var denied = await http.PostAsync(BackupRecoveryApiRoutes.Backup(id) + "/uninstall/review", null))
-            TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "A personal host issued system-only approval.");
-        using (var online = await http.PostAsync(reviewRoute, null))
-            TestAssert.Assert(online.IsSuccessStatusCode, "The uninstall mode gate disabled independent review.");
-        mode.Mode = ServerMode.System;
-        Console.WriteLine("PASS personal deployment host rejected system handoff while retaining the online review.");
+        foreach (var selected in new[] { ServerMode.User, ServerMode.System })
+        {
+            mode.Mode = selected;
+            using var unavailable = await http.PostAsync(BackupRecoveryApiRoutes.UninstallReview(id), null);
+            TestAssert.Assert(unavailable.StatusCode == HttpStatusCode.Conflict && unavailable.Headers.CacheControl?.NoStore == true,
+                "An uninstall review needs the handoff service in either mode: " + unavailable.StatusCode);
+            using var online = await http.PostAsync(reviewRoute, null);
+            TestAssert.Assert(online.IsSuccessStatusCode, "Absent handoff service disabled online review.");
+        }
+        Console.WriteLine("PASS both modes reject missing backup handoff service while retaining online review.");
         using var reviewed = await http.PostAsync(reviewRoute, null);
         TestAssert.Assert(reviewed.IsSuccessStatusCode && reviewed.Headers.CacheControl?.NoStore == true, "Review must be private.");
         var review = (await reviewed.Content.ReadFromJsonAsync<DefinitionBackupRemovalReview>())!;
@@ -97,6 +99,16 @@ internal static class DefinitionBackupRemovalChecks
             TestAssert.Assert(result.StatusCode == HttpStatusCode.Conflict && File.Exists(path) && ledger.Get(id) != null,
                 "A rejected review changed the backup or failed to return conflict: " + result.StatusCode);
         }
+        var handoff = new DefinitionBackupRemovalRequest(ledger.ReviewRemoval(id, Scope, objects, uninstall: true), id);
+        TestAssert.Assert(ledger.UninstallSelection(id, Scope, handoff, objects).BackupId == id, "Handoff proof rejected.");
+        await Refused(handoff);
+        try
+        {
+            ledger.UninstallSelection(id, Scope, request, objects);
+            throw new InvalidOperationException("Online review authorized uninstall.");
+        }
+        catch (BackupRecoveryException error) when (error.ProblemCode == BackupRecoveryProblemCodes.RemovalConflict) { }
+        Console.WriteLine("PASS online removal and offline handoff proofs cannot be interchanged.");
         await Refused(request with { ConfirmedBackupId = Guid.NewGuid() });
         await Refused(request with { Review = review with { Length = 0 } });
         http.DefaultRequestHeaders.Remove("X-Backup-Session");
