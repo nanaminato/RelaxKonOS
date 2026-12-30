@@ -1619,6 +1619,17 @@ def engine_lifecycle():
     assert receipt['success'] and receipt['phase'] == 'verified' and receipt['operationId'] == proof['operationId']
     assert api(path+'apply', original) == receipt and running() == second and purge_status() == 0
     print('PASS private restart, encrypted reservation, reciprocal exclusion, purge and deactivation guard, readback without replay')
+    core.terminate()
+    core.wait(timeout=15)
+    core = launch(False)
+    api('docker/inventory', expected=404)
+    assert running() == second
+    core.terminate()
+    core.wait(timeout=15)
+    core = launch()
+    login_as('Engine handover')
+    assert api(query) == receipt and running() == second and purge_status() == 0
+    print('PASS settled engine receipt allowed Docker deactivation, route absent, same receipt and daemon after reactivation')
     stop = control('stop')
     assert stop['success'], stop['problemCode']
     for status in (api('docker/status'), api('docker/status')):
