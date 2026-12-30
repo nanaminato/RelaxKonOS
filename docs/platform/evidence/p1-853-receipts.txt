@@ -1,0 +1,24 @@
+PASS: Cancellation does not cancel the poll token or resubmit the request while the original operation remains active.
+PASS: Only the server's terminal receipt unlocks the editor and determines whether cancellation actually won.
+PASS: Confirmed server cancellation uses the terminal cancelled message.
+PASS: Only a server operation with a known ID can request cancellation.
+PASS: Accepted cancel-requested keeps the original task observed and the editor locked instead of declaring local cancellation.
+PASS: The active cancellation receipt displays that real work is still finishing.
+PASS: Cancellation does not cancel the poll token or resubmit the request while the original operation remains active.
+PASS: Only the server's terminal receipt unlocks the editor and determines whether cancellation actually won.
+PASS: A cancelled observation retains the original operation identity and never claims that the server cancelled it.
+PASS: A substituted cancellation receipt leaves observation active and allows explicit retry.
+PASS: An expired workspace refuses cancellation.
+PASS: Closing the workspace stops local observation.
+PASS: An expired workspace refuses cancellation.
+PASS: The original operation stays unconfirmed without refreshing the list after id.
+PASS: The original operation stays unconfirmed without refreshing the list after certificate.
+PASS: The original operation stays unconfirmed without refreshing the list after kind.
+PASS: The original operation stays unconfirmed without refreshing the list after missing.
+PASS: The original operation stays unconfirmed without refreshing the list after transport.
+PASS: The original operation stays unconfirmed without refreshing the list after switched.
+PASS: The original operation stays unconfirmed without refreshing the list after closed.
+PASS: The editor refuses a different action at submission.
+PASS desktop certificate receipt identity, transport loss, session switch and closed workspace
+Certificate editor checks passed.
+PASS: 6 certificate and HTTPS settings layouts.
