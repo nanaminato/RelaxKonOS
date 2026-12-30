@@ -90,6 +90,50 @@ PY
     export "${binding}Username=$(id -un)" "${binding}SubjectId=$subject_id" "${binding}KeyFile=$work/recovery.key"
     (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
 fi
+if [[ ${4:-} == --git-storage ]]; then
+    [[ $# == 4 && $guardian == false ]]
+    storage="$state/server/alternate/git"
+    GitBuilds__RootDirectory=data/alternate/git install_candidate
+    unset GitBuilds__RootDirectory
+    before=$(installation_id)
+    keys=$(identity_digest)
+    python3 -I -B "$auth_check" "$state" "$data" "$work" git-create
+    sha256sum "$storage/builds.json" > original
+    check_git() {
+        local pid
+        pid=$(cat "$state/run/server.pid")
+        python3 -I - "$state/server/relaxkonos.db" <<'PY'
+import pathlib, sqlite3, sys
+with sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True) as db:
+    assert db.execute("SELECT relative_path FROM git_build_roots").fetchall() == [('server/alternate/git',)]
+PY
+        if "$engine" uninstall --delete-data --confirm-delete-data 2>refusal; then exit 1; else test "$?" = 66; fi
+        grep -Fxq 'purge-blocked retained=git.credentials. Data was preserved.' refusal
+        [[ $(cat "$state/run/server.pid") == "$pid" && $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
+        kill -0 "$pid"
+        sha256sum --check --status original
+    }
+    "$engine" stop
+    "$engine" start
+    curl -fsS --retry 40 --retry-delay 1 --retry-connrefused --max-time 3 "http://127.0.0.1:$port/healthz" >/dev/null
+    python3 -I -B "$auth_check" "$state" "$data" "$work" git-reset
+    check_git
+    echo 'PASS LinuxUser previous Git ledger blocked purge before shutdown after configuration reset'
+    "$engine" uninstall --retain-data > retained
+    sha256sum --check --status original
+    GitBuilds__RootDirectory=data/alternate/git install_candidate
+    unset GitBuilds__RootDirectory
+    python3 -I -B "$auth_check" "$state" "$data" "$work" git-reopen
+    check_git
+    echo 'PASS LinuxUser same installation identity, keys, owner, credential ID and ledger bytes after reinstall'
+    "$engine" stop
+    mv -- "$storage" "$work/transferred"
+    "$engine" uninstall --delete-data --confirm-delete-data > purged
+    [[ ! -e "$state" && ! -e "$data/server" ]]
+    [[ $(sha256sum "$work/transferred/builds.json" | cut -d' ' -f1) == $(cut -d' ' -f1 original) ]]
+    echo 'PASS LinuxUser confirmed purge only after moving the fixture ledger outside the data tree'
+    exit 0
+fi
 if [[ ${4:-} == --nginx-storage ]]; then
     [[ $# == 4 && $guardian == false ]]
     storage="$state/server/alternate/sites"

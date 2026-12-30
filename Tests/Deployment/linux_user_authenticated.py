@@ -189,6 +189,24 @@ session = login["session"]["id"]
 token = login["tokens"]["accessToken"]
 workspace = login["workspace"]["id"]
 subject = login["user"]["id"]
+if sys.argv[4] in ("git-create", "git-reset", "git-reopen"):
+    import secrets
+    route = "git/builds/credentials"
+    ledger = state / "server/alternate/git/builds.json"
+    if sys.argv[4] == "git-create":
+        assert api(route) == [] and not ledger.exists()
+        value = secrets.token_urlsafe(40)
+        credential = api(route, "POST", dict(name="fixture", token=value))
+        assert set(credential) == {"id", "name"} and api(route) == [credential]
+        raw = ledger.read_bytes()
+        assert value.encode() not in raw
+        (work / "credential-id").write_text(credential["id"])
+    expected = (work / "credential-id").read_text()
+    stored, = json.loads(ledger.read_bytes())["credentials"]
+    assert stored["id"] == expected and stored["owner"] == subject and stored["protectedToken"]
+    assert api(route) == ([] if sys.argv[4] == "git-reset" else [{"id": expected, "name": "fixture"}])
+    print("PASS LinuxUser authenticated Git build credential", sys.argv[4], flush=True)
+    sys.exit(0)
 desktop = sys.argv[4] in ("desktop-first", "desktop-fresh")
 for route, method, payload in (
     ("proxy/profiles/" + str(uuid.uuid4()) + "/removal/review", "POST", None),
