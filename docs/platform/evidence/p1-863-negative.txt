@@ -1,0 +1,4 @@
+PASS reproduced at 934ad1f45: InstallationRepositoryTest > known retry must not replace a linked request with a different action FAILED
+PASS reproduced at 934ad1f45: InstallationRepositoryTest > hidden installation ID cannot be rebound by a different service FAILED
+PASS reproduced at 934ad1f45: InstallationRepositoryTest > known recovery rejects another service without recording or clearing FAILED
+PASS reproduced at 934ad1f45: InstallationRepositoryTest > known recovery cannot consume a replacement journal row FAILED

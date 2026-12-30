@@ -1,0 +1,7 @@
+Performing Streamed Install
+Success
+PASS app-debug.apk SHA256 6437264FEF6F60AA9299ACE0763B17C56F568BF798377D2F57082A58F836F503
+Performing Streamed Install
+Success
+PASS app-debug-androidTest.apk SHA256 E5146B173E9510B6B67DCC0C72E2DCE8C9377263A2D37850A6F306B185C339CA
+PASS rk863tablet api=35 Physical size: 2560x1600 Physical density: 320 full runner

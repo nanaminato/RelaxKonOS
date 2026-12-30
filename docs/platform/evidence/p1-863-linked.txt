@@ -1,0 +1,14 @@
+PASS app.relaxkonos.mobile.core.net.InstallationHttpTest 5
+PASS app.relaxkonos.mobile.core.net.InstallationWireTest 7
+PASS app.relaxkonos.mobile.data.InstallationRepositoryTest 35
+PASS app.relaxkonos.mobile.data.InstallationRequestJournalTest 4
+PASS app.relaxkonos.mobile.data.OperationCenterTest 7
+PASS app.relaxkonos.mobile.servercenter.ServerInstallationOptionsWireTest 4
+PASS app.relaxkonos.mobile.ui.manage.docker.DockerControlViewModelTest 31
+PASS app.relaxkonos.mobile.ui.manage.docker.DockerInstallationLookupTest 2
+PASS app.relaxkonos.mobile.ui.manage.operations.InstallationStageDetailTest 2
+PASS app.relaxkonos.mobile.ui.manage.proxy.ProxyViewModelTest 37
+PASS app.relaxkonos.mobile.ui.manage.proxyserver.SingBoxRuntimeViewModelTest 8
+PASS app.relaxkonos.mobile.ui.manage.smb.SmbViewModelTest 24
+PASS app.relaxkonos.mobile.ui.manage.websites.NginxViewModelTest 7
+PASS Android JVM tests total=173 failures=0 errors=0 skipped=0
