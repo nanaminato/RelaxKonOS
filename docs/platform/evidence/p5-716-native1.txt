@@ -1,0 +1,18 @@
+archive 03629d033feea09537626dff3feb0e61a8455154c4ff4bd6549b465706340eac 279347200
+PASS verified systemd runner
+PASS starting isolated LinuxSystem independent Nginx and Squid verification
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests before platform installation
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after first installation
+PASS system uninstall uplan[id] steps 5 keep False purge False
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after retained uninstall
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after same-identity reinstall
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after first purge
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after new-identity reinstall
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS independent Nginx and Squid main processes, units, configs, site, direct and proxy requests after final purge
+PASS LinuxSystem independent Nginx and Squid lifecycle
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed
