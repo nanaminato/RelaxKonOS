@@ -109,7 +109,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
             }
             catch (Exception error)
             {
-                recovery.Fail(error);
+                recovery.QuarantineStartupFailure(error);
                 if (error is OperationCanceledException && cancellationToken.IsCancellationRequested) throw;
                 _logger.LogError(error, "Web-server operation startup recovery failed; operation admission remains closed.");
             }

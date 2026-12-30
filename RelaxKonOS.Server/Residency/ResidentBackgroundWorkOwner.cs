@@ -81,6 +81,24 @@ internal sealed class ResidentBackgroundWorkOwner(IResidentModuleWorkLeaseSource
             // Registration precedes scheduling; cancellation must not skip the cleanup/terminal owner task.
             _runner = Task.Run(() => ExecuteAsync(action), CancellationToken.None);
         }
+        // The hosted service already reported this synchronous startup failure
+        // and closed admission. Keep the lease quarantined, but there is no
+        // running delegate whose failure must be surfaced again at host stop.
+        internal void QuarantineStartupFailure(Exception error)
+        {
+            if (Interlocked.Exchange(ref _published, 1) != 0)
+                throw new InvalidOperationException("Cannot quarantine a published task as a startup failure.");
+            Interlocked.Exchange(ref _failed, 1);
+            try { _lease.RequireRecovery(); }
+            catch (Exception recoveryError)
+            {
+                _done.TrySetException(new AggregateException(error, recoveryError));
+                _ = _done.Task.Exception;
+                return;
+            }
+            _done.TrySetResult();
+        }
+
         internal void Fail(Exception error)
         {
             Interlocked.Exchange(ref _published, 1);

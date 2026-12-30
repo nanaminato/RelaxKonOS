@@ -171,6 +171,7 @@ internal static partial class NginxNativeChecks
                 await store.RecoverPublicationsAsync((_, op, _, checkpoint, _) =>
                     Task.FromResult<NginxPublicationResult?>(new(op, checkpoint.SiteId, null, true)), default);
                 await AssertClosed(store);
+                await store.StopAsync(default);
                 TestAssert.Assert(failedSave is { Active: 1, RecoveryRequired: 1 } &&
                     !WebServerOperationStore.SettledForPurge(ledger, out _),
                     "Failed publication receipt persistence must retain recovery ownership.");
@@ -209,9 +210,24 @@ internal static partial class NginxNativeChecks
             await store.StartAsync(default);
             await store.RecoverPublicationsAsync(Inspect, default);
             await AssertClosed(store);
+            await store.StopAsync(default);
             TestAssert.Assert(failedLoad is { Active: 1, Acquired: 1, RecoveryRequired: 1 } && visits == 1,
                 "Invalid ledger must not acquire a second lease or inspect a site.");
         }
-        Console.WriteLine("PASS bad ledger and failed publication receipt write isolated with recovery ownership retained");
+        Console.WriteLine("PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained");
+        var failedQuarantine = new TestResidentBackgroundLeases { RecoveryError = new IOException("refused") };
+        using (var store = Open(leases: failedQuarantine))
+        {
+            await store.StartAsync(default);
+            await AssertClosed(store);
+            try
+            {
+                await store.StopAsync(default);
+                throw new InvalidOperationException("Lost the failure to quarantine a broken ledger.");
+            }
+            catch (AggregateException error) when (error.InnerExceptions is [InvalidDataException, var failure]
+                && failure == failedQuarantine.RecoveryError) { }
+        }
+        Console.WriteLine("PASS failed quarantine still reports both startup and recovery errors on stop");
     }
 }

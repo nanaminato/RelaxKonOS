@@ -65,7 +65,7 @@ internal sealed partial class WebServerOperationStore
             await _gate.WaitAsync(CancellationToken.None);
             try { _ready = false; }
             finally { _gate.Release(); }
-            work.Fail(error);
+            work.QuarantineStartupFailure(error);
             _logger.LogError(error, "Nginx publication recovery failed. Web-server operation admission remains closed.");
         }
     }
