@@ -365,7 +365,8 @@ def verify_publications(root, marker):
             # production failpoint. Reject the run if the commit already won.
             operation = crash["review"]["operationId"]
             stage = folder / ("sites." + uuid.UUID(operation).hex + ".stage")
-            original = (folder / "sites.json").read_bytes()
+            destination = folder / "sites.json"
+            original = destination.read_bytes() if destination.exists() else None
             core, daemon = processes
             libc = ctypes.CDLL(None)
             watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
@@ -394,7 +395,8 @@ def verify_publications(root, marker):
             thread.join(timeout=10)
             daemon.terminate()
             daemon.wait(timeout=15)
-            assert lost == [True] and stage.is_file() and (folder / "sites.json").read_bytes() == original
+            assert lost == [True] and stage.is_file()
+            assert (destination.read_bytes() if destination.exists() else None) == original
             return operation, stage, original
 
         update["definition"]["bindings"] = [dict(domain="updated.example.test", port=18085)]
@@ -480,6 +482,62 @@ def verify_publications(root, marker):
         assert committed(change)['withdrawn'] is True
     assert api(endpoint)['records'] == [] and not config.exists() and Path('/var/www/site/probe').read_bytes() == marker
     check('external edit retained, no writable revision on drift, updated publication withdrawn without removing site data')
+    if interrupt:
+        # Return this private fixture to an installation without a metadata
+        # file. Exercise both sides of the first no-overwrite promotion.
+        for promoted in (False, True):
+            assert json.loads(previous.read_bytes()) == []
+            previous.unlink()
+            initial = api(endpoint)
+            assert initial["revision"] and not initial["records"] and not initial["pendingOperationId"]
+            crash = plan(dict(expectedRevision=initial["revision"], definition=site))
+            operation, stage, original = interrupt_metadata()
+            assert original is None and not previous.exists()
+            candidate = stage.read_bytes()
+            candidate_inode = stage.stat().st_ino
+            identity = config.stat().st_ino
+            assert b"published.example.test" in candidate
+            held = folder / "stage.held"
+            if promoted:
+                # Model a second interruption after the move but before the
+                # receipt is durable. A replacement at the final name cannot
+                # stand in for the approved candidate.
+                stage.rename(previous)
+                previous.rename(held)
+            previous.write_bytes(candidate)
+            foreign_inode = previous.stat().st_ino
+            assert foreign_inode != candidate_inode
+            processes = start()
+            assert api(proof(crash))["outcome"] == "unconfirmed"
+            assert api(endpoint)["pendingOperationId"] == operation
+            assert previous.stat().st_ino == foreign_inode and previous.read_bytes() == candidate
+            assert (held if promoted else stage).stat().st_ino == candidate_inode
+            stop()
+            previous.unlink()
+            if promoted:
+                held.rename(previous)
+            workers = set(children.read_text().split())
+            assert workers
+            processes = start()
+            snapshot = api(endpoint)
+            created, = snapshot["records"]
+            assert created["id"] == "published" and snapshot["revision"] and not snapshot["pendingOperationId"]
+            receipt = api(proof(crash))
+            assert receipt == dict(operationId=operation, outcome="committed", withdrawn=False,
+                                   updatedAt=created["updatedAt"])
+            api(commit, crash, 409)
+            stop()
+            processes = start()
+            assert api(proof(crash)) == receipt and api(endpoint) == snapshot
+            assert previous.stat().st_ino == candidate_inode and previous.read_bytes() == candidate
+            assert config.stat().st_ino == identity and set(children.read_text().split()) == workers
+            assert not stage.exists() and not held.exists() and not list(folder.glob("*.rollback"))
+            change = plan(dict(expectedRevision=snapshot["revision"], withdrawId=created["id"],
+                               withdrawUpdatedAt=created["updatedAt"]))
+            assert committed(change)["withdrawn"] and not config.exists()
+            assert api(endpoint)["records"] == [] and Path("/var/www/site/probe").read_bytes() == marker
+            check("managed creation: refused foreign destination, recovered " +
+                  ("promoted" if promoted else "staged") + " metadata once, no reload or replay")
     if Path('/opt/nginx-publication-clients').exists():
         import runpy
         def verify_client(port):
