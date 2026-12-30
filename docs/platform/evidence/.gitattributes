@@ -1015,3 +1015,5 @@ p2-847-install.txt -text whitespace=cr-at-eol
 p2-847-ipv6.txt -text whitespace=cr-at-eol
 p2-847-ipv4.txt -text whitespace=cr-at-eol
 p2-847-cleanup.txt -text whitespace=cr-at-eol
+p2-848-owner.txt -text whitespace=cr-at-eol
+p2-848-clean.txt -text whitespace=cr-at-eol
