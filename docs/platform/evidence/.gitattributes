@@ -844,3 +844,7 @@ p5-755-modules.txt -text whitespace=cr-at-eol
 p5-756-linux.txt -text whitespace=cr-at-eol
 p5-756-win.txt -text whitespace=cr-at-eol
 p5-756-win-clean.txt -text whitespace=cr-at-eol
+p5-757-user-pass.txt -text whitespace=cr-at-eol
+p5-757-system-pass.txt -text whitespace=cr-at-eol
+p3-757-buildkit.txt -text whitespace=cr-at-eol
+p5-757-credential-check.txt -text whitespace=cr-at-eol

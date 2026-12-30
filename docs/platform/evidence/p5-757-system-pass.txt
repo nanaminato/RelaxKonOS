@@ -1,0 +1,13 @@
+PASS verified systemd runner
+PASS starting LinuxSystem isolated Git storage retention
+PASS LinuxSystem authenticated Git build credential stored protected, absent from reset profile and preserved before shutdown
+PASS LinuxSystem old Git review refused, new removal and original receipt after Core restart
+PASS Core registered custom deployment root, retained after config reset, rejected purge before stop
+PASS LinuxSystem registered Nginx site survived reset and blocked purge with Core and Guardian unchanged
+PASS LinuxSystem previous Compose source after reset blocked purge before Core and Guardian shutdown
+PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem registered storage and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed

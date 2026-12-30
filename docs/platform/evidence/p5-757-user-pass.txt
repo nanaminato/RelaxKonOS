@@ -1,0 +1,5 @@
+PASS LinuxUser Git stale review, wrong ID or target, tampering and extra query rejected without ledger change
+PASS LinuxUser three reviewed Git credential removals, preserved sibling and same-name replacement on replay
+PASS LinuxUser Git build credential receipts reopened after retained reinstall
+PASS LinuxUser Git receipts alone allowed confirmed purge with no manual file transfer
+PASS LinuxUser temporary uploads removed
