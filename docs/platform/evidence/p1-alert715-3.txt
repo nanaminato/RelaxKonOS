@@ -1,0 +1,21 @@
+archive 06f3dd07660c7aa4fee4a6d4a2e0a046a6c3b40788206d6f106e45aeacc5c24f 279255040
+PASS verified systemd runner
+PASS starting desktop and tablet isolated Linux Docker alert sync
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS desktop PAM and initial alert 505393db-6a30-4e01-9b2f-746a5326dc5c
+PASS Android physical transport SM-X510 private loopback
+PASS desktop observed Android acknowledgement and Core recovery 505393db-6a30-4e01-9b2f-746a5326dc5c
+PASS Android PAM, filtered network timeout, acknowledgement, stale action rejected, two events, automatic resolution and session invalidation
+PASS removed test reverse mapping
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, enabled probes inconclusive
+PASS standby alone opened network inspection incident, holding Engine denial
+PASS Android acknowledgement committed once while network inspection was denied
+PASS one persisted Android acknowledgement and automatic Core recovery [id]
+PASS systemd docker acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed
