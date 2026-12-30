@@ -217,6 +217,8 @@ def main():
                         expected = ["offline disk verified", start,
                                     "PASS isolated ext4 on guest tmpfs",
                                     "PASS database block write failed and uninstall stopped",
+                                    "PASS restore block write failed and reinstall stopped before publication",
+                                    "PASS recovery snapshot and installation record unchanged after remount",
                                     recovered,
                                     "PASS record block write failed and uninstall stopped",
                                     "PASS refused incomplete identity after remount, record unchanged", "DONE"]
@@ -252,7 +254,7 @@ def main():
             print("PASS guest shutdown", phase, flush=True)
         serial.rename(directory/f"boot-{phase}.log")
     if args.block_error:
-        print("PASS two block errors on guest RAM disk, orderly shutdown, fixture stopped")
+        print("PASS three block errors on guest RAM disk, orderly shutdown, fixture stopped")
         return
     kind = "hard power cuts" if cut_id else "orderly restarts"
     print(f"PASS verified both {kind} across three distinct boots; fixture stopped")

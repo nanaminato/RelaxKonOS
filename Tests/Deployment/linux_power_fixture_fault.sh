@@ -132,6 +132,62 @@ refuse_system() {
     [[ $(ls -A "$store") == install-state.json && ! -e $program && ! -e $envfile ]]
     if systemctl is-active --quiet relaxkonos-server.service; then exit 97; fi
 }
+# Run the release's own recovery code and stop at the parent fsync while
+# the snapshot is still linked. No syscall return values are replaced.
+fail_restore() {
+    local status=0
+    mkdir -m 755 /run/rk-restore
+    cat >/run/rk-restore/python3 <<'HOOK'
+#!/bin/bash
+set -eu
+if [[ ${1:-} == -I && ${2:-} == - && (
+      ( $EUID == 1100 && ${3:-} == reinstall && ${5:-} == /home/rktest/state/relaxkonos ) ||
+      ( $EUID == 0 && ${3:-} == /var/lib/relaxkonos && ${4:-} == /opt/relaxkonos && $# == 5 ) ) ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, pathlib, sys, time
+state = pathlib.Path(sys.argv[3] if os.geteuid() else sys.argv[1])
+control = pathlib.Path("/run/rkpower")
+flush = os.fsync
+def watch(fd):
+    if not os.path.samefile(fd, state):
+        return flush(fd)
+    assert (state / ".purge-sqlite").is_file() and (state / "server").is_dir()
+    with (control / "pending").open("x") as signal:
+        signal.write("restore")
+    os.rename(control / "pending", control / "ready")
+    for _ in range(400):
+        if (control / "go").exists():
+            try:
+                return flush(fd)
+            except OSError as error:
+                (control / "errno").write_text(str(error.errno))
+                raise
+        time.sleep(.1)
+    os._exit(91)
+os.fsync = watch
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<release recovery>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+HOOK
+    chmod 755 /run/rk-restore/python3
+    if [[ -f /mnt/user.sh ]]; then
+        setpriv --reuid=1100 --regid=1100 --clear-groups env -i PATH=/run/rk-restore:/usr/bin:/usr/sbin \
+            HOME="$home" XDG_DATA_HOME="$home/data" XDG_STATE_HOME="$home/state" \
+            XDG_CACHE_HOME="$home/cache" XDG_CONFIG_HOME="$home/config" \
+            /opt/bundle/deployment/user/relaxkon install --bundle /opt/bundle --port 5000 --guardian-enabled false \
+            > /run/failed-restore 2>&1 || status=$?
+        [[ $status == 64 && ! -e $home/data/server ]]
+        grep -Fq 'database files changed after interrupted purge or recovery failed' /run/failed-restore
+    else
+        PATH=/run/rk-restore:$PATH bash "$base/install-relaxkonos.sh" --non-interactive --mode system \
+            --bundle /opt/bundle --network local --server-port 5000 --guardian-enabled false --auto-start true \
+            > /run/failed-restore 2>&1 || status=$?
+        [[ $status == 65 && ! -e $program ]]
+        grep -Fq 'Interrupted database purge.' /run/failed-restore
+    fi
+}
 run_user() {
     setpriv --reuid=1100 --regid=1100 --clear-groups env -i PATH=/usr/bin:/usr/sbin HOME="$home" \
         RK_BLOCK_ERROR=1 bash /mnt/user.sh "$1"
@@ -145,9 +201,14 @@ else
     mkdir "$mountpoint/dbus"
 fi
 report 'PASS isolated ext4 on guest tmpfs'
-for point in database record; do
+for point in database restore record; do
     dm load rk-power-io --table '0 262144 error'
-    if [[ -f /mnt/user.sh ]]; then
+    if [[ $point == restore ]]; then
+        if [[ ! -f /mnt/user.sh ]]; then
+            sha256sum /var/lib/relaxkonos-deployment/uninstall.json > journal.sha
+        fi
+        fail_restore &
+    elif [[ -f /mnt/user.sh ]]; then
         run_user "$step" &
     else
         prepare_system
@@ -163,6 +224,13 @@ for point in database record; do
     if [[ $point == database ]]; then
         [[ ! -e $mountpoint/relaxkonos/server ]]
         sha256sum "$record" "$mountpoint/relaxkonos/.purge-sqlite" > snapshot.sha
+    elif [[ $point == restore ]]; then
+        sha256sum -c snapshot.sha
+        [[ -d $mountpoint/relaxkonos/server ]]
+        # On remount ext4 may have replayed the old directory. Ensure a
+        # pending metadata write even if recovery did not need mkdir.
+        mkdir "$mountpoint/relaxkonos/.rk-sync-probe"
+        rmdir "$mountpoint/relaxkonos/.rk-sync-probe"
     else
         [[ -e $control/recovered && ! -e $record ]]
         if [[ -f /mnt/user.sh ]]; then
@@ -191,14 +259,24 @@ for point in database record; do
     # nonempty write with EIO for this exact device during this flush.
     sample=$(grep -Eom1 "block_bio_complete: $dev [A-Z]*W[A-Z]* [0-9]+ \+ [1-9][0-9]* \[-5\]" "$trace/trace")
     report "PASS $point $sample"
-    if [[ -f /mnt/user.sh ]]; then
-        report "PASS $point CleanPlatformData uninstall.user_data_failed exit=66"
+    if [[ $point == restore ]]; then
+        report 'PASS restore block write failed and reinstall stopped before publication'
+    else
+        if [[ -f /mnt/user.sh ]]; then
+            report "PASS $point CleanPlatformData uninstall.user_data_failed exit=66"
+        fi
+        report "PASS $point block write failed and uninstall stopped"
     fi
-    report "PASS $point block write failed and uninstall stopped"
     detach
     attach
-    if [[ ! -f /mnt/user.sh ]]; then check_journal; fi
-    if [[ $point == database ]]; then
+    if [[ $point == restore ]]; then
+        if [[ ! -f /mnt/user.sh ]]; then sha256sum -c journal.sha; fi
+        sha256sum -c snapshot.sha
+        report 'PASS recovery snapshot and installation record unchanged after remount'
+    elif [[ ! -f /mnt/user.sh ]]; then
+        check_journal
+    fi
+    if [[ $point != record ]]; then
         sha256sum -c snapshot.sha
         rm "$control/ready" "$control/go" "$control/errno"
         step=database
