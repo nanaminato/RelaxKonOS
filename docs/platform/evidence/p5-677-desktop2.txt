@@ -1,0 +1,14 @@
+PASS WindowsSystem three verified backups under a registered custom root
+PASS WindowsSystem fresh fixture ready and prior control session closed
+PASS remote desktop LOGIN
+PASS remote desktop INVENTORY
+PASS remote desktop REVOKED
+PASS WindowsSystem accepted ordered client backup approvals for two fresh plans
+PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsSystem duplicate backup, invalid last grant and changed last ciphertext blocked before stop
+PASS remote desktop closed both grants after shutdown
+PASS WindowsSystem sealed backup removed at stage six, platform data retained
+PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsSystem two ordered backup receipts, unselected ciphertext unchanged and all replays refused
+PASS WindowsSystem custom backup outside default store, same directory receipt without recovery key
+PASS WindowsSystem isolated fixture handoff and confirmed purge

@@ -1,0 +1,1 @@
+PASS nanami no test services, data, components or accounts, both interrupted fixture copies and staging removed
