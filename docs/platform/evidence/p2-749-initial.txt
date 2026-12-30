@@ -1,0 +1,7 @@
+PASS removed temporary Windows account and profile
+FIXTURE TYPE RuntimeException
+FIXTURE FRAME 1760
+FIXTURE FRAME 1763
+FIXTURE FRAME 4134
+PASS failed fixture uninstalled using original installation ID and component selection, default config retained
+PASS original system installation removed, no platform services or data remain after fixture cleanup
