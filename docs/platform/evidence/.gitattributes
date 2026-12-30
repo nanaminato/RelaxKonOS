@@ -759,3 +759,7 @@ p5-711-windows2.txt -text whitespace=cr-at-eol
 p5-711-schema1.txt -text whitespace=cr-at-eol
 p5-711-uninstall1.txt -text whitespace=cr-at-eol
 p5-710w-backup-batch1.txt -text whitespace=cr-at-eol
+p5-710w-proxy2.txt -text whitespace=cr-at-eol
+p5-710w-tunnel-profile1.txt -text whitespace=cr-at-eol
+p5-710w-tunnel-definition1.txt -text whitespace=cr-at-eol
+p5-710-clean.txt -text whitespace=cr-at-eol
