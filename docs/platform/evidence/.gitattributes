@@ -781,3 +781,5 @@ p5-721-pass.txt -text whitespace=cr-at-eol
 p5-721-clean.txt -text whitespace=cr-at-eol
 p5-722-pass.txt -text whitespace=cr-at-eol
 p5-722-clean.txt -text whitespace=cr-at-eol
+p5-723-pass.txt -text whitespace=cr-at-eol
+p5-723-clean.txt -text whitespace=cr-at-eol

@@ -1,0 +1,21 @@
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal proxy profile and subscription order, missing record and swapped receipt refused
+PASS personal retained instance exact receipt and Compose substitution refusal
+PASS personal Compose exact order, reversed projects and substituted backup batch refused
+PASS personal backup selection, swapped receipts, browser substitution and final purge
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks
+PASS WindowsSystem browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge False
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 8
+PASS WindowsSystem same identity and spent proxy approvals refused before stop
+PASS reinstalled Windows Core read the account receipt and empty bookmark set
+PASS WindowsSystem browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS reinstalled Windows Core verified both proxy receipts
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem proxy protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge True
+PASS WindowsSystem rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 11
+PASS removed temporary Windows account and profile
