@@ -1,0 +1,30 @@
+Bundle SHA-256 5200c653064961a88f542c7e5e390d4f9f6879dfd419f96e656fc43296f36593
+bundle: OK
+server/RelaxKonOS.Server.dll: OK
+server/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+server/Modules/Docker/RelaxKonOS.ServerModule.Docker.dll: OK
+tests/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+tests/RelaxKonOS.Server.dll: OK
+PASS MB-03 HOST HTTPS: trust required and depth-one checkout 43dea5ba2285f15659f91ec04851084a12462006
+PASS MB-03 CONTAINER HTTPS: trust required and depth-one checkout 43dea5ba2285f15659f91ec04851084a12462006
+BuildKit version: v0.35.2
+PASS Git refused concurrent Docker change before queueing, key remains reusable
+PASS GIT BUILDKIT SUCCESS: b751f77c-e0e4-4fe4-b161-b05ea0cb9b08; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT HISTORY REMOVE receipt and no redispatch
+PASS GIT BUILDKIT HISTORY REMOVED receipt and no redispatch
+PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup
+PASS Git holds Engine during real BuildKit fetch and cancelled image cleanup, active retry unchanged
+PASS GIT BUILDKIT CANCEL: 6ded0e35-2e41-4f34-add4-83c2b3ed9075; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT SOCKET: real CLI reached original engine, replacement listener received no cleanup connection
+PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent
+PASS AUTHENTICATED Docker stop cc05e687-b8bf-4773-8311-6bccb5c5a54a held at SIGTERM, Git 409 git-build.busy with empty history, one signal and clean exit
+PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume
+PASS AUTHENTICATED Docker 1a19e716-262b-452c-af08-11ee706d6082 original review created volume, 3c80ce65-af95-43b3-81e1-d629f724a6df removed it, replay did not recreate it
+PASS AUTHENTICATED GIT BUILDKIT: b71f218b-8b5a-48f9-abef-0172753aa9ed; original 202 discarded, same receipt and one build
+PASS GIT BUILDKIT CRASH RECOVERY: 6b9e1428-8d1e-4a68-bd25-84f924ee5cdc; original receipt and dispatch gate
+PASS GIT BUILDKIT CRASH RECOVERY: 6b9e1428-8d1e-4a68-bd25-84f924ee5cdc; original receipt and dispatch gate
+PASS GIT BUILDKIT NO REPLAY: 4 real dispatches, no restart cleanup dispatch
+PASS MB-03 PRIVATE DOCKER CLEANUP: dedicated container and network removed
+PASS isolated private BuildKit acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
