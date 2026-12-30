@@ -947,3 +947,5 @@ p3-812-checks.txt -text whitespace=cr-at-eol
 p3-813-quickb.txt -text whitespace=cr-at-eol
 p3-813-buildkitb.txt -text whitespace=cr-at-eol
 p3-813-checks.txt -text whitespace=cr-at-eol
+p2-814-workers.txt -text whitespace=cr-at-eol
+p2-814-drain.txt -text whitespace=cr-at-eol

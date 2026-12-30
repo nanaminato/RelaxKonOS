@@ -1,0 +1,14 @@
+PASS observation state running originalExited=False successorExited=False
+PASS WindowsSystem reload still Running after successor started with old worker serving a throttled download
+PASS WindowsSystem reload 4ba03bd7-895d-4c61-bf01-1bfd1547d5cf succeeded after drain with original SCM host and master, new worker, old HTTP fixture and changed route 404 to 200
+PASS WindowsSystem Nginx 1.30.6 resumed fixture hash and two pre-stop purge refusals
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem Nginx reload exercise complete
+PASS independent versioned Nginx host matched 390 package files
+PASS independent component test copy removed
+PASS nanami WindowsSystem test services, programs, components, data, test account and profile absent, verified staging removed
