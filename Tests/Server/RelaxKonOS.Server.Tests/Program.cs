@@ -88,7 +88,7 @@ if (args is ["--backup-recovery-only"])
     finally { backupRoot.Delete(recursive: true); }
     return;
 }
-if (args is ["--personal-browser-stop-fixture", "success" or "failure" or "backups"] && OperatingSystem.IsWindows())
+if (args is ["--personal-browser-stop-fixture", "success" or "failure" or "backups" or "replacement" or "recover"] && OperatingSystem.IsWindows())
 {
     BookmarkUninstallChecks.Run(personalCase: args[1]);
     if (args[1] == "failure") Environment.ExitCode = 7;

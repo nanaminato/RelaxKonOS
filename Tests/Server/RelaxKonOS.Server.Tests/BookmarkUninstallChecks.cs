@@ -26,6 +26,41 @@ using RelaxKonOS.Server.Storage.Sqlite;
 
 internal static class BookmarkUninstallChecks
 {
+    // Only accepted through the isolated test host's pipe. Never take an absolute path or a key.
+    private sealed record BackupRestart(string Folder, Guid User, Guid Workspace,
+        Guid First, string FirstPlan, Guid Last, string LastPlan);
+
+    private static void VerifyBackupRestart(bool replacement)
+    {
+        var input = JsonSerializer.Deserialize<BackupRestart>(Console.ReadLine()!)!;
+        var root = new DirectoryInfo(Path.GetTempPath());
+        if (!System.Text.RegularExpressions.Regex.IsMatch(root.Name, @"\Ark-browser-host-[a-zA-Z0-9]{8}\.[a-zA-Z0-9]{3}\z") ||
+            !System.Text.RegularExpressions.Regex.IsMatch(input.Folder, @"\Ap5bookmarks-[a-zA-Z0-9]{8}\.[a-zA-Z0-9]{3}\z") ||
+            !string.Equals(Environment.ProcessPath, Path.Combine(root.FullName, "program", "versions", "fixture",
+                "server", "RelaxKonOS.Server.exe"), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Unexpected personal recovery root.");
+        var directory = Path.Combine(root.FullName, input.Folder, "server");
+        var environment = new TestHostEnvironment(directory);
+        var options = new BackupRecoveryOptions { RootDirectory = BackupRecoveryOptions.DefaultDirectoryName };
+        var owner = new BusinessRemovalScope(input.User, input.Workspace, Guid.NewGuid(), Guid.NewGuid());
+        var manifests = new BackupRecoveryManifestStore(environment, options);
+        var objects = new BackupRecoveryObjectStore(environment, options, new ConfigurationBackupRecoveryKeyProvider(options));
+        var first = manifests.RemovalReceipt(input.First, input.FirstPlan, owner);
+        var last = manifests.RemovalReceipt(input.Last, input.LastPlan, owner);
+        TestAssert.True(first is { CleanupPending: false } && last is { CleanupPending: true },
+            "Expected an earlier completed backup and the original pending receipt.");
+        var coordinator = new BackupRecoveryCoordinator(manifests, objects, options, NullLogger<BackupRecoveryCoordinator>.Instance);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            coordinator.StartAsync(default).GetAwaiter().GetResult();
+            var reopened = new BackupRecoveryManifestStore(environment, options);
+            TestAssert.True(reopened.RemovalReceipt(input.First, input.FirstPlan, owner) == first &&
+                reopened.RemovalReceipt(input.Last, input.LastPlan, owner) == (last! with { CleanupPending = replacement }),
+                "Unexpected backup recovery result or altered receipt.");
+        }
+        Console.WriteLine(replacement ? "replacement retained" : "original reconciled");
+    }
+
     internal static void Run(string? personalCase = null)
     {
         var servePersonal = personalCase != null;
@@ -33,6 +68,11 @@ internal static class BookmarkUninstallChecks
             !Console.IsInputRedirected || !Path.GetFileName(Environment.ProcessPath)!.Equals("RelaxKonOS.Server.exe",
                 StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Expected the isolated personal test host and private pipes.");
+        if (personalCase is "replacement" or "recover")
+        {
+            VerifyBackupRestart(personalCase == "replacement");
+            return;
+        }
         if (!servePersonal && OperatingSystem.IsWindows())
         {
             using var host = new HostBuilder().Build();
@@ -97,15 +137,18 @@ internal static class BookmarkUninstallChecks
                     repo.InspectHistory(scope.UserId), uninstall: true), HistoryRemovalReview.Target), default)!;
                 var personalSelection = $"{bookmark.AuthorizationId},{history.AuthorizationId}";
                 string? sibling = null;
+                BackupRestart? restart = null;
                 if (personalCase == "backups")
                 {
                     var backups = PrepareBackupBatch(service, scope, user, directory).GetAwaiter().GetResult();
                     personalSelection += $",{backups.A.AuthorizationId},{backups.B.AuthorizationId}";
                     sibling = backups.Sibling.ToString("N");
+                    restart = new(root.Name, scope.UserId, scope.WorkspaceId,
+                        backups.First, backups.A.PlanId, backups.Last, backups.B.PlanId);
                 }
                 Console.WriteLine(JsonSerializer.Serialize(new
                 {
-                    root = root.FullName, selection = personalSelection, sibling
+                    root = root.FullName, selection = personalSelection, sibling, restart
                 }));
                 if (!lifetime.ApplicationStopping.WaitHandle.WaitOne(TimeSpan.FromSeconds(60)))
                     throw new TimeoutException("Personal stop did not arrive.");

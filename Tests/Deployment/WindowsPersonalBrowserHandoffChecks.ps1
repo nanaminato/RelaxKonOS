@@ -82,7 +82,15 @@ function Assert-RemovalScope([string]$Step) {
 function Remove-PlatformPrograms { $actions.Add('programs') }
 function Remove-PlatformData { $actions.Add('data') }
 
-function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPowerShell, [int]$FailDataCheck=0, [switch]$Backups) {
+function Test-BackupRestart([string]$Case, [string]$Expected) {
+    $restart = New-TestProcess $exe @('--personal-browser-stop-fixture',$Case)
+    $restart.StandardInput.WriteLine(($fixture.restart | ConvertTo-Json -Compress))
+    $restart.StandardInput.Close()
+    if (!$restart.WaitForExit(30000) -or $restart.ExitCode -ne 0 -or
+        $restart.StandardOutput.ReadToEnd().Trim() -cne $Expected) { throw "Failed backup restart case $Case." }
+}
+
+function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPowerShell, [int]$FailDataCheck=0, [switch]$Backups, [switch]$LockLast) {
     $Mode = 'windowsUser'
     $ResumePlan = $null
     $retryEligible = $false
@@ -146,7 +154,19 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
         Write-Output 'PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal'
         return
     }
-    if ($FailDataCheck) {
+    if ($LockLast) {
+        $lines = [Collections.Generic.List[string]]::new()
+        $last = $selected[1]
+        $lastHash = (Get-FileHash -LiteralPath $last).Hash
+        $lock = [IO.File]::Open($last, 'Open', 'Read', 'ReadWrite')
+        try {
+            Invoke-RemovalPlan $driver | ForEach-Object { $lines.Add($_) }
+            throw 'Locked backup removed.'
+        } catch {
+            if ($_.Exception.Message -cne 'Business removal failed. Check the execution and record receipts.' -or
+                $driver.ExitCode -ne 66) { throw }
+        } finally { $lock.Dispose() }
+    } elseif ($FailDataCheck) {
         $lines = [Collections.Generic.List[string]]::new()
         try {
             Invoke-RemovalPlan $driver | ForEach-Object { $lines.Add($_) }
@@ -161,7 +181,28 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
         throw 'Unexpected removal response.'
     }
     $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-    if ($FailDataCheck) {
+    if ($LockLast) {
+        $targets = @($result.completed | Where-Object stage -CEQ 'ProcessExplicitBusinessData' | ForEach-Object targetId)
+        if ($result.succeeded -or !$result.recoveryMaterialPreserved -or $actions.Count -or
+            $result.completed.Count -ne 6 -or ($targets -join ',') -cne ($businessTargets[0..2] -join ',') -or
+            $result.failed.Count -ne 1 -or $result.failed[0].targetId -cne $businessTargets[3] -or
+            $result.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
+            $result.failed[0].errorCode -cne 'uninstall.user_business_audit_incomplete' -or
+            $result.notExecuted.Count -ne 1 -or $result.notExecuted[0].stage -cne 'RemovePrograms' -or
+            (Test-Path -LiteralPath $selected[0]) -or (Get-FileHash -LiteralPath $last).Hash -cne $lastHash -or
+            (Get-FileHash -LiteralPath $sibling).Hash -cne $digest) { throw 'Wrong locked backup failure boundary.' }
+        # An identical copy has a different file identity. Only the original may be retired on startup.
+        [IO.File]::Move($last,"$last.held")
+        try {
+            [IO.File]::Copy("$last.held",$last)
+            Test-BackupRestart replacement 'replacement retained'
+            if ((Get-FileHash -LiteralPath $last).Hash -cne $lastHash) { throw 'Replacement modified.' }
+        } finally {
+            [IO.File]::Delete($last)
+            [IO.File]::Move("$last.held",$last)
+        }
+        Test-BackupRestart recover 'original reconciled'
+    } elseif ($FailDataCheck) {
         if ($result.succeeded -or $result.failed.Count -ne 1 -or $result.notExecuted.Count -or
             $result.failed[0].stage -cne 'CleanPlatformData' -or $result.failed[0].errorCode -cne 'uninstall.user_data_failed' -or
             $result.completed.Count -ne 6 -or ($actions -join ',') -cne 'programs' -or $checks.Count -ne $FailDataCheck -or
@@ -173,7 +214,8 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
     }
     if ($Backups) {
         $targets = @($result.completed | Where-Object stage -CEQ 'ProcessExplicitBusinessData' | ForEach-Object targetId)
-        if (($targets -join ',') -cne ($businessTargets -join ',') -or
+        $expectedTargets = if ($LockLast) { $businessTargets[0..2] } else { $businessTargets }
+        if (($targets -join ',') -cne ($expectedTargets -join ',') -or
             (Test-Path -LiteralPath $selected[0]) -or (Test-Path -LiteralPath $selected[1]) -or
             (Get-FileHash -LiteralPath $sibling).Hash -cne $digest) { throw 'Wrong backup scope or receipt order.' }
     }
@@ -189,6 +231,10 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
     }
     $shell = if ($WindowsPowerShell) { 'Windows PowerShell' } else { 'pwsh' }
     if ($Backups) {
+        if ($LockLast) {
+            Write-Output "PASS WindowsUser $shell locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused"
+            return
+        }
         Write-Output "PASS WindowsUser $shell shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused"
         return
     }
@@ -219,6 +265,8 @@ try {
     Test-Handoff $true -FailDataCheck 2
     Test-Handoff $false -Backups
     Test-Handoff $false -Backups -WindowsPowerShell
+    Test-Handoff $false -Backups -LockLast
+    Test-Handoff $false -Backups -LockLast -WindowsPowerShell
 } finally {
     foreach ($child in $children) {
         if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
