@@ -7,6 +7,7 @@ using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
+using RelaxKonOS.Server.WebServer;
 
 namespace RelaxKonOS.Server.Startup;
 
@@ -280,8 +281,12 @@ internal static class StorageStartup
             var composeRoot = string.IsNullOrWhiteSpace(composeDirectory) ? null :
                 DeploymentStorageRoots.CaptureCompose(app.Environment.ContentRootPath,
                     DockerComposePaths.ResolveDataDirectory(app.Environment, composeDirectory));
+            var nginx = scope.ServiceProvider.GetService<NginxManagedOptions>()
+                ?? app.Configuration.GetSection("NginxManaged").Get<NginxManagedOptions>();
+            var nginxRoot = string.IsNullOrWhiteSpace(nginx?.InstallationRoot) ? null :
+                DeploymentStorageRoots.CaptureNginx(app.Environment.ContentRootPath, NginxManagedPaths.Root(nginx));
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,
-                app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot, composeRoot);
+                app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot, composeRoot, nginxRoot);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             app.Services.GetService<RelaxKonOS.Server.Stateless.BusinessUninstall>()?.Initialize(db);
             if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)

@@ -49,6 +49,15 @@ internal static class DeploymentStorageRoots
             ? null : relative;
     }
 
+    internal static string? CaptureNginx(string contentRoot, string configured)
+    {
+        var relative = Capture(contentRoot, configured, []);
+        // The fixed storage boundary is checked even on hosts with no registrations.
+        var standard = Path.Combine("webserver", "nginx");
+        return string.Equals(relative, standard, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? null : relative;
+    }
+
     internal static string? CaptureCertificate(string contentRoot, string configured) =>
         Capture(contentRoot, configured, ["managed-certificates"]);
 

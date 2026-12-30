@@ -16,7 +16,8 @@ def seed_ledger(db):
     db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE relaxkonos_host_schema_migrations(version);
-        INSERT INTO relaxkonos_host_schema_migrations VALUES(43);
+        INSERT INTO relaxkonos_host_schema_migrations VALUES(44);
+        CREATE TABLE nginx_storage_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE docker_compose_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE certificate_material_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE application_deployment_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
@@ -70,10 +71,11 @@ def exercise(binary, mode, change, stage):
         wal = server / "relaxkonos.db-wal"
         with closing(sqlite3.connect(main, isolation_level=None)) as db:
             seed_ledger(db)
-            if change == "compose-root":
-                custom = data / "private-stacks" / "selected"
+            if change in ("compose-root", "nginx-root"):
+                custom = data / "private-storage" / "selected"
                 custom.mkdir(parents=True)
-                db.execute("INSERT INTO docker_compose_roots VALUES(?)", (str(custom.relative_to(data)),))
+                registration = "nginx_storage_roots" if change == "nginx-root" else "docker_compose_roots"
+                db.execute(f"INSERT INTO {registration} VALUES(?)", (str(custom.relative_to(data)),))
             db.execute("PRAGMA wal_autocheckpoint=0")
             journal = server / "relaxkonos.db-journal"
             if change == "journal":
@@ -120,7 +122,7 @@ def exercise(binary, mode, change, stage):
                     reply("independence", "independence ok")
                     for step in ("programs", "data"):
                         if step == stage:
-                            if change == "compose-root":
+                            if change in ("compose-root", "nginx-root"):
                                 custom.rename(custom.with_name("old"))
                                 custom.mkdir()
                             elif table:
@@ -180,5 +182,5 @@ if __name__ == "__main__":
     for mode in ("user", "system"):
         exercise(binary, mode, None, None)
         for target in ("programs", "data"):
-            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root"):
+            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root", "nginx-root"):
                 exercise(binary, mode, variant, target)

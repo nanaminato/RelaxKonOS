@@ -130,7 +130,7 @@ public sealed class UninstallPlanCoordinator
         var materials = new List<DeploymentStorageRoots.Snapshot>();
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
         var tunnels = new List<DeploymentStorageRoots.Snapshot>();
-        DeploymentStorageRoots.Snapshot? nginx = null;
+        var nginx = new List<DeploymentStorageRoots.Snapshot>();
         ProxyPurgeEvidence? proxy = null;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var contents = new Dictionary<string, LedgerContent>(StringComparer.Ordinal);
@@ -261,9 +261,12 @@ public sealed class UninstallPlanCoordinator
             // empty nginx directory at install time and only grants traversal of
             // its parent. Never treat a platform purge as component removal.
             inspecting = "webserver.nginx";
-            nginx = DeploymentStorageRoots.Inspect(parent, platformRoot,
-                OperatingSystem.IsWindows() ? "webserver" : Path.Combine("webserver", "nginx"));
-            if (nginx.Populated) Retain(inspecting, platformRoot, "relaxkonos.webservers");
+            nginx.Add(DeploymentStorageRoots.Inspect(parent, platformRoot,
+                OperatingSystem.IsWindows() ? "webserver" : Path.Combine("webserver", "nginx")));
+            if (database.NginxRoots is { Length: > 0 } registeredNginx)
+                foreach (var relative in registeredNginx.Split('\n'))
+                    nginx.Add(DeploymentStorageRoots.Inspect(parent, platformRoot, relative));
+            if (nginx.Any(d => d.Populated)) Retain(inspecting, platformRoot, "relaxkonos.webservers");
 
             // FRPC rendered configurations, independent recovery keys and FRPS
             // credentials may survive even after a profile has been removed.
@@ -332,7 +335,7 @@ public sealed class UninstallPlanCoordinator
             if (tunnels.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
             inspecting = "webserver.nginx";
-            if (nginx != DeploymentStorageRoots.Inspect(parent, platformRoot, nginx.RelativePath))
+            if (nginx.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
             inspecting = "application-deployments.state";
             if (deployments.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))

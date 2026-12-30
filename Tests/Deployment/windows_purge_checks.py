@@ -508,6 +508,21 @@ exit 0
         custom.parent.rmdir()
         verify(True, 0)
         print('PASS Windows custom managed and preview sources retained and corrupt stack ledger refused')
+        sites = server/'custom-site-storage'
+        db.execute("INSERT INTO nginx_storage_roots VALUES(?)", (str(sites.relative_to(server.parent)),))
+        db.commit()
+        verify(True, 0)
+        sites.mkdir()
+        verify(True, 0)
+        private = sites/'site.conf'
+        private.write_bytes(b'private')
+        verify(False, 0)
+        verify(True, 66, 'retained=webserver.nginx')
+        assert private.read_bytes() == b'private'
+        private.unlink()
+        sites.rmdir()
+        verify(True, 0)
+        print('PASS Windows custom Nginx storage protected, empty or transferred root allowed')
         material = server.parent/'private-certs'/'nested'
         material.mkdir(parents=True)
         db.execute("INSERT INTO certificate_material_roots VALUES(?)", (str(material.relative_to(server.parent)),))

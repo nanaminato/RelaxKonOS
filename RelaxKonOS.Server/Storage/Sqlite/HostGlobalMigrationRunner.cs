@@ -8,7 +8,7 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 internal static class HostGlobalMigrationRunner
 {
     public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken,
-        string[]? deploymentRoots = null, string? certificateRoot = null, string? composeRoot = null)
+        string[]? deploymentRoots = null, string? certificateRoot = null, string? composeRoot = null, string? nginxRoot = null)
     {
         await using var connection = new SqliteConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -665,6 +665,15 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (43, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 44, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE nginx_storage_roots (
+                    relative_path TEXT NOT NULL PRIMARY KEY
+                ) STRICT;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (44, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         // Record before a writer can start. Configuration changes never relinquish
         // protection of a previous location, including when the module is disabled.
         foreach (var root in deploymentRoots ?? [])
@@ -673,6 +682,8 @@ internal static class HostGlobalMigrationRunner
             await RegisterAsync("certificate_material_roots", certificateRoot);
         if (composeRoot is not null)
             await RegisterAsync("docker_compose_roots", composeRoot);
+        if (nginxRoot is not null)
+            await RegisterAsync("nginx_storage_roots", nginxRoot);
         transaction.Commit();
 
         async Task RegisterAsync(string table, string relative)
