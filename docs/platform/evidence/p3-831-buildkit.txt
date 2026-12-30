@@ -1,0 +1,29 @@
+Bundle SHA-256 30f356f8e4f8196a4cb79b38a63df2381e15dc18de99dab492e5fd311c93f666
+bundle: OK
+server/RelaxKonOS.Server.dll: OK
+server/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+server/Modules/Docker/RelaxKonOS.ServerModule.Docker.dll: OK
+tests/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+tests/RelaxKonOS.Server.dll: OK
+PASS MB-03 HOST HTTPS: trust required and depth-one checkout 69b9c079832a99fd36d2cb93eab3f02fd4a505ca
+PASS MB-03 CONTAINER HTTPS: trust required and depth-one checkout 69b9c079832a99fd36d2cb93eab3f02fd4a505ca
+BuildKit version: v0.35.2
+PASS Git refused concurrent Docker change before queueing, key remains reusable
+PASS GIT BUILDKIT SUCCESS: a8839b71-706d-4d58-a2df-4292527807a3; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT HISTORY REMOVE receipt and no redispatch
+PASS GIT BUILDKIT HISTORY REMOVED receipt and no redispatch
+PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup
+PASS Git holds Engine during real BuildKit fetch and cancelled image cleanup, active retry unchanged
+PASS GIT BUILDKIT CANCEL: b07bbd3d-b768-4e76-889a-f1662f3d3ef4; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT SOCKET: real CLI reached original engine, replacement listener received no cleanup connection
+PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent
+PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume
+PASS AUTHENTICATED Docker d85ae741-1f99-42cf-a826-961a832b7d12 original review created volume, 158857ca-2f43-4d17-9b57-43a1a3f4b3ef removed it, replay did not recreate it
+PASS AUTHENTICATED GIT BUILDKIT: a9310eef-9d10-4463-a43e-4da9a616a219; original 202 discarded, same receipt and one build
+PASS GIT BUILDKIT CRASH RECOVERY: 967ce6a9-e10a-4124-9398-022a185eb90b; original receipt and dispatch gate
+PASS GIT BUILDKIT CRASH RECOVERY: 967ce6a9-e10a-4124-9398-022a185eb90b; original receipt and dispatch gate
+PASS GIT BUILDKIT NO REPLAY: 4 real dispatches, no restart cleanup dispatch
+PASS MB-03 PRIVATE DOCKER CLEANUP: dedicated container and network removed
+PASS isolated private BuildKit acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
