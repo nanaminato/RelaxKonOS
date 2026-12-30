@@ -1,6 +1,6 @@
 # Elevated half only. This does not exercise the non-elevated desktop or UAC.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string] $Bundle, [switch] $ConfirmMachineChanges)
+param([Parameter(Mandatory)][string] $Bundle, [switch] $ConfirmMachineChanges, [string] $NginxOwnerHarness)
 $ErrorActionPreference = 'Stop'
 $admin = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if ($PSVersionTable.PSVersion -lt [version]'7.5' -or !$ConfirmMachineChanges -or !$admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
@@ -74,6 +74,9 @@ try {
             throw 'Unexpected running Helper or component paths.'
         }
         if ($iteration -eq 1) {
+            if ($NginxOwnerHarness) {
+                & "$PSScriptRoot\WindowsPersonalNginxAcceptance.ps1" -Harness $NginxOwnerHarness -Owner $user -TestAccount $credential -ConfirmMachineChanges
+            }
             foreach ($file in $files) {
                 $path = Join-Path $root $file
                 $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($path))

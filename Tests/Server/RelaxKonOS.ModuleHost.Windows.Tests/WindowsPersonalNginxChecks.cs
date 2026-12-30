@@ -1,0 +1,147 @@
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+using System.Text.RegularExpressions;
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.WebServers;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage.Sqlite;
+using RelaxKonOS.Server.WebServer;
+
+[SupportedOSPlatform("windows")]
+internal static class WindowsPersonalNginxChecks
+{
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool LogonUserW(string name, string domain, string password, int type, int provider,
+        out SafeAccessTokenHandle token);
+
+    // The SSH service station cannot host a second interactive desktop. Use the
+    // disposable owner's standard account token across all file and pipe awaits.
+    internal static async Task<int> RunAsync(string sid, Guid first, Guid second)
+    {
+        var identity = new SecurityIdentifier(sid);
+        var account = identity.Translate(typeof(NTAccount)).Value.Split('\\');
+        if (account.Length != 2 || !account[0].Equals(Environment.MachineName, StringComparison.OrdinalIgnoreCase) ||
+            !Regex.IsMatch(account[1], "^rkhelper[0-9a-f]{9}$") || !Console.IsInputRedirected ||
+            Console.ReadLine() is not { Length: 44 } password ||
+            !LogonUserW(account[1], ".", password, 2, 0, out var token)) return 77;
+        var data = Path.Combine(Path.GetPathRoot(Environment.SystemDirectory)!, "Users", account[1],
+            "AppData", "Local", "RelaxKonOS-Personal", "data");
+        using (token)
+            return await WindowsIdentity.RunImpersonatedAsync(token, () => Exercise(sid, first, second, data));
+    }
+
+    private static async Task<int> Exercise(string sid, Guid first, Guid second, string data)
+    {
+        if (sid != PersonalNginxRetention.OwnerSid || first == Guid.Empty || second == Guid.Empty || first == second)
+            return 64;
+        var parent = PersonalNginxRetention.Parent;
+        var status = Path.Combine(data, "retention-test.txt");
+        using var log = new StreamWriter(new FileStream(status, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite))
+            { AutoFlush = true };
+        string stage = "configuration";
+        try
+        {
+            var archive = Path.Combine(data, "server", "webserver-packages", "nginx-1.30.6.zip");
+            if (Directory.Exists(parent) || Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(archive))) !=
+                "C6EE35EDB0A861063323F709192AE50D1EEFAF2EA7D00678BD2B22D8542DC61E") return 64;
+            using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(NginxRetainedTree.PersonalRoot(sid), "helper.json")));
+            var client = new WindowsNamedPipePrivilegedOperationTransport(new()
+            {
+                PipeName = "relaxkonos-personal-" + sid, SharedSecret = config.RootElement.GetProperty("sharedSecret").GetString()!
+            }, NullLogger<WindowsNamedPipePrivilegedOperationTransport>.Instance);
+            async Task Apply(ManagedRuntimeRequest request)
+            {
+                var result = await client.ExecuteAsync(new(PrivilegedOperationKind.ManagedRuntime, ManagedRuntime: request));
+                if (!result.Success) throw new InvalidOperationException(result.ProblemCode.ToString());
+            }
+            stage = "install";
+            await Apply(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Install, "1.30.6", ArchivePath: archive));
+            if (!File.Exists(Path.Combine(parent, "nginx", "nginx.exe"))) return 66;
+            stage = "uninstall";
+            await Apply(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Uninstall));
+            var tree = new NginxRetainedTree(parent);
+            var id = tree.Targets().Single();
+            var retained = tree.RetainedPath(id);
+            var summary = tree.ReadReceipt(id).Tree;
+            if (File.Exists(Path.Combine(retained, "nginx.exe")) || summary.Bytes < 1 || summary.Files < 1) return 66;
+            log.WriteLine("PASS owner installed pinned Nginx through dedicated Helper, removed executable and read protected witness");
+            if (sid != PersonalNginxRetention.OwnerSid) return 77;
+            stage = "database";
+            var dbPath = Path.Combine(data, "server", "relaxkonos.db");
+            if (File.Exists(dbPath)) return 64;
+            using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+                .UseSqlite($"Data Source={dbPath};Pooling=False").Options);
+            db.Database.OpenConnection();
+            db.Database.ExecuteSqlRaw("CREATE TABLE test_marker(value TEXT)");
+            var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+            var binding = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                $"{scope.UserId:N}/{scope.WorkspaceId:N}/{BusinessUninstall.Stamp(db)}")));
+            var target = NginxRetainedSelection.Inventory(db, scope, id, true);
+            stage = "inspect";
+            if (!PersonalNginxRetention.Inspect(new(target, binding)) ||
+                PersonalNginxRetention.Inspect(new(target with { Bytes = target.Bytes + 1 }, binding))) return 66;
+            log.WriteLine("PASS owner pipe verified protected contents and rejected altered inventory");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            var ct = timeout.Token;
+            var originalPlan = "uplan-" + Guid.NewGuid().ToString("N");
+            foreach (var attempt in new[] { first, second })
+            {
+                if (sid != PersonalNginxRetention.OwnerSid) return 77;
+                var retry = attempt == second;
+                stage = retry ? "recover" : "remove";
+                var plan = retry ? "uplan-" + Guid.NewGuid().ToString("N") : originalPlan;
+                var grant = new NginxRetainedSelection(plan, target, DateTimeOffset.UtcNow.AddMinutes(4), true);
+                using var tx = db.Database.BeginTransaction();
+                if (!grant.Stage(db, scope)) return 66;
+                using var pipe = new NamedPipeClientStream(".", PersonalNginxApproval.PipeName(attempt),
+                    PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.WriteThrough, TokenImpersonationLevel.Identification);
+                log.WriteLine("READY " + stage);
+                await pipe.ConnectAsync(45000, ct);
+                bool started = false, called = false;
+                var committed = PersonalNginxRetention.Coordinate(pipe, new(new(target, binding), plan, grant.ExpiresAt),
+                    () => true, () => started = true, () =>
+                    {
+                        if (called || !tree.CanConfirmRemoval(id) ||
+                            tree.ReadIntent(id, binding)?.Intent.PlanId != originalPlan) throw new InvalidDataException();
+                        called = true;
+                        if (!retry) return false;
+                        tx.Commit();
+                        return true;
+                    }, ct);
+                pipe.Dispose();
+                if (committed != retry || !started || !called) return 66;
+                if (!retry)
+                {
+                    tx.Rollback();
+                    target = NginxRetainedSelection.Inventory(db, scope, id, true);
+                    if (target.Recovery is not { ReceiptCommitted: false } recovery || recovery.OriginalPlanId != originalPlan ||
+                        !PersonalNginxRetention.Inspect(new(target, binding)) ||
+                        PersonalNginxRetention.Inspect(new(target, new string('C', 64)))) return 66;
+                    log.WriteLine("PASS refused receipt preserved protected recovery journal, original identity required");
+                }
+            }
+            stage = "receipt";
+            if (tree.Targets().Any() ||
+                NginxRetainedSelection.Find(db, scope, originalPlan) != new NginxRetainedRemovalReceipt(originalPlan, id, summary.Revision) ||
+                NginxRetainedSelection.Find(db, scope with { UserId = Guid.NewGuid() }, originalPlan) != null) return 66;
+            log.WriteLine("PASS fresh confirmation committed original SQLite receipt once and removed protected journal");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            log.WriteLine("FAILED " + stage + " " + e.GetType().Name);
+            if (e is InvalidOperationException && Enum.TryParse<PrivilegedProblemCode>(e.Message, out var code))
+                log.WriteLine("FAILED helper " + code);
+            return 66;
+        }
+    }
+}
