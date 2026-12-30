@@ -34,7 +34,7 @@ internal sealed class CertificateRenewalAttemptRepository
     {
         var storage = configuration.GetSection("Storage").Get<StorageOptions>() ?? new StorageOptions();
         _connectionString = $"Data Source={Path.Combine(environment.ContentRootPath, storage.DatabasePath)}";
-        _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
+        _enabled = StorageOptions.ResolveProvider(storage.Provider) == "sqlite";
         Policy = new(Math.Clamp(options.RenewalRetryMaxAttempts, 1, 12), Math.Clamp(options.RenewalRetryBaseDelayMinutes, 1, 60));
     }
 

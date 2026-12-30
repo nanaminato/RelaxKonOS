@@ -5,8 +5,10 @@ internal static class CertificateOperationReplayChecks
     internal static async Task RunAsync(string root)
     {
         Directory.CreateDirectory(root);
-        await VerifyAttemptRecoveryAsync(Path.Combine(root, "failed"), true);
-        await VerifyAttemptRecoveryAsync(Path.Combine(root, "success"), false);
+        await VerifyAttemptRecoveryAsync(Path.Combine(root, "failed"), true, "sqlite");
+        await VerifyAttemptRecoveryAsync(Path.Combine(root, "success"), false, "sqlite");
+        await VerifyAttemptRecoveryAsync(Path.Combine(root, "blank-provider"), true, " ");
+        Console.WriteLine("PASS blank storage provider retains SQLite renewal and journal replay");
         var environment = new TestHostEnvironment(root);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "files" }).Build();
         var options = new CertificateOptions { StorageRoot = Path.Combine(root, "material"), ChallengeRoot = Path.Combine(root, "challenges") };
@@ -233,14 +235,14 @@ internal static class CertificateOperationReplayChecks
             "A later scan must retain the cancelled receipt with the original ACME order after restarting.");
     }
 
-    private static async Task VerifyAttemptRecoveryAsync(string root, bool failure)
+    private static async Task VerifyAttemptRecoveryAsync(string root, bool failure, string provider)
     {
         var data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
         var env = new TestHostEnvironment(root);
         var path = Path.Combine(data, "certificate-operations.json");
         var db = Path.Combine(root, "attempt.db");
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = db }).Build();
+            { ["Storage:Provider"] = provider, ["Storage:DatabasePath"] = db }).Build();
         var options = new CertificateOptions { StorageRoot = Path.Combine(root, "material"), RenewalRetryMaxAttempts = 1 };
         var certificates = new FileCertificateStore(env, options, new CertificateMetadataRepository(env, configuration));
         var leases = new TestResidentBackgroundLeases();

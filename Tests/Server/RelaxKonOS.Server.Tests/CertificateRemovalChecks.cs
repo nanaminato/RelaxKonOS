@@ -131,13 +131,13 @@ internal static class CertificateRemovalChecks
         finally { SqliteConnection.ClearPool(connection); }
     }
 
-    internal static async Task VerifyPersistentAsync(string root)
+    internal static async Task VerifyPersistentAsync(string root, string provider)
     {
         Directory.CreateDirectory(root);
         var db = Path.Combine(root, "host.db");
         var environment = new TestHostEnvironment(root);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = db }).Build();
+            { ["Storage:Provider"] = provider, ["Storage:DatabasePath"] = db }).Build();
         var options = new CertificateOptions { StorageRoot = Path.Combine(root, "material"), VersionRetentionCount = 2 };
         var repository = new CertificateMetadataRepository(environment, config);
         var store = new FileCertificateStore(environment, options, repository);
@@ -155,7 +155,7 @@ internal static class CertificateRemovalChecks
             async Task<StoredCertificate> Issue()
             {
                 await store.SaveAsync(CertificateChecks.CreateMaterial(id, "removal.example.test") with { CreatedAt = created }, default);
-                return (await repository.GetAsync(id, default))!;
+                return await repository.GetAsync(id, default) ?? throw new InvalidOperationException("Certificate missing from SQLite after registration.");
             }
 
             var first = await Issue();

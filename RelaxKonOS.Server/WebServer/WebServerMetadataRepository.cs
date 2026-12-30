@@ -19,7 +19,7 @@ internal sealed partial class WebServerMetadataRepository
     {
         var storage = configuration.GetSection("Storage").Get<StorageOptions>() ?? new StorageOptions();
         _connectionString = $"Data Source={Path.Combine(environment.ContentRootPath, storage.DatabasePath)}";
-        _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
+        _enabled = StorageOptions.ResolveProvider(storage.Provider) == "sqlite";
     }
 
     internal static CurrentNginxDto ResolveCurrentNginx(string? id, IReadOnlyList<WebServerDto> servers)

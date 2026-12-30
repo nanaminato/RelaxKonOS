@@ -17,7 +17,7 @@ internal sealed class CertificateMetadataRepository
         var storage = configuration.GetSection("Storage").Get<StorageOptions>() ?? new StorageOptions();
         var databasePath = Path.Combine(environment.ContentRootPath, storage.DatabasePath);
         _connectionString = $"Data Source={databasePath}";
-        _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
+        _enabled = StorageOptions.ResolveProvider(storage.Provider) == "sqlite";
     }
 
     internal bool UsesSqlite => _enabled;

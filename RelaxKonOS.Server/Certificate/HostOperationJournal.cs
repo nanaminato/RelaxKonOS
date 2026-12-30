@@ -21,7 +21,7 @@ internal sealed class HostOperationJournal
         {
             DataSource = Path.Combine(environment.ContentRootPath, storage.DatabasePath)
         }.ToString();
-        _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
+        _enabled = StorageOptions.ResolveProvider(storage.Provider) == "sqlite";
     }
 
     // The JSON ledger is committed first. A missing SQLite row or a nonterminal

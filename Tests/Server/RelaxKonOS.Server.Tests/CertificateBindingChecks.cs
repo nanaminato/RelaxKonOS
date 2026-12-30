@@ -220,7 +220,9 @@ internal static class CertificateBindingChecks
             && renewal.Attempts.All(attempt => attempt.Operation.OperationId != automaticRenewal.OperationId),
             "Renewal history exceeded its bound or included another certificate's executions.");
         await CertificateRemovalChecks.VerifyRegistrationAsync(Path.Combine(root, "registration"));
-        await CertificateRemovalChecks.VerifyPersistentAsync(Path.Combine(root, "removal"));
+        await CertificateRemovalChecks.VerifyPersistentAsync(Path.Combine(root, "removal"), "sqlite");
+        await CertificateRemovalChecks.VerifyPersistentAsync(Path.Combine(root, "default-provider"), " ");
+        Console.WriteLine("PASS blank storage provider uses SQLite for certificate registration, deployments and Nginx bindings");
         await CertificateRemovalChecks.VerifyRefusalAsync(manager, ledger, registry, metadata, options.StorageRoot);
         var beforeInbound = (await manager.GetAsync(id, default))!.DeletionReview!;
         var draft = new ProxyServerInbound(Guid.NewGuid(), "draft", ProxyServerProtocol.Trojan,

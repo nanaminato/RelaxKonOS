@@ -21,7 +21,7 @@ internal sealed class CertificateDeploymentRepository
     {
         var storage = configuration.GetSection("Storage").Get<StorageOptions>() ?? new StorageOptions();
         _connectionString = $"Data Source={Path.Combine(environment.ContentRootPath, storage.DatabasePath)}";
-        _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
+        _enabled = StorageOptions.ResolveProvider(storage.Provider) == "sqlite";
     }
 
     public async Task RecordKestrelAsync(StoredCertificate certificate, bool succeeded, string? problemCode, CancellationToken cancellationToken, bool makeDefault = false)
