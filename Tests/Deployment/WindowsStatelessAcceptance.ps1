@@ -105,7 +105,8 @@ $personalCompose = $Mode -eq 'windowsUser' -and ($ExerciseComposeUninstallOnly -
 $personalDeployment = $Mode -eq 'windowsUser' -and $ExerciseDeploymentUninstallOnly
 $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
 $personalTunnel = $Mode -eq 'windowsUser' -and $ExerciseTunnelUninstallOnly
-$personalRecords = $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
+$personalCertificate = $Mode -eq 'windowsUser' -and $ExerciseCertificateUninstallOnly
+$personalRecords = $personalCertificate -or $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
     $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
     throw 'Owner credentials are only used by personal record removal cases.'
@@ -2778,8 +2779,9 @@ function Assert-OrphanedInbound {
 }
 
 function Grant-Access([string]$capability, [string]$target) {
+    $password = if ($personalCertificate) { $credential.GetNetworkCredential().Password } else { $secret }
     $grant = Invoke-CertificateFixtureRequest POST 'privileged/elevation' @{
-        capability=$capability; target=$target; password=$secret
+        capability=$capability; target=$target; password=$password
     }
     if (!$grant.elevated) { throw 'Certificate elevation failed.' }
 }
@@ -3627,7 +3629,7 @@ function Test-CertificateUninstall {
         $job = Invoke-CertificateFixtureRequest DELETE $route $stale 202 ([guid]::NewGuid())
         Wait-CertificateFixtureOperation $leaf.id $job.operationId 'certificate.removal_changed'
         Assert-Health
-        Write-Output 'PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused'
+        Write-Output "PASS $modeLabel pinned Kestrel replacement, missing grant, missing revision and stale deletion refused"
 
         $sibling = New-TestCertificate @('retained.example.test')
         $untouched = Join-Path $root $sibling.id
@@ -3650,7 +3652,7 @@ function Test-CertificateUninstall {
         Invoke-CertificateFixtureRequest GET $receiptRoute $null 404
         Assert-Blocked @{CertificateAuthorizations=$first.authorizationId} 'Business approval or purge blocked.'
         Assert-Blocked @{CertificateAuthorizations=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid certificate approval or uninstall mode.'
-        Write-Output 'PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged'
+        Write-Output "PASS $modeLabel review tamper, purpose, revoke, reuse, premature receipt and purge checks before stop"
     } finally { $http.Dispose() }
 
     $child = $null
@@ -3673,7 +3675,7 @@ function Test-CertificateUninstall {
                     Assert-Blocked @{CertificateAuthorizations=$revokedExtra} 'Business approval or purge blocked.'
                     $extraGrant = @{planId=$extraPlan;authorizationId=$newExtra}
                     $raw = "$lastPlan $revokedLast $newLast"
-                    Write-Output 'PASS WindowsSystem remote certificate batch ordered, both plans fresh'
+                    Write-Output "PASS $modeLabel remote certificate batch ordered, both plans fresh"
                 }
                 if ($raw -cnotmatch '\A(uplan-[a-f0-9]{32}) (crt-[a-f0-9]{32}-[a-f0-9]{64}) (crt-[a-f0-9]{32}-[a-f0-9]{64})\z') {
                     throw 'Invalid Android certificate reply.'
@@ -3695,9 +3697,9 @@ function Test-CertificateUninstall {
             $accepted = @{authorizationId=$choice.Code; planId=$choice.Plan}
             $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
             if ($ExerciseCertificateRemoteBatchOnly) {
-                Write-Output 'PASS WindowsSystem prior session and client revoked certificates blocked before stop'
+                Write-Output "PASS $modeLabel prior session and client revoked certificates blocked before stop"
             } elseif ($ExerciseCertificateAndroidOnly) {
-                Write-Output 'PASS WindowsSystem Android certificate manager revoked and superseded codes blocked before stop'
+                Write-Output "PASS $modeLabel Android certificate manager revoked and superseded codes blocked before stop"
             } else {
                 Write-Output 'PASS Windows native certificate manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
             }
@@ -3717,13 +3719,14 @@ function Test-CertificateUninstall {
                     throw 'Certificate material changed during denied preflight.'
                 }
             } finally { Remove-Item -LiteralPath $marker }
-            Write-Output 'PASS WindowsSystem duplicate certificate, revoked last authorization and final directory drift refused before stop'
+            Write-Output "PASS $modeLabel duplicate certificate, revoked last authorization and final directory drift refused before stop"
         }
         $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorizations $approvals |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
         if ($lines.Count -ne 1) { throw 'Missing uninstall result.' }
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+        if ($personalCertificate) { Assert-PersonalRecordRemoval $result $false ($expected -split ',') }
         $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
         if (!$result.succeeded -or ($steps.targetId -join ',') -cne $expected -or $lines[0] -cmatch 'crt-' -or
             ($batch -and (Test-Path -LiteralPath $extraPath)) -or (Test-Path -LiteralPath $selected) -or
@@ -3731,9 +3734,9 @@ function Test-CertificateUninstall {
             throw 'Unexpected certificate uninstall scope.'
         }
         if ($batch) {
-            Write-Output 'PASS WindowsSystem stage 6 removed two certificates in order, retained leaf and key hashes intact'
+            Write-Output "PASS $modeLabel stage 6 removed two certificates in order, retained leaf and key hashes intact"
         } else {
-            Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
+            Write-Output "PASS $modeLabel stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
         }
         if ($remoteCertificate) {
             [Console]::WriteLine('MOBILE REMOVED')
@@ -3753,7 +3756,7 @@ function Test-CertificateUninstall {
         }
     }
     Install-Candidate
-    if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
+    if (((Read-Identity) -join '|') -cne ($original -join '|')) { throw 'Installation identity changed.' }
     Assert-Blocked @{CertificateAuthorizations=$accepted.authorizationId} 'Business approval or purge blocked.'
     if ($batch) {
         Assert-Blocked @{CertificateAuthorizations=$extraGrant.authorizationId} 'Business approval or purge blocked.'
@@ -3777,9 +3780,9 @@ function Test-CertificateUninstall {
                 $additionalReceipt.removedVersions -ne 1 -or $additionalReceipt.planId -ceq $receipt.planId) {
                 throw 'Missing independent certificate receipt.'
             }
-            Write-Output 'PASS WindowsSystem both certificate receipts verified, individual and combined replay refused'
+            Write-Output "PASS $modeLabel both certificate receipts verified, individual and combined replay refused"
         }
-        Write-Output "PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified"
+        Write-Output "PASS $modeLabel same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified"
         $other = "certificates/$($sibling.id)"
         $revision = (Invoke-CertificateFixtureRequest GET $other).deletionReview.revision
         Grant-Access CertificateDelete "$other/delete/$revision"
@@ -3787,11 +3790,17 @@ function Test-CertificateUninstall {
         Wait-CertificateFixtureOperation $sibling.id $job.operationId
         if ((Test-Path -LiteralPath $untouched) -or (Invoke-CertificateFixtureRequest GET certificates)) { throw 'Online deletion incomplete.' }
     } finally { $http.Dispose() }
-    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
+    $purgeLines = @(& $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData |
+        Where-Object { "$_" -clike 'uninstall-execution *' })
     Assert-Removed
+    if ($purgeLines.Count -ne 1) { throw 'Missing certificate purge result.' }
+    $purged = $purgeLines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+    if (!$purged.succeeded -or $purged.failed.Count -or $purged.notExecuted.Count -or
+        $purged.completed[-1].targetId -cne 'platform.data') { throw 'Incomplete final certificate purge.' }
+    if ($personalCertificate) { Assert-PersonalRecordRemoval $purged $true @() }
     if (Test-Path -LiteralPath $data) { throw 'Unexpected retained data.' }
     Remove-Item -LiteralPath $outside
-    Write-Output 'PASS WindowsSystem online deletion by exact review followed by clean purge'
+    Write-Output "PASS $modeLabel online deletion by exact review followed by clean purge"
 }
 
 if ($personalRecords) {
@@ -3800,6 +3809,10 @@ if ($personalRecords) {
     $ownerAccount = [Security.Principal.NTAccount]::new($env:COMPUTERNAME, $accountName)
     if ($ownerAccount.Translate([Security.Principal.SecurityIdentifier]).Value -ne $identity.User.Value) {
         throw 'Use a disposable local Windows account on the isolated desktop.'
+    }
+    if ($personalCertificate -and !(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop |
+        Where-Object { $_.SID.Value -eq $identity.User.Value })) {
+        throw 'Use an existing local administrator with an unelevated desktop for certificate grants.'
     }
     if (!$PersonalOwnerPassword) { $PersonalOwnerPassword = Read-Host 'Local test account password' -AsSecureString }
     if (!$PersonalOwnerPassword.Length) { throw 'A nonempty password is required.' }
@@ -3952,7 +3965,7 @@ if ($exerciseRecords) {
             return
         }
         if ($certificateExercise) {
-            Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
+            if (!$personalCertificate) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account }
             if ($inboundExercise) { Test-InboundCredentialUninstall }
             else { Test-CertificateUninstall }
             return

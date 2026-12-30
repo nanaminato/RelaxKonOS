@@ -133,6 +133,12 @@ try {
         ForEach-Object { [pscustomobject]@{targetId=$_} }
     Assert-PersonalRecordRemoval $receipt $false @('browser.bookmarks',$definition)
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false @('browser.bookmarks',$profile) } $errorText
+    $leaves = @(('certificates.leaves.' + ('6'*32)), ('certificates.leaves.' + ('7'*32)))
+    $receipt.completed = (@('plan','revision','plan') + $leaves + 'platform.binaries') | ForEach-Object { [pscustomobject]@{targetId=$_} }
+    Assert-PersonalRecordRemoval $receipt $false $leaves
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $leaves[1,0] } $errorText
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $sources } $errorText
+    Write-Output 'PASS personal certificate receipt order and source substitution refusal'
     Write-Output 'PASS personal tunnel definition receipt and profile substitution refusal'
     Write-Output 'PASS personal proxy profile and subscription order, missing record and swapped receipt refused'
     Write-Output 'PASS personal retained instance exact receipt and Compose substitution refusal'

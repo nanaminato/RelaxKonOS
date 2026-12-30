@@ -530,6 +530,8 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 Linux 系统版和 Windows 两种模式通过[逐张证书卸载评审](../docs/applications/RelaxKonOS.CertificateManager.md#卸载时逐张授权删除证书)取得一次性授权后，Linux 传入 `--certificate-authorizations <id[,id...]>`，Windows 传入 `-CertificateAuthorizations <id[,id...]>`。每张叶证书单独授权，按执行顺序用半角逗号连接，不重复选择同一证书。仅支持保留数据卸载，不与清空或续跑合并。每张证书各占一项，与其他记录共享 16 项上限。证书在模板实例之后、入站目标之前处理。仅在受控终端传递授权，避免记录参数。第 6 阶段报告材料移除结果不确定时，须先检查文件与回执。
 
+Windows 个人版双证书交接使用隔离虚拟机上已有的一次性本地管理员账号，在非提权桌面用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsUser -Bundle <解包目录> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。通过安全提示输入当前账号密码，或用 `-PersonalOwnerPassword` 提供 SecureString。脚本按证书和评审修订申请权限，不更改个人版账号组。两次安装与两次卸载需在桌面确认专属 Helper 的 UAC。检查 Kestrel 换绑、两个独立移除回执、保留证书文件摘要、身份与授权重放，最后用新计划清空本次安装。个人版桌面实测待完成。
+
 组合授权时先确认入站草稿、当前发布、回滚版本和待发布配置均未引用所选证书。删除凭据不解除证书引用。签发证书授权后若编辑过入站账本，须重新评审。任一授权在停服前失效都会阻止整份请求。停服后按目标分别提交，第 6 阶段先处理证书，再处理凭据，后项失败不会撤销前项。重装后按两个业务计划号分别核对回执。
 
 代理用户客户端专项使用 Linux 隔离引导参数 `--principal-desktop` 或 `--principal-android`，驱动 `linux_uninstall_clients.py` 的 `kind` 取 `principal`。Windows 系统版桌面脚本使用 `-ExerciseInboundDesktopOnly -InboundPrincipal`，移动端驱动 `android_system_handoff.py` 使用 `--kind principal`。两种系统版均使用独立测试账号和引导证书。验收要求卸载后代理用户回执只对应选中记录，两条凭据和原使用者均保留。
