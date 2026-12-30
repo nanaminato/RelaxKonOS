@@ -34,6 +34,7 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
             await AuthorizeAsync(grant, ct);
             return active?.Receipt ?? throw new DockerReadException("docker.engine_busy");
         }
+        using var admission = LocalEngineWrites.TryChange() ?? throw new DockerReadException("docker.engine_busy");
         var (entry, created) = await journal.ReserveAsync(grant, id, intent, initial, ct);
         if (!created)
         {

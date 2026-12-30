@@ -165,6 +165,10 @@ Fetch              = /api/v1.0/git/worktrees/{worktreeRef}/fetch             (PO
 
 ## 4. 服务端
 
+同一 Core 进程内，Git 新构建与 Docker 的原生变更评审提交、Compose 评审发布、项目操作及模板部署互斥。构建在核对已有回执后、写入排队记录前申请执行权。冲突返回 HTTP 409 `git-build.busy`，不占用请求键。执行权一直保留到构建任务退出，包含取消后的镜像清理。查询和同键重取原回执不触发第二次构建。
+
+Core 无法仅凭套接字路径证明两个入口背后是不同引擎，因此私有路径也参与互斥。该检查只覆盖同一进程里的这些入口。其他 Server 进程、外部 CLI 和进程崩溃后仍在运行的原生任务需要另行核实。
+
 ### 4.1 跨平台抽象（`RelaxKonOS.Server.Git/`）
 
 与 `IIdentityProvider` / `ISystemMetricsProvider` 同模式——接口 + 单一 CLI 实现（`git` 在 Windows/Linux 行为一致，平台差异仅在可执行文件探测与启动环境）：

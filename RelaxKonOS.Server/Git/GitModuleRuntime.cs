@@ -1,3 +1,5 @@
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.ServerModule.Abstractions;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ServerModule.Git.Contracts;
@@ -43,7 +45,7 @@ internal sealed class GitModuleRuntime : IServerModuleRuntime
     {
         var work = new ModuleWorkLeaseSource(root.GetRequiredService<ModuleResidencyCoordinator>(), this);
         _execution = new CollectibleGitExecution(entry, new GitExecutionContext(context.ContentRootPath, root.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
-            root.GetRequiredService<GitBuildOptions>(), work, root.GetRequiredService<ILoggerFactory>(),
+            root.GetRequiredService<GitBuildOptions>(), new GitBuildWorkLeaseSource(work), root.GetRequiredService<ILoggerFactory>(),
             new Lazy<IGitCredentialStore>(() => root.GetRequiredService<IGitCredentialStore>()),
             new Lazy<IGitRepositoryHost>(() => root.GetRequiredService<IGitRepositoryHost>())));
     }
@@ -61,5 +63,29 @@ internal sealed class GitModuleRuntime : IServerModuleRuntime
     public async ValueTask DisposeAsync()
     {
         await _execution.DisposeAsync().ConfigureAwait(false);
+    }
+}
+
+// Git execution acquires this host port after the replay check and before
+// persisting a queued build. Cancellation alone does not release either lease.
+internal sealed class GitBuildWorkLeaseSource(IModuleWorkLeaseSource source) : IModuleWorkLeaseSource
+{
+    public IModuleWorkLease Acquire()
+    {
+        var permit = LocalEngineWrites.TryBuild() ?? throw new GitBuildProblem("git-build.busy");
+        try { return new BuildLease(source.Acquire(), permit); }
+        catch { permit.Dispose(); throw; }
+    }
+
+    private sealed class BuildLease(IModuleWorkLease work, IDisposable permit) : IModuleWorkLease
+    {
+        public CancellationToken Stopping => work.Stopping;
+        public void RequireRecovery() => work.RequireRecovery();
+
+        public void Dispose()
+        {
+            try { work.Dispose(); }
+            finally { permit.Dispose(); }
+        }
     }
 }

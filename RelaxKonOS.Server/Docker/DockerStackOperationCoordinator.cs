@@ -4,6 +4,7 @@ using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Storage;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
@@ -217,29 +218,43 @@ internal sealed class DockerStackOperationCoordinator(
             if (_running.Count >= Math.Max(1, options.Value.MaximumConcurrentOperations))
                 throw new DockerStackException(DockerStackProblem.OperationConflict);
 
-            StackOperationEntry entry;
-            bool created;
-            try { entry = operations.Create(project, kind, actor, key, requestReference, out created); }
-            catch (Exception error) when (error is not DockerStackException rejected || rejected.ProblemCode == DockerStackProblem.StoreUnavailable)
-            { work.Fail(error); throw; }
-            if (created)
+            var admission = LocalEngineWrites.TryChange() ?? throw new DockerStackException(DockerStackProblem.OperationConflict);
+            var transferred = false;
+            try
             {
-                var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, work.Token);
-                _cancellations[entry.Operation.OperationId] = cancellation;
-                _running[entry.Operation.OperationId] = work.Completion;
-                work.Run(stopping => RunAsync(entry.Operation, kind, project, draft, managed, actionRevision, cancellation, stopping));
+                StackOperationEntry entry;
+                bool created;
+                try { entry = operations.Create(project, kind, actor, key, requestReference, out created); }
+                catch (Exception error) when (error is not DockerStackException rejected || rejected.ProblemCode == DockerStackProblem.StoreUnavailable)
+                { work.Fail(error); throw; }
+                if (created)
+                {
+                    var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, work.Token);
+                    _cancellations[entry.Operation.OperationId] = cancellation;
+                    _running[entry.Operation.OperationId] = work.Completion;
+                    work.Run(stopping => RunAsync(entry.Operation, kind, project, draft, managed, actionRevision, cancellation, stopping, admission));
+                    transferred = true;
+                }
+                return entry.Operation;
             }
-            return entry.Operation;
+            finally
+            {
+                if (!transferred) admission.Dispose();
+            }
         }
     }
 
     private async Task RunAsync(DockerStackOperationDto operation, DockerStackOperationKind kind, string project,
-        DockerStackDeployRequest? draft, ManagedDeployment? managed, string? actionRevision, CancellationTokenSource cancellation, CancellationToken workStopping)
+        DockerStackDeployRequest? draft, ManagedDeployment? managed, string? actionRevision, CancellationTokenSource cancellation, CancellationToken workStopping,
+        IDisposable admission)
     {
         var id = operation.OperationId;
         try
         {
             Outcome? outcome;
+            // Keep the slot through asynchronous CLI and scope cleanup.
+            // Retrying a read-only observation must not starve new builds.
+            using (admission)
             await using (var scope = scopes.CreateAsyncScope())
             {
                 var compose = scope.ServiceProvider.GetRequiredService<IDockerComposeService>();

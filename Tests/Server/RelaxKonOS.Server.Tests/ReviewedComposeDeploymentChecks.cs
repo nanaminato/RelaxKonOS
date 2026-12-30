@@ -46,6 +46,7 @@ internal static class ReviewedComposeDeploymentChecks
                 throw new Exception("Submission returned before dispatch: " + (await first).Phase);
             try
             {
+                LocalEngineWriteChecks.DenyBuild();
                 var replay = await Open().ApplyAsync(grant, id, intent, default);
                 TestAssert.Assert(replay.Phase == ComposePhase.Dispatching && host.Writes == 1, "Live retry dispatched twice");
                 TestAssert.Assert(await Open().ReconcileAsync(grant, id, default) == replay && host.Reads == 0,

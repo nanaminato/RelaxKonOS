@@ -6,6 +6,7 @@ using RelaxKonOS.Server.Git;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Storage;
 
 internal static class GitBuildNativeChecks
 {
@@ -99,10 +100,25 @@ internal static class GitBuildNativeChecks
             return;
         }
 
+        if (mode == "success")
+        {
+            using var change = LocalEngineWrites.TryChange() ?? throw new Exception("Unexpected competing build");
+            try
+            {
+                await git.StartAsync(owner, body, key, ct);
+                throw new Exception("Build entered during an Engine write");
+            }
+            catch (GitBuildProblem problem) when (problem.Code == "git-build.busy" && problem.Status == 409) { }
+            Require(!File.Exists(ledger) && !residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId),
+                "Rejected build created a receipt or retained work");
+            Console.WriteLine("PASS Git refused concurrent Docker change before queueing, key remains reusable");
+        }
+
         var (terminal, code) = await ExecuteAndReleaseAsync(git, residency, factory, mode, root, ledger, owner, body, key, ct);
         Require(AssemblyLoadContext.GetLoadContext(terminal.Logs.GetType().Assembly)?.IsCollectible == false,
             "the original receipt holds Host-owned log storage");
         Require(await CollectAsync(code, ct), "the real build ALC is collected while the original receipt remains reachable");
+        using var engineChange = LocalEngineWrites.TryChange() ?? throw new Exception("Build retained Engine after drain");
         var replay = await git.StartAsync(owner, body, key, ct);
         Require(replay.Id == terminal.Id && replay.FinishedAt == terminal.FinishedAt && replay.State == terminal.State
             && factory.LastCodeReference != code, "a fresh generation reopens the original receipt");
@@ -122,6 +138,8 @@ internal static class GitBuildNativeChecks
             Require(GitBuildLedger.ReadLedger(ledger).Builds.Single(entry => entry.Operation.Id == id).DispatchStarted == true
                 && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId)
                 && await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-active-work", "real HTTPS fetch holds the original generation");
+            Require(LocalEngineWrites.TryChange() == null, "Docker change admitted during Git fetch");
+            Require((await git.StartAsync(owner, body, key, ct)).Id == id, "Active replay lost the original receipt");
             if (mode == "crash")
             {
                 File.WriteAllText(Path.Combine(root, "crash-id"), id.ToString());
@@ -131,6 +149,8 @@ internal static class GitBuildNativeChecks
             await WaitAsync(() => File.Exists(Path.Combine(root, "cleanup-entered")));
             Require(git.Get(owner, id)?.FinishedAt is null && residency.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.GitId)
                 && await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-active-work", "image cleanup retains the original work");
+            Require(LocalEngineWrites.TryChange() == null, "Docker change admitted during image cleanup");
+            Console.WriteLine("PASS Git holds Engine during real BuildKit fetch and cancelled image cleanup, active retry unchanged");
             File.WriteAllText(Path.Combine(root, "release-cleanup"), "");
         }
 

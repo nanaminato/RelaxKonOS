@@ -991,6 +991,7 @@ if (args is ["--docker-isolated-render-only", var composeBinary])
 }
 if (args is ["--docker-observation-only"])
 {
+    await LocalEngineWriteChecks.RunAsync();
     await DockerObservationChecks.RunAsync();
     return;
 }

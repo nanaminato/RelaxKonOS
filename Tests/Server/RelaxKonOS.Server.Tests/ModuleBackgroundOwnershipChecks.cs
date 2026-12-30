@@ -211,6 +211,7 @@ internal static class ModuleBackgroundOwnershipChecks
             try
             {
                 await cleanupEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                LocalEngineWriteChecks.DenyBuild();
                 Check(executions == 1 && !drain.IsCompleted && f.Active(RelaxKonOS.Server.Startup.ServerModules.DockerId) == 1
                     && DockerStackOperationStore.Active(store.Get(operation.OperationId)!.Operation),
                     "Docker shutdown keeps the original receipt and lease through asynchronous scope cleanup");

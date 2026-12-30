@@ -260,6 +260,14 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.PreviewServices = ["web", "db"];
     compose.Observed = [RunningService("web"), RunningService("db")];
     compose.NextResult = new DockerStackMutationResult(true, string.Empty, ["Container shop-web-1 Started"]);
+    using (LocalEngineWrites.TryBuild() ?? throw new Exception("Unexpected Docker work"))
+    {
+        var busy = await CaptureStackFailureAsync(() => coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey),
+            "Compose accepted a deployment during a Git build.");
+        TestAssert.Assert(busy.ProblemCode == DockerStackProblem.OperationConflict &&
+            coordinator.GetByRequest(actor, deployKey) == null && compose.DeployCalls == 0,
+            "Refused Compose deployment created a receipt or dispatched.");
+    }
     var submitted = (await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey));
     TestAssert.Assert(submitted.State == DockerStackOperationState.Queued && submitted.Stage == DockerStackOperationStage.Queued,
         "A submitted deployment was not answered with its queued record.");
@@ -269,7 +277,10 @@ internal static async Task VerifyStackOperationsAsync(string root)
         && deployed.Services.Select(service => service.Service).OrderBy(name => name, StringComparer.Ordinal).SequenceEqual(["db", "web"]),
         "A successful deployment was not classified over the services actually observed.");
 
-    var replayedDeployment = (await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey));
+    DockerStackOperationDto replayedDeployment;
+    using (LocalEngineWrites.TryBuild() ?? throw new Exception("Compose lease leaked"))
+        replayedDeployment = await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey);
+    Console.WriteLine("PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build");
     TestAssert.Assert(replayedDeployment.OperationId == submitted.OperationId,
         "Replaying an idempotency key started a second deployment of the same project.");
 

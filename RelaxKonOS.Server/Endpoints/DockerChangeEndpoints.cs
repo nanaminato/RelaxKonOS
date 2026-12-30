@@ -155,6 +155,12 @@ internal static class DockerChangeEndpoints
                 }
                 if (before.Revision != commit.Review.Revision || !DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now()))
                     return Conflict();
+                // Preference-only changes do not touch the daemon. A proxy
+                // retirement does, even when the new preference is empty.
+                var writesEngine = before is not DockerProxySnapshot { Applied: false } ||
+                    change is DockerProxyChange { Settings.ApplyToEngine: true };
+                using var admission = writesEngine ? LocalEngineWrites.TryChange() : null;
+                if (writesEngine && admission == null) return DockerEndpoints.Problem("docker.engine_busy", 409);
                 var record = DockerChangeRecord<TChange, TSnapshot>.Create(grant, commit.Review, before)
                     with { DispatchProcess = engine.DaemonProcess };
                 using var lease = HostOperationLease.TryEnter("Docker" + DockerChangeJournal<TChange, TSnapshot>.Resource, record.OperationId);

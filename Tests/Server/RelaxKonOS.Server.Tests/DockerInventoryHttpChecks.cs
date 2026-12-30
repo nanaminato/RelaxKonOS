@@ -43,6 +43,11 @@ internal static class DockerInventoryHttpChecks
             { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = path }).Build();
         builder.Services.AddSingleton(new ComposeDeploymentJournal(config, new TestHostEnvironment(fixture.Root.FullName),
             new EphemeralDataProtectionProvider(), clock));
+        var controller = new RecordingDockerEngineHostController();
+        builder.Services.AddSingleton(new DockerEngineControlService(controller,
+            DispatchProxy.Create<IDockerEngineService, StubDockerEngine>(), NullLogger<DockerEngineControlService>.Instance));
+        builder.Services.AddSingleton(new DockerChangeJournal<DockerEngineChange, DockerEngineSnapshot>(
+            config, new TestHostEnvironment(fixture.Root.FullName), new EphemeralDataProtectionProvider()));
         builder.Services.AddSingleton<IHostElevationSessionStore>(fixture);
         builder.Services.AddSingleton<IReviewedComposeHost>(fixture);
         await using var app = builder.Build();
@@ -76,6 +81,9 @@ internal static class DockerInventoryHttpChecks
         app.MapDockerSourceReview((scope, _) => Task.FromResult<DockerReadGrant?>(
             new(scope, generation, "local", "engine")), (grant, ct) =>
             new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
+        app.MapDockerEngineChanges((scope, _) => Task.FromResult<DockerReadGrant?>(
+            new(scope, generation, OperatingSystem.IsWindows() ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock",
+                "local-docker-service")));
         var receiptEngine = "engine";
         app.MapReviewedCompose((scope, _) => Task.FromResult<DockerReadGrant?>(
             new(scope, generation, "local", receiptEngine)), (grant, ct) =>
@@ -130,6 +138,24 @@ internal static class DockerInventoryHttpChecks
                 TestAssert.Assert(response.StatusCode == expected, $"Compose {route}: {response.StatusCode} instead of {expected}");
                 return response;
             }
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
+            {
+                DockerChangeCommit<DockerEngineChange> commit;
+                using (LocalEngineWrites.TryBuild() ?? throw new Exception("Unexpected pending Docker changes"))
+                {
+                    using var reviewResult = await Post(DockerApiRoutes.EngineReview, new DockerEngineChange("start", false), HttpStatusCode.OK);
+                    commit = new((await reviewResult.Content.ReadFromJsonAsync<DockerChangeReview<DockerEngineChange>>(RelaxKonOsJsonOptions.Default))!, true);
+                    using var refused = await Post(DockerApiRoutes.EngineApply, commit, HttpStatusCode.Conflict);
+                    TestAssert.Assert((await refused.Content.ReadAsStringAsync()).Contains("docker.engine_busy") &&
+                        controller.Requests.Count == 0, "Engine control dispatched during Git build");
+                }
+                using var started = await Post(DockerApiRoutes.EngineApply, commit, HttpStatusCode.OK);
+                using (LocalEngineWrites.TryBuild() ?? throw new Exception("Engine slot leaked"))
+                using (var prior = await Post(DockerApiRoutes.EngineApply, commit, HttpStatusCode.OK))
+                    TestAssert.Assert(controller.Requests.Count == 1 && await prior.Content.ReadAsStringAsync() ==
+                        await started.Content.ReadAsStringAsync(), "Engine action replay was lost or dispatched twice");
+                Console.WriteLine("PASS Engine HTTP review while building, 409 before dispatch, one host call after drain, replay during build");
+            }
             using var forbidden = await Post(DockerApiRoutes.ComposeSource, select, HttpStatusCode.Forbidden, "observer");
             using var noFiles = await Post(DockerApiRoutes.ComposeSource, select, HttpStatusCode.Forbidden, fileGrant: false);
             using var noRevision = await Post(DockerApiRoutes.ComposeSource,
@@ -166,6 +192,14 @@ internal static class DockerInventoryHttpChecks
                 (await deniedGrant.Content.ReadAsStringAsync()).Contains("elevation-required") && files.Calls == 3 &&
                 fixture.Writes == 0, "Compose operation crossed authority boundary");
             fixture.Target = apply.ElevationTarget();
+            using (LocalEngineWrites.TryBuild() ?? throw new Exception("Leaked Docker change"))
+            {
+                using var busy = await Post(route, apply, HttpStatusCode.Conflict);
+                using var notReserved = await Query("controller");
+                TestAssert.Assert((await busy.Content.ReadAsStringAsync()).Contains("docker.engine_busy") &&
+                    notReserved.StatusCode == HttpStatusCode.NotFound && fixture.Writes == 0,
+                    "Git conflict consumed a Compose operation or dispatched");
+            }
             fixture.Inventory.Drift = "mount";
             using var applied = await Post(route, apply, HttpStatusCode.OK);
             var receipt = await applied.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default);
@@ -183,7 +217,14 @@ internal static class DockerInventoryHttpChecks
                 !conflict.RootElement.GetRawText().Contains("compose.yml"), "Source conflict leaked path or lost its domain code");
             clock.Now = reference.ExpiresAt;
             using var expired = await Post(DockerApiRoutes.ComposeReview, review, HttpStatusCode.Conflict);
-            using var replay = await Post(route, apply, HttpStatusCode.OK, fileGrant: false);
+            ComposeReceipt? replayReceipt;
+            using (LocalEngineWrites.TryBuild() ?? throw new Exception("Compose operation leaked"))
+            using (var replay = await Post(route, apply, HttpStatusCode.OK, fileGrant: false))
+            {
+                replayReceipt = await replay.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default);
+                TestAssert.Assert(fixture.Writes == 1, "Replay dispatched during a Git build");
+                Console.WriteLine("PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build");
+            }
             generation = Guid.NewGuid();
             receiptEngine = "replacement";
             using var foreign = await Query("controller");
@@ -200,7 +241,7 @@ internal static class DockerInventoryHttpChecks
             using var query = await Query("controller");
             var recovered = await query.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default);
             using var terminal = await Query("controller");
-            TestAssert.Assert(await replay.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt &&
+            TestAssert.Assert(replayReceipt == receipt &&
                 recovered?.Phase == ComposePhase.Verified && recovered.OperationId == apply.OperationId &&
                 await terminal.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == recovered &&
                 fixture.Readbacks == 4 &&
