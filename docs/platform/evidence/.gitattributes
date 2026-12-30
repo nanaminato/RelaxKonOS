@@ -829,3 +829,5 @@ p2-749-check.txt -text whitespace=cr-at-eol
 p3-750-exit-pass.txt -text whitespace=cr-at-eol
 p3-750-engine-pass.txt -text whitespace=cr-at-eol
 p3-750-check.txt -text whitespace=cr-at-eol
+p3-751-engine-pass.txt -text whitespace=cr-at-eol
+p3-751-check.txt -text whitespace=cr-at-eol

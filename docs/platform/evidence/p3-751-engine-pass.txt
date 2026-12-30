@@ -1,0 +1,19 @@
+PASS verified systemd runner
+PASS starting LinuxSystem isolated Docker engine checks
+PASS replacement socket-activated dockerd 44 546
+PASS systemd activation conflicting readable PID and symlink block review after Core restart
+PASS root-only and absent PID at dispatch and review, socket peer PID 1 and dedicated service cgroup
+PASS replacement socket-activated dockerd 546 912
+PASS container diverged accepted without retry [id]
+PASS volume unchanged accepted without retry [id]
+PASS daemon change required, second turnover, forged effect and changed facts invalidate review
+PASS control transfer denied former controller and rejected inherited review without restart or receipt
+PASS retired route, scope mismatch, missing confirmation, tampering and stale service refused
+PASS private restart, encrypted reservation, reciprocal exclusion, purge and deactivation guard, readback without replay
+PASS status reads did not reactivate the daemon
+PASS nonexclusive activation socket was not stopped
+PASS reviewed proxy interruption, readback, no replay, private creation, replacement, retirement, credential rejection, foreign file, links and drift
+PASS private Docker engine lifecycle
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
