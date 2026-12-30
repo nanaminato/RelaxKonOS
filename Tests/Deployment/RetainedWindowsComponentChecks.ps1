@@ -3,7 +3,9 @@ $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $fixtureRoot = Join-Path $repository ('.tmp/retained-windows-' + [guid]::NewGuid().ToString('N'))
 $InstallRoot = Join-Path $fixtureRoot 'program'
 $DataRoot = Join-Path $fixtureRoot 'data'
-$Mode = 'windowsSystem'
+$Mode = if ([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)) { 'windowsSystem' } else { 'windowsUser' }
+. (Join-Path $repository 'deployment/windows/RelaxKonOSDatabaseRecovery.ps1')
 $RemoveData = $false
 $NonInteractive = $true
 $versionsRoot = Join-Path $InstallRoot 'versions'
@@ -33,7 +35,7 @@ try {
     }, $true)
     . ([scriptblock]::Create($native.Extent.Text))
     foreach ($name in @('Assert-CurrentRelease','Get-DataStamp','Get-RemovalHash','Get-PhysicalDirectory','Get-FileStamp','New-RetainedHostIdentity',
-        'Write-InstallationFile','Save-RetainedIdentity','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
+        'Save-RetainedIdentity','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
         $def = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)

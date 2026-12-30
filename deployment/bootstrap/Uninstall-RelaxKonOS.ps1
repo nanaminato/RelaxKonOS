@@ -320,9 +320,7 @@ function Get-DataStamp {
     }
     return Get-RemovalHash @($root, (Get-PhysicalDirectory (Join-Path $DataRoot 'server')), (Get-FileStamp $statePath))
 }
-if ($RemoveData) {
-    . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
-}
+. (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
 $initialData = Get-DataStamp
 
 # The install-state file is the only authority for what this engine may remove. It must record this
@@ -1091,24 +1089,6 @@ function Remove-Registration([string] $Name) {
     $frozenServices.Remove($Name)
     $registrations.Remove($Name)
 }
-function Write-InstallationFile([string] $Path, $Record) {
-    $temp = Join-Path ([IO.Path]::GetDirectoryName($Path)) ([guid]::NewGuid().ToString('N') + '.tmp')
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
-    $writer = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
-    # Only clean up a file we successfully created. Never remove a collision
-    # or a new occupant of the temporary name after a successful publication.
-    $published = $false
-    try {
-        try { $writer.Write($bytes,0,$bytes.Length); $writer.Flush($true) } finally { $writer.Dispose() }
-        if ([IO.File]::Exists($Path)) {
-            [void](Get-FileStamp $Path)
-            [IO.File]::Replace($temp, $Path, [Management.Automation.Language.NullString]::Value)
-        } else { [IO.File]::Move($temp, $Path) }
-        $published = $true
-    } finally {
-        if (!$published) { [IO.File]::Delete($temp) }
-    }
-}
 function Save-RetainedIdentity {
     $retainedDeployment = Join-Path $DataRoot 'deployment'
     [void][IO.Directory]::CreateDirectory($retainedDeployment)
@@ -1119,7 +1099,7 @@ function Save-RetainedIdentity {
     $settings = [IO.File]::ReadAllText((Join-Path $activePayload 'server\appsettings.host.json')) | ConvertFrom-Json
     $identity = New-RetainedHostIdentity $settings $Mode
     $identityFile = Join-Path $retainedDeployment 'appsettings.host.json'
-    Write-InstallationFile $identityFile $identity
+    Write-InstallationFile $identityFile $identity $Mode
     return Get-FileStamp $identityFile
 }
 function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
@@ -1142,7 +1122,7 @@ function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
     [IO.Directory]::Delete($currentLink, $false)
     # No active release or platform registrations remain. A sharing violation
     # below must allow a verified same-version install to replace the payload.
-    Write-InstallationFile $statePath $Retained
+    Write-InstallationFile $statePath $Retained $Mode
     if ($KeepGuardian) { Remove-PlatformChildren $InstallRoot 'guardian-service' }
     else { Remove-PlatformChildren $InstallRoot ''; [IO.Directory]::Delete($InstallRoot, $false) }
 }
@@ -1189,7 +1169,7 @@ function Remove-PlatformData {
     Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -CommitSnapshot {
         param([string] $Digest)
         $record.purgeDatabaseSha256 = $Digest
-        Write-InstallationFile $statePath $record
+        Write-InstallationFile $statePath $record $Mode
         $saved = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
         return $saved.purgeDatabaseSha256 -ceq $Digest -and $saved.installationId -ceq $record.installationId -and
             $saved.retainedIdentitySha256 -ceq $record.retainedIdentitySha256 -and $saved.mode -ceq $Mode -and

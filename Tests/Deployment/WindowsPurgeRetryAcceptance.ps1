@@ -45,9 +45,26 @@ function Assert-CoreHealth {
 $install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
 $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
 $stateFile = Join-Path $data 'install-state.json'
+function Assert-PrivateRecord([string]$Path) {
+    $file = Get-Item -LiteralPath $Path -Force
+    if ($file.LinkType -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Linked installation record.' }
+    $acl = Get-Acl -LiteralPath $Path
+    $rules = $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
+    if (!$acl.AreAccessRulesProtected -or $rules.Count -ne 2 -or
+        'S-1-5-18' -notin $rules.IdentityReference.Value -or 'S-1-5-32-544' -notin $rules.IdentityReference.Value) {
+        throw 'Unexpected system record access.'
+    }
+    foreach ($rule in $rules) {
+        if ($rule.AccessControlType -ne 'Allow' -or $rule.FileSystemRights -ne 'FullControl') { throw 'Unexpected system access rule.' }
+    }
+    if ([IO.Directory]::GetFiles($file.DirectoryName,'*.tmp') | Where-Object {
+        [IO.Path]::GetFileName($_) -cmatch '^[a-f0-9]{32}\.tmp$'
+    }) { throw 'Unpublished installation file survived.' }
+}
 function Install-TestRelease {
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none -GuardianEnabled false | Out-Null
     Assert-CoreHealth
+    Assert-PrivateRecord $stateFile
     $state = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
     if (!$state.installed -or $state.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or $state.mode -ne 'windowsSystem' -or
         $state.listenUrl -ne "http://127.0.0.1:$port" -or $state.guardianEnabled -or
@@ -98,6 +115,8 @@ function Assert-Interruption([string] $Point, [string] $Id) {
         if ([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
     }
     $state = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
+    Assert-PrivateRecord $stateFile
+    if ($Point -ne 'Record') { Assert-PrivateRecord (Join-Path $deployment 'appsettings.host.json') }
     $digestValid = if ($Point -eq 'BeforeSnapshotRecord') { $null -eq $state.purgeDatabaseSha256 }
                    else { $state.purgeDatabaseSha256 -cmatch '^[0-9A-F]{64}$' }
     if ($state.installed -ne $false -or $state.mode -ne 'windowsSystem' -or
@@ -135,6 +154,7 @@ if ($VerifyInterruption) {
         throw 'Checkpoint or boot mismatch.'
     }
     Assert-Interruption $InterruptAt $point.id
+    Write-Output "PASS WindowsSystem $InterruptAt private single-link records, no unpublished files"
     if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $point.record) { throw 'Uninstall record changed.' }
     if ($snapshotExit) {
         if ($point.databases -cne (Get-StoppedDigests $data)) { throw 'Original databases changed during exit.' }

@@ -29,8 +29,8 @@ namespace RelaxKonOS {
         }
         // OPEN_REPARSE_POINT, deny replacement and hold each directory handle
         // through publication. Never follow a final link or accept a hard link.
-        static SafeFileHandle Open(string path, bool directory) {
-            var handle = CreateFileW(path, directory ? 0x80u : 0x80000000u,
+        static SafeFileHandle Open(string path, bool directory, bool replacing = false) {
+            var handle = CreateFileW(path, directory ? 0x80u : (replacing ? 0x80010000u : 0x80000000u),
                 directory ? 3u : 1u, IntPtr.Zero, 3, directory ? 0x02200000u : 0x00200000u, IntPtr.Zero);
             if (handle.IsInvalid) {
                 int error = Marshal.GetLastWin32Error();
@@ -115,7 +115,7 @@ namespace RelaxKonOS {
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref uint value, uint length);
 
-        static SafeFileHandle CreateSnapshot(string path, byte[] descriptor) {
+        static SafeFileHandle CreatePrivateFile(string path, byte[] descriptor) {
             var pin = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
             try {
                 var attributes = new SecurityAttributes {
@@ -149,9 +149,55 @@ namespace RelaxKonOS {
             if (!SetFileInformationByHandle(file, 3, info, (uint)info.Length))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
         }
+        [StructLayout(LayoutKind.Sequential)]
+        struct IoStatusBlock {
+            public IntPtr Status, Information;
+        }
+        [DllImport("ntdll.dll")]
+        static extern int NtSetInformationFile(SafeFileHandle file, out IoStatusBlock result,
+            byte[] buffer, uint size, int infoClass);
+        [DllImport("ntdll.dll")]
+        static extern uint RtlNtStatusToDosError(int status);
+
+        // Publish the new name while the original name is still delete-on-close.
+        // Renaming that handle instead would delete the *target* on process exit.
+        static void LinkRecord(SafeFileHandle file, string target, bool replace) {
+            // FILE_LINK_INFORMATION, null RootDirectory, absolute NT path.
+            byte[] name = Encoding.Unicode.GetBytes(@"\??\" + target);
+            int offset = IntPtr.Size * 2;
+            byte[] info = new byte[offset + 4 + name.Length + 2];
+            info[0] = (byte)(replace ? 1 : 0);
+            Buffer.BlockCopy(BitConverter.GetBytes(name.Length), 0, info, offset, 4);
+            Buffer.BlockCopy(name, 0, info, offset + 4, name.Length);
+            IoStatusBlock result;
+            int status = NtSetInformationFile(file, out result, info, (uint)info.Length, 11);
+            if (status != 0) {
+                int error = (int)RtlNtStatusToDosError(status);
+                throw new IOException(new Win32Exception(error).Message, unchecked((int)0x80070000) | error);
+            }
+        }
+        public static void PublishRecord(string target, byte[] bytes, byte[] descriptor) {
+            string directory = Path.GetDirectoryName(target);
+            string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
+            bool replace;
+            // Request DELETE up front to reject a reader that denies replacement.
+            using (var prior = Open(target, false, true)) replace = prior != null;
+            string expected;
+            using (var handle = CreatePrivateFile(temporary, descriptor))
+            using (var record = new FileStream(handle, FileAccess.ReadWrite)) {
+                using (var input = new MemoryStream(bytes, false))
+                    expected = Copy(input, record, bytes.Length);
+                record.Flush(true);
+                Require(Digest(record) == expected);
+                LinkRecord(handle, target, replace);
+            }
+            // Read rejects aliases. The published name must be the only link.
+            using (var saved = Read(target))
+                Require(saved != null && Digest(saved) == expected);
+        }
         public static void Stage(string server, string path, string binding, byte[] descriptor, Func<string, bool> commit) {
             string expected;
-            using (var handle = CreateSnapshot(path, descriptor)) {
+            using (var handle = CreatePrivateFile(path, descriptor)) {
                 using (var output = new FileStream(handle, FileAccess.ReadWrite)) {
                     Pack(server, binding, output);
                     output.Flush(true);
@@ -214,6 +260,35 @@ namespace RelaxKonOS {
 '@
 }
 
+
+function Write-InstallationFile([string]$Path, $Record, [string]$Mode) {
+    if ($Mode -eq 'windowsUser') { $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    elseif ($Mode -eq 'windowsSystem') { $owner = 'S-1-5-32-544' }
+    else { throw 'Unexpected installation scope.' }
+    $acl = [Security.AccessControl.FileSecurity]::new()
+    $acl.SetAccessRuleProtection($true,$false)
+    foreach ($sid in @('S-1-5-18',$owner)) {
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow'))
+    }
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
+    $target = [IO.Path]::GetFullPath($Path)
+    if ($target -ne $Path -or $target -notmatch '^[A-Za-z]:\\[^\\]' -or
+        [IO.Path]::GetFileName($target) -notin 'install-state.json','appsettings.host.json') {
+        throw 'Unexpected installation file.'
+    }
+    $locks = [Collections.Generic.Stack[IDisposable]]::new()
+    try {
+        $cursor = [IO.Path]::GetDirectoryName($target)
+        while ($cursor.Length -gt 3) {
+            $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($cursor))
+            $cursor = [IO.Path]::GetDirectoryName($cursor)
+        }
+        [RelaxKonOS.StoppedDatabases]::PublishRecord($target,$bytes,$acl.GetSecurityDescriptorBinaryForm())
+    } finally {
+        while ($locks.Count) { $locks.Pop().Dispose() }
+    }
+}
 
 function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [Func[string,bool]]$CommitSnapshot) {
     $allowed = @('S-1-5-18','S-1-5-32-544')

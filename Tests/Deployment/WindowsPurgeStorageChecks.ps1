@@ -13,8 +13,8 @@ $engine = Join-Path $root 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($engine,[ref]$tokens,[ref]$errors)
 $functions = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
-    $n.Name -in @('Get-FileStamp','Write-InstallationFile','Remove-PlatformData') },$false))
-if ($errors.Count -or $functions.Count -ne 3) { throw 'Unexpected uninstall engine.' }
+    $n.Name -in @('Get-FileStamp','Remove-PlatformData') },$false))
+if ($errors.Count -or $functions.Count -ne 2) { throw 'Unexpected uninstall engine.' }
 foreach ($fn in $functions) { . ([scriptblock]::Create($fn.Extent.Text)) }
 $gate = @{ reached = $false }
 function Remove-PlatformChildren { $gate.reached = $true; throw 'Unexpected destructive step.' }
@@ -52,7 +52,9 @@ function Assert-Unpublished {
 function Assert-StorageError([scriptblock]$Action, [int]$Code) {
     try { & $Action } catch {
         $cause = $_.Exception.GetBaseException()
-        if (($cause.HResult -band 65535) -ne $Code -or $cause -isnot [IO.IOException]) { throw }
+        if ($cause -is [ComponentModel.Win32Exception]) {
+            if ($cause.NativeErrorCode -ne $Code) { throw }
+        } elseif ($cause -isnot [IO.IOException] -or ($cause.HResult -band 65535) -ne $Code) { throw }
         return
     }
     throw "Expected storage error $Code."
@@ -80,7 +82,7 @@ try {
     [void][IO.Directory]::CreateDirectory($deployment)
     [IO.File]::WriteAllText($db, 'main' * 65536)
     [IO.File]::WriteAllText($wal, 'journal' * 1048576)
-    Write-InstallationFile $statePath $initial
+    Write-InstallationFile $statePath $initial $Mode
     $previous = Get-FileStamp $statePath
     $mainHash = Get-FileStamp $db
     $walHash = Get-FileStamp $wal
@@ -93,7 +95,7 @@ try {
         Assert-Unpublished
         "PASS $Mode NTFS error 112 staging snapshot, original database and WAL retained"
         $oversized = @{ fixture = 'x' * 5MB }
-        Invoke-LowSpace { Write-InstallationFile $statePath $oversized }
+        Invoke-LowSpace { Write-InstallationFile $statePath $oversized $Mode }
         Assert-Unpublished
         "PASS $Mode NTFS error 112 writing record, no partial temp, previous record retained"
     }

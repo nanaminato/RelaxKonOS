@@ -190,12 +190,7 @@ function Get-StateValue($State, [string] $Name) {
 function Write-InstallState($State) {
     New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
     $path = Get-InstallStatePath
-    [IO.File]::WriteAllText($path, ($State | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
-    if ($Mode -eq 'windowsUser') {
-        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        & icacls $path /inheritance:r /grant:r ("*$sid" + ':F') '*S-1-5-18:F' | Out-Null
-    } else { & icacls $path /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null }
-    if ($LASTEXITCODE -ne 0) { throw 'Unable to protect installation state.' }
+    Write-InstallationFile $path $State $Mode
     if ($Mode -eq 'windowsUser') {
         # Register sign-in startup only after the runtime has passed health and state was committed.
         $startup = Join-Path $InstallRoot 'Start-PersonalServer.ps1'
@@ -553,6 +548,7 @@ if (-not $createdLease) { throw 'Another RelaxKonOS deployment is in progress.' 
 
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
+. (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
 $existingState = Read-InstallState
 if ($Mode -eq 'windowsSystem') {
     $renewal = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop
@@ -798,7 +794,6 @@ try {
                 } elseif ($service) { throw 'Cannot replace a Guardian service without its handoff record.' }
             }
             if ($existingState -and $existingState.purgeDatabaseSha256) {
-                . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
                 try { Invoke-StoppedDatabaseRecovery $DataRoot $Mode $existingState }
                 catch { throw 'Missing or changed stopped databases. Restore the matching database set before reinstalling.' }
             }
