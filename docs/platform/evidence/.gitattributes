@@ -978,3 +978,5 @@ p5-823-live.txt -text whitespace=cr-at-eol
 p5-824-cold824a.txt -text whitespace=cr-at-eol
 p4-825-live.txt -text whitespace=cr-at-eol
 p4-825-system.txt -text whitespace=cr-at-eol
+p4-826-cli.txt -text whitespace=cr-at-eol
+p4-826-live.txt -text whitespace=cr-at-eol
