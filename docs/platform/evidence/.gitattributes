@@ -787,3 +787,5 @@ p5-724-pass.txt -text whitespace=cr-at-eol
 p5-724-clean.txt -text whitespace=cr-at-eol
 p5-725-pass.txt -text whitespace=cr-at-eol
 p5-725-clean.txt -text whitespace=cr-at-eol
+p5-726-pass.txt -text whitespace=cr-at-eol
+p5-726-clean.txt -text whitespace=cr-at-eol
