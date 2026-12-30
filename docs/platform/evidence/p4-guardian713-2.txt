@@ -1,0 +1,22 @@
+archive 93059c13f7aab3800af4716788900df7f8a46652b08c6428328a7c9ae925e0d9 279531520
+PASS verified systemd runner
+PASS starting Android LinuxSystem isolated Guardian recovery on tablet
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS Android physical transport SM-X510 private loopback
+PASS Android guardian-recovery verified the TLS leaf before login
+PASS Android PAM, Guardian export, tamper, overwrite, restore, replay, logout and stale session
+PASS removed test reverse mapping
+PASS fresh Linux PAM session read Android-restored definition, identity pinned, stopped and boot disabled
+PASS Linux refused overwrite and restored the Android re-export once, identical definition and no process
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS clean installation with new platform identity
+PASS wrong key rejected in empty installation, external key restored the Android envelope
+PASS Guardian takeover retained task, replaced executor and advanced one generation, zero reservations
+PASS identical workload after Agent and Core restarts, no boot launch, replay refused, cleanup verified
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS isolated Guardian mobile recovery
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed

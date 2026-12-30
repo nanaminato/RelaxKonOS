@@ -16,7 +16,7 @@
 2. 等待该目录下的 `login` 就绪，调用[客户端驱动](../../../../Tests/Server/drive_nginx_handoff.py) 的 `exercise(ssh, directory, None, adb, device, guardian_recovery=True)`。模拟器传入设备序列号。实体 SM-X510 仅使用主用户、专用应用和独占的临时回环连接。驱动从私有登录文件传递叶证书指纹，客户端在 PAM 登录前核对。将 `device` 设为 `None` 并指定已核对的 `tablet_transport`。驱动负责传入一次性登录信息和端口，核对测试结果并交回 Android 导出的密文。结束后清理专用目录、临时文件和测试包。
 3. [独立验证](../../../../Tests/Deployment/linux_guardian_mobile.py)用新 PAM 会话回查。清空重装后应先拒绝错误密钥，重新提供原恢复密钥与原绑定后才能恢复。核对定义和进程状态，重启后检查控制器交接及无启动记录。
 
-此测试覆盖生产会话、仓库、HTTP 与 Agent。系统文档选择器、界面操作与实体设备结果需分别验收。记录见[第 404 轮](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#guardian-mobile-404)。
+此测试覆盖生产会话、仓库、HTTP 与 Agent。已验证[模拟器](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#guardian-mobile-404)和[实体平板 HTTPS 恢复](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#tablet-guardian-592)。系统文档选择器和界面操作仍需单独验收。
 
 ## 配置与身份
 
