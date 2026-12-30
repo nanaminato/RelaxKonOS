@@ -1,0 +1,21 @@
+PASS certificate renewal alert paging, partial retry, restart, policy change and resolution.
+PASS deployment and Compose terminal alert interruption, delayed failure, hosted retry and deduplication.
+PASS persistent event baseline, retained history, reverse replay after reopening, deduplication and late delivery.
+PASS event observer fencing, rejected tail gap, inconsistent health and incomplete acknowledgement, then exact page replay.
+PASS durable Guardian outbox, pagination, acknowledged cursor, restart, duplicate replay, gap refusal and verified recovery.
+PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.
+PASS Docker service baseline, unknown observations, retry cap, restart and recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Docker inventory timeout has an independent baseline and recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.
+PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.
+PASS Network inspection opt-in, baseline, separate lease, generation guard and handoff.
+PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS Inventory and Guardian retry backdated transitions once after clock recovery.
+PASS two processes, four Docker API sources, two outages and recoveries each, no duplicates.
+PASS HTTP camelCase alert status, severity and event source, exclusions and six invalid filters.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
