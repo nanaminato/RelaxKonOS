@@ -904,3 +904,6 @@ p5-791-stop.txt -text whitespace=cr-at-eol
 p5-791-checks.txt -text whitespace=cr-at-eol
 p5-791-pass.txt -text whitespace=cr-at-eol
 p5-791-clean.txt -text whitespace=cr-at-eol
+p5-792-pass.txt -text whitespace=cr-at-eol
+p5-792-clean.txt -text whitespace=cr-at-eol
+p5-792-personal.txt -text whitespace=cr-at-eol
