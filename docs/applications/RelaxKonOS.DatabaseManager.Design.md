@@ -53,6 +53,8 @@ flowchart LR
 
 ## 2. 安装、发现与生命周期管理
 
+桌面 [数据库权限入口](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerDatabaseCapability.cs) 对 MySQL 和 PostgreSQL 及其账号、恢复和维护任务分别核对服务。创建回执须匹配操作类型，活动查询仅接纳排队或运行任务，空操作号不派发查询或取消。取消前按原号读取可见任务，取消响应须匹配原号、服务与操作类型。工作区恢复和延迟结果处理遵循[共用任务规则](../services/RelaxKonOS.InstallationServices.Goal.md#7-授权审计与-client)。这些检查不改变数据库安装适用平台或版本范围。
+
 ### Linux 受管实例的台账恢复
 
 管理员可在主机上以 root 运行已安装的 PrivilegedHelper。只接受已经受管、正在运行且可验证的 PostgreSQL 主集群、附加集群和 MySQL 实例。每个实例应在最后一次维护完成后重新导出。用受信任的本地目录保存密文，限制访问，避免覆盖已有备份。以下命令在 root shell 中执行，`helper` 指向已安装的 Helper，`id` 为去掉连字符的 32 位小写实例标识，`kind` 取 `postgresql`、`postgresql-extra` 或 `mysql`。

@@ -42,33 +42,37 @@ internal sealed class ServerDatabaseCapability(AppId appId, IAppPermissionManage
         object options, string key, CancellationToken cancellationToken)
     {
         VerifyInstallationService(service);
-        return InvokeAsync(createInstallationClient, (client, token) => client.StartAsync(service, kind, options, key, token),
+        return InvokeAsync(createInstallationClient, async (client, token) =>
+            CheckReceipt(await client.StartAsync(service, kind, options, key, token), service, kind),
             manage: true, cancellationToken);
     }
 
     public Task<InstallationOperationDto?> GetActiveAsync(InstallationServiceId service, CancellationToken cancellationToken)
     {
         VerifyInstallationService(service);
-        return InvokeAsync(createInstallationClient, (client, token) => client.GetActiveAsync(service, token),
+        return InvokeAsync(createInstallationClient, async (client, token) =>
+            CheckReceipt(await client.GetActiveAsync(service, token), service, activeOnly: true),
             manage: false, cancellationToken);
     }
 
     public Task<InstallationOperationDto?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         InvokeAsync(createInstallationClient, async (client, token) =>
         {
+            if (id == Guid.Empty) return null;
             var operation = await client.GetAsync(id, token);
-            return operation is not null && operation.OperationId == id && IsDatabaseInstallationService(operation.Service) ? operation : null;
+            return InstallationReceipt.Matches(operation, id: id) && IsDatabaseInstallationService(operation.Service) ? operation : null;
         }, manage: false, cancellationToken);
 
     public Task<InstallationOperationDto?> CancelAsync(Guid id, CancellationToken cancellationToken) =>
         InvokeAsync(createInstallationClient, async (client, token) =>
         {
+            if (id == Guid.Empty) return null;
             var operation = await client.GetAsync(id, token);
-            if (operation is null || operation.OperationId != id) return null;
+            if (operation is null || !InstallationReceipt.Matches(operation, id: id)) return null;
             VerifyInstallationService(operation.Service);
             VerifyAccess(manage: true);
             token.ThrowIfCancellationRequested();
-            return await client.CancelAsync(id, token);
+            return CheckReceipt(await client.CancelAsync(id, token), operation.Service, operation.Kind, id);
         }, manage: true, cancellationToken);
 
     public async Task<bool> RequestAuthorizationAsync(InstallationServiceId service, CancellationToken cancellationToken = default)
@@ -94,6 +98,14 @@ internal sealed class ServerDatabaseCapability(AppId appId, IAppPermissionManage
             VerifyAccess(manage: true);
             throw new InstallationAuthorizationException(error.Type.Split('/').Last());
         }
+    }
+
+    private static InstallationOperationDto? CheckReceipt(InstallationOperationDto? value, InstallationServiceId service,
+        InstallationOperationKind? kind = null, Guid? id = null, bool activeOnly = false)
+    {
+        if (value is not null && !InstallationReceipt.Matches(value, service, kind, id, activeOnly))
+            throw new InstallationApiException("installation.operation_unavailable", HttpStatusCode.BadGateway);
+        return value;
     }
 
     private static void VerifyInstallationService(InstallationServiceId service)

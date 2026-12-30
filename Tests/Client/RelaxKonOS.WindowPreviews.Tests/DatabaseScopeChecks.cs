@@ -61,6 +61,27 @@ internal static class DatabaseScopeChecks
         if (operation is null || transport.SubmissionKey != "original-key"
             || await installation.CancelAsync(operation.OperationId, default) is null || transport.Cancels != 1)
             throw new InvalidOperationException("Database installation did not preserve submission and cancellation scope.");
+        transport.Override = operation with { Service = InstallationServiceId.Nginx };
+        await RejectAsync<InstallationApiException>(() => installation.StartAsync(InstallationServiceId.MySql,
+            InstallationOperationKind.Configure, options, "wrong-service", default));
+        await RejectAsync<InstallationApiException>(() => installation.GetActiveAsync(InstallationServiceId.MySql, default));
+        transport.Override = operation with { Kind = InstallationOperationKind.Repair };
+        await RejectAsync<InstallationApiException>(() => installation.StartAsync(InstallationServiceId.MySql,
+            InstallationOperationKind.Configure, options, "wrong-kind", default));
+        transport.Override = operation with { OperationId = Guid.Empty };
+        if (await installation.GetAsync(Guid.Empty, default) is not null
+            || await installation.CancelAsync(Guid.Empty, default) is not null || transport.Cancels != 1)
+            throw new InvalidOperationException("Empty ID allowed a read or cancellation.");
+        transport.Override = operation;
+        foreach (var other in new[] { operation with { Service = InstallationServiceId.PostgreSql },
+                     operation with { Kind = InstallationOperationKind.Install }, operation with { OperationId = Guid.NewGuid() } })
+        {
+            transport.CancelResult = other;
+            await RejectAsync<InstallationApiException>(() => installation.CancelAsync(operation.OperationId, default));
+        }
+        transport.CancelResult = null;
+        transport.Override = null;
+        Console.WriteLine("PASS database capability rejects empty IDs and mismatched start, active and cancellation receipts");
         await scoped.StageCredentialAsync(request, default);
         if (await mysql.StageCredentialAsync(request, default) != HttpStatusCode.Forbidden || transport.MySqlStages != 1 || transport.MySqlReads != 1)
             throw new InvalidOperationException("MySQL scope did not preserve the credential authorization response.");
@@ -128,25 +149,27 @@ internal static class DatabaseScopeChecks
         public string? SubmissionKey { get; private set; }
         public int Cancels { get; private set; }
         private InstallationOperationDto? _operation;
+        public InstallationOperationDto? Override { get; set; }
+        public InstallationOperationDto? CancelResult { get; set; }
 
         public Task<InstallationOperationDto?> StartAsync(InstallationServiceId service, InstallationOperationKind kind,
             object options, string key, CancellationToken cancellationToken)
         {
             SubmissionKey = key;
-            _operation = CreateOperation(Guid.NewGuid(), service);
+            _operation = Override ?? CreateOperation(Guid.NewGuid(), service);
             return Task.FromResult<InstallationOperationDto?>(_operation);
         }
 
         public Task<InstallationOperationDto?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-            Task.FromResult(id == ForeignOperation ? CreateOperation(id, InstallationServiceId.Nginx) : _operation);
+            Task.FromResult(id == ForeignOperation ? CreateOperation(id, InstallationServiceId.Nginx) : Override ?? _operation);
 
         public Task<InstallationOperationDto?> GetActiveAsync(InstallationServiceId service, CancellationToken cancellationToken) =>
-            Task.FromResult(_operation);
+            Task.FromResult(Override ?? _operation);
 
         public Task<InstallationOperationDto?> CancelAsync(Guid id, CancellationToken cancellationToken)
         {
             Cancels++;
-            return Task.FromResult(_operation);
+            return Task.FromResult(CancelResult ?? Override ?? _operation);
         }
 
         private static InstallationOperationDto CreateOperation(Guid id, InstallationServiceId service) =>
