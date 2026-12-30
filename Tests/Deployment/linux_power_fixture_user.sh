@@ -47,8 +47,8 @@ for name in ('relaxkonos.db', 'event-alerts.db', 'security-audit.db'):
 PY
 }
 interrupt() {
-    # Observe os.remove immediately before the one selected unlink. Leave the
-    # release files, user's removal order and all other interpreter calls intact.
+    # Observe a selected unlink for reboot tests or the subsequent directory
+    # flush for block failures. Never change a syscall result.
     mkdir -p hook
     cat >hook/python3 <<'HOOK'
 #!/bin/bash
@@ -69,15 +69,43 @@ def observe(event, args):
     if phase == "database":
         assert target.stat().st_size and target.stat().st_nlink == 1 and target.stat().st_mode & 0o777 == 0o600
         assert (state / "install-manifest.json").is_file()
+    signal()
+    time.sleep(180)
+    os._exit(92)
+
+def signal():
     # Publish the breakpoint atomically in volatile memory only.
     ready = pathlib.Path("/run/rkpower/ready")
     pending = ready.with_suffix(".pending")
     with pending.open("x") as stream:
         stream.write(phase)
     os.rename(pending, ready)
-    time.sleep(180)
-    os._exit(92)
-sys.addaudithook(observe)
+    return ready.parent
+
+if os.getenv("RK_BLOCK_ERROR"):
+    flush = os.fsync
+    def watch(fd):
+        if not os.path.samefile(fd, state) or (state / "server").exists():
+            return flush(fd)
+        if phase == "record" and target.exists():
+            return flush(fd)
+        if phase == "database":
+            assert target.stat().st_size and (state / "install-manifest.json").is_file()
+        else:
+            assert not (state / "install-manifest.json").exists() and not (state / ".purge-sqlite").exists()
+        folder = signal()
+        for _ in range(400):
+            if (folder / "go").exists():
+                try:
+                    return flush(fd)
+                except OSError as error:
+                    (folder / "errno").write_text(str(error.errno))
+                    raise
+            time.sleep(.1)
+        os._exit(91)
+    os.fsync = watch
+else:
+    sys.addaudithook(observe)
 sys.argv[0] = "-"
 exec(compile(sys.stdin.read(), "<installed user purge>", "exec"), {})
 ' "${@:3}"
@@ -88,6 +116,25 @@ HOOK
     # Stabilize the pre-uninstall fixture, including the comparison identity.
     # No fixture sync of the user filesystem occurs at the actual breakpoint.
     sync -f "$HOME"
+    if [[ -n ${RK_BLOCK_ERROR:-} ]]; then
+        sync -f "$state"
+        if RK_POINT=$1 PATH="$HOME/hook:$PATH" "$engine" uninstall --delete-data --confirm-delete-data >failure 2>&1; then
+            exit 96
+        else
+            [[ $? == 66 ]]
+        fi
+        grep -Fq 'Data removal stopped. Inspect remaining data and identity before reinstalling.' failure
+        python3 -I - <<'PY'
+import json, pathlib
+lines = pathlib.Path("failure").read_text().splitlines()
+receipt, = [json.loads(line.split(" ", 1)[1]) for line in lines if line.startswith("uninstall-execution ")]
+assert receipt["succeeded"] is False and not receipt["notExecuted"]
+assert receipt["recoveryMaterialPreserved"] is False
+failure, = receipt["failed"]
+assert failure["stage"] == "CleanPlatformData" and failure["errorCode"] == "uninstall.user_data_failed"
+PY
+        return
+    fi
     RK_POINT=$1 PATH="$HOME/hook:$PATH" "$engine" uninstall --delete-data --confirm-delete-data
     return 93
 }
@@ -101,10 +148,12 @@ case $1 in
         interrupt database
         ;;
     database)
-        [[ -s $state/.purge-sqlite && ! -e $state/server && ! -e $data/server ]]
+        [[ -s $state/.purge-sqlite && ! -e $data/server ]]
+        [[ -n ${RK_BLOCK_ERROR:-} || ! -e $state/server ]]
         install_candidate
         [[ ! -e $state/.purge-sqlite && $(identity) == "$(cat original)" ]]
         probe check
+        if [[ -n ${RK_BLOCK_ERROR:-} ]]; then touch /run/rkpower/recovered; fi
         interrupt record
         ;;
     record)

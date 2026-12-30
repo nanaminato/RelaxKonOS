@@ -44,6 +44,11 @@ if [[ -f /mnt/user.sh ]]; then
     [[ $(findmnt -n -o FSTYPE /run) == tmpfs && ! -e /run/rkpower ]]
     install -d -m 700 -o 1100 -g 1100 /run/rkpower
     report "begin LinuxUser $step"
+    if [[ -f /mnt/fault.sh ]]; then
+        [[ $step == initial && ! -e /mnt/cut.id ]]
+        source /mnt/fault.sh
+        exit 0
+    fi
     setpriv --reuid=1100 --regid=1100 --clear-groups env -i PATH=/usr/bin:/usr/sbin HOME="$home" \
         bash /mnt/user.sh "$step" &
     child=$!

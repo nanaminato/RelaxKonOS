@@ -23,7 +23,7 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def create(directory, image, bundle, sha, user, cut_id):
+def create(directory, image, bundle, sha, user, cut_id, block_error):
     assert checksum(bundle) == sha and re.fullmatch("[a-f0-9]{64}", sha)
     signatures = {name: value for value, name in (row.split() for row in (image/"sha256").read_text().splitlines())}
     for name in ("boot.img", "disk.gz"):
@@ -42,6 +42,9 @@ def create(directory, image, bundle, sha, user, cut_id):
     if user:
         user_test = Path(__file__).with_name("linux_power_fixture_user.sh").read_bytes().replace(b"\r\n", b"\n")
         iso.add_fp(io.BytesIO(user_test), len(user_test), iso_path="/USER.SH;1")
+    if block_error:
+        fault = Path(__file__).with_name("linux_power_fixture_fault.sh").read_bytes().replace(b"\r\n", b"\n")
+        iso.add_fp(io.BytesIO(fault), len(fault), iso_path="/FAULT.SH;1")
     iso.write(str(directory/"boot.iso"))
     iso.close()
 
@@ -104,16 +107,20 @@ def main():
     parser.add_argument("bundle", type=Path)
     parser.add_argument("sha")
     parser.add_argument("--user", action="store_true", help="Test LinuxUser instead of LinuxSystem")
-    parser.add_argument("--confirm-two-hard-power-cuts", action="store_true",
-                        help="Allow two abrupt power losses only on the newly created disposable disk")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--block-error", action="store_true", help="Fail LinuxUser state writes on a guest RAM disk")
+    mode.add_argument("--confirm-two-hard-power-cuts", action="store_true",
+                      help="Allow two abrupt power losses only on the newly created disposable disk")
     parser.add_argument("--vmrun", required=True, type=Path)
     args = parser.parse_args()
+    if args.block_error and not args.user:
+        parser.error("--block-error requires --user")
     directory = args.directory.absolute()
     if (not __debug__ or directory.exists() or directory.resolve() != directory or
             not re.fullmatch(r"test-[a-zA-Z0-9]+", directory.name)):
         raise ValueError("Expected an unused test directory")
     cut_id = secrets.token_hex(16) if args.confirm_two_hard_power_cuts else None
-    vm = create(directory, directory.parent, args.bundle, args.sha, args.user, cut_id)
+    vm = create(directory, directory.parent, args.bundle, args.sha, args.user, cut_id, args.block_error)
     disk = (directory/"guest-flat.vmdk").stat()
     print("PASS prepared new isolated guest with verified server archive and private disk", flush=True)
     print("Mode", "LinuxUser" if args.user else "LinuxSystem", "archive", args.sha, flush=True)
@@ -172,6 +179,8 @@ def main():
     serial = directory/"serial.log"
     boots = set()
     points = [f"CUT {point} {cut_id}" if cut_id else "SHUTDOWN " + point for point in ("database", "record")]
+    if args.block_error:
+        points = []
     for phase, target in enumerate([*points, "DONE"], 1):
         if running() or serial.exists():
             raise RuntimeError("Fixture was not cold")
@@ -193,7 +202,7 @@ def main():
                     if re.fullmatch(r"Boot [0-9a-f-]{36}", row):
                         boots.add(row)
                         print("PASS cold boot", phase, flush=True)
-                    elif row.startswith(("PASS ", "SHUTDOWN ", "FAIL ", "DONE", "offline ", "begin ")):
+                    elif row.startswith(("PASS ", "SHUTDOWN ", "FAIL ", "DONE", "offline ", "begin ", "state directory fsync ")):
                         print(row[:152], flush=True)
                     if row.startswith("FAIL "):
                         raise RuntimeError("Guest check failed")
@@ -203,7 +212,17 @@ def main():
                 if target in rows:
                     if len(boots) != phase:
                         raise RuntimeError("Boot identity mismatch")
-                    if cut_id and phase < 3:
+                    if args.block_error:
+                        expected = ["offline disk verified", "begin LinuxUser initial",
+                                    "PASS isolated ext4 on guest tmpfs",
+                                    "PASS database block write failed and uninstall stopped",
+                                    "PASS recovered identity and three SQLite markers after remount",
+                                    "PASS record block write failed and uninstall stopped",
+                                    "PASS refused incomplete identity after remount, record unchanged", "DONE"]
+                        if [row for row in rows if row in expected] != expected:
+                            raise RuntimeError("Missing or unexpected fault checkpoints")
+                        check_fixture("serial.log")
+                    elif cut_id and phase < 3:
                         if (rows[-1] != target or rows.count(target) != 1 or "offline disk verified" not in rows
                                 or "reboot: Power down" in text):
                             raise RuntimeError("Unexpected power checkpoint")
@@ -228,6 +247,9 @@ def main():
         else:
             print("PASS guest shutdown", phase, flush=True)
         serial.rename(directory/f"boot-{phase}.log")
+    if args.block_error:
+        print("PASS two block errors on guest RAM disk, orderly shutdown, fixture stopped")
+        return
     kind = "hard power cuts" if cut_id else "orderly restarts"
     print(f"PASS verified both {kind} across three distinct boots; fixture stopped")
 
