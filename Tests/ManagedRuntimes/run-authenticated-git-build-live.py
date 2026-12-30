@@ -53,13 +53,13 @@ def run(root, server, pam_fixture, commit):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     key = secrets.token_hex(16)
 
-    def request(path, token=None, body=None, expected=200, timeout=6, *, origin=base):
-        headers = {"Idempotency-Key": key}
+    def request(path, token=None, body=None, expected=200, timeout=6, *, origin=base, method=None, request_key=key):
+        headers = {"Idempotency-Key": request_key}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         if body is not None:
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(origin + path, headers=headers, data=body)
+        req = urllib.request.Request(origin + path, headers=headers, data=body, method=method)
         try:
             with opener.open(req, timeout=timeout) as reply:
                 assert reply.status == expected, f"Unexpected HTTP {reply.status} at {path}"
@@ -212,6 +212,20 @@ def run(root, server, pam_fixture, commit):
             docker_request(lookup, expected=404)
             assert not volume_exists() and request(receipt_route, token)["state"] == "running"
             print("PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume")
+            deployments = "/api/v1.0/application-deployments/"
+            apps = deployments + "applications"
+            definition = dict(name="git-" + secrets.token_hex(5), sourceKind="image", workloadKind="worker",
+                              readinessLevel="process", healthCheckPath=None, configuration=[])
+            app = request(apps, token, json.dumps(definition).encode(), request_key=secrets.token_hex(16))
+            app_path = apps + "/" + app["id"]
+            image = f"relaxkonos-git:build-{operation.replace('-', '')}"
+            deploy = json.dumps(dict(source=dict(imageReference=image, gitBuildId=operation),
+                                     expectedUpdatedAt=app["updatedAt"], confirmed=True)).encode()
+            deploy_key = secrets.token_hex(16)
+            refused = request(app_path + "/deploy", token, deploy, 409, request_key=deploy_key)
+            assert refused["problemCode"] == "application-deployment.resource_conflict"
+            assert request(app_path + "/operations", token) == [] and request(receipt_route, token)["state"] == "running"
+            print("PASS Git fetch allows definition, refuses deploy with 409 and empty history")
             (root / "release-fetch").touch()
             def terminal():
                 receipt = request(receipt_route, token)
@@ -230,8 +244,31 @@ def run(root, server, pam_fixture, commit):
             assert docker_request(volumes + "apply", apply) == created and not volume_exists()
             print(f"PASS AUTHENTICATED Docker {created['operationId']} original review created volume, "
                   f"{removed['operationId']} removed it, replay did not recreate it")
-            image = f"relaxkonos-git:build-{operation.replace('-', '')}"
             assert receipt["imageReference"] == image
+
+            def finish(accepted):
+                result = request(deployments + "operations/" + accepted["operationId"], token)
+                if result["state"].lower() in ("queued", "running"):
+                    return None
+                if result["state"].lower() != "succeeded":
+                    raise RuntimeError(f"Deployment {result['stage']} {result.get('problemCode')} {result.get('recoveryProblemCode')}")
+                return result
+
+            accepted = request(app_path + "/deploy", token, deploy, 202, request_key=deploy_key)
+            activated = wait(process, lambda: finish(accepted), "Git image deployment")
+            deployed = request(app_path, token)["application"]
+            active_id = deployed["containerId"]
+            assert deployed["currentRevisionId"] == activated["targetRevisionId"]
+            assert docker("inspect", "--format", "{{.State.Running}} {{.Image}}", active_id) == "true " + receipt["imageId"]
+            assert request(app_path + "/deploy", token, deploy, 202, request_key=deploy_key)["operationId"] == accepted["operationId"]
+            assert len(request(app_path + "/operations", token)) == 1
+            print(f"PASS Git image activated by original key, operation {accepted['operationId']} native image ID matches, one record")
+            delete = json.dumps(dict(confirmed=True, deleteVolumes=False)).encode()
+            retired = request(app_path, token, delete, 202, method="DELETE", request_key=secrets.token_hex(16))
+            wait(process, lambda: finish(retired), "Git worker removal")
+            assert active_id not in docker("ps", "-aq", "--no-trunc").splitlines()
+            assert docker("image", "inspect", "--format", "{{.Id}}", image) == receipt["imageId"]
+            print(f"PASS application removed {retired['operationId']} without removing original Git image")
             subprocess.run([env["MB03_DOCKER"], "image", "rm", image], check=True, stdout=subprocess.DEVNULL)
             assert other.poll() is None and process.poll() is None
             print(f"PASS two authenticated Core processes Git={process.pid} Docker={other.pid}, "

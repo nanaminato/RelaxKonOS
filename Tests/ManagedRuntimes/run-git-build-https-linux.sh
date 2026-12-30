@@ -60,9 +60,11 @@ mkdir "$DOCKER_CONFIG"
 printf '{}\n' > "$root/daemon.json"
 storage_driver=vfs
 if [[ -n $tests ]]; then storage_driver=overlay2; fi
+bridge=(--bridge none)
+if [[ -n $server ]]; then bridge=(--bip 172.29.62.1/24); fi
 dockerd --config-file "$root/daemon.json" --host "$DOCKER_HOST" --pidfile "$root/docker.pid" \
     --data-root "$root/data" --exec-root "$root/exec" --storage-driver "$storage_driver" --exec-opt native.cgroupdriver=cgroupfs \
-    --bridge none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false > "$root/daemon.log" 2>&1 &
+    "${bridge[@]}" --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false > "$root/daemon.log" 2>&1 &
 daemon_pid=$!
 for attempt in $(seq 1 100); do
     if [[ $(docker info --format '{{.DockerRootDir}}' 2>/dev/null) == "$root/data" ]]; then break; fi
@@ -99,6 +101,11 @@ if [[ -n $tests ]]; then
     if [[ -n $server ]]; then
         git -C "$root/source" checkout -qb authenticated "$expected"
         printf 'authenticated witness\n' > "$root/source/marker.txt"
+        # The real deployment needs a runnable image. Keep the build offline.
+        file /usr/bin/busybox | grep -q 'statically linked'
+        cp /usr/bin/busybox "$root/source/busybox"
+        git -C "$root/source" add busybox
+        printf 'COPY busybox /busybox\nENTRYPOINT ["/busybox","sleep","3600"]\n' >> "$root/source/Dockerfile"
         commit 'Authenticated build context'
         authenticated_commit=$(git -C "$root/source" rev-parse HEAD)
     fi
