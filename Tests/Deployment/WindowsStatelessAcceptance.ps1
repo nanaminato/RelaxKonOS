@@ -5,6 +5,7 @@ param(
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseNginxStorageOnly,
+    [switch] $ExerciseGitStorageOnly,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExercisePartialDataOnly,
     [switch] $ExercisePartialDatabaseOnly,
@@ -107,7 +108,7 @@ $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
 $personalTunnel = $Mode -eq 'windowsUser' -and $ExerciseTunnelUninstallOnly
 $personalCertificate = $Mode -eq 'windowsUser' -and $ExerciseCertificateUninstallOnly
 $personalRecords = $personalCertificate -or $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
-    $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
+    $personalBackup -or ($Mode -eq 'windowsUser' -and ($ExerciseBookmarkUninstallOnly -or $ExerciseGitStorageOnly))
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
     throw 'Owner credentials are only used by personal record removal cases.'
 }
@@ -115,12 +116,12 @@ if ($TabletRecords -and ($Mode -ne 'windowsSystem' -or
     !($ExerciseBackupRemoteBatchOnly -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid))) {
     throw 'Expected a Windows system tablet record review.'
 }
-$useHttps = $TabletRecords -or $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly -or $personalRecords
+$useHttps = $ExerciseGitStorageOnly -or $TabletRecords -or $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly -or $personalRecords
 if ($useHttps) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
 }
-$exerciseRecords = $certificateExercise -or $exerciseDeployment -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+$exerciseRecords = $ExerciseGitStorageOnly -or $certificateExercise -or $exerciseDeployment -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
 if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalRecords) -or $PSVersionTable.PSVersion.Major -lt 7 -or
@@ -283,7 +284,7 @@ function Read-Identity {
 function Install-Candidate {
     $tls = if ($useHttps) { 'self-signed' } else { 'none' }
     # The app validates the IP SAN even after reviewing the self-signed leaf.
-    $identities = if ($TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly -or $personalRecords) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    $identities = if ($ExerciseGitStorageOnly -or $TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly -or $personalRecords) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
     if ($useHttps) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -1415,6 +1416,82 @@ function Open-RecordFixtureClient {
     foreach ($key in $headers.Keys) { $client.DefaultRequestHeaders.Add($key, [string]$headers[$key]) }
     return $client
 }
+function Test-GitBuildStorage {
+    $ledger = Join-Path $data 'server\custom-git\builds.json'
+    $route = 'git/builds/credentials'
+    $flags = @{RemoveData=$true;ConfirmRemoveData=$true}
+    $reason = 'purge-blocked retained=git.credentials. Data was preserved.'
+    function Restart-GitFixture([switch] $Custom) {
+        $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
+        $bytes = [IO.File]::ReadAllBytes($config)
+        $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
+        if ($settings.ContainsKey('GitBuilds')) { throw 'Unexpected initial Git configuration.' }
+        if ($personalRecords) {
+            Assert-TestListener
+            . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
+            Stop-PersonalServer $program $data -Drain
+        } else { Stop-Service RelaxKonOSServer }
+        try {
+            if ($Custom) {
+                $settings.GitBuilds = @{RootDirectory='data/custom-git'}
+                [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Depth 40 -Compress))
+            }
+            if ($personalRecords) { Start-PersonalServer $program $data } else { Start-Service RelaxKonOSServer }
+            for ($i=0; $i -lt 60; $i++) {
+                try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+            }
+            Assert-Health
+        } finally { if ($Custom) { [IO.File]::WriteAllBytes($config, $bytes) } }
+        $headers.Clear()
+        Invoke-BookmarkTest $route '' 401 GET
+        $body = @{identifier=$accountName; password=$credential.GetNetworkCredential().Password; deviceName='Git storage'; clientPlatform='windows'; clientVersion='1.0.0'}
+        $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+        if (!$login.tokens.accessToken -or $login.assignedRole -ne 'controller') { throw 'Missing Git controller.' }
+        $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
+        $login.user.id
+    }
+    function Assert-GitStorage {
+        Assert-Blocked $flags $reason
+        if ((Get-FileHash -LiteralPath $ledger).Hash -cne $stamp) { throw 'Git ledger changed during refusal.' }
+        $again = Read-Identity
+        for ($i=0; $i -lt $original.Count; $i++) {
+            if ($original[$i] -cne $again[$i]) { throw 'Retained identity changed.' }
+        }
+    }
+
+    if (Test-Path -LiteralPath (Split-Path -Parent $ledger)) { throw 'Expected empty Git storage.' }
+    $subject = Restart-GitFixture -Custom
+    if (@(Invoke-BookmarkTest $route '' 200 GET | ConvertFrom-Json).Count) { throw 'Unexpected existing Git credentials.' }
+    $value = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(40))
+    $created = Invoke-BookmarkTest $route (@{name='fixture';token=$value} | ConvertTo-Json -Compress) | ConvertFrom-Json
+    $raw = [IO.File]::ReadAllText($ledger)
+    $saved = ($raw | ConvertFrom-Json).credentials
+    if (!$created.id -or $created.name -cne 'fixture' -or $saved.Count -ne 1 -or !$saved[0].protectedToken -or
+        $saved[0].owner -ne $subject -or $saved[0].id -ne $created.id -or $raw.Contains($value)) { throw 'Unexpected Git credential storage.' }
+    $stamp = (Get-FileHash -LiteralPath $ledger).Hash
+    if ((Restart-GitFixture) -ne $subject -or @(Invoke-BookmarkTest $route '' 200 GET | ConvertFrom-Json).Count) {
+        throw 'Reset exposed previous Git storage or account changed.'
+    }
+    Assert-GitStorage
+    Write-Output "PASS $modeLabel protected Git build credential blocked purge before shutdown after config reset"
+    $retained = Invoke-Removal @{}
+    if ($personalRecords) { Assert-PersonalRecordRemoval $retained $false @() }
+    Install-Candidate
+    if ((Restart-GitFixture -Custom) -ne $subject) { throw 'Git owner changed after reinstall.' }
+    $reopened = @(Invoke-BookmarkTest $route '' 200 GET | ConvertFrom-Json)
+    if ($reopened.Count -ne 1 -or $reopened[0].id -ne $created.id) { throw 'Missing original Git credential.' }
+    Assert-GitStorage
+    Write-Output "PASS $modeLabel original Git build owner, credential ID, installation identity, keys and ledger after reinstall"
+    $null = Restart-GitFixture
+    $copy = "$outside-builds.json"
+    [IO.File]::Move($ledger,$copy)
+    $purged = Invoke-Removal $flags
+    if ($personalRecords) { Assert-PersonalRecordRemoval $purged $true @() }
+    if ((Test-Path -LiteralPath $data) -or (Get-FileHash -LiteralPath $copy).Hash -cne $stamp) { throw 'Unexpected final purge.' }
+    Remove-Item -LiteralPath $outside,$copy
+    Write-Output "PASS $modeLabel final purge only after transferring Git fixture, outside copy intact"
+}
+
 function Test-CustomNginxStorage {
     Import-AcceptanceSqlite
     $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -4080,7 +4157,7 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
-        if ($nginxClient -or $TabletRecords -or ($personalRecords -and !$ExerciseBookmarkUninstallOnly)) {
+        if ($ExerciseGitStorageOnly -or $nginxClient -or $TabletRecords -or ($personalRecords -and !$ExerciseBookmarkUninstallOnly)) {
             $http = Open-RecordFixtureClient
             try {
                 $payload = if ($Json) { $Json } else { $null }
@@ -4128,6 +4205,10 @@ if ($exerciseRecords) {
                 -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
             $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
             if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
+        }
+        if ($ExerciseGitStorageOnly) {
+            Test-GitBuildStorage
+            return
         }
         if ($exerciseNginx) {
             Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account
