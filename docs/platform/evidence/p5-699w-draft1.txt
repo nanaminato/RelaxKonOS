@@ -1,0 +1,19 @@
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS WindowsSystem inbound online delete of a disabled access record, bare request and rotated revision refusal
+PASS WindowsSystem online draft removal by configuration revision preserved siblings, both access records and certificate reference after stale and linked rejection
+PASS WindowsSystem referenced draft, stale and altered draft review refused with linked certificate protected
+PASS WindowsSystem enabled access record, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem pinned TLS leaf and private Android loopback
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS WindowsSystem Android inbound manager revoked and superseded codes blocked before stop
+PASS WindowsSystem stage six selected only the reviewed inbound ID
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem inbound draft receipt, revision advanced, sibling and both credentials preserved, certificate intact and released
+PASS WindowsSystem released test certificate removed only by separate confirmed operation
+PASS WindowsSystem nonempty, stale, altered, unconfirmed and reused retirement denied, empty ledger retired after independent record removals
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt
+PASS WindowsSystem retired receipt, draft receipt and original operation ID survived reinstall without recreating live state
+PASS WindowsSystem disposed isolated inbound fixtures through product retirement and final platform purge
+PASS temporary ADB and SSH forwarding closed

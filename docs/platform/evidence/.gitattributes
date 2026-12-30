@@ -736,3 +736,5 @@ p5-697-principal1.txt -text whitespace=cr-at-eol
 p5-699w-principal1.txt -text whitespace=cr-at-eol
 p5-697-subscription1.txt -text whitespace=cr-at-eol
 p5-699w-subscription1.txt -text whitespace=cr-at-eol
+p5-697-draft1.txt -text whitespace=cr-at-eol
+p5-699w-draft1.txt -text whitespace=cr-at-eol
