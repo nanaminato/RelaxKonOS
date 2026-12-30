@@ -750,3 +750,5 @@ p5-708-tunnel-profile1.txt -text whitespace=cr-at-eol
 p5-708-tunnel-definition1.txt -text whitespace=cr-at-eol
 p5-708-proxy1.txt -text whitespace=cr-at-eol
 p5-708-proxy-retained1.txt -text whitespace=cr-at-eol
+p5-705-deployment2.txt -text whitespace=cr-at-eol
+p5-706-deployment1.txt -text whitespace=cr-at-eol
