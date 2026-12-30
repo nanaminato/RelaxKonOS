@@ -1,0 +1,4 @@
+PASS new Linux Nginx storage recorded empty, original proof and site retained across reinstall
+PASS linked, writable or altered proof and absent or substituted storage refused
+PASS preexisting empty and populated storage not adopted, symbolic parent refused
+PASS isolated root and temporary files removed
