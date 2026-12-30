@@ -145,10 +145,10 @@
     <string name="volume_unknown">Result unverified. Reopen retained volumes to check the receipt. Do not repeat deletion.</string>
     <string name="volume_done">Volume deleted.</string>
     <string name="volume_rejected">The engine rejected deletion.</string>
-    <string name="catalog_grant">Authorize removal during system uninstall</string>
-    <string name="catalog_grant_confirm">Allow the system uninstaller to permanently remove %1$s (%2$s), %3$d revisions and %4$d secret versions? This cannot be undone. Docker volumes (%5$d) and separate backups will be kept.</string>
+    <string name="catalog_grant">Authorize removal during uninstall</string>
+    <string name="catalog_grant_confirm">Allow the uninstaller to permanently remove %1$s (%2$s), %3$d revisions and %4$d secret versions? This cannot be undone. Docker volumes (%5$d) and separate backups will be kept.</string>
     <string name="catalog_grant_note">Instance %1$s, plan %2$s. Before %3$s, give this code to the server uninstaller using Linux --deployment-authorization or Windows -DeploymentAuthorization. Keep this dialog open. Do not store or share the code. Closing attempts revocation.</string>
-    <string name="catalog_grant_failed">Unable to authorize removal. Check system installation mode, default storage, instance state and control access.</string>
+    <string name="catalog_grant_failed">Unable to authorize removal. Check installation mode, storage registration, instance state and control access.</string>
     <string name="catalog_removal_confirm">Remove %1$s (%2$s), including %3$d revisions and %4$d secret versions? This cannot be undone. Docker volumes (%5$d) and separate backups will be kept.</string>
     <string name="catalog_removal_receipt">Check removal receipt</string>
     <string name="catalog_removal_unknown">Removal is unverified. Check the receipt before trying again.</string>

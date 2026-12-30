@@ -143,10 +143,10 @@
     <string name="volume_unknown">结果尚未核实。请重新打开保留卷列表查看回执，勿重复删除。</string>
     <string name="volume_done">卷已删除。</string>
     <string name="volume_rejected">引擎拒绝删除。</string>
-    <string name="catalog_grant">授权系统版卸载时销毁</string>
-    <string name="catalog_grant_confirm">允许系统版卸载器永久销毁 %1$s（%2$s）、%3$d 个修订及 %4$d 个秘密版本？执行后无法撤销。保留 %5$d 个 Docker 卷和独立备份。</string>
+    <string name="catalog_grant">授权卸载时销毁</string>
+    <string name="catalog_grant_confirm">允许卸载器永久销毁 %1$s（%2$s）、%3$d 个修订及 %4$d 个秘密版本？执行后无法撤销。保留 %5$d 个 Docker 卷和独立备份。</string>
     <string name="catalog_grant_note">实例 %1$s，计划 %2$s。请在 %3$s 前将授权码交给服务器卸载脚本，使用 Linux --deployment-authorization 或 Windows -DeploymentAuthorization。请保持此窗口打开，不要保存或分享授权码。关闭时会尝试撤销。</string>
-    <string name="catalog_grant_failed">无法签发授权。请检查系统版安装模式、默认存储目录、实例状态和控制权。</string>
+    <string name="catalog_grant_failed">无法签发授权。请检查安装模式、目录登记、实例状态和控制权。</string>
     <string name="catalog_removal_confirm">永久删除 %1$s（%2$s）及其 %3$d 个修订、%4$d 个密钥版本？此操作无法撤销。保留 %5$d 个 Docker 命名卷和独立备份。</string>
     <string name="catalog_removal_receipt">查询删除回执</string>
     <string name="catalog_removal_unknown">尚未核实删除结果，请先查询回执。</string>

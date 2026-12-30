@@ -143,10 +143,10 @@
     <string name="volume_unknown">結果は未確認です。保持ボリューム一覧を開き直し、記録を確認してください。削除を繰り返さないでください。</string>
     <string name="volume_done">ボリュームを削除しました。</string>
     <string name="volume_rejected">エンジンが削除を拒否しました。</string>
-    <string name="catalog_grant">システム版のアンインストール時に削除を許可</string>
-    <string name="catalog_grant_confirm">システム版のアンインストール時に %1$s（%2$s）とリビジョン %3$d 件、シークレットのバージョン %4$d 件の完全な削除を許可しますか？実行後は元に戻せません。Docker ボリューム %5$d 個と個別のバックアップは保持されます。</string>
+    <string name="catalog_grant">アンインストール時に削除を許可</string>
+    <string name="catalog_grant_confirm">アンインストール時に %1$s（%2$s）とリビジョン %3$d 件、シークレットのバージョン %4$d 件の完全な削除を許可しますか？実行後は元に戻せません。Docker ボリューム %5$d 個と個別のバックアップは保持されます。</string>
     <string name="catalog_grant_note">インスタンス %1$s、計画 %2$s。%3$s までにサーバーのアンインストーラーに Linux --deployment-authorization または Windows -DeploymentAuthorization でコードを渡してください。この画面を開いたままにし、コードを保存または共有しないでください。閉じると取り消しを試みます。</string>
-    <string name="catalog_grant_failed">許可できません。システム版、既定の保存先、インスタンスの状態と操作権限を確認してください。</string>
+    <string name="catalog_grant_failed">許可できません。インストールモード、保存先の登録、インスタンスの状態と操作権限を確認してください。</string>
     <string name="catalog_removal_confirm">%1$s（%2$s）とリビジョン %3$d 件、シークレットのバージョン %4$d 件を完全に削除しますか？元に戻せません。Docker ボリューム %5$d 個と個別のバックアップは保持されます。</string>
     <string name="catalog_removal_receipt">削除結果を照会</string>
     <string name="catalog_removal_unknown">削除を確認できません。先に削除結果を照会してください。</string>

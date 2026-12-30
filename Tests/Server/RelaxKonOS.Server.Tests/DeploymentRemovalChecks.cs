@@ -244,6 +244,7 @@ internal static class DeploymentRemovalChecks
         var compose = "cps-" + code[4..];
         Check(ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(code)
             && !ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(code.ToUpperInvariant())
+            && OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.WindowsUser)
             && !OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.LinuxUser)
             && !OfflineBusinessRemoval.ValidSelection(code + "," + code, ServerInstallMode.WindowsSystem)
             && !OfflineBusinessRemoval.ValidSelection(code + "," + compose, ServerInstallMode.WindowsSystem)

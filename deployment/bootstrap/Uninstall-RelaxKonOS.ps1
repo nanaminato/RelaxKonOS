@@ -110,7 +110,7 @@ if ($ComposeAuthorizations) {
     }
 }
 if ($DeploymentAuthorization) {
-    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+    if ($ResumePlan -or $RemoveData -or
         $DeploymentAuthorization -cnotmatch '\Adpl-[0-9a-f]{32}-[0-9a-f]{64}\z') {
         throw 'Invalid retained deployment approval or uninstall mode.'
     }

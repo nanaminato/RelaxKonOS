@@ -269,8 +269,8 @@ public static class ApplicationDeploymentEndpoints
         {
             http.Response.Headers.CacheControl = "no-store";
             http.Response.Headers["Referrer-Policy"] = "no-referrer";
-            return (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
-                http.RequestServices.GetService<IServerModeResolver>()?.Mode == RelaxKonOS.Protocol.Common.ServerMode.System
+            // ApplicationDeployments already excludes Linux personal installations.
+            return OperatingSystem.IsLinux() || OperatingSystem.IsWindows()
                 ? http.RequestServices.GetService<BusinessUninstall>() : null;
         }
 

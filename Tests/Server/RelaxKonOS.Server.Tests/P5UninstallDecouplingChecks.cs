@@ -375,14 +375,17 @@ internal static class P5UninstallDecouplingChecks
             Personal([bookmarks, history, ..backups[..15], Code("cps")]) && Personal(Code("cps")) &&
             !Personal([..backups, Code("cps")]) && !Personal(Code("cps"), Code("bdf")) &&
             !Personal(Code("cps"), Code("cps", nonce: 'b')) &&
-            selection.Except([bookmarks, history, Code("bdf"), Code("cps")]).All(code =>
+            Personal([bookmarks, history, ..backups[..14], Code("cps"), Code("dpl")]) &&
+            !Personal([..backups, Code("dpl")]) && !Personal(Code("dpl"), Code("dpl", 2)) &&
+            !Personal(Code("dpl"), Code("cps")) &&
+            selection.Except([bookmarks, history, Code("bdf"), Code("cps"), Code("dpl")]).All(code =>
                 !Personal(code) && !Personal(code, backups[0]) && !Personal(backups[0], code)) &&
             !OfflineBusinessRemoval.ValidSelection(bookmarks, (ServerInstallMode)99),
-            "Windows personal uninstall permits only browser data, definition backups and Compose sources in order.");
+            "Windows personal uninstall permits browser data, backups, Compose sources and one retained instance in order.");
         var full = Enumerable.Range(1, 16).Select(i => Code("sub", i)).ToArray();
         TestAssert.Assert(Accepted([bookmarks, history, ..full[..15], Code("dpl")]) &&
             !Accepted([..full, Code("dpl")]) && !OfflineBusinessRemoval.ValidSelection(Code("dpl"), ServerInstallMode.LinuxUser),
-            "Deployment selection must consume one system-only record slot.");
+            "Deployment selection consumes one record slot and excludes Linux personal mode.");
         TestAssert.Assert(Accepted([bookmarks, history, ..full]) && !Accepted([..full, Code("crt")]) &&
             !Accepted(Code("inc"), Code("inp", 2)) && !Accepted(Code("inp"), Code("ins", 2)) && !Accepted(Code("prf"), "") &&
             !OfflineBusinessRemoval.ValidSelection(Code("sub"), ServerInstallMode.LinuxUser), "Incorrect record count or installation mode.");

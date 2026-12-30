@@ -103,8 +103,15 @@ $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$code,$deployment" -or ($businessTargets -join ',') -cne "$target,$expected") {
     throw 'Unexpected retained deployment handoff order.'
 }
+$personal = & $select -Mode windowsUser -DeploymentAuthorization $deployment -ComposeAuthorizations $code -BackupAuthorizations $previous
+if ($personal.Selection -cne "$previous,$code,$deployment" -or ($personal.Targets -join ',') -cne "$prior,$target,$expected") {
+    throw 'Wrong Windows personal deployment order.'
+}
 foreach ($bad in @(
-    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('a'*32))},
+    @{Mode='windowsUser'; RemoveData=$true}, @{Mode='windowsUser'; ResumePlan=('uplan-' + ('a'*32))},
+    @{Mode='windowsUser'; ComposeAuthorizations=($projects -join ',')},
+    @{Mode='windowsUser'; DeploymentAuthorization="$deployment,$deployment"},
+    @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('a'*32))},
     @{DeploymentAuthorization=$deployment.ToUpperInvariant()}, @{DeploymentAuthorization="$deployment,$deployment"},
     @{DeploymentAuthorization=$code}, @{ProxyAuthorizations=($profiles -join ',')}
 )) {
@@ -119,7 +126,7 @@ Assert-PlanReceipt $receipt $plan $steps 3
 $receipt.completed[1].targetId = $prior
 try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Substituted deployment accepted.' }
 catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
-Write-Output 'PASS Windows retained deployment system-only selection, order, shared limit and exact stage six receipt'
+Write-Output 'PASS Windows retained deployment personal and system selection, order, shared limit and exact stage six receipt'
 
 $leaf = "crt-$index-" + ('d'*64)
 $expected = "certificates.leaves.$index"
