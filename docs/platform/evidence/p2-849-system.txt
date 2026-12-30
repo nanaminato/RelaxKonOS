@@ -1,0 +1,30 @@
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:52974.
+Health check passed.
+Installation completed. http://127.0.0.1:52974
+PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved
+PASS WindowsSystem reload still Running after successor started with old worker serving a throttled download
+PASS WindowsSystem Helper blocked leaf and private key writers while both worker generations existed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem changed certificate bytes kept original operation pending across Core restart and retry, same live leaf
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem reload b6706595-ab9b-4a5f-89bf-264ae5c20d80 succeeded after drain with original SCM host and master, new worker, old HTTP fixture and changed route 404 to 200
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:52974.
+Health check passed.
+Installation completed. http://127.0.0.1:52974
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:52974.
+Health check passed.
+Installation completed. http://127.0.0.1:52974
+The data directory was removed.
+Uninstallation completed.
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem Nginx tracked TLS reload recovery exercise complete

@@ -1,0 +1,20 @@
+--webserver-only
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Current Nginx selection and certificate deployment checks passed.
+PASS missing or rejected Nginx runtime evidence never reports stopped
+Web-server checks passed.
+--certificate-binding-only
+PASS detached TLS binding preserved shared material, non-ACME and stale renewal denied.
+PASS certificate missing and malformed key, mismatched index, manual and automatic renewal denied.
+PASS CERTIFICATE HTTP RECEIPT DRAIN: operation=62fda02d-9c19-4c19-9e47-00a63e27e793
+PASS CERTIFICATE ORDER OBSERVATION DRAIN: original 07235b42-3247-441e-9255-68f2c8c9e23c, one lease through task, response and cleanup
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS certificate unknown entries, hard link, Nginx key and chain drift retained Kestrel and material
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
+Certificate binding, live facts, and deployment replay checks passed.
+--windows-personal-mode-only
+Personal owner administrator, paired-device authorization, alias isolation and in-process file checks passed.
+Windows personal capabilities and current-account isolation checks passed.
+--current-nginx-only
+Current Nginx selection and certificate deployment checks passed.

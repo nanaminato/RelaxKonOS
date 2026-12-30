@@ -1,0 +1,21 @@
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS Windows Nginx TLS reload pins nested includes, content and identity, blocks writers and unapproved paths.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks
+PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed
+PASS Windows publication recovery requires original successful reload proof, live generation and exact candidate graph
+PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint
+PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss
+PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup
+PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.

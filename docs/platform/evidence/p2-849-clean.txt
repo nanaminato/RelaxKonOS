@@ -1,0 +1,3 @@
+PASS independent Nginx host matched 390 package files, test services accounts and profiles absent
+PASS nanami system services, platform files and data absent, independent test host removed
+PASS nanami system services, platform files and data absent, independent test host and verified staging removed
