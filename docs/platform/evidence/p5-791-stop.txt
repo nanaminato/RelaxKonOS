@@ -1,0 +1,10 @@
+task Ready result 1
+program=True data=True helper=True services=1
+PASS WindowsUser backup-recovery protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsUser locked ciphertext blocked program removal after one committed retirement
+FAIL RuntimeException line 1403
+FRAME WindowsStatelessAcceptance.ps1 1403
+FRAME WindowsStatelessAcceptance.ps1 4592
+FRAME interactive.ps1 8
+EVENT Unexpected

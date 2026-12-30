@@ -1,0 +1,10 @@
+task Ready result 0
+program=False data=False helper=False services=0
+PASS WindowsUser resumed first interrupted run without key, matching committed receipt and ciphertext gone, original Helper running
+PASS WindowsUser backup-recovery protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsUser locked ciphertext blocked program removal after one committed retirement
+PASS WindowsUser startup without key completed original backup receipt, removed pending ciphertext and refused replay
+PASS WindowsUser same identity, receipt and source after reinstall without recovery key, purge still blocked
+PASS WindowsUser isolated fixture handoff and confirmed purge
+PASS WindowsUser backup exercise complete
