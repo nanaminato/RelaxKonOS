@@ -29,7 +29,7 @@ public interface IRelaxKonOsClient
     /// <summary>用 RefreshToken 换取新的令牌对。</summary>
     Task<RefreshTokenResponse> RefreshAsync(string serverUrl, string refreshToken, CancellationToken ct = default);
 
-    /// <summary>登出（吊销 RefreshToken）。accessToken 通过 Authorization 头携带。</summary>
+    /// <summary>登出并终止当前登录的访问与刷新权限。accessToken 通过 Authorization 头携带。</summary>
     Task LogoutAsync(string serverUrl, string accessToken, string? refreshToken, CancellationToken ct = default);
 
     /// <summary>当前用户信息（需 JWT）。</summary>

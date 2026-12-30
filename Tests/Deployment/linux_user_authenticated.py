@@ -692,16 +692,16 @@ if restoring:
     token = second["tokens"]["accessToken"]
     check_control(403)
     api("auth/logout", "POST", dict(refreshToken=second["tokens"]["refreshToken"]), expected=204)
-    api(alerts, expected=403)
+    api(alerts, expected=401)
     for route in ("browser/settings", bookmarks, history, browser_values, preferences):
-        api(route, expected=403)
+        api(route, expected=401)
     print("PASS browser session revocation also blocks settings, bookmarks and history", flush=True)
     if workload_file.exists():
-        api("guardian/status", expected=403)
-        api("guardian/workloads", expected=403)
-        request("/hubs/guardian-logs/negotiate?negotiateVersion=1", "POST", expected=403)
+        api("guardian/status", expected=401)
+        api("guardian/workloads", expected=401)
+        request("/hubs/guardian-logs/negotiate?negotiateVersion=1", "POST", expected=401)
         print("PASS Guardian logs, observer reads, takeover write denial and session revocation", flush=True)
-    api(peer_route, expected=404)
+    api(peer_route, expected=401)
     token = again["tokens"]["accessToken"]
     check_control(404)
     assert api(bookmarks) == restored

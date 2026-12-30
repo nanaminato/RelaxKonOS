@@ -47,8 +47,9 @@ public sealed class AuthSessionStore
         UserRevoked?.Invoke(userId);
     }
     /// <summary>吊销刷新令牌（登出或刷新后旧 token 作废）。</summary>
-    public bool Revoke(string refreshToken)
-        => _refresh.TryRemove(refreshToken, out _);
+    public bool Revoke(Guid sessionId, string refreshToken)
+        => _refresh.TryGetValue(refreshToken, out var record) && record.SessionId == sessionId
+            && _refresh.TryRemove(new KeyValuePair<string, RefreshRecord>(refreshToken, record));
 
     /// <summary>Removes expired records so a long-running server does not retain stale sessions.</summary>
     public int RemoveExpired()

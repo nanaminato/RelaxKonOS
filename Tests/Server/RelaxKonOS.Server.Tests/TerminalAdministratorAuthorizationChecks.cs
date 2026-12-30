@@ -27,6 +27,8 @@ internal static class TerminalAdministratorAuthorizationChecks
         var resolver = new Resolver();
         var hub = new TerminalHub(manager, privileges, resolver) { Context = caller };
         await CheckLogoutAsync(hub, caller);
+        var other = new Caller();
+        await CheckLogoutAsync(new ObservationHub { Context = other }, other);
         if (!OperatingSystem.IsWindows()) { await manager.StopAsync(default); return; }
         var request = new StartTerminalRequest(80, 24, 0, 0, null, null);
         await Denied(() => hub.StartAdministrator(request, null));
@@ -65,7 +67,9 @@ internal static class TerminalAdministratorAuthorizationChecks
         await manager.StopAsync(default);
         Console.WriteLine("Administrator terminal ordinary/alias denial and permission revocation checks passed.");
     }
-    private static async Task CheckLogoutAsync(TerminalHub hub, Caller caller)
+    private sealed class ObservationHub : Hub { }
+
+    private static async Task CheckLogoutAsync(Hub hub, Caller caller)
     {
         var sessions = new RelaxKonOS.Server.Storage.InMemorySessionRepository();
         var users = new RelaxKonOS.Server.Storage.InMemoryUserRepository();
@@ -92,14 +96,14 @@ internal static class TerminalAdministratorAuthorizationChecks
         Task Next(HubLifetimeContext _) { connected++; return Task.CompletedTask; }
         await filter.OnConnectedAsync(lifetime, Next);
         validity.ExpireSession(Login());
-        TestAssert.Assert(connected == 1 && caller.Aborts == 0, "Another login interrupted this terminal.");
+        TestAssert.Assert(connected == 1 && caller.Aborts == 0, "Another login interrupted this connection.");
         validity.ExpireSession(caller.Principal);
-        TestAssert.Assert(caller.Aborts == 1, "Logout did not abort the attached terminal connection.");
+        TestAssert.Assert(caller.Aborts == 1, "Logout did not abort the attached connection.");
         await filter.OnDisconnectedAsync(lifetime, null, (_, _) => Task.CompletedTask);
         await filter.OnConnectedAsync(lifetime, Next);
-        TestAssert.Assert(connected == 1 && caller.Aborts == 2, "An expired login reattached to the terminal.");
+        TestAssert.Assert(connected == 1 && caller.Aborts == 2, "An expired login reattached to the hub.");
         caller.Principal = original;
-        Console.WriteLine("PASS terminal logout isolates concurrent login sessions and refuses expired reattachment.");
+        Console.WriteLine($"PASS {hub.GetType().Name} logout isolates concurrent login sessions and refuses expired reattachment.");
     }
 
     private static async Task Denied(Func<Task> operation)

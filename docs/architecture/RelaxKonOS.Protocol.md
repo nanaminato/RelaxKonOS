@@ -157,6 +157,8 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/auth/logout`  | `LogoutRequest`       | 204                    | JWT |
 | GET  | `/api/v1.0/auth/me`      | —                     | `UserDto`              | JWT |
 
+注销返回 204 后，当前登录的所有用户访问令牌和刷新令牌均失效，包含并发轮换产生的令牌。再次访问受保护的用户 API 或刷新返回 401。已连接的用户 Hub 按登录会话断开。提交其他登录的刷新令牌也不会撤销该登录。Core 内存中不存在的登录无法使用原用户 JWT 重连。文件能力令牌采用独立认证策略。
+
 ### Server
 
 | 方法  | 路径                                     | 请求 | 响应                       | 认证  |

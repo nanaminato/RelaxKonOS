@@ -97,6 +97,7 @@ internal static class AliasLoginVerification
         services.AddScoped<CanonicalUserResolver>();
         services.AddScoped<LoginAuthenticationService>();
         services.AddScoped<AliasCredentialService>();
+        services.AddSingleton<IHostAccountPrivilegeService, TestHostAccountPrivilegeService>();
         services.AddSingleton<HostElevationSessionState>();
         services.AddScoped<IHostElevationSessionStore, HostElevationSessionStore>();
         services.Configure<AuthSecurityOptions>(options => options.IpFailureLimit = 1000);
@@ -111,7 +112,7 @@ internal static class AliasLoginVerification
             options.Events = new JwtBearerEvents { OnTokenValidated = context =>
             {
                 if (context.Principal!.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
-                    || !context.HttpContext.RequestServices.GetRequiredService<SessionValidityService>().IsValid(context.Principal)) context.Fail("Invalid session");
+                    || !context.HttpContext.RequestServices.GetRequiredService<SessionValidityService>().IsLiveSession(context.Principal)) context.Fail("Invalid session");
                 return Task.CompletedTask;
             } };
         });
@@ -159,6 +160,30 @@ internal static class AliasLoginVerification
         Check(system.User.Id == otherPlatform.User.Id && system.Workspace.Id == otherPlatform.Workspace.Id, "equivalent OS identity and client platforms preserve workspace");
         Check(system.User.Platform == HostPlatformKind.Windows, "User uses host platform");
         var token = system.Tokens.AccessToken;
+        // Logout can race refresh. Even if the client submits the consumed token, the whole
+        // login must end, while the other login for this user keeps working.
+        using (var rotated = await Send(HttpMethod.Post, AuthApiRoutes.Refresh, new RefreshTokenRequest(otherPlatform.Tokens.RefreshToken)))
+        {
+            Check(rotated.StatusCode == HttpStatusCode.OK, "second session refresh");
+            var successor = (await rotated.Content.ReadFromJsonAsync<RefreshTokenResponse>(Json))!.Tokens;
+            using var logout = await Send(HttpMethod.Post, AuthApiRoutes.Logout, new LogoutRequest(otherPlatform.Tokens.RefreshToken),
+                otherPlatform.Tokens.AccessToken);
+            Check(logout.StatusCode == HttpStatusCode.NoContent, $"logout after refresh {(int)logout.StatusCode}");
+            using var prior = await Send(HttpMethod.Get, AuthApiRoutes.Me, token: otherPlatform.Tokens.AccessToken);
+            using var current = await Send(HttpMethod.Get, AuthApiRoutes.Me, token: successor.AccessToken);
+            using var refresh = await Send(HttpMethod.Post, AuthApiRoutes.Refresh, new RefreshTokenRequest(successor.RefreshToken));
+            using var independent = await Send(HttpMethod.Get, AuthApiRoutes.Me, token: token);
+            Check(prior.StatusCode == HttpStatusCode.Unauthorized && current.StatusCode == HttpStatusCode.Unauthorized &&
+                refresh.StatusCode == HttpStatusCode.Unauthorized && independent.StatusCode == HttpStatusCode.OK,
+                $"logout session isolation (prior/current/refresh/other): {(int)prior.StatusCode}/{(int)current.StatusCode}/{(int)refresh.StatusCode}/{(int)independent.StatusCode}");
+            Console.WriteLine("PASS logout rejected both access tokens and rotated refresh, independent login still active");
+        }
+        var separate = await Login("nanami", OsPassword, ClientPlatformKind.Android);
+        using (var logout = await Send(HttpMethod.Post, AuthApiRoutes.Logout, new LogoutRequest(system.Tokens.RefreshToken),
+            separate.Tokens.AccessToken))
+            Check(logout.StatusCode == HttpStatusCode.NoContent, "logout ignores a different login's refresh token");
+        using (var expired = await Send(HttpMethod.Post, AuthApiRoutes.Refresh, new RefreshTokenRequest(separate.Tokens.RefreshToken)))
+            Check(expired.StatusCode == HttpStatusCode.Unauthorized, "logout without its own refresh token ends the login");
         var parsed = new JwtSecurityTokenHandler().ReadJwtToken(token);
         Check(parsed.Claims.Single(x => x.Type == "sid").Value == system.Session.Id.ToString(), "domain session equals JWT sid");
         // Module inventory: the facts the startup gate uses, readable before an operator edits

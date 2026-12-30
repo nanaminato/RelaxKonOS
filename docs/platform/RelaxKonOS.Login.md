@@ -304,9 +304,10 @@ root、UID < 1000 的系统账户、nobody、家目录无法验证的账户、�
           RefreshToken 过期/失效 → 回 LoginWindow；若用户已保存密码则自动回填，用户确认后重新登录
           系统凭据未保存、被删除或密码已变更 → 在 LoginWindow 手动重新登录
           |
-          登出 → LogoutAsync → 吊销 RefreshToken（AccessToken 自然过期）
+          登出 → LogoutAsync → 服务端确认后，当前登录的访问令牌和刷新令牌立即失效
 ```
 
+- 服务端按登录会话 ID 撤权，即使登出时只提交已消费的旧刷新令牌，轮换后的访问与刷新令牌也不能继续使用。同一用户的其他登录保持有效。Core 重启会清空内存会话，旧用户令牌需要重新登录。仅本地退出且未收到服务端确认时，不能据此断言远端已经撤权。
 - AccessToken TTL：15 分钟（`Jwt:AccessTokenTtl`）。
 - RefreshToken idle TTL：7 天（`Jwt:RefreshTokenTtl`）；绝对会话上限：30 天（`Jwt:RefreshTokenMaximumLifetime`）。每次刷新延长 idle TTL，但不会超过绝对上限。
 - refresh token 不写入本地凭据库，故它只服务于持续运行的客户端会话；客户端退出或服务端重启后，用户可用已选择保存的系统密码再次登录。

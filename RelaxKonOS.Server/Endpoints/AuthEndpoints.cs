@@ -58,13 +58,14 @@ public static class AuthEndpoints
                 var user = users.FindById(rec.UserId);
                 var ws = wss.FindById(rec.WorkspaceId);
                 var device = devs.FindById(rec.DeviceId);
-                if (user is null || ws is null || device is null || !validity.IsValid(rec.UserId, rec.SecurityVersion)
-                    || rec.AuthenticationMethod == "owner-device-key" && !validity.IsOwnerDeviceValid(rec.UserId, rec.DeviceId))
+                if (user is null || ws is null || device is null || !validity.IsActiveSession(
+                    rec.UserId, rec.SessionId, rec.WorkspaceId, rec.DeviceId, rec.AuthenticationMethod, rec.SecurityVersion))
                     return Problem(http, 401, "invalid-credential", "Invalid credentials", "The session context is no longer valid.");
 
                 var role = ws.ControllerDeviceId == device.Id ? DeviceRole.Controller : DeviceRole.Observer;
                 resolver.RequireBinding(user, rec.AuthenticationMethod == "alias");
-                if (!validity.IsValid(rec.UserId, rec.SecurityVersion)) return Results.Unauthorized();
+                if (!validity.IsActiveSession(rec.UserId, rec.SessionId, rec.WorkspaceId, rec.DeviceId,
+                        rec.AuthenticationMethod, rec.SecurityVersion)) return Results.Unauthorized();
                 var tokens = jwt.Issue(user, ws, device, role, rec.SessionId, rec.AuthenticationMethod, rec.AuthenticatedAt, rec.SecurityVersion, rec.AbsoluteExpiresAt);
                 return Results.Ok(new RefreshTokenResponse(tokens));
             })
@@ -73,8 +74,8 @@ public static class AuthEndpoints
         group.MapPost(AuthApiRoutes.Logout, (LogoutRequest? req, HttpContext http, AuthSessionStore sessions,
             SessionValidityService validity) =>
             {
-                if (!string.IsNullOrEmpty(req?.RefreshToken))
-                    sessions.Revoke(req.RefreshToken);
+                if (!string.IsNullOrEmpty(req?.RefreshToken) && Guid.TryParse(http.User.FindFirst("sid")?.Value, out var loginId))
+                    sessions.Revoke(loginId, req.RefreshToken);
                 if (!recoveryMode) http.RequestServices.GetRequiredService<IHostElevationSessionStore>().Revoke(http.User);
                 validity.ExpireSession(http.User);
                 // Logout is a reclamation trigger, not a global unload: only modules this session used

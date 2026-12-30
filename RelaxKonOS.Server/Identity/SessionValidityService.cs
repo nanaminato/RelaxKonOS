@@ -49,10 +49,10 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
         return IsValid(userId, version);
     }
 
-    /// <summary>Host elevation must also reject an expired persisted login session.</summary>
-    public bool IsLiveSession(ClaimsPrincipal principal)
+    /// <summary>User access requires the original live login in this Server process.</summary>
+    public bool IsLiveSession(ClaimsPrincipal? principal)
     {
-        if (!IsValid(principal)
+        if (principal is null || !IsValid(principal)
             || !Guid.TryParse(principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
             || !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId)) return false;
         try
@@ -127,14 +127,12 @@ public sealed class SessionValidityHubFilter(SessionValidityService validity, Au
 
     public async ValueTask<object?> InvokeMethodAsync(HubInvocationContext context, Func<HubInvocationContext, ValueTask<object?>> next)
     {
-        var valid = context.Hub is Hubs.TerminalHub && context.Context.User is { } principal
-            ? validity.IsLiveSession(principal) : validity.IsValid(context.Context.User);
-        if (!valid) { context.Context.Abort(); throw new HubException("Session expired."); }
+        if (!validity.IsLiveSession(context.Context.User)) { context.Context.Abort(); throw new HubException("Session expired."); }
         return await next(context);
     }
     public async Task OnConnectedAsync(HubLifetimeContext context, Func<HubLifetimeContext, Task> next)
     {
-        if (!validity.IsValid(context.Context.User)) { context.Context.Abort(); return; }
+        if (!validity.IsLiveSession(context.Context.User)) { context.Context.Abort(); return; }
         var userId = Guid.Parse(context.Context.User!.FindFirst("sub")?.Value ?? context.Context.User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
         void Revoke(Guid id) { if (id == userId) context.Context.Abort(); }
         void RevokeDevice(Guid id, Guid device)
@@ -145,7 +143,7 @@ public sealed class SessionValidityHubFilter(SessionValidityService validity, Au
         sessions.UserRevoked += Revoke;
         sessions.DeviceRevoked += RevokeDevice;
         Action<Guid>? login = null;
-        if (context.Hub is Hubs.TerminalHub or Hubs.GuardianLogsHub && Guid.TryParse(context.Context.User.FindFirstValue("sid"), out var sid))
+        if (Guid.TryParse(context.Context.User.FindFirstValue("sid"), out var sid))
         {
             login = expired => { if (expired == sid) context.Context.Abort(); };
             validity.LoginExpired += login;
@@ -158,7 +156,8 @@ public sealed class SessionValidityHubFilter(SessionValidityService validity, Au
             context.Context.Abort();
             return;
         }
-        if (context.Hub is Hubs.TerminalHub && (login is null || !validity.IsLiveSession(context.Context.User)))
+        // Recheck after subscribing to close the gap between authentication and attachment.
+        if (login is null || !validity.IsLiveSession(context.Context.User))
         {
             RemoveRevocationHandler(context.Context.ConnectionId);
             context.Context.Abort();

@@ -145,7 +145,7 @@ internal static class AuthenticationServiceRegistration
                 {
                     OnTokenValidated = context =>
                     {
-                        if (!context.HttpContext.RequestServices.GetRequiredService<SessionValidityService>().IsValid(context.Principal))
+                        if (!context.HttpContext.RequestServices.GetRequiredService<SessionValidityService>().IsLiveSession(context.Principal))
                             context.Fail("Session is no longer valid.");
                         if (context.Principal?.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType) == true)
                             context.Fail("File capability tokens cannot be used as user access tokens.");
