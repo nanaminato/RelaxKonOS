@@ -14,6 +14,26 @@ using RelaxKonOS.Server.Startup;
 
 internal static class EventAlertChecks
 {
+    private sealed class BusyDockerHelper(DockerServiceSample sample) : IPrivilegedOperationTransport
+    {
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Calls;
+        private int _reading;
+
+        public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Calls);
+            if (Interlocked.Exchange(ref _reading, 1) != 0) return new(false);
+            try
+            {
+                await Release.Task.WaitAsync(cancellationToken);
+                return new(true, DockerAvailability: sample);
+            }
+            finally { Volatile.Write(ref _reading, 0); }
+        }
+    }
+
     // Explicit live check only. The failed restart targets a random nonexistent
     // service. No installed service name or health endpoint is accepted as input.
     internal static async Task VerifyMonitorAsync()
@@ -396,6 +416,22 @@ internal static class EventAlertChecks
             await DockerMonitor(new SystemAuthenticationTransport(new(false, DockerAvailability: activeSample))).SampleAsync(default) == null &&
             await DockerMonitor().SampleAsync(default) == null,
             "Only a successful, explicit passive observation can prove engine availability.");
+        var busy = new BusyDockerHelper(activeSample);
+        using (var sampling = DockerMonitor(busy))
+        using (var cancel = new CancellationTokenSource())
+        {
+            var firstSample = sampling.SampleAsync(default);
+            var queued = sampling.SampleAsync(cancel.Token);
+            var otherSamples = Enumerable.Range(0, 4).Select(_ => sampling.SampleAsync(default)).ToArray();
+            cancel.Cancel();
+            busy.Release.SetResult();
+            try { await queued; throw new InvalidOperationException("Cancelled confirmation reached Helper."); }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+            var samples = await Task.WhenAll(otherSamples.Append(firstSample)).WaitAsync(TimeSpan.FromSeconds(3));
+            TestAssert.Assert(samples.All(item => item == activeSample) && busy.Calls == 5,
+                "Competing Engine probes lost their service confirmations.");
+            Console.WriteLine("PASS four Docker confirmations and passive sample serialized, cancelled waiter skipped.");
+        }
         var docker = DockerMonitor();
         async Task<double> DockerSamples(params bool?[] values)
         {

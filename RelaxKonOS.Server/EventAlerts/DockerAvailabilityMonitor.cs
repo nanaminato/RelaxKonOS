@@ -13,6 +13,9 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     DockerApiHealth api, IHostEnvironment environment)
     : BackgroundService
 {
+    // The Helper refuses concurrent Docker lifecycle reads. Serialize only the
+    // systemd sample, never the Engine requests or the checkpoint commits.
+    private readonly SemaphoreSlim _sampleGate = new(1, 1);
     private int _consecutive;
     private DockerServiceSample? _previous;
     private DockerServiceSample? _reported;
@@ -133,8 +136,13 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
 
     internal async Task<DockerServiceSample?> SampleAsync(CancellationToken ct)
     {
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineAvailability), ct);
-        return result.Success ? result.DockerAvailability : null;
+        await _sampleGate.WaitAsync(ct);
+        try
+        {
+            var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineAvailability), ct);
+            return result.Success ? result.DockerAvailability : null;
+        }
+        finally { _sampleGate.Release(); }
     }
 
     internal async Task<TimeSpan> ObserveAsync(Guid id, DockerServiceSample? sample, CancellationToken ct)
