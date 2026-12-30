@@ -26,6 +26,7 @@ param(
     [switch]$ExerciseNativeNginxCapacity,
     [switch]$ExerciseNativeNginxRecovery,
     [switch]$ExerciseNativeNginxPidReuse,
+    [switch]$ExerciseNativeNginxMasterReuse,
     [switch]$ConfirmNativePurgeAndReinstall,
     [switch]$PurgeWithLiveNginx,
     [switch]$ConfirmPurgeAndReinstall,
@@ -72,7 +73,8 @@ if ($PurgeWithLiveNginx -and (!$ConfirmNativePurgeAndReinstall -or !$ExerciseNat
 if ($ExerciseNativeNginxRecovery -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) {
     throw 'Use a dedicated administrator edit fixture for Helper restarts.'
 }
-if ($ExerciseNativeNginxPidReuse -and (!$ExerciseNativeNginxRecovery -or $ConfirmNativePurgeAndReinstall)) {
+if ($ExerciseNativeNginxMasterReuse -and $ExerciseNativeNginxPidReuse) { throw 'Choose one PID owner.' }
+if (($ExerciseNativeNginxPidReuse -or $ExerciseNativeNginxMasterReuse) -and (!$ExerciseNativeNginxRecovery -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use PID reuse only in a dedicated recovery run without purge.'
 }
 if ($ExerciseNativeNginxCapacity -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement -or
@@ -82,7 +84,7 @@ if ($ExerciseNativeNginxCapacity -and (!$ExerciseNativeNginxWrites -or !$Exercis
 if ($ExerciseNativeNginxWorkers -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) { throw 'Multi-worker testing requires the administrator edit fixture.' }
 if ($ExerciseNativeNginxTls -and !$ExerciseNativeNginxWrites) { throw 'TLS checks require the native write fixture.' }
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxCapacity','ExerciseNativeNginxRecovery','ExerciseNativeNginxPidReuse','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxCapacity','ExerciseNativeNginxRecovery','ExerciseNativeNginxPidReuse','ExerciseNativeNginxMasterReuse','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseFirewallObservation -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallObservation'

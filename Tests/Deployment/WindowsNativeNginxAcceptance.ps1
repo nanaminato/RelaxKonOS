@@ -428,6 +428,83 @@ public static class NginxTlsFixture
             Close-SortFixture $child
         }
     }
+    function Start-RecycledMaster([int]$Previous) {
+        # Only let a new copy run if Windows assigns it the old PID. Nonmatches
+        # never execute nginx or access the live listener, PID file or config.
+        Add-Type -TypeDefinition @'
+using System;
+using System.Diagnostics;
+using System.ComponentModel;
+using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+public static class RecycledNginxFixture
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        public int Size;
+        public string Reserved, Desktop, Title;
+        public int X, Y, XSize, YSize, XCount, YCount, Fill, Flags;
+        public short Show, ReservedSize;
+        public IntPtr ReservedBytes, Input, Output, Error;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInfo { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcessW(string application, StringBuilder command, IntPtr processAttributes,
+        IntPtr threadAttributes, bool inheritHandles, uint flags, IntPtr environment, string directory,
+        ref StartupInfo startup, out ProcessInfo info);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern uint ResumeThread(SafeFileHandle thread);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateProcess(SafeFileHandle process, uint code);
+    [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(SafeFileHandle handle, uint milliseconds);
+
+    public static Process TryStart(int previous, out int attempts)
+    {
+        const string path = @"C:\nginx\nginx.exe";
+        var elapsed = Stopwatch.StartNew();
+        attempts = 0;
+        while (attempts < 3072 && elapsed.Elapsed.TotalSeconds < 75)
+        {
+            attempts++;
+            var start = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>() };
+            var command = new StringBuilder("\"" + path + "\" -p C:/nginx/ -c conf/nginx.conf");
+            if (!CreateProcessW(path, command, IntPtr.Zero, IntPtr.Zero, false, 0x08000004,
+                    IntPtr.Zero, @"C:\nginx", ref start, out var info))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            using var process = new SafeFileHandle(info.Process, true);
+            using var thread = new SafeFileHandle(info.Thread, true);
+            Process child = null;
+            bool running = false;
+            try
+            {
+                if (info.ProcessId != previous) continue;
+                child = Process.GetProcessById(previous);
+                if (ResumeThread(thread) != 1) throw new Win32Exception(Marshal.GetLastWin32Error());
+                running = true;
+                return child;
+            }
+            finally
+            {
+                if (!running)
+                {
+                    child?.Dispose();
+                    if (!TerminateProcess(process, 0) || WaitForSingleObject(process, 5000) != 0)
+                        throw new InvalidOperationException("Suspended fixture cleanup failed.");
+                }
+            }
+        }
+        return null;
+    }
+}
+'@
+        $attempts = 0
+        $child = [RecycledNginxFixture]::TryStart($Previous, [ref]$attempts)
+        $reuse.Attempts = $attempts
+        return $child
+    }
     function Test-InterruptedEdit([ValidateSet('original','candidate')][string]$Decision, [switch]$ReplaceMaster, [switch]$Certificate) {
         $service = 'RelaxKonOSPrivilegedHelper'
         if ($record.installRoot -ine "$env:ProgramFiles\RelaxKonOS" -or $record.version -cnotmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$') {
@@ -493,6 +570,7 @@ public static class NginxTlsFixture
         if ($ReplaceMaster) {
             if (!$Online) { throw 'Expected online master.' }
             $old = $running.Id
+            $oldStart = $running.StartTime.ToUniversalTime().Ticks
             & $helperPath --nginx-reconcile $id $Decision --new-master $old
             if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Original process accepted as replacement.' }
             if ($running.Path -ne $exe -or [int](Get-Content -LiteralPath $pidFile) -ne $old) { throw 'Unexpected master.' }
@@ -506,12 +584,24 @@ public static class NginxTlsFixture
                 [IO.File]::WriteAllText($config, $original)
                 $expectedHost = $rules.First
             }
-            $replacement = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $homePath -WindowStyle Hidden -PassThru
+            $replacement = if ($ExerciseNativeNginxMasterReuse) { Start-RecycledMaster $old }
+            if (!$replacement) {
+                # On exhaustion still reconcile the actual pending operation before failing the test.
+                $replacement = Start-Process -FilePath $exe -ArgumentList $arguments -WorkingDirectory $homePath -WindowStyle Hidden -PassThru
+            }
             # The owning scope must clean up this process even when a later assertion fails.
             Set-Variable -Scope 1 -Name running -Value $replacement
             for ($index = 0; $index -lt 60; $index++) {
                 try { Assert-LiveRoutes $expectedHost $rules.Port $expectedSlot; break }
                 catch { if ($replacement.HasExited -or $index -eq 59) { throw }; Start-Sleep -Milliseconds 125 }
+            }
+            if ($ExerciseNativeNginxMasterReuse -and $replacement.Id -eq $old) {
+                $newStart = $replacement.StartTime.ToUniversalTime().Ticks
+                if ($replacement.Path -ine $exe -or [int](Get-Content -LiteralPath $pidFile) -ne $old -or $newStart -le $oldStart) {
+                    throw 'Unverified master replacement.'
+                }
+                $reuse.Replaced = $true
+                Write-Output "PASS independent master PID=$old started=$oldStart->$newStart attempts=$($reuse.Attempts)"
             }
             if ($reuse.Reader) {
                 if ($reuse.Reader.HasExited -or $reuse.Reader.Id -ne $old) { throw 'Lost PID reuse fixture.' }
@@ -582,7 +672,8 @@ public static class NginxTlsFixture
             Write-Output "PASS Windows $($final.outcome) $id, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service"
         }
     }
-    $reuse = @{ Reader=$null; Attempts=0 }
+    $renamed = $original.Replace($rules.First,$rules.Second)
+    $reuse = @{ Reader=$null; Attempts=0; Replaced=$false }
     $running = $null
     $savedConfig = [IO.File]::ReadAllBytes($config)
     $reloadPolicy = "$homePath\conf\relaxkonos-reload.json"
@@ -638,7 +729,6 @@ public static class NginxTlsFixture
         if ($Capacity) {
             $before = Get-WorkerGeneration
             if ($workerCount -eq 30) {
-                $renamed = $original.Replace($rules.First,$rules.Second)
                 Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
                 Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
                 Write-Output 'PASS 30 workers replaced twice through installed Helper, original routes restored'
@@ -658,6 +748,13 @@ public static class NginxTlsFixture
                 }
                 Write-Output "PASS $workerCount workers read-only, name and port previews 409, unchanged workers, six routes, configuration, ACL and empty journal"
             }
+            return
+        }
+        if ($Online -and $ExerciseNativeNginxMasterReuse) {
+            Test-InterruptedEdit candidate -ReplaceMaster -Certificate:$tlsMode
+            $restore = if ($tlsMode) { New-CertificateReview 'primary' } else { New-Review $rules.First }
+            Confirm-LiveEdit $restore $original $rules.First $rules.Port
+            if (!$reuse.Replaced) { throw "No recycled master PID after $($reuse.Attempts) attempts." }
             return
         }
         if ($Online -and $ExerciseNativeNginxPidReuse) {
@@ -749,7 +846,6 @@ public static class NginxTlsFixture
         $rules.ExecutableSha256 = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
         Write-Output 'PASS no-policy read-only, stale config conflict and changed binary pin denied'
-        $renamed = $original.Replace($rules.First,$rules.Second)
         if ($Online) {
             $option = if ($tlsMode) { ' ssl' } else { '' }
             $move = $renamed.Replace("18280$option; server_name $($rules.Second)", "18281$option; server_name $($rules.Second)")
