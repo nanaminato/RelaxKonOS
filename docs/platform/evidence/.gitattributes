@@ -949,3 +949,7 @@ p3-813-buildkitb.txt -text whitespace=cr-at-eol
 p3-813-checks.txt -text whitespace=cr-at-eol
 p2-814-workers.txt -text whitespace=cr-at-eol
 p2-814-drain.txt -text whitespace=cr-at-eol
+p2-815-recovery.txt -text whitespace=cr-at-eol
+p2-815-workers.txt -text whitespace=cr-at-eol
+p2-815-native.txt -text whitespace=cr-at-eol
+p2-815-regression.txt -text whitespace=cr-at-eol

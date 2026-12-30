@@ -1,0 +1,16 @@
+PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved
+PASS WindowsSystem reload still Running after successor started with old worker serving a throttled download
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem reload 8b984024-2855-4d09-a80a-ce0aa7fc6e3f succeeded after drain with original SCM host and master, new worker, old HTTP fixture and changed route 404 to 200
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem Nginx reload recovery exercise complete
+PASS independent versioned Nginx host matched 390 package files
+PASS independent component test copy removed
+PASS nanami WindowsSystem test services, programs, components, data, test account and profile absent, verified staging removed

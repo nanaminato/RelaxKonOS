@@ -1,0 +1,23 @@
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Current Nginx selection and certificate deployment checks passed.
+PASS missing or rejected Nginx runtime evidence never reports stopped
+Web-server checks passed.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Web site concurrency and contract checks passed.
+Current Nginx selection and certificate deployment checks passed.
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS certificate unknown entries, hard link, Nginx key and chain drift retained Kestrel and material
+Certificate binding, live facts, and deployment replay checks passed.
+PASS personal Nginx elevation pipe checks expiry, grant loss, unconfirmed journal and single receipt commit.
+PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last Windows slot.
+PASS Windows Nginx recovery binds the first plan, requires new consent and cannot substitute a committed receipt.
+PASS Windows Nginx receipt requires the original account, workspace and schema, and rolls back with the transaction.
+PASS Windows Nginx missing parent returns empty inventory, a conflicting file or active root remains blocked.
+PASS Windows Nginx recovery accepts only original remaining members and stores no entry names.
+PASS Windows retained Nginx bound root, empty folders, bytes and same-content replacement.
+PASS Windows Nginx preflight refused delete-denying readers of content and witness without changing the tree or journal.
+PASS Windows retained Nginx refused hard links, open writers, file and directory streams and binary reappearance.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
