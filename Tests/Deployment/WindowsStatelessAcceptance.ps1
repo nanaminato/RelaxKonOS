@@ -1502,6 +1502,9 @@ function Test-StoppedNginxPublications {
     function Restart-PublicationServer {
         $before = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
         Restart-Service -Name RelaxKonOSServer
+        Wait-PublicationServer $before
+    }
+    function Wait-PublicationServer([int]$before) {
         $limit = [DateTime]::UtcNow.AddSeconds(60)
         while ($true) {
             try { Assert-TestListener; Assert-Health; break }
@@ -1523,6 +1526,62 @@ function Test-StoppedNginxPublications {
         $snapshot.records[0].updatedAt -cne $result.record.updatedAt -or $snapshot.revision -ceq $empty.revision -or
         (Read-Publication "$endpoint/operations/$($result.operationId)").outcome -cne 'committed') { throw 'Create not proven.' }
     Write-Output 'PASS WindowsSystem stopped managed Nginx create, configuration test, record and scoped receipt'
+    # Kill only this disposable VM's pinned Core after the replacement is
+    # visible and before nginx -t can seal a new metadata checkpoint.
+    $previous = (Get-FileHash -LiteralPath $config).Hash
+    $oldRecords = (Get-FileHash -LiteralPath $metadata).Hash
+    $proposal = $site.Clone()
+    $proposal.expectedUpdatedAt = $snapshot.records[0].updatedAt
+    $proposal.bindings = @(@{domain='published.example.test';port=18087})
+    $attempt = Review-Publication @{expectedRevision=$snapshot.revision;definition=$proposal}
+    $interrupted = [guid]$attempt.review.operationId
+    $proof = "$endpoint/operations/$interrupted"
+    $backup = "$config.rollback"
+    $stage = "$directory\sites.$($interrupted.ToString('N')).stage"
+    if ((Test-Path -LiteralPath $backup) -or (Test-Path -LiteralPath $stage)) { throw 'Unexpected interrupted state.' }
+    $core = Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+    $null = $core.Handle
+    Assert-TestListener
+    if ($core.HasExited -or !$core.Path.StartsWith("$program\",[StringComparison]::OrdinalIgnoreCase)) { throw 'Wrong service image.' }
+    $handler = [Net.Http.HttpClientHandler]::new()
+    $handler.AllowAutoRedirect = $false
+    $handler.UseProxy = $false
+    $client = [Net.Http.HttpClient]::new($handler)
+    $body = [Net.Http.StringContent]::new(($attempt | ConvertTo-Json -Depth 12 -Compress),[Text.Encoding]::UTF8,'application/json')
+    try {
+        $client.DefaultRequestHeaders.Add('Authorization',$headers.Authorization)
+        $client.Timeout = [TimeSpan]::FromSeconds(20)
+        $deadline = [Diagnostics.Stopwatch]::StartNew()
+        $request = $client.PostAsync("http://127.0.0.1:$port/api/v1.0/$endpoint/commit",$body)
+        while (!$request.IsCompleted -and $deadline.Elapsed.TotalSeconds -lt 20) {
+            if ([IO.File]::Exists($backup) -and [IO.File]::Exists($config)) {
+                $core.Kill()
+                break
+            }
+            [Threading.Thread]::Sleep(1)
+        }
+        if (!$core.WaitForExit(5000) -or !(Test-Path -LiteralPath $stage) -or
+            (Get-FileHash -LiteralPath $backup).Hash -cne $previous -or (Get-FileHash -LiteralPath $config).Hash -ceq $previous -or
+            (Get-FileHash -LiteralPath $metadata).Hash -cne $oldRecords) { throw 'Missed configuration switch.' }
+    } finally { $client.Dispose(); $body.Dispose() }
+    Write-Output 'PASS WindowsSystem Core killed after managed config promotion with original rollback, switched bytes, staged candidate and untouched metadata'
+    $service = Get-Service RelaxKonOSServer
+    if ($service.Status -eq 'Stopped') { Start-Service -Name RelaxKonOSServer }
+    Wait-PublicationServer $core.Id
+    $blocked = Read-Publication
+    if ((Read-Publication $proof).outcome -cne 'unconfirmed' -or $blocked.pendingOperationId -ne $interrupted -or
+        $blocked.revision -cne $snapshot.revision -or (Get-FileHash -LiteralPath $metadata).Hash -cne $oldRecords -or
+        (Get-FileHash -LiteralPath $config).Hash -cne $previous -or
+        (Get-ChildItem -LiteralPath $directory -Force | Where-Object Name -Match '\.(stage|rollback)$')) {
+        throw 'Interrupted publication did not restore the reviewed graph.'
+    }
+    $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxConfigurationWrite';target=$instance} | ConvertTo-Json -Compress)
+    $confirm = @{confirmed=$true;expectedRevision=$blocked.revision} | ConvertTo-Json -Compress
+    $ack = Invoke-BookmarkTest "$proof/acknowledge" $confirm | ConvertFrom-Json
+    if ($ack.outcome -cne 'acknowledged' -or $ack.operationId -ne $interrupted -or (Read-Publication).pendingOperationId) {
+        throw 'Acknowledgement failed.'
+    }
+    Write-Output 'PASS WindowsSystem stopped pre-reload rollback restores prior revision and bytes, clears stages and awaits explicit acknowledgement'
     foreach ($withdraw in @($false,$true)) {
         $intent = @{expectedRevision=$snapshot.revision}
         if ($withdraw) {
