@@ -16,6 +16,7 @@ using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Protocol.ServerCenter;
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
 
@@ -83,7 +84,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         if (!ReadBatch(CertificateApiRoutes.IsUninstallAuthorization)) return false;
         if (mode != ServerInstallMode.WindowsUser && offset < items.Length &&
             ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
-        if (offset < items.Length && OperatingSystem.IsWindows() && mode != ServerInstallMode.LinuxSystem &&
+        if (offset < items.Length && (OperatingSystem.IsWindows() && mode != ServerInstallMode.LinuxSystem ||
+            OperatingSystem.IsLinux() && mode == ServerInstallMode.LinuxSystem) &&
             WebServerApiRoutes.IsRetainedAuthorization(items[offset])) offset++;
         return offset == items.Length;
     }
@@ -250,6 +252,16 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             }
             if (grant.Nginx is { } nginx)
             {
+                if (OperatingSystem.IsLinux())
+                {
+                    if (!new LinuxNginxRetention(LinuxNginxRetention.Platform).Execute(db, grant.Scope,
+                        NginxRetainedSelection.Binding(grant.Scope, grant.DatabaseStamp), nginx, Safe,
+                        () => NginxRetainedSelection.Detached(db, false), StillApproved,
+                        () => NginxRemovalUncertain = true, () => BusinessUninstall.Consume(db, id), ct)) return false;
+                    NginxRemovalUncertain = false;
+                    next++;
+                    return true;
+                }
                 using var tx = db.Database.BeginTransaction();
                 if (!Safe() || !nginx.Stage(db, grant.Scope) ||
                     !nginx.Commit(grant.Scope, grant.DatabaseStamp, StillApproved, () => NginxRemovalUncertain = true, () =>

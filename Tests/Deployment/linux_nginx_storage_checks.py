@@ -91,6 +91,17 @@ def check(source, account="nobody", harness=None):
             assert (directory / "site").read_bytes() == b"data" and (directory / "empty").is_dir()
             assert not (directory / ".relaxkonos-managed").exists()
             print("PASS protected inventory mode, service group and retained contents verified independently")
+            root.chmod(0o711)
+            base.chmod(0o711)
+            server = base / "server"
+            server.mkdir(mode=0o700)
+            os.chown(server, user.pw_uid, user.pw_gid)
+            subprocess.run([harness, "--linux-nginx-removal-checks", str(base)], check=True, timeout=60,
+                           cwd=server, user=user.pw_uid, group=user.pw_gid, extra_groups=[],
+                           env={"PATH": "/usr/bin:/bin", "HOME": str(server), "TMPDIR": str(server),
+                                "DOTNET_EnableDiagnostics": "0"})
+            assert not list(directory.iterdir()) and (directory.parent / ".nginx-storage").is_file()
+            print("PASS nonroot deletion kept original empty storage and installer proof")
     assert not root.exists()
     print("PASS isolated root and temporary files removed")
 

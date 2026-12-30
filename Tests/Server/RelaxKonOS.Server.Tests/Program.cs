@@ -1,4 +1,9 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--linux-nginx-removal-checks", var removalStorage] && OperatingSystem.IsLinux())
+{
+    LinuxNginxRetentionChecks.Remove(removalStorage);
+    return;
+}
 if (args is ["--linux-nginx-retention-checks", var nginxStorage] && OperatingSystem.IsLinux())
 {
     await LinuxNginxRetentionChecks.RunAsync(nginxStorage);

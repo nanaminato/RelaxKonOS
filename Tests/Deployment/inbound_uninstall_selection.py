@@ -30,6 +30,17 @@ def main():
         assert parse("--certificate-authorizations", bad).returncode == 64
     assert parse("--certificate-authorizations", batch, flag, grant).returncode == 64
     print("PASS Linux ordered certificate selection, duplicate record, malformed list and shared limit")
+    nginx = f"ngx-{key}-" + "a" * 64
+    retained = "--nginx-retention-authorization"
+    final = parse(retained, nginx, flag, grant)
+    assert final.returncode == 0 and final.stdout.splitlines() == [
+        grant + "," + nginx, f"proxy.inbound.{key},webserver.nginx-retained.{key}"]
+    for invalid in [(retained, grant), (flag, nginx), (retained, nginx.upper()),
+                    (retained, nginx, retained, nginx), (retained, nginx, "--remove-data"),
+                    (retained, nginx, "--resume-plan", "uplan-" + key),
+                    (retained, nginx, "--certificate-authorizations", batch)]:
+        assert parse(*invalid).returncode == 64
+    print("PASS Linux retained Nginx selection is last, retain-only and bound to the shared limit")
     principal = f"inp-{key}-" + "d" * 64
     ordered = ["bkm-" + "a" * 64, "hst-" + "b" * 64] + [
         f"{kind}-{key}-" + "b" * 64 for kind in ("sub", "prf", "tpf", "tdf", "bdf", "cps", "crt", "inp")]

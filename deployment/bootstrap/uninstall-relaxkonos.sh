@@ -13,6 +13,7 @@ compose_authorizations=
 deployment_authorization=
 certificate_authorizations=
 inbound_authorization=
+nginx_retention_authorization=
 last_business=
 REMOVE_COMPONENTS=
 components_seen=false
@@ -24,7 +25,7 @@ EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorizations LIST] [--compose-authorizations LIST] [--deployment-authorization dpl-...] [--certificate-authorizations LIST] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--bookmark-authorization bkm-...] [--history-authorization hst-...] [--proxy-authorizations LIST] [--tunnel-authorizations LIST] [--backup-authorizations LIST] [--compose-authorizations LIST] [--deployment-authorization dpl-...] [--certificate-authorizations LIST] [--inbound-authorization inc-...|inp-...|ins-...|ind-...|inr-...] [--nginx-retention-authorization ngx-...] [--resume-plan uplan-...] [--remove-data] [--keep-guardian] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -35,6 +36,9 @@ while [[ $# -gt 0 ]]; do
     --certificate-authorizations)
       [[ -z $certificate_authorizations && ${2:-} =~ ^crt-[0-9a-f]{32}-[0-9a-f]{64}(,crt-[0-9a-f]{32}-[0-9a-f]{64}){0,15}$ ]] || usage
       certificate_authorizations="$2"; shift 2 ;;
+    --nginx-retention-authorization)
+      [[ -z $nginx_retention_authorization && ${2:-} =~ ^ngx-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
+      nginx_retention_authorization="$2"; shift 2 ;;
     --inbound-authorization)
       [[ -z $inbound_authorization && ${2:-} =~ ^(inc|inp|ins|ind|inr)-[0-9a-f]{32}-[0-9a-f]{64}$ ]] || usage
       inbound_authorization="$2"; shift 2 ;;
@@ -76,7 +80,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z $resume_plan || ( $bookmark_authorization == none && $history_authorization == none && -z $proxy_authorizations && -z $tunnel_authorizations ) ]] || usage
-[[ ( -z $backup_authorizations && -z $compose_authorizations && -z $deployment_authorization && -z $certificate_authorizations && -z $inbound_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
+[[ ( -z $backup_authorizations && -z $compose_authorizations && -z $deployment_authorization && -z $certificate_authorizations && -z $inbound_authorization && -z $nginx_retention_authorization ) || ( -z $resume_plan && $REMOVE_DATA == false ) ]] || usage
 business_selection=$bookmark_authorization
 business_targets=()
 if [[ $bookmark_authorization != none ]]; then business_targets+=(browser.bookmarks); fi
@@ -86,7 +90,7 @@ if [[ $history_authorization != none ]]; then
   business_targets+=(browser.history)
 fi
 declare -A selected_records=()
-for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorizations" "$compose_authorizations" "$deployment_authorization" "$certificate_authorizations" "$inbound_authorization"; do
+for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authorizations" "$compose_authorizations" "$deployment_authorization" "$certificate_authorizations" "$inbound_authorization" "$nginx_retention_authorization"; do
   [[ -n $batch ]] || continue
   if [[ $business_selection == none ]]; then business_selection=$batch
   else business_selection+=",$batch"; fi
@@ -106,6 +110,7 @@ for batch in "$proxy_authorizations" "$tunnel_authorizations" "$backup_authoriza
       ins-*) kind=proxy.inbound-subscriptions ;;
       ind-*) kind=proxy.inbound-drafts ;;
       inr-*) kind=proxy.inbound-retirement ;;
+      ngx-*) kind=webserver.nginx-retained ;;
       *) usage ;;
     esac
     target=$kind.${approval:4:32}
@@ -1413,7 +1418,7 @@ system_uninstall_step() {
   case "$1" in
     freeze) freeze_system ;;
     revision) check_removal ;;
-    independence|bookmarks|browser.history|proxy.profiles.*|proxy.subscriptions.*|proxy.inbound.*|proxy.principals.*|proxy.inbound-subscriptions.*|proxy.inbound-drafts.*|proxy.inbound-retirement.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*|application-deployments.instances.*|certificates.leaves.*) require_stopped "${frozen_units[@]}"; check_removal ;;
+    independence|bookmarks|browser.history|proxy.profiles.*|proxy.subscriptions.*|proxy.inbound.*|proxy.principals.*|proxy.inbound-subscriptions.*|proxy.inbound-drafts.*|proxy.inbound-retirement.*|tunnels.definitions.*|tunnels.profiles.*|application-deployments.definition-backup.*|docker.compose-sources.*|application-deployments.instances.*|certificates.leaves.*|webserver.nginx-retained.*) require_stopped "${frozen_units[@]}"; check_removal ;;
     components) cleanup_selected_components ;;
     verify-components) verify_component_batch ;;
     guardian) remove_system_guardian ;;

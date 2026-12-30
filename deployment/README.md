@@ -126,7 +126,7 @@ Windows 个人版移除专属 Helper 时只清理受保护的 `payload`、`paylo
 
 在无 RelaxKonOS 服务的隔离 Windows 11 虚拟机，用管理员 PowerShell 7.5 或更高版本运行 [专属 Helper 文件保留验收](../Tests/Deployment/WindowsPersonalHelperAcceptance.ps1) 的 `-Bundle <已核对摘要的整包解压根目录> -ConfirmMachineChanges`。脚本创建一次性本地普通账号和配置目录，在该 SID 下安装实际服务，两次安装、移除并核对保留文件，最后清理测试样本和账号。它直接调用已提权的脚本，不覆盖桌面 UAC 或 Server 停服。
 
-Linux 系统版的 Nginx 存储初始化可在测试机以 root 运行 `python3 Tests/Deployment/linux_nginx_storage_checks.py`。它读取安装器的实际初始化逻辑，在私有临时目录使用系统的 nobody 账号编号检查权限、重装和归属变更，不安装服务或调用包管理器。 追加 `--harness <已核对摘要的 Linux 自包含 RelaxKonOS.Server.Tests 路径>` 可复验 Helper 清单，测试使用模拟包回调，独立核对凭据权限和保留内容。
+Linux 系统版的 Nginx 存储初始化可在测试机以 root 运行 `python3 Tests/Deployment/linux_nginx_storage_checks.py`。它读取安装器的实际初始化逻辑，在私有临时目录使用系统的 nobody 账号编号检查权限、重装和归属变更，不安装服务或调用包管理器。 追加 `--harness <已核对摘要的 Linux 自包含 RelaxKonOS.Server.Tests 路径>` 可复验 Helper 清单，测试使用模拟包回调，独立核对凭据权限和保留内容，再以非特权账号复验部分删除及两种回执中断。该账号需能遍历测试程序目录并读取和运行已核对的程序。
 
 如需加验 Windows 个人版 Nginx 保留目录，先在仓库运行 `dotnet publish Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests -r win-x64 -c Release --self-contained true -o <测试程序目录>`。在同一台干净虚拟机核对整包、测试程序及两个验收脚本的摘要，将 [Nginx 验收脚本](../Tests/Deployment/WindowsPersonalNginxAcceptance.ps1) 和官方 `nginx-1.30.6.zip`（SHA-256 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`）与专属 Helper 验收脚本放在同一目录。确认没有 Nginx 服务或进程，再为上面的命令追加 `-NginxOwnerHarness <测试程序目录>`。
 
@@ -157,7 +157,7 @@ Linux 系统版、Windows 系统版和 Windows 个人版可组合删除已授权
 
 Linux 系统版使用 `--tunnel-authorizations "$codes"`，两种 Windows 安装均使用 `-TunnelAuthorizations $codes`。在桌面隧道管理器或 [Android 隧道详情](../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md#在-server-卸载时删除一条记录)中选择“卸载时删除…”，确认后显示整串授权码。保持窗口打开直到交接完成。也可以通过[隧道管理接口](../docs/applications/RelaxKonOS.FRP_Integration.Implementation.md#平台卸载时处理隧道记录)逐项授权。用英文逗号连接同一主机的授权码，避免写入文件、历史记录或日志。仅在可信的本机使用，其他具备权限的用户可能看到进程参数。
 
-两种系统版按书签、历史、出站代理、隧道、定义备份、Compose 项目源文件、模板实例、证书、入站目标的顺序执行。Windows 两种模式最后还可处理单个 Nginx 保留目录。书签和历史各占一项，其余类别合计最多 16 项。出站代理、隧道、定义备份、Compose 源文件和证书各自按传入顺序逐项提交。同一记录不能重复选择。核对 `tunnels.definitions.<记录ID>` 和 `tunnels.profiles.<记录ID>`，记录 ID 是 32 位小写十六进制。保留数据时也会删除明确选择的记录。含定义的档案不能与其定义一并删除。未选档案、定义、令牌或绑定仍会阻止清空。清空前先处理保留项，重新读取档案并授权。
+两种系统版按书签、历史、出站代理、隧道、定义备份、Compose 项目源文件、模板实例、证书、入站目标的顺序执行。两种系统版及 Windows 个人版最后还可处理单个 Nginx 保留目录。书签和历史各占一项，其余类别合计最多 16 项。出站代理、隧道、定义备份、Compose 源文件和证书各自按传入顺序逐项提交。同一记录不能重复选择。核对 `tunnels.definitions.<记录ID>` 和 `tunnels.profiles.<记录ID>`，记录 ID 是 32 位小写十六进制。保留数据时也会删除明确选择的记录。含定义的档案不能与其定义一并删除。未选档案、定义、令牌或绑定仍会阻止清空。清空前先处理保留项，重新读取档案并授权。
 
 ### 随卸载销毁一个已保留的模板实例
 
@@ -551,6 +551,8 @@ Windows 个人版双证书交接使用隔离虚拟机上已有的一次性本地
 停用草稿的客户端专项使用 `--draft-desktop`、`--draft-android` 和 Linux 驱动的 `kind="draft"`。Windows 系统版分别使用 `-ExerciseInboundDesktopOnly -InboundDraft` 和移动端驱动的 `--kind draft`。隔离环境会生成一张短期自签名证书，验证有凭据引用的草稿不可选，修改确认内容或重新保存配置后不能沿用旧评审。交接完成后，核对选中草稿的回执、递增后的配置修订、未选草稿和两条凭据。确认原证书指纹未变，且可重新评审删除。Windows 脚本随后以单独的证书授权清理测试证书。
 
 空入站账本处置使用独立的系统版用例。Linux 启动参数为 `--retire-desktop` 或 `--retire-android`，驱动使用 `kind="retire"`。Windows 桌面用 `-ExerciseInboundDesktopOnly -InboundRetirement`，Android 驱动用 `--kind retire`。在全新的隔离安装保存一次空配置并确认清空预检仍阻止卸载。客户端核对修订、回执数和计划号，先取消再发起新的评审并确认。保留数据重装后，取消的计划应无回执，已确认的计划应有回执，原保存请求应返回同一操作号且不重建活动账本。最后通过产品卸载入口清空测试安装。
+
+Linux 系统版可将默认受管目录的单次授权交给 `--nginx-retention-authorization ngx-…`，仅可用于保留平台数据的全新卸载计划。授权属于最后一个业务目标，不能与清空或旧计划续跑同时使用。中断后先在同一安装下重新登录并核对原计划回执，按[恢复步骤](../docs/applications/RelaxKonOS.WebServerManager.Design.md#独立处置-linux-系统版保留内容)重新授权。
 
 Windows 两种模式可在移除 Nginx 程序后，单独选择[一个已核验的保留目录](../docs/applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-保留目录)。取得目录专属授权后传入 `-NginxRetentionAuthorization <authorizationId>`，排在所有其他记录之后并计入 16 项上限。个人版须保持专属 Helper 可用，卸载时在非提权桌面为受保护目录额外确认一次 UAC。五分钟授权期限不会延长。仅支持保留数据的新卸载计划。请勿将授权写入日志、脚本或工单。系统版隔离机验收用 `-ExerciseNginxRetentionOnly`，首次安装 Nginx 前必须没有 Web Server 存储目录，并验证清单查询不会创建目录。旁置固定摘要的 `nginx-1.30.6.zip`。同样的独立环境可另选 `-ExerciseNginxRecoveryOnly`，依次锁定子目录、根目录和恢复记录，验证停服后的部分移除、仅剩空根目录和原回执已提交三个阶段。每次中断后启动原服务，重新登录并申请新授权，按最初计划号查回执。不要用整机清空代替恢复。
 

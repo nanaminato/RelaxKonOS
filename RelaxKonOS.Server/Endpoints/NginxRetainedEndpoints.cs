@@ -45,6 +45,12 @@ internal static class NginxRetainedEndpoints
 
     internal static IResult ListRetained(string parent, Func<bool> detached, Func<Guid, NginxRetainedInventory> inventory)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            if (LinuxNginxRetention.Available() is not { } id)
+                return Results.Ok(Array.Empty<NginxRetainedInventory>());
+            return detached() ? Results.Ok(new[] { inventory(id) }) : Results.Conflict();
+        }
         if (!OperatingSystem.IsWindows()) return Results.Conflict();
         // A system installation need not have installed Nginx yet. Detached
         // inspects the protected directory, so only run it when the root exists.
@@ -65,7 +71,10 @@ internal static class NginxRetainedEndpoints
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
         var services = http.RequestServices;
-        if (!OperatingSystem.IsWindows() || services.GetService<IServerModeResolver>() is not { } resolver ||
+        if (services.GetService<IServerModeResolver>() is not { } resolver ||
+            !OperatingSystem.IsWindows() && (!OperatingSystem.IsLinux() || resolver.Mode != ServerMode.System ||
+                services.GetService<NginxManagedOptions>() is not { } options ||
+                NginxManagedPaths.Root(options) != LinuxNginxRetention.DefaultRoot) ||
             resolver.Mode is not (ServerMode.System or ServerMode.User) || !resolver.Supports(ServerHostFeature.WebServer) ||
             BusinessRemovalScope.From(http.User) is not { } scope ||
             services.GetService<BusinessUninstall>() is not { } business ||

@@ -13,7 +13,7 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
 {
     internal const string Kind = "webserver.nginx-retained";
     private string ReceiptPlan => Target.Recovery?.OriginalPlanId ?? PlanId;
-    internal bool Valid => OperatingSystem.IsWindows() && Target is { Id: var id, Revision.Length: 64, Files: > 0,
+    internal bool Valid => (OperatingSystem.IsWindows() || OperatingSystem.IsLinux() && !Personal) && Target is { Id: var id, Revision.Length: 64, Files: > 0,
         Directories: >= 0, Bytes: > 0 } && id != Guid.Empty && Target.Revision.All(char.IsAsciiHexDigitUpper) &&
         (Target.Recovery is not { } recovery || (recovery.OriginalPlanId != PlanId &&
          RelaxKonOS.Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(recovery.OriginalPlanId) &&
@@ -43,6 +43,11 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
             """).SingleOrDefault();
     }
 
+    internal static string? ReceiptPlanFor(RelaxKonOsDbContext db, Guid id) =>
+        Exists(db) ? db.Database.SqlQuery<string>($"""
+            SELECT plan_id AS Value FROM main.nginx_retained_removal_receipts WHERE retained_id={id}
+            """).SingleOrDefault() : null;
+
     internal bool Stage(RelaxKonOsDbContext db, BusinessRemovalScope scope)
     {
         if (Target.Recovery?.ReceiptCommitted == true)
@@ -54,23 +59,30 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
             """) == 1;
     }
 
-    internal static string Root(bool personal) => OperatingSystem.IsWindows() && personal
+    internal static string Root(bool personal) => OperatingSystem.IsLinux() && !personal
+        ? Path.GetDirectoryName(LinuxNginxRetention.DefaultRoot)! : OperatingSystem.IsWindows() && personal
         ? PersonalNginxRetention.Parent : Path.GetDirectoryName(WindowsManagedRuntimeDefaults.NginxRoot)!;
     private string Parent => Root(Personal);
 
     // Never derive an elevated path from a grant, a web server instance or the configured data root.
     internal static bool Detached(RelaxKonOsDbContext db, bool personal)
     {
-        if (!OperatingSystem.IsWindows()) return false;
+        if (!OperatingSystem.IsWindows() && (!OperatingSystem.IsLinux() || personal || !LinuxNginxRetention.Detached()))
+            return false;
         var parent = Root(personal);
-        var platform = personal ? PersonalNginxRetention.DataRoot : Path.GetDirectoryName(parent)!;
+        var platform = OperatingSystem.IsWindows() && personal ? PersonalNginxRetention.DataRoot : Path.GetDirectoryName(parent)!;
         var server = Path.Combine(platform, "server");
         if (!string.Equals(Path.GetDirectoryName(db.Database.GetDbConnection().DataSource), server,
-                StringComparison.OrdinalIgnoreCase) || !WebServerOperationStore.SettledForPurge(
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || !WebServerOperationStore.SettledForPurge(
                 Path.Combine(server, "webserver-operations.json"), out _)) return false;
         // An active instance or installation staging area can acquire new
         // references. Only detached retained siblings may coexist.
-        _ = new NginxRetainedTree(parent).Targets();
+        if (OperatingSystem.IsWindows()) _ = new NginxRetainedTree(parent).Targets();
+        if (OperatingSystem.IsLinux() && db.Database.SqlQueryRaw<int>("""
+            SELECT 1 AS Value FROM main.webserver_instances
+            WHERE instr(executable_path, '/var/lib/relaxkonos/webserver/')>0
+               OR instr(configuration_path, '/var/lib/relaxkonos/webserver/')>0
+            """).Any()) return false;
         if (db.Database.SqlQueryRaw<int>("""
             SELECT 1 AS Value FROM main.webserver_sites
             UNION ALL SELECT 1 FROM main.certificate_deployment_records
@@ -87,17 +99,20 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
         foreach (var relative in registered)
         {
             DeploymentStorageRoots.Validate(relative);
-            if (UninstallPlanCoordinator.MayOverlap(parent, Path.Combine(platform, relative), true)) return false;
+            if (UninstallPlanCoordinator.MayOverlap(parent, Path.Combine(platform, relative), OperatingSystem.IsWindows())) return false;
         }
         return true;
     }
 
-    private static string Binding(BusinessRemovalScope scope, string databaseStamp) =>
+    internal static string Binding(BusinessRemovalScope scope, string databaseStamp) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{scope.UserId:N}/{scope.WorkspaceId:N}/{databaseStamp}")));
 
     internal static NginxRetainedInventory Inventory(RelaxKonOsDbContext db, BusinessRemovalScope scope, Guid id, bool personal)
     {
+        if (OperatingSystem.IsLinux() && !personal)
+            return new LinuxNginxRetention(LinuxNginxRetention.Platform)
+                .Inventory(db, scope, id, Binding(scope, BusinessUninstall.Stamp(db)));
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var tree = new NginxRetainedTree(Root(personal));
         var pending = tree.ReadIntent(id, Binding(scope, BusinessUninstall.Stamp(db)));
@@ -116,12 +131,13 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
 
     internal bool Matches(RelaxKonOsDbContext db, BusinessRemovalScope scope, bool offline)
     {
-        if (!OperatingSystem.IsWindows() || !Valid || !Detached(db, Personal) || Inventory(db, scope, Target.Id, Personal) != Target)
+        if (!Valid || !Detached(db, Personal) || Inventory(db, scope, Target.Id, Personal) != Target)
             return false;
         if (Target.Recovery?.ReceiptCommitted != true && Exists(db) && db.Database.SqlQuery<int>($"""
             SELECT 1 AS Value FROM main.nginx_retained_removal_receipts
             WHERE plan_id={PlanId} OR plan_id={ReceiptPlan} OR retained_id={Target.Id}
             """).Any()) return false;
+        if (!OperatingSystem.IsWindows()) return OperatingSystem.IsLinux() && !Personal;
         if (Personal) return PersonalNginxRetention.Inspect(new(Target, Binding(scope, BusinessUninstall.Stamp(db))));
         if (!offline) return true;
         var tree = new NginxRetainedTree(Parent);
@@ -131,7 +147,8 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
         return pending?.Revision == recovery.Digest && tree.CanResume(pending, recovery.ReceiptCommitted);
     }
 
-    internal string PathOnDisk() => OperatingSystem.IsWindows() && Valid
+    internal string PathOnDisk() => OperatingSystem.IsLinux() && Valid ? LinuxNginxRetention.DefaultRoot :
+        OperatingSystem.IsWindows() && Valid
         ? new NginxRetainedTree(Parent).RetainedPath(Target.Id) : throw new InvalidDataException();
 
     // The transaction owns the receipt, while the protected journal survives

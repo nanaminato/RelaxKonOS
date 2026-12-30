@@ -12,7 +12,7 @@ namespace RelaxKonOS.Server.WebServer;
 // The package manager never owns this storage. Only the original directory
 // created empty by the system installer can receive a Helper inventory.
 [SupportedOSPlatform("linux")]
-internal sealed class LinuxNginxRetention : PinnedDirectoryReader
+internal sealed partial class LinuxNginxRetention : PinnedDirectoryReader
 {
     internal const string Platform = "/var/lib/relaxkonos";
     internal const string DefaultRoot = Platform + "/webserver/nginx";
@@ -24,7 +24,13 @@ internal sealed class LinuxNginxRetention : PinnedDirectoryReader
     internal sealed record Entry(string Relative, string Identity, string? Digest, long Size);
     internal sealed record Summary(string Storage, string Revision, int Files, int Directories, long Bytes);
     internal sealed record Snapshot(Summary Tree, Entry[] Entries, string? MarkerIdentity);
-    internal sealed record Receipt(Guid Id, Summary Tree);
+    internal sealed record Receipt(Guid Id, Summary Tree, string Members);
+    private const int WitnessLimit = 300 * 1024;
+
+    // No names or file contents are stored in the root-owned witness. Recheck
+    // each remaining entry against this original set after an interruption.
+    private static string Fingerprint(Entry entry) => Hash(JsonSerializer.SerializeToUtf8Bytes(entry));
+    private static string Members(Snapshot snapshot) => string.Concat(snapshot.Entries.Select(Fingerprint));
 
     private readonly string _parent, _proof, _storage;
     private readonly uint _uid, _gid;
@@ -68,7 +74,7 @@ internal sealed class LinuxNginxRetention : PinnedDirectoryReader
         var after = Capture(true, false);
         if (before.MarkerIdentity == null || before.MarkerIdentity != after.MarkerIdentity || before.Tree != after.Tree)
             throw new InvalidDataException();
-        if (after.Tree.Bytes > 0) Publish(after.Tree);
+        if (after.Tree.Bytes > 0) Publish(after);
         return result;
     }
 
@@ -187,11 +193,13 @@ internal sealed class LinuxNginxRetention : PinnedDirectoryReader
 
     internal Receipt ReadReceipt()
     {
-        var bytes = ReadProtected(Path.Combine(Root, Witness), 1024);
+        var bytes = ReadProtected(Path.Combine(Root, Witness), WitnessLimit);
         var receipt = JsonSerializer.Deserialize<Receipt>(bytes);
         if (receipt is not { Tree: { Files: > 0 and <= Limit, Directories: >= 0 and <= Limit,
                 Bytes: > 0 and <= Budget, Revision.Length: 64 } tree } || receipt.Id == Guid.Empty ||
             tree.Files + tree.Directories > Limit || !tree.Revision.All(char.IsAsciiHexDigitUpper) ||
+            receipt.Members == null || receipt.Members.Length != (tree.Files + tree.Directories) * 64 ||
+            !receipt.Members.All(char.IsAsciiHexDigitUpper) ||
             tree.Storage != _storage || CheckStorage() != _storage ||
             !bytes.AsSpan().SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(receipt))) throw new InvalidDataException();
         return receipt;
@@ -202,9 +210,9 @@ internal sealed class LinuxNginxRetention : PinnedDirectoryReader
     [DllImport("libc")]
     private static extern int fchmod(SafeFileHandle file, uint mode);
 
-    private void Publish(Summary tree)
+    private void Publish(Snapshot snapshot)
     {
-        var receipt = new Receipt(Guid.NewGuid(), tree);
+        var receipt = new Receipt(Guid.NewGuid(), snapshot.Tree, Members(snapshot));
         var path = Path.Combine(Root, Witness);
         using var stream = new FileStream(path, new FileStreamOptions
         {
