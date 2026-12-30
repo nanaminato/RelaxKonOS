@@ -41,6 +41,7 @@ internal class WebServerModule : IServerModule, IServerModuleDeactivationGuard, 
             services.GetRequiredService<NginxSiteObservation>(), services.GetRequiredService<IAuthorizationService>(),
             services.GetRequiredService<IPrivilegedOperationTransport>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<RelaxKonOS.Server.WebServer.WebServerOperationStore>());
+        builder.Services.AddHostedService<NginxPublicationRecovery>();
         builder.Services.AddScoped<RelaxKonOS.Server.WebServer.NginxWebServerManager.DirectExecution>();
         builder.Services.AddHostedService<RelaxKonOS.Server.WebServer.NginxCertificateRenewalCoordinator>();
         builder.Services.AddSingleton<WebsitePublicationStore>();

@@ -15,7 +15,9 @@ internal sealed partial class WebServerOperationStore
 
     private static bool ValidPublication(PersistedOperation item)
     {
-        if (item.Publication is not { } proof) return item.Kind != PublicationKind;
+        if (item.Publication is not { } proof) return item.Kind != PublicationKind && item.PublicationCheckpoint == null;
+        if (item.PublicationCheckpoint != null && (item.PublicationCheckpoint.Length is 0 or > 4096 ||
+            proof.Outcome is not ("inProgress" or "unconfirmed"))) return false;
         if (item.Kind != PublicationKind || item.OperationId == Guid.Empty || item.OperationId != proof.OperationId
             || item.IdempotencyKey != $"{PublicationKind}:{item.OperationId:N}" || item.Actor is not { Length: 64 }
             || !item.Actor.All(char.IsAsciiHexDigitLower) || string.IsNullOrWhiteSpace(item.InstanceId)
@@ -98,7 +100,7 @@ internal sealed partial class WebServerOperationStore
                 && (result.Record == null) == proof.Withdrawn;
             await PersistSiteAsync(complete ? item with
             {
-                Stage = "committed", State = WebServerOperationState.Succeeded, CompletedAt = DateTimeOffset.UtcNow,
+                PublicationCheckpoint = null, Stage = "committed", State = WebServerOperationState.Succeeded, CompletedAt = DateTimeOffset.UtcNow,
                 Publication = proof with { Outcome = "committed", UpdatedAt = result!.Record?.UpdatedAt }
             } : UnconfirmedPublication(item));
         }
@@ -119,7 +121,7 @@ internal sealed partial class WebServerOperationStore
             var receipt = proof with { Outcome = "acknowledged" };
             await PersistSiteAsync(item with
             {
-                Publication = receipt, Stage = receipt.Outcome, State = WebServerOperationState.Failed, CompletedAt = DateTimeOffset.UtcNow
+                PublicationCheckpoint = null, Publication = receipt, Stage = receipt.Outcome, State = WebServerOperationState.Failed, CompletedAt = DateTimeOffset.UtcNow
             });
             return receipt;
         }

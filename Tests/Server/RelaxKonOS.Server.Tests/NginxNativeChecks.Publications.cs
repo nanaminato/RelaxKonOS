@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging.Abstractions;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Protocol.WebServers;
@@ -64,8 +65,9 @@ internal static partial class NginxNativeChecks
         var host = new TestHostEnvironment(root);
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "memory" }).Build();
-        WebServerOperationStore Open() => new(host, new HostOperationJournal(host, config),
-            NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases());
+        var keys = new EphemeralDataProtectionProvider();
+        WebServerOperationStore Open(IDataProtectionProvider? provider = null) => new(host, new HostOperationJournal(host, config),
+            NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases(), publicationKeys: provider ?? keys);
         var ledger = Path.Combine(root, "data", "webserver-operations.json");
         var actor = new string('a', 64);
         var foreign = new string('b', 64);
@@ -116,6 +118,59 @@ internal static partial class NginxNativeChecks
                 "Terminal publications allow purge.");
             await store.StopAsync(default);
         }
+        var removed = review with { Withdraw = true, OperationId = Guid.NewGuid() };
+        var expected = new PublicationCheckpoint("owned", true, new string('b', 64),
+            new string('c', 64), new string('d', 64));
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            await store.BeginPublicationAsync("instance", actor, removed, default);
+            await store.PreparePublicationAsync(removed.OperationId, expected, default);
+            await store.StopAsync(default);
+        }
+        var sealedLedger = await File.ReadAllTextAsync(ledger);
+        TestAssert.Assert(!sealedLedger.Contains("owned") && !sealedLedger.Contains(expected.Revision) &&
+            !WebServerOperationStore.SettledForPurge(ledger, out _), "Pending metadata is protected and blocks purge.");
+        var visits = 0;
+        Task<NginxPublicationResult?> Inspect(string instance, Guid operation, bool withdraw,
+            PublicationCheckpoint checkpoint, CancellationToken token)
+        {
+            visits++;
+            TestAssert.Assert(instance == "instance" && operation == removed.OperationId && withdraw &&
+                checkpoint == expected, "Recovery lost its original scope.");
+            return Task.FromResult<NginxPublicationResult?>(new(operation, checkpoint.SiteId, null, true));
+        }
+        foreach (var wrongKey in new[] { true, false })
+        {
+            if (!wrongKey) await File.WriteAllTextAsync(ledger, sealedLedger.Replace(actor, foreign));
+            using var store = Open(wrongKey ? new EphemeralDataProtectionProvider() : keys);
+            await store.StartAsync(default);
+            await store.RecoverPublicationsAsync(Inspect, default);
+            TestAssert.Assert(visits == 0 && await store.HasPendingConfigurationBarrierAsync("instance", default),
+                "Untrusted key or substituted actor started recovery.");
+            await store.StopAsync(default);
+        }
+        await File.WriteAllTextAsync(ledger, sealedLedger);
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            await store.RecoverPublicationsAsync((_, op, _, _, _) =>
+                Task.FromResult<NginxPublicationResult?>(new(op, "other", null, true)), default);
+            TestAssert.Assert(await store.PendingPublicationAsync("instance", actor, default) == removed.OperationId,
+                "An unrelated result retired the operation.");
+            await store.RecoverPublicationsAsync(Inspect, default);
+            await store.StopAsync(default);
+        }
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            await store.RecoverPublicationsAsync(Inspect, default);
+            TestAssert.Assert(visits == 1 && await store.PublicationAsync("instance", removed.OperationId, actor, default)
+                is { Outcome: "committed", Withdrawn: true, UpdatedAt: null } &&
+                WebServerOperationStore.SettledForPurge(ledger, out _), "Expected one original withdrawal receipt.");
+            await store.StopAsync(default);
+        }
+        Console.WriteLine("PASS sealed publication checkpoint rejected key, actor and result drift and committed once");
         var json = await File.ReadAllTextAsync(ledger);
         TestAssert.Assert(!json.Contains(review.ReviewId) && !json.Contains("owned") && !json.Contains("/srv"),
             "Ledger contains no signed command or site content.");

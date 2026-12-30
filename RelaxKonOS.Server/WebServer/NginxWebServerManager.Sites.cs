@@ -66,6 +66,8 @@ internal sealed partial class NginxWebServerManager
                 throw new WebServerSiteApplyException("webserver.site_save_failed");
             var sites = (await ReadSiteMetadataAsync(instance, cancellationToken)).ToList();
             if (fence != null) await RequirePublicationAsync(instance, sites, fence, cancellationToken);
+            var priorMetadata = fence?.PublicationId != null
+                ? await PreviousMetadataAsync(directory, sites, cancellationToken) : null;
             var index = sites.FindIndex(item => item.Id == site.Id);
             WebServerSiteConcurrency.RequireCurrent(index >= 0 ? sites[index] : null, request.ExpectedUpdatedAt);
             // Only a reviewed root removal may leave a site with the generated 404 fallback.
@@ -141,7 +143,8 @@ internal sealed partial class NginxWebServerManager
             if (recordTrackedBinding is not null) return site; // The receipt-backed reconciliation owns metadata and backup retirement.
             var changesTls = site.HttpsEnabled || index >= 0 && sites[index].HttpsEnabled;
             if (index >= 0) sites[index] = site; else sites.Add(site);
-            if (!await WriteSiteMetadataAsync(directory, sites, cancellationToken))
+            if (!await CommitSiteRecordsAsync(instance, directory, sites, site.Id, changesTls,
+                    fence?.PublicationId, priorMetadata, cancellationToken))
                 throw new WebServerSiteApplyException("webserver.site_save_failed");
             if (changesTls) await RecordCertificateBindingAsync(instance, site, directory, cancellationToken);
             logger.LogInformation("Nginx site saved successfully. InstanceId={InstanceId}, SiteId={SiteId}, ListenPort={ListenPort}, SitesDirectory={SitesDirectory}", instance.Id, site.Id, site.Bindings[0].Port, directory);
@@ -168,6 +171,8 @@ internal sealed partial class NginxWebServerManager
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, cancellationToken)) return null;
             var sites = (await ReadSiteMetadataAsync(instance, cancellationToken)).ToList();
             if (fence != null) await RequirePublicationAsync(instance, sites, fence, cancellationToken);
+            var priorMetadata = fence?.PublicationId != null
+                ? await PreviousMetadataAsync(directory, sites, cancellationToken) : null;
             var existing = sites.SingleOrDefault(site => site.Id == siteId);
             WebServerSiteConcurrency.RequireCurrent(existing, request.ExpectedUpdatedAt);
             if (!sites.RemoveAll(site => site.Id == siteId).Equals(1)) return false;
@@ -180,7 +185,8 @@ internal sealed partial class NginxWebServerManager
             {
                 if (await ReloadAfterTestAsync(instance, cancellationToken) is not null) { _ = await MoveNginxFileAsync(backup, config, overwrite: false, cancellationToken); _ = await ReloadAfterTestAsync(instance, cancellationToken); return null; }
                 if (!await DeleteNginxFileAsync(backup, cancellationToken)) return null;
-                if (!await WriteSiteMetadataAsync(directory, sites, cancellationToken)) return null;
+                if (!await CommitSiteRecordsAsync(instance, directory, sites, siteId, existing.HttpsEnabled,
+                        fence?.PublicationId, priorMetadata, cancellationToken)) return null;
                 if (existing?.HttpsEnabled == true) await metadata.SetBindingAsync(instance.Id, siteId, null, cancellationToken);
                 return true;
             }

@@ -11,7 +11,7 @@ namespace RelaxKonOS.Server.WebServer;
 
 internal sealed partial class NginxWebServerManager
 {
-    internal sealed record PublicationFence(string Revision, Func<CancellationToken, Task<bool>> Authorized, Func<CancellationToken, Task> Begin);
+    internal sealed record PublicationFence(string Revision, Func<CancellationToken, Task<bool>> Authorized, Func<CancellationToken, Task> Begin, Guid? PublicationId = null);
 
     // Hold the same gate as site publication until the application catalog has committed.
     internal async Task<bool> WithDeploymentSiteAsync(string instanceId, string siteId, Func<WebServerSiteDto, bool> matches,

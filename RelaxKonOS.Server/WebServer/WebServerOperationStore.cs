@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
@@ -49,6 +50,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
     private readonly IPrivilegedNginxOperations? _nativeOperations;
     private readonly WebServerMetadataRepository? _metadata;
     private readonly INativeSiteRecovery? _siteRecovery;
+    private readonly IDataProtectionProvider? _publicationKeys;
     private bool _ready;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
@@ -56,7 +58,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
 
     public WebServerOperationStore(IHostEnvironment environment, HostOperationJournal journal, ILogger<WebServerOperationStore> logger, IResidentModuleWorkLeaseSource leases,
         IPrivilegedNginxOperations? nativeOperations = null, WebServerMetadataRepository? metadata = null,
-        INativeSiteRecovery? siteRecovery = null)
+        INativeSiteRecovery? siteRecovery = null, IDataProtectionProvider? publicationKeys = null)
     {
         _path = LedgerPath(environment);
         _journal = journal;
@@ -65,6 +67,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         _nativeOperations = nativeOperations;
         _metadata = metadata;
         _siteRecovery = siteRecovery;
+        _publicationKeys = publicationKeys;
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -574,7 +577,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         WebServerOperationState State, string Stage, string ProblemCode, string? SnapshotId, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt,
         bool NativeReceiptRetirementPending = false, NginxIntegrationCheckpoint? Integration = null,
         NamedCompensation? Compensation = null, NginxWebRootCheckpoint? WebRoot = null, Guid[]? WebRootReceiptIds = null,
-        NativeSiteCheckpoint? SiteChange = null, NginxPublicationReceipt? Publication = null)
+        NativeSiteCheckpoint? SiteChange = null, NginxPublicationReceipt? Publication = null, string? PublicationCheckpoint = null)
     {
         public WebServerOperationDto ToDto() => new(OperationId, InstanceId, Kind, State, Stage, ProblemCode, SnapshotId, StartedAt, CompletedAt,
             Compensation?.Id);

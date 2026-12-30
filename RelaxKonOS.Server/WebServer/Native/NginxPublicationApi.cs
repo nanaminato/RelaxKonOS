@@ -135,7 +135,7 @@ internal sealed class NginxPublicationApi(NginxReadSession reads, NginxSiteObser
         }
 
         // After admission a lost HTTP connection must not cancel metadata or receipt persistence.
-        var fence = new NginxWebServerManager.PublicationFence(intent.ExpectedRevision, Authorized, Begin);
+        var fence = new NginxWebServerManager.PublicationFence(intent.ExpectedRevision, Authorized, Begin, review.OperationId);
         NginxPublicationResult? result = null;
         try
         {
