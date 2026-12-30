@@ -392,7 +392,8 @@ def verify_boot_recovery():
     print('PASS isolated Guardian boot recovery')
 
 
-if phase:
+checkpoint_boot = Path('/opt/test-checkpoint-boot').is_file()
+if phase and not checkpoint_boot:
     verify_boot_recovery()
     raise SystemExit(0)
 
@@ -463,6 +464,98 @@ def tablet_bootstrap():
                              '-nokeys', '-clcerts', '-passin', 'stdin'], check=True, capture_output=True,
                             input=cfg['Kestrel__Certificates__Default__Password'] + '\n', text=True).stdout
     return public[public.index('-----BEGIN CERTIFICATE-----'):].strip()
+
+
+def inbound_checks(units, before_handoff):
+    import http.client
+    import ssl
+
+    roles = ('guardian', 'proxy-expiry', 'server')
+
+    def start_checked():
+        # Guardian stays offline even when Core normally wants it.
+        subprocess.run(['systemctl', '--job-mode=ignore-dependencies', 'start', *units],
+                       check=True, timeout=35)
+        assert not pid('guardian')
+
+    def stop_checked():
+        subprocess.run(['systemctl', 'stop', *units], check=True, timeout=35)
+        assert not any(pid(role) for role in roles)
+
+    def expect_rejection():
+        start_checked()
+        deadline = time.monotonic() + 25
+        for unit in units:
+            while True:
+                status = subprocess.check_output(['systemctl', 'show', unit,
+                    '-p', 'ActiveState,ExecMainStatus,MainPID'], text=True).splitlines()
+                if {'ActiveState=failed', 'MainPID=0', 'ExecMainStatus=66'}.issubset(status):
+                    break
+                assert time.monotonic() < deadline, 'Expected recovery refusal from ' + unit
+                time.sleep(.25)
+        assert before_handoff == {file: file.read_bytes() for file in before_handoff}
+
+    def expect_healthy():
+        start_checked()
+        expiry_pid = pid('proxy-expiry')
+        assert expiry_pid
+        tls = ssl.create_default_context(cadata=tablet_bootstrap())
+        for attempt in range(100):
+            health = http.client.HTTPSConnection('127.0.0.1', 5000, timeout=2, context=tls)
+            try:
+                health.request('GET', '/healthz')
+                if health.getresponse().status == 200:
+                    break
+            except (OSError, http.client.HTTPException):
+                pass
+            finally:
+                health.close()
+            time.sleep(.3)
+        else:
+            raise AssertionError('Matching checkpoint did not restore service health')
+        assert pid('proxy-expiry') == expiry_pid and pid('server') and not pid('guardian')
+
+    return stop_checked, expect_rejection, expect_healthy
+
+
+def boot_id():
+    return uuid.UUID(Path('/proc/sys/kernel/random/boot_id').read_text().strip()).hex
+
+
+if Path('/opt/test-inbound-uninstall').is_file():
+    import runpy
+    inbound_custodian = runpy.run_path('/opt/linux_inbound_source.py')['custodian']
+    recovery_units = ['relaxkonos-' + role + '.service' for role in ('server', 'proxy-expiry')]
+    recovery_dropins = [Path('/etc/systemd/system')/(unit + '.d')/'checkpoint.conf' for unit in recovery_units]
+    resume_info = Path('/opt/checkpoint-restart.json')
+
+
+if checkpoint_boot and phase == 'next':
+    identity, instance, previous_boot = json.loads(resume_info.read_bytes())
+    assert previous_boot != boot_id()
+    assert identity == json.loads((data/'install-state.json').read_bytes())['installationId']
+    assert not any(pid(role) for role in ('server', 'proxy-expiry', 'guardian'))
+    assert not Path('/run/relaxkonos-inbound-checkpoint.sock').exists()
+    assert all(setting.is_file() for setting in recovery_dropins)
+    files = [Path('/etc/relaxkonos/proxy/proxy-server.head'), data/'proxy/state/proxy-server.protected']
+    stop_checked, expect_rejection, expect_healthy = inbound_checks(
+        recovery_units, {file: file.read_bytes() for file in files})
+    subprocess.run(['systemctl', 'start', 'relaxkonos-privileged-helper.service'], check=True, timeout=30)
+    expect_rejection()
+    stop_checked()
+    print('PASS LinuxSystem fresh boot refused both services with exit 66 while relay offline, original files intact')
+    with inbound_custodian(instance, None, None, recovery_dropins, resume=True) as seen:
+        try:
+            expect_healthy()
+            assert len(seen) == 2
+            print('PASS LinuxSystem second boot enforced independent recovery before startup')
+        finally:
+            stop_checked()
+    resume_info.unlink()
+    remove()
+    assert not program.exists() and data.exists()
+    print('PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall')
+    raise SystemExit(0)
 
 
 def tablet_pin():
@@ -885,9 +978,7 @@ if certificate_removal:
 
             # Supply the same separately held reference to both installed
             # processes. No appsettings, service executable or key-ring edits.
-            import http.client
-            import ssl
-            units = ['relaxkonos-' + role + '.service' for role in ('server', 'proxy-expiry')]
+            units = recovery_units
             dropins = [Path('/run/systemd/system')/(unit + '.d')/'checkpoint.conf' for unit in units]
             for dropin in dropins:
                 dropin.parent.mkdir(exist_ok=True)
@@ -895,48 +986,7 @@ if certificate_removal:
                     stream.write(b'[Service]\nRestart=no\nEnvironment=RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=' + current)
             subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
 
-            def start_checked():
-                # Guardian stays offline even when Core normally wants it.
-                subprocess.run(['systemctl', '--job-mode=ignore-dependencies', 'start', *units],
-                               check=True, timeout=35)
-                assert not pid('guardian')
-
-            def stop_checked():
-                subprocess.run(['systemctl', 'stop', *units], check=True, timeout=35)
-                assert not any(pid(role) for role in roles)
-
-            def expect_rejection():
-                start_checked()
-                deadline = time.monotonic() + 25
-                for unit in units:
-                    while True:
-                        status = subprocess.check_output(['systemctl', 'show', unit,
-                            '-p', 'ActiveState,ExecMainStatus,MainPID'], text=True).splitlines()
-                        if {'ActiveState=failed', 'MainPID=0', 'ExecMainStatus=66'}.issubset(status):
-                            break
-                        assert time.monotonic() < deadline, 'Expected recovery refusal from ' + unit
-                        time.sleep(.25)
-                assert before_handoff == {file: file.read_bytes() for file in before_handoff}
-
-            def expect_healthy():
-                start_checked()
-                expiry_pid = pid('proxy-expiry')
-                assert expiry_pid
-                tls = ssl.create_default_context(cadata=tablet_bootstrap())
-                for attempt in range(100):
-                    health = http.client.HTTPSConnection('127.0.0.1', 5000, timeout=2, context=tls)
-                    try:
-                        health.request('GET', '/healthz')
-                        if health.getresponse().status == 200:
-                            break
-                    except (OSError, http.client.HTTPException):
-                        pass
-                    finally:
-                        health.close()
-                    time.sleep(.3)
-                else:
-                    raise AssertionError('Matching checkpoint did not restore service health')
-                assert pid('proxy-expiry') == expiry_pid and pid('server') and not pid('guardian')
+            stop_checked, expect_rejection, expect_healthy = inbound_checks(units, before_handoff)
 
             try:
                 restore_inbound(before_handoff)
@@ -953,9 +1003,9 @@ if certificate_removal:
                     dropin.unlink()
                 subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
 
-            import runpy
-            custodian = runpy.run_path('/opt/linux_inbound_source.py')['custodian']
-            with custodian(instance, previous, current, dropins) as seen:
+            for setting in recovery_dropins:
+                setting.parent.mkdir()
+            with inbound_custodian(instance, previous, current, recovery_dropins, persist=checkpoint_boot) as seen:
                 try:
                     restore_inbound(before_handoff)
                     expect_rejection()
@@ -969,6 +1019,11 @@ if certificate_removal:
                 finally:
                     stop_checked()
                     restore_inbound(latest)
+            if checkpoint_boot:
+                control.unlink()
+                resume_info.write_text(json.dumps([identity, instance, boot_id()]))
+                print('PASS LinuxSystem persistent recovery settings prepared for second boot')
+                raise SystemExit(0)
         control.unlink()
         remove()
         assert not program.exists() and data.exists()

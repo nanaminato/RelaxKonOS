@@ -323,7 +323,7 @@ else
         touch "$root/opt/test-inbound-retire" "$root/opt/test-inbound-uninstall" "$root/opt/test-retire-uninstall"
         set -- "$1" "$2" "$3" --certificate-removal
     elif [[ ${4:-} == --inbound-uninstall ]]; then
-        touch "$root/opt/test-inbound-uninstall"
+        touch "$root/opt/test-inbound-uninstall" "$root/opt/test-checkpoint-boot"
         set -- "$1" "$2" "$3" --certificate-removal
     elif [[ ${4:-} == --certificate-uninstall ]]; then
         touch "$root/opt/test-certificate-uninstall"
@@ -644,6 +644,16 @@ if [[ ${4:-} == --expiry-replay ]]; then
     touch "$root/opt/replay-source"
 fi
 run_boot "$@"
+if [[ -f $root/opt/test-checkpoint-boot ]]; then
+    grep -qx 'PASS LinuxSystem persistent recovery settings prepared for second boot' "$root/opt/verify.log" || {
+        tail -15 "$root/opt/verify.log"; exit 1;
+    }
+    echo next >"$root/opt/boot-phase"
+    run_boot "$@"
+    grep -qx 'PASS LinuxSystem second boot enforced independent recovery before startup' "$root/opt/verify.log" || {
+        tail -15 "$root/opt/verify.log"; exit 1;
+    }
+fi
 if [[ ${4:-} == --compose-discard || ${4:-} == --compose-uninstall || ${4:-} == --compose-uninstall-custom ]]; then
     "${host[@]}" ps -a --no-trunc --format '{{.ID}} {{.State}}' | sort >"$work/after"
     cmp -s "$work/before" "$work/after"
@@ -684,7 +694,7 @@ if [[ ${4:-} == --guardian-reboot ]]; then
 fi
 if [[ ${4:-} == --guardian-watch ]]; then
     grep -E '^(PASS |FAIL |Traceback|  File |[a-zA-Z.]+(Error|Exception):|relaxkonos-.* has no running main process)' "$root/opt/verify.log" || true
-elif [[ $# == 3 || ( $# == 5 && $4 == --docker-watch && $5 == --preview-stream ) || ${4:-} == --component-center || ${4:-} == --component-cancel ]] && grep -qx "$success" "$root/opt/verify.log"; then
+elif [[ -f $root/opt/test-checkpoint-boot || $# == 3 || ( $# == 5 && $4 == --docker-watch && $5 == --preview-stream ) || ${4:-} == --component-center || ${4:-} == --component-cancel ]] && grep -qx "$success" "$root/opt/verify.log"; then
     # A successful full run now exceeds 25 lines. Retain all its named checks.
     grep '^PASS ' "$root/opt/verify.log"
 else

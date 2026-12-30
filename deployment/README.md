@@ -450,7 +450,26 @@ NoNewPrivileges=yes
 ExecStart=/usr/lib/systemd/systemd-socket-proxyd keeper.example.org:443
 ```
 
-执行 `systemctl daemon-reload` 与 `systemctl start rk-source.socket`，再用服务身份核对。完成验证和恢复后移除两个业务服务的本次临时环境，停止中继套接字与服务，移除临时单元并重新加载。若需在重启后继续强制核对，应由独立受信任的运维系统在启动服务前重新配置来源与中继。临时单元不能保证跨重启强制执行。
+执行 `systemctl daemon-reload` 与 `systemctl start rk-source.socket`，再用服务身份核对。完成验证和恢复后移除两个业务服务的本次临时环境，停止中继套接字与服务，移除临时单元并重新加载。临时单元不会保留到下一次启动。
+
+#### Linux 恢复窗口跨重启时的配置
+
+仅在受控的恢复窗口内使用。停用 Guardian 和其他自动拉起程序，并保证重启后仍隔离引擎流量。把上述中继单元放到仅限管理员修改的 `/etc/systemd/system/`。为 `relaxkonos-server.service` 和 `relaxkonos-proxy-expiry.service` 各自建立同名加 `.d` 的目录，在目录中放置独立的 `checkpoint.conf`，不要覆盖已有文件。两份配置都使用同一可信地址与叶证书指纹。示例如下，须替换占位值。
+
+```ini
+[Service]
+Restart=no
+Environment=RELAXKONOS_INBOUND_RECOVERY_URL=https://keeper.example.org/v1/inbound/<实例 ID>/latest
+Environment=RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256=<叶证书指纹>
+```
+
+使用私有 CA 时在两份文件中另设上述专用根变量。保管方登记、信任配置和中继配置应独立于待恢复副本。若重启会覆盖这些文件，必须由独立运维系统在服务启动前恢复并核实。两个服务同时缺少全部恢复变量时会按普通模式运行。
+
+每次启动按以下顺序操作。
+
+1. 在保持隔离时检查两份服务的实际生效配置，确认上述来源和指纹一致，未被其他单元配置或环境文件覆盖。重新加载单元配置，启动 `rk-source.socket`。私有网络中的到期进程仍通过原有 Unix 套接字访问中继。
+2. 分别核对实际进程、Core HTTPS 健康、到期处理状态和保管方请求记录。连接中断或核对不通过时保留现场。修复来源后再启动两个服务。不能用取消校验的方式放行。
+3. 恢复完成后撤下本次专用配置和中继单元，重新加载，检查原来的重启策略并复原自动拉起设置。恢复写入后需重新取得和登记最新值。
 
 ## 官方在线来源
 

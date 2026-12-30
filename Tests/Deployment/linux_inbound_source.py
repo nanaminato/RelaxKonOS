@@ -8,17 +8,18 @@ import socket
 import ssl
 import subprocess
 import threading
-import tempfile
 
 
 @contextmanager
-def custodian(instance, previous, current, dropins):
+def custodian(instance, previous, current, dropins, *, resume=False, persist=False):
     assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
     assert {s[1] for s in socket.if_nameindex()} == {'lo'}
     path = '/v1/inbound/' + instance + '/latest'
     challenges = set()
-    storage = tempfile.TemporaryDirectory(prefix='rk-independent-', dir='/run')
-    register = Path(storage.name) / 'history.db'
+    storage = Path('/opt/rk-independent')
+    if not resume:
+        storage.mkdir(mode=0o700)
+    register = storage / 'history.db'
 
     def invoke(action, data=b'', expected=0):
         result = subprocess.run(['python3', '-I', '/opt/inbound_checkpoint_registry.py', action,
@@ -28,13 +29,17 @@ def custodian(instance, previous, current, dropins):
             assert not result.stdout
         return result.stdout
 
-    invoke('enroll', previous)
-    assert invoke('latest') == previous
-    invoke('advance', previous + current)
-    invoke('advance', previous + current, 66)
-    invoke('advance', current + previous, 66)
-    assert invoke('latest') == current
-    print('PASS LinuxSystem operator registry advanced from previous to current, rejected stale writer and prior generation replay')
+    if not resume:
+        invoke('enroll', previous)
+        assert invoke('latest') == previous
+        invoke('advance', previous + current)
+        invoke('advance', previous + current, 66)
+        invoke('advance', current + previous, 66)
+        assert invoke('latest') == current
+        print('PASS LinuxSystem operator registry advanced from previous to current, rejected stale writer and prior generation replay')
+    else:
+        current = invoke('latest')
+        assert re.fullmatch(rb'RK-INBOUND-1-[0-9A-F]{64}\n', current)
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -57,30 +62,41 @@ def custodian(instance, previous, current, dropins):
     def systemctl(*args):
         subprocess.run(['systemctl', *args], check=True, timeout=20)
 
-    cert = Path('/run/rk-source.pem')
-    key = Path('/run/rk-source.key')
-    cfg = Path('/run/rk-source.cnf')
-    cfg.write_text('[req]\ndistinguished_name=dn\n[dn]\n')
-    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '1',
-                    '-config', cfg, '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
-                    '-keyout', key, '-out', cert], check=True, capture_output=True, timeout=15)
-    cert.chmod(0o644)
+    cert = Path('/opt/rk-source.pem')
+    key = storage/'key.pem'
+    cfg = storage/'openssl.cnf'
+    if not resume:
+        cfg.write_text('[req]\ndistinguished_name=dn\n[dn]\n')
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '1',
+                        '-config', cfg, '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
+                        '-keyout', key, '-out', cert], check=True, capture_output=True, timeout=15)
+        cert.chmod(0o644)
     pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest().upper()
-    origin = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    port_file = storage/'port'
+    origin = ThreadingHTTPServer(('127.0.0.1', int(port_file.read_text()) if resume else 0), Handler)
+    if not resume:
+        port_file.write_text(str(origin.server_port))
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
     origin.socket = context.wrap_socket(origin.socket, server_side=True)
     thread = threading.Thread(target=origin.serve_forever, daemon=True)
     thread.start()
-    unit = Path('/run/systemd/system/rk-source.socket')
+    unit = Path('/etc/systemd/system/rk-source.socket')
     relay = unit.with_suffix('.service')
     target = f'127.0.0.1:{origin.server_port}'
-    unit.write_text('[Socket]\nListenStream=/run/relaxkonos-inbound-checkpoint.sock\n'
+    def provision(file, text):
+        if resume:
+            assert file.read_text() == text
+        else:
+            with file.open('x') as stream:
+                stream.write(text)
+
+    provision(unit, '[Socket]\nListenStream=/run/relaxkonos-inbound-checkpoint.sock\n'
                     'SocketUser=relaxkonos-server\nSocketMode=0600\nRemoveOnStop=yes\n')
-    relay.write_text('[Service]\nUser=nobody\nGroup=nogroup\nNoNewPrivileges=yes\n'
+    provision(relay, '[Service]\nUser=nobody\nGroup=nogroup\nNoNewPrivileges=yes\n'
                      f'ExecStart=/usr/lib/systemd/systemd-socket-proxyd {target}\n')
     for dropin in dropins:
-        dropin.write_text('[Service]\nRestart=no\n'
+        provision(dropin, '[Service]\nRestart=no\n'
                           f'Environment=SSL_CERT_FILE={cert}\n'
                           f'Environment=RELAXKONOS_INBOUND_RECOVERY_URL=https://{target}{path}\n'
                           f'Environment=RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256={pin}\n')
@@ -96,7 +112,10 @@ def custodian(instance, previous, current, dropins):
         origin.shutdown()
         origin.server_close()
         thread.join(5)
-        storage.cleanup()
-        for item in (cert, key, cfg, unit, relay, *dropins):
-            item.unlink()
+        if not persist:
+            for item in (cert, key, cfg, port_file, register, unit, relay, *dropins):
+                item.unlink()
+            storage.rmdir()
+            for dropin in dropins:
+                dropin.parent.rmdir()
         systemctl('daemon-reload')
