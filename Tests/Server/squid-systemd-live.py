@@ -360,17 +360,34 @@ def verify_publications(root, marker):
         import ctypes
         import select
         import signal
+        receipts = Path("/var/lib/relaxkonos-nginx-reloads")
+
+        def native_receipt(operation):
+            return receipts / (uuid.UUID(operation).hex + ".json")
+
+        def retired(operation):
+            for _ in range(100):
+                row, = [row for row in json.loads(ledger.read_bytes()) if row["operationId"] == operation]
+                if not row.get("nativeReceiptRetirementPending") and native_receipt(operation).read_bytes() == b"":
+                    assert row["stage"] == "committed" and not row.get("publicationCheckpoint")
+                    return
+                time.sleep(.05)
+            raise AssertionError("missing durable native receipt retirement")
+
         def interrupt_metadata():
-            # Observe the operation ledger rename after reload without a
-            # production failpoint. Reject the run if the commit already won.
+            # Pause Core at Helper admission, wait for systemctl and the
+            # root-owned terminal record, then kill Core before it can
+            # consume the reply. No production failpoint or mocked reload.
             operation = crash["review"]["operationId"]
+            native = native_receipt(operation)
+            assert not native.exists()
             stage = folder / ("sites." + uuid.UUID(operation).hex + ".stage")
             destination = folder / "sites.json"
             original = destination.read_bytes() if destination.exists() else None
             core, daemon = processes
             libc = ctypes.CDLL(None)
             watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
-            assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(data), 0x80) >= 0
+            assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(receipts), 0x80) >= 0
             lost.clear()
             thread = threading.Thread(target=dispatch)
             thread.start()
@@ -379,15 +396,24 @@ def verify_publications(root, marker):
                 while time.monotonic() < deadline and thread.is_alive():
                     if not select.select([watch], [], [], .2)[0]:
                         continue
-                    if ledger.name.encode() not in os.read(watch, 65536) or not stage.exists():
+                    if native.name.encode() not in os.read(watch, 65536):
                         continue
                     core.send_signal(signal.SIGSTOP)
-                    if any(row["operationId"] == operation and row.get("publicationCheckpoint")
-                           for row in json.loads(ledger.read_bytes())):
-                        break
-                    core.send_signal(signal.SIGCONT)
+                    assert any(row["operationId"] == operation and row.get("publicationCheckpoint")
+                               for row in json.loads(ledger.read_bytes()))
+                    assert stage.is_file() and native.stat().st_uid == 0
+                    while time.monotonic() < deadline:
+                        proof_row = json.loads(native.read_bytes())
+                        assert proof_row["OperationId"] == operation and proof_row["Action"] is None
+                        if proof_row["Completed"]:
+                            assert not proof_row["Failed"]
+                            break
+                        time.sleep(.01)
+                    else:
+                        raise AssertionError("reload receipt not terminal")
+                    break
                 else:
-                    raise AssertionError("missed metadata checkpoint")
+                    raise AssertionError("missed tracked reload")
             finally:
                 os.close(watch)
                 core.kill()
@@ -399,6 +425,7 @@ def verify_publications(root, marker):
             assert (destination.read_bytes() if destination.exists() else None) == original
             return operation, stage, original
 
+        retired(receipt["operationId"])
         update["definition"]["bindings"] = [dict(domain="updated.example.test", port=18085)]
         crash = plan(update)
         operation, stage, original = interrupt_metadata()
@@ -408,8 +435,31 @@ def verify_publications(root, marker):
         assert b"updated.example.test" in live
         identity = config.stat().st_ino
         check("managed publication: killed Core after successful reload before metadata commit")
-        # Same bytes on a replacement inode must not authorize recovery.
         previous = folder / "sites.json"
+        rollback = folder / "published.conf.rollback"
+        assert rollback.read_bytes() == pristine
+        native = native_receipt(operation)
+        saved = native.with_suffix(".held")
+        native.rename(saved)
+        processes = start()
+        assert api(proof(crash))["outcome"] == "unconfirmed" and api(endpoint)["pendingOperationId"] == operation
+        assert previous.read_bytes() == original and stage.read_bytes() == proposed
+        assert rollback.read_bytes() == pristine and not native.exists()
+        stop()
+        saved.rename(native)
+        check("managed update: missing Helper receipt prevented commit, reload not replayed")
+        # A same-content replacement must not authorize rollback deletion.
+        parked = folder / "before.held"
+        rollback.rename(parked)
+        rollback.write_bytes(pristine)
+        processes = start()
+        assert api(proof(crash))["outcome"] == "unconfirmed" and rollback.read_bytes() == pristine
+        assert previous.read_bytes() == original and stage.read_bytes() == proposed
+        stop()
+        rollback.unlink()
+        parked.rename(rollback)
+        check("managed update: replacement rollback file refused before cleanup")
+        # Same bytes on a replacement inode must not authorize recovery.
         held = folder / "original.held"
         previous.rename(held)
         previous.write_bytes(original)
@@ -444,6 +494,8 @@ def verify_publications(root, marker):
         assert api(proof(crash)) == receipt and api(endpoint) == snapshot
         assert config.stat().st_ino == identity and config.read_bytes() == live
         assert set(children.read_text().split()) == workers
+        retired(operation)
+        assert not rollback.exists()
         check("managed publication: exact staged metadata recovered once, original receipt, no config rewrite or reload")
     else:
         result = committed(plan(update))
@@ -477,6 +529,8 @@ def verify_publications(root, marker):
         assert not backup.exists() and not stage.exists() and json.loads(previous.read_bytes()) == []
         assert set(children.read_text().split()) == workers
         assert api(endpoint)["pendingOperationId"] is None
+        retired(operation)
+        assert not rollback.exists()
         check("managed withdrawal: killed before metadata commit, refused replacement stage, resumed parked metadata without reload")
     else:
         assert committed(change)['withdrawn'] is True
@@ -532,9 +586,11 @@ def verify_publications(root, marker):
             assert previous.stat().st_ino == candidate_inode and previous.read_bytes() == candidate
             assert config.stat().st_ino == identity and set(children.read_text().split()) == workers
             assert not stage.exists() and not held.exists() and not list(folder.glob("*.rollback"))
+            retired(operation)
             change = plan(dict(expectedRevision=snapshot["revision"], withdrawId=created["id"],
                                withdrawUpdatedAt=created["updatedAt"]))
             assert committed(change)["withdrawn"] and not config.exists()
+            retired(change["review"]["operationId"])
             assert api(endpoint)["records"] == [] and Path("/var/www/site/probe").read_bytes() == marker
             check("managed creation: refused foreign destination, recovered " +
                   ("promoted" if promoted else "staged") + " metadata once, no reload or replay")
