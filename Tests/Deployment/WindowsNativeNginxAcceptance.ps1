@@ -36,7 +36,7 @@ function Install-FixturePlatform {
     $null = Assert-FixtureServer
     return $fresh.installationId
 }
-function Test-NativeNginxEdits([string]$Instance, [bool]$Online) {
+function Test-NativeNginxEdits([string]$Instance, [bool]$Online, [int]$Capacity = 0) {
     $recovery = Join-Path $env:ProgramData 'RelaxKonOS-NginxNative'
     if (Test-Path -LiteralPath $recovery) { throw 'Existing Nginx journal.' }
     $policy = "$homePath\conf\relaxkonos-publish.json"
@@ -52,7 +52,7 @@ http {
     server { listen 127.0.0.1:18280; server_name first.example.test; root site; }
 }
 '@
-    $workerCount = if ($Online -and $ExerciseNativeNginxWorkers) { 3 } else { 1 }
+    $workerCount = if ($Capacity) { $Capacity } elseif ($Online -and $ExerciseNativeNginxWorkers) { 3 } else { 1 }
     $original = $original.Replace('worker_processes 1;', "worker_processes $workerCount;")
     $tlsMode = $Online -and $ExerciseNativeNginxTls
     $tlsDir = "$homePath\conf\tls"
@@ -178,7 +178,7 @@ public static class NginxTlsFixture
     function Get-WorkerGeneration {
         $workers = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$($running.Id)" |
             Sort-Object ProcessId)
-        if ($workers.Count -ne $workerCount -or $running.HasExited) { throw 'Wrong worker count.' }
+        if ($workers.Count -ne $workerCount -or $running.HasExited) { throw "Expected $workerCount workers, found $($workers.Count)." }
         $members = foreach ($child in $workers) {
             $process = Get-Process -Id $child.ProcessId -ErrorAction Stop
             try {
@@ -603,10 +603,21 @@ public static class NginxTlsFixture
                 try { $testPort.Start() } finally { $testPort.Stop() }
             }
             foreach ($name in 'site','fallback') {
+                if ($Capacity -gt 30) { continue } # Reuse both probe roots from the 30-worker case.
                 $null = New-Item -ItemType Directory -Path "$homePath\$name"
                 [IO.File]::WriteAllText("$homePath\$name\relaxkonos-probe",$name)
             }
             $running = Start-Process -WindowStyle Hidden -WorkingDirectory $homePath -FilePath $exe -ArgumentList $arguments -PassThru
+            if ($Capacity) {
+                # A single early worker can already answer every HTTP probe.
+                $deadline = [DateTime]::UtcNow.AddSeconds(20)
+                do {
+                    $started = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$($running.Id)").Count
+                    if ($started -ge $workerCount -or $running.HasExited) { break }
+                    Start-Sleep -Milliseconds 150
+                } while ([DateTime]::UtcNow -lt $deadline)
+                $null = Get-WorkerGeneration
+            }
             for ($index = 0; $index -lt 50; $index++) {
                 try { Assert-LiveRoutes $rules.First $rules.Port; break }
                 catch { if ($running.HasExited -or $index -eq 49) { throw }; Start-Sleep -Milliseconds 120 }
@@ -623,6 +634,31 @@ public static class NginxTlsFixture
             $markers = @{ Tls=$leaves; ControlSha256=(Get-FileHash "$homePath\fallback\relaxkonos-probe").Hash.ToLowerInvariant()
                           SiteSha256=(Get-FileHash "$homePath\site\relaxkonos-probe").Hash.ToLowerInvariant() }
             [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+        }
+        if ($Capacity) {
+            $before = Get-WorkerGeneration
+            if ($workerCount -eq 30) {
+                $renamed = $original.Replace($rules.First,$rules.Second)
+                Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
+                Confirm-LiveEdit (New-Review $rules.First) $original $rules.First $rules.Port
+                Write-Output 'PASS 30 workers replaced twice through installed Helper, original routes restored'
+            } else {
+                $row = Read-Offer $false
+                foreach ($patch in @(
+                    @{kind='serverName';fieldRef=$row.names[0].fieldRef;name=$rules.Second}
+                    @{kind='listenPort';fieldRef=$row.listeners[0].fieldRef;port=$rules.AlternatePort}
+                )) {
+                    $intent = @{kind='update';siteRef=$row.siteRef;expectedRevision=$row.revision;changes=@($patch)}
+                    Invoke-FixtureRequest "$endpoint/preview" $intent 409
+                }
+                Assert-LiveRoutes $rules.First $rules.Port
+                if ((Get-WorkerGeneration) -cne $before -or [IO.File]::ReadAllText($config) -cne $original -or
+                    (Get-Acl -LiteralPath $config).Sddl -cne $rights -or (Get-ChildItem -LiteralPath $recovery -Force)) {
+                    throw 'Read-only capacity check changed state.'
+                }
+                Write-Output "PASS $workerCount workers read-only, name and port previews 409, unchanged workers, six routes, configuration, ACL and empty journal"
+            }
+            return
         }
         if ($Online -and $ExerciseNativeNginxPidReuse) {
             try {
@@ -1004,7 +1040,9 @@ try {
     if ($LASTEXITCODE -or !$master.WaitForExit(15000)) { throw 'First master did not stop.' }
     $unresolved = Invoke-FixtureRequest $native
     if ($unresolved.summary.outcome -cne 'unavailable' -or $unresolved.items.Count) { throw 'Missing launch evidence treated as empty.' }
-    if ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits '' $true }
+    if ($ExerciseNativeNginxCapacity) {
+        foreach ($count in 30,31,32) { Test-NativeNginxEdits '' $true $count }
+    } elseif ($ExerciseNativeNginxWrites) { Test-NativeNginxEdits '' $true }
     if (!$PurgeWithLiveNginx) {
         $definition = '"C:\nginx\nginx.exe" -p C:/nginx/ -c conf/nginx.conf'
         $registration = New-Service -Name nginx -BinaryPathName $definition -StartupType Disabled

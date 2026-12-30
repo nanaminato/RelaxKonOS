@@ -23,6 +23,7 @@ param(
     [switch]$ExerciseNativeNginxWrites,
     [switch]$ExerciseNativeNginxTls,
     [switch]$ExerciseNativeNginxWorkers,
+    [switch]$ExerciseNativeNginxCapacity,
     [switch]$ExerciseNativeNginxRecovery,
     [switch]$ExerciseNativeNginxPidReuse,
     [switch]$ConfirmNativePurgeAndReinstall,
@@ -74,10 +75,14 @@ if ($ExerciseNativeNginxRecovery -and (!$ExerciseNativeNginxWrites -or !$Exercis
 if ($ExerciseNativeNginxPidReuse -and (!$ExerciseNativeNginxRecovery -or $ConfirmNativePurgeAndReinstall)) {
     throw 'Use PID reuse only in a dedicated recovery run without purge.'
 }
+if ($ExerciseNativeNginxCapacity -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement -or
+    $ExerciseNativeNginxRecovery -or $ExerciseNativeNginxWorkers -or $ExerciseNativeNginxTls)) {
+    throw 'Use the dedicated administrator HTTP edit fixture for worker capacity.'
+}
 if ($ExerciseNativeNginxWorkers -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) { throw 'Multi-worker testing requires the administrator edit fixture.' }
 if ($ExerciseNativeNginxTls -and !$ExerciseNativeNginxWrites) { throw 'TLS checks require the native write fixture.' }
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxRecovery','ExerciseNativeNginxPidReuse','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxCapacity','ExerciseNativeNginxRecovery','ExerciseNativeNginxPidReuse','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseFirewallObservation -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallObservation'
