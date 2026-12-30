@@ -907,3 +907,7 @@ p5-791-clean.txt -text whitespace=cr-at-eol
 p5-792-pass.txt -text whitespace=cr-at-eol
 p5-792-clean.txt -text whitespace=cr-at-eol
 p5-792-personal.txt -text whitespace=cr-at-eol
+p5-794-interrupted.txt -text whitespace=cr-at-eol
+p5-796-locks.txt -text whitespace=cr-at-eol
+p5-796-checks.txt -text whitespace=cr-at-eol
+p5-794-server.txt -text whitespace=cr-at-eol

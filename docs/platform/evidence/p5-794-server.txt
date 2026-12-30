@@ -1,0 +1,14 @@
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS personal Nginx elevation pipe checks expiry, grant loss, unconfirmed journal and single receipt commit.
+PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last Windows slot.
+PASS Windows Nginx recovery binds the first plan, requires new consent and cannot substitute a committed receipt.
+PASS Windows Nginx receipt requires the original account, workspace and schema, and rolls back with the transaction.
+PASS Windows Nginx missing parent returns empty inventory, a conflicting file or active root remains blocked.
+PASS Windows Nginx recovery accepts only original remaining members and stores no entry names.
+PASS Windows retained Nginx bound root, empty folders, bytes and same-content replacement.
+PASS Windows retained Nginx refused hard links, open writers, file and directory streams and binary reappearance.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.

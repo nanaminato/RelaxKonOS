@@ -1,0 +1,28 @@
+first
+task Ready result 1
+program=True data=True helper=True services=1
+PASS WindowsUser empty authenticated Nginx inventory before the first install, no directory created
+FAIL UnauthorizedAccessException line 2027
+FRAME WindowsStatelessAcceptance.ps1 2027
+FRAME WindowsStatelessAcceptance.ps1 4444
+FRAME interactive.ps1 8
+second
+task Ready result 1
+program=True data=True helper=True services=1
+PASS WindowsUser resumed installed personal Nginx with original Helper and matching loopback owner
+PASS WindowsUser pinned Nginx installed and removed online, sample site and configuration retained without binary
+FAIL RuntimeException line 1343
+FRAME Uninstall-RelaxKonOS.ps1 1343
+FRAME Uninstall-RelaxKonOS.ps1 1386
+FRAME second.ps1 8
+third
+task Ready result 1
+program=True data=True helper=True services=1
+PASS WindowsUser resumed installed personal Nginx with original Helper and matching loopback owner
+PASS WindowsUser restarted without binary, only one protected retained directory
+PASS WindowsUser revoked plan refused and fresh plan acquired
+PASS WindowsUser purge mixed with retained authorization refused
+FAIL RuntimeException line 1343
+FRAME Uninstall-RelaxKonOS.ps1 1343
+FRAME Uninstall-RelaxKonOS.ps1 1386
+FRAME third.ps1 8

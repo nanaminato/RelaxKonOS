@@ -1,0 +1,13 @@
+Read-only personal Nginx inspection result 66
+Read-only personal Nginx inspection result 69
+admin=False leaf=mime.types share=None second=opened held=True
+admin=False leaf=mime.types share=Read second=opened held=True
+admin=False leaf=nginx.conf share=None second=opened held=True
+admin=False leaf=nginx.conf share=Read second=opened held=True
+admin=False leaf=.helper-retained.json share=None second=opened held=True
+admin=False leaf=.helper-retained.json share=Read second=opened held=True
+admin=False leaf=check2.dll share=None second=32 held=True
+admin=False leaf=check2.dll share=Read second=opened held=True
+Read-only personal Nginx inspection result 65
+PASS personal Helper refused the same protected inventory while an administrator held an exclusive read handle
+PASS two read-only diagnostic tasks and verified test files removed, original installation retained
