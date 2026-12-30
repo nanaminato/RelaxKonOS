@@ -817,9 +817,32 @@ if certificate_removal:
         material = data/'server/managed-certificates'
         sibling = material/approved['retained']/'nginx-private.key'
         stamp = sibling.stat().st_ino
-        remove(option, approved['grant'])
+        original_sibling = sibling.read_bytes()
+        codes = approved['grant']
+        if not clients.is_file():
+            extra = approved['extra']
+            other = material/extra['certificateId']/'nginx-private.key'
+            before = other.read_bytes()
+            assert other.stat().st_ino != stamp and before != original_sibling
+            codes = extra['authorizationId'] + ',' + approved['grant']
+            remove(option, approved['grant'] + ',' + approved['revoked'], expect=64)
+            remove(option, extra['authorizationId'] + ',' + approved['revoked'], expect=66)
+            marker = material/approved['leaf']/'unexpected-file'
+            with marker.open('xb') as stream:
+                stream.write(b'keep')
+            try:
+                remove(option, codes, expect=66)
+                assert marker.read_bytes() == b'keep' and other.read_bytes() == before
+                assert original == [pid(role) for role in ('server', 'guardian', 'privileged-helper')]
+            finally:
+                marker.unlink()
+            print('PASS LinuxSystem duplicate certificate, revoked last grant and final directory drift refused before stop')
+        remove(option, codes)
         assert data.exists() and not program.exists() and not (material/approved['leaf']).exists()
-        assert sibling.stat().st_ino == stamp
+        if not clients.is_file():
+            assert not other.parent.exists()
+            print('PASS LinuxSystem two authorized leaf directories removed in caller order, retained third key unchanged')
+        assert sibling.stat().st_ino == stamp and sibling.read_bytes() == original_sibling
         if clients.is_file():
             confirm_client_closed()
         print('PASS LinuxSystem certificate stage six removed only the authorized material and retained platform data')
@@ -827,6 +850,11 @@ if certificate_removal:
         identity = install(tls=True)
         assert identity == first_identity
         remove(option, approved['grant'], expect=66)
+        if not clients.is_file():
+            remove(option, extra['authorizationId'], expect=66)
+            remove(option, codes, expect=66)
+            assert sibling.stat().st_ino == stamp and sibling.read_bytes() == original_sibling
+            print('PASS LinuxSystem both certificate grants and combined replay refused after reinstall')
         print('PASS LinuxSystem certificate approval replay refused under original installation identity')
         exercise('--certificate-receipt')
         control.unlink()

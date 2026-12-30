@@ -3435,7 +3435,10 @@ function Test-InboundCredentialUninstall {
 }
 
 function Test-CertificateUninstall {
-    function New-Offer {
+    $batch = $ExerciseCertificateUninstallOnly
+    function New-Offer($leaf, $after) {
+        $route = "certificates/$($leaf.id)"
+        $hex = ([guid]$leaf.id).ToString('N')
         $review = Invoke-CertificateFixtureRequest POST "$route/uninstall/review"
         if ($review.planId -cnotmatch '\Auplan-[0-9a-f]{32}\z' -or $review.material.revision -cne $after.revision -or
             $review.primaryDomain -cne $leaf.primaryDomain -or $review.fingerprintSha256 -cne $leaf.fingerprintSha256) {
@@ -3494,11 +3497,19 @@ function Test-CertificateUninstall {
         $untouched = Join-Path $root $sibling.id
         $saved = @(Get-ChildItem -LiteralPath $untouched -File -Recurse -Force | Get-FileHash | ForEach-Object Hash)
         if (!$saved.Count -or !(Test-Path -LiteralPath $selected)) { throw 'Missing certificate files.' }
-        $first = New-Offer
+        if ($batch) {
+            $extra = New-TestCertificate @('another.example.test')
+            $extraPath = Join-Path $root $extra.id
+            $extraHex = ([guid]$extra.id).ToString('N')
+            $keyPath = Join-Path $extraPath 'nginx-private.key'
+            $extraHash = (Get-FileHash -LiteralPath $keyPath).Hash
+        }
+        $first = New-Offer $leaf $after
         $cancel = @{authorizationId=$first.authorizationId}
         Invoke-CertificateFixtureRequest POST certificates/uninstall/revoke $cancel 204
         Invoke-CertificateFixtureRequest POST certificates/uninstall/revoke $cancel 404
-        $accepted = New-Offer
+        if ($batch) { $extraGrant = New-Offer $extra $extra.deletionReview }
+        $accepted = New-Offer $leaf $after
         $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
         Invoke-CertificateFixtureRequest GET $receiptRoute $null 404
         Assert-Blocked @{CertificateAuthorizations=$first.authorizationId} 'Business approval or purge blocked.'
@@ -3538,18 +3549,39 @@ function Test-CertificateUninstall {
                 Write-Output 'PASS Windows native certificate manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
             }
         }
-        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorizations $accepted.authorizationId |
+        $approvals = $accepted.authorizationId
+        $expected = "certificates.leaves.$hex"
+        if ($batch) {
+            $approvals = "$($extraGrant.authorizationId),$approvals"
+            $expected = "certificates.leaves.$extraHex,$expected"
+            Assert-Blocked @{CertificateAuthorizations="$($accepted.authorizationId),$($first.authorizationId)"} 'Duplicate certificate.'
+            Assert-Blocked @{CertificateAuthorizations="$($extraGrant.authorizationId),$($first.authorizationId)"} 'Business approval or purge blocked.'
+            $marker = Join-Path $selected 'unexpected-file'
+            [IO.File]::Open($marker, 'CreateNew', 'Write').Dispose()
+            try {
+                Assert-Blocked @{CertificateAuthorizations=$approvals} 'Business approval or purge blocked.'
+                if (!(Test-Path -LiteralPath $marker) -or (Get-FileHash -LiteralPath $keyPath).Hash -cne $extraHash) {
+                    throw 'Certificate material changed during denied preflight.'
+                }
+            } finally { Remove-Item -LiteralPath $marker }
+            Write-Output 'PASS WindowsSystem duplicate certificate, revoked last authorization and final directory drift refused before stop'
+        }
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorizations $approvals |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
         if ($lines.Count -ne 1) { throw 'Missing uninstall result.' }
         $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
         $steps = @($result.completed | Where-Object stage -ceq 'ProcessExplicitBusinessData')
-        if (!$result.succeeded -or $steps.Count -ne 1 -or $steps[0].targetId -cne "certificates.leaves.$hex" -or
-            (Test-Path -LiteralPath $selected) -or
+        if (!$result.succeeded -or ($steps.targetId -join ',') -cne $expected -or $lines[0] -cmatch 'crt-' -or
+            ($batch -and (Test-Path -LiteralPath $extraPath)) -or (Test-Path -LiteralPath $selected) -or
             (Compare-Object $saved @(Get-ChildItem -LiteralPath $untouched -File -Recurse -Force | Get-FileHash | ForEach-Object Hash))) {
             throw 'Unexpected certificate uninstall scope.'
         }
-        Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
+        if ($batch) {
+            Write-Output 'PASS WindowsSystem stage 6 removed two certificates in order, retained leaf and key hashes intact'
+        } else {
+            Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
+        }
         if ($ExerciseCertificateAndroidOnly) {
             [Console]::WriteLine('MOBILE REMOVED')
             if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android certificate dialog did not close.' }
@@ -3570,6 +3602,10 @@ function Test-CertificateUninstall {
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
     Assert-Blocked @{CertificateAuthorizations=$accepted.authorizationId} 'Business approval or purge blocked.'
+    if ($batch) {
+        Assert-Blocked @{CertificateAuthorizations=$extraGrant.authorizationId} 'Business approval or purge blocked.'
+        Assert-Blocked @{CertificateAuthorizations=$approvals} 'Business approval or purge blocked.'
+    }
     Assert-TestListener
     $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
     try {
@@ -3581,6 +3617,15 @@ function Test-CertificateUninstall {
         $receipt = Invoke-CertificateFixtureRequest GET $receiptRoute
         if ($receipt.certificateId -cne $leaf.id -or $receipt.planId -cne $accepted.planId -or $receipt.removedVersions -ne 1 -or
             (Invoke-CertificateFixtureRequest GET "$route/deployments/kestrel").registered) { throw 'Incorrect certificate receipt or registration.' }
+        if ($batch) {
+            Invoke-CertificateFixtureRequest GET "certificates/$($extra.id)" $null 404
+            $additionalReceipt = Invoke-CertificateFixtureRequest GET "certificates/uninstall/receipts/$($extraGrant.planId)"
+            if ($additionalReceipt.planId -cne $extraGrant.planId -or $additionalReceipt.certificateId -cne $extra.id -or
+                $additionalReceipt.removedVersions -ne 1 -or $additionalReceipt.planId -ceq $receipt.planId) {
+                throw 'Missing independent certificate receipt.'
+            }
+            Write-Output 'PASS WindowsSystem both certificate receipts verified, individual and combined replay refused'
+        }
         Write-Output "PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified $($receipt.planId)"
         $other = "certificates/$($sibling.id)"
         $revision = (Invoke-CertificateFixtureRequest GET $other).deletionReview.revision

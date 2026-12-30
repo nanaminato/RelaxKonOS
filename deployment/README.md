@@ -546,7 +546,7 @@ Windows 系统版对应入口为 `WindowsStatelessAcceptance.ps1 -Mode windowsSy
 
 Windows 系统版联合验收在空白隔离虚拟机运行下述脚本的 `-ExerciseInboundUninstallOnly` 场景。Linux 系统版使用隔离引导脚本的 `--inbound-uninstall`。两个场景先用合成授权和不存在的测试数据目录调用包内协调器。核对顺序正确但没有授权记录时退出 66，入站排在证书之前、隧道排在代理之前或同一订阅重复选择时退出 64，均无计划输出且服务进程保持不变。随后生成两张自签名证书和禁用的入站草稿，先检查旧授权和旧删除评审失效，再验证未被引用的证书与一条凭据联合卸载。重装后检查在线删除和关联账户变化，单独授权移除一条无凭据的代理用户，再次重装后核对两类入站回执与保留的归属关系。同一凭据签发三条订阅，其中两条撤销。在线删除第一条，再由卸载器单独移除第二条。第三次重装后核对原签发键失效、第三条订阅和凭据不变，按类型查询三份入站回执。
 
-Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <已解压的完整包> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。同目录放置 `WindowsCertificateFixtureClient.ps1`。该脚本会创建临时本地管理员、安装回环 HTTPS 服务，按指纹校验 Kestrel 换绑，检查旧评审、授权撤销和重放，执行保留卸载并重装。验证回执和另一张证书后，单独在线删除剩余测试证书并清空测试安装。
+Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <已解压的完整包> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。同目录放置 `WindowsCertificateFixtureClient.ps1`。该脚本会创建临时本地管理员、安装回环 HTTPS 服务，按指纹校验 Kestrel 换绑，检查旧评审、重复选择、末项授权撤销和目录变化，按指定顺序移除两张证书并保留平台数据。重装后验证两份回执、单独和整批重放拒绝以及第三张证书后，单独在线删除剩余测试证书并清空测试安装。
 
 桌面证书交接改用 `-ExerciseCertificateDesktopOnly`，其他参数不变。将同一仓库的 Windows x64 自包含 `RelaxKonOS.WindowPreviews.Tests` 发布到脚本同目录下的 `desktop` 子目录。测试在原生 HWND 内启动证书管理器，通过回调确认评审，使用真实提权流程和授权弹窗。授权码从显示控件经私有管道交接。脚本检查已撤销和已替换授权在停服前失效，卸载后关闭弹窗并检查码已清空，再重装验证业务回执。
 
@@ -601,7 +601,7 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 复核卸载时删除书签可使用以下专项入口。系统版用空白一次性实例，个人版用全新的普通用户测试目录。均需真实安装、停服和清空。
 
 - Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--certificate-removal`。只在一次性私有系统内安装，使用 PAM 及专属 Helper 完成自签名证书签发、保留预检、Kestrel 换绑、按评审授权删除、TLS 握手、重启 Core 后按原请求键恢复回执和清空卸载。该模式不访问公共 CA。
-- 同一隔离引导追加 `--certificate-uninstall` 可验收第 6 阶段。创建两张本地证书，在默认 HTTPS 绑定上签发独立的单张卸载授权。保留卸载后核对材料和另一张证书，重装后复核安装身份、拒绝旧授权并按原计划读取回执，最后单独清理另一张证书并清空实例。
+- 同一隔离引导追加 `--certificate-uninstall` 可验收第 6 阶段。创建三张本地证书，为未绑定证书和默认 HTTPS 证书分别签发授权。核对重复选择、末项撤销和目录漂移均在停服前拒绝。按指定顺序删除两张后重装，逐张查回执并拒绝旧授权。第三张证书的密钥内容和文件身份须保持不变，最后另行评审清理。
 - Linux 系统版在 [systemd 隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的包摘要后追加 `--bookmark-uninstall`。只在隔离环境生成短期 PAM 身份。书签场景同时核验历史授权、重复访问后的失效、漏选任一类别时保留原服务进程、保留卸载与重装后的两份回执。
 - Linux 个人版向[个人版验收脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)传入包、摘要和 `false --bookmark-uninstall`。覆盖历史单项阻止清空、同网址访问导致评审失效、在线清空回执以及书签和历史两项授权。三次就绪提示分别对应注销中止、保留卸载与重装后查询回执并再次授权清空。仅向标准输入提供本机测试账号凭据。
 - Windows 两种模式使用 [WindowsStatelessAcceptance.ps1](../Tests/Deployment/WindowsStatelessAcceptance.ps1) 的 `-ExerciseBookmarkUninstallOnly`，指定解压包位置 `-Bundle` 和 `-ConfirmMachineChanges`。在空白隔离虚拟机使用 PowerShell 7.5 或更新版本，将 [WindowsCertificateFixtureClient.ps1](../Tests/Deployment/WindowsCertificateFixtureClient.ps1) 放在脚本旁。脚本核对回环监听进程和自签证书指纹，经 HTTPS 检查旧评审失效、授权撤销、漏选拒绝、保留卸载、重装后两份回执和旧授权重放，再用新计划清空测试安装。

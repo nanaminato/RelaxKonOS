@@ -1651,6 +1651,13 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
     if sys.argv[3] == "--certificate-receipt":
         expected = json.loads(control.read_bytes())
         cid = expected["leaf"]
+        if "extra" in expected:
+            extra = expected["extra"]
+            extra_id = extra["certificateId"]
+            api("certificates/" + extra_id, expected=404)
+            assert api("certificates/uninstall/receipts/" + extra["planId"]) == dict(
+                planId=extra["planId"], certificateId=extra_id, removedVersions=1)
+            print("PASS LinuxSystem separate receipt for the first certificate in the ordered batch", flush=True)
         row, = api("certificates")
         assert row["id"] == expected["retained"] and row["fingerprintSha256"] == expected["fingerprint"]
         api("certificates/" + cid, expected=404)
@@ -1715,9 +1722,19 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
         issued = api("certificates/self-signed", dict(domains=["retained.example.test"], validityDays=7), 202)
         terminal(issued)
         sibling = api("certificates/" + issued["certificateId"])
-        control_route = route + "/uninstall/"
+        extra = {}
+        if not Path("/opt/test-certificate-client").is_file():
+            assert api("privileged/elevation", dict(capability="CertificateCreateSelfSigned",
+                       target="certificates/self-signed", password=password))["elevated"]
+            draft_key = str(uuid.uuid4())
+            issued = api("certificates/self-signed", dict(domains=["another.example.test"], validityDays=7), 202)
+            terminal(issued)
+            other = api("certificates/" + issued["certificateId"])
 
-        def offer():
+        def offer(record=record, after=after):
+            cid = record["id"]
+            route = "certificates/" + cid
+            control_route = route + "/uninstall/"
             review = api(control_route + "review", method="POST")
             assert review["material"] == after and review["primaryDomain"] == record["primaryDomain"]
             assert review["fingerprintSha256"] == record["fingerprintSha256"]
@@ -1740,13 +1757,17 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
         revoke = "certificates/uninstall/revoke"
         api(revoke, dict(authorizationId=first["authorizationId"]), 204)
         api(revoke, dict(authorizationId=first["authorizationId"]), 404)
+        if not Path("/opt/test-certificate-client").is_file():
+            other_grant = offer(other, other["deletionReview"])
+            extra = dict(extra=other_grant)
+            assert other_grant["certificateId"] not in (cid, sibling["id"])
         accepted = offer()
         api("certificates/uninstall/receipts/" + accepted["planId"], expected=404)
         assert handshake() == fingerprint
         with control.open("xb") as output:
             os.fchmod(output.fileno(), 0o600)
             output.write(json.dumps(dict(leaf=cid, retained=sibling["id"], fingerprint=sibling["fingerprintSha256"],
-                revoked=first["authorizationId"], grant=accepted["authorizationId"], plan=accepted["planId"])).encode())
+                revoked=first["authorizationId"], grant=accepted["authorizationId"], plan=accepted["planId"], **extra)).encode())
         print("PASS LinuxSystem certificate purpose, plan, review tamper, cancellation, repeat and premature receipt checks", flush=True)
         raise SystemExit(0)
     marker = root / "retain.txt"
