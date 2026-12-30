@@ -679,6 +679,121 @@ def verify_publications(root, marker):
         assert not config.exists() and not list(folder.glob("*.rollback")) and not list(folder.glob("*.stage"))
         assert Path("/var/www/site/probe").read_bytes() == marker
         check("stopped publication created, updated, survived Core restart and withdrew without start or reload")
+        import threading
+        drop = Path("/etc/systemd/system/nginx.service.d/hold.conf")
+        entered = Path("/run/fixture-reload-entered")
+        release = Path("/run/fixture-reload-release")
+        Path("/opt/fixture-hold.py").write_text("""from pathlib import Path
+import time
+Path('/run/fixture-reload-entered').touch()
+for _ in range(300):
+    if Path('/run/fixture-reload-release').exists():
+        break
+    time.sleep(.1)
+else:
+    raise RuntimeError()
+""")
+        # Append after the packaged reload command. Interrupt the actual
+        # Helper while the systemd job is still running, before its terminal write.
+        for missing in (False, True):
+            entered.unlink(missing_ok=True)
+            release.unlink(missing_ok=True)
+            drop.write_text("[Service]\nExecReload=/usr/bin/python3 -I /opt/fixture-hold.py\n")
+            subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=25)
+            subprocess.run(["systemctl", "start", "nginx.service"], check=True, timeout=25)
+            assert state() == "running"
+            before = api(endpoint)
+            attempt = plan(dict(expectedRevision=before["revision"], definition=site))
+            oid = attempt["review"]["operationId"]
+            native = Path("/var/lib/relaxkonos-nginx-reloads") / (uuid.UUID(oid).hex + ".json")
+            stage = folder / ("sites." + uuid.UUID(oid).hex + ".stage")
+            lost = []
+            def dispatch_unknown():
+                try:
+                    api(commit, attempt)
+                except (OSError, http.client.HTTPException):
+                    lost.append(True)
+            thread = threading.Thread(target=dispatch_unknown)
+            thread.start()
+            core, daemon = processes
+            for _ in range(250):
+                if entered.exists():
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError("systemd did not enter second reload command")
+            core.kill()
+            daemon.kill()
+            assert core.wait(timeout=12) == daemon.wait(timeout=12) == -9
+            thread.join(timeout=10)
+            assert lost == [True] and config.exists() and stage.exists()
+            admission = native.read_bytes()
+            assert json.loads(admission) == dict(OperationId=oid, Completed=False, Failed=False, Action=None)
+            release.touch()
+            for _ in range(100):
+                if not subprocess.check_output(["systemctl", "list-jobs", "--no-legend", "--no-pager", "nginx.service"]):
+                    break
+                time.sleep(.1)
+            else:
+                raise AssertionError("reload did not drain")
+            if missing:
+                native.rename(native.with_suffix(".held"))
+            processes = start()
+            assert api(proof(attempt))["outcome"] == "unconfirmed" and api(endpoint)["revision"] is None
+            path = proof(attempt) + "/acknowledge"
+            approval = dict(confirmed=True, expectedRevision=before["revision"])
+            api(path, approval, 409)
+            assert config.exists() and stage.exists()
+            # The administrator independently restores the original disk
+            # state. Acknowledgement cannot publish the staged site for them.
+            config.rename(folder / "published.held")
+            stage.rename(folder / "metadata.held")
+            assert api(endpoint) == dict(before, pendingOperationId=oid)
+            api(path, approval, 409)
+            assert state() == "running" and api(proof(attempt))["outcome"] == "unconfirmed"
+            subprocess.run(["systemctl", "stop", "nginx.service"], check=True, timeout=25)
+            assert state() == "stopped"
+            api(path, dict(approval, expectedRevision="0"*64), 409)
+            if missing:
+                assert not native.exists()
+            else:
+                assert native.read_bytes() == admission
+                for changed in (dict(Action=1), dict(OperationId=str(uuid.uuid4()))):
+                    altered = json.dumps(dict(json.loads(admission), **changed)).encode()
+                    native.write_bytes(altered)
+                    api(path, approval, 409)
+                    assert native.read_bytes() == altered and api(proof(attempt))["outcome"] == "unconfirmed"
+                native.write_bytes(admission)
+                check("mismatched Helper operation and lifecycle receipt preserved, acknowledgement blocked")
+            acknowledged = api(path, approval)
+            assert acknowledged == dict(operationId=oid, outcome="acknowledged", withdrawn=False, updatedAt=None)
+            assert native.read_bytes() == (b"" if missing else admission)
+            api(commit, attempt, 409)
+            stop()
+            processes = start()
+            assert api(proof(attempt)) == api(path, approval) == acknowledged
+            assert api(endpoint) == before and state() == "stopped"
+            # Invoke the packaged executor in a fresh process. Neither a
+            # missing in-memory replay cache nor late delivery can rerun it.
+            for kind, extra, problem in (
+                ("NginxSealPublicationReload", dict(path="/invalid"), "InvalidRequest"),
+                ("NginxTrackedReload", {}, "RecoveryRequired"),
+                ("NginxReloadReceipt", {}, "RecoveryRequired")):
+                request = dict(operation=kind, operationId=oid, correlation=dict(
+                    operationId=oid, correlationId=str(uuid.uuid4()), action="privileged.operation"), **extra)
+                run = subprocess.run([helper], input=json.dumps(request), text=True, capture_output=True, timeout=12)
+                reply = json.loads(run.stdout)["Result"]
+                assert not reply["success"] and reply["problemCode"] == problem, (kind, reply["problemCode"])
+                assert not reply.get("nginxReloadReceipt")
+            assert state() == "stopped" and native.read_bytes() == (b"" if missing else admission)
+            check("packaged Helper refused delayed reload, false receipt and mixed seal request after restart")
+            assert not config.exists() and Path("/var/www/site/probe").read_bytes() == marker
+            (folder / "published.held").unlink()
+            (folder / "metadata.held").unlink()
+            check("refused drift, running service and stale approval, stopped acknowledgement " +
+                  ("sealed missing ID" if missing else "retained incomplete marker") + " across restart")
+        drop.unlink()
+        subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=25)
     if interrupt:
         # Return this private fixture to an installation without a metadata
         # file. Exercise both sides of the first no-overwrite promotion.

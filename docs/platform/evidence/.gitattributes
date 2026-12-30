@@ -814,3 +814,6 @@ p2-745-linux.txt -text whitespace=cr-at-eol
 p2-745-check.txt -text whitespace=cr-at-eol
 p2-746-linux.txt -text whitespace=cr-at-eol
 p2-746-check.txt -text whitespace=cr-at-eol
+p2-747-seal-pass.txt -text whitespace=cr-at-eol
+p2-747-interrupt-pass.txt -text whitespace=cr-at-eol
+p2-747-check.txt -text whitespace=cr-at-eol
