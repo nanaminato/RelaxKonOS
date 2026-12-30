@@ -87,7 +87,7 @@ frpc/frps 的 Linux 直接下载面板增加受管更新、保留业务配置卸
 
 固定归档 v0.71.0 的 Helper 持有组件锁后核对版本收据、两个程序摘要和完整实例清单。每项要求配置与实例记录齐备、单元正文与声明一致、无覆盖配置，运行中还要校验主进程映像。未知条目、额外服务或文件漂移导致拒绝。组件中心的 Linux 卸载把停止独立服务交给同一个 Helper 事务。平台维护入口也走该事务，即使已经没有 Server 本地版本指针。Server 清除缓存前后核对完整性清单，只移除经过核验的文件。
 
-卸载写入 `/var/lib/relaxkonos-components/frp-removal.json`，保存原服务及开机启动状态、配置与记录摘要。中断后禁止新安装和启动。先核对现场再显式重试原卸载，不能直接删记录。已移除的服务不会重新启动。成功后在 `/var/lib/relaxkonos-components/frp-retained-<操作编号>/` 留下完成记录和原配置，目录权限为 0700。配置可能含密钥，只允许管理员处理，重新安装不会自动启用这些配置。卸载不删除专属系统账户。停服中断重试不提供自动恢复原服务的保证。
+卸载写入 `/var/lib/relaxkonos-components/frp-removal.json`，保存原服务及开机启动状态、配置与记录摘要。中断后禁止新安装和启动。先核对现场再显式重试原卸载，不能直接删记录。已移除的服务不会重新启动。成功后在 `/var/lib/relaxkonos-components/frp-retained-<操作编号>/` 留下完成记录和原配置，目录权限为 0700。配置可能含密钥，只允许管理员处理，重新安装不会自动启用这些配置。卸载不删除专属系统账户。使用 Helper 独立安装且平台内没有关联定义、凭据或恢复材料时，未选中 FRP 的平台卸载或清空会保留独立服务。新安装可以通过 Helper 重新核对进程和应用证明，不会自动重建平台内的隧道定义。验收步骤见[运行中 FRP 选择性卸载](../../Tests/Deployment/IndependentServices.Acceptance/README.md#在-ubuntu-私有系统中验证选择性卸载)。停服中断重试不提供自动恢复原服务的保证。
 
 Ubuntu 隔离 systemd 使用真实 FRPS 和两个 FRPC 复核停服期间流量、未知文件、最后一项配置漂移、Helper 中断及显式重试。见[实机记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。固定归档测试不覆盖跨版本更新。
 

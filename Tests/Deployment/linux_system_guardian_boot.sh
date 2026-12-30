@@ -1,6 +1,13 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+frp_suite=
+if [[ $# == 5 && $4 == --running-frp-uninstall ]]; then
+    frp_suite=$(realpath -e -- "$5")
+    [[ -d $frp_suite && -f $frp_suite/IndependentServices.Acceptance ]]
+    echo "84f27e39f11169f7adcef8e8b70c9329de17747b1f14dad9fb95eef5682ea716  $frp_suite/frp-linux.tar.gz" | sha256sum -c --status
+    set -- "$1" "$2" "$3" --component-uninstall
+fi
 batch_certificate=0
 if [[ $# == 5 && ( $4 == --certificate-batch-desktop || $4 == --certificate-batch-android ) ]]; then
     batch_certificate=1
@@ -87,7 +94,12 @@ if [[ ${4:-} == --database-recovery ]]; then
     touch "$root/opt/test-database-recovery"
     success='PASS LinuxSystem journal recovery and fresh purge'
 fi
-if [[ ${4:-} == --component-uninstall ]]; then
+if [[ -n $frp_suite ]]; then
+    cp -r -- "$frp_suite" "$root/opt/frp"
+    chmod 755 "$root/opt/frp/IndependentServices.Acceptance"
+    cp "$(dirname "$0")/linux_system_frp_live.py" "$root/opt/"
+    success='PASS LinuxSystem running FRP selective uninstall and cleanup'
+elif [[ ${4:-} == --component-uninstall ]]; then
     touch "$root/opt/test-component-uninstall"
     success='PASS LinuxSystem staged component uninstall and cleanup'
 fi

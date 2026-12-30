@@ -20,3 +20,14 @@ FRP 使用 17099、19090/19091，Mihomo 使用 17890/17991，Windows Nginx 使�
 结果和边界见[进度文档](../../../docs/services/ServerProcessSupervision.md)。这是 Helper/系统服务层验收，不替代 GUI/API、版本升级和选择性卸载测试。
 
 `cleanup-mihomo` 先通过生产 Helper 停止服务、移除服务，再清理本程序固定版本的暂存文件（不创建或伪造 Server 管理记录）。选择性卸载的实机检查须另走真实部署启动器：请求 `removeComponents: "nginx,frp"` 与 `retention: "retain"`，核对精确回执、保留的 Mihomo 和数据库；再按原路径重装并检查健康。完整删除数据且保留部分组件必须拒绝，清理失败必须保留 Helper、程序和管理数据。本轮证据见上述进度文档。
+
+## 在 Ubuntu 私有系统中验证选择性卸载
+
+将上文发布的 Linux x64 自包含目录放在测试机，目录内提供官方 `frp-linux.tar.gz`（v0.71.0，Linux amd64）。只使用可信的本地发布输出。以 root 在私有挂载命名空间执行以下命令，参数依次为 systemd-nspawn、Linux Server 包、包的 SHA-256 和测试程序目录。
+
+```bash
+unshare --mount --propagation private bash Tests/Deployment/linux_system_guardian_boot.sh \
+    "$nspawn" "$bundle" "$sha256" --running-frp-uninstall "$suite"
+```
+
+引导脚本核对固定归档和安装包的摘要，在独立 systemd、私有网络和临时文件系统中进行全新安装。测试使用生产 Helper 安装 FRP，分别检查两条隧道上的随机字节往返、三个服务进程及配置。仅选择 Mihomo 残留检查时保留 FRP，再用同一安装身份重装。清空平台后使用新身份重新发现三项服务，显式选择 FRP 时才移除服务和程序，核对配置保留和内外两份回执。此用例不涉及跨版本更新或外部流量。

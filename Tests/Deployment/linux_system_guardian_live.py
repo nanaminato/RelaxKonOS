@@ -78,8 +78,8 @@ def install(port=5000, expect=0, source=bundle, tls=False):
     return json.loads((data/'install-state.json').read_bytes())['installationId']
 
 
-def remove(*options, expect=0):
-    output = run('uninstall-relaxkonos.sh', '--expected-installation-id', identity, *options, expect=expect)
+def remove(*options, expect=0, installation=None):
+    output = run('uninstall-relaxkonos.sh', '--expected-installation-id', installation or identity, *options, expect=expect)
     if expect:
         return output
     receipt, = [json.loads(line.removeprefix("uninstall-execution ")) for line in output.splitlines()
@@ -1642,6 +1642,11 @@ for db in (events,audit):
     assert not program.exists() and not data.exists()
     print('PASS LinuxSystem journal recovery and fresh purge')
     raise SystemExit(0)
+if Path('/opt/linux_system_frp_live.py').is_file():
+    import runpy
+    runpy.run_path('/opt/linux_system_frp_live.py')['verify'](program, data, identity, pid, remove, install)
+    sys.exit(0)
+
 if Path('/opt/test-component-uninstall').is_file():
     audit = Path('/var/lib/relaxkonos-deployment/component-cleanup.json')
     pending = data/'server/deployment/pending-transaction.json'
