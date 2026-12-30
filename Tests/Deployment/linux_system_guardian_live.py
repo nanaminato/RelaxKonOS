@@ -479,7 +479,8 @@ certificate_removal = Path('/opt/test-certificate-removal').is_file()
 if deployment_fixture.is_file():
     assert not Path('/run/docker.sock').exists()
     subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
-identity = install(tls=receiving or certificate_removal)
+tablet_compose = Path('/opt/test-compose-tablet').is_file()
+identity = install(tls=receiving or certificate_removal or tablet_compose)
 if deployment_fixture.is_file():
     import runpy
     runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install,
@@ -954,7 +955,9 @@ if Path('/opt/test-compose-discard').is_file():
     blocked()
     remove()
     assert not program.exists() and snapshot() == saved
-    identity = install()
+    if tablet_compose:
+        assert batch and not custom and Path('/opt/test-compose-client').read_text() == 'android'
+    identity = install(tls=tablet_compose)
     blocked()
     print('PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall')
     if Path('/opt/test-compose-uninstall').is_file():
@@ -972,7 +975,17 @@ if Path('/opt/test-compose-discard').is_file():
                 print(f'PASS {client_kind} LinuxSystem reactivated registered custom Compose root after default reinstall')
             assert (root/project/'compose.source.yaml').is_file() and snapshot() == saved
             targets = [second, project] if batch else [project]
-            revoked, active = receive_approval(client_kind, password + ' ' + ','.join(targets), 204 * len(targets) - 1)
+            selection = ','.join(targets)
+            if tablet_compose:
+                import ssl
+                # Trust only the installed bootstrap certificate. The key never leaves Core's host.
+                cfg = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/server.env').read_text().splitlines() if '=' in line)
+                public = subprocess.run(['openssl', 'pkcs12', '-in', cfg['Kestrel__Certificates__Default__Path'],
+                                         '-nokeys', '-clcerts', '-passin', 'stdin'], check=True, capture_output=True,
+                                        input=cfg['Kestrel__Certificates__Default__Password'] + '\n', text=True).stdout
+                cert = ssl.PEM_cert_to_DER_cert(public[public.index('-----BEGIN CERTIFICATE-----'):].strip())
+                selection = hashlib.sha256(cert).hexdigest().upper() + ' ' + selection
+            revoked, active = receive_approval(client_kind, password + ' ' + selection, 204 * len(targets) - 1)
             pairs = [value.split(',') for value in (revoked, active)]
             assert all(len(codes) == len(targets) for codes in pairs)
             for name, old, new in zip(targets, *pairs):
@@ -1063,7 +1076,7 @@ fi
         if client_kind:
             confirm_client_closed()
         retained = identity
-        identity = install()
+        identity = install(tls=tablet_compose)
         assert identity == retained and snapshot() == remaining
         if client_kind:
             print(f'PASS {client_kind} LinuxSystem stage 6 selected source removed, original identity and ledger verified on reinstall')

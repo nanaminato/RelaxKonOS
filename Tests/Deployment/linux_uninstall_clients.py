@@ -21,7 +21,7 @@ def require(ok, message):
 def android_target(device, kind):
     tablet = type(device) is int
     if tablet:
-        require(device > 0 and kind in ("certificate", "certificate-batch", "inbound", "principal", "subscription",
+        require(device > 0 and kind in ("certificate", "certificate-batch", "compose-tablet", "inbound", "principal", "subscription",
                                         "draft", "retire", "retire-uninstall"), "Invalid tablet handoff")
     else:
         require(isinstance(device, str) and re.fullmatch(r"emulator-[0-9]+", device), "Invalid emulator")
@@ -48,14 +48,16 @@ def android_target(device, kind):
 
 
 def android_client(stack, device, port, target, password, kind):
-    adb, android, runner, extras = android_target(device, kind)
+    tablet_compose = type(device) is int and kind == "compose"
+    adb, android, runner, extras = android_target(device, "compose-tablet" if tablet_compose else kind)
     name = "rk-" + ("inbound" if kind in ("principal", "subscription", "draft", "retire", "retire-uninstall") else kind) + "-" + secrets.token_hex(16)
     local = android("forward", "tcp:0", "localabstract:" + name)
     require(local.isdigit() and 1024 <= int(local) <= 65535, "No Android control socket")
     stack.callback(android, "forward", "--remove", "tcp:" + local)
-    if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
+    if tablet_compose or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
         android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
         stack.callback(android, "reverse", "--remove", f"tcp:{port}")
+    if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
         case = ("app.relaxkonos.mobile.ui.manage.proxyserver.InboundHandoffReviewTest#linuxSystem" if kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall")
                 else "app.relaxkonos.mobile.ui.manage.certificates.CertificateHandoffReviewTest#linuxSystem")
         pipe = ("inbound" if kind in ("principal", "subscription", "draft", "retire", "retire-uninstall") else kind) + "Pipe"
@@ -79,7 +81,7 @@ def android_client(stack, device, port, target, password, kind):
     else:
         case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest#linuxSystem"
         pipe = "composePipe"
-    timeout = 160 if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90
+    timeout = 160 if tablet_compose or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90
     stream, send, finish = instrument(stack, adb, android, runner, extras, case, pipe, name, local, timeout)
     send(str(port).encode() + b" " + target + b" " + password + b"\n")
     return stream, send, finish
@@ -214,7 +216,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             info = wait_for("login", 220)
             require(info.st_uid == directory.st_uid and stat.S_IMODE(info.st_mode) == 0o600, "Unsafe login file")
             with sftp.open(root + "/login", "rb") as login:
-                payload = login.read(183 if kind == "certificate" else 155 if kind == "backup" else 146 if kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 128)
+                payload = login.read(187 if kind == "compose" and tablet_transport else 183 if kind == "certificate" else 155 if kind == "backup" else 146 if kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 128)
             sftp.remove(root + "/login")
             identifier = rb"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
             pattern = identifier + b" " + identifier if kind in ("backup", "tunnel", "proxy") else rb"rkhttp[a-f0-9]{32}"
@@ -227,13 +229,16 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             elif kind in ("deployment", "volume"):
                 pattern = identifier
             elif kind == "compose":
-                pattern = rb"rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?"
+                pattern = (rb"[A-F0-9]{64} rkhttp[a-f0-9]{32},rkhttp[a-f0-9]{32}" if tablet_transport
+                           else rb"rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?")
             elif kind == "bookmark":
                 pattern = rb"browser\.bookmarks"
             elif kind == "history":
                 pattern = rb"browser\.history"
             require(re.fullmatch(rb"[a-zA-Z0-9_-]{43} " + pattern, payload), "Invalid login file")
             password, target = payload.split(b" ", 1)
+            if kind == "compose" and tablet_transport:
+                require(len(set(target.split()[1].split(b","))) == 2, "Repeated Compose project")
             relay = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 0), stream_handler(ssh, root)))
             relay.daemon_threads = True
             threading.Thread(target=relay.serve_forever, daemon=True).start()
@@ -294,7 +299,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
                 require(len(set(names)) == len(names) and re.fullmatch(plans + b" " + codes, pair)
                         and len(set(pair.split()[0].split(b","))) == len(names), "Invalid backup approval")
             else:
-                names = target.split(b",")
+                names = (target.split(b" ", 1)[1] if tablet_transport else target).split(b",")
                 pattern = b",".join(b"cps-" + hashlib.sha256(name).hexdigest()[:32].encode() +
                                     b"-[a-f0-9]{64}" for name in names)
                 codes = pair.replace(b",", b" ").split()

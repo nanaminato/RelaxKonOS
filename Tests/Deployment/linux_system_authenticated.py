@@ -17,6 +17,23 @@ draft_key = None
 management = None
 
 
+def bootstrap_context(cfg):
+    import ssl
+    bootstrap = subprocess.run(["openssl", "pkcs12", "-in", cfg["Kestrel__Certificates__Default__Path"],
+                                "-nokeys", "-clcerts", "-passin", "stdin"], check=True, capture_output=True,
+                               input=cfg["Kestrel__Certificates__Default__Password"] + "\n", text=True).stdout
+    return ssl.create_default_context(cadata=bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):])
+
+
+# Even anonymous route checks before the login prompt use this bootstrap.
+if Path("/opt/test-compose-tablet").is_file():
+    assert sys.argv[3:] in (["--compose-retain"], ["--compose-discard"])
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    cfg = dict(line.split("=", 1) for line in Path("/etc/relaxkonos/server.env").read_text().splitlines() if "=" in line)
+    management = bootstrap_context(cfg)
+    del cfg
+
+
 def api(route, payload=None, expected=200, method=None, expected_problem=None, *, return_wire=False):
     client = (http.client.HTTPSConnection("127.0.0.1", 5000, timeout=60, context=management) if management else
               http.client.HTTPConnection("127.0.0.1", 5000, timeout=60))
@@ -793,10 +810,7 @@ if sys.argv[3:] == ["--certificate-import"]:
     cfg.update(PATH="/usr/bin:/bin", DOTNET_ENVIRONMENT="Production", ASPNETCORE_ENVIRONMENT="Production")
     # Trust the platform's test bootstrap only for management. Use the independent
     # private CA root and the source leaf fingerprint after the explicit deployment.
-    bootstrap = subprocess.run(["openssl", "pkcs12", "-in", cfg["Kestrel__Certificates__Default__Path"],
-                                "-nokeys", "-clcerts", "-passin", "stdin"], check=True, capture_output=True,
-                               input=cfg["Kestrel__Certificates__Default__Password"] + "\n", text=True).stdout
-    management = ssl.create_default_context(cadata=bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):])
+    management = bootstrap_context(cfg)
     destination = str(uuid.UUID(cfg["Observability__InstanceId"]))
     (exchange / "target").write_text(destination)
     until = time.monotonic() + 240
@@ -959,10 +973,7 @@ if sys.argv[3:] in (["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inb
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
     assert Path("/opt/test-certificate-removal").is_file()
     cfg = dict(line.split("=", 1) for line in Path("/etc/relaxkonos/server.env").read_text().splitlines() if "=" in line)
-    bootstrap = subprocess.run(["openssl", "pkcs12", "-in", cfg["Kestrel__Certificates__Default__Path"],
-                                "-nokeys", "-clcerts", "-passin", "stdin"], check=True, capture_output=True,
-                               input=cfg["Kestrel__Certificates__Default__Password"] + "\n", text=True).stdout
-    management = ssl.create_default_context(cadata=bootstrap[bootstrap.index("-----BEGIN CERTIFICATE-----"):])
+    management = bootstrap_context(cfg)
     token = sign_in("Inbound review" if sys.argv[3].startswith("--inbound-") else "Certificate deletion review")["accessToken"]
 
     def terminal(receipt, problem=""):

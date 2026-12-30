@@ -14,6 +14,7 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ApiResult
+import app.relaxkonos.mobile.core.net.ServerCertificateTrust
 import app.relaxkonos.mobile.core.net.ComposeUninstallGrant
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import app.relaxkonos.mobile.ui.common.LocalAppContainer
@@ -21,7 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 
-/** Only the isolated runner on a disposable emulator receives the private handoff. */
+/** Use a disposable emulator or a dedicated tablet with the installed Linux TLS pin. */
 class ComposeHandoffReviewTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(rule.activity.getString(id)))
@@ -35,37 +36,51 @@ class ComposeHandoffReviewTest {
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-compose-[a-f0-9]{32}")))
         val app = rule.activity.application as RelaxKonApplication
-        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val tablet = InstrumentationRegistry.getArguments().getString("tabletReview")
+        require(if (tablet == null) app.packageName == "app.relaxkonos.mobile.statelesscheck"
+                else !windows && tablet == "true" && android.os.Build.MODEL == "SM-X510" &&
+                    app.packageName == "app.relaxkonos.mobile.statelesscheck.tablet")
         val socket = LocalServerSocket(name)
         try {
             socket.accept().use { client ->
                 require(client.peerCredentials.uid in setOf(0, 2000))
                 client.soTimeout = 115_000
-                exercise(app, client, name, windows)
+                exercise(app, client, name, windows, tablet != null)
             }
         } finally { socket.close() }
     }
 
-    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, windows: Boolean) {
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, windows: Boolean, tablet: Boolean) {
         val input = client.inputStream.bufferedReader()
         val output = client.outputStream.bufferedWriter()
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
         send(name)
         val host = input.readLine().split(' ')
-        require(host.size == (if (windows) 4 else 3) && host[0].toInt() in 1024..65535)
-        if (windows) {
+        require(host.size == (if (windows || tablet) 4 else 3) && host[0].toInt() in 1024..65535)
+        if (tablet) {
+            require(host[1].matches(Regex("[A-F0-9]{64}")) &&
+                host[2].matches(Regex("rkhttp[a-f0-9]{32},rkhttp[a-f0-9]{32}")) &&
+                host[3].matches(Regex("[A-Za-z0-9_-]{43}")))
+        } else if (windows) {
             require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[3].matches(Regex("Aa1![0-9a-f]{60}")) &&
                 host[2] in setOf("retired", "second,retired"))
         } else {
             require(host[1].matches(Regex("rkhttp[a-f0-9]{32}(?:,rkhttp[a-f0-9]{32})?")) && host[2].matches(Regex("[A-Za-z0-9_-]{43}")))
         }
-        val project = if (windows) host[2] else host[1]
+        val project = if (windows || tablet) host[2] else host[1]
         val projects = project.split(',')
         check(projects.distinct().size == projects.size)
         val user = if (windows) host[1] else "rktest"
         val session = app.container.session
         val logged = runBlocking {
-            session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), user, host.last().toCharArray()) {}
+            val url = if (tablet) "https://127.0.0.1:" + host[0] else "http://10.0.2.2:" + host[0]
+            if (tablet) {
+                check(app.container.gateway.hostOperatingSystem(url) is ApiResult.Transport)
+                val tls = requireNotNull(ServerCertificateTrust.review(url))
+                check(tls.fingerprint == host[1] && tls.previous == null && tls.tunnelBinding == null)
+                ServerCertificateTrust.trust(tls)
+            }
+            session.login(ServerConnectionIdentityRules.direct(url), user, host.last().toCharArray()) {}
         }
         check(logged is ApiResult.Success && (session.state.value as? SessionState.Active)?.controller == true)
         send("LOGIN")

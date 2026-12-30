@@ -1,11 +1,11 @@
 """Check handoff runner isolation without contacting an Android device."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from io import BytesIO, StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from linux_uninstall_clients import android_target
+from linux_uninstall_clients import android_client, android_target
 from tablet_session_switch import TabletSessionCheck
 
 
@@ -63,15 +63,36 @@ def check_joint_session():
     print("PASS failed tablet check releases desktop teardowns and remains a failure")
 
 
+def check_tablet_compose():
+    commands = []
+    sent = []
+
+    def android(*args):
+        commands.append(args)
+        return "55600" if args[0] == "forward" else ""
+
+    args = target(7, kind="compose-tablet")
+    with patch("linux_uninstall_clients.android_target", return_value=(args[0], android, *args[2:])) as select, \
+            patch("linux_uninstall_clients.instrument", return_value=(None, sent.append, None)) as launch, ExitStack() as stack:
+        android_client(stack, 7, 5011, b"pin projects", b"private", "compose")
+        select.assert_called_once_with(7, "compose-tablet")
+        assert launch.call_args.args[5].endswith("ComposeHandoffReviewTest#linuxSystem")
+        assert sent == [b"5011 pin projects private\n"]
+    assert commands[1:] == [("reverse", "--no-rebind", "tcp:5011", "tcp:5011"),
+                            ("reverse", "--remove", "tcp:5011"), ("forward", "--remove", "tcp:55600")]
+    print("PASS tablet Compose Linux TLS relay, private framing and scoped cleanup")
+
+
 def main():
     check_joint_session()
+    check_tablet_compose()
     adb, _, runner, flags = target(7)
     assert adb == ["adb", "-t", "7"] and ".tablet.test/" in runner
     assert flags == ["--user", "0", "-e", "tabletReview", "true"]
     adb, _, runner, flags = target("emulator-5596", hardware=False)
     assert adb == ["adb", "-s", "emulator-5596"] and ".tablet" not in runner and not flags
     for device, options in [(0, {}), (True, {}), ("7", {}), ("emulator-5596", {}), (7, {"hardware": False}),
-                            (7, {"user": "10"}), (7, {"model": "other"}), (7, {"kind": "backup"}),
+                            (7, {"user": "10"}), (7, {"model": "other"}), (7, {"kind": "backup"}), (7, {"kind": "compose"}),
                             (7, {"package": "app.relaxkonos.mobile"}),
                             (7, {"package": "app.relaxkonos.mobile.statelesscheck"})]:
         try:
