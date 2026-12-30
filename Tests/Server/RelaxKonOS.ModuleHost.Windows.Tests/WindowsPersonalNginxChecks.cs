@@ -71,6 +71,78 @@ internal static class WindowsPersonalNginxChecks
             return await WindowsIdentity.RunImpersonatedAsync(token, () => Exercise(sid, first, second, data));
     }
 
+    private static async Task CheckReload(PrivilegedNginxOperations helper, string root, StreamWriter log)
+    {
+        using var reservation = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        reservation.ExclusiveAddressUse = true;
+        reservation.Start();
+        int port = ((System.Net.IPEndPoint)reservation.LocalEndpoint).Port;
+        var entry = Path.Combine(root, "conf", "nginx.conf");
+        var first = Guid.NewGuid().ToString("N");
+        var second = Guid.NewGuid().ToString("N");
+        async Task Write(string marker)
+        {
+            var text = $$"""
+                worker_processes 1;
+                events { worker_connections 64; }
+                http { server { listen 127.0.0.1:{{port}}; location / { return 200 "{{marker}}"; } } }
+                """;
+            var result = await helper.WriteManagedFileAsync(entry, Encoding.UTF8.GetBytes(text));
+            if (!result.Success) throw new InvalidOperationException(result.ProblemCode.ToString());
+        }
+        async Task Run(ManagedRuntimeAction action)
+        {
+            var result = await helper.ApplyWindowsRuntimeAsync(action);
+            if (!result.Success) throw new InvalidOperationException(result.ProblemCode.ToString());
+        }
+        async Task ExpectUnknown(Guid id)
+        {
+            if (await helper.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Status, nginxReloadId: id)
+                is not { Success: false, ProblemCode: PrivilegedProblemCode.RecoveryRequired, NginxReloadReceipt: null })
+                throw new InvalidDataException();
+        }
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+            { Timeout = TimeSpan.FromSeconds(4) };
+        http.DefaultRequestHeaders.ConnectionClose = true;
+        async Task ExpectBody(string expected)
+        {
+            using var response = await http.GetAsync($"http://127.0.0.1:{port}/");
+            if (response.StatusCode != System.Net.HttpStatusCode.OK || await response.Content.ReadAsStringAsync() != expected)
+                throw new InvalidDataException();
+        }
+
+        await Write(first);
+        reservation.Stop();
+        await Run(ManagedRuntimeAction.Start);
+        await ExpectBody(first);
+        await Write(second);
+        var operation = Guid.NewGuid();
+        foreach (var action in new[] { ManagedRuntimeAction.Reload, ManagedRuntimeAction.Status })
+        {
+            var result = await helper.ApplyWindowsRuntimeAsync(action, nginxReloadId: operation);
+            if (!result.Success) throw new InvalidOperationException(result.ProblemCode.ToString());
+            if (result is not { NginxRunning: true, NginxReloadReceipt: { Succeeded: true } receipt }
+                || receipt.OperationId != operation) throw new InvalidDataException();
+            await ExpectBody(second);
+        }
+        log.WriteLine("PASS personal owner reloaded loopback HTTP and queried original receipt over dedicated Helper pipe");
+        try
+        {
+            using var proof = File.OpenRead(Path.Combine(root, ".helper-last-reload.json"));
+            throw new InvalidDataException();
+        }
+        catch (UnauthorizedAccessException) { }
+        await ExpectUnknown(Guid.NewGuid());
+        await Write(first);
+        await ExpectUnknown(operation);
+        await ExpectBody(second);
+        await Write(second);
+        await Run(ManagedRuntimeAction.Reload);
+        await ExpectUnknown(operation);
+        await ExpectBody(second);
+        log.WriteLine("PASS owner could not read private proof, foreign operation and changed graph and worker refused");
+    }
+
     private static async Task<int> Exercise(string sid, Guid first, Guid second, string data)
     {
         if (sid != PersonalNginxRetention.OwnerSid || first == Guid.Empty || second == Guid.Empty || first == second)
@@ -98,6 +170,20 @@ internal static class WindowsPersonalNginxChecks
             stage = "install";
             await Apply(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Install, "1.30.6", ArchivePath: archive));
             if (!File.Exists(Path.Combine(parent, "nginx", "nginx.exe"))) return 66;
+            stage = "reload";
+            bool verified = false;
+            try
+            {
+                await CheckReload(new PrivilegedNginxOperations(client), Path.Combine(parent, "nginx"), log);
+                verified = true;
+            }
+            catch (Exception e)
+            {
+                // Still exercise the normal retention path and leave no live fixture on failure.
+                log.WriteLine("FAILED reload " + e.GetType().Name);
+                if (e is InvalidOperationException && Enum.TryParse<PrivilegedProblemCode>(e.Message, out var code))
+                    log.WriteLine("FAILED helper " + code);
+            }
             stage = "uninstall";
             await Apply(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Uninstall));
             var tree = new NginxRetainedTree(parent);
@@ -179,7 +265,7 @@ internal static class WindowsPersonalNginxChecks
                 NginxRetainedSelection.Find(db, scope, originalPlan) != new NginxRetainedRemovalReceipt(originalPlan, id, summary.Revision) ||
                 NginxRetainedSelection.Find(db, scope with { UserId = Guid.NewGuid() }, originalPlan) != null) return 66;
             log.WriteLine("PASS fresh confirmation committed original SQLite receipt once and removed protected journal");
-            return 0;
+            return verified ? 0 : 66;
         }
         catch (Exception e)
         {
