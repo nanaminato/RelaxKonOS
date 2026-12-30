@@ -179,6 +179,8 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 - `--deployment-tablet` 配合 `kind="deployment"`，在平板核对应用 ID 并重新签发授权。交接后核对第六阶段移除所选部署、卷标记保留、原身份重装可查回执且拒绝重放。
 - `--deployment-volume-tablet` 配合 `kind="volume"`，先由隔离实例完成部署移除和重装，读取重装后的证书。平板核对保留卷的应用 ID 和卷名，切到后台使首次确认失效。重新确认后仅移除该卷，重启再核对独立回执。
 
+多服务模板分别使用 `--deployment-managed-tablet` 和 `--deployment-managed-volume-tablet`。额外检查预览关闭后业务标记可读、数据库未对外发布，以及卸载和重装后数据库内容仍然相同。卷删除需要独立确认。
+
 ### 在实体平板上交接两份应用定义备份
 
 在隔离 Ubuntu 系统版使用 `--backup-batch-tablet`，在 `linux_uninstall_clients.exercise` 中指定 `kind="backup"` 与实体设备的 `tablet_transport`。使用专用平板包、已核对的引导证书和私有通道。核对应用身份和按指定顺序排列的两个不同备份 ID。关闭首次交接后重新签发，确认旧授权和重复选择均被拒绝，保持新授权至停服。核对自定义目录中未选择的第三份密文及文件身份。原安装身份重装时不提供备份恢复密钥，分别核对回执并拒绝重放。保留卸载结束后销毁隔离实例。

@@ -40,7 +40,8 @@ elif [[ $# == 5 && ( $4 == --compose-batch-desktop || $4 == --compose-batch-andr
     set -- "$1" "$2" "$3" "--compose-${4##*-}" "$5"
 fi
 tablet_deployment=0
-if [[ $# == 5 && ( $4 == --deployment-tablet || $4 == --deployment-volume-tablet ) ]]; then
+if [[ $# == 5 && ( $4 == --deployment-tablet || $4 == --deployment-volume-tablet ||
+                    $4 == --deployment-managed-tablet || $4 == --deployment-managed-volume-tablet ) ]]; then
     tablet_deployment=1
     set -- "$1" "$2" "$3" "${4%-tablet}-android" "$5"
 fi
