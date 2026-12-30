@@ -294,10 +294,15 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                 context.Services.GetRequiredService<IServerCertificates>());
             try
             {
+                using var subscription = connection.ObserveInvalidation(observation.Cancel);
+                if (observation.IsCancellationRequested) return;
                 var content = await dialogs.CreateServerHttpsAsync(certificates, context.Permissions,
                     localization, LocalizedText.Get, observation.Token);
+                if (observation.IsCancellationRequested || !ReferenceEquals(window, _window)) return;
+                ModalDialog<bool>? active = null;
+                using var dismiss = observation.Token.Register(() => Dispatcher.UIThread.Post(() => active?.Close(false)));
                 await context.ShowDialogAsync<bool>(window, LocalizedText.Get("settings.server_https.title"),
-                    _ => content, new Size(660, 480));
+                    dialog => { active = dialog; return content; }, new Size(660, 480));
             }
             finally { observation.Cancel(); }
         };

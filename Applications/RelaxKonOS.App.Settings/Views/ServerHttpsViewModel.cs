@@ -37,7 +37,7 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
     public bool HasSelection => SelectedCertificate is not null;
     public bool HasLog => OperationLog.Length > 0;
     public string SelectionProblem => !HasSelection || RefreshFailed || IsOperationRunning ? ""
-        : !permissions.IsGranted(AppPermissions.ServerCertificatesManage) ? label("certificates.permission.manage_required")
+        : !permissions.IsGranted(AppPermissions.ServerCertificatesManage) ? label("settings.server_https.permission.manage_required")
         : !Usable ? label("settings.server_https.unavailable") : "";
     private bool Usable => SelectedCertificate is { Status: CertificateStatus.Active or CertificateStatus.Issued } item
         && item.NotBefore <= DateTimeOffset.UtcNow && item.NotAfter > DateTimeOffset.UtcNow
@@ -59,7 +59,7 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
     public async Task StartAsync()
     {
         if (CanRead) await RefreshAsync();
-        else StatusText = label("certificates.permission.read_required");
+        else StatusText = label("settings.server_https.permission.read_required");
     }
 
     [RelayCommand(CanExecute = nameof(CanRefresh))]
@@ -85,10 +85,11 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
             SelectedCertificate = Certificates.FirstOrDefault(certificate => certificate.Id == selection);
             StatusText = Certificates.Count == 0 ? label("settings.server_https.empty") : "";
         }
-        catch (Exception) when (!lifetime.IsCancellationRequested)
+        catch (Exception)
         {
+            if (lifetime.IsCancellationRequested) return;
             RefreshFailed = true;
-            StatusText = Format("certificates.status.failed", label("certificates.error.request_failed"));
+            StatusText = Format("settings.server_https.status.failed", label("settings.server_https.error.request_failed"));
         }
     }
 
@@ -99,40 +100,60 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
         IsOperationRunning = true;
         Confirmed = false;
         OperationLog = "";
-        var operationLabel = label("certificates.operation.deploy");
+        var operationLabel = label("settings.server_https.operation.deploy");
         Guid? operationId = null;
-        Report(Format("certificates.operation.starting", operationLabel));
+        Report(Format("settings.server_https.operation.starting", operationLabel));
         try
         {
+            bool Current() => !lifetime.IsCancellationRequested && CanRead &&
+                permissions.IsGranted(AppPermissions.ServerCertificatesManage);
+            bool Matches(CertificateOperationDto? receipt) => receipt != null &&
+                receipt.OperationId == operationId && receipt.CertificateId == certificate.Id && receipt.Kind == "deploy-kestrel";
+
             var operation = await client.DeployKestrelAsync(certificate.Id, lifetime);
             if (operation is null)
             {
-                Report(label("certificates.operation.not_found"));
+                StopObserving();
                 return;
             }
-            if (operation.OperationId == Guid.Empty)
+            if (operation.OperationId != Guid.Empty) operationId = operation.OperationId;
+            if (!Current())
             {
-                Report(Format("certificates.operation.rejected", Problem(operation.ProblemCode)));
+                StopObserving();
+                return;
+            }
+            if (operationId is null)
+            {
+                Report(Format("settings.server_https.operation.rejected", Problem(operation.ProblemCode)));
                 return;
             }
 
-            operationId = operation.OperationId;
+            if (!Matches(operation))
+            {
+                StopObserving();
+                return;
+            }
             while (operation.State is CertificateOperationState.Queued or CertificateOperationState.Running)
             {
                 var stageKey = operation.Stage switch
                 {
-                    "queued" => "certificates.operation.stage.queued",
-                    "running" => "certificates.operation.stage.running",
-                    "deploy-kestrel" => "certificates.operation.stage.deploying",
-                    "cancel-requested" => "certificates.operation.stage.cancel_requested",
-                    _ => "certificates.operation.stage.unknown",
+                    "queued" => "settings.server_https.operation.stage.queued",
+                    "running" => "settings.server_https.operation.stage.running",
+                    "deploy-kestrel" => "settings.server_https.operation.stage.deploying",
+                    "cancel-requested" => "settings.server_https.operation.stage.cancel_requested",
+                    _ => "settings.server_https.operation.stage.unknown",
                 };
-                Report(Format("certificates.operation.progress", operationLabel, label(stageKey)));
+                Report(Format("settings.server_https.operation.progress", operationLabel, label(stageKey)));
                 await Task.Delay(TimeSpan.FromSeconds(2), lifetime);
-                var updated = await client.GetOperationAsync(operation.OperationId, lifetime);
-                if (updated is null)
+                if (!Current())
                 {
-                    Report(label("certificates.operation.not_found"));
+                    StopObserving();
+                    return;
+                }
+                var updated = await client.GetOperationAsync(operationId.Value, lifetime);
+                if (updated is null || !Current() || !Matches(updated))
+                {
+                    StopObserving();
                     return;
                 }
                 operation = updated;
@@ -141,37 +162,45 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
             switch (operation.State)
             {
                 case CertificateOperationState.Succeeded:
-                    await LoadCertificatesAsync(operation.CertificateId ?? certificate.Id);
-                    Report(Format("certificates.operation.succeeded", operationLabel));
+                    await LoadCertificatesAsync(certificate.Id);
+                    if (!Current())
+                    {
+                        StopObserving();
+                        return;
+                    }
+                    Report(Format("settings.server_https.operation.succeeded", operationLabel));
                     if (RefreshFailed) Report(label("settings.server_https.refresh_failed"));
                     break;
                 case CertificateOperationState.Cancelled:
-                    Report(label("certificates.operation.cancelled"));
+                    Report(label("settings.server_https.operation.cancelled"));
                     break;
                 default:
-                    Report(Format("certificates.operation.failed", operationLabel, Problem(operation.ProblemCode)));
+                    Report(Format("settings.server_https.operation.failed", operationLabel, Problem(operation.ProblemCode)));
                     break;
             }
         }
-        catch (OperationCanceledException)
+        catch (CertificateApiException ex) when (operationId is null && !lifetime.IsCancellationRequested)
         {
-            Report(Format("certificates.operation.observation_stopped", operationId?.ToString("D") ?? "—"));
-        }
-        catch (CertificateApiException ex)
-        {
-            Report(Format("certificates.operation.failed", operationLabel, Problem(ex.ProblemCode)));
+            Report(Format("settings.server_https.operation.failed", operationLabel, Problem(ex.ProblemCode)));
         }
         catch (Exception)
         {
-            Report(Format("certificates.operation.exception", operationLabel, label("certificates.error.request_failed")));
+            StopObserving();
         }
         finally { IsOperationRunning = false; }
+
+        void StopObserving()
+        {
+            RefreshFailed = true;
+            Report(Format("settings.server_https.operation.observation_stopped", operationId?.ToString("D") ?? "—"));
+        }
     }
 
     private string Problem(string? code)
     {
-        if (code == "elevation-required") return label("certificates.problem.elevation_required");
-        var unknown = label("certificates.problem.unknown");
+        if (code == "elevation-required") return label("settings.server_https.permission.manage_required");
+        if (code is "certificate.not_usable" or "certificate.revoked") return label("settings.server_https.unavailable");
+        var unknown = label("settings.server_https.problem.unknown");
         return code?.StartsWith("certificate.", StringComparison.Ordinal) == true
             ? ProblemLabel(code, unknown)
             : unknown;
@@ -199,7 +228,7 @@ public sealed partial class ServerHttpsViewModel(IServerCertificates client, IAp
 
     private string ProblemLabel(string code, string fallback)
     {
-        var key = $"certificates.problem.{code["certificate.".Length..]}";
+        var key = $"settings.server_https.problem.{code["certificate.".Length..]}";
         var text = label(key);
         return text == key ? fallback : text;
     }

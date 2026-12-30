@@ -16,7 +16,7 @@
                     <SelectableTextBlock Text="{Binding SelectedCertificateDomains}" TextWrapping="Wrap" />
                     <TextBlock Text="{vm:Loc settings.server_https.expires}" Classes="subtle" />
                     <TextBlock Text="{Binding SelectedCertificate.NotAfter}" TextWrapping="Wrap" />
-                    <TextBlock Text="{vm:Loc certificates.fingerprint.sha256}" Classes="subtle" />
+                    <TextBlock Text="{vm:Loc settings.server_https.fingerprint.sha256}" Classes="subtle" />
                     <SelectableTextBlock Text="{Binding SelectedCertificate.FingerprintSha256}" TextWrapping="Wrap" />
                     <TextBlock Text="{vm:Loc settings.server_https.warning}" TextWrapping="Wrap" />
                     <TextBlock Text="{Binding SelectionProblem}" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />

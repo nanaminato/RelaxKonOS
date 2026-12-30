@@ -167,6 +167,8 @@ internal static class CertificateCapabilityChecks
             throw new InvalidOperationException("Settings did not deploy the selected certificate and finish observation.");
         Console.WriteLine("Settings HTTPS replacement uses the selected certificate and requires management permission.");
 
+        VerifyHttpsReceipts(valid, calls.Deployment, permissions.Granted);
+
         foreach (var change in new[] { "account", "connection", "owner" })
         {
             await entry.ActivateAsync(factory.Create(entry.Manifest));
@@ -195,6 +197,55 @@ internal static class CertificateCapabilityChecks
             if (windows.Windows.Count != 0 || !model.WorkspaceLifetime.IsCancellationRequested || calls.Count != before)
                 throw new InvalidOperationException("The old certificate workspace survived " + change);
             Console.WriteLine("PASS desktop certificate manager and history closed together after " + change);
+        }
+    }
+
+    private static void VerifyHttpsReceipts(CertificateDto selected, CertificateOperationDto success, HashSet<string> grants)
+    {
+        var cases = new[] { "admission", "operation", "target", "action", "missing", "offline", "expired", "revoked", "success" };
+        var running = cases.Select(reason =>
+        {
+            var client = DispatchProxy.Create<IServerCertificates, CertificateCapabilityClient>();
+            var stub = (CertificateCapabilityClient)(object)client;
+            stub.Items = [selected];
+            stub.Deployment = reason == "admission" ? success with { CertificateId = Guid.NewGuid() }
+                : success with { State = CertificateOperationState.Running, Stage = "running" };
+            stub.Update = reason switch
+            {
+                "operation" => success with { OperationId = Guid.NewGuid() },
+                "target" => success with { CertificateId = Guid.NewGuid() },
+                "action" => success with { Kind = "renew" },
+                "missing" => null,
+                _ => success,
+            };
+            stub.Offline = reason == "offline";
+            var rights = new HashSet<string>(grants);
+            var lifetime = new CancellationTokenSource();
+            var editor = new ServerHttpsViewModel(client, new SettingsCertificatePermissions(rights),
+                LocalizedText.Get, lifetime.Token) { SelectedCertificate = selected, Confirmed = true };
+            var task = editor.DeployCommand.ExecuteAsync(null);
+            if (reason == "expired") lifetime.Cancel();
+            if (reason == "revoked") rights.Remove(AppPermissions.ServerCertificatesManage);
+            return (reason, editor, stub, task, lifetime);
+        }).ToArray();
+        if (!SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return running.All(row => row.task.IsCompleted); }, 8000))
+            throw new InvalidOperationException("HTTPS deployment polling timed out.");
+        foreach (var (reason, editor, stub, task, lifetime) in running)
+        {
+            using var scope = lifetime;
+            task.GetAwaiter().GetResult();
+            var polls = reason is "expired" or "revoked" or "admission" ? 0 : 1;
+            var succeeded = reason == "success";
+            if (stub.Count != 1 + polls + (succeeded ? 1 : 0) || stub.DeployedCertificate != selected.Id ||
+                (polls == 1 && stub.Polled != success.OperationId) || editor.Confirmed || editor.IsOperationRunning ||
+                editor.OperationLog.Contains("settings.server_https.") || editor.OperationLog.Contains("certificates."))
+                throw new InvalidOperationException("Unexpected HTTPS deployment calls or labels after " + reason);
+            var expected = succeeded
+                ? string.Format(LocalizedText.Get("settings.server_https.operation.succeeded"), LocalizedText.Get("settings.server_https.operation.deploy"))
+                : string.Format(LocalizedText.Get("settings.server_https.operation.observation_stopped"), success.OperationId);
+            if (editor.StatusText != expected || editor.RefreshFailed == succeeded || editor.CanConfirm != succeeded)
+                throw new InvalidOperationException("Unexpected HTTPS disposition after " + reason);
+            Console.WriteLine("PASS desktop HTTPS deployment receipt and refresh guard for " + reason);
         }
     }
 
@@ -305,6 +356,8 @@ public class CertificateCapabilityClient : DispatchProxy
     public Action? BeforeResponse { get; set; }
     public CertificateOperationDto? Deployment { get; set; }
     public Guid? DeployedCertificate { get; private set; }
+    public Guid? Polled { get; private set; }
+    public CertificateOperationDto? Update { get; set; }
     public bool Offline;
     public IReadOnlyList<CertificateDto> Items = [];
 
@@ -312,6 +365,11 @@ public class CertificateCapabilityClient : DispatchProxy
     {
         Count++;
         BeforeResponse?.Invoke();
+        if (method?.Name == nameof(IServerCertificates.GetOperationAsync))
+        {
+            Polled = (Guid)args![0]!;
+            return Offline ? Task.FromException<CertificateOperationDto?>(new HttpRequestException()) : Task.FromResult(Update);
+        }
         if (method?.Name == nameof(IServerCertificates.DeployKestrelAsync))
         {
             DeployedCertificate = (Guid)args![0]!;
