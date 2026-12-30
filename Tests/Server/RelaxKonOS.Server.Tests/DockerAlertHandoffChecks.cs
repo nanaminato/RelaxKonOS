@@ -1,0 +1,85 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Protocol.EventAlerts;
+using RelaxKonOS.Server.EventAlerts;
+using System.Diagnostics;
+
+internal static class DockerAlertHandoffChecks
+{
+    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(30);
+
+    private static EventAlertStore Ledger(string root) => new(new TestHostEnvironment(root),
+        new EventAlertsOptions { DatabasePath = "docker-handoff.db" },
+        new ObservabilitySanitizer(new ObservabilityOptions { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) }));
+
+    private static async Task ReportAsync(DockerApiHealth health, bool responsive)
+    {
+        foreach (var source in new[] { health.EngineInfo, health.Inventory, health.Version, health.NetworkInspect })
+        {
+            await source.ReportAsync(source.Begin(), responsive);
+            await source.ReportAsync(source.Begin(), responsive);
+        }
+    }
+
+    internal static async Task ObserveAsync(Guid id)
+    {
+        var root = Environment.CurrentDirectory;
+        if (!Console.IsInputRedirected || !Path.GetFileName(root).StartsWith("relaxkonos-event-alerts-", StringComparison.Ordinal)
+            || !File.Exists(Path.Combine(root, "docker-handoff.db"))) throw new InvalidOperationException();
+        var health = new DockerApiHealth(Ledger(root), new() { InstanceId = id.ToString() }, NullLogger<DockerApiHealth>.Instance);
+        for (var i = 0; i < 2; i++)
+        {
+            if (await Console.In.ReadLineAsync().WaitAsync(Budget) != "timeout") throw new InvalidDataException();
+            await ReportAsync(health, false);
+            Console.WriteLine("recorded");
+        }
+    }
+
+    internal static async Task VerifyAsync(string root)
+    {
+        var store = Ledger(root);
+        var id = Guid.NewGuid();
+        var health = new DockerApiHealth(store, new() { InstanceId = id.ToString() }, NullLogger<DockerApiHealth>.Instance);
+        await ReportAsync(health, true);
+        var start = new ProcessStartInfo(Environment.ProcessPath!)
+        {
+            WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true
+        };
+        if (string.Equals(Path.GetFileNameWithoutExtension(start.FileName), "dotnet", StringComparison.OrdinalIgnoreCase))
+            start.ArgumentList.Add(typeof(DockerAlertHandoffChecks).Assembly.Location);
+        start.ArgumentList.Add("--docker-alert-observer");
+        start.ArgumentList.Add(id.ToString("N"));
+        using var worker = Process.Start(start) ?? throw new InvalidOperationException();
+        try
+        {
+            for (var cycle = 1; cycle <= 2; cycle++)
+            {
+                await worker.StandardInput.WriteLineAsync("timeout");
+                TestAssert.Assert(await worker.StandardOutput.ReadLineAsync().WaitAsync(Budget) == "recorded",
+                    "Second observer failed to confirm the timeout.");
+                await VerifyProjectionAsync(cycle, OperationalAlertStatus.Open);
+                await ReportAsync(health, true);
+                await VerifyProjectionAsync(cycle, OperationalAlertStatus.Resolved);
+            }
+            await worker.WaitForExitAsync().WaitAsync(Budget);
+            TestAssert.Assert(worker.ExitCode == 0, "Second observer failed.");
+            Console.WriteLine("PASS two processes, four Docker API sources, two outages and recoveries each, no duplicates.");
+        }
+        finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
+
+        async Task VerifyProjectionAsync(int cycle, OperationalAlertStatus expected)
+        {
+            var alerts = (await store.ListAlertsAsync(10, null, null, null, default)).Items;
+            TestAssert.Assert(alerts.Count == 4, "Missing or duplicate Docker API alert.");
+            foreach (var type in new[] { "docker.api_timeout", "docker.inventory_timeout",
+                         "docker.version_timeout", "docker.network_inspect_timeout" })
+            {
+                var alert = alerts.Single(row => row.Type == type);
+                var events = (await store.ListEventsAsync(10, null, type, null, null, default)).Items;
+                TestAssert.Assert(alert.Status == expected && alert.OccurrenceCount == cycle &&
+                    events.Count == cycle * 2 - (expected == OperationalAlertStatus.Open ? 1 : 0),
+                    $"Unexpected {type} projection after handoff.");
+            }
+        }
+    }
+}

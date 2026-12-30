@@ -963,6 +963,11 @@ if (args is ["--terminal-alert-fixture", var terminalFixture])
     TerminalOperationAlertChecks.Seed(terminalFixture);
     return;
 }
+if (args is ["--docker-alert-observer", var observerId] && Guid.TryParseExact(observerId, "N", out var alertInstance))
+{
+    await DockerAlertHandoffChecks.ObserveAsync(alertInstance);
+    return;
+}
 if (args.Contains("--event-alerts-only"))
 {
     var eventRoot = Path.Combine(Path.GetTempPath(), $"relaxkonos-event-alerts-{Guid.NewGuid():N}");
@@ -970,6 +975,7 @@ if (args.Contains("--event-alerts-only"))
     try
     {
         await EventAlertChecks.VerifyAppendProjectionAndRecoveryAsync(eventRoot);
+        await DockerAlertHandoffChecks.VerifyAsync(eventRoot);
         if (args is ["--event-alerts-only", var desktopRunner, var alertArchive])
             await EventAlertChecks.VerifyReadEndpointsAsync(eventRoot, desktopRunner, alertArchive);
         else
