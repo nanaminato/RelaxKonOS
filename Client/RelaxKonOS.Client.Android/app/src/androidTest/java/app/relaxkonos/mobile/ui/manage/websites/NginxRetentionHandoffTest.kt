@@ -27,7 +27,10 @@ class NginxRetentionHandoffTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(rule.activity.getString(id)))
 
-    @Test fun windowsSystem() {
+    @Test fun windowsSystem() = reviewHost(linux = false)
+    @Test fun linuxSystem() = reviewHost(linux = true)
+
+    private fun reviewHost(linux: Boolean) {
         val name = InstrumentationRegistry.getArguments().getString("nginxPipe")
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-nginx-[a-f0-9]{32}")))
@@ -41,12 +44,12 @@ class NginxRetentionHandoffTest {
             socket.accept().use { client ->
                 require(client.peerCredentials.uid in setOf(0, 2000))
                 client.soTimeout = 160_000
-                exercise(app, client, name)
+                exercise(app, client, name, linux)
             }
         } finally { socket.close() }
     }
 
-    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String) {
+    private fun exercise(app: RelaxKonApplication, client: LocalSocket, name: String, linux: Boolean) {
         val input = client.inputStream.bufferedReader()
         val output = client.outputStream.bufferedWriter()
         fun send(line: String) { output.write(line); output.newLine(); output.flush() }
@@ -54,7 +57,8 @@ class NginxRetentionHandoffTest {
         val host = input.readLine().split(' ')
         require(host.size == 5 && host[0].toInt() in 1024..65535 &&
             host[2].matches(Regex("[A-F0-9]{64}")) && host[3].matches(Regex("[0-9a-f-]{36}")))
-        require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![0-9a-f]{60}")))
+        if (linux) require(host[1] == "rktest" && host[4].matches(Regex("[A-Za-z0-9_-]{43}")))
+        else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host[4].matches(Regex("Aa1![0-9a-f]{60}")))
         val session = app.container.session
         val url = "https://127.0.0.1:" + host[0]
         run {
@@ -68,6 +72,7 @@ class NginxRetentionHandoffTest {
             }
             val owner = session.state.value as? SessionState.Active
             check(logged is ApiResult.Success && owner != null && owner.controller)
+            check(owner.serverPlatform.equals(if (linux) "linux" else "windows", ignoreCase = true))
             send("LOGIN")
             lateinit var model: RetentionSession
             rule.setContent {
@@ -96,6 +101,7 @@ class NginxRetentionHandoffTest {
                 action(R.string.ngx_ret_issue).performClick()
                 rule.waitUntil(20_000) { model.grant != null || !model.busy && model.notice != 0 }
                 val issued = requireNotNull(model.grant)
+                rule.onNodeWithText(if (linux) "--nginx-retention-authorization" else "-NginxRetentionAuthorization").assertExists()
                 action(R.string.certificates_uninstall_reveal).assertExists()
                 return issued
             }
