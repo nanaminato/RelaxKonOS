@@ -22,10 +22,7 @@ internal static class InboundCheckpointCommand
             });
             host.Logging.ClearProviders();
             host.Configuration.AddJsonFile("appsettings.host.json", optional: !OperatingSystem.IsWindows(), reloadOnChange: false);
-            if (!host.Environment.IsProduction() ||
-                !string.Equals(host.Configuration["Server:Mode"] ?? "system", "system", StringComparison.OrdinalIgnoreCase) ||
-                !Guid.TryParseExact(host.Configuration["Observability:InstanceId"], "D", out var id) || id == Guid.Empty)
-                return 66;
+            if (!TryGetIdentity(host.Configuration, host.Environment, out var id)) return 66;
             host.Services.AddHostDataProtection().DisableAutomaticKeyGeneration();
             using var app = host.Build();
             var store = new ProxyServerStore(new ProxyPlatformPaths(host.Configuration),
@@ -34,6 +31,36 @@ internal static class InboundCheckpointCommand
             return await ExecuteAsync(store, args[1], Console.OpenStandardInput(), Console.OpenStandardOutput(), timeout.Token);
         }
         catch (Exception) { return 66; }
+    }
+
+    // Only the recovery operator may supply this value, independently of
+    // restored appsettings. An explicitly empty or malformed value must fail.
+    internal static async Task<bool> AllowStartupAsync(IConfiguration configuration, IHostEnvironment environment)
+    {
+        var expected = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT");
+        if (expected is null) return true;
+        if (expected.Length != ProxyServerStore.CheckpointPrefix.Length + 64 ||
+            !expected.StartsWith(ProxyServerStore.CheckpointPrefix, StringComparison.Ordinal) ||
+            !TryGetIdentity(configuration, environment, out var id)) return false;
+        try
+        {
+            // Never let a recovery check initialize the normal host key ring.
+            var services = new ServiceCollection().AddLogging();
+            services.AddHostDataProtection().DisableAutomaticKeyGeneration();
+            using var provider = services.BuildServiceProvider();
+            var store = new ProxyServerStore(new ProxyPlatformPaths(configuration),
+                provider.GetRequiredService<IDataProtectionProvider>(), id);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            return expected == await store.RecoveryCheckpointAsync(timeout.Token);
+        }
+        catch (Exception) { return false; }
+    }
+
+    private static bool TryGetIdentity(IConfiguration configuration, IHostEnvironment environment, out Guid id)
+    {
+        return Guid.TryParseExact(configuration["Observability:InstanceId"], "D", out id) && id != Guid.Empty &&
+            environment.IsProduction() &&
+            string.Equals(configuration["Server:Mode"] ?? "system", "system", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static async Task<int> ExecuteAsync(ProxyServerStore store, string action, Stream input,

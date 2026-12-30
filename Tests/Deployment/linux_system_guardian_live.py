@@ -882,6 +882,72 @@ if certificate_removal:
             checkpoint(current)
             assert latest == {file: file.read_bytes() for file in latest}
             print('PASS LinuxSystem installed service account rejected pre-handoff rollback and verified post-reinstall checkpoint')
+
+            # Supply the same separately held reference to both installed
+            # processes. No appsettings, service executable or key-ring edits.
+            import http.client
+            import ssl
+            units = ['relaxkonos-' + role + '.service' for role in ('server', 'proxy-expiry')]
+            dropins = [Path('/run/systemd/system')/(unit + '.d')/'checkpoint.conf' for unit in units]
+            for dropin in dropins:
+                dropin.parent.mkdir(exist_ok=True)
+                with dropin.open('xb') as stream:
+                    stream.write(b'[Service]\nRestart=no\nEnvironment=RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=' + current)
+            subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
+
+            def start_checked():
+                # Guardian stays offline even when Core normally wants it.
+                subprocess.run(['systemctl', '--job-mode=ignore-dependencies', 'start', *units],
+                               check=True, timeout=35)
+                assert not pid('guardian')
+
+            def stop_checked():
+                subprocess.run(['systemctl', 'stop', *units], check=True, timeout=35)
+                assert not any(pid(role) for role in roles)
+
+            try:
+                restore_inbound(before_handoff)
+                start_checked()
+                deadline = time.monotonic() + 25
+                for unit in units:
+                    while True:
+                        status = subprocess.check_output(['systemctl', 'show', unit,
+                            '-p', 'ActiveState,ExecMainStatus,MainPID'], text=True).splitlines()
+                        if {'ActiveState=failed', 'MainPID=0', 'ExecMainStatus=66'}.issubset(status):
+                            break
+                        assert time.monotonic() < deadline, 'Expected recovery refusal from ' + unit
+                        time.sleep(.25)
+                assert before_handoff == {file: file.read_bytes() for file in before_handoff}
+                print('PASS LinuxSystem Core and expiry service refused coherent old files at startup with exit 66')
+            finally:
+                stop_checked()
+                restore_inbound(latest)
+
+            try:
+                start_checked()
+                expiry_pid = pid('proxy-expiry')
+                assert expiry_pid
+                tls = ssl.create_default_context(cadata=tablet_bootstrap())
+                for attempt in range(100):
+                    health = http.client.HTTPSConnection('127.0.0.1', 5000, timeout=2, context=tls)
+                    try:
+                        health.request('GET', '/healthz')
+                        if health.getresponse().status == 200:
+                            break
+                    except (OSError, http.client.HTTPException):
+                        pass
+                    finally:
+                        health.close()
+                    time.sleep(.3)
+                else:
+                    raise AssertionError('Matching checkpoint did not restore service health')
+                assert pid('proxy-expiry') == expiry_pid and pid('server') and not pid('guardian')
+                print('PASS LinuxSystem matching reference restored HTTPS health with independent expiry service running')
+            finally:
+                stop_checked()
+                for dropin in dropins:
+                    dropin.unlink()
+                subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
         control.unlink()
         remove()
         assert not program.exists() and data.exists()

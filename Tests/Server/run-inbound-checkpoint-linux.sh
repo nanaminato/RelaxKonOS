@@ -49,7 +49,16 @@ refuse export
 unlink alias
 cli verify <reference
 echo 'PASS refused hard-linked ledger and accepted original after alias removal'
+reject_start() {
+    local rc=0
+    RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT="$1" timeout 12 dotnet /server/RelaxKonOS.Server.dll "${@:2}" >reply || rc=$?
+    test "$rc" = 66 && test ! -s reply || exit 1
+}
+reject_start ''
+reject_start 'bad'
 restore old
+reject_start "$(cat reference)"
+echo 'PASS Core refused empty, malformed and superseded recovery references before normal startup'
 cli export >earlier
 refuse verify <reference
 cli verify <earlier

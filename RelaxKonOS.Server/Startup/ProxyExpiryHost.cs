@@ -33,6 +33,7 @@ internal static class ProxyExpiryHost
             || helper is null || (OperatingSystem.IsWindows()
                 ? helper.PipeName != "relaxkonos-privileged-helper-proxy-expiry" || string.IsNullOrWhiteSpace(helper.SharedSecret)
                 : !Path.IsPathFullyQualified(helper.SocketPath))) return 64;
+        if (!await InboundCheckpointCommand.AllowStartupAsync(builder.Configuration, builder.Environment)) return 66;
         builder.AddServerObservability(isDevelopment: false, includeEventAlerts: false);
         builder.Services.AddHostDataProtection().DisableAutomaticKeyGeneration();
         builder.Services.AddSingleton<IServerModeResolver>(mode);

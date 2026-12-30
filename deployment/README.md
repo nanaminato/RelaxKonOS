@@ -364,6 +364,15 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 
 [Linux 系统版实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-checkpoint-672)使用服务账号和组、原 HOME 及实例 ID 即可，核对不需要传入 JWT 或 Helper 秘密。Windows 安装器将配置和入站目录访问权授给专用服务 SID，仅以普通 LocalService 运行缺少该权限，管理员会话也不能代替服务密钥环。Windows 服务身份的执行路径仍待验证，不要放宽目录权限。该步骤由管理员执行，服务启动时不会自动联系外部保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
 
+### 恢复期间在两个服务启动前核对
+
+恢复窗口内可要求系统版 Core 和独立到期服务各自验证同一个参照。此时仍需隔离引擎流量，保持 Guardian 和其他自动拉起程序停用。先完成离线核对，再从独立保管的文件读取已验证的单行内容，去掉末尾的一个 LF，把剩下的 77 个 ASCII 字符作为进程环境变量 `RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT` 的值。不要将参照写进随业务备份一同恢复的配置。
+
+Linux 可在 `/run/systemd/system/relaxkonos-server.service.d/` 和 `/run/systemd/system/relaxkonos-proxy-expiry.service.d/` 下分别创建专用临时配置，内容为 `[Service]` 段的 `Environment=RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=…`，将省略号替换为同一份核对值。仅用管理员所有的文件。执行 `systemctl daemon-reload` 后再启动两个单元。应同时核实 Core 的 HTTPS 健康状态和独立到期进程。若核对失败，先停止两者和自动重启，再核实各自的配置、密钥和授权记录。切勿单纯取消核对以恢复流量。
+
+- 环境变量存在时，内容为空、格式错误、账本不一致或不能确认密钥和实例身份均拒绝启动。退出码为 66。每个进程只核对自己启动时读到的文件，不会等待另一个进程通过。若其中一个先处理了到期事件，另一个可能因账本更新而拒绝启动，必须重新核实最新状态。
+- 两者启动成功并核实授权、到期和引擎状态后，移除本次添加的临时配置并重新加载单元。正常运行期间不要长期固定同一个参照。环境变量未设置时按原有方式启动，临时配置也不会跨重启保留。外部保管方和恢复流程仍需保证最新参照可用并在每次恢复时注入。
+
 ## 官方在线来源
 
 安装器默认从 `https://downloads.relaxkon.com/relaxkonos/stable/latest/{rid}.json` 读取当前稳定版，其中 `{rid}` 是 `win-x64`、`win-arm64`、`linux-x64` 或 `linux-arm64`。

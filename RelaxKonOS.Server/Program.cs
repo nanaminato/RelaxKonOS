@@ -133,6 +133,11 @@ if (removal is null && builder.Configuration["maintenance"] is not null)
     Environment.ExitCode = 64;
     return;
 }
+if (removal is null && !await InboundCheckpointCommand.AllowStartupAsync(builder.Configuration, builder.Environment))
+{
+    Environment.ExitCode = 66;
+    return;
+}
 using var moduleManagement = removal is null
     ? ModuleManagementStore.StartHost(builder.Configuration, builder.Environment.ContentRootPath)
     : ModuleManagementStore.OpenForComponentCleanup(builder.Configuration, builder.Environment.ContentRootPath);
