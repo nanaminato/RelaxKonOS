@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $Bundle,
-    [ValidateSet('Database','Record','BeforeSnapshotRecord','AfterSnapshotRecord')][string] $InterruptAt,
+    [ValidateSet('Database','Record','BeforeSnapshotRecord','AfterSnapshotRecord','BeforeDetach','AfterDataDetach')][string] $InterruptAt,
     [switch] $VerifyInterruption,
     [switch] $WaitForPowerCut,
     [switch] $ConfirmMachineChanges
@@ -16,13 +16,14 @@ $data = Join-Path $env:ProgramData 'RelaxKonOS'
 $components = Join-Path $env:ProgramData 'RelaxKonOS-Components'
 if (($VerifyInterruption -or $WaitForPowerCut) -and !$InterruptAt) { throw 'Select an interruption point.' }
 $snapshotExit = $InterruptAt -in @('BeforeSnapshotRecord','AfterSnapshotRecord')
-if ($snapshotExit -and $WaitForPowerCut) { throw 'Snapshot registration checks only support process exit.' }
+$junctionExit = $InterruptAt -in @('BeforeDetach','AfterDataDetach')
+if (($snapshotExit -or $junctionExit) -and $WaitForPowerCut) { throw 'Registration and junction checks only support process exit.' }
 $checkpoint = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Bundle).Path) 'purge-interruption.json'
 if ($InterruptAt -and ((Test-Path -LiteralPath $checkpoint) -ne [bool]$VerifyInterruption)) {
     throw 'Unexpected test checkpoint state.'
 }
 foreach ($path in @($program,$data,$components)) {
-    if ($VerifyInterruption -and $path -eq $data) { continue }
+    if ($VerifyInterruption -and ($path -eq $data -or ($junctionExit -and $path -eq $program))) { continue }
     if (Test-Path -LiteralPath $path) { throw "Expected an unused path $path" }
 }
 if (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue) { throw 'Unexpected service registration.' }
@@ -110,20 +111,37 @@ function Get-StoppedDigests([string] $Root) {
 # Check the actual residual files, including a missing half of the identity pair.
 # Never let the checkpoint supply a target path or material for reconstruction.
 function Assert-Interruption([string] $Point, [string] $Id) {
-    Assert-Detached
+    if (!$junctionExit) { Assert-Detached }
     foreach ($entry in @($data, $stateFile)) {
         if ([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
     }
     $state = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
     Assert-PrivateRecord $stateFile
     if ($Point -ne 'Record') { Assert-PrivateRecord (Join-Path $deployment 'appsettings.host.json') }
-    $digestValid = if ($Point -eq 'BeforeSnapshotRecord') { $null -eq $state.purgeDatabaseSha256 }
+    $digestValid = if ($junctionExit -or $Point -eq 'BeforeSnapshotRecord') { $null -eq $state.purgeDatabaseSha256 }
                    else { $state.purgeDatabaseSha256 -cmatch '^[0-9A-F]{64}$' }
     if ($state.installed -ne $false -or $state.mode -ne 'windowsSystem' -or
         $state.installRoot -ne $program -or $state.dataRoot -ne $data -or
         $state.installationId -cne $Id -or $Id -cnotmatch '^rki-[0-9a-f]{32}$' -or
         !$state.PSObject.Properties['purgeDatabaseSha256'] -or !$digestValid) { throw 'Unexpected interruption record.' }
-    if ($snapshotExit) {
+    if ($junctionExit) {
+        $version = (Get-Content -LiteralPath (Join-Path $Bundle 'manifest.json') -Raw | ConvertFrom-Json).version
+        if ($state.version -cne $version -or $version -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { throw 'Unexpected release.' }
+        $release = Join-Path $program ('versions\' + $version)
+        foreach ($dir in @($program,(Join-Path $program 'versions'),$release,(Join-Path $release 'server'),
+                (Join-Path $data 'server'),$deployment)) {
+            if ([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected linked root.' }
+        }
+        $current = Get-Item -LiteralPath (Join-Path $program 'current') -Force
+        if ($current.LinkType -ne 'Junction' -or $current.Target.TrimEnd('\') -ine $release) { throw 'Unexpected current link.' }
+        $server = Join-Path $release 'server'
+        if ($Point -eq 'BeforeDetach') {
+            $link = Get-Item -LiteralPath (Join-Path $server 'data') -Force
+            if ($link.LinkType -ne 'Junction' -or $link.Target.TrimEnd('\') -ine (Join-Path $data 'server')) { throw 'Unexpected data link.' }
+        } elseif ([IO.Directory]::GetFileSystemEntries($server,'data').Length) { throw 'Data link still present.' }
+        Write-Output "PASS WindowsSystem $Point current and data junction states matched the checkpoint"
+    }
+    if ($snapshotExit -or $junctionExit) {
         if ([IO.Directory]::GetFileSystemEntries($deployment, '.purge-sqlite').Length -or
             (Get-FileHash -LiteralPath (Join-Path $deployment 'appsettings.host.json')).Hash -cne $state.retainedIdentitySha256) {
             throw 'Uncommitted snapshot or changed identity after exit.'
@@ -156,11 +174,11 @@ if ($VerifyInterruption) {
     Assert-Interruption $InterruptAt $point.id
     Write-Output "PASS WindowsSystem $InterruptAt private single-link records, no unpublished files"
     if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $point.record) { throw 'Uninstall record changed.' }
-    if ($snapshotExit) {
+    if ($snapshotExit -or $junctionExit) {
         if ($point.databases -cne (Get-StoppedDigests $data)) { throw 'Original databases changed during exit.' }
         Write-Output "PASS WindowsSystem $InterruptAt no snapshot, stopped database hashes and host identity unchanged"
     }
-    if ($InterruptAt -eq 'Database' -or $snapshotExit) {
+    if ($InterruptAt -eq 'Database' -or $snapshotExit -or $junctionExit) {
         $next = Install-TestRelease
         $settings = Join-Path $program ('versions\' + $next.version + '\server\appsettings.host.json')
         if ($next.installationId -cne $point.id -or (Get-IdentityDigest $settings) -cne $point.identityDigest -or
@@ -197,7 +215,11 @@ $identity = Read-HostIdentity $settings
 if ($InterruptAt) {
     # Run in a dedicated pwsh process. Pause the stock uninstaller at one
     # specific instruction without modifying the release or its target list.
-    $anchor = if ($InterruptAt -eq 'BeforeSnapshotRecord') {
+    $anchor = if ($InterruptAt -eq 'BeforeDetach') {
+        'foreach ($dataLink in @(Get-ServerDataJunctions))'
+    } elseif ($InterruptAt -eq 'AfterDataDetach') {
+        '[IO.Directory]::Delete($currentLink, $false)'
+    } elseif ($InterruptAt -eq 'BeforeSnapshotRecord') {
         'Write-InstallationFile $statePath $record'
     } elseif ($InterruptAt -eq 'AfterSnapshotRecord') {
         '$saved = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json'
@@ -218,8 +240,23 @@ if ($InterruptAt) {
     $global:purgeTestRoot = $data
     $breakpoint = Set-PSBreakpoint -Script $uninstall -Line $locations[0].LineNumber -Action {
         $snapshot = $global:purgeTestPoint.stage -in @('BeforeSnapshotRecord','AfterSnapshotRecord')
-        if (!$snapshot -and $exact -ne $global:purgeTestRoot) { return }
+        $junction = $global:purgeTestPoint.stage -in @('BeforeDetach','AfterDataDetach')
+        if (!$snapshot -and !$junction -and $exact -ne $global:purgeTestRoot) { return }
         try {
+            if ($junction) {
+                if ($DataRoot -ne $global:purgeTestRoot -or $Retained.installationId -cne $global:purgeTestPoint.id) {
+                    throw 'Unexpected detach scope.'
+                }
+                foreach ($file in @($statePath,(Join-Path $DataRoot 'deployment\appsettings.host.json'))) {
+                    try {
+                        [IO.File]::Open($file,'Open','Write','ReadWrite').Dispose()
+                        throw 'Record was writable during detach.'
+                    } catch [IO.IOException] {
+                        if (($_.Exception.GetBaseException().HResult -band 65535) -ne 32) { throw }
+                    }
+                }
+                $global:purgeTestPoint.databases = Get-StoppedDigests $global:purgeTestRoot
+            }
             if ($snapshot) {
                 if ($DataRoot -ne $global:purgeTestRoot -or $Digest -cnotmatch '^[0-9A-F]{64}$') {
                     throw 'Unexpected snapshot scope.'

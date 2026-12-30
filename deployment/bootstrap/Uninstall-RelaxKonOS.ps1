@@ -1099,10 +1099,9 @@ function Save-RetainedIdentity {
     $settings = [IO.File]::ReadAllText((Join-Path $activePayload 'server\appsettings.host.json')) | ConvertFrom-Json
     $identity = New-RetainedHostIdentity $settings $Mode
     $identityFile = Join-Path $retainedDeployment 'appsettings.host.json'
-    Write-InstallationFile $identityFile $identity $Mode
-    return Get-FileStamp $identityFile
+    Write-InstallationFile $identityFile $identity $Mode -PassThruDigest
 }
-function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
+function Get-ServerDataJunctions {
     $versionsRoot = Join-Path $InstallRoot 'versions'
     Assert-CurrentRelease
     foreach ($version in [IO.Directory]::GetDirectories($versionsRoot)) {
@@ -1117,14 +1116,34 @@ function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
         if ([IO.Path]::GetFullPath([string]$link.Target).TrimEnd('\') -ne (Join-Path $DataRoot 'server')) {
             throw 'Refusing to remove a payload with a foreign Server data junction.'
         }
-        [IO.Directory]::Delete($dataLink, $false)
+        $dataLink
     }
-    [IO.Directory]::Delete($currentLink, $false)
-    # No active release or platform registrations remain. A sharing violation
-    # below must allow a verified same-version install to replace the payload.
-    Write-InstallationFile $statePath $Retained $Mode
-    if ($KeepGuardian) { Remove-PlatformChildren $InstallRoot 'guardian-service' }
-    else { Remove-PlatformChildren $InstallRoot ''; [IO.Directory]::Delete($InstallRoot, $false) }
+}
+function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
+    # Check all versions before publishing. A failed registration must leave
+    # current and every data junction in place for repair.
+    $null = Get-ServerDataJunctions
+    $directory = Join-Path $DataRoot 'deployment'
+    $locks = [Collections.Generic.Stack[IDisposable]]::new()
+    try {
+        $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($DataRoot))
+        $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($directory))
+        $locks.Push([RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord(
+            (Join-Path $directory 'appsettings.host.json'), $Retained.retainedIdentitySha256))
+        # Services are already detached. Reinstall can replace an abandoned
+        # payload even if the process stops before the first junction removal.
+        $digest = Write-InstallationFile $statePath $Retained $Mode -PassThruDigest
+        $locks.Push([RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord($statePath, $digest))
+        foreach ($dataLink in @(Get-ServerDataJunctions)) {
+            [IO.Directory]::Delete($dataLink, $false)
+        }
+        Assert-CurrentRelease
+        [IO.Directory]::Delete($currentLink, $false)
+        if ($KeepGuardian) { Remove-PlatformChildren $InstallRoot 'guardian-service' }
+        else { Remove-PlatformChildren $InstallRoot ''; [IO.Directory]::Delete($InstallRoot, $false) }
+    } finally {
+        while ($locks.Count) { $locks.Pop().Dispose() }
+    }
 }
 function Remove-PlatformPrograms {
     # A last-minute refusal of data cleanup must leave the identity usable for reinstall.

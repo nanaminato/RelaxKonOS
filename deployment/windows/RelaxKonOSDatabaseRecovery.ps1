@@ -176,24 +176,37 @@ namespace RelaxKonOS {
                 throw new IOException(new Win32Exception(error).Message, unchecked((int)0x80070000) | error);
             }
         }
-        public static void PublishRecord(string target, byte[] bytes, byte[] descriptor) {
+        public static string PublishRecord(string target, byte[] bytes, byte[] descriptor) {
             string directory = Path.GetDirectoryName(target);
             string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
-            bool replace;
-            // Request DELETE up front to reject a reader that denies replacement.
-            using (var prior = Open(target, false, true)) replace = prior != null;
             string expected;
+            // Keep the existing record stable while staging its replacement.
+            // NTFS requires the old handle to close before link replacement.
+            using (var prior = Open(target, false, true))
             using (var handle = CreatePrivateFile(temporary, descriptor))
             using (var record = new FileStream(handle, FileAccess.ReadWrite)) {
                 using (var input = new MemoryStream(bytes, false))
                     expected = Copy(input, record, bytes.Length);
                 record.Flush(true);
                 Require(Digest(record) == expected);
+                bool replace = prior != null;
+                if (replace) prior.Dispose();
                 LinkRecord(handle, target, replace);
             }
             // Read rejects aliases. The published name must be the only link.
-            using (var saved = Read(target))
-                Require(saved != null && Digest(saved) == expected);
+            using (OpenVerifiedRecord(target, expected)) { }
+            return expected;
+        }
+        public static FileStream OpenVerifiedRecord(string target, string expected) {
+            var saved = Read(target);
+            if (saved == null) throw new InvalidDataException("Missing installation file.");
+            try {
+                if (Digest(saved) != expected) throw new InvalidDataException("Changed installation file.");
+                return saved;
+            } catch {
+                saved.Dispose();
+                throw;
+            }
         }
         public static void Stage(string server, string path, string binding, byte[] descriptor, Func<string, bool> commit) {
             string expected;
@@ -261,7 +274,7 @@ namespace RelaxKonOS {
 }
 
 
-function Write-InstallationFile([string]$Path, $Record, [string]$Mode) {
+function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$PassThruDigest) {
     if ($Mode -eq 'windowsUser') { $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
     elseif ($Mode -eq 'windowsSystem') { $owner = 'S-1-5-32-544' }
     else { throw 'Unexpected installation scope.' }
@@ -284,7 +297,8 @@ function Write-InstallationFile([string]$Path, $Record, [string]$Mode) {
             $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($cursor))
             $cursor = [IO.Path]::GetDirectoryName($cursor)
         }
-        [RelaxKonOS.StoppedDatabases]::PublishRecord($target,$bytes,$acl.GetSecurityDescriptorBinaryForm())
+        $digest = [RelaxKonOS.StoppedDatabases]::PublishRecord($target,$bytes,$acl.GetSecurityDescriptorBinaryForm())
+        if ($PassThruDigest) { return $digest }
     } finally {
         while ($locks.Count) { $locks.Pop().Dispose() }
     }

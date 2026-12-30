@@ -61,6 +61,12 @@ def exercise(host):
                 assert result.returncode == 81, result.stderr
                 assert path.read_bytes() == OLD
             print(f"PASS {host} {name} exit after create, partial write and verification retained prior bytes")
+            locked = run(path, "Require(Digest(record) == expected);", """
+                try { File.WriteAllText(target, "changed"); }
+                catch (IOException e) { if ((e.HResult & 65535) == 32) Environment.Exit(83); throw; }
+            """)
+            assert locked.returncode == 83 and path.read_bytes() == OLD, locked.stderr
+            print(f"PASS {host} {name} prior record blocked competing writes during verification")
             for replace in (True, False):
                 if not replace:
                     path.unlink()

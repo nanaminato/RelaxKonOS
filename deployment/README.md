@@ -334,7 +334,11 @@ Windows 系统版和个人版在清空数据获准后、删除第一份数据前
 
 Windows 安装器和卸载器共用安装登记写入逻辑，卸载器还用它保留宿主身份文件。临时文件在创建时即限制为 SYSTEM 与当前个人账号或管理员组可访问，并设置关闭时删除。完整写入、刷新和回读核对后才通过同一独占句柄发布正式文件名。原先没有文件时禁止覆盖后来出现的同名文件。已存在的多链接文件和重解析点会阻止发布。关闭句柄时清除临时名称，仅在正式文件只剩一个链接且摘要一致时继续。
 
+卸载器在服务注销后、移除任何版本的 Server 数据目录链接和 `current` 链接前，先检查所有版本的链接目标，按发布时的摘要重新打开保留身份文件，写入并核实未安装登记。拆除程序期间持有这两个文件的只读句柄，拒绝写入与替换。若身份文件不符或登记无法发布，程序链接仍保留。此时已有服务可能已注销，不能据此认定服务仍正常。若登记已发布但卸载中断，可用同一版本的完整包在原目录重装，由安装器处理剩余链接。
+
 本路径要求支持同目录的 NTFS 硬链接发布。写入或发布受阻时停止，不会先删除旧登记或改用原位覆盖。进程在发布前退出时保留旧文件，发布成功后退出则留下完整的新文件。可在临时目录运行 `python Tests/Deployment/windows_registration_exit_checks.py` 检查两种 PowerShell 宿主。此保证限于单个文件的进程退出，不能保证突然断电或多个文件同时提交。空间不足时先在同卷腾出空间，保留安装登记、身份文件、数据库及已登记副本。
+
+在空白 Windows 测试虚拟机上可用 `Tests/Deployment/WindowsPurgeRetryAcceptance.ps1 -Bundle <解压目录> -ConfirmMachineChanges -InterruptAt BeforeDetach` 验证登记发布后、首条链接移除前的进程退出。返回码 76 表示到达断点。另起管理员 pwsh 进程用相同参数加 `-VerifyInterruption`，核对登记、身份、停机库和链接后重装并清空。用 `AfterDataDetach` 可检查仅数据链接已移除的中断点。两个断点都不涉及虚拟机断电。
 
 可在本地用 `Tests/Deployment/WindowsPurgeStorageChecks.ps1` 检查登记占用与重试。在隔离 Windows 虚拟机的管理员 PowerShell 中，用 `Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1 -ConfirmDisposableVolume` 为两种模式分别创建 160 MiB 测试 VHDX。脚本只在新盘上限制容量，核对 NTFS 空间不足、重新挂载和重试，结束后卸载并删除测试盘。两种模式使用合成数据和卸载器的生产登记函数，执行到删除入口即停止。此检查不安装服务，不验证桌面 UAC、底层设备故障或物理断电。
 

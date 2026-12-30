@@ -35,7 +35,7 @@ try {
     }, $true)
     . ([scriptblock]::Create($native.Extent.Text))
     foreach ($name in @('Assert-CurrentRelease','Get-DataStamp','Get-RemovalHash','Get-PhysicalDirectory','Get-FileStamp','New-RetainedHostIdentity',
-        'Save-RetainedIdentity','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
+        'Save-RetainedIdentity','Get-ServerDataJunctions','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
         $def = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)
@@ -56,7 +56,48 @@ try {
         if ((Get-DataStamp) -cne $before) { throw 'Unexpected data stamp.' }
     }
     $RemoveData = $false
-    [IO.File]::Delete($statePath)
+    $dataLink = Join-Path $serverRoot 'data'
+    $abandonedVersion = Join-Path $versionsRoot '2.0'
+    $abandonedServer = Join-Path $abandonedVersion 'server'
+    $foreignLink = Join-Path $abandonedServer 'data'
+    $foreignRoot = Join-Path $fixtureRoot 'other-data'
+    [void][IO.Directory]::CreateDirectory($abandonedServer)
+    [void][IO.Directory]::CreateDirectory($foreignRoot)
+    New-Item -ItemType Junction -Path $foreignLink -Target $foreignRoot | Out-Null
+    try {
+        try { Remove-ProgramTree $retained; throw 'Accepted a foreign data junction.' }
+        catch { if ($_.Exception.Message -cne 'Refusing to remove a payload with a foreign Server data junction.') { throw } }
+        if (![IO.Directory]::Exists($dataLink) -or ![IO.Directory]::Exists($currentLink) -or
+            ![IO.Directory]::Exists($foreignLink) -or (Get-DataStamp) -cne $before) { throw 'Partial detach before validating every version.' }
+    } finally {
+        [IO.Directory]::Delete($foreignLink,$false)
+        [IO.Directory]::Delete($abandonedServer,$false)
+        [IO.Directory]::Delete($abandonedVersion,$false)
+        [IO.Directory]::Delete($foreignRoot,$false)
+    }
+    Write-Output 'PASS foreign data junction on another version stopped all detachments'
+    $identityFile = Join-Path $DataRoot 'deployment\appsettings.host.json'
+    $original = [IO.File]::ReadAllBytes($identityFile)
+    [IO.File]::AppendAllText($identityFile,' ')
+    try {
+        try { Remove-ProgramTree $retained; throw 'Accepted a changed retained identity.' }
+        catch { if ($_.Exception.GetBaseException().Message -cne 'Changed installation file.') { throw } }
+        if (![IO.Directory]::Exists($currentLink) -or ![IO.Directory]::Exists($dataLink) -or
+            (Get-DataStamp) -cne $before) { throw 'Changed identity did not stop removal.' }
+    } finally { [IO.File]::WriteAllBytes($identityFile,$original) }
+    Write-Output 'PASS changed retained identity refused before registration and junction removal'
+    $stateLock = [IO.File]::Open($statePath,'Open','Read','Read')
+    try {
+        $blocked = $false
+        try { Remove-ProgramTree $retained } catch {
+            $cause = $_.Exception.GetBaseException()
+            if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 32) { throw }
+            $blocked = $true
+        }
+        if (!$blocked -or ![IO.Directory]::Exists($currentLink) -or ![IO.Directory]::Exists($dataLink) -or
+            (Get-DataStamp) -cne $before) { throw 'Registration failure detached the current release or data.' }
+    } finally { $stateLock.Dispose() }
+    Write-Output 'PASS locked installation record kept both junctions and the original registration'
     Write-Output 'PASS Windows recovery material rejected on repeated retain and purge checks.'
     $held = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
     $lock = [IO.File]::Open($held, 'Open', 'Read', 'Read')
