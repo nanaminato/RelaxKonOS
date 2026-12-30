@@ -7,6 +7,51 @@ using RelaxKonOS.Server.Stateless;
 
 internal static class RetainedVolumeChecks
 {
+    internal static void CheckDetachedMounts()
+    {
+        const string source = "/volumes/cache/_data";
+        static JsonElement Container(string path, string name = "cache", string type = "volume", string destination = "/cache") =>
+            JsonSerializer.SerializeToElement(new { Id = "builder", Mounts = new[] {
+                new { Type = type, Source = path, Name = name, Destination = destination } } });
+        static LocalDockerInventoryReader.DetachedMounts Inventory() =>
+            new(new Dictionary<string, string> { ["retained"] = "/volumes/retained/_data" });
+        static void Refuse(Action action)
+        {
+            try { action(); }
+            catch (DockerReadException) { return; }
+            throw new InvalidOperationException("Unverified volume inventory was accepted.");
+        }
+
+        var summary = Container("");
+        var detail = Container(source);
+        var mounts = Inventory();
+        mounts.Check(summary, true);
+        Check(!mounts.Complete);
+        mounts.Check(detail, false);
+        mounts.Check(summary, true);
+        Check(!mounts.Complete);
+        mounts.CheckVolume("cache", source);
+        Check(mounts.Complete);
+        Refuse(() => mounts.CheckVolume("cache", source));
+        Refuse(() => Inventory().Check(Container("", "retained"), true));
+        Refuse(() => Inventory().Check(Container("", type: "bind"), true));
+        Refuse(() => Inventory().Check(Container("/volumes/retained/_data/sub", type: "bind"), true));
+        foreach (var invalid in new[] { summary, Container("/volumes/retained"), Container(source, "other"),
+                     Container(source, destination: "/drift"), Container(source, type: "bind") })
+        {
+            var mismatched = Inventory();
+            mismatched.Check(summary, true);
+            Refuse(() => mismatched.Check(invalid, false));
+        }
+        var changed = Inventory();
+        changed.Check(summary, true);
+        changed.Check(detail, false);
+        Refuse(() => changed.Check(Container("", "other"), true));
+        Refuse(() => changed.Check(Container("/elsewhere"), true));
+        Refuse(() => changed.CheckVolume("cache", "/elsewhere"));
+        Console.WriteLine("PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused");
+    }
+
     internal static void Capture(ApplicationDeploymentCatalogStore catalog, ApplicationDeploymentSecretStore secrets,
         ApplicationRecord sample, RevisionRecord published)
     {

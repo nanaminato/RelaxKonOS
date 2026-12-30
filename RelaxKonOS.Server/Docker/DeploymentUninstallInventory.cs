@@ -19,7 +19,7 @@ internal sealed partial class LocalDockerInventoryReader
     }
 
     internal async Task<string> DetachedDeploymentOnConnectionAsync(Guid id, CancellationToken ct,
-        Action<JsonElement>? checkMounts = null, bool managedCompose = false)
+        Action<JsonElement, bool>? checkMounts = null, bool managedCompose = false)
     {
         var stem = ApplicationDeploymentValidation.ContainerName(id);
         var project = DeploymentVolumeBinding.Project(id);
@@ -32,7 +32,7 @@ internal sealed partial class LocalDockerInventoryReader
             var row = doc.RootElement;
             if (Text(row, "Id") != key || Text(row, "Name") != name) throw Invalid();
             CheckLabels(Field(row, "Config"));
-            checkMounts?.Invoke(row);
+            checkMounts?.Invoke(row, false);
         }
         var last = await ListAsync();
         if (first.Count != last.Count || first.Any(kv => last.GetValueOrDefault(kv.Key) != kv.Value) ||
@@ -52,7 +52,7 @@ internal sealed partial class LocalDockerInventoryReader
                     managedCompose && name.StartsWith("/" + project, StringComparison.Ordinal) ||
                     name.StartsWith("/" + stem + "-", StringComparison.Ordinal) || !result.TryAdd(key, name)) throw Invalid();
                 CheckLabels(row);
-                checkMounts?.Invoke(row);
+                checkMounts?.Invoke(row, true);
             }
             return result;
         }

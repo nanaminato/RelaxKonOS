@@ -37,6 +37,7 @@ internal static class CatalogUpdateChecks
 
     public static async Task RunAsync(string? retainedFixture = null)
     {
+        RetainedVolumeChecks.CheckDetachedMounts();
         var root = Path.Combine(Path.GetTempPath(), "relaxkonos-catalog-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try { await VerifyAsync(root, retainedFixture); }

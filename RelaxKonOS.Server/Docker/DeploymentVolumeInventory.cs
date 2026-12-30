@@ -98,17 +98,8 @@ internal sealed partial class LocalDockerInventoryReader
             paths.Add(claim.Name, await MatchAsync(claim));
         }
         if (managedCompose) await CheckNetworksAsync();
-        await DetachedDeploymentOnConnectionAsync(id, ct, row =>
-        {
-            foreach (var mount in Array(Field(row, "Mounts")))
-            {
-                var type = Text(mount, "Type");
-                if (type == "tmpfs") continue;
-                if (type is not ("bind" or "volume") ||
-                    type == "volume" && targets.ContainsKey(Text(mount, "Name")) ||
-                    paths.Values.Any(path => Overlaps(Text(mount, "Source"), path))) throw Invalid();
-            }
-        }, managedCompose);
+        var observed = new DetachedMounts(paths);
+        await DetachedDeploymentOnConnectionAsync(id, ct, observed.Check, managedCompose);
         using var volumes = await GetAsync(endpoint, "volumes", ct);
         var list = volumes.RootElement;
         if (list.TryGetProperty("Warnings", out var warnings) && warnings.ValueKind != JsonValueKind.Null &&
@@ -119,6 +110,7 @@ internal sealed partial class LocalDockerInventoryReader
         foreach (var row in all)
         {
             var name = Text(row, "Name");
+            observed.CheckVolume(name, Text(row, "Mountpoint"));
             if (targets.TryGetValue(name, out var binding))
             {
                 RequireVolumeIdentity(engine, binding, row);
@@ -135,7 +127,7 @@ internal sealed partial class LocalDockerInventoryReader
                     Value(device).StartsWith('/') && Overlaps(Value(device), path)) throw Invalid();
             }
         }
-        if (seen.Count != targets.Count) throw Invalid();
+        if (seen.Count != targets.Count || !observed.Complete) throw Invalid();
         foreach (var claim in claims)
             if (await MatchAsync(claim) != paths[claim.Name]) throw Invalid();
         if (managedCompose) await CheckNetworksAsync();
@@ -164,6 +156,59 @@ internal sealed partial class LocalDockerInventoryReader
             return labels.TryGetProperty(Validation.ApplicationIdLabel, out var app) && Guid.TryParse(Value(app), out var owner) && owner == id ||
                 labels.TryGetProperty(DockerStackValidation.ComposeProjectLabel, out var label) && Value(label) == project;
         }
+    }
+
+    // The Engine can leave Source empty for a named volume in /containers/json.
+    // Require the same destination and volume on both lists and the intervening
+    // inspect. Only inspect can supply the path, which must also match /volumes.
+    internal sealed class DetachedMounts(IReadOnlyDictionary<string, string> targets)
+    {
+        private readonly record struct Mount(string Volume, string Source);
+        private readonly Dictionary<string, (int Pass, Dictionary<string, Mount> Mounts)> snapshots = new();
+        private readonly Dictionary<string, string> inspected = new();
+        private readonly HashSet<string> verified = new();
+
+        internal void Check(JsonElement row, bool summary)
+        {
+            var id = Text(row, "Id");
+            var mounts = new Dictionary<string, Mount>(StringComparer.Ordinal);
+            foreach (var mount in Array(Field(row, "Mounts")))
+            {
+                var type = Text(mount, "Type");
+                if (type == "tmpfs") continue;
+                if (type is not ("bind" or "volume")) throw Invalid();
+                var volume = type == "volume" ? Text(mount, "Name") : "";
+                if (type == "volume" && (string.IsNullOrWhiteSpace(volume) || targets.ContainsKey(volume))) throw Invalid();
+                var source = Text(mount, "Source");
+                var destination = Text(mount, "Destination");
+                if (string.IsNullOrWhiteSpace(destination) || !mounts.TryAdd(destination, new(volume, source))) throw Invalid();
+                if (summary && volume.Length != 0 && source.Length == 0) continue;
+                if (!source.StartsWith('/') || targets.Values.Any(path => Overlaps(source, path))) throw Invalid();
+                if (!summary && volume.Length != 0 && !inspected.TryAdd(volume, source) && inspected[volume] != source)
+                    throw Invalid();
+            }
+            if (!snapshots.TryGetValue(id, out var prior))
+            {
+                if (!summary) throw Invalid();
+                snapshots.Add(id, (1, mounts));
+                return;
+            }
+            if (prior.Pass != (summary ? 2 : 1) || mounts.Count != prior.Mounts.Count) throw Invalid();
+            foreach (var (destination, current) in mounts)
+            {
+                if (!prior.Mounts.TryGetValue(destination, out var old) || old.Volume != current.Volume ||
+                    old.Source.Length != 0 && current.Source.Length != 0 && old.Source != current.Source)
+                    throw Invalid();
+            }
+            snapshots[id] = (prior.Pass + 1, mounts);
+        }
+
+        internal void CheckVolume(string name, string path)
+        {
+            if (inspected.TryGetValue(name, out var source) && (source != path || !verified.Add(name))) throw Invalid();
+        }
+
+        internal bool Complete => verified.Count == inspected.Count && snapshots.Values.All(row => row.Pass == 3);
     }
 
     internal Task ReviewVolumeAsync(DeploymentVolumeBinding binding, CancellationToken ct) =>
