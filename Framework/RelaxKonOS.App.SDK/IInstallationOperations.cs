@@ -3,6 +3,19 @@ using RelaxKonOS.Protocol.Installations;
 
 namespace RelaxKonOS.AppSDK;
 
+/// <summary>Compare the immutable identity available at this stage of a desktop installation request.</summary>
+public static class InstallationReceipt
+{
+    public static bool Matches([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] InstallationOperationDto? value,
+        InstallationServiceId? service = null,
+        InstallationOperationKind? kind = null, Guid? id = null, bool activeOnly = false) =>
+        value is not null && value.OperationId != Guid.Empty
+        && Enum.IsDefined(value.Service) && Enum.IsDefined(value.Kind) && Enum.IsDefined(value.State)
+        && (service is null || value.Service == service) && (kind is null || value.Kind == kind)
+        && (id is null || value.OperationId == id)
+        && (!activeOnly || value.State is InstallationOperationState.Queued or InstallationOperationState.Running);
+}
+
 /// <summary>Transport operations used by the installation task workflow.</summary>
 public interface IInstallationOperations
 {

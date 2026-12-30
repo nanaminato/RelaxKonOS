@@ -27,7 +27,8 @@ internal static class PackageTransactionClientChecks
             && fixture.Value.GetProperty("operationId").GetGuid() == operationId,
             "Database operation settings preserve workspace identity, document shape, and revision checks");
 
-        var failed = new InstallationOperationDto(Guid.Empty, InstallationServiceId.Nginx,
+        fixture.ReadId = operationId;
+        var failed = new InstallationOperationDto(operationId, InstallationServiceId.Nginx,
             InstallationOperationKind.Install, InstallationOperationState.Failed, InstallationStage.Failed,
             null, "installation.connection_unavailable", DateTimeOffset.UtcNow, null, DateTimeOffset.UtcNow, false);
         using var restoreHttp = new HttpClient(new Handler(request => request.RequestUri?.AbsolutePath ==
@@ -139,6 +140,8 @@ public class InstallationSettingsFixture : DispatchProxy
     public (string, AppSettingsScope, string) WriteAddress { get; private set; }
     public long? ExpectedRevision { get; private set; }
     public JsonElement Value { get; private set; }
+    public Guid? ReadId { get; set; }
+    public Action<Guid>? OnSave { get; set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
     {
@@ -148,10 +151,11 @@ public class InstallationSettingsFixture : DispatchProxy
             case nameof(IAppSettingsClient.GetAsync):
                 ReadAddress = address;
                 return Task.FromResult<AppSettingsDocumentDto?>(new(address.Item2, address.Item3,
-                    JsonSerializer.SerializeToElement(new { operationId = Guid.Empty }), 1, 7, DateTimeOffset.UtcNow));
+                    ReadId is { } id ? JsonSerializer.SerializeToElement(new { operationId = id }) : JsonSerializer.SerializeToElement(new { }), 1, 7, DateTimeOffset.UtcNow));
             case nameof(IAppSettingsClient.SaveAsync):
                 WriteAddress = address;
                 Value = (JsonElement)args[3]!;
+                OnSave?.Invoke(Value.GetProperty("operationId").GetGuid());
                 ExpectedRevision = (long?)args[5];
                 return Task.FromResult(new AppSettingsDocumentDto(address.Item2, address.Item3, Value, 1, 8, DateTimeOffset.UtcNow));
             default:

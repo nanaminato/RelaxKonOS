@@ -18,6 +18,7 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _submitGate = new(1, 1);
     private Task? _observation;
+    private long _generation;
     private string? _pendingKey;
     public bool HasPendingSubmission => _pendingKey is not null;
     private CancellationTokenSource? _transferCancellation;
@@ -67,7 +68,8 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     /// </summary>
     public void DismissInactiveFeedback()
     {
-        if (IsActive) return;
+        if (IsActive || _submitGate.CurrentCount == 0) return;
+        _generation++;
         Operation = null;
         ConnectionText = string.Empty;
     }
@@ -77,7 +79,8 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         if (!await _submitGate.WaitAsync(0)) return;
         try
         {
-            if (IsActive) return;
+            if (IsActive || _lifetime.IsCancellationRequested) return;
+            var generation = ++_generation;
             switch (options)
             {
                 // Retain the key after an uncertain response; retry can never start a duplicate installer.
@@ -125,14 +128,19 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
             try { submitted = await client.StartAsync(service, kind, options, _pendingKey, _lifetime.Token); }
             catch (InstallationApiException error) when (error.ProblemCode == "elevation-required")
             {
-                if (!await requestElevation()) return;
+                if (!IsCurrent(generation) || !await requestElevation() || !IsCurrent(generation)) return;
                 submitted = await client.StartAsync(service, kind, options, _pendingKey, _lifetime.Token);
             }
-            if (submitted is null) return;
+            if (!IsCurrent(generation)) return;
+            if (!InstallationReceipt.Matches(submitted, service, kind))
+            {
+                ConnectionText = text.Get("installation.operation_unavailable");
+                return;
+            }
             Operation = submitted; _pendingKey = null; ConnectionText = "";
-            await RememberAsync(submitted.OperationId);
-            _observation = ObserveAsync();
+            await TrackAsync(submitted, generation);
         }
+        catch (Exception) when (_lifetime.IsCancellationRequested) { }
         catch (InstallationApiException error)
         {
             ConnectionText = text.FormatProblemCode(error.ProblemCode);
@@ -154,9 +162,11 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         try
         {
             var reference = await PackageOperations.CreateFileReferenceAsync(service, path, _lifetime.Token);
+            _lifetime.Token.ThrowIfCancellationRequested();
             ConnectionText = string.Empty;
             return reference?.Id;
         }
+        catch (Exception) when (_lifetime.IsCancellationRequested) { }
         catch (InstallationApiException error)
         {
             ConnectionText = text.FormatProblemCode(error.ProblemCode);
@@ -176,7 +186,8 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
     private async Task<string?> TransferPackageAsync(InstallationStage stage,
         Func<CancellationToken, Task<InstallationFileReferenceDto?>> transfer)
     {
-        if (IsActive) return null;
+        if (IsActive || _lifetime.IsCancellationRequested || _submitGate.CurrentCount == 0) return null;
+        _generation++;
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _transferCancellation = cancellation;
         _transferStage = stage;
@@ -185,9 +196,11 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
         try
         {
             var reference = await transfer(cancellation.Token);
+            cancellation.Token.ThrowIfCancellationRequested();
             ConnectionText = string.Empty;
             return reference?.Id;
         }
+        catch (Exception) when (_lifetime.IsCancellationRequested) { }
         catch (InstallationApiException error)
         {
             ConnectionText = text.FormatProblemCode(error.ProblemCode);
@@ -212,79 +225,125 @@ public sealed partial class InstallationTaskViewModel(InstallationTaskText text,
 
     public async Task RestoreAsync()
     {
-        if (IsTransferring) return;
-        if (_observation is { IsCompleted: false }) return;
+        if (_lifetime.IsCancellationRequested || IsTransferring || _submitGate.CurrentCount == 0
+            || _observation is { IsCompleted: false }) return;
+        var generation = ++_generation;
         try
         {
             InstallationOperationDto? remembered = null;
             var saved = await settings.GetAsync(key: workspaceKey, cancellationToken: _lifetime.Token);
-            if (saved?.Value.TryGetProperty("operationId", out var value) == true && value.TryGetGuid(out var id))
+            if (!IsCurrent(generation)) return;
+            if (saved?.Value.TryGetProperty("operationId", out var value) == true && value.TryGetGuid(out var id)
+                && id != Guid.Empty)
+            {
                 remembered = await client.GetAsync(id, _lifetime.Token);
-            if (remembered?.Service != service) remembered = null;
+                if (!IsCurrent(generation)) return;
+                if (!InstallationReceipt.Matches(remembered, service, id: id)) remembered = null;
+            }
             var active = await client.GetActiveAsync(service, _lifetime.Token);
+            if (!IsCurrent(generation)) return;
+            if (active is not null && !InstallationReceipt.Matches(active, service,
+                    remembered?.OperationId == active.OperationId ? remembered.Kind : null, activeOnly: true))
+            {
+                ConnectionText = text.Get("installation.operation_unavailable");
+                return;
+            }
             // A terminal task may be retained in workspace settings for recovery diagnostics, but
             // it must not reappear as the current app's installation banner after navigation.
             Operation = active ?? (remembered?.State is InstallationOperationState.Queued or InstallationOperationState.Running
                 || retainFailedReceipt && remembered?.State is InstallationOperationState.Interrupted or InstallationOperationState.Failed
                 ? remembered : null);
-            if (Operation is not null)
-            {
-                await RememberAsync(Operation.OperationId);
-                _observation = ObserveAsync();
-            }
+            if (Operation is { } selected)
+                await TrackAsync(selected, generation);
         }
         catch (OperationCanceledException) { }
-        catch { ConnectionText = text.Get("installation.connection_unavailable"); }
+        catch { if (IsCurrent(generation)) ConnectionText = text.Get("installation.connection_unavailable"); }
     }
 
-    private async Task RememberAsync(Guid id)
+    private bool IsCurrent(long generation) => !_lifetime.IsCancellationRequested && generation == _generation;
+
+    private async Task TrackAsync(InstallationOperationDto selected, long generation)
     {
         try
         {
             var existing = await settings.GetAsync(key: workspaceKey, cancellationToken: _lifetime.Token);
-            await settings.SetAsync(JsonSerializer.SerializeToElement(new { operationId = id }), key: workspaceKey,
+            if (!IsCurrent(generation)) return;
+            await settings.SetAsync(JsonSerializer.SerializeToElement(new { operationId = selected.OperationId }), key: workspaceKey,
                 expectedRevision: existing?.Revision, cancellationToken: _lifetime.Token);
         }
         catch (OperationCanceledException) { }
-        catch { ConnectionText = text.Get("installation.workspace_save_failed"); }
+        catch { if (IsCurrent(generation)) ConnectionText = text.Get("installation.workspace_save_failed"); }
+        if (IsCurrent(generation)) _observation = ObserveAsync(selected, generation);
     }
 
-    private async Task ObserveAsync()
+    private async Task ObserveAsync(InstallationOperationDto selected, long generation)
     {
+        bool StillSelected() => IsCurrent(generation)
+            && InstallationReceipt.Matches(Operation, service, selected.Kind, selected.OperationId);
         var delay = 500;
         try
         {
-            while (IsActive && !_lifetime.IsCancellationRequested)
+            while (StillSelected() && IsActive)
             {
                 await Task.Delay(delay, _lifetime.Token); delay = Math.Min(delay * 2, 2000);
+                if (!StillSelected() || !IsActive) break;
+                var observed = Operation;
                 try
                 {
-                    var latest = await client.GetAsync(Operation!.OperationId, _lifetime.Token);
-                    if (latest is null) { ConnectionText = text.Get("installation.operation_unavailable"); return; }
+                    var latest = await client.GetAsync(selected.OperationId, _lifetime.Token);
+                    if (!StillSelected()) return;
+                    if (!ReferenceEquals(observed, Operation)) continue;
+                    if (!InstallationReceipt.Matches(latest, service, selected.Kind, selected.OperationId))
+                    {
+                        ConnectionText = text.Get("installation.operation_unavailable");
+                        return;
+                    }
                     Operation = latest; ConnectionText = "";
                 }
                 catch (InstallationApiException error) when (error.Status is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
-                { ConnectionText = text.Get("installation.operation_unavailable"); return; }
+                {
+                    if (!StillSelected() || !ReferenceEquals(observed, Operation)) continue;
+                    ConnectionText = text.Get("installation.operation_unavailable");
+                    return;
+                }
                 catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { return; }
-                catch { ConnectionText = text.Get("installation.connection_unavailable"); }
+                catch
+                {
+                    if (StillSelected() && ReferenceEquals(observed, Operation))
+                        ConnectionText = text.Get("installation.connection_unavailable");
+                }
             }
-            if (!_lifetime.IsCancellationRequested)
-            {
-                if (Operation?.State is InstallationOperationState.Failed or InstallationOperationState.Interrupted)
-                    await ShowHelperFailureAsync(Operation.ProblemCode);
-                await refresh();
-            }
+            if (!StillSelected()) return;
+            if (Operation?.State is InstallationOperationState.Failed or InstallationOperationState.Interrupted)
+                await ShowHelperFailureAsync(Operation.ProblemCode);
+            if (StillSelected()) await refresh();
         }
         catch (OperationCanceledException) { }
-        catch { ConnectionText = text.Get("installation.refresh_failed"); }
+        catch { if (StillSelected()) ConnectionText = text.Get("installation.refresh_failed"); }
     }
 
     [RelayCommand(CanExecute = nameof(CanCancel))]
     private async Task CancelAsync()
     {
         if (_transferCancellation is { } transfer) { transfer.Cancel(); return; }
-        try { Operation = await client.CancelAsync(Operation!.OperationId, _lifetime.Token) ?? Operation; }
-        catch { ConnectionText = text.Get("installation.cancel_unavailable"); }
+        var selected = Operation;
+        if (!CanCancel || selected is null || !InstallationReceipt.Matches(selected, service, activeOnly: true)) return;
+        var generation = _generation;
+        bool StillSelected() => IsCurrent(generation) && ReferenceEquals(selected, Operation);
+        if (!StillSelected()) return;
+        try
+        {
+            var result = await client.CancelAsync(selected.OperationId, _lifetime.Token);
+            if (!StillSelected()) return;
+            if (!InstallationReceipt.Matches(result, service, selected.Kind, selected.OperationId))
+            {
+                ConnectionText = text.Get("installation.cancel_unavailable");
+                return;
+            }
+            Operation = result;
+            ConnectionText = "";
+        }
+        catch { if (StillSelected()) ConnectionText = text.Get("installation.cancel_unavailable"); }
     }
 
     private Task ShowHelperFailureAsync(string? problemCode) =>

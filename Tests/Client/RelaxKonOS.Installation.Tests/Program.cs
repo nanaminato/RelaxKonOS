@@ -22,7 +22,7 @@ using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Privileged;
 
 const string helperCode = "proxy.privileged_operation_unavailable";
-if (args.Contains("--component-trust-only") || args.Contains("--installation-elevation-only")
+if (args.Contains("--installation-receipts-only") || args.Contains("--component-trust-only") || args.Contains("--installation-elevation-only")
     || args.Contains("--application-availability-only")
     || args.FirstOrDefault() is "--component-center-host" or "--component-center-observe-host" or "--component-center-cancel-host")
     AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
@@ -35,6 +35,7 @@ using var services = new ServiceCollection()
     .AddSingleton(new LocalizationService(new ShellSettings(null!), new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!))))
     .BuildServiceProvider();
 typeof(App).GetProperty(nameof(App.Services))!.SetValue(null, services);
+if (args.Contains("--installation-receipts-only")) { await InstallationReceiptChecks.RunAsync(); return; }
 if (args.Contains("--component-trust-only")) { ComponentTrustStorageChecks.Run(); return; }
 if (args.Contains("--component-refresh-only")) { await ComponentCenterAccessChecks.RunAsync(); await ComponentRefreshChecks.RunAsync(); return; }
 if (args.Contains("--component-lifecycle-only")) { await ComponentLifecycleClientChecks.RunAsync(); return; }
@@ -739,6 +740,9 @@ using (var runtimeHttp = new HttpClient(new Handler(request =>
             "A cancellation the Host performed reads as cancelled, never as a failed installation");
     }
 }
+
+// The delayed receipt checks leave the UI thread. Run them after the synchronous Avalonia checks.
+await InstallationReceiptChecks.RunAsync();
 
 sealed class BlockingTransferHandler : HttpMessageHandler
 {

@@ -125,6 +125,8 @@ Linux 特权操作继续由 root-owned Helper 的封闭 operation 完成；Windo
 - 查询仅限任务发起者或拥有该服务安装权限的管理员；任务 DTO 不泄露其他用户活动、目标路径、版本外的敏感部署细节或诊断输出。
 - 每个服务保持独立 read/manage/install 权限及 HostElevationCapability。安装权限不由普通应用 manifest 权限替代；Nginx、SMB、FRP/Mihomo、Docker、Git 不互相蕴含。
 - 创建、开始、阶段变更到终态、取消和恢复判断记录一次审计；轮询不产生审计噪音。审计只记录 actor 引用、服务、kind、operation ID、结果、problem code、时间和受控资源 hash。
+- 桌面 [InstallationTaskViewModel](../../Framework/RelaxKonOS.App.SDK/InstallationTaskViewModel.cs) 在提交时核对服务、操作类型及非空操作号，回执缺失或错配时保留待确认的幂等键，不登记任务。恢复时按工作区操作号及服务取回原任务。活动查询只接纳同服务的排队或运行任务，同号任务还要匹配已知操作类型。轮询和取消均核对当前任务的服务、操作类型及操作号。过期的恢复请求、已关闭窗口的响应和被更新回执取代的轮询或取消结果不再发布。
+- 安装包上传绑定创建客户端时的登录对象和宿主地址。取得令牌后重新检查，响应读取结束后再检查，登录变化时丢弃引用。已经发往原宿主的请求可能已被受理，需查原宿主台账。使用 `--installation-receipts-only` 运行 [桌面模拟检查](../../Tests/Client/RelaxKonOS.Installation.Tests/InstallationReceiptChecks.cs)，不证明真实宿主的包下载、安装或跨端交接。
 - Client 以 operation ID 轮询（500 ms–2 s 退避）；重开窗口从持久的 UI 工作区状态恢复。阶段使用本地化 key，确定进度显示百分比，不确定进度显示活动指示。网络查询失败只提示连接状态，不能把 Server 任务改成失败。
 
 ## 8. 实施顺序与验收
