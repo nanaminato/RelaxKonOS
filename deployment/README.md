@@ -650,6 +650,11 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
   - 个人版使用一次性本地测试账号的非提权交互桌面和 `-Mode windowsUser`。在本机隐藏输入提示中键入当前测试账号密码，或由本地调用方以 SecureString 传入 `-PersonalOwnerPassword`。安装、卸载和重装期间需在桌面确认专属 Helper 的 UAC。脚本核对账号 SID、会话、程序、启动时间、Helper、登录启动项和回执，不创建、提权或删除当前账号。仅运行 [WindowsPersonalBrowserChecks.ps1](../Tests/Deployment/WindowsPersonalBrowserChecks.ps1) 可用临时数据测试异常分支，不会安装任何服务。
   - 跨进程检查在 Windows x64 仓库根目录执行 `dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Release`，再从 PowerShell 7.5 或更新版本执行 `./Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1`。传入 `-Bundle <已核验的 Server 解压目录>` 可改用包内的个人版停服脚本、卸载器和 Server 协调器。测试宿主使用临时目录、合成控制端会话和 SQLite，实际执行停服脚本与卸载协调器。分别在第 8 阶段申请清空前和收到批准后拒绝本地范围检查，核对回执的恢复标志、此前已提交的两项和旧授权拒绝。程序、数据目录移除由测试替身记录，未操作真实安装或专属 Helper。
 
+验证 [Git 构建凭据和历史](../docs/applications/RelaxKonOS.GitClient.md#构建记录与卸载授权)时，使用上述 Windows 两种模式的空白隔离虚拟机、证书测试脚本和相应权限。将 `-ExerciseBookmarkUninstallOnly` 换成以下一项。两组都会保留数据重装，最后清空测试安装。历史使用预置的已结案记录，无需运行镜像构建。
+
+- `-ExerciseGitStorageOnly` 逐项在线移除凭据和历史，核对重复提交、重启后回执及旧幂等键冲突。[个人版第 665 轮](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-git-history-665)涉及两次安装和两次移除专属 Helper。
+- `-ExerciseGitUninstall` 在凭据在线移除后，另选一条凭据和一条历史，分别签发卸载授权。核对第 6 阶段的顺序以及重装后拒绝旧授权。[个人版第 652 轮](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-git-652)涉及三次安装和三次移除专属 Helper。
+
 要核对受管 Nginx 的保留和移除，在空白 Windows 系统版虚拟机上使用 PowerShell 7.5 或以上版本，将 `nginx-1.30.6.zip` 放在验收脚本旁。脚本与数据根须位于同一卷，确保本机没有 Nginx 服务、进程或已有站点。安装包 SHA-256 须等于 `c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e`。单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseNginxOnly -ConfirmMachineChanges`。测试会创建限时本机管理员，经回环接口上传安装包并安装，不启动监听。首次发布后，在配置已切换时强制结束这台测试机上的 Core，检查停服回退和按原修订确认，再分别在更新和撤回时锁住 `sites.json`，检查失败回执、重启 Core 后的记录和原操作编号。检查默认保留重装、显式选择、组件内外回执、保留文件阻断清空和转移测试站点后的平台清空。验收工具仅在核实夹具后清理本轮测试站点。将上述选项换为 `-ExerciseRunningNginxOnly` 可核对运行中的独立组件。此项在测试实例中写入只监听 127.0.0.1 临时端口的配置，经授权的生命周期接口启动，核对 SCM 自动启动、主进程、HTTP 站点响应和显式移除后的监听状态。启动后将测试实例的 PID 文件临时改为同一程序的工作进程编号和空值，检查两次状态均为未知，恢复原字节后重新核对运行状态与站点响应。须使用无其他组件的隔离测试机。组件共用的版本化宿主不属于站点或平台程序，验收结束后单独核实。
 
 同样条件下改用 `-ExerciseNginxBookmarkOnly`，用真实运行的回环站点和一条临时账号书签检查联合卸载。先默认卸载并重装，核对站点与书签均保留。然后撤销一份授权，确认即使显式选中 Nginx 也不得进入停服。另签一份授权，验证站点保留仍阻止平台清空。使用有效授权和 `-RemoveComponents nginx` 保留卸载，核对第 4、5 阶段处理软件并核实回执后才进入第 6 阶段。重装后验证书签回执、内容、重放拒绝及保留站点。
@@ -672,7 +677,7 @@ Android 代理组合交接使用 `--proxy-android <私有目录>` 和 [Linux 交
 
 Android 跨机验收分别使用 `--tunnel-definition-android <私有目录>` 和 `--tunnel-profile-android <私有目录>`。按 Compose 交接相同的目录、SSH 和引导要求调用 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py)，指定 `kind="tunnel"` 和[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#隧道定义和空档案卸载交接)。每次从空安装开始。先验证已撤销授权和漏选记录的清空请求不会停止服务，再执行保留卸载，核对指定目标的第 6 阶段回执及保留凭据密文。按原身份重装后拒绝重放，按移动端操作编号查询回执，检查同档案另一条定义或另一份档案及其凭据，最后显式删除剩余记录并清空。
 
-Windows 个人版验证书签、出站档案和失联订阅时，使用空白虚拟机、一次性本地测试账号和非管理员桌面，在 PowerShell 7.5 或更高版本运行 `WindowsStatelessAcceptance.ps1 -Mode windowsUser -Bundle <解包目录> -ExerciseProxyUninstallOnly -ConfirmMachineChanges`。配套 `WindowsCertificateFixtureClient.ps1`，通过本机隐藏提示或 SecureString 类型的 `-PersonalOwnerPassword` 提供测试账号密码。使用固定证书指纹的 HTTPS，核对进程和所有者，检查个人目录的两项审计及三份业务回执。两次安装与两次卸载需桌面确认专属 Helper 的 UAC。个人版完整流程待验。
+Windows 个人版验证书签、出站档案和失联订阅时，使用空白虚拟机、一次性本地测试账号和非管理员桌面，在 PowerShell 7.5 或更高版本运行 `WindowsStatelessAcceptance.ps1 -Mode windowsUser -Bundle <解包目录> -ExerciseProxyUninstallOnly -ConfirmMachineChanges`。配套 `WindowsCertificateFixtureClient.ps1`，通过本机隐藏提示或 SecureString 类型的 `-PersonalOwnerPassword` 提供测试账号密码。使用固定证书指纹的 HTTPS，核对进程和所有者，检查个人目录的两项审计及三份业务回执。两次安装与两次卸载需桌面确认专属 Helper 的 UAC。[第 656 轮](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-proxy-656)已验证非活动配置和孤立订阅的保留卸载、重装与清空。
 
 要验证书签和代理记录组合删除，Linux 系统版改用 `--proxy-uninstall`，Windows 系统版改用 `-ExerciseProxyUninstallOnly`。各模式通过控制 API 创建停用档案，并在隔离库写入一条合成失联订阅。重装后检查三份回执，再执行清空。Windows 系统版同时检查书签、代理档案和订阅授权的响应头与固定路径 POST 撤销。分别核对格式、错误类别、查询参数和多余字段被拒绝，成功撤销后不能重复撤销或沿用原评审签发。单份定义备份的 `-ExerciseBackupUninstallOnly` 执行同组撤销检查。
 
