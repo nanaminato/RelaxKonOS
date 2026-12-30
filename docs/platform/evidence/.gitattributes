@@ -798,3 +798,4 @@ p5-735-storage.txt -text whitespace=cr-at-eol
 p5-735-bash.txt -text whitespace=cr-at-eol
 p5-738-pass.txt -text whitespace=cr-at-eol
 p5-738-bash.txt -text whitespace=cr-at-eol
+p5-738-component.txt -text whitespace=cr-at-eol
