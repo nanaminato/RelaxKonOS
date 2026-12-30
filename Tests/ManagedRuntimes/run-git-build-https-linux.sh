@@ -14,6 +14,10 @@ if [[ -n $server ]]; then [[ $$ == 1 && -f $tests && -f $server && -f $pam_fixtu
 [[ $(readlink /proc/self/ns/mnt) != "$host_mount" ]]
 [[ $(ip -o link show | wc -l) -eq 1 ]]
 mount --make-rprivate /
+if [[ -n $server ]]; then
+    mount -t tmpfs -o mode=0755 tmpfs /run
+    mkdir /run/containerd
+fi
 mount -t tmpfs -o mode=0755,size=8m tmpfs /run/containerd
 ip link set lo up
 
@@ -47,6 +51,7 @@ export DOCKER_HOST="unix://$root/docker.sock" DOCKER_CONFIG="$root/docker-client
 unset DOCKER_CONTEXT
 if [[ -n $server ]]; then
     mount -t tmpfs -o mode=0755 tmpfs /var/lib
+    mount -t tmpfs -o mode=0755 tmpfs /var/log
     mkdir "$root/etc-upper" "$root/etc-work"
     mount -t overlay overlay -o "lowerdir=/etc,upperdir=$root/etc-upper,workdir=$root/etc-work" /etc
     private_etc=1
@@ -228,8 +233,15 @@ CLI
     dispatch_count=3
     if [[ -n $server ]]; then
         rm -f -- "$root/fetch-entered" "$root/release-fetch"
+        # Docker inventory accepts the default local endpoint only. Expose this
+        # private daemon there solely in the fixture's otherwise empty /run.
+        [[ ! -e /run/docker.sock && ! -L /run/docker.sock ]]
+        touch /run/docker.sock
+        mount --bind "$root/docker.sock" /run/docker.sock
+        [[ /var/run/docker.sock -ef "$root/docker.sock" ]]
         RELAXKONOS_TEST_PAM_SERVICE=sshd python3 "$(dirname "$0")/run-authenticated-git-build-live.py" \
             "$root" "$server" "$pam_fixture" "$authenticated_commit"
+        umount /run/docker.sock
         dispatch_count=4
     fi
     rm -f -- "$root/fetch-entered" "$root/release-fetch" "$root/cleanup-entered"

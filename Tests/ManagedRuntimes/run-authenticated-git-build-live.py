@@ -13,6 +13,7 @@ import urllib.request
 
 
 def run(root, server, pam_fixture, commit):
+    print("Waiting for isolated PAM login on stdin", flush=True)
     credentials = json.loads(sys.stdin.readline())
     state = root / "authenticated-server"
     state.mkdir(mode=0o700)
@@ -34,9 +35,15 @@ def run(root, server, pam_fixture, commit):
         "GitBuilds__AllowedHosts__0": "repo.mb03.test", "GitBuilds__BuilderName": "mb03-live",
         "GitBuilds__BuilderContainer": "mb03-builder", "GitBuilds__BuilderNetwork": "mb03-git",
     })
-    for module in ("Terminal", "Firewall", "SystemPerformance", "Docker", "Tailscale", "Certificates", "WebServer", "Proxy"):
+    # The PAM-only fixture cannot prove that an explicitly disabled Proxy has
+    # no native work. Keep its normal recovery owner in this isolated host.
+    for module in ("Terminal", "Firewall", "SystemPerformance", "Tailscale", "Certificates", "WebServer"):
         env[f"Modules__{module}__Enabled"] = "false"
     env["Modules__Git__Enabled"] = "true"
+    env["Modules__Docker__Enabled"] = "true"
+    if not (root / "docker.sock").samefile("/var/run/docker.sock") or not (root / "private-engine").is_file():
+        raise RuntimeError("Expected the isolated Engine")
+    env["DOCKER_HOST"] = "unix:///var/run/docker.sock"
     configuration = state / "helper.json"
     configuration.write_text(json.dumps({"socketPath": str(ipc), "socketGroupId": os.getegid(), "allowedUids": [os.geteuid()]}))
     configuration.chmod(0o600)
@@ -59,6 +66,8 @@ def run(root, server, pam_fixture, commit):
         except urllib.error.HTTPError as error:
             if error.code != expected:
                 raise RuntimeError(f"Unexpected HTTP {error.code} at {path}") from None
+            if expected == 409:
+                return json.load(error)
 
     @contextmanager
     def start(assembly, *args):
@@ -115,6 +124,25 @@ def run(root, server, pam_fixture, commit):
             module = "/api/v1.0/server/modules/relaxkonos.git"
             assert original["state"] == "running" and request(module, token)["residency"]["activeLeases"] == 1
             assert request(route, token, body, 202)["id"] == operation
+            volumes = "/api/v1.0/docker/volume-changes/"
+            name = "mb03-" + secrets.token_hex(8)
+
+            def volume_exists():
+                names = subprocess.check_output([env["MB03_DOCKER"], "volume", "ls", "-q"],
+                                                env=env, text=True, timeout=5).splitlines()
+                return name in names
+
+            def review(action):
+                change = {"name": name, "driver": "local", "action": action}
+                return request(volumes + "review", token, json.dumps(change).encode())
+
+            proof = review("create")
+            lookup = volumes + "operations/" + proof["operationId"]
+            apply = json.dumps({"review": proof, "confirmed": True}).encode()
+            assert request(volumes + "apply", token, apply, 409)["problemCode"] == "docker.engine_busy"
+            request(lookup, token, expected=404)
+            assert not volume_exists() and request(receipt_route, token)["state"] == "running"
+            print("PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume")
             (root / "release-fetch").touch()
             def terminal():
                 receipt = request(receipt_route, token)
@@ -123,6 +151,16 @@ def run(root, server, pam_fixture, commit):
             assert receipt["state"] == "succeeded" and receipt["imageId"].startswith("sha256:") and receipt["logs"]
             assert request(route, token, body, 202) == receipt
             wait(process, lambda: request(module, token)["residency"]["activeLeases"] == 0, "Git lease drain")
+            created = request(volumes + "apply", token, apply)
+            assert created["success"] and created["phase"] == "verified" and volume_exists()
+            assert created["operationId"] == proof["operationId"] and request(lookup, token) == created
+            assert request(volumes + "apply", token, apply) == created
+            remove = json.dumps({"review": review("remove"), "confirmed": True}).encode()
+            removed = request(volumes + "apply", token, remove)
+            assert removed["success"] and removed["phase"] == "verified" and not volume_exists()
+            assert request(volumes + "apply", token, apply) == created and not volume_exists()
+            print(f"PASS AUTHENTICATED Docker {created['operationId']} original review created volume, "
+                  f"{removed['operationId']} removed it, replay did not recreate it")
             image = f"relaxkonos-git:build-{operation.replace('-', '')}"
             assert receipt["imageReference"] == image
             subprocess.run([env["MB03_DOCKER"], "image", "rm", image], check=True, stdout=subprocess.DEVNULL)
