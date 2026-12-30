@@ -836,3 +836,4 @@ p3-752-exit-pass.txt -text whitespace=cr-at-eol
 p3-752-check.txt -text whitespace=cr-at-eol
 p3-752-peer-repeat.txt -text whitespace=cr-at-eol
 p3-753-git.txt -text whitespace=cr-at-eol
+p3-754-buildkit.txt -text whitespace=cr-at-eol
