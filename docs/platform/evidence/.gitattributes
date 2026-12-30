@@ -720,3 +720,6 @@ p5-684-clean.txt -text whitespace=cr-at-eol
 p5-685-linux2.txt -text whitespace=cr-at-eol
 p5-686-linux1.txt -text whitespace=cr-at-eol
 p5-687-linux1.txt -text whitespace=cr-at-eol
+p5-688-certificate-batch1.txt -text whitespace=cr-at-eol
+p5-688-retire-uninstall1.txt -text whitespace=cr-at-eol
+p5-689-retire-uninstall1.txt -text whitespace=cr-at-eol

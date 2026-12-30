@@ -1,0 +1,23 @@
+archive 232e6b247e197c64d20e5ab914db9aabe07b5ee1a691a4d930071bcf65152b0d 279623680
+PASS verified systemd runner
+PASS starting Android LinuxSystem isolated inbound handoff
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS android LinuxSystem retire-uninstall LOGIN
+PASS android LinuxSystem retire-uninstall INVENTORY
+PASS android LinuxSystem retire-uninstall REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem distinct online and uninstall proofs, cancellation and deferred empty retirement
+PASS LinuxSystem isolated empty configuration has one original operation
+PASS LinuxSystem android retirement grant superseded previous approval
+PASS LinuxSystem cancelled retirement and combined purge blocked before stop, live ledger retained
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS LinuxSystem stage six retirement sealed receipt verified, spent grant rejected after reinstall
+PASS LinuxSystem cancelled plan absent, confirmed receipt present and save returned original operation after reinstall
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem stage six retirement, retained replay protection and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed

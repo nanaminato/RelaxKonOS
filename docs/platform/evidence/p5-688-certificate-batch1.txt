@@ -1,0 +1,16 @@
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused
+PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged
+PASS WindowsSystem pinned TLS leaf and private Android loopback
+PASS Android LOGIN
+PASS Android INVENTORY
+PASS Android REVOKED
+PASS WindowsSystem remote certificate batch ordered, both plans fresh
+PASS WindowsSystem prior session and client revoked certificates blocked before stop
+PASS WindowsSystem duplicate certificate, revoked last authorization and final directory drift refused before stop
+PASS WindowsSystem stage 6 removed two certificates in order, retained leaf and key hashes intact
+PASS Android controller closed handoff after shutdown, 1 instrumentation test
+PASS WindowsSystem both certificate receipts verified, individual and combined replay refused
+PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified
+PASS WindowsSystem online deletion by exact review followed by clean purge
+PASS temporary ADB and SSH forwarding closed
