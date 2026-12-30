@@ -2515,6 +2515,19 @@ def verify_custom_deployment_root():
         assert pid('server') == running and pid('guardian') == previous_guardian and not marker.exists()
         assert ledger.read_bytes() == original
         print('PASS LinuxSystem authenticated Git build credential stored protected, absent from reset profile and preserved before shutdown')
+        # Core is using the default store. Seed one terminal entry in the inactive
+        # custom ledger. The separate private BuildKit test uses a real build.
+        import hashlib
+        fixture = json.loads(original)
+        assert fixture['builds'] == []
+        owner = fixture['credentials'][0]['owner']
+        key = hashlib.sha256((owner + '\nremoved-build-test').encode()).hexdigest()
+        operation = dict(id=str(uuid.uuid4()), repositoryUrl='https://github.com/example/project.git',
+                         reference='refs/heads/main', commitSha='a'*40, contextDirectory='.', dockerfile='Dockerfile',
+                         state='cancelled', problemCode='git-build.cancelled', imageReference=None, imageId=None,
+                         createdAt='2026-01-01T00:00:00Z', finishedAt='2026-01-01T00:01:00Z', logs=['fixture-output'])
+        fixture['builds'].append(dict(owner=owner, keyHash=key, requestHash='a'*64, operation=operation, dispatchStarted=True))
+        ledger.write_text(json.dumps(fixture))
         with override.open('x') as stream:
             stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
         try:
@@ -2525,6 +2538,27 @@ def verify_custom_deployment_root():
             restart()
             git_action('--git-receipt')
             assert ledger.read_bytes() == saved
+        finally:
+            override.unlink()
+            restart()
+        running = pid('server')
+        denial = remove('--remove-data', '--keep-guardian', expect=66)
+        assert 'purge-blocked retained=git.history. Data was preserved.' in denial.splitlines()
+        assert pid('server') == running and pid('guardian') == previous_guardian and ledger.read_bytes() == saved
+        with override.open('x') as stream:
+            stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
+        try:
+            restart()
+            git_action('--git-history')
+            removed = ledger.read_bytes()
+            state = json.loads(removed)
+            assert not state['builds'] and not state['credentials'] and len(state['credentialRemovals']) == 1
+            assert len(state['historyRemovals']) == 1 and state['historyRemovals'][0]['keyHash'] == key
+            assert b'fixture-output' not in removed and b'github.com' not in removed
+            restart()
+            git_action('--git-history-receipt')
+            assert ledger.read_bytes() == removed
+            print('PASS LinuxSystem seeded Git history blocked purge, scoped removal, receipt after restart and retired key refused')
         finally:
             override.unlink()
             restart()

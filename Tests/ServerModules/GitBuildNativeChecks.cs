@@ -4,6 +4,7 @@ using System.Runtime.Loader;
 using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Server.Git;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Startup;
 
 internal static class GitBuildNativeChecks
@@ -49,6 +50,36 @@ internal static class GitBuildNativeChecks
             return;
         }
 
+        if (mode is "remove" or "removed")
+        {
+            var checkpoint = Path.Combine(root, "removed-history");
+            if (mode == "remove")
+            {
+                var original = git.Builds(owner).Single(x => x.State == "succeeded");
+                var scope = new BusinessRemovalScope(owner, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+                var review = GitHistoryRemoval.Review(git, scope, original.Id)!;
+                var request = new GitHistoryRemovalRequest(review, GitHistoryRemovalReview.Target, original.Id);
+                var receipt = new GitHistoryRemovalReceipt(review.PlanId, review.DataId, original.Id);
+                Require(GitHistoryRemoval.Apply(git, scope, original.Id, request, () => true, ct) == receipt &&
+                    GitHistoryRemoval.Apply(git, scope, original.Id, request, () => true, ct) == receipt, "remove and retry");
+                File.WriteAllLines(checkpoint, [scope.WorkspaceId.ToString(), review.PlanId, original.Id.ToString()]);
+            }
+            var fields = File.ReadAllLines(checkpoint);
+            var removed = Guid.Parse(fields[2]);
+            Require(git.HistoryRemovalReceipt(owner, Guid.Parse(fields[0]), fields[1]) ==
+                new GitHistoryRemovalReceipt(fields[1], GitHistoryRemovalReview.Target, removed) &&
+                git.Get(owner, removed) == null && !File.ReadAllText(ledger).Contains(body.RepositoryUrl, StringComparison.Ordinal),
+                "history gone, receipt retained");
+            try
+            {
+                await git.StartAsync(owner, body, key, ct);
+                throw new InvalidOperationException("A removed build key was reused.");
+            }
+            catch (GitBuildProblem error) when (error.Code == "git-build.idempotency-conflict") { }
+            Console.WriteLine($"PASS GIT BUILDKIT HISTORY {mode.ToUpperInvariant()} receipt and no redispatch");
+            return;
+        }
+
         if (mode == "recover")
         {
             var operation = await git.StartAsync(owner, body, key, ct);
@@ -62,6 +93,7 @@ internal static class GitBuildNativeChecks
                 throw new InvalidOperationException("The unresolved build admitted another executor.");
             }
             catch (GitBuildProblem error) when (error.Code == "git-build.recovery-required") { }
+            Require(git.HistoryRemovalRevision(owner, id) == null, "uncertain dispatch prevents history deletion");
             Require(await residency.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, ct) == "module-release-blocked", "uncertain dispatch blocks release");
             Console.WriteLine($"PASS GIT BUILDKIT CRASH RECOVERY: {id}; original receipt and dispatch gate");
             return;

@@ -183,6 +183,11 @@ CLI
     success_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["builds"][0]["operation"]["imageReference"])' "$root/builds/builds.json")
     [[ $success_image =~ ^relaxkonos-git:build-[0-9a-f]{32}$ ]]
     "$MB03_DOCKER" image inspect --format '{{.Id}}' "$success_image"
+    "${worker[@]}" remove "$root" main "$expected"
+    "${worker[@]}" removed "$root" main "$expected"
+    [[ $(wc -l < "$root/dispatches") -eq 1 ]]
+    "$MB03_DOCKER" image inspect --format '{{.Id}}' "$success_image"
+    printf 'PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup\n'
     "$MB03_DOCKER" image rm "$success_image"
 
     touch "$root/arm-fetch"

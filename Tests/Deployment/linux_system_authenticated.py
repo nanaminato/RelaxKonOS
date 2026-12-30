@@ -69,7 +69,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                 raise RuntimeError("Could not verify Core socket")
             time.sleep(.01)
         headers = {"Content-Type": "application/json"}
-        if draft_key and (route == "application-deployments/applications" or (route == "proxy-server/principals" and payload) or expected == 202 or route in ("proxy-server/runtime/actions/restart", "proxy-server/subscriptions") or route.endswith("/apply") or route.startswith("certificates/")):
+        if draft_key and (route in ("git/builds", "application-deployments/applications") or (route == "proxy-server/principals" and payload) or expected == 202 or route in ("proxy-server/runtime/actions/restart", "proxy-server/subscriptions") or route.endswith("/apply") or route.startswith("certificates/")):
             headers["Idempotency-Key"] = draft_key
         if token:
             headers["Authorization"] = "Bearer " + token
@@ -96,7 +96,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if re.fullmatch("certificates/[0-9a-f-]{36}", route) and method is None and not payload and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
-        if route.startswith("git/builds/credentials/") and "/removal/" in route and resp.status == 200:
+        if route.startswith("git/builds/") and "/removal/" in route and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
             assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
         if return_wire:
@@ -117,7 +117,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         client.close()
 
 
-if sys.argv[3:] in (["--git-store"], ["--git-reset"], ["--git-remove"], ["--git-receipt"]):
+if sys.argv[3:] in (["--git-store"], ["--git-reset"], ["--git-remove"], ["--git-receipt"],
+                    ["--git-history"], ["--git-history-receipt"]):
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
     assert Path("/opt/test-storage-only").is_file()
     route = "git/builds/credentials"
@@ -125,6 +126,35 @@ if sys.argv[3:] in (["--git-store"], ["--git-reset"], ["--git-remove"], ["--git-
     token = api("auth/login", dict(identifier=user, password=sys.stdin.readline().strip(), clientPlatform="linux",
                                    deviceName="Private Git storage", clientVersion="1.0"))["tokens"]["accessToken"]
     checkpoint = Path("/run/private-git-review.json")
+    if sys.argv[3:] == ["--git-history"]:
+        item, = api("git/builds")
+        assert item["state"] == "cancelled" and item["logs"] == ["fixture-output"]
+        path = "git/builds/" + item["id"] + "/removal/"
+        review = api(path + "review", method="POST")
+        assert review["dataId"] == "git.history" and review["operationId"] == item["id"]
+        body = dict(review=review, confirmedDataId="git.history", confirmedOperationId=item["id"])
+        api(path + "apply", dict(body, confirmedDataId="git.credentials"), 409)
+        api(path + "apply?extra=1", body, 400)
+        assert api("git/builds") == [item]
+        receipt = {field: review[field] for field in ("operationId", "dataId", "planId")}
+        assert api(path + "apply", body) == receipt and api(path + "apply", body) == receipt
+        assert api("git/builds") == []
+        api(route + "/removal/receipts/" + receipt["planId"], expected=404)
+        with checkpoint.open("x") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(receipt, stream)
+        sys.exit(0)
+    if sys.argv[3:] == ["--git-history-receipt"]:
+        receipt = json.loads(checkpoint.read_bytes())
+        assert api("git/builds/history/removal/receipts/" + receipt["planId"]) == receipt
+        api("git/builds/" + receipt["operationId"], expected=404)
+        draft_key = "removed-build-test"
+        api("git/builds", dict(repositoryUrl="https://github.com/example/project.git", reference="refs/heads/main",
+                               commitSha="a"*40, contextDirectory=".", dockerfile="Dockerfile"), 409,
+            expected_problem="git-build.idempotency-conflict")
+        assert api("git/builds") == []
+        checkpoint.unlink()
+        sys.exit(0)
     if sys.argv[3:] == ["--git-remove"]:
         old = json.loads(checkpoint.read_bytes())
         credential, = api(route)
