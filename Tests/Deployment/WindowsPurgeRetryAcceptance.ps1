@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string] $Bundle,
-    [ValidateSet('Database','Record')][string] $InterruptAt,
+    [ValidateSet('Database','Record','BeforeSnapshotRecord','AfterSnapshotRecord')][string] $InterruptAt,
     [switch] $VerifyInterruption,
     [switch] $WaitForPowerCut,
     [switch] $ConfirmMachineChanges
@@ -15,6 +15,8 @@ $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
 $data = Join-Path $env:ProgramData 'RelaxKonOS'
 $components = Join-Path $env:ProgramData 'RelaxKonOS-Components'
 if (($VerifyInterruption -or $WaitForPowerCut) -and !$InterruptAt) { throw 'Select an interruption point.' }
+$snapshotExit = $InterruptAt -in @('BeforeSnapshotRecord','AfterSnapshotRecord')
+if ($snapshotExit -and $WaitForPowerCut) { throw 'Snapshot registration checks only support process exit.' }
 $checkpoint = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Bundle).Path) 'purge-interruption.json'
 if ($InterruptAt -and ((Test-Path -LiteralPath $checkpoint) -ne [bool]$VerifyInterruption)) {
     throw 'Unexpected test checkpoint state.'
@@ -74,6 +76,20 @@ function Get-IdentityDigest([string] $Path) {
     [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($values -join "|"))))
 }
 
+function Get-StoppedDigests([string] $Root) {
+    $server = Join-Path $Root 'server'
+    $hashes = foreach ($name in @('relaxkonos.db','security-audit.db','event-alerts.db')) {
+        foreach ($suffix in @('','-wal','-journal')) {
+            $path = Join-Path $server ($name + $suffix)
+            if ([IO.File]::Exists($path)) {
+                if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked database.' }
+                $name + $suffix + '=' + (Get-FileHash -LiteralPath $path).Hash
+            } elseif (!$suffix -and $name -eq 'relaxkonos.db') { throw 'Missing stopped database.' }
+        }
+    }
+    return $hashes -join ','
+}
+
 # Check the actual residual files, including a missing half of the identity pair.
 # Never let the checkpoint supply a target path or material for reconstruction.
 function Assert-Interruption([string] $Point, [string] $Id) {
@@ -82,10 +98,19 @@ function Assert-Interruption([string] $Point, [string] $Id) {
         if ([IO.File]::GetAttributes($entry) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
     }
     $state = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
+    $digestValid = if ($Point -eq 'BeforeSnapshotRecord') { $null -eq $state.purgeDatabaseSha256 }
+                   else { $state.purgeDatabaseSha256 -cmatch '^[0-9A-F]{64}$' }
     if ($state.installed -ne $false -or $state.mode -ne 'windowsSystem' -or
         $state.installRoot -ne $program -or $state.dataRoot -ne $data -or
         $state.installationId -cne $Id -or $Id -cnotmatch '^rki-[0-9a-f]{32}$' -or
-        $state.purgeDatabaseSha256 -cnotmatch '^[0-9A-F]{64}$') { throw 'Unexpected interruption record.' }
+        !$state.PSObject.Properties['purgeDatabaseSha256'] -or !$digestValid) { throw 'Unexpected interruption record.' }
+    if ($snapshotExit) {
+        if ([IO.Directory]::GetFileSystemEntries($deployment, '.purge-sqlite').Length -or
+            (Get-FileHash -LiteralPath (Join-Path $deployment 'appsettings.host.json')).Hash -cne $state.retainedIdentitySha256) {
+            throw 'Uncommitted snapshot or changed identity after exit.'
+        }
+        return
+    }
     $names = (Get-ChildItem -LiteralPath $data -Force | Sort-Object Name).Name -join ','
     if ($Point -eq 'Database') {
         if ($names -cne 'deployment,install-state.json' -or
@@ -111,12 +136,16 @@ if ($VerifyInterruption) {
     }
     Assert-Interruption $InterruptAt $point.id
     if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $point.record) { throw 'Uninstall record changed.' }
-    if ($InterruptAt -eq 'Database') {
+    if ($snapshotExit) {
+        if ($point.databases -cne (Get-StoppedDigests $data)) { throw 'Original databases changed during exit.' }
+        Write-Output "PASS WindowsSystem $InterruptAt no snapshot, stopped database hashes and host identity unchanged"
+    }
+    if ($InterruptAt -eq 'Database' -or $snapshotExit) {
         $next = Install-TestRelease
         $settings = Join-Path $program ('versions\' + $next.version + '\server\appsettings.host.json')
         if ($next.installationId -cne $point.id -or (Get-IdentityDigest $settings) -cne $point.identityDigest -or
             (Test-Path -LiteralPath (Join-Path $deployment '.purge-sqlite'))) { throw 'Reinstall lost recovery evidence.' }
-        Write-Output "PASS WindowsSystem Database interruption bootChanged=$rebooted, original installation and keys healthy after retained recovery"
+        Write-Output "PASS WindowsSystem $InterruptAt interruption bootChanged=$rebooted, original installation and keys healthy after retained recovery"
         $receipt = & $uninstall @options -ExpectedInstallationId $next.installationId -RemoveData -ConfirmRemoveData |
             Where-Object { "$_".StartsWith('uninstall-execution ') } |
             ForEach-Object { $_.Substring('uninstall-execution '.Length) | ConvertFrom-Json }
@@ -148,7 +177,11 @@ $identity = Read-HostIdentity $settings
 if ($InterruptAt) {
     # Run in a dedicated pwsh process. Pause the stock uninstaller at one
     # specific instruction without modifying the release or its target list.
-    $anchor = if ($InterruptAt -eq 'Database') {
+    $anchor = if ($InterruptAt -eq 'BeforeSnapshotRecord') {
+        'Write-InstallationFile $statePath $record'
+    } elseif ($InterruptAt -eq 'AfterSnapshotRecord') {
+        '$saved = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json'
+    } elseif ($InterruptAt -eq 'Database') {
         'if ($deployment) { Remove-PlatformEntry $deployment $exact -DeferHostIdentity }'
     } else {
         'if ($record) { Remove-PlatformEntry $record $exact }'
@@ -164,8 +197,15 @@ if ($InterruptAt) {
     $global:purgeTestMarker = $checkpoint
     $global:purgeTestRoot = $data
     $breakpoint = Set-PSBreakpoint -Script $uninstall -Line $locations[0].LineNumber -Action {
-        if ($exact -ne $global:purgeTestRoot) { return }
+        $snapshot = $global:purgeTestPoint.stage -in @('BeforeSnapshotRecord','AfterSnapshotRecord')
+        if (!$snapshot -and $exact -ne $global:purgeTestRoot) { return }
         try {
+            if ($snapshot) {
+                if ($DataRoot -ne $global:purgeTestRoot -or $Digest -cnotmatch '^[0-9A-F]{64}$') {
+                    throw 'Unexpected snapshot scope.'
+                }
+                $global:purgeTestPoint.databases = Get-StoppedDigests $global:purgeTestRoot
+            }
             $global:purgeTestPoint.record = (Get-FileHash -LiteralPath (Join-Path $global:purgeTestRoot 'install-state.json')).Hash
             $bytes = [Text.Encoding]::UTF8.GetBytes(($global:purgeTestPoint | ConvertTo-Json -Compress))
             $stream = [IO.File]::Open($global:purgeTestMarker, 'CreateNew', 'Write', 'None')
