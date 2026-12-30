@@ -106,9 +106,9 @@ class CertificateHandoffReviewTest {
             fun issue(): CertificateUninstallGrant {
                 review()
                 action(R.string.certificates_uninstall_issue).performClick()
-                rule.waitUntil(20_000) { model.uninstallGrant != null || model.uninstallMessage != null }
+                rule.waitUntil(20_000) { model.uninstallGrants.isNotEmpty() || model.uninstallMessage != null }
                 action(R.string.certificates_uninstall_reveal).assertExists()
-                return requireNotNull(model.uninstallGrant)
+                return model.uninstallGrants.single()
             }
             review()
             action(R.string.common_cancel).performClick()
@@ -116,17 +116,17 @@ class CertificateHandoffReviewTest {
             val cancelled = issue()
             action(R.string.certificates_uninstall_revoke).performClick()
             rule.waitUntil(15_000) { !model.state.busy && model.uninstallMessage == R.string.certificates_uninstall_closed }
-            check(model.uninstallGrant == null)
+            check(model.uninstallGrants.isEmpty())
             send("REVOKED")
             val grant = issue()
             check(cancelled.id != grant.id && cancelled.review.plan != grant.review.plan)
             action(R.string.certificates_uninstall_reveal).performScrollTo().performClick()
             action(R.string.certificates_uninstall_hide).assertExists()
-            check(model.uninstallGrant === grant)
+            check(model.uninstallGrants.singleOrNull() === grant)
             send(grant.review.plan + " " + cancelled.id + " " + grant.id)
-            check(input.readLine() == "REMOVED" && model.uninstallGrant === grant)
+            check(input.readLine() == "REMOVED" && model.uninstallGrants.singleOrNull() === grant)
             action(R.string.certificates_uninstall_revoke).performClick()
-            rule.waitUntil(15_000) { model.uninstallGrant == null && model.uninstallMessage == R.string.certificates_uninstall_uncertain }
+            rule.waitUntil(15_000) { model.uninstallGrants.isEmpty() && model.uninstallMessage == R.string.certificates_uninstall_uncertain }
             send("CLOSED")
         } finally {
             rule.runOnUiThread { store.clear() }

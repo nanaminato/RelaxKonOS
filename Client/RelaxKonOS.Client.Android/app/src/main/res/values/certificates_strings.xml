@@ -172,5 +172,9 @@
     <string name="certificates_uninstall_closed">Unused authorization revoked.</string>
     <string name="certificates_uninstall_failed">Check the selected certificate and system installation. The review failed or expired.</string>
     <string name="certificates_uninstall_hide">Hide code</string>
+    <string name="certificates_uninstall_batch">Authorize multiple certificates for removal</string>
+    <string name="certificates_uninstall_pick">Choose up to 16 certificates in removal order</string>
+    <string name="certificates_uninstall_review">Review selection</string>
+    <string name="certificates_uninstall_next">Confirm and review next</string>
     <string name="certificates_uninstall_issue">Issue code</string>
 </resources>

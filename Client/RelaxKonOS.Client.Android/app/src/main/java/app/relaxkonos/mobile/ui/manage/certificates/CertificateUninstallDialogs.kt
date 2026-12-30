@@ -18,12 +18,43 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 @Composable
+internal fun CertificateUninstallPicker(rows: List<app.relaxkonos.mobile.core.net.ManagedCertificate>,
+    cancel: () -> Unit, review: (List<String>) -> Unit) {
+    var selected by remember(rows) { mutableStateOf(emptyList<String>()) }
+    AlertDialog(
+        onDismissRequest = cancel,
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        title = { Text(stringResource(R.string.certificates_uninstall_pick)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                rows.forEach { row ->
+                    val index = selected.indexOf(row.id)
+                    val prefix = if (index >= 0) "${index + 1}. " else ""
+                    app.relaxkonos.mobile.ui.common.CheckboxOption(index >= 0,
+                        "$prefix${row.primaryDomain}\n${row.fingerprintSha256}\n${row.id}",
+                        index >= 0 || selected.size < 16) { checked ->
+                        selected = if (checked) selected + row.id else selected - row.id
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(enabled = selected.isNotEmpty(), onClick = { review(selected) }) {
+            Text(stringResource(R.string.certificates_uninstall_review))
+        } },
+        dismissButton = { TextButton(onClick = cancel) { Text(stringResource(R.string.common_cancel)) } },
+    )
+}
+
+@Composable
 internal fun CertificateUninstallDialogs(model: CertificatesViewModel, owner: app.relaxkonos.mobile.core.auth.SessionState.Active?) {
     if (!model.isUninstallOwner(owner)) return
-    model.uninstallReview?.let { review ->
+    model.uninstallReview?.let { review -> key(review.plan) {
         AlertDialog(
             onDismissRequest = model::dismissUninstall,
-            title = { Text(stringResource(R.string.certificates_uninstall_source)) },
+            title = {
+                Text(stringResource(R.string.certificates_uninstall_source) +
+                    if (model.uninstallTotal > 1) "  ${model.uninstallStep}/${model.uninstallTotal}" else "")
+            },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             text = {
                 val certificate = review.certificate
@@ -38,27 +69,33 @@ internal fun CertificateUninstallDialogs(model: CertificatesViewModel, owner: ap
                 }
             },
             confirmButton = {
-                TextButton(onClick = { model.confirmUninstall(review) }) { Text(stringResource(R.string.certificates_uninstall_issue)) }
+                TextButton(onClick = { model.confirmUninstall(review) }) { Text(stringResource(
+                    if (model.uninstallStep == model.uninstallTotal) R.string.certificates_uninstall_issue
+                    else R.string.certificates_uninstall_next)) }
             },
             dismissButton = { TextButton(onClick = model::dismissUninstall) { Text(stringResource(R.string.common_cancel)) } }
         )
-    }
-    model.uninstallGrant?.let { grant ->
-        var reveal by remember(grant) { mutableStateOf(false) }
-        val expires = grant.expiry.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
+    } }
+    model.uninstallGrants.takeIf { it.isNotEmpty() }?.let { grants ->
+        var reveal by remember(grants) { mutableStateOf(false) }
+        val expires = grants.minOf { it.expiry }.atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm:ss"))
         AlertDialog(
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             onDismissRequest = model::dismissUninstall,
-            title = { Text(grant.review.certificate.primaryDomain) },
+            title = { Text(if (grants.size == 1) grants.single().review.certificate.primaryDomain
+                else stringResource(R.string.certificates_uninstall_batch)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(grant.review.plan)
+                    grants.forEachIndexed { index, grant ->
+                        if (grants.size > 1) Text("${index + 1}. ${grant.review.certificate.primaryDomain}")
+                        Text(grant.review.plan)
+                    }
                     Text(stringResource(R.string.certificates_uninstall_instructions, expires))
                     Text("Linux    --certificate-authorizations\nWindows    -CertificateAuthorizations", fontFamily = FontFamily.Monospace)
                     TextButton(onClick = { reveal = !reveal }) {
                         Text(stringResource(if (reveal) R.string.certificates_uninstall_hide else R.string.certificates_uninstall_reveal))
                     }
-                    if (reveal) Text(grant.id, Modifier.clearAndSetSemantics { }, fontFamily = FontFamily.Monospace)
+                    if (reveal) Text(grants.joinToString(",") { it.id }, Modifier.clearAndSetSemantics { }, fontFamily = FontFamily.Monospace)
                 }
             },
             confirmButton = { TextButton(onClick = model::dismissUninstall) { Text(stringResource(R.string.certificates_uninstall_revoke)) } }

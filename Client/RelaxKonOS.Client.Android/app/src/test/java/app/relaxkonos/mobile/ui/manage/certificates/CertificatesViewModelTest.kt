@@ -237,6 +237,65 @@ class CertificatesViewModelTest {
     @Test fun `accepted submission reports subsequent list transport failure without losing receipt`() = runTest {
         acceptedSubmissionWithFailedRefresh { ApiResult.Transport(null) }
     }
+    @Test fun `batch verifies every leaf before elevation and never exposes partial results`() = runTest {
+        loadCertificate()
+        val owner = session.state.value as SessionState.Active
+        val leaf = (model.state.detail as ApiResult.Success).value
+        val other = leaf.copy(id = java.util.UUID.randomUUID().toString(), primaryDomain = "other.example.test")
+        val ids = listOf(other.id, leaf.id)
+        gateway.onCertificates = { ApiResult.Success(listOf(leaf, other)) }
+        gateway.onCertificate = { ApiResult.Success(if (it == leaf.id) leaf else other) }
+        model.refresh(); advanceUntilIdle(); model.select(leaf.id); advanceUntilIdle()
+        val expiry = java.time.Instant.now().plusSeconds(90)
+        val issued = mutableListOf<String>()
+        val revoked = mutableListOf<String>()
+        var lost = true
+        gateway.onReviewCertificateUninstall = {
+            ApiResult.Success(CertificateUninstallReview(it, "uplan-" + it.id.replace("-", ""), expiry, "{}"))
+        }
+        gateway.onAuthorizeCertificateUninstall = {
+            issued.add(it.certificate.id)
+            if (lost && it.certificate == leaf) ApiResult.Transport(null)
+            else ApiResult.Success(CertificateUninstallGrant(it, "hidden-" + it.certificate.id, expiry))
+        }
+        gateway.onRevokeCertificateUninstall = {
+            revoked.add(it.review.certificate.id)
+            if (!lost && it.review.certificate == other) ApiResult.Transport(null) else ApiResult.Success(Unit)
+        }
+        fun begin() {
+            model.reviewUninstall(owner, leaf, ids)
+            runCurrent()
+            assertEquals(other, model.uninstallReview?.certificate)
+            model.confirmUninstall(requireNotNull(model.uninstallReview))
+            runCurrent()
+            assertEquals(leaf, model.uninstallReview?.certificate)
+            assertTrue(issued.isEmpty())
+        }
+        model.reviewUninstall(owner, leaf, listOf(other.id, other.id))
+        runCurrent()
+        assertNull(model.uninstallReview)
+        begin()
+        model.dismissUninstall(); runCurrent()
+        begin()
+        model.confirmUninstall(requireNotNull(model.uninstallReview))
+        runCurrent()
+        assertTrue(model.uninstallGrants.isEmpty())
+        assertEquals(ids, issued)
+        assertEquals(listOf(other.id), revoked)
+        assertEquals(app.relaxkonos.mobile.R.string.certificates_uninstall_uncertain, model.uninstallMessage)
+        issued.clear(); revoked.clear(); lost = false
+        begin()
+        model.confirmUninstall(requireNotNull(model.uninstallReview))
+        runCurrent()
+        assertEquals(ids, model.uninstallGrants.map { it.review.certificate.id })
+        model.dismissUninstall()
+        assertTrue(model.uninstallGrants.isEmpty())
+        runCurrent()
+        assertEquals(ids, revoked)
+        assertEquals(app.relaxkonos.mobile.R.string.certificates_uninstall_uncertain, model.uninstallMessage)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
     @Test fun `uninstall cancellation expiry late response and session changes clear transient authority`() = runTest {
         loadCertificate()
         val original = session.state.value as SessionState.Active
@@ -255,7 +314,7 @@ class CertificatesViewModelTest {
         }
         gateway.onRevokeCertificateUninstall = { revoked++; ApiResult.Success(Unit) }
         fun start() {
-            model.reviewUninstall(original, certificate)
+            model.reviewUninstall(original, certificate, listOf(certificate.id))
             runCurrent()
             assertNotNull(model.uninstallReview)
         }
@@ -267,24 +326,24 @@ class CertificatesViewModelTest {
         model.dismissUninstall(); runCurrent()
         assertEquals(0, grants)
         start(); confirm()
-        assertNotNull(model.uninstallGrant)
+        assertEquals(1, model.uninstallGrants.size)
         model.dismissUninstall()
-        assertNull(model.uninstallGrant)
+        assertTrue(model.uninstallGrants.isEmpty())
         runCurrent()
         assertEquals(1, revoked)
         start(); confirm(); advanceUntilIdle()
-        assertNull(model.uninstallGrant)
+        assertTrue(model.uninstallGrants.isEmpty())
         assertEquals(2, revoked)
         hold = CompletableDeferred()
         start(); confirm()
         model.dismissUninstall(); hold.complete(Unit); runCurrent()
-        assertNull(model.uninstallGrant)
+        assertTrue(model.uninstallGrants.isEmpty())
         assertEquals(3, revoked)
         assertTrue(journal.pending(original).isEmpty())
         start(); confirm()
-        assertNotNull(model.uninstallGrant)
+        assertEquals(1, model.uninstallGrants.size)
         login(); runCurrent()
-        assertNull(model.uninstallGrant)
+        assertTrue(model.uninstallGrants.isEmpty())
         assertNull(model.uninstallReview)
         assertNull(model.uninstallMessage)
         assertEquals(3, revoked)

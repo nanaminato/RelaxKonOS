@@ -325,8 +325,25 @@ private fun CertificateDetail(state: CertificatesState, model: CertificatesViewM
             if (certificate.deletionReview == null || certificate.fingerprintSha256.isNullOrBlank())
                 Text(stringResource(R.string.certificates_removal_changed))
             else {
-                OutlinedButton(enabled = enabled, onClick = { model.reviewUninstall(owner, certificate) }) {
+                OutlinedButton(enabled = enabled, onClick = { model.reviewUninstall(owner, certificate, listOf(certificate.id)) }) {
                     ActionLabel(R.string.certificates_uninstall_source)
+                }
+                val leaves = (state.list as? ApiResult.Success)?.value.orEmpty().filter { item ->
+                    !item.fingerprintSha256.isNullOrBlank() && state.pending.none { it.target == item.id } &&
+                        !(state.operation?.certificateId == item.id && state.operation.state.active)
+                }
+                if (leaves.size > 1) {
+                    var picking by remember(owner, certificate, leaves) { mutableStateOf(false) }
+                    OutlinedButton(enabled = enabled, onClick = { picking = true }) {
+                        ActionLabel(R.string.certificates_uninstall_batch)
+                    }
+                    if (picking && enabled) {
+                        WithdrawCertificateConfirmationOnPause(true) { picking = false }
+                        CertificateUninstallPicker(leaves, { picking = false }) { ids ->
+                            picking = false
+                            model.reviewUninstall(owner, certificate, ids)
+                        }
+                    }
                 }
                 model.uninstallMessage?.let { Text(stringResource(it)) }
                 TextButton(enabled = enabled, onClick = {

@@ -172,5 +172,9 @@
     <string name="certificates_uninstall_closed">未使用の許可を取り消しました。</string>
     <string name="certificates_uninstall_failed">確認に失敗したか有効期限が切れました。対象の証明書とシステム版のインストールを確認してください。</string>
     <string name="certificates_uninstall_hide">コードを隠す</string>
+    <string name="certificates_uninstall_batch">アンインストール時に複数の証明書の削除を承認</string>
+    <string name="certificates_uninstall_pick">削除順に証明書を最大 16 件選択</string>
+    <string name="certificates_uninstall_review">選択内容を確認</string>
+    <string name="certificates_uninstall_next">確認して次へ</string>
     <string name="certificates_uninstall_issue">コードを発行</string>
 </resources>

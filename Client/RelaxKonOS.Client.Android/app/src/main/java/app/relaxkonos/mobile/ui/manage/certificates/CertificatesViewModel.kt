@@ -10,6 +10,8 @@ import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -30,18 +32,20 @@ internal class CertificateCancellation(val owner: SessionState.Active, val opera
 internal class CertificatesViewModel(private val session: AuthSession, private val repository: CertificateRepository,
     private val operationIndex: OperationIndex, private val elevationAnswers: ElevationAnswerProvider) : ViewModel() {
     private class Handoff {
-        val decision = CompletableDeferred<Boolean>()
+        var decision = CompletableDeferred<Boolean>()
         val closed = CompletableDeferred<Unit>()
     }
     fun isUninstallOwner(expected: SessionState.Active?) = expected != null && expected === activeSession && expected === owner
     private var handoff: Handoff? = null
     var uninstallReview by mutableStateOf<CertificateUninstallReview?>(null); private set
-    var uninstallGrant by mutableStateOf<CertificateUninstallGrant?>(null); private set
+    var uninstallGrants by mutableStateOf(emptyList<CertificateUninstallGrant>()); private set
+    var uninstallStep by mutableStateOf(0); private set
+    var uninstallTotal by mutableStateOf(0); private set
     var uninstallMessage by mutableStateOf<Int?>(null); private set
 
     fun dismissUninstall() {
         uninstallReview = null
-        uninstallGrant = null
+        uninstallGrants = emptyList()
         handoff?.decision?.complete(false)
         handoff?.closed?.complete(Unit)
     }
@@ -52,47 +56,77 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         handoff?.decision?.complete(true)
     }
 
-    fun reviewUninstall(expectedOwner: SessionState.Active, certificate: ManagedCertificate) {
+    fun reviewUninstall(expectedOwner: SessionState.Active, certificate: ManagedCertificate, selection: List<String>) {
+        val ids = selection.toList()
+        val inventory = (state.list as? ApiResult.Success)?.value
         fun selected() = owner === expectedOwner && activeSession === expectedOwner && expectedOwner.privilegedOperations &&
-            state.selectedId == certificate.id && (state.detail as? ApiResult.Success)?.value == certificate
+            state.selectedId == certificate.id && (state.detail as? ApiResult.Success)?.value == certificate &&
+            (state.list as? ApiResult.Success)?.value === inventory
         if (!selected() || state.busy || handoff != null || certificate.deletionReview == null ||
-            state.pending.any { it.target == certificate.id } ||
-            state.operation?.let { it.certificateId == certificate.id && it.state.active } == true) return
+            ids.size !in 1..16 || ids.distinct().size != ids.size ||
+            ids.any { id -> state.pending.any { it.target == id } ||
+                state.operation?.let { it.certificateId == id && it.state.active } == true }) return
+        val rows = ids.map { id ->
+            if (id == certificate.id) certificate else inventory?.singleOrNull { it.id == id } ?: return
+        }
+        if (rows.any { it.fingerprintSha256.isNullOrBlank() }) return
         val flow = Handoff()
         handoff = flow
+        uninstallTotal = ids.size
         fun current() = handoff === flow && !flow.closed.isCompleted && selected()
         work { active ->
-            var issued: CertificateUninstallGrant? = null
+            val issued = mutableListOf<CertificateUninstallGrant>()
+            val reviews = mutableListOf<CertificateUninstallReview>()
             var message: Int? = R.string.certificates_uninstall_failed
+            var deadline = Instant.MAX
+            fun valid() = current() && deadline > Instant.now()
             try {
-                if (!current()) return@work
-                val review = (repository.reviewUninstall(active, certificate) as? ApiResult.Success)?.value ?: return@work
-                if (!current() || review.certificate != certificate || review.localDeadline <= Instant.now()) return@work
-                uninstallReview = review
-                val confirmed = withTimeoutOrNull(review.localDeadline.toEpochMilli() - System.currentTimeMillis()) {
-                    flow.decision.await()
-                } ?: return@work
-                if (!confirmed) { message = null; return@work }
-                if (!current() || review.localDeadline <= Instant.now()) return@work
-                message = R.string.certificates_uninstall_uncertain
-                val grant = (repository.authorizeUninstall(active, elevationAnswers, review, ::current)
-                    as? ApiResult.Success)?.value ?: return@work
-                issued = grant
-                if (!current() || grant.review !== review || grant.expiry <= Instant.now()) return@work
-                uninstallGrant = grant
-                withTimeoutOrNull(grant.expiry.toEpochMilli() - System.currentTimeMillis()) { flow.closed.await() }
+                for ((index, row) in rows.withIndex()) {
+                    if (!valid()) return@work
+                    val detail = if (row.id == certificate.id) certificate else
+                        (repository.certificate(active, row.id) as? ApiResult.Success)?.value ?: return@work
+                    if (!valid() || detail.id != row.id || detail.primaryDomain != row.primaryDomain ||
+                        detail.fingerprintSha256 != row.fingerprintSha256 || detail.deletionReview == null) return@work
+                    val review = (repository.reviewUninstall(active, detail) as? ApiResult.Success)?.value ?: return@work
+                    deadline = minOf(deadline, review.localDeadline)
+                    if (!valid() || review.certificate != detail || reviews.any { it.plan == review.plan }) return@work
+                    flow.decision = CompletableDeferred()
+                    uninstallStep = index + 1
+                    uninstallReview = review
+                    val confirmed = withTimeoutOrNull(deadline.toEpochMilli() - System.currentTimeMillis()) {
+                        flow.decision.await()
+                    } ?: return@work
+                    if (!confirmed) { message = null; return@work }
+                    reviews.add(review)
+                }
+                for (review in reviews) {
+                    if (!valid()) return@work
+                    message = R.string.certificates_uninstall_uncertain
+                    val grant = (repository.authorizeUninstall(active, elevationAnswers, review, ::valid)
+                        as? ApiResult.Success)?.value ?: return@work
+                    if (grant.review !== review) return@work
+                    issued.add(grant)
+                    deadline = minOf(deadline, grant.expiry)
+                    message = R.string.certificates_uninstall_failed
+                }
+                if (!valid()) return@work
+                uninstallGrants = issued.toList()
+                withTimeoutOrNull(deadline.toEpochMilli() - System.currentTimeMillis()) { flow.closed.await() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 // Keep server response details out of the UI.
             } finally {
-                if (handoff === flow) { uninstallReview = null; uninstallGrant = null }
-                issued?.let { grant ->
-                    val revoked = withContext(NonCancellable) {
-                        runCatching { withTimeoutOrNull(8000) { repository.revokeUninstall(active, grant) } }.getOrNull()
-                    }
-                    if (revoked is ApiResult.Success) message = R.string.certificates_uninstall_closed
+                if (handoff === flow) { uninstallReview = null; uninstallGrants = emptyList() }
+                val revoked = withContext(NonCancellable) {
+                    issued.map { grant -> async {
+                        activeSession === active && runCatching {
+                            withTimeoutOrNull(8000) { repository.revokeUninstall(active, grant) }
+                        }.getOrNull() is ApiResult.Success
+                    } }.awaitAll()
                 }
+                if (revoked.any { !it }) message = R.string.certificates_uninstall_uncertain
+                else if (issued.size == rows.size) message = R.string.certificates_uninstall_closed
                 if (handoff === flow) {
                     handoff = null
                     if (selected()) uninstallMessage = message
