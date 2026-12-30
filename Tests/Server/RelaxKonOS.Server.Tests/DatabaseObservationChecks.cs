@@ -98,6 +98,30 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
         Console.WriteLine("PASS SQL profile scope, duplicates, literal address and native loopback checks.");
     }
 
+    // Read-only host check. No connection profiles, database logins or maintenance requests.
+    internal static async Task CheckExternalMySqlAsync()
+    {
+        using var profiles = new DatabaseProfiles(new ConfigurationBuilder().Build());
+        var host = new HostDatabaseObservationSource(profiles);
+        var observer = new DatabaseObserver(host);
+        var scope = new ObservationScope("external-mysql", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "databases", ObservationPolicy.Databases, null);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var native = await host.DiscoverAsync(scope, DatabaseEngineKind.MySql, timeout.Token);
+        var service = native.Candidates.Single(c => c.NativeIdentity == "linux/mysql/mysql.service");
+        if (service.ServiceState != DatabaseServiceState.Running || service.Source != DatabaseInstanceSource.NativeService)
+            throw new Exception("Expected a running external mysql.service");
+        var view = await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.MySql, true,
+            _ => Task.FromResult(true), timeout.Token);
+        var item = view.Items.Single(x => x.DisplayName == service.DisplayName);
+        if (item.ServiceState != DatabaseServiceState.Running || item.MaintenanceEvidence != DatabaseMaintenanceEvidence.None ||
+            item.BackupState != DatabaseBackupState.None || item.Maintenance.Availability != ActionAvailability.Denied ||
+            item.TestConnection.Availability != ActionAvailability.Denied || item.ObserveObjects.Availability != ActionAvailability.Denied ||
+            item.CredentialRef != null || item.CredentialState != DatabaseCredentialState.Missing)
+            throw new Exception("External MySQL acquired ownership or access without evidence");
+        Console.WriteLine("PASS Linux running external mysql.service discovered without ledger, maintenance, backup, credentials or connection rights.");
+    }
+
     internal static async Task RunAsync()
     {
         await DatabaseMaintenanceEvidenceChecks.RunAsync();
