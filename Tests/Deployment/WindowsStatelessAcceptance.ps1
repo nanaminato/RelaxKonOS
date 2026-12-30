@@ -101,15 +101,16 @@ $exerciseDeployment = $ExerciseDeploymentUninstallOnly -or $ExerciseDeploymentCu
 $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
 $personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly)
-$personalRecords = $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
+$personalCompose = $Mode -eq 'windowsUser' -and ($ExerciseComposeUninstallOnly -or $ExerciseComposeBatchOnly)
+$personalRecords = $personalCompose -or $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
-    throw 'Owner credentials are only used by personal browser and backup cases.'
+    throw 'Owner credentials are only used by personal browser, backup and Compose cases.'
 }
 if ($TabletRecords -and ($Mode -ne 'windowsSystem' -or
     !($ExerciseBackupRemoteBatchOnly -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid))) {
     throw 'Expected a Windows system tablet record review.'
 }
-$useHttps = $TabletRecords -or $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly -or $personalBackup
+$useHttps = $TabletRecords -or $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly -or $personalRecords
 if ($useHttps) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
@@ -276,7 +277,7 @@ function Read-Identity {
 function Install-Candidate {
     $tls = if ($useHttps) { 'self-signed' } else { 'none' }
     # The app validates the IP SAN even after reviewing the self-signed leaf.
-    $identities = if ($TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly -or $personalBackup) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    $identities = if ($TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly -or $personalRecords) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
     if ($useHttps) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -2083,10 +2084,15 @@ function Start-ComposePipeFixture {
     if ((!$simulateCompose -and !$exerciseDeployment) -or !$ConfirmMachineChanges -or (Get-Command docker.exe -ErrorAction SilentlyContinue) -or
         (Get-Service '*docker*' -ErrorAction SilentlyContinue) -or
         ([IO.Directory]::GetFiles('\\.\pipe\') -like '*\docker_engine')) { throw 'Docker already present.' }
-    $serviceSid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSServer')).Translate([Security.Principal.SecurityIdentifier])
+    $readers = if ($personalCompose) {
+        $identity.User.Value
+    } else {
+        'S-1-5-32-544'
+        ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSServer')).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
     $acl = [IO.Pipes.PipeSecurity]::new()
     $acl.SetAccessRuleProtection($true,$false)
-    foreach ($sid in @('S-1-5-32-544',$serviceSid.Value)) {
+    foreach ($sid in $readers) {
         $acl.AddAccessRule([IO.Pipes.PipeAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),'ReadWrite, CreateNewInstance','Allow'))
     }
     # An SSH administrator also carries the Network SID on local calls.
@@ -2492,9 +2498,15 @@ function Test-RetainedDeploymentUninstall {
 function Test-ComposeUninstall {
     $version = (Read-Record).version
     $config = Join-Path $program "versions\$version\server\appsettings.host.json"
-    $root = Join-Path $data 'docker-compose'
-    if (([IO.File]::ReadAllText($config) | ConvertFrom-Json).DockerCompose.DataDirectory -ne $root -or
-        (Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unverified Compose root.' }
+    $leaf = if ($personalCompose) { 'compose' } else { 'docker-compose' }
+    $root = Join-Path $data $leaf
+    if (([IO.File]::ReadAllText($config) | ConvertFrom-Json).DockerCompose.DataDirectory -ne $root) {
+        throw 'Unverified Compose configuration.'
+    }
+    if ($personalCompose -and !(Test-Path -LiteralPath $root)) {
+        New-Item -ItemType Directory -Path $root | Out-Null
+    }
+    if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unverified Compose root.' }
     if ($clientCompose) {
         if ((Get-Item -LiteralPath $config).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked settings.' }
         $originalSettings = [IO.File]::ReadAllBytes($config)
@@ -2525,28 +2537,44 @@ function Test-ComposeUninstall {
     try {
         if ($simulateCompose) {
             $fixture = Start-ComposePipeFixture
-            $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
-            if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
-            $variables = @('DOCKER_HOST=npipe:////./pipe/docker_engine')
-            if ($clientCompose) {
-                $cliDir = New-ComposeInventoryFixture
-                $variables += "Path=$cliDir;" + [Environment]::GetEnvironmentVariable('Path','Machine')
-            }
-            Stop-Service RelaxKonOSServer
-            New-ItemProperty -Path $service -Name Environment -PropertyType MultiString -Value $variables | Out-Null
-            try {
-                if ($clientCompose) { [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Compress -Depth 100)) }
-                Start-Service RelaxKonOSServer
+            if ($personalCompose) {
+                Assert-TestListener
+                . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
+                Stop-PersonalServer $program $data -Drain
+                $previousHost = $env:DOCKER_HOST
+                try {
+                    $env:DOCKER_HOST = 'npipe:////./pipe/docker_engine'
+                    Start-PersonalServer $program $data
+                } finally { $env:DOCKER_HOST = $previousHost }
                 for ($i=0; $i -lt 60; $i++) {
                     try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
                 }
                 Assert-Health
-            } finally {
-                Remove-ItemProperty -Path $service -Name Environment
-                if ($clientCompose) { [IO.File]::WriteAllBytes($config,$originalSettings) }
+                Assert-TestListener
+            } else {
+                $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
+                if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
+                $variables = @('DOCKER_HOST=npipe:////./pipe/docker_engine')
+                if ($clientCompose) {
+                    $cliDir = New-ComposeInventoryFixture
+                    $variables += "Path=$cliDir;" + [Environment]::GetEnvironmentVariable('Path','Machine')
+                }
+                Stop-Service RelaxKonOSServer
+                New-ItemProperty -Path $service -Name Environment -PropertyType MultiString -Value $variables | Out-Null
+                try {
+                    if ($clientCompose) { [IO.File]::WriteAllText($config, ($settings | ConvertTo-Json -Compress -Depth 100)) }
+                    Start-Service RelaxKonOSServer
+                    for ($i=0; $i -lt 60; $i++) {
+                        try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+                    }
+                    Assert-Health
+                } finally {
+                    Remove-ItemProperty -Path $service -Name Environment
+                    if ($clientCompose) { [IO.File]::WriteAllBytes($config,$originalSettings) }
+                }
             }
-            if ($clientCompose) { Write-Output 'PASS WindowsSystem nested Compose directory configured with temporary read-only CLI fixture' }
-            Write-Output 'PASS WindowsSystem disposable read-only pipe fixture active, no real Docker engine'
+            if ($clientCompose) { Write-Output "PASS $modeLabel nested Compose directory configured with temporary read-only CLI fixture" }
+            Write-Output "PASS $modeLabel disposable read-only pipe fixture active, no real Docker engine"
         }
         if ($remoteCompose) {
             Assert-TestListener
@@ -2559,19 +2587,20 @@ function Test-ComposeUninstall {
             if ($fixture.Job.State -ne 'Running') { throw 'Missing pipe fixture.' }
             if ($composeAndroid) {
                 if (!$fixture.State.ImageReads) { throw 'Missing Android image inventory.' }
-                Write-Output 'PASS WindowsSystem Android queried image inventory through the read-only pipe'
+                Write-Output "PASS $modeLabel Android queried image inventory through the read-only pipe"
             } else {
-                Write-Output 'PASS WindowsSystem remote desktop returned ordered Compose grants'
+                Write-Output "PASS $modeLabel remote desktop returned ordered Compose grants"
             }
         } elseif ($ExerciseComposeDesktopOnly) {
             $handoff = Start-DesktopHandoff 'compose' ''
             $child = $handoff.Child
             $revoked = $handoff.Revoked
             $code = $handoff.Code
-            Write-Output 'PASS WindowsSystem desktop login, inventory, first grant closed and distinct replacement revealed'
+            Write-Output "PASS $modeLabel desktop login, inventory, first grant closed and distinct replacement revealed"
         } else {
-            $body = @{identifier=$accountName; password=$secret; deviceName='P5 Compose'; clientPlatform='windows'; clientVersion='1.0.0'}
+            $body = @{identifier=$accountName; password=$credential.GetNetworkCredential().Password; deviceName='P5 Compose'; clientPlatform='windows'; clientVersion='1.0.0'}
             $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+            if (!$login.tokens.accessToken -or $login.assignedRole -ne 'controller') { throw 'Missing Compose controller.' }
             $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
             function New-ComposeGrant([string]$Project='retired') {
                 $review = Invoke-BookmarkTest "docker/compose/sources/$Project/uninstall/review" '' | ConvertFrom-Json -DateKind String
@@ -2594,7 +2623,7 @@ function Test-ComposeUninstall {
             $stale = $revoked.Split(',')[-1]
             Assert-Blocked @{ComposeAuthorizations="$last,$stale"} 'Duplicate Compose project.'
             Assert-Blocked @{ComposeAuthorizations="$first,$stale"} 'Business approval or purge blocked.'
-            Write-Output 'PASS WindowsSystem duplicate project and revoked final grant blocked the entire Compose batch'
+            Write-Output "PASS $modeLabel duplicate project and revoked final grant blocked the entire Compose batch"
         }
         Assert-Blocked @{ComposeAuthorizations=$revoked} 'Business approval or purge blocked.'
         Assert-Blocked @{ComposeAuthorizations=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid Compose source approval or uninstall mode.'
@@ -2604,9 +2633,9 @@ function Test-ComposeUninstall {
             Assert-Blocked @{ComposeAuthorizations=$code} 'Business approval or purge blocked.'
             if (!$fixture.State.BusyReads) { throw 'Offline preflight never queried the busy volume.' }
             $fixture.State.Volume = $false
-            Write-Output 'PASS WindowsSystem simulated project volume blocked uninstall before service stop'
+            Write-Output "PASS $modeLabel simulated project volume blocked uninstall before service stop"
         }
-        Write-Output 'PASS WindowsSystem authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs'
+        Write-Output "PASS $modeLabel authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs"
         if ($cliDir) {
             [IO.File]::Delete("$cliDir\docker.exe")
             [IO.Directory]::Delete($cliDir,$false)
@@ -2626,10 +2655,11 @@ function Test-ComposeUninstall {
             (Compare-Object $saved @(Get-ChildItem "$root\untouched" -File | Get-FileHash | ForEach-Object Hash))) {
             throw 'Unexpected Compose removal scope.'
         }
+        if ($personalCompose) { Assert-PersonalRecordRemoval $result $false $expected }
         if ($composeBatch) {
-            Write-Output 'PASS WindowsSystem removed both Compose sources in order, sibling and ledger intact'
+            Write-Output "PASS $modeLabel removed both Compose sources in order, sibling and ledger intact"
         } else {
-            Write-Output 'PASS WindowsSystem stage 6 removed one Compose source, sibling and ledger intact'
+            Write-Output "PASS $modeLabel stage 6 removed one Compose source, sibling and ledger intact"
         }
         if ($remoteCompose) {
             [Console]::WriteLine('MOBILE REMOVED')
@@ -2668,25 +2698,25 @@ function Test-ComposeUninstall {
         foreach ($item in $code.Split(',')) {
             Assert-Blocked @{ComposeAuthorizations=$item} 'Business approval or purge blocked.'
         }
-        if (!$clientCompose) { Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*docker.docker-compose.sources*' }
-        Write-Output 'PASS WindowsSystem replay of either Compose grant refused after reinstall'
+        if (!$clientCompose) { Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} "*docker.$leaf.sources*" }
+        Write-Output "PASS $modeLabel replay of either Compose grant refused after reinstall"
     }
     if ($clientCompose) {
         Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} 'purge-blocked retained=docker.custom-compose.sources. Data was preserved.'
-        Write-Output 'PASS WindowsSystem custom Compose sibling blocked data purge after reinstall with default configuration'
+        Write-Output "PASS $modeLabel custom Compose sibling blocked data purge after reinstall with default configuration"
     }
     $savedFolder = Join-Path $PSScriptRoot 'compose-sibling'
     if (Test-Path $savedFolder) { throw 'Unexpected sibling.' }
     [IO.Directory]::Move("$root\untouched",$savedFolder)
-    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
-    Assert-Removed
+    $purged = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
+    if ($personalCompose) { Assert-PersonalRecordRemoval $purged $true @() }
     if ((Test-Path $data) -or (Compare-Object $saved @(Get-ChildItem $savedFolder -File | Get-FileHash | ForEach-Object Hash))) {
         throw 'Unexpected final purge.'
     }
     foreach ($leaf in 'compose.source.yaml','compose.resolved.yaml','compose.receipt') { [IO.File]::Delete((Join-Path $savedFolder $leaf)) }
     [IO.Directory]::Delete($savedFolder,$false)
     Remove-Item -LiteralPath $outside
-    Write-Output 'PASS WindowsSystem same-identity reinstall refused replay, fresh purge preserved independent sibling'
+    Write-Output "PASS $modeLabel same-identity reinstall refused replay, fresh purge preserved independent sibling"
 }
 
 function Assert-OrphanedInbound {
@@ -3835,7 +3865,7 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
-        if ($nginxClient -or $TabletRecords -or $personalBackup) {
+        if ($nginxClient -or $TabletRecords -or $personalCompose -or $personalBackup) {
             $http = Open-RecordFixtureClient
             try {
                 $payload = if ($Json) { $Json } else { $null }

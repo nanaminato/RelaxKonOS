@@ -588,6 +588,13 @@ Windows 系统版在空白、已配置本地 Docker 管道访问的隔离测试�
 
 在上述无 Docker 的空白虚拟机上，改传 `-ExerciseComposeBatchOnly` 验证两个独立项目授权的顺序、撤销、重放和未选项目保护。此项也使用只读模拟管道。
 
+Windows 个人版的两个场景都在一次性本地账号的非管理员桌面运行，使用 PowerShell 7.5 或更高版本，配套 `WindowsCertificateFixtureClient.ps1`。脚本与数据根需在同一卷。传入 `-Mode windowsUser -Bundle <解包目录> -ConfirmMachineChanges`，根据环境选择一项。
+
+- 已启用本机 Docker 管道的隔离系统使用 `-ExerciseComposeUninstallOnly`。安装所有者须能在不提权时读取管道。
+- 无 Docker 的空白虚拟机使用 `-ExerciseComposeBatchOnly`。只读管道限本机当前所有者，只有测试 Server 启动期间临时指定引擎地址。不会修改系统版服务配置。
+
+脚本通过隐藏输入提示或 `-PersonalOwnerPassword` 接受 SecureString，使用证书指纹固定的 HTTPS 连接。两次安装与两次卸载需要专属 Helper 的 UAC。脚本核对个人版 `compose` 目录、原身份重装、未选项目、授权重放与最后清空。两个场景均待非提权桌面实测。
+
 在同样的空白虚拟机上验证桌面端交接时，将 Windows x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布目录放在验收脚本同级的 `desktop` 目录，改传 `-ExerciseComposeDesktopOnly`。测试通过 .NET Framework 4 的 C# 编译器生成只响应固定版本和清单查询的模拟 CLI，仅临时加入测试 Server 的服务环境。它在自定义的两级目录创建两个测试项目，检查桌面端首次撤销、再次签发、选中项删除、原身份重装及保留项目阻止清空。
 
 跨机验证两个项目时，使用 `android_system_handoff.py --kind compose-batch`，保留上文的 SSH 别名、测试目录编号、包摘要和整机验收确认参数。传入 `--desktop <RelaxKonOS.WindowPreviews.Tests.dll 路径>` 运行跨机桌面窗口，或传入 `--device <模拟器编号>` 运行 Android。驱动分别选择 `-ExerciseComposeRemoteDesktopBatchOnly`、`-ExerciseComposeAndroidBatchOnly`。两者都使用隔离虚拟机里的只读管道和模拟 CLI。交接前校验两轮授权码与输入项目逐一对应、顺序不变且互不重复。重装恢复默认配置后，保留的第三个项目仍须阻止清空。可单独运行 `python Tests/Deployment/compose_handoff_checks.py` 检查驱动的授权校验。

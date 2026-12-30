@@ -113,6 +113,12 @@ try {
     Assert-PersonalRecordRemoval $receipt $false $backups
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $backups[1,0] } $errorText
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $browser } $errorText
+    $sources = @(('docker.compose-sources.' + ('c'*32)), ('docker.compose-sources.' + ('d'*32)))
+    $receipt.completed = (@('plan','revision','plan') + $sources + 'platform.binaries') | ForEach-Object { [pscustomobject]@{targetId=$_} }
+    Assert-PersonalRecordRemoval $receipt $false $sources
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $backups } $errorText
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $sources[1,0] } $errorText
+    Write-Output 'PASS personal Compose exact order, reversed projects and substituted backup batch refused'
     Write-Output 'PASS personal backup selection, swapped receipts, browser substitution and final purge'
     Write-Output 'PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks'
 } finally {
