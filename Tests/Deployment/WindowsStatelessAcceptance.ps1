@@ -6,6 +6,7 @@ param(
     [switch] $ExerciseBusinessDataRetention,
     [switch] $ExerciseNginxStorageOnly,
     [switch] $ExerciseGitStorageOnly,
+    [switch] $ExerciseGitUninstall,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExercisePartialDataOnly,
     [switch] $ExercisePartialDatabaseOnly,
@@ -73,6 +74,7 @@ param(
     [switch] $ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
+if ($ExerciseGitUninstall) { $ExerciseGitStorageOnly = $true }
 $ProgressPreference = 'SilentlyContinue'
 if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
 $browserDesktop = $ExerciseBookmarkDesktopOnly -or $ExerciseHistoryDesktopOnly
@@ -1561,13 +1563,62 @@ function Test-GitBuildStorage {
             throw 'Unexpected Git history receipt.'
         }
     }
-    $payload = $historyBody | ConvertTo-Json -Depth 6 -Compress
-    Assert-HistoryReceipt (Invoke-BookmarkTest "$path/apply" $payload | ConvertFrom-Json)
-    $finalStamp = (Get-FileHash -LiteralPath $ledger).Hash
-    Assert-HistoryReceipt (Invoke-BookmarkTest "$path/apply" $payload | ConvertFrom-Json)
+    if ($ExerciseGitUninstall) {
+        function New-GitGrant($Kind, $Record, $Prefix) {
+            $target = @{ dataId=$Kind; recordId=$Record }
+            $base = 'git/builds/uninstall'
+            $plan = Invoke-BookmarkTest "$base/review" ($target | ConvertTo-Json -Compress) | ConvertFrom-Json
+            $body = @{review=$plan; confirmedTarget=$target} | ConvertTo-Json -Depth 8 -Compress
+            $grant = Invoke-BookmarkTest "$base/authorize" $body | ConvertFrom-Json
+            $expected = '^' + $Prefix + '-' + $Record.Replace('-','') + '-[a-f0-9]{64}$'
+            if ($grant.authorizationId -cnotmatch $expected -or $grant.planId -cne $plan.planId -or
+                $grant.target.dataId -cne $Kind -or $grant.target.recordId -cne $Record) { throw 'Invalid Git grant.' }
+            return $grant
+        }
+        $extra = Invoke-BookmarkTest $route (@{name='offline';token=$value} | ConvertTo-Json -Compress) | ConvertFrom-Json
+        $old = New-GitGrant 'git.credentials' $extra.id 'gcr'
+        $null = Invoke-BookmarkTest 'git/builds/uninstall/revoke' (@{authorizationId=$old.authorizationId} | ConvertTo-Json -Compress) 204
+        $selected = New-GitGrant 'git.credentials' $extra.id 'gcr'
+        $review = New-GitGrant 'git.history' $opId 'ghr'
+        $pair = $selected.authorizationId + ',' + $review.authorizationId
+        $stamp = (Get-FileHash -LiteralPath $ledger).Hash
+        Assert-Blocked @{GitAuthorizations=$old.authorizationId} 'Business approval or purge blocked.'
+        Assert-Blocked @{GitAuthorizations=$pair;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid Git approvals or uninstall mode.'
+        Assert-Blocked @{GitAuthorizations="$pair,$pair"} 'Duplicate Git record.'
+        if ((Get-FileHash -LiteralPath $ledger).Hash -cne $stamp) { throw 'Rejected Git selection wrote records.' }
+        Write-Output "PASS $modeLabel revoked Git grant, purge mix and duplicates refused before shutdown"
+        $retained = Invoke-Removal @{GitAuthorizations=$pair}
+        $targets = @(('git.credentials.' + $extra.id.Replace('-','')), ('git.history.' + $opId.Replace('-','')))
+        $actual = @($retained.completed | Where-Object stage -eq 'ProcessExplicitBusinessData')
+        if (!$retained.recoveryMaterialPreserved -or ($actual.targetId -join ',') -cne ($targets -join ',') -or
+            ($retained | ConvertTo-Json -Depth 10 -Compress) -match 'gcr-|ghr-') { throw 'Unexpected Git uninstall receipt.' }
+        if ($personalRecords) { Assert-PersonalRecordRemoval $retained $false $targets }
+        $finalStamp = (Get-FileHash -LiteralPath $ledger).Hash
+        $saved = [IO.File]::ReadAllText($ledger) | ConvertFrom-Json
+        if ($saved.credentials.Count -or $saved.builds.Count -or $saved.credentialRemovals.Count -ne 2 -or
+            $saved.historyRemovals.Count -ne 1 -or $saved.historyRemovals[0].keyHash -cne $keyHash) {
+            throw 'Unexpected Git ledger after uninstall.'
+        }
+        Install-Candidate
+        $again = Read-Identity
+        if (Compare-Object $original $again) { throw 'Git reinstall changed identity.' }
+        Assert-Blocked @{GitAuthorizations=$pair} 'Business approval or purge blocked.'
+        Write-Output "PASS $modeLabel Git stage 6 credential and history receipts, preserved identity and spent grants refused on reinstall"
+    } else {
+        $payload = $historyBody | ConvertTo-Json -Depth 6 -Compress
+        Assert-HistoryReceipt (Invoke-BookmarkTest "$path/apply" $payload | ConvertFrom-Json)
+        $finalStamp = (Get-FileHash -LiteralPath $ledger).Hash
+        Assert-HistoryReceipt (Invoke-BookmarkTest "$path/apply" $payload | ConvertFrom-Json)
+    }
     if ((Restart-GitFixture -Custom) -ne $subject) { throw 'Unexpected owner after history removal.' }
     Assert-HistoryReceipt (Invoke-BookmarkTest "git/builds/history/removal/receipts/$($review.planId)" '' 200 GET | ConvertFrom-Json)
     Assert-GitReceipt (Invoke-BookmarkTest "$route/removal/receipts/$($approval.review.planId)" '' 200 GET | ConvertFrom-Json)
+    if ($ExerciseGitUninstall) {
+        $item = Invoke-BookmarkTest "$route/removal/receipts/$($selected.planId)" '' 200 GET | ConvertFrom-Json
+        if ($item.planId -cne $selected.planId -or $item.credentialId -cne $extra.id -or $item.dataId -cne 'git.credentials') {
+            throw 'Missing offline Git credential receipt.'
+        }
+    }
     $null = Invoke-BookmarkTest "git/builds/$opId" '' 404 GET
     Assert-TestListener
     $http = Open-RecordFixtureClient
