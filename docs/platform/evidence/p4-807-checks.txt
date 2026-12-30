@@ -1,0 +1,5 @@
+proxy-core-safety
+PASS inbound external checkpoint rejects coherent pre-revocation rollback and foreign identity or keys.
+PASS inbound checkpoint refuses missing, pending, staged and inconsistent generations without repair.
+p5-uninstall
+PASS inbound external checkpoint accepts sealed retirement without reactivation.
