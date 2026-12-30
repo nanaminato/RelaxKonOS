@@ -10,6 +10,8 @@
     "certificates.stop": "Stop",
     "certificates.cancel": "Cancel",
     "certificates.uninstall": "Authorize deletion during uninstall",
+    "certificates.uninstall_pick": "Choose up to 16 certificates in removal order. Confirm each certificate before authorizing deletion.",
+    "certificates.uninstall_review": "Review certificates ({0})",
     "certificates.uninstall_confirm": "Allow the system uninstaller to permanently remove all {1} versions and private keys for {0} while keeping platform data? Nothing is deleted now. The issuer will not be asked to revoke the certificate.\n{2}\nSHA-256  {3}\nPlan {4}",
     "certificates.uninstall_failed": "Review failed or expired. Check the selected certificate and system installation.",
     "certificates.uninstall_instructions": "Keep this window open. Before {0}, pass the code to the uninstaller using the option for your operating system. Only new plans that retain platform data are eligible. Keep the code out of logs and shell history.",

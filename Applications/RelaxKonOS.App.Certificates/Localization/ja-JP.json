@@ -10,6 +10,8 @@
     "certificates.stop": "停止",
     "certificates.cancel": "キャンセル",
     "certificates.uninstall": "アンインストール時の削除を許可",
+    "certificates.uninstall_pick": "削除順に証明書を最大 16 件選択してください。すべて確認してから承認コードを発行します。",
+    "certificates.uninstall_review": "証明書を確認（{0}）",
     "certificates.uninstall_confirm": "システム版のアンインストール時にプラットフォームのデータを保持し、{0} の全 {1} バージョンの証明書と秘密鍵を完全に削除しますか？今すぐ削除されることはありません。発行者への失効依頼も行いません。\n{2}\nSHA-256  {3}\nプラン {4}",
     "certificates.uninstall_failed": "確認に失敗したか有効期限が切れました。対象の証明書とシステム版のインストールを確認してください。",
     "certificates.uninstall_instructions": "この画面を開いたまま {0} までにOS に合ったオプションでコードを渡してください。プラットフォームデータを保持する新規プランのみが対象です。ログや履歴に残さないでください。",

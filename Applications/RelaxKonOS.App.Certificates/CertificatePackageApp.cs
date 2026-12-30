@@ -3,12 +3,18 @@ using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.Primitives;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.Certificates;
 
 public sealed class CertificatePackageApp : IExternalRemoteApplication
 {
+    internal static Avalonia.Controls.Control UninstallPicker(CertificateDto[] rows, Func<string, string> label,
+        Func<bool> current, Action<CertificateDto[]> submit, Action cancel) =>
+        Shared.UninstallDialogs.Picker(rows, row => $"{row.PrimaryDomain}\n{row.FingerprintSha256}\n{row.Id:D}",
+            key => label("certificates." + key), current, submit, cancel);
+
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.certificates"),
         "Certificate Manager", "1.0.4", "🔐", "Manage TLS certificates on the RelaxKonOS Server",
         [AppPermissions.ServerCertificatesRead, AppPermissions.ServerCertificatesManage],
@@ -94,13 +100,18 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
         if (existing is not null) window.Window.View.Content = workspace;
         model.ConfirmCertificateActionAsync = (caption, message, action) => window.ConfirmAsync(caption, message, action);
         model.WorkspaceLifetime = window.Closed;
-        model.ShowUninstallAuthorizationAsync = async (grant, current) =>
+        model.PickUninstallCertificatesAsync = (rows, current) => window.ShowDialogAsync<CertificateDto[]>(
+            Text("certificates.uninstall"), dialog => UninstallPicker(rows, Text,
+                () => current() && context.ServerConnection.IsCurrent && context.HasAuthenticatedServer,
+                dialog.Close, dialog.Cancel), new Size(620, 490));
+        model.ShowUninstallAuthorizationAsync = async (grants, current) =>
         {
             bool Allowed() => current() && context.ServerConnection.IsCurrent && context.HasAuthenticatedServer;
             if (!Allowed()) throw new OperationCanceledException();
             await window.ShowDialogAsync<bool>(Text("certificates.uninstall"), dialog =>
-                Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --certificate-authorizations\nWindows    -CertificateAuthorizations",
-                    [$"{grant.CertificateId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
+                Shared.UninstallDialogs.Codes(grants.Min(row => row.ExpiresAt), "Linux    --certificate-authorizations\nWindows    -CertificateAuthorizations",
+                    grants.Select(row => $"{row.CertificateId:D}\n{row.PlanId}").ToArray(),
+                    () => string.Join(",", grants.Select(row => row.AuthorizationId)),
                     key => Text("certificates." + key), Allowed, () => dialog.Close(false)), new Size(610, 472));
         };
         workspace.AttachWindowHeader(window.Window);

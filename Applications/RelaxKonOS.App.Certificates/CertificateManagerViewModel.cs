@@ -43,6 +43,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         VisibleCertificates = new DataGridCollectionView(Certificates.Select(static row => row));
         Certificates.CollectionChanged += (_, _) =>
         {
+            _selectionRevision++;
             if (!_replacingList) RefreshRows();
         };
         _client = client;
@@ -158,8 +159,11 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     public bool HasCertificateFilter => !string.IsNullOrEmpty(CertificateFilter);
     public bool NoCertificateMatches => Certificates.Count > 0 && VisibleCertificates.Count == 0;
 
+    private long _selectionRevision;
+    partial void OnSelectedCertificateChanged(CertificateDto? value) => _selectionRevision++;
     partial void OnCertificateFilterChanged(string value)
     {
+        _selectionRevision++;
         var terms = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var selection = SelectedCertificate;
         VisibleCertificates.Filter = terms.Length == 0 ? null : item =>
@@ -514,7 +518,8 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         await RunOperationAsync(action, ct => _client.DeleteAsync(selected.Id, new(true, review.Revision), ct), null, default);
     }
 
-    public Func<CertificateUninstallAuthorization, Func<bool>, Task>? ShowUninstallAuthorizationAsync { get; set; }
+    public Func<CertificateDto[], Func<bool>, Task<CertificateDto[]?>>? PickUninstallCertificatesAsync { get; set; }
+    public Func<IReadOnlyList<CertificateUninstallAuthorization>, Func<bool>, Task>? ShowUninstallAuthorizationAsync { get; set; }
     public CancellationToken WorkspaceLifetime { get; set; }
 
     [RelayCommand(CanExecute = nameof(CanActOnSelected))]
@@ -522,43 +527,73 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
     {
         if (!CanActOnSelected || WorkspaceLifetime.IsCancellationRequested || SelectedCertificate is not { } selected ||
             ConfirmCertificateActionAsync is not { } confirm || ShowUninstallAuthorizationAsync is not { } show) return;
+        var revision = _selectionRevision;
+        var candidates = VisibleCertificates.Cast<CertificateDto>().ToArray();
+        if (!candidates.Any(row => ReferenceEquals(row, selected))) return;
         bool Current() => !WorkspaceLifetime.IsCancellationRequested && HasManagePermission && !IsListStale &&
-            ReferenceEquals(selected, SelectedCertificate) && !IsOperationRunning;
-        string? revoke = null;
+            revision == _selectionRevision && ReferenceEquals(selected, SelectedCertificate) && !IsOperationRunning;
+        var issued = new List<CertificateUninstallAuthorization>();
         string? status = "certificates.uninstall_failed";
         IsLoading = true;
         try
         {
-            var review = await _client.ReviewUninstallAsync(selected.Id, WorkspaceLifetime);
-            var expires = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);
-            var deadline = DateTimeOffset.UtcNow.AddMinutes(5);
-            if (!Current() || review.CertificateId != selected.Id || review.PrimaryDomain != selected.PrimaryDomain ||
-                string.IsNullOrWhiteSpace(selected.FingerprintSha256) || review.FingerprintSha256 != selected.FingerprintSha256 ||
-                review.Material is not { Revision.Length: 64, VersionCount: > 0 and <= 128 } material ||
-                !material.Revision.All(char.IsAsciiHexDigitUpper) || (material.IsDefault && !material.Registered) ||
-                !Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
-                review.Proof is not { Length: 64 } || !review.Proof.All(char.IsAsciiHexDigitUpper) ||
-                expires <= DateTimeOffset.UtcNow || expires > deadline.AddSeconds(5)) return;
-            if (expires < deadline) deadline = expires;
-            var impact = Text(material.IsDefault ? "certificates.delete.default" :
-                material.Registered ? "certificates.delete.registered" : "certificates.delete.unbound");
-            var action = Text("certificates.uninstall");
-            if (!await confirm(action, Format("certificates.uninstall_confirm", review.PrimaryDomain, material.VersionCount,
-                impact, review.FingerprintSha256, review.PlanId), action))
+            CertificateDto[]? targets = [selected];
+            if (candidates.Length > 1)
             {
-                status = null;
-                return;
+                if (PickUninstallCertificatesAsync == null) return;
+                targets = await PickUninstallCertificatesAsync(candidates.ToArray(), Current);
+                if (targets == null) { status = null; return; }
             }
-            if (!Current() || deadline <= DateTimeOffset.UtcNow) return;
-            status = "certificates.uninstall_uncertain";
-            var grant = await _client.AuthorizeUninstallAsync(new(review, true), WorkspaceLifetime);
-            if (!CertificateApiRoutes.IsUninstallAuthorization(grant.AuthorizationId) ||
-                grant.AuthorizationId[4..36] != selected.Id.ToString("N")) return;
-            revoke = grant.AuthorizationId;
-            if (grant.ExpiresAt < deadline) deadline = grant.ExpiresAt;
+            if (!Current() || targets.Length is not (> 0 and <= 16) ||
+                targets.Select(row => row.Id).Distinct().Count() != targets.Length ||
+                targets.Any(row => !candidates.Any(item => ReferenceEquals(row, item)))) return;
+
+            var reviews = new List<CertificateUninstallReview>();
+            var deadline = DateTimeOffset.MaxValue;
+            foreach (var row in targets)
+            {
+                if (!Current() || deadline <= DateTimeOffset.UtcNow) return;
+                var review = await _client.ReviewUninstallAsync(row.Id, WorkspaceLifetime);
+                var expires = DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds);
+                if (!Current() || review.CertificateId != row.Id || review.PrimaryDomain != row.PrimaryDomain ||
+                    string.IsNullOrWhiteSpace(row.FingerprintSha256) || review.FingerprintSha256 != row.FingerprintSha256 ||
+                    review.Material is not { Revision.Length: 64, VersionCount: > 0 and <= 128 } material ||
+                    !material.Revision.All(char.IsAsciiHexDigitUpper) || (material.IsDefault && !material.Registered) ||
+                    !Protocol.Browser.BrowserApiRoutes.IsRemovalPlanId(review.PlanId) ||
+                    reviews.Any(r => r.PlanId == review.PlanId) ||
+                    review.Proof is not { Length: 64 } || !review.Proof.All(char.IsAsciiHexDigitUpper) ||
+                    expires > DateTimeOffset.UtcNow.AddMinutes(5).AddSeconds(5)) return;
+                if (expires < deadline) deadline = expires;
+                if (deadline <= DateTimeOffset.UtcNow) return;
+                var impact = Text(material.IsDefault ? "certificates.delete.default" :
+                    material.Registered ? "certificates.delete.registered" : "certificates.delete.unbound");
+                var action = Text("certificates.uninstall");
+                if (!await confirm(action, Format("certificates.uninstall_confirm", review.PrimaryDomain, material.VersionCount,
+                    impact, review.FingerprintSha256, review.PlanId), action))
+                {
+                    status = null;
+                    return;
+                }
+                reviews.Add(review);
+            }
+
             bool Valid() => Current() && deadline > DateTimeOffset.UtcNow;
-            if (!Valid() || grant.PlanId != review.PlanId || grant.CertificateId != selected.Id || grant.ExpiresAt > expires) return;
-            await show(grant with { ExpiresAt = deadline }, Valid);
+            foreach (var review in reviews)
+            {
+                if (!Valid()) return;
+                // Elevation is scoped to the individual review. Never retry a lost reply.
+                status = "certificates.uninstall_uncertain";
+                var grant = await _client.AuthorizeUninstallAsync(new(review, true), WorkspaceLifetime);
+                if (!CertificateApiRoutes.IsUninstallAuthorization(grant.AuthorizationId) ||
+                    grant.AuthorizationId[4..36] != review.CertificateId.ToString("N")) return;
+                issued.Add(grant);
+                status = "certificates.uninstall_failed";
+                if (grant.ExpiresAt < deadline) deadline = grant.ExpiresAt;
+                if (!Valid() || grant.PlanId != review.PlanId || grant.CertificateId != review.CertificateId ||
+                    grant.ExpiresAt > DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds)) return;
+            }
+            await show(issued.ToArray(), Valid);
+            status = "certificates.uninstall_closed";
         }
         catch (Exception)
         {
@@ -566,15 +601,14 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         }
         finally
         {
-            if (revoke != null)
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            async Task<bool> RevokeAsync(CertificateUninstallAuthorization grant)
             {
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-                try
-                {
-                    if (await _client.RevokeUninstallAsync(new(revoke), timeout.Token)) status = "certificates.uninstall_closed";
-                }
-                catch (Exception) { status = "certificates.uninstall_uncertain"; }
+                try { return await _client.RevokeUninstallAsync(new(grant.AuthorizationId), timeout.Token); }
+                catch (Exception) { return false; }
             }
+            var revoked = await Task.WhenAll(issued.Select(RevokeAsync));
+            if (revoked.Contains(false)) status = "certificates.uninstall_uncertain";
             IsLoading = false;
             if (status != null && !WorkspaceLifetime.IsCancellationRequested) StatusText = Status(status);
         }

@@ -80,6 +80,14 @@ internal static class CertificateUninstallHandoffChecks
             if (leaf.FingerprintSha256?.Replace(":", "") != pin || leaf.PrimaryDomain != "localhost") return 177;
             if (linux) Console.WriteLine("INVENTORY");
             vm.SelectedCertificate = leaf;
+            vm.PickUninstallCertificatesAsync = (rows, current) =>
+            {
+                CertificateDto[]? selected = null;
+                var picker = CertificatePackageApp.UninstallPicker(rows, key => CertificateLocalization.Resolve(language, key),
+                    current, value => selected = value, () => { });
+                RecordUninstallHandoffChecks.Choose(picker, [Array.IndexOf(rows, leaf)], rows.Length);
+                return Task.FromResult(selected);
+            };
             var count = 0;
             string? plan = null;
             vm.ConfirmCertificateActionAsync = (_, message, _) =>

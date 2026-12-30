@@ -576,7 +576,7 @@ internal static class RecordUninstallHandoffChecks
         return stage;
     }
 
-    private static void Choose(Control picker, int[]? selected = null, int? expectedCount = null)
+    internal static void Choose(Control picker, int[]? selected = null, int? expectedCount = null)
     {
         var window = new Window { Width = 610, Height = 460, Content = picker };
         window.Show();

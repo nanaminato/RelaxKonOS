@@ -632,8 +632,11 @@ internal static class CertificateEditorChecks
         var code = $"crt-{target.Id:N}-{new string('c',64)}";
         stub.UninstallGrant = new(review.PlanId, target.Id, code, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds));
         var shown = 0;
-        vm.ShowUninstallAuthorizationAsync = (grant, current) =>
+        vm.Certificates.Add(target);
+        vm.SelectedCertificate = target;
+        vm.ShowUninstallAuthorizationAsync = (grants, current) =>
         {
+            var grant = grants.Single();
             if (grant.AuthorizationId == code && current() && !vm.DeleteCommand.CanExecute(null)) shown++;
             return Task.CompletedTask;
         };
@@ -662,6 +665,58 @@ internal static class CertificateEditorChecks
         };
         vm.AuthorizeUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.UninstallRequest == null && shown == 1, "A changed certificate selection reached authorization.");
+        vm.SelectedCertificate = target;
+        var other = target with { Id = Guid.NewGuid(), PrimaryDomain = "second.example.test", FingerprintSha256 = "CA:FE" };
+        var second = review with { PlanId = "uplan-" + Guid.NewGuid().ToString("N"), CertificateId = other.Id,
+            PrimaryDomain = other.PrimaryDomain, FingerprintSha256 = other.FingerprintSha256! };
+        var otherCode = $"crt-{other.Id:N}-{new string('b', 64)}";
+        stub.SecondReview = second;
+        stub.SecondGrant = new(second.PlanId, other.Id, otherCode, DateTimeOffset.FromUnixTimeSeconds(second.ExpiresUnixSeconds));
+        stub.UninstallGrant = stub.UninstallGrant with { PlanId = review.PlanId };
+        stub.Revocations.Clear();
+        vm.Certificates.Add(other);
+        vm.SelectedCertificate = target;
+        void RunBatch() => vm.AuthorizeUninstallCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        vm.PickUninstallCertificatesAsync = (_, _) => Task.FromResult<CertificateDto[]?>([other, other]);
+        RunBatch();
+        Check(stub.UninstallRequest == null, "Duplicate leaf reached issuance.");
+        vm.PickUninstallCertificatesAsync = (items, current) =>
+        {
+            CertificateDto[]? picks = null;
+            var picker = CertificatePackageApp.UninstallPicker(items, key => CertificateLocalization.Resolve(language, key),
+                current, rows => picks = rows, () => { });
+            RecordUninstallHandoffChecks.Choose(picker, [Array.IndexOf(items, other), Array.IndexOf(items, target)], items.Length);
+            return Task.FromResult(picks);
+        };
+        var confirmations = new List<string>();
+        var cancelLast = true;
+        vm.ConfirmCertificateActionAsync = (_, message, _) =>
+        {
+            confirmations.Add(message.Contains(second.PlanId) ? second.PlanId : review.PlanId);
+            return Task.FromResult(!cancelLast || message.Contains(second.PlanId));
+        };
+        RunBatch();
+        Check(stub.UninstallRequest == null && confirmations.SequenceEqual([second.PlanId, review.PlanId]),
+            "Selection order and confirmation of all certificates are required before elevation.");
+        cancelLast = false;
+        vm.ShowUninstallAuthorizationAsync = (grants, current) =>
+        {
+            shown++;
+            if (current() && grants.Select(g => g.AuthorizationId).SequenceEqual([otherCode, code])) shown++;
+            return Task.CompletedTask;
+        };
+        stub.LoseLastReply = true;
+        RunBatch();
+        Check(shown == 1 && stub.Revocations.SequenceEqual([otherCode]) &&
+            vm.StatusText.Resolve() == CertificateLocalization.Resolve(language, "certificates.uninstall_uncertain"), "Lost last reply exposed a partial certificate batch.");
+        stub.LoseLastReply = false;
+        stub.Revocations.Clear();
+        stub.FailRevocation = otherCode;
+        RunBatch();
+        Check(shown == 3 && stub.Revocations.SequenceEqual([otherCode, code]) && stub.Calls == 0 &&
+            vm.StatusText.Resolve() == CertificateLocalization.Resolve(language, "certificates.uninstall_uncertain"), "Revocation failure skipped a certificate.");
+        Console.WriteLine("PASS desktop certificate ordered picker, cancel before elevation, lost last reply and independent revocation");
+        vm.Certificates.Remove(other);
         vm.SelectedCertificate = target;
         vm.ConfirmCertificateActionAsync = (_, _, _) => Task.FromResult(true);
         stub.Pending.SetResult(new(Guid.NewGuid(), target.Id, "delete", CertificateOperationState.Failed,
@@ -709,6 +764,11 @@ public class CertificateEditorClient : DispatchProxy
     public CertificateUninstallRequest? UninstallRequest;
     public CertificateUninstallAuthorization? UninstallGrant;
     public string? Revoked;
+    public CertificateUninstallReview? SecondReview;
+    public CertificateUninstallAuthorization? SecondGrant;
+    public bool LoseLastReply;
+    public string? FailRevocation;
+    public List<string> Revocations { get; } = [];
     public DeleteCertificateRequest? Deletion;
     public Exception? ListFailure;
     public object? Request;
@@ -717,16 +777,20 @@ public class CertificateEditorClient : DispatchProxy
     {
         if (method!.Name == "PreflightAsync") return Preflight.Task;
         if (method.Name == "GetAsync") return Task.FromResult(Detail);
-        if (method.Name == "ReviewUninstallAsync") return Task.FromResult(UninstallReview);
+        if (method.Name == "ReviewUninstallAsync")
+            return Task.FromResult((Guid)args![0]! == SecondReview?.CertificateId ? SecondReview : UninstallReview);
         if (method.Name == "AuthorizeUninstallAsync")
         {
             UninstallRequest = (CertificateUninstallRequest)args![0]!;
+            if (UninstallRequest.Review == SecondReview) return Task.FromResult(SecondGrant);
+            if (LoseLastReply) throw new IOException();
             return Task.FromResult(UninstallGrant);
         }
         if (method.Name == "RevokeUninstallAsync")
         {
             Revoked = ((RevokeCertificateUninstallRequest)args![0]!).AuthorizationId;
-            return Task.FromResult(true);
+            Revocations.Add(Revoked);
+            return Task.FromResult(Revoked != FailRevocation);
         }
         if (method.Name == "DeleteAsync") Deletion = (DeleteCertificateRequest)args![1]!;
         if (method.Name == "ListRenewalRunsAsync") return Runs;
