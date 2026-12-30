@@ -3756,6 +3756,38 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
     Stop-Service -Name $units
     $latest = Get-InboundFixtureReference
     if ($Earlier -cnotmatch '^RK-INBOUND-1-[0-9A-F]{64}$' -or $Earlier -ceq $latest) { throw 'Expected a different reference.' }
+    Test-InboundCheckpointPair
+    Stop-Service RelaxKonOSGuardian
+    Stop-Service -Name $units
+    $latest = Get-InboundFixtureReference
+    if ($Earlier -ceq $latest) { throw 'Missing earlier generation.' }
+    $folder = Join-Path $program ('versions\' + (Read-Record).version + '\server')
+    $core = Get-Content -Raw -LiteralPath (Join-Path $folder 'appsettings.host.json') | ConvertFrom-Json
+    $expiry = Get-Content -Raw -LiteralPath (Join-Path $folder 'appsettings.proxy-expiry.json') | ConvertFrom-Json
+    $instance = [guid]::ParseExact($core.Observability.InstanceId, 'D')
+    if ($instance -eq [guid]::Empty -or $instance -ne [guid]$expiry.Observability.InstanceId) {
+        throw 'The two services must have the same instance ID.'
+    }
+    Add-Type -Path (Join-Path $PSScriptRoot 'WindowsInboundCheckpointFixture.cs')
+    $fixture = [WindowsInboundCheckpointFixture]::new($instance, $Earlier)
+    try { Test-InboundCheckpointPair $fixture } finally { $fixture.Dispose() }
+    Write-Output 'PASS WindowsSystem HTTPS custodian received four distinct challenges at the installed instance route'
+}
+
+# Called only with Guardian and both service processes stopped.
+function Test-InboundCheckpointPair($Keeper = $null) {
+    if ($Keeper) {
+        $kind = 'HTTPS'
+        $settings = @(
+            "RELAXKONOS_INBOUND_RECOVERY_URL=$($Keeper.Url)"
+            "RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256=$($Keeper.Pin)"
+            "RELAXKONOS_INBOUND_RECOVERY_CA_DER=$($Keeper.Authority)"
+        )
+    } else {
+        $kind = 'manual'
+        $settings = @("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$Earlier")
+    }
+    $before = if ($Keeper) { $Keeper.Count } else { 0 }
     $scm = (Get-Process -Name services).Id
     foreach ($unit in $units) {
         $source = 'checkpoint-' + [guid]::NewGuid().ToString('N')
@@ -3767,8 +3799,7 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
         try {
             $null = Register-CimIndicationEvent -SourceIdentifier "$source-start" -Query (
                 "SELECT * FROM Win32_ProcessStartTrace WHERE $filter AND ParentProcessID=$scm")
-            New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value @(
-                "RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$Earlier") | Out-Null
+            New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value $settings | Out-Null
             try {
                 try { Start-Service $unit -ErrorAction Stop } catch [Microsoft.PowerShell.Commands.ServiceCommandException] {}
                 $spawn = Wait-Event -SourceIdentifier "$source-start" -Timeout 12
@@ -3778,7 +3809,8 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
                     (Get-Service $unit).Status -ne 'Stopped' -or (Get-InboundFixtureReference) -cne $latest) {
                     throw 'Service did not refuse the earlier generation.'
                 }
-                Write-Output "PASS WindowsSystem $unit refused stale recovery reference with exit 66 and preserved current files"
+                if ($Keeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
+                Write-Output "PASS WindowsSystem $kind $unit refused stale recovery reference with exit 66 and preserved current files"
             } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
         } finally {
             Unregister-Event -SourceIdentifier "$source-start" -ErrorAction SilentlyContinue
@@ -3787,15 +3819,18 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
             Remove-Event -SourceIdentifier $source -ErrorAction SilentlyContinue
         }
     }
+    if ($Keeper) { $Keeper.Publish($latest) }
+    else { $settings = @("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$latest") }
     $running = @{}
     foreach ($unit in $units) {
-        New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value @(
-            "RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$latest") | Out-Null
+        New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value $settings | Out-Null
         try {
             Start-Service $unit
             $running[$unit] = (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId
+            if ($Keeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
         } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
     }
+    if ($Keeper -and $Keeper.Count -ne 4) { throw 'Expected four independent HTTPS challenges.' }
     Start-Service RelaxKonOSGuardian
     for ($attempt=0; $attempt -lt 40; $attempt++) {
         try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
@@ -3805,7 +3840,8 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
         if (!$running[$unit] -or $running[$unit] -ne (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId -or
             (Get-Item -LiteralPath $keys[$unit]).GetValueNames() -contains 'Environment') { throw 'Unexpected restart or test environment.' }
     }
-    Write-Output 'PASS WindowsSystem installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health'
+    if ($Keeper -and $Keeper.Count -ne 4) { throw 'Unexpected HTTPS retry.' }
+    Write-Output "PASS WindowsSystem $kind installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health"
 }
 
 function Test-InboundCredentialUninstall {
