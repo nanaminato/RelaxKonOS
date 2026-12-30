@@ -44,10 +44,25 @@ try {
     } finally { Remove-Job -Job $job -Force }
 } finally { $lease.Dispose() }
 
-# The empty data root cannot supply an installation. The second attempt
-# must reach validation and release its handle even on an exception.
-$after = @(& $probe $Bootstrap $Mode $root)
-if ($after.Count -ne 2 -or $after[0] -notmatch 'not installed|Unexpected certificate renewal service' -or
+# Supply physical directories and a hashable but invalid record. Otherwise the
+# directory stamp fails before we exercise validation after releasing the lock.
+if (Test-Path -LiteralPath $root) { throw 'Contender created test paths.' }
+$data = Join-Path $root 'data'
+$server = Join-Path $data 'server'
+$record = Join-Path $data 'install-state.json'
+[void](New-Item -ItemType Directory -Path $root)
+try {
+    [void][IO.Directory]::CreateDirectory($server)
+    [IO.File]::WriteAllText($record, 'null')
+    $after = @(& $probe $Bootstrap $Mode $root)
+    if ([IO.File]::ReadAllText($record) -cne 'null') { throw 'Changed test record.' }
+} finally {
+    [IO.File]::Delete($record)
+    [IO.Directory]::Delete($server, $false)
+    [IO.Directory]::Delete($data, $false)
+    [IO.Directory]::Delete($root, $false)
+}
+if ($after.Count -ne 2 -or $after[0] -notmatch 'Invalid installation record|Unexpected certificate renewal service' -or
     $after[1] -cne 'Refusing to remove an installation without a matching active record.') {
     throw "Unexpected unlocked checks: $after"
 }
