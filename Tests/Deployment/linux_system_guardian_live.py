@@ -740,6 +740,7 @@ if certificate_removal:
             print('PASS LinuxSystem inbound', kind, 'handoff and previous grant refusal')
         certificate = []
         if not client.exists():
+            before_handoff = {file: file.read_bytes() for file in (ledger, head, Path(str(ledger) + '.expiry'))}
             certificate = ['--certificate-authorizations', approved['certificate']['authorizationId']]
             remove('--certificate-authorizations', approved['stale'], option, approved['grant'], expect=66)
             remove(*certificate, option, approved['revoked'], expect=66)
@@ -830,6 +831,57 @@ if certificate_removal:
             remove(option, grant, expect=66)
             exercise('--inbound-receipt')
             print('PASS LinuxSystem subscription cancellation, purge refusal, stage six identity and replay')
+
+            # Only synthetic credentials in this isolated nspawn boot. Keep the
+            # reference outside the restored files and never pass it via argv.
+            exe = Path(f'/proc/{pid("server")}/exe').resolve(strict=True)
+            roles = ('guardian', 'proxy-expiry', 'server')
+            subprocess.run(['systemctl', 'stop', *('relaxkonos-' + role for role in roles)], check=True, timeout=60)
+            assert not any(pid(role) for role in roles)
+            instance, = [line.split('=', 1)[1] for line in Path('/etc/relaxkonos/server.env').read_text().splitlines()
+                         if line.startswith('Observability__InstanceId=')]
+            account = 'relaxkonos-server'
+            assert exe.is_relative_to(program) and uuid.UUID(instance).int
+
+            def checkpoint(reference=None, expected=0):
+                result = subprocess.run([exe, 'inbound-checkpoint', 'export' if reference is None else 'verify'],
+                                        input=reference or b'', capture_output=True, timeout=25, cwd=exe.parent,
+                                        env={'HOME': str(data/'server-home'), 'PATH': '/usr/bin',
+                                             'Observability__InstanceId': instance},
+                                        user=account, group=account, extra_groups=[])
+                if result.returncode != expected or result.stderr:
+                    print('FAIL isolated checkpoint exit', result.returncode, 'expected', expected,
+                          'stderr bytes', len(result.stderr))
+                    raise AssertionError()
+                if reference is None:
+                    assert re.fullmatch(rb'RK-INBOUND-1-[0-9A-F]{64}\n', result.stdout)
+                    return result.stdout
+                assert not result.stdout
+
+            def restore_inbound(snapshot):
+                assert not any(pid(role) for role in roles)
+                for file, content in snapshot.items():
+                    # Preserve installed ownership and mode. Restore the latest
+                    # version even on failure, before any service can restart.
+                    assert file.resolve(strict=True) == file and file.stat().st_nlink == 1
+                    file.write_bytes(content)
+
+            latest = {file: file.read_bytes() for file in before_handoff}
+            assert all(latest[file] != before_handoff[file] for file in (ledger, head))
+            current = checkpoint()
+            checkpoint(current)
+            try:
+                restore_inbound(before_handoff)
+                previous = checkpoint()
+                assert previous != current
+                checkpoint(current, 66)
+                checkpoint(previous)
+            finally:
+                restore_inbound(latest)
+            checkpoint(previous, 66)
+            checkpoint(current)
+            assert latest == {file: file.read_bytes() for file in latest}
+            print('PASS LinuxSystem installed service account rejected pre-handoff rollback and verified post-reinstall checkpoint')
         control.unlink()
         remove()
         assert not program.exists() and data.exists()

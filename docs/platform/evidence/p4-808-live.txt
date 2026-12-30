@@ -1,0 +1,58 @@
+archive 0a5141b9551f629c6e80849008c1e86194a7ad93eac3892c8be1de34dd5dc5d2 279664640
+bundle: OK
+PASS verified systemd runner
+PASS verified systemd runner
+PASS LinuxSystem isolated proxy-server.head blocked purge before stop
+PASS LinuxSystem isolated proxy-server.head blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.uninstall blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.uninstall blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.expiry blocked purge before stop
+PASS LinuxSystem isolated proxy-server.protected.expiry blocked purge before stop
+PASS LinuxSystem draft refused certificate handoff and stale online deletion
+PASS LinuxSystem draft refused certificate handoff and stale online deletion
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one disabled access record
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one disabled access record
+PASS LinuxSystem enabled access record, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem enabled access record, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem changed inbound generation or revoked credential blocked the entire pair
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-47b17bb28ab6414da0dd7539c070cdaa steps 7 keep False purge False
+PASS system uninstall uplan-47b17bb28ab6414da0dd7539c070cdaa steps 7 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-562fab7d0f99426298b4c86304658d37
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-562fab7d0f99426298b4c86304658d37
+PASS LinuxSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS LinuxSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-2bd680b33a344a74ae7393d68425ffb6
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-2bd680b33a344a74ae7393d68425ffb6
+PASS LinuxSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS LinuxSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS system uninstall uplan-e5b7cea137194ad3b6d38fe334a07938 steps 6 keep False purge False
+PASS system uninstall uplan-e5b7cea137194ad3b6d38fe334a07938 steps 6 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-562fab7d0f99426298b4c86304658d37
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-562fab7d0f99426298b4c86304658d37
+PASS LinuxSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS LinuxSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied
+PASS LinuxSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied
+PASS LinuxSystem principal cancellation, purge refusal, stage six identity and replay
+PASS LinuxSystem principal cancellation, purge refusal, stage six identity and replay
+PASS system uninstall uplan-cead259b4d7c4cb3babb5727ddfae22e steps 6 keep False purge False
+PASS system uninstall uplan-cead259b4d7c4cb3babb5727ddfae22e steps 6 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-562fab7d0f99426298b4c86304658d37
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-562fab7d0f99426298b4c86304658d37
+PASS LinuxSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall
+PASS LinuxSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall
+PASS LinuxSystem subscription cancellation, purge refusal, stage six identity and replay
+PASS LinuxSystem subscription cancellation, purge refusal, stage six identity and replay
+PASS LinuxSystem installed service account rejected pre-handoff rollback and verified post-reinstall checkpoint
+PASS LinuxSystem installed service account rejected pre-handoff rollback and verified post-reinstall checkpoint
+PASS system uninstall uplan-f251a4308a8042c69dd0a877113dfadb steps 5 keep False purge False
+PASS system uninstall uplan-f251a4308a8042c69dd0a877113dfadb steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS private test files removed
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+PASS host nginx, squid and docker stayed active with unchanged PIDs
+status 0
+PASS upload removed
