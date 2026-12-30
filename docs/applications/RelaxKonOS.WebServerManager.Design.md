@@ -1979,7 +1979,7 @@ Linux 系统版[安装器](../../deployment/linux/install-relaxkonos-services.sh
 
 ### 独立处置 Linux 系统版保留内容
 
-桌面端在 Web Server 实例页展开“Nginx 保留目录”。[桌面与平板交接记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#linux-nginx-clients-614)涵盖撤销、内容变化和停服后的处理。默认受管根下存在有效清单且程序、PID 文件和程序标记已消失时，使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)获取评审与单次授权。站点、证书部署、未结束的操作或其他登记根目录重叠会阻止处置。先核实备份和外部引用，使用 `--nginx-retention-authorization` 交给保留平台数据的系统卸载器。仅处理默认目录内这份清单中的内容，保留最外层空目录和安装器创建凭据。
+桌面端在 Web Server 实例页展开“Nginx 保留目录”。[桌面与平板交接记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#linux-nginx-clients-614)涵盖撤销、内容变化和停服后的处理。[重装后按原计划号查回执](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#linux-nginx-cross-615)可核对来自另一端的处置结果。默认受管根下存在有效清单且程序、PID 文件和程序标记已消失时，使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)获取评审与单次授权。站点、证书部署、未结束的操作或其他登记根目录重叠会阻止处置。先核实备份和外部引用，使用 `--nginx-retention-authorization` 交给保留平台数据的系统卸载器。仅处理默认目录内这份清单中的内容，保留最外层空目录和安装器创建凭据。
 
 [离线处置](../../RelaxKonOS.Server/WebServer/LinuxNginxRetention.Removal.cs)以服务账号执行，先持久登记原计划、原账号与工作区在当前数据库的绑定和修订。删除时复核文件身份、摘要和授权，子目录仅在为空时移除。清单保留至 SQLite 原计划回执、授权消费及结案同时提交。中断后需要同一身份重新评审，剩余文件必须是原清单的子集，授权后的变化要求重新评审。若回执已提交仅可清理原核验记录，不能重复删除数据。
 
