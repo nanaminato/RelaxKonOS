@@ -953,3 +953,6 @@ p2-815-recovery.txt -text whitespace=cr-at-eol
 p2-815-workers.txt -text whitespace=cr-at-eol
 p2-815-native.txt -text whitespace=cr-at-eol
 p2-815-regression.txt -text whitespace=cr-at-eol
+p2-816-recovery.txt -text whitespace=cr-at-eol
+p2-816-workers.txt -text whitespace=cr-at-eol
+p2-816-native.txt -text whitespace=cr-at-eol
