@@ -122,6 +122,19 @@ internal static class WindowsPersonalNginxChecks
             if (!PersonalNginxRetention.Inspect(new(target, binding)) ||
                 PersonalNginxRetention.Inspect(new(target with { Bytes = target.Bytes + 1 }, binding))) return 66;
             log.WriteLine("PASS owner pipe verified protected contents and rejected altered inventory");
+            stage = "sharing";
+            foreach (var item in new[] { "content", "witness" })
+            {
+                log.WriteLine("READY " + item);
+                if (Console.ReadLine() != "held" ||
+                    tree.ReadReceipt(id).Tree != summary ||
+                    PersonalNginxRetention.Inspect(new(target, binding))) return 66;
+                log.WriteLine("READY release");
+                if (Console.ReadLine() != "released" ||
+                    !PersonalNginxRetention.Inspect(new(target, binding)) ||
+                    tree.ReadIntent(id, binding) != null) return 66;
+            }
+            log.WriteLine("PASS dedicated Helper rejected readable content and witness denying delete sharing and accepted both after release");
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
             var ct = timeout.Token;
             var originalPlan = "uplan-" + Guid.NewGuid().ToString("N");

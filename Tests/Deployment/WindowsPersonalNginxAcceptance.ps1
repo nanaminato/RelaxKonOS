@@ -49,6 +49,29 @@ foreach ($value in '--personal-nginx-retention',$sid,$first,$second) { $start.Ar
 $ownerProcess = [Diagnostics.Process]::Start($start)
 try {
     $ownerProcess.StandardInput.WriteLine($TestAccount.GetNetworkCredential().Password)
+    # Coordinate independent administrative readers with the ordinary owner.
+    # Use only the fixed paths under this disposable SID, never a path from the owner.
+    foreach ($item in 'content','witness') {
+        Wait-OwnerStage $item
+        $trees = @(Get-ChildItem -LiteralPath "$root\webserver" -Force)
+        if ($trees.Count -ne 1 -or !$trees[0].PSIsContainer -or
+            $trees[0].Name -cnotmatch '^nginx-retained-[0-9a-f]{32}$' -or
+            ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            ((Get-Item -LiteralPath "$root\webserver").Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-ChildItem -LiteralPath "$root\webserver" -Force -Recurse -Attributes ReparsePoint)) {
+            throw 'Expected one protected retained tree.'
+        }
+        $leaf = if ($item -eq 'content') { 'conf\mime.types' } else { '.helper-retained.json' }
+        $path = Join-Path $trees[0].FullName $leaf
+        $reader = [IO.File]::Open($path,'Open','Read','Read')
+        try {
+            $hash = (Get-FileHash -LiteralPath $path).Hash
+            $ownerProcess.StandardInput.WriteLine('held')
+            Wait-OwnerStage release
+        } finally { $reader.Dispose() }
+        if ((Get-FileHash -LiteralPath $path).Hash -cne $hash) { throw 'Changed retained file.' }
+        $ownerProcess.StandardInput.WriteLine('released')
+    }
     $ownerProcess.StandardInput.Close()
     foreach ($phase in 'remove','recover') {
         Wait-OwnerStage $phase
@@ -64,7 +87,7 @@ try {
         }
     }
     Wait-OwnerStage ''
-    if ((Get-Content -LiteralPath $status | Where-Object { $_ -cmatch '^PASS ' }).Count -ne 4 -or
+    if ((Get-Content -LiteralPath $status | Where-Object { $_ -cmatch '^PASS ' }).Count -ne 5 -or
         [IO.Directory]::GetFileSystemEntries("$root\webserver").Length) { throw 'Unexpected retained entries.' }
     Write-Output 'PASS standard owner token and elevated personal worker completed journal recovery with no retained entries'
 } finally {
