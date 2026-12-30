@@ -88,7 +88,8 @@ if mobile:
         assert not entered.is_set() and not list_entered.is_set()
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        pending = pool.submit(verify_clients, password, final_check, android_only=True)
+        login = password + '\n' + tablet_pin if tablet_tls else password
+        pending = pool.submit(verify_clients, login, final_check, android_only=True)
         until = time.monotonic() + 90
         while read_incident()[0][2] == 0:
             if pending.done():

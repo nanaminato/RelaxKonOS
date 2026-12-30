@@ -184,29 +184,33 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     return port, ''
                 return cleanup.enter_context(tablet_loopback(target, port, expected_model)), ' -e useTestLoopback true'
 
-            recovery_tablet = tablet_transport is not None and (guardian_recovery or deployment_recovery)
-            if recovery_tablet:
+            pinned_tablet = tablet_transport is not None and (guardian_recovery or deployment_recovery or docker_alert)
+            if pinned_tablet:
                 clients = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'Deployment/linux_uninstall_clients.py'))
                 clients['reserve_tablet'](cleanup)
-                kind = 'guardian-recovery' if guardian_recovery else 'deployment-recovery'
+                kind = ('docker-alert' if docker_alert else
+                        'guardian-recovery' if guardian_recovery else 'deployment-recovery')
                 checked, _, runner, extras = clients['android_target'](tablet_transport, kind)
                 if target != checked or runner != package + '.test/androidx.test.runner.AndroidJUnitRunner':
                     raise ValueError('Wrong tablet runner')
                 directory, info = sftp.lstat(root), sftp.lstat(root + '/login')
                 if (not stat.S_ISDIR(directory.st_mode) or stat.S_IMODE(directory.st_mode) != 0o700
                         or not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
-                        or info.st_uid != directory.st_uid or not 129 <= info.st_size <= (129 if guardian_recovery else 2796336)):
-                    raise RuntimeError('Unsafe recovery handoff')
+                        or info.st_uid != directory.st_uid or not 129 <= info.st_size <= (2796336 if deployment_recovery else 129)):
+                    raise RuntimeError('Unsafe tablet handoff')
             with sftp.open(root + '/login', 'rb') as login:
-                secret = login.read(info.st_size + 1) if recovery_tablet else login.read()
-                if recovery_tablet and len(secret) != info.st_size:
-                    raise RuntimeError('Recovery handoff changed')
+                secret = login.read(info.st_size + 1) if pinned_tablet else login.read()
+                if pinned_tablet and len(secret) != info.st_size:
+                    raise RuntimeError('Tablet handoff changed')
             sftp.remove(root + '/login')
             if docker_alert:
-                assert re.fullmatch(b'[0-9a-f]{64}', secret)
+                pattern = rb'[0-9a-f]{64}\n[A-F0-9]{64}' if pinned_tablet else rb'[0-9a-f]{64}'
+                if not re.fullmatch(pattern, secret):
+                    raise RuntimeError('Invalid alert login')
+                scheme = 'https' if pinned_tablet else 'http'
                 if desktop is not None:
                     observer = cleanup.enter_context(subprocess.Popen(
-                        [str(desktop), '--docker-alert-handoff', 'http://127.0.0.1:' + port + '/'],
+                        [str(desktop), '--docker-alert-handoff', scheme + '://127.0.0.1:' + port + '/'],
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
                     cleanup.callback(observer.kill)
                     observer.stdin.write(secret + b'\n')
@@ -217,6 +221,8 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     incident = str(uuid.UUID(ready.split()[1].decode()))
                     print('PASS desktop PAM and initial alert ' + incident, flush=True)
                 android_port, options = android_endpoint()
+                if pinned_tablet:
+                    options = ' ' + ' '.join(extras)
                 prefix = "run-as " + package
                 try:
                     shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/docker-alert'", secret)
@@ -241,7 +247,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     shell(prefix + " rm -f files/docker-alert")
             if guardian_recovery or deployment_recovery:
                 android_port, instrument_options = android_endpoint()
-                if recovery_tablet:
+                if pinned_tablet:
                     payload, _, pin = secret.rpartition(b'\n')
                     if not re.fullmatch(rb'[A-F0-9]{64}', pin):
                         raise RuntimeError('Missing recovery TLS pin')
@@ -283,7 +289,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     assert 0 < len(backup) <= limit
                     with sftp.open(root + '/exported', 'wx') as dest:
                         dest.write(backup)
-                    if recovery_tablet:
+                    if pinned_tablet:
                         print('PASS Android', kind, 'verified the TLS leaf before login', flush=True)
                     if guardian_recovery:
                         print('PASS Android PAM, Guardian export, tamper, overwrite, restore, replay, logout and stale session', flush=True)

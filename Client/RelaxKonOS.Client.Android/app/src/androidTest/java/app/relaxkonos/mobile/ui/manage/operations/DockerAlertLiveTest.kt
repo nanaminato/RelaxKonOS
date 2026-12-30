@@ -5,6 +5,7 @@ import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
+import app.relaxkonos.mobile.ui.manage.HandoffTransport
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -21,18 +22,17 @@ class DockerAlertLiveTest {
         val port = requireNotNull(args.getString("dockerAlertPort")).toInt()
         require(port in 1024..65535)
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
-        val tablet = args.getString("useTestLoopback") == "true"
-        val packageId = "app.relaxkonos.mobile.statelesscheck"
-        require(app.packageName == if (tablet) "$packageId.tablet" else packageId)
+        val transport = HandoffTransport(app)
         val input = File(app.filesDir, "docker-alert")
-        val password = input.readText().toCharArray()
+        val lines = input.readLines()
+        check(input.delete() && lines.size == if (transport.tablet) 2 else 1)
+        require(lines.first().matches(Regex("[0-9a-f]{64}")))
+        val password = lines.first().toCharArray()
         val session = app.container.session
         val alerts = app.container.eventAlerts
         val owner = try {
-            check(input.delete() && password.size == 64)
             runBlocking {
-                val host = if (tablet) "127.0.0.1" else "10.0.2.2"
-                val address = ServerConnectionIdentityRules.direct("http://$host:$port")
+                val address = ServerConnectionIdentityRules.direct(transport.endpoint(port, lines.getOrNull(1)))
                 check(session.login(address, "rktest", password) {} is ApiResult.Success)
                 session.state.value as SessionState.Active
             }

@@ -15,6 +15,12 @@ test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
 release=$(realpath -- "$2")
 fixture=${3:-squid}
+tablet_alert=0
+if [[ $fixture == docker && ${4:-} == watch-tablet ]]; then
+    [[ $# == 5 ]]
+    tablet_alert=1
+    set -- "$1" "$2" "$3" watch-api "$5"
+fi
 [[ $fixture == docker || $fixture == terminal || $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels || $fixture == tunnel-removal ]]
 test -x "$nspawn"
 test -x "$release/server/RelaxKonOS.Server"
@@ -72,6 +78,10 @@ if [[ $fixture == docker ]]; then
             >"$root/etc/systemd/system/relaxkonos-docker-watch.service"
         if [[ $4 == watch-api ]]; then
             cp "$(dirname "$0")/docker-watch-api-live.py" "$root/opt/"
+            if (( tablet_alert )); then
+                install -D -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
+                cp "$(dirname "$0")/tablet_fixture_tls.py" "$root/opt/"
+            fi
         else
             cp "$(dirname "$0")/docker-watch-systemd-live.py" "$root/opt/"
         fi

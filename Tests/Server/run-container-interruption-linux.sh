@@ -111,6 +111,7 @@ if [[ $# -eq 4 ]]; then
     engine_args+=(--bind="$clients:/opt/nginx-clients")
     if (( tablet_recovery )); then
         install -D -m 0644 /etc/ssl/openssl.cnf "$work/etc/ssl/openssl.cnf"
+        cp "$(dirname "$0")/tablet_fixture_tls.py" "$work/opt/"
         touch "$work/opt/test-recovery-tablet"
     fi
 fi

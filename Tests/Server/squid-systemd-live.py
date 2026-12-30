@@ -41,6 +41,11 @@ env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONM
            Observability__InstanceId=str(uuid.uuid4()), Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode(),
            GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
            Jwt__Issuer='RelaxKonOS.Server', Jwt__Audience='RelaxKonOS.Client', Certificate__StorageRoot=str(data/'certificates'))
+tablet_tls = None
+if Path('/opt/tablet_fixture_tls.py').is_file():
+    import runpy
+    assert Path('/opt/docker-watch-api-live.py').is_file()
+    tablet_tls, tablet_pin = runpy.run_path('/opt/tablet_fixture_tls.py')['configure'](env)
 if Path('/opt/identity-systemd-live.py').is_file() or Path('/opt/tunnel-removal-live.py').is_file():
     env['Storage__DatabasePath'] = str(data/'relaxkonos.db')
 transfer = Path('/opt/transfer-systemd-live.py').is_file()
@@ -93,7 +98,8 @@ def check(message):
 
 
 def api(path, payload=None, expected=200, method=None):
-    client = http.client.HTTPConnection('127.0.0.1', 15514, timeout=40)
+    client = (http.client.HTTPSConnection('127.0.0.1', 15514, timeout=40, context=tablet_tls) if tablet_tls
+              else http.client.HTTPConnection('127.0.0.1', 15514, timeout=40))
     try:
         headers = {'Content-Type': 'application/json'}
         if token:

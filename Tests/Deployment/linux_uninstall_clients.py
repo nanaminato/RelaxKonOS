@@ -42,7 +42,7 @@ def android_target(device, kind):
     if tablet:
         require(device > 0 and kind in ("certificate", "certificate-batch", "compose-tablet", "backup-tablet",
                                         "deployment-tablet", "volume-tablet", "proxy-tablet", "tunnel-tablet",
-                                        "guardian-recovery", "deployment-recovery",
+                                        "guardian-recovery", "deployment-recovery", "docker-alert",
                                         "windows-backup-batch", "windows-proxy", "windows-tunnel-profile", "windows-tunnel-definition",
                                         "nginx", "inbound", "principal", "subscription",
                                         "draft", "retire", "retire-uninstall"), "Invalid tablet handoff")

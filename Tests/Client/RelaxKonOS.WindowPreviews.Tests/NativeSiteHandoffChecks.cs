@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Security.Cryptography;
 using Avalonia.Threading;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.WebServers;
@@ -40,7 +41,9 @@ internal static class NativeSiteHandoffChecks
                 phase = "Windows firewall TLS handoff";
                 return await FirewallHandoffChecks.WindowsAsync(uri, guarded, ct);
             }
-            if (uri.Scheme != "http" || uri.Host != "127.0.0.1" || uri.Port < 1024 || uri.PathAndQuery != "/"
+            var pinnedAlert = scenario == "--docker-alert-handoff" && uri.Scheme == "https";
+            if ((!pinnedAlert && uri.Scheme != "http") || uri.Host != "127.0.0.1" || uri.Port < 1024 ||
+                uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.PathAndQuery != "/"
                 || !Console.IsInputRedirected) return 64;
             if (scenario is "--bookmark-uninstall-handoff" or "--proxy-uninstall-handoff" or "--tunnel-uninstall-handoff" or "--backup-uninstall-handoff")
                 return await RecordUninstallHandoffChecks.RunAsync(address, scenario, language, ct);
@@ -71,7 +74,19 @@ internal static class NativeSiteHandoffChecks
             }
             var secret = await Console.In.ReadLineAsync(ct);
             if (secret is not { Length: 64 } || !secret.All(char.IsAsciiHexDigitLower)) return 64;
-            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false });
+            var handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false };
+            if (pinnedAlert)
+            {
+                var pin = await Console.In.ReadLineAsync(ct);
+                if (pin is not { Length: 64 } || !pin.All(char.IsAsciiHexDigitUpper))
+                {
+                    handler.Dispose();
+                    return 64;
+                }
+                handler.SslOptions.RemoteCertificateValidationCallback = (_, cert, _, _) =>
+                    cert?.GetCertHashString(HashAlgorithmName.SHA256) == pin;
+            }
+            using var http = new HttpClient(handler);
             var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
             phase = "login";
             var database = scenario == "--database-live";

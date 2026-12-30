@@ -55,32 +55,9 @@ env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONM
 
 tablet_tls = None
 if Path('/opt/test-recovery-tablet').is_file():
-    import hashlib
-    import ssl
-    assert engine_test and Path('/opt/deployment-volume-live.py').is_file() and Path('/opt/nginx-clients').is_dir()
-    # Both blank catalogs use the same private HTTPS endpoint, outside the reset data tree.
-    tls_dir = Path('/opt/recovery-tls')
-    tls_dir.mkdir(mode=0o700)
-    leaf = tls_dir / 'leaf.crt'
-    private_key = tls_dir / 'leaf.key'
-    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-                    '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost',
-                    '-out', leaf, '-keyout', private_key], capture_output=True, check=True, timeout=20)
-    bundle = tls_dir / 'bootstrap.pfx'
-    passphrase = secrets.token_hex(32)
-    subprocess.run(['openssl', 'pkcs12', '-export', '-in', leaf, '-inkey', private_key, '-out', bundle,
-                    '-passout', 'stdin'], input=passphrase + '\n', text=True, capture_output=True,
-                   check=True, timeout=20)
-    private_key.unlink()
-    public = leaf.read_text()
-    leaf.unlink()
-    bundle.chmod(0o600)
-    os.chown(bundle, 1101, 1101)
-    os.chown(tls_dir, 1101, 1101)
-    tablet_pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(public)).hexdigest().upper()
-    tablet_tls = ssl.create_default_context(cadata=public)
-    env.update(ASPNETCORE_URLS='https://127.0.0.1:15514', Kestrel__Certificates__Default__Path=str(bundle),
-               Kestrel__Certificates__Default__Password=passphrase)
+    import runpy
+    assert engine_test and Path('/opt/deployment-volume-live.py').is_file()
+    tablet_tls, tablet_pin = runpy.run_path('/opt/tablet_fixture_tls.py')['configure'](env)
 
 env['Modules__Docker__Enabled'] = 'true'
 for module in ('Terminal', 'Firewall', 'SystemPerformance', 'Git', 'Tailscale', 'WebServer'):
