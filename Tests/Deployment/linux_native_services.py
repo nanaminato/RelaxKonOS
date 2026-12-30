@@ -31,8 +31,8 @@ def exercise_personal(bundle, verify):
         elif result.returncode:
             raise AssertionError(('LinuxUser', args[0], result.returncode))
 
-    def install():
-        engine('install', '--bundle', str(bundle), '--port', '18082', '--guardian-enabled', 'false')
+    def install(guardian=False):
+        engine('install', '--bundle', str(bundle), '--port', '18082', '--guardian-enabled', str(guardian).lower())
         engine('status')
         process = int((state / 'run/server.pid').read_text())
         assert process > 1 and Path(f'/proc/{process}').stat().st_uid == 1100
@@ -45,9 +45,20 @@ def exercise_personal(bundle, verify):
             client.close()
         return json.loads((state / 'install-state.json').read_text())['installationId']
 
-    def uninstall(purge):
+    def guardian_identity():
+        path = program.parent / 'guardian'
+        process = int((path / 'run/guardian.pid').read_text())
+        proc = Path(f'/proc/{process}')
+        assert process > 1 and proc.stat().st_uid == 1100
+        assert (proc / 'exe').samefile(path / 'program/RelaxKonOS.Guardian.Agent')
+        stamp = (path / 'run/guardian.starttime').read_bytes().strip()
+        assert stamp == (proc / 'stat').read_bytes().rsplit(b') ', 1)[1].split()[19]
+        return process, stamp
+
+    def uninstall(purge, keep=False):
         process = int((state / 'run/server.pid').read_text())
-        engine('uninstall', *(['--delete-data', '--confirm-delete-data'] if purge else ['--retain-data']))
+        engine('uninstall', *(['--delete-data', '--confirm-delete-data'] if purge else ['--retain-data']),
+               *(['--keep-guardian'] if keep else []))
         assert not program.exists() and not (state / 'run/server.pid').exists()
         assert not Path(f'/proc/{process}/exe').exists()
         assert state.exists() != purge
@@ -77,9 +88,18 @@ def exercise_personal(bundle, verify):
     verify('after same-identity personal reinstall')
     uninstall(True)
     verify('after first personal purge')
-    assert install() != first
+    second = install(guardian=True)
+    assert second != first
+    agent = guardian_identity()
     verify('after new-identity personal reinstall')
+    uninstall(False, keep=True)
+    assert guardian_identity() == agent
+    verify('while the retained personal Guardian runs alone')
+    assert install(guardian=True) == second and guardian_identity() == agent
+    verify('after personal Guardian handback')
     uninstall(True)
+    assert not Path(f'/proc/{agent[0]}/exe').exists()
+    print('PASS LinuxUser same agent and start time across retention and handback, stopped on final purge')
     verify('after final personal purge')
 
 
