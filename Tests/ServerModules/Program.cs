@@ -1516,7 +1516,11 @@ sealed class NoCertificateStore : RelaxKonOS.Server.Certificate.ICertificateStor
     public Task<System.Net.Security.SslStreamCertificateContext?> LoadKestrelVersionAsync(Guid certificateId, string version, CancellationToken ct,
         string? expectedChainSha256 = null) => throw Missing();
     public Task<(string FullChainPath, string PrivateKeyPath)?> GetNginxPathsAsync(Guid certificateId, CancellationToken ct) => throw Missing();
-    public Task DeleteAsync(Guid certificateId, CancellationToken ct) => throw Missing();
+    public Task<RelaxKonOS.Protocol.Certificates.CertificateDeletionReviewDto?> ReviewDeletionAsync(
+        RelaxKonOS.Server.Certificate.StoredCertificate expected, RelaxKonOS.Server.Certificate.KestrelCertificateSelectorSnapshot selector,
+        CancellationToken ct) => throw Missing();
+    public Task DeleteAsync(RelaxKonOS.Server.Certificate.StoredCertificate expected, string revision,
+        Func<RelaxKonOS.Server.Certificate.KestrelCertificateSelectorSnapshot> selector, CancellationToken ct) => throw Missing();
 }
 
 /// <summary>Stands in for the Core-owned web server manager so the module routes can be mapped.</summary>
