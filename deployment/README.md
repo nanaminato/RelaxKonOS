@@ -124,6 +124,8 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 Windows 个人版移除专属 Helper 时只清理受保护的 `payload`、`payload.previous`、`module-host` 和 `helper.json`。保留数据和清空平台数据均保留 `%ProgramFiles%\RelaxKonOS-Personal\<SID>` 下的 `webserver`、`runtimes` 与其他同级内容。仅当目录为空时删除 SID 目录。程序子树内发现重解析点时拒绝清理。保留目录不表示 Helper 仍在运行，须按服务、程序与配置分别核实。
 
+在无 RelaxKonOS 服务的隔离 Windows 11 虚拟机，用管理员 PowerShell 7.5 或更高版本运行 [专属 Helper 文件保留验收](../Tests/Deployment/WindowsPersonalHelperAcceptance.ps1) 的 `-Bundle <已核对摘要的整包解压根目录> -ConfirmMachineChanges`。脚本创建一次性本地普通账号和配置目录，在该 SID 下安装实际服务，两次安装、移除并核对保留文件，最后清理测试样本和账号。它直接调用已提权的脚本，不覆盖桌面 UAC 或 Server 停服。
+
 Windows 个人版在交接业务授权时，由卸载引擎核对运行记录中的可执行文件和启动时间，保留进程句柄后通知当前用户的 Server 正常退出。30 秒内未确认退出码为 0 时，保留运行记录并中止后续步骤。再次操作前先核对运行状态和删除回执。
 
 在隔离的 Windows x64 虚拟机上，可以用 PowerShell 7.5 或更高版本运行 [个人版跨进程测试](../Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1)。用 `-Bundle` 指向解压后的 Windows Server 包根目录，`-Bin` 指向同一代码版本的 Server.Tests Release 输出目录。测试用临时主库和三份加密备份，分别用 PowerShell 7 和 Windows PowerShell 发出停服信号。核对书签、历史和两份定义备份的回执顺序、剩余密文及授权重放。测试替代了机器级操作，仍须在非提权桌面另验个人版安装、专属 Helper 和重装。
