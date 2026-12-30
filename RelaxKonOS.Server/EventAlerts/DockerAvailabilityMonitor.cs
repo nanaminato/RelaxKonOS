@@ -27,6 +27,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
 
     internal Probe Info { get; } = new("docker-info.lock", () => options.DockerApiProbeEnabled, api.EngineInfo);
     internal Probe Inventory { get; } = new("docker-inventory.lock", () => options.DockerInventoryProbeEnabled, api.Inventory);
+    internal Probe Version { get; } = new("docker-version.lock", () => options.DockerVersionProbeEnabled, api.Version);
     internal Probe NetworkInspect { get; } = new("docker-network-inspect.lock",
         () => options.DockerNetworkInspectProbeEnabled, api.NetworkInspect);
 
@@ -63,7 +64,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         }
     }
 
-    internal Task DrainAsync() => Task.WhenAll(Info.Pending, Inventory.Pending, NetworkInspect.Pending);
+    internal Task DrainAsync() => Task.WhenAll(Info.Pending, Inventory.Pending, Version.Pending, NetworkInspect.Pending);
 
     // Confirm and record only under the same host generation that started the read.
     internal delegate Task OwnershipGuard(Func<CancellationToken, Task> commit, CancellationToken ct);
@@ -71,6 +72,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     internal void ScheduleLocalProbes(DockerServiceSample? sample, CancellationToken ct, OwnershipGuard? guard = null)
     {
         _ = ScheduleProbe(Info, sample, LocalDockerInventoryReader.ProbeLocalInfoAsync, SampleAsync, ct, guard);
+        _ = ScheduleProbe(Version, sample, LocalDockerInventoryReader.ProbeLocalVersionAsync, SampleAsync, ct, guard);
         _ = ScheduleProbe(NetworkInspect, sample, LocalDockerInventoryReader.ProbeLocalNetworkInspectAsync, SampleAsync, ct, guard);
         _ = ScheduleProbe(Inventory, sample, token => LocalDockerInventoryReader.ProbeLocalInventoryAsync(token,
             StillOwnerAsync), SampleAsync, ct, guard);

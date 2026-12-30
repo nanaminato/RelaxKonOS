@@ -83,6 +83,21 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     internal static Task<bool?> ProbeLocalInfoAsync(CancellationToken ct) =>
         ProbeLocalAsync("info", row => !string.IsNullOrWhiteSpace(Text(row, "ID")), ct);
 
+    internal static Task<bool?> ProbeLocalVersionAsync(CancellationToken ct) =>
+        ProbeLocalAsync("version", IsEngineVersion, ct);
+
+    internal static bool IsEngineVersion(JsonElement row)
+    {
+        if (row.ValueKind != JsonValueKind.Object ||
+            !row.TryGetProperty("Version", out var version) || version.ValueKind != JsonValueKind.String ||
+            version.GetString() is not { Length: > 0 and <= 128 } value ||
+            string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) ||
+            !row.TryGetProperty("ApiVersion", out var api) || api.ValueKind != JsonValueKind.String ||
+            api.GetString() is not { Length: > 0 and <= 16 } number) return false;
+        return Version.TryParse(number, out var parsed) && parsed.Major > 0 && parsed.Build == -1 &&
+            parsed.ToString(2) == number;
+    }
+
     // The built-in null network needs no user-selected ID, container details or /info request.
     internal static Task<bool?> ProbeLocalNetworkInspectAsync(CancellationToken ct) =>
         ProbeLocalAsync("networks/none", IsNullNetwork, ct);

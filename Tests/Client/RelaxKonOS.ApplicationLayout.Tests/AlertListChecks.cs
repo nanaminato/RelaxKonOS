@@ -42,10 +42,16 @@ internal static class AlertListChecks
             var strings = EventAlertCenterApp.ReadStrings(locale);
             var timeout = new ServerAlert(Guid.NewGuid(), "Error", "docker.api_timeout", "docker.api_timeout", "Open", 1, last);
             var inventory = new ServerAlert(Guid.NewGuid(), "Error", "docker.inventory_timeout", "docker.inventory_timeout", "Open", 1, last);
+            var version = new ServerAlert(Guid.NewGuid(), "Error", "docker.version_timeout", "docker.version_timeout", "Open", 1, last);
             var network = new ServerAlert(Guid.NewGuid(), "Error", "docker.network_inspect_timeout", "docker.network_inspect_timeout", "Open", 1, last);
             var stopped = new ServerAlert(Guid.NewGuid(), "Error", "docker.engine_unavailable", "docker.engine_unavailable", "Open", 1, last);
             view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded,
-                new ServerAlertsSnapshot(4, 0, 0, [timeout, inventory, network, stopped])), strings);
+                new ServerAlertsSnapshot(5, 0, 0, [timeout, inventory, network, version, stopped])), strings);
+            var versionLabel = strings["alert.docker.version_timeout"];
+            view.Filter.Text = versionLabel;
+            Pump();
+            if (view.Rows.ItemCount != 1 || !view.Rows.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == versionLabel))
+                throw new Exception($"Docker version timeout was not distinct in {locale}.");
             var networkLabel = strings["alert.docker.network_inspect_timeout"];
             view.Filter.Text = networkLabel;
             Pump();

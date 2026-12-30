@@ -19,6 +19,14 @@ internal static class DockerInventoryWireChecks
         }
         catch (NotSupportedException) { }
 
+        var version = new { Version = "28.5.0-ce", ApiVersion = "1.51" };
+        foreach (var item in new[] { version, version with { Version = " " }, version with { Version = "bad\ntext" },
+                     version with { ApiVersion = "1.2.3" }, version with { ApiVersion = "01.42" }, version with { ApiVersion = "v1" } })
+            TestAssert.Assert(LocalDockerInventoryReader.IsEngineVersion(JsonSerializer.SerializeToElement(item)) ==
+                (item == version), "Unexpected version response accepted.");
+        TestAssert.Assert(!LocalDockerInventoryReader.IsEngineVersion(JsonSerializer.SerializeToElement(new { Version = "1" })),
+            "An incomplete Engine response cannot prove recovery.");
+
         var none = new { Id = new string('d', 64), Name = "none", Driver = "null", Scope = "local" };
         foreach (var network in new[] { none, none with { Name = "other" }, none with { Driver = "bridge" },
                      none with { Scope = "swarm" }, none with { Id = "short" }, none with { Id = new string('g', 64) } })

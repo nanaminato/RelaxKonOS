@@ -683,6 +683,33 @@ internal static class EventAlertChecks
         TestAssert.Assert(await NetworkEvents() == 2, "New execution owner did not resolve inspection.");
         Console.WriteLine("PASS Network inspection opt-in, baseline, separate lease, generation guard and handoff.");
 
+        async Task<int> VersionEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
+            "docker.version_timeout", null, null, default)).Items.Count;
+        var versionCalls = 0;
+        var stalled = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool?> ReadVersion(CancellationToken _) { versionCalls++; return stalled.Task; }
+        await docker.ScheduleProbe(docker.Version, activeSample, ReadVersion, Confirm, default);
+        TestAssert.Assert(versionCalls == 0, "Version monitoring must be explicitly enabled.");
+        dockerOptions.DockerVersionProbeEnabled = true;
+        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+        TestAssert.Assert(await VersionEvents() == 0, "Timeout before version baseline.");
+        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var pendingVersion = docker.ScheduleProbe(docker.Version, activeSample, ReadVersion, Confirm, default);
+        await standby.ScheduleProbe(standby.Version, activeSample, ReadVersion, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
+        TestAssert.Assert(versionCalls == 1 && !docker.DrainAsync().IsCompleted, "Version lease or drain failed.");
+        stalled.SetResult(false);
+        await pendingVersion;
+        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default,
+            (_, _) => Task.CompletedTask);
+        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true),
+            _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 181 }), default);
+        TestAssert.Assert(await VersionEvents() == 1 && await NetworkEvents() == 2 &&
+            await InventoryEvents() == 4 && await ApiEvents() == 4, "Invalid or unrelated version recovery.");
+        await standby.ScheduleProbe(standby.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        TestAssert.Assert(await VersionEvents() == 2, "Version handoff failed.");
+        Console.WriteLine("PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.");
+
         // Move only the fixture's checkpoint. No change to the system clock.
         void ShiftCheckpoint(string source, string time)
         {

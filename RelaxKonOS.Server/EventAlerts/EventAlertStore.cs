@@ -83,6 +83,7 @@ public sealed class EventAlertStore
                 : request.Definition == EventAlertCatalog.DockerEngineUnavailable ? "docker-heartbeat"
                 : request.Definition == EventAlertCatalog.DockerApiTimeout ? "docker-api"
                 : request.Definition == EventAlertCatalog.DockerInventoryTimeout ? "docker-inventory"
+                : request.Definition == EventAlertCatalog.DockerVersionTimeout ? "docker-version"
                 : request.Definition == EventAlertCatalog.DockerNetworkInspectTimeout ? "docker-network-inspect" : null;
             if (heartbeat != null && !await ChangeAvailabilityAsync(connection, transaction, heartbeat, request, ct))
             {

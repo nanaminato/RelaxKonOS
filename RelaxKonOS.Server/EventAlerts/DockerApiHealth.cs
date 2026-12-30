@@ -10,6 +10,8 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
     internal Observation EngineInfo { get; } = new(store, instance, logger, EventAlertCatalog.DockerApiTimeout, "docker.api_recovered");
     internal Observation Inventory { get; } = new(store, instance, logger, EventAlertCatalog.DockerInventoryTimeout, "docker.inventory_recovered");
 
+    internal Observation Version { get; } = new(store, instance, logger,
+        EventAlertCatalog.DockerVersionTimeout, "docker.version_recovered");
     internal Observation NetworkInspect { get; } = new(store, instance, logger,
         EventAlertCatalog.DockerNetworkInspectTimeout, "docker.network_inspect_recovered");
 
