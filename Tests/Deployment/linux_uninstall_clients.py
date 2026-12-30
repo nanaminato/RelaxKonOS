@@ -1,6 +1,7 @@
 """Drive one Linux system uninstall handoff through the operator's SSH session."""
 from contextlib import ExitStack
 import hashlib
+import os
 from pathlib import Path
 import re
 import runpy
@@ -16,6 +17,24 @@ import time
 def require(ok, message):
     if not ok:
         raise RuntimeError(message)
+
+
+def reserve_tablet(stack, directory=None):
+    # A second am instrument for the same package kills the first test, even on a
+    # different ADB transport. Use a kernel lock, released if the runner dies.
+    root = directory or Path(__file__).resolve().parents[2] / "artifacts" / "android-handoff"
+    root.mkdir(parents=True, exist_ok=True)
+    handle = stack.enter_context((root / "physical-tablet.lock").open("a+b"))
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        raise RuntimeError("Cannot reserve the tablet for an exclusive handoff") from error
 
 
 def android_target(device, kind):
@@ -213,6 +232,8 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             raise RuntimeError("Missing fixture marker " + leaf)
 
         try:
+            if tablet_transport is not None:
+                reserve_tablet(stack)
             info = wait_for("login", 220)
             require(info.st_uid == directory.st_uid and stat.S_IMODE(info.st_mode) == 0o600, "Unsafe login file")
             with sftp.open(root + "/login", "rb") as login:

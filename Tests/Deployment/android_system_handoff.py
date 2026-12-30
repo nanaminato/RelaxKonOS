@@ -101,7 +101,7 @@ def run(args, *, session_check=None):
            "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes", "-T"]
 
     if not desktop:
-        from linux_uninstall_clients import android_target
+        from linux_uninstall_clients import android_target, reserve_tablet
         endpoint = args.tablet_transport if args.tablet_transport is not None else args.device
         adb, android, instrumentation, extras = android_target(endpoint, args.kind)
 
@@ -156,6 +156,9 @@ try {
 try {""".replace("HELPER", helper), 1)
     encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
     with ExitStack() as stack:
+        if not desktop and args.tablet_transport is not None:
+            reserve_tablet(stack)
+
         def child(command):
             p = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 

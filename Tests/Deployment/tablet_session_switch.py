@@ -3,7 +3,7 @@ from contextlib import ExitStack
 import secrets
 import threading
 
-from linux_uninstall_clients import android_target, instrument, require
+from linux_uninstall_clients import android_target, instrument, require, reserve_tablet
 
 
 class TabletSessionCheck:
@@ -44,6 +44,7 @@ class TabletSessionCheck:
         adb, android, runner, extras = android_target(self.transport, "certificate")
         name = "rk-session-" + secrets.token_hex(16)
         with ExitStack() as stack:
+            reserve_tablet(stack)
             local = android("forward", "tcp:0", "localabstract:" + name)
             require(local.isdigit() and 1024 <= int(local) <= 65535, "Missing Android control socket")
             stack.callback(android, "forward", "--remove", "tcp:" + local)

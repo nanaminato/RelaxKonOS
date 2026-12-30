@@ -2,10 +2,12 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, redirect_stdout
 from io import BytesIO, StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from linux_uninstall_clients import android_client, android_target
+from linux_uninstall_clients import android_client, android_target, reserve_tablet
 from tablet_session_switch import TabletSessionCheck
 
 
@@ -33,7 +35,7 @@ def check_joint_session():
         return "55600" if args[0] == "forward" else ""
 
     steps = BytesIO(b"LINUX\nREVOKED\nWINDOWS\nRECONNECTED\nDONE\n")
-    with patch("tablet_session_switch.android_target", return_value=([], android, "runner", [])), \
+    with patch("tablet_session_switch.reserve_tablet"), patch("tablet_session_switch.android_target", return_value=([], android, "runner", [])), \
             patch("tablet_session_switch.instrument", return_value=(steps, sent.append, lambda: None)), \
             redirect_stdout(StringIO()) as output, ThreadPoolExecutor(2) as pool:
         win = pool.submit(check.windows, 5012, b"win", b"pin2 ids2", b"private-two")
@@ -83,7 +85,24 @@ def check_tablet_compose():
     print("PASS tablet Compose Linux TLS relay, private framing and scoped cleanup")
 
 
+def check_exclusive_tablet():
+    with TemporaryDirectory() as directory:
+        with ExitStack() as first:
+            reserve_tablet(first, Path(directory))
+            with ExitStack() as second:
+                try:
+                    reserve_tablet(second, Path(directory))
+                except RuntimeError as error:
+                    assert "exclusive handoff" in str(error)
+                else:
+                    raise AssertionError("Concurrent instrumentation could interrupt the first handoff")
+        with ExitStack() as released:
+            reserve_tablet(released, Path(directory))
+    print("PASS physical tablet exclusive reservation and release")
+
+
 def main():
+    check_exclusive_tablet()
     check_joint_session()
     check_tablet_compose()
     adb, _, runner, flags = target(7)
