@@ -72,7 +72,7 @@ def compose_checks(batch, desktop):
                       "replay of either Compose grant refused") if batch else ("stage 6 removed one Compose source",))
 
 
-def run(args):
+def run(args, *, session_check=None):
     desktop = args.desktop
     cert_batch = args.kind == "certificate-batch"
     batch = cert_batch or args.kind in ("compose-batch", "backup-batch")
@@ -244,6 +244,10 @@ try {""".replace("HELPER", helper), 1)
         else:
             raise RuntimeError("No health response")
 
+        if session_check is not None:
+            require(cert_batch and desktop, "Expected the desktop certificate pair")
+            session_check.windows(port, user.encode(), f"{owner} {record}".encode(), password.encode())
+
         if desktop:
             from linux_uninstall_clients import desktop_client
             if cert_batch:
@@ -274,6 +278,8 @@ try {""".replace("HELPER", helper), 1)
             checks = CERTIFICATE_BATCH_CHECKS if cert_batch else backup_checks(True) if backup_case else compose_checks(True, True)
             require(all(any(prefix in line for line in passed) for prefix in checks),
                     "Missing Windows desktop evidence")
+            if session_check is not None:
+                session_check.assert_passed()
             return
 
         if tls_case:

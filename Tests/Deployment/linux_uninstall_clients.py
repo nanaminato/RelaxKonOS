@@ -79,12 +79,19 @@ def android_client(stack, device, port, target, password, kind):
     else:
         case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest#linuxSystem"
         pipe = "composePipe"
+    timeout = 160 if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90
+    stream, send, finish = instrument(stack, adb, android, runner, extras, case, pipe, name, local, timeout)
+    send(str(port).encode() + b" " + target + b" " + password + b"\n")
+    return stream, send, finish
+
+
+def instrument(stack, adb, android, runner, extras, case, pipe, name, local, timeout):
     process = subprocess.Popen(adb + ["shell", "am", "instrument", "-w", "-r", *extras, "-e", "class", case,
                                  "-e", pipe, name, runner], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def report_frames(report):
         # A UI failure can include the complete text tree. Emit only source line numbers.
-        frames = re.findall(rb"((?:Catalog|Backup|Compose|Certificate|Inbound|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel)\.kt:(\d+)", report)
+        frames = re.findall(rb"((?:Catalog|Backup|Compose|Certificate|Inbound|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel|CrossHostSessionTest)\.kt:(\d+)", report)
         if frames:
             print("FAIL Android test frames", [(name.decode("ascii"), int(line)) for name, line in frames[:6]], flush=True)
 
@@ -118,8 +125,7 @@ def android_client(stack, device, port, target, password, kind):
         raise RuntimeError("Missing private Android test socket")
     stack.callback(sock.close)
     stack.callback(stream.close)
-    sock.settimeout(160 if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90)
-    sock.sendall(str(port).encode() + b" " + target + b" " + password + b"\n")
+    sock.settimeout(timeout)
 
     def finish():
         nonlocal finished
@@ -175,7 +181,7 @@ def desktop_client(stack, assembly, port, target, password, kind, *, account=b"r
     return process.stdout, send, finish
 
 
-def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transport=None):
+def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transport=None, session_check=None):
     """boot is the running isolated boot future. The caller owns its private root."""
     require(kind in ("compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
             or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
@@ -232,6 +238,9 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             relay.daemon_threads = True
             threading.Thread(target=relay.serve_forever, daemon=True).start()
             stack.callback(relay.shutdown)
+            if session_check is not None:
+                require(kind == "certificate" and desktop and b"," in target, "Expected the desktop certificate pair")
+                session_check.linux(relay.server_address[1], target, password)
             client = android_client if device else desktop_client
             login_target = b"rktest " + target if kind == "backup" and not device else target
             stream, send, finish = client(stack, device or desktop, relay.server_address[1], login_target, password, kind)
@@ -317,3 +326,5 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
                 pass
             raise
     print("PASS temporary client transport and SSH loopback relay closed")
+    if session_check is not None:
+        session_check.assert_passed()

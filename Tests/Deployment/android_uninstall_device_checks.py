@@ -1,10 +1,12 @@
 """Check handoff runner isolation without contacting an Android device."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
-from io import StringIO
+from io import BytesIO, StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from linux_uninstall_clients import android_target
+from tablet_session_switch import TabletSessionCheck
 
 
 def target(device, *, hardware=True, package=None, model="SM-X510", user="0", kind="certificate"):
@@ -20,7 +22,49 @@ def target(device, *, hardware=True, package=None, model="SM-X510", user="0", ki
         return android_target(device, kind)
 
 
+def check_joint_session():
+    # A second fixture must never open the channel before both verified identities are present.
+    check = TabletSessionCheck(7)
+    commands = []
+    sent = []
+
+    def android(*args):
+        commands.append(args)
+        return "55600" if args[0] == "forward" else ""
+
+    steps = BytesIO(b"LINUX\nREVOKED\nWINDOWS\nRECONNECTED\nDONE\n")
+    with patch("tablet_session_switch.android_target", return_value=([], android, "runner", [])), \
+            patch("tablet_session_switch.instrument", return_value=(steps, sent.append, lambda: None)), \
+            redirect_stdout(StringIO()) as output, ThreadPoolExecutor(2) as pool:
+        win = pool.submit(check.windows, 5012, b"win", b"pin2 ids2", b"private-two")
+        assert check.windows_ready.wait(2) and not commands
+        pool.submit(check.linux, 5011, b"pin1 ids1", b"private-one").result(3)
+        win.result(3)
+    check.assert_passed()
+    assert check.first is None and check.second is None and "private-one" not in output.getvalue()
+    assert sent == [b"5011 rktest pin1 ids1 private-one\n", b"5012 win pin2 ids2 private-two\n"]
+    assert commands[-3:] == [("reverse", "--remove", "tcp:5012"), ("reverse", "--remove", "tcp:5011"),
+                             ("forward", "--remove", "tcp:55600")]
+    print("PASS dual-host barrier, private order and scoped transport cleanup")
+
+    check = TabletSessionCheck(7)
+    with patch.object(check, "_check", side_effect=RuntimeError("private-one")), \
+            redirect_stdout(StringIO()) as output, ThreadPoolExecutor(2) as pool:
+        win = pool.submit(check.windows, 5012, b"win", b"pin2 ids2", b"private-two")
+        pool.submit(check.linux, 5011, b"pin1 ids1", b"private-one").result(3)
+        win.result(3)
+    assert check.first is None and check.second is None and "private-one" not in output.getvalue()
+    try:
+        check.assert_passed()
+    except RuntimeError as error:
+        assert str(error) == "Tablet session verification failed"
+    else:
+        raise AssertionError("Tablet failure was lost")
+    print("PASS failed tablet check releases desktop teardowns and remains a failure")
+
+
 def main():
+    check_joint_session()
     adb, _, runner, flags = target(7)
     assert adb == ["adb", "-t", "7"] and ".tablet.test/" in runner
     assert flags == ["--user", "0", "-e", "tabletReview", "true"]

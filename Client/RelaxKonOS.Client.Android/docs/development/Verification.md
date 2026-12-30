@@ -157,6 +157,15 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 
 对 [交接驱动](../../../../Tests/Server/drive_nginx_handoff.py) 的 `exercise` 传入 `device=None`、`tablet_transport` 为本次连接的 ADB 传输编号，以及相应场景参数。驱动用 `adb reverse --no-rebind tcp:0` 建立临时连接，仅使用回环地址和私有测试服务。凭据通过应用专属临时文件交接。测试退出时核对会话已注销，并确认本次映射移除，其他映射未变。模拟器仍使用专用模拟器包与宿主地址。数据库用例需要能显示 Compose 工作区，防火墙用例只调用生产仓库。
 
+### 实体平板跨主机登录与重连
+
+[跨主机测试](../../../../Tests/Deployment/tablet_session_switch.py)使用当前构建的专用平板包，在两个一次性系统版之间核对会话隔离。准备 Ubuntu 私有系统和 Windows 隔离虚拟机，各自运行双证书的桌面验收。两个测试都必须允许完成保留卸载、重装及最终清空。平板不签发卸载授权。
+
+1. 依照本节上方的构建和安装要求准备空闲的 SM-X510。核对 APK 摘要、当前主用户和 ADB 传输编号。两台测试服务器须具有不同安装身份、不同的 TLS 叶指纹和互不重叠的证书 ID。
+2. 在同一 Python 进程内构建一个 `TabletSessionCheck(transport)`。先启动 Windows 驱动，等到 `check.windows_ready` 就绪再启动 Ubuntu 私有系统，以免占用 Linux 临时通道的等待时间。用两个工作线程分别调用 Linux 的 `linux_uninstall_clients.exercise(..., kind="certificate", desktop=assembly, session_check=check)` 和 Windows 的 `android_system_handoff.run(args, session_check=check)`。Linux 使用 `--certificate-batch-desktop`，Windows 设置 `args.kind="certificate-batch"` 和 `args.desktop=assembly`。两个驱动在原有核验后等待对方就绪，私有通道中的密码和一次性授权不得打印或用命令行传入。
+3. `CrossHostSessionTest.switchHosts` 核对两张叶证书，登录 Ubuntu，注销后以原令牌读清单。收到 401 后，先登录 Windows，再将旧响应交还给会话层。检查原请求只调用一次。另将 Windows 的有效响应延迟到重新登录 Ubuntu 后返回，确认旧结果被丢弃，重新登录有独立实例，续期后读到 Ubuntu 的清单。
+4. 平板注销、关闭临时转发后两边各自继续桌面验收。平板断言失败时两边仍独立完成桌面交接和清理，并在结束前分别调用 `check.assert_passed()` 报错。复核两边重装回执和测试安装清理，最后只移除本次专用平板包。测试覆盖主动注销与真实服务端拒绝，未模拟物理断网。
+
 ### 在实体平板上交接证书和入站卸载授权
 
 使用上述独立的平板包和主用户。选择空闲、已解锁的 SM-X510，核对当前 ADB 传输编号。只在一次性测试包中信任临时证书。测试前确认目标包未安装，安装时指定 `--user 0`，测试后核对本次 APK 的身份并只移除本次安装的两个包。禁止清空其他测试包或日常客户端。
