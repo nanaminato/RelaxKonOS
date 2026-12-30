@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -154,6 +155,8 @@ sys.exit(66 if failed else 0)
                      "Requires Linux user namespaces and bubblewrap")
 class RetainedComponentChecks(unittest.TestCase):
     def setUp(self):
+        # Model default system directories consistently even under an SSH account with umask 002.
+        self.addCleanup(os.umask, os.umask(0o022))
         temp = tempfile.TemporaryDirectory(prefix="rk-retain-")
         self.addCleanup(temp.cleanup)
         self.root = root = Path(temp.name) / "case"
@@ -163,9 +166,6 @@ class RetainedComponentChecks(unittest.TestCase):
         for path in ("etc/relaxkonos/proxy", "etc/systemd/system", "data/guardian", "data/server",
                      "program/versions/1/server", "program/versions/1/guardian", "var/lib"):
             (root / path).mkdir(parents=True)
-        # The uninstaller requires root-only writes here even when the SSH user's umask is 002.
-        for folder in (root / "var", root / "var/lib"):
-            folder.chmod(0o755)
         (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\nrelaxkonos-server:x:0:0::/case/data:/bin/false\n")
         (root / "etc/group").write_text("root:x:0:\n")
         self.installation = "rki-" + uuid.uuid4().hex
