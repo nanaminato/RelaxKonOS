@@ -645,7 +645,7 @@ Linux 系统版的默认受管目录及 Windows 两种模式下要求 `WebServer
 | POST | `/api/v1.0/webservers/operations/{operationId}/cancel` | — | WebServerOperationDto | 控制者 |
 | POST | `/api/v1.0/webservers/operations/{operationId}/compensate-integration` 和同级 `compensate-webroot` | IntegrateWebServerRequest | WebServerOperationDto | 控制者 + 明确确认 + 原实例 NginxConfigurationWrite |
 
-站点变更在写入锁内比较原版本，冲突返回 409，不能静默覆盖；完整时间精度必须保留。原生变更按操作 ID 回查。受管发布的评审必须携带服务端签发的 `operationId`，提交原样带回，成功响应返回同一编号。列表必含可空的 `pendingOperationId`。失联后只查原编号和当前配置。回执四个必填字段为 `operationId`、`outcome`、`withdrawn`、`updatedAt`，仅已提交的保存操作返回非空时间。状态为 `inProgress`、`committed`、`unconfirmed` 或 `acknowledged`。只有未确认结果可用 `confirmed=true` 和当前 `expectedRevision` 解除写入限制，重复确认同一修订可回读，历史结果仍未知。Web 长任务目前只有按 ID 查询接口，没有集合或按请求键查找接口。共享执行与补偿细节见 [Web Server 设计](../applications/RelaxKonOS.WebServerManager.Design.md#23-api-建议)。
+站点变更在写入锁内比较原版本，冲突返回 409，不能静默覆盖；完整时间精度必须保留。原生变更按操作 ID 回查。受管发布的评审必须携带服务端签发的 `operationId`，提交原样带回，成功响应返回同一编号。列表必含可空的 `pendingOperationId`。失联后只查原编号和当前配置。回执四个必填字段为 `operationId`、`outcome`、`withdrawn`、`updatedAt`，仅已提交的保存操作返回非空时间。状态为 `inProgress`、`committed`、`unconfirmed` 或 `acknowledged`。只有未确认结果可用 `confirmed=true` 和当前 `expectedRevision` 解除写入限制，重复确认同一修订可回读，历史结果仍未知。Linux 发行版服务若已派发重载但没有终态，先由宿主管理员停服并核对配置与记录。确认时 Helper 必须能封存原操作号，Core 随后再次检查修订和权限。无法核实时保持待核实，返回 409，禁止重发原发布请求。Web 长任务目前只有按 ID 查询接口，没有集合或按请求键查找接口。共享执行与补偿细节见 [Web Server 设计](../applications/RelaxKonOS.WebServerManager.Design.md#23-api-建议)。
 
 ### 注册表（Registry）
 

@@ -429,6 +429,7 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.NginxTrackedLifecycle => await RunTrackedNginxLifecycleAsync(request.OperationId, request.NginxServiceAction),
                 PrivilegedOperationKind.NginxReloadReceipt => QueryNginxServiceReceipt(request.OperationId, request.NginxServiceAction),
                 PrivilegedOperationKind.NginxRetireReloadReceipt => RetireNginxReloadReceipt(request.OperationId),
+                PrivilegedOperationKind.NginxSealPublicationReload => await SealNginxPublicationReloadAsync(request),
                 PrivilegedOperationKind.NginxServiceIdle => await ConfirmNginxServiceIdleAsync(),
                 PrivilegedOperationKind.NginxFirstWebsiteCheck => await CheckNginxFirstWebsiteAsync(),
                 PrivilegedOperationKind.NginxPackageInstall => await InstallNginxPackageAsync(request.PackageVersion),

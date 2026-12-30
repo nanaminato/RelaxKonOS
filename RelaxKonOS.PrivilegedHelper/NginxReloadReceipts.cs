@@ -16,13 +16,15 @@ public static partial class PrivilegedOperationExecutor
     {
         if (!OperatingSystem.IsLinux()) return Fail(69, PrivilegedProblemCode.UnsupportedOperation, "Linux is required");
         if (!NginxServiceGate.Wait(0)) return UnknownReload();
-        try
-        {
-            var jobs = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl",
-                ["list-jobs", "--no-legend", "--no-pager", "nginx.service"], "Nginx service jobs could not be read");
-            return jobs is { Success: true, OutputBase64: "" } ? new PrivilegedOperationResult(true) : UnknownReload();
-        }
+        try { return await CheckNginxJobsAsync(); }
         finally { NginxServiceGate.Release(); }
+    }
+
+    private static async Task<PrivilegedOperationResult> CheckNginxJobsAsync()
+    {
+        var jobs = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl",
+            ["list-jobs", "--no-legend", "--no-pager", "nginx.service"], "Nginx service jobs could not be read");
+        return jobs is { Success: true, OutputBase64: "" } ? new PrivilegedOperationResult(true) : UnknownReload();
     }
 
     private static Task<PrivilegedOperationResult> RunTrackedNginxLifecycleAsync(Guid? operationId, NginxSystemServiceAction? action) =>
@@ -35,12 +37,10 @@ public static partial class PrivilegedOperationExecutor
         if (!OperatingSystem.IsLinux()) return Fail(69, PrivilegedProblemCode.UnsupportedOperation, "Linux is required");
         if (operationId is not Guid id || id == Guid.Empty) return Fail(65, PrivilegedProblemCode.InvalidRequest, "A Nginx operation ID is required");
         var path = ReloadReceiptPath(id);
+        await NginxServiceGate.WaitAsync();
         try
         {
-            RuntimeSourceStore.RequireNoLinks(NginxReloadReceiptDirectory);
-            Directory.CreateDirectory(NginxReloadReceiptDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            RequireProtectedReloadPath(NginxReloadReceiptDirectory);
-            LinuxDirectorySync.Flush(Path.GetDirectoryName(NginxReloadReceiptDirectory)!);
+            EnsureNginxReceiptDirectory();
             try { WriteReloadRecord(path, new NginxReloadRecord(id, false, Action: action), overwrite: false); }
             catch (IOException) when (File.Exists(path))
             {
@@ -48,27 +48,78 @@ public static partial class PrivilegedOperationExecutor
                 return AsExecutionResult(QueryNginxServiceReceipt(id, action));
             }
 
-            await NginxServiceGate.WaitAsync();
-            try
+            if (action is NginxSystemServiceAction.Start or NginxSystemServiceAction.Restart)
             {
-                if (action is NginxSystemServiceAction.Start or NginxSystemServiceAction.Restart)
-                {
-                    var enabled = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", ["enable", "nginx.service"], "Nginx enable failed");
-                    if (!enabled.Success) return UnknownReload();
-                }
-                var command = action?.ToString().ToLowerInvariant() ?? "reload";
-                var result = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", [command, "nginx.service"], "Nginx service job failed");
-                // Only systemctl's result for the specific job is terminal evidence.
-                if (!result.Success && !IsConfirmedServiceFailure(result)) return UnknownReload();
-                WriteReloadRecord(path, new NginxReloadRecord(id, true, Failed: !result.Success, Action: action), overwrite: true);
-                return AsExecutionResult(new PrivilegedOperationResult(true, NginxReloadReceipt: new NginxNativeReloadReceipt(id, result.Success)));
+                var enabled = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", ["enable", "nginx.service"], "Nginx enable failed");
+                if (!enabled.Success) return UnknownReload();
             }
-            finally { NginxServiceGate.Release(); }
+            var command = action?.ToString().ToLowerInvariant() ?? "reload";
+            var result = await RunFixedCommandWithOutputAsync("/usr/bin/systemctl", [command, "nginx.service"], "Nginx service job failed");
+            // Only systemctl's result for the specific job is terminal evidence.
+            if (!result.Success && !IsConfirmedServiceFailure(result)) return UnknownReload();
+            WriteReloadRecord(path, new NginxReloadRecord(id, true, Failed: !result.Success, Action: action), overwrite: true);
+            return AsExecutionResult(new PrivilegedOperationResult(true, NginxReloadReceipt: new NginxNativeReloadReceipt(id, result.Success)));
         }
         catch (Exception error) when (ReloadRecordError(error))
         {
             return UnknownReload();
         }
+        finally { NginxServiceGate.Release(); }
+    }
+
+    [SupportedOSPlatform("linux")]
+    private static void EnsureNginxReceiptDirectory()
+    {
+        RuntimeSourceStore.RequireNoLinks(NginxReloadReceiptDirectory);
+        Directory.CreateDirectory(NginxReloadReceiptDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        RequireProtectedReloadPath(NginxReloadReceiptDirectory);
+        LinuxDirectorySync.Flush(Path.GetDirectoryName(NginxReloadReceiptDirectory)!);
+    }
+
+    // Explicit acknowledgement of an unresolved reviewed publication only.
+    // Serialize even a missing-ID seal with admission. A delayed request then
+    // observes the permanent marker and can never submit a systemd job.
+    private static async Task<PrivilegedOperationResult> SealNginxPublicationReloadAsync(PrivilegedOperationRequest request)
+    {
+        if (!OperatingSystem.IsLinux() || request.OperationId is not { } id || id == Guid.Empty ||
+            request != new PrivilegedOperationRequest(PrivilegedOperationKind.NginxSealPublicationReload,
+                OperationId: id, Correlation: request.Correlation))
+            return Fail(65, PrivilegedProblemCode.InvalidRequest, "A publication operation ID is required");
+        if (!NginxServiceGate.Wait(0)) return UnknownReload();
+        try
+        {
+            if (!(await CheckNginxJobsAsync()).Success) return UnknownReload();
+            EnsureNginxReceiptDirectory();
+            var path = ReloadReceiptPath(id);
+            bool missing;
+            try { _ = File.GetAttributes(path); missing = false; }
+            catch (FileNotFoundException) { missing = true; }
+            if (!missing)
+            {
+                RequireProtectedReloadPath(path);
+                if (new FileInfo(path).Length != 0)
+                {
+                    var record = ReadReloadRecord(path);
+                    if (record == null || record.OperationId != id || record.Action != null) return UnknownReload();
+                    if (record.Completed) return QueryNginxServiceReceipt(id, null);
+                    if (record.Failed) return UnknownReload();
+                }
+            }
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            if (await RelaxKonOS.Server.WebServer.Native.NginxLinuxMaster.PackageRunningAsync(timeout.Token) ||
+                !(await CheckNginxJobsAsync()).Success) return UnknownReload();
+            // Preserve an incomplete record as admission evidence. A missing
+            // record gets an empty tombstone, never a fabricated outcome.
+            if (missing) WriteReloadRecord(path, null, overwrite: false);
+            RequireProtectedReloadPath(path);
+            LinuxDirectorySync.Flush(NginxReloadReceiptDirectory);
+            return new PrivilegedOperationResult(true);
+        }
+        catch (Exception error) when (ReloadRecordError(error) || NginxNativeInventory.Unavailable(error))
+        {
+            return UnknownReload();
+        }
+        finally { NginxServiceGate.Release(); }
     }
 
     private static PrivilegedOperationResult QueryNginxServiceReceipt(Guid? operationId, NginxSystemServiceAction? action)

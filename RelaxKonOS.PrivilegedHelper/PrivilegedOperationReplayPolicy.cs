@@ -30,7 +30,7 @@ internal static class PrivilegedOperationReplayPolicy
         or PrivilegedOperationKind.NginxTrackedReload or PrivilegedOperationKind.NginxTrackedLifecycle
         or PrivilegedOperationKind.NginxPublishSite or PrivilegedOperationKind.NginxSiteReceipt
         or PrivilegedOperationKind.NginxReloadReceipt
-        or PrivilegedOperationKind.NginxRetireReloadReceipt
+        or PrivilegedOperationKind.NginxRetireReloadReceipt or PrivilegedOperationKind.NginxSealPublicationReload
         or PrivilegedOperationKind.LinuxSystemProxyApplyTracked or PrivilegedOperationKind.LinuxSystemProxyReceipt
         // FRPC preview and receipt lookup are read-only. Only the apply call consumes
         // the socket replay slot. A retried apply must also pass the native journal.

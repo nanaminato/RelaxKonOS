@@ -130,7 +130,7 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
             or PrivilegedOperationKind.TailscaleLoginReceipt or PrivilegedOperationKind.TailscaleLoginChallenge
             or PrivilegedOperationKind.TailscaleLoginRecoveryRead or PrivilegedOperationKind.TailscaleLoginClose
             or PrivilegedOperationKind.TailscaleLoginRecoveryReceipt => TimeSpan.FromSeconds(50),
-        PrivilegedOperationKind.NginxReloadReceipt or PrivilegedOperationKind.NginxRetireReloadReceipt
+        PrivilegedOperationKind.NginxReloadReceipt or PrivilegedOperationKind.NginxRetireReloadReceipt or PrivilegedOperationKind.NginxSealPublicationReload
             or PrivilegedOperationKind.NginxServiceIdle => TimeSpan.FromSeconds(10),
         PrivilegedOperationKind.ProcessSnapshot or PrivilegedOperationKind.ProcessIcon
             or PrivilegedOperationKind.ProcessTerminate => TimeSpan.FromSeconds(Math.Clamp(options.TimeoutSeconds, 1, 120)),

@@ -56,6 +56,7 @@ internal static partial class NginxNativeChecks
                 "Publication review binds the complete action, target, revision and expiry.");
             await PublicationRecoveryAsync(sandbox.FullName, signed);
             await TrackedPublicationAsync(sandbox.CreateSubdirectory("tracked").FullName, signed);
+            await AcknowledgeKnownReloadAsync(sandbox.CreateSubdirectory("acknowledge").FullName, signed);
             key[0] = 1;
             TestAssert.Assert(signed != Sign(intent), "Changing login invalidates review.");
         }
@@ -85,7 +86,7 @@ internal static partial class NginxNativeChecks
                 !WebServerOperationStore.SettledForPurge(ledger, out _), "Only the initiating scope can see an admitted publication.");
             try
             {
-                await store.AcknowledgePublicationAsync("instance", id, actor, default);
+                await store.AcknowledgePublicationAsync("instance", id, actor, _ => Task.CompletedTask, default);
                 throw new InvalidOperationException("Acknowledged a running publication.");
             }
             catch (NginxWebServerManager.WebServerSiteConflictException) { }
@@ -99,10 +100,10 @@ internal static partial class NginxNativeChecks
                 await store.PendingPublicationAsync("instance", foreign, default) == null &&
                 await store.HasPendingConfigurationBarrierAsync("instance", default) &&
                 !await store.HasPendingConfigurationBarrierAsync("instance", default, observeOnly: true) &&
-                await store.AcknowledgePublicationAsync("instance", id, foreign, default) == null &&
+                await store.AcknowledgePublicationAsync("instance", id, foreign, _ => Task.CompletedTask, default) == null &&
                 !WebServerOperationStore.SettledForPurge(ledger, out _), "Restart fences writes and purge while allowing readback.");
             for (var i = 0; i < 2; ++i)
-                TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", id, actor, default) is { Outcome: "acknowledged" },
+                TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", id, actor, _ => Task.CompletedTask, default) is { Outcome: "acknowledged" },
                     "Acknowledgement remains distinct from a successful write.");
             TestAssert.Assert(!await store.HasPendingConfigurationBarrierAsync("instance", default) &&
                 await store.PendingPublicationAsync("instance", actor, default) == null, "Acknowledged barrier released.");
@@ -235,7 +236,7 @@ internal static partial class NginxNativeChecks
     private sealed class PublicationHelper(Guid id) : IPrivilegedOperationTransport
     {
         internal string Mode = "missing";
-        internal int Retirements;
+        internal int Retirements, Seals;
         internal readonly TaskCompletionSource FirstRetirement = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
@@ -243,7 +244,15 @@ internal static partial class NginxNativeChecks
             if (request.Operation == PrivilegedOperationKind.NginxServiceIdle)
                 return Task.FromResult(new PrivilegedOperationResult(Mode != "busy"));
             TestAssert.Assert(request.OperationId == id, "Wrong publication receipt requested.");
-            if (request.Operation == PrivilegedOperationKind.NginxReloadReceipt)
+            if (request.Operation == PrivilegedOperationKind.NginxSealPublicationReload)
+            {
+                TestAssert.Assert(request == new PrivilegedOperationRequest(PrivilegedOperationKind.NginxSealPublicationReload,
+                    OperationId: id), "Only the original operation identity may be sealed.");
+                Seals++;
+                if (Mode == "busy") return Task.FromResult(new PrivilegedOperationResult(false));
+                if (Mode == "missing") return Task.FromResult(new PrivilegedOperationResult(true));
+            }
+            if (request.Operation is PrivilegedOperationKind.NginxReloadReceipt or PrivilegedOperationKind.NginxSealPublicationReload)
                 return Task.FromResult(Mode == "missing" ? new PrivilegedOperationResult(false)
                     : new PrivilegedOperationResult(true, NginxReloadReceipt: new(Mode == "foreign" ? Guid.NewGuid() : id,
                         Mode != "failed")));
@@ -253,6 +262,54 @@ internal static partial class NginxNativeChecks
             FirstRetirement.TrySetResult();
             return Task.FromResult(new PrivilegedOperationResult(retired));
         }
+    }
+
+    private static async Task AcknowledgeKnownReloadAsync(string root, NginxPublicationReview review)
+    {
+        var host = new TestHostEnvironment(root);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "memory" }).Build();
+        var keys = new EphemeralDataProtectionProvider();
+        var actor = new string('a', 64);
+        var id = review.OperationId;
+        var helper = new PublicationHelper(id) { Mode = "failed" };
+        var leases = new TestResidentBackgroundLeases();
+        WebServerOperationStore Open() => new(host, new HostOperationJournal(host, config),
+            NullLogger<WebServerOperationStore>.Instance, leases, new PrivilegedNginxOperations(helper), publicationKeys: keys);
+        var ledger = Path.Combine(root, "data", "webserver-operations.json");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var checks = 0;
+        Task Revalidate(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            checks++;
+            return Task.CompletedTask;
+        }
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            await store.BeginPublicationAsync("instance", actor, review, default);
+            await store.PreparePublicationAsync(id, new("owned", false, null, new string('c', 64),
+                new string('d', 64), true, null), default);
+            await store.FinishPublicationAsync(id, null);
+            var acknowledged = await store.AcknowledgePublicationAsync("instance", id, actor, Revalidate, deadline.Token);
+            await helper.FirstRetirement.Task.WaitAsync(deadline.Token);
+            TestAssert.Assert(acknowledged is { Outcome: "acknowledged", UpdatedAt: null } &&
+                checks == 1 && helper.Seals == 1 && !WebServerOperationStore.SettledForPurge(ledger, out _),
+                "A known failed reload was promoted to success or allowed premature purge.");
+            await store.StopAsync(deadline.Token);
+        }
+        using (var store = Open())
+        {
+            await store.StartAsync(default);
+            while (Volatile.Read(ref leases.Active) != 0) await Task.Delay(10, deadline.Token);
+            TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", id, actor, Revalidate, deadline.Token)
+                is { Outcome: "acknowledged", UpdatedAt: null } && helper.Retirements == 2 &&
+                checks == 1 && helper.Seals == 1 && WebServerOperationStore.SettledForPurge(ledger, out _),
+                "Repeated acknowledgement ran native sealing again or failed to retire the terminal receipt.");
+            await store.StopAsync(deadline.Token);
+        }
+        Console.WriteLine("PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart");
     }
 
     private static async Task TrackedPublicationAsync(string root, NginxPublicationReview signed)
@@ -292,7 +349,7 @@ internal static partial class NginxNativeChecks
                 "A rollback checkpoint cannot prove a successful withdrawal.");
             await store.RecoverPublicationsAsync((_, op, _, proof, _) =>
                 Task.FromResult<NginxPublicationResult?>(new(op, proof.SiteId, null, true)), default);
-            TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", abandoned.OperationId, actor, default)
+            TestAssert.Assert(await store.AcknowledgePublicationAsync("instance", abandoned.OperationId, actor, _ => Task.CompletedTask, default)
                 is { Outcome: "acknowledged" }, "A restored pre-reload file still needs explicit acknowledgement.");
             await store.BeginPublicationAsync("instance", actor, review, default);
             await Reject(before with { TrackedReload = true });
@@ -327,6 +384,35 @@ internal static partial class NginxNativeChecks
                     await store.PendingPublicationAsync("instance", actor, default) == id,
                     "Insufficient native evidence admitted metadata recovery.");
             }
+            Task<NginxPublicationReceipt?> Acknowledge(string subject, Func<CancellationToken, Task> validate) =>
+                store.AcknowledgePublicationAsync("instance", id, subject, validate, deadline.Token);
+            TestAssert.Assert(await Acknowledge(new string('b', 64), _ => Task.CompletedTask) == null &&
+                helper.Seals == 0, "A foreign actor reached the native seal.");
+            foreach (var mode in new[] { "busy", "foreign" })
+            {
+                helper.Mode = mode;
+                try
+                {
+                    await Acknowledge(actor, _ => Task.CompletedTask);
+                    throw new InvalidOperationException("Invalid native seal accepted.");
+                }
+                catch (NginxWebServerManager.WebServerSiteConflictException) { }
+            }
+            helper.Mode = "missing";
+            try
+            {
+                await Acknowledge(actor, async ct =>
+                {
+                    TestAssert.Assert(await store.PendingPublicationAsync("instance", actor, ct) == id,
+                        "Recovery was released before the final authorization check.");
+                    throw new UnauthorizedAccessException();
+                });
+                throw new InvalidOperationException("Lost authorization acknowledged a publication.");
+            }
+            catch (UnauthorizedAccessException) { }
+            TestAssert.Assert(helper.Seals == 3 && !WebServerOperationStore.SettledForPurge(ledger, out _) &&
+                await store.PendingPublicationAsync("instance", actor, default) == id, "Lost authorization released purge.");
+            Console.WriteLine("PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss");
             helper.Mode = "success";
             await store.RecoverPublicationsAsync(Inspect, deadline.Token);
             await helper.FirstRetirement.Task.WaitAsync(deadline.Token);

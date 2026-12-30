@@ -76,11 +76,15 @@ internal sealed partial class NginxWebServerManager
         await IntegrationGate.WaitAsync(ct);
         try
         {
-            var records = await ReadSiteMetadataAsync(instance, ct);
-            if (revision != await PublicationRevisionAsync(instance, records, ct, observeOnly: true))
-                throw new WebServerSiteConflictException("webserver.site_changed");
-            if (!await authorized(ct)) throw new UnauthorizedAccessException();
-            return await operations.AcknowledgePublicationAsync(id, operationId, actor, ct);
+            async Task RequireCurrentAsync(CancellationToken token)
+            {
+                var records = await ReadSiteMetadataAsync(instance, token);
+                if (revision != await PublicationRevisionAsync(instance, records, token, observeOnly: true))
+                    throw new WebServerSiteConflictException("webserver.site_changed");
+                if (!await authorized(token)) throw new UnauthorizedAccessException();
+            }
+            await RequireCurrentAsync(ct);
+            return await operations.AcknowledgePublicationAsync(id, operationId, actor, RequireCurrentAsync, ct);
         }
         finally { IntegrationGate.Release(); }
     }

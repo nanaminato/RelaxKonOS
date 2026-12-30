@@ -262,6 +262,7 @@ public enum PrivilegedOperationKind
     DockerEngineAvailability,
     FirewallWindowsGuard,
     InspectPersonalNginxRetention,
+    NginxSealPublicationReload,
 }
 
 /// <summary>

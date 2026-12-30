@@ -23,7 +23,7 @@ internal sealed partial class WebServerOperationStore
             || !item.Actor.All(char.IsAsciiHexDigitLower) || string.IsNullOrWhiteSpace(item.InstanceId)
             || item.StartedAt == null || item.SiteChange != null || item.Integration != null || item.WebRoot != null
             || item.Compensation != null || item.WebRootReceiptIds != null || item.SnapshotId != null
-            || item.NativeReceiptRetirementPending && proof.Outcome != "committed"
+            || item.NativeReceiptRetirementPending && proof.Outcome is not ("committed" or "acknowledged")
             || item.Stage != proof.Outcome || proof.UpdatedAt.HasValue != (proof.Outcome == "committed" && !proof.Withdrawn))
             return false;
         return proof.Outcome switch
@@ -118,24 +118,62 @@ internal sealed partial class WebServerOperationStore
         if (retire) await SchedulePublicationRetirementAsync(id);
     }
 
-    internal async Task<NginxPublicationReceipt?> AcknowledgePublicationAsync(string instance, Guid id, string actor, CancellationToken ct)
+    internal async Task<NginxPublicationReceipt?> AcknowledgePublicationAsync(string instance, Guid id, string actor,
+        Func<CancellationToken, Task> revalidate, CancellationToken ct)
     {
+        PersistedOperation item;
         await _gate.WaitAsync(ct);
         try
         {
             RequireReady();
-            if (!_operations.TryGetValue(id, out var item) || item.InstanceId != instance || item.Actor != actor
-                || item.Publication is not { } proof) return null;
+            if (!_operations.TryGetValue(id, out var current) || current.InstanceId != instance || current.Actor != actor
+                || current.Publication is not { } proof) return null;
             if (proof.Outcome == "acknowledged") return proof;
             if (proof.Outcome != "unconfirmed")
                 throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");
-            var receipt = proof with { Outcome = "acknowledged" };
-            await PersistSiteAsync(item with
-            {
-                PublicationCheckpoint = null, Publication = receipt, Stage = receipt.Outcome, State = WebServerOperationState.Failed, CompletedAt = DateTimeOffset.UtcNow
-            });
-            return receipt;
+            item = current;
         }
         finally { _gate.Release(); }
+
+        // The manager holds the configuration gate. Never hold the operation
+        // ledger lock across Helper calls or the final graph/authority check.
+        var retire = false;
+        if (item.PublicationCheckpoint != null)
+        {
+            PublicationCheckpoint checkpoint;
+            try { checkpoint = ReadPublicationCheckpoint(item); }
+            catch (Exception e) when (e is System.Security.Cryptography.CryptographicException or
+                System.Text.Json.JsonException or InvalidDataException or InvalidOperationException or FormatException)
+            {
+                throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");
+            }
+            if (checkpoint.TrackedReload)
+            {
+                if (_nativeOperations == null)
+                    throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");
+                var closed = await _nativeOperations.SealPublicationReloadAsync(id, ct);
+                if (!closed.Success || closed.NginxReloadReceipt is { } native && native.OperationId != id)
+                    throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");
+                retire = closed.NginxReloadReceipt != null;
+                await revalidate(ct);
+            }
+        }
+
+        var receipt = item.Publication with { Outcome = "acknowledged" };
+        await _gate.WaitAsync(ct);
+        try
+        {
+            RequireReady();
+            if (_operations[id] != item)
+                throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");
+            await PersistSiteAsync(item with
+            {
+                PublicationCheckpoint = null, Publication = receipt, Stage = receipt.Outcome,
+                NativeReceiptRetirementPending = retire, State = WebServerOperationState.Failed, CompletedAt = DateTimeOffset.UtcNow
+            });
+        }
+        finally { _gate.Release(); }
+        if (retire) await SchedulePublicationRetirementAsync(id);
+        return receipt;
     }
 }
