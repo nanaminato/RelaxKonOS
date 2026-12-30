@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using RelaxKonOS.Server.ProxyServer;
 
@@ -34,7 +35,31 @@ internal static class InboundCheckpointSource
         }
     }
 
-    internal static async Task<string> ReadAsync(string url, string pin, Guid instance, CancellationToken ct)
+    private static X509Certificate2 LoadAuthority(string encoded)
+    {
+        if (encoded.Length is 0 or > 8192) throw new InvalidDataException();
+        var der = Convert.FromBase64String(encoded);
+        if (Convert.ToBase64String(der) != encoded) throw new InvalidDataException();
+        var certificate = X509CertificateLoader.LoadCertificate(der);
+        try
+        {
+            if (!certificate.RawDataMemory.Span.SequenceEqual(der) ||
+                !certificate.SubjectName.RawData.AsSpan().SequenceEqual(certificate.IssuerName.RawData) ||
+                certificate.Extensions.OfType<X509BasicConstraintsExtension>().SingleOrDefault() is not
+                    { Critical: true, CertificateAuthority: true } ||
+                certificate.Extensions.OfType<X509KeyUsageExtension>().SingleOrDefault() is not { } usage ||
+                !usage.KeyUsages.HasFlag(X509KeyUsageFlags.KeyCertSign))
+                throw new InvalidDataException();
+            return certificate;
+        }
+        catch
+        {
+            certificate.Dispose();
+            throw;
+        }
+    }
+
+    internal static async Task<string> ReadAsync(string url, string pin, string? ca, Guid instance, CancellationToken ct)
     {
         // Require the operator to select the installation in the URL. A
         // restored instance ID must not be able to select another trusted row.
@@ -44,6 +69,9 @@ internal static class InboundCheckpointSource
             url != $"https://{source.Authority}/v1/inbound/{instance:D}/latest")
             throw new InvalidDataException();
 
+        // Scope the operator's private CA to this one request. Do not modify
+        // the service account's trust store or fall back to system roots.
+        using var root = ca is null ? null : LoadAuthority(ca);
         using var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
@@ -54,6 +82,14 @@ internal static class InboundCheckpointSource
             ActivityHeadersPropagator = null,
             SslOptions = new SslClientAuthenticationOptions
             {
+                CertificateChainPolicy = root is null ? null : new X509ChainPolicy
+                {
+                    TrustMode = X509ChainTrustMode.CustomRootTrust,
+                    CustomTrustStore = { root },
+                    ApplicationPolicy = { new Oid("1.3.6.1.5.5.7.3.1") }, // TLS server authentication
+                    DisableCertificateDownloads = true,
+                    RevocationMode = X509RevocationMode.NoCheck
+                },
                 RemoteCertificateValidationCallback = (_, cert, _, errors) =>
                     errors == SslPolicyErrors.None && cert != null &&
                     cert.GetCertHashString(HashAlgorithmName.SHA256) == pin

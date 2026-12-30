@@ -43,15 +43,16 @@ internal static class InboundCheckpointCommand
         var expected = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT");
         var url = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_URL");
         var pin = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256");
-        if (url is null && pin is null && expected is null) return !requireSource;
+        var ca = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_CA_DER");
+        if (url is null && pin is null && ca is null && expected is null) return !requireSource;
         if (!TryGetIdentity(configuration, environment, out var id)) return false;
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            if (requireSource || url != null || pin != null)
+            if (requireSource || url != null || pin != null || ca != null)
             {
                 if (expected != null || url == null || pin == null) return false;
-                expected = await InboundCheckpointSource.ReadAsync(url, pin, id, timeout.Token);
+                expected = await InboundCheckpointSource.ReadAsync(url, pin, ca, id, timeout.Token);
             }
             if (!InboundCheckpointSource.IsReference(expected)) return false;
             // Never let a recovery check initialize the normal host key ring.

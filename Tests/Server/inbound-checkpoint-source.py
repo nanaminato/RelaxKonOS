@@ -1,4 +1,5 @@
 """Exercise the real CLI, Core and expiry startup against an isolated TLS custodian."""
+import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingUnixStreamServer
@@ -21,11 +22,26 @@ latest = Path('reference').read_bytes()
 old = Path('earlier').read_bytes()
 assert len(latest) == len(old) == 78 and latest != old
 Path('openssl.cnf').write_text('[req]\ndistinguished_name=dn\n[dn]\n')
-subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '1',
-                '-config', 'openssl.cnf', '-subj', '/CN=127.0.0.1',
-                '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', 'key', '-out', 'cert'],
-               capture_output=True, check=True, timeout=15)
-pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(Path('cert').read_text())).hexdigest().upper()
+
+def openssl(*args):
+    subprocess.run(['openssl', *args], capture_output=True, check=True, timeout=15)
+
+
+def der(name):
+    return ssl.PEM_cert_to_DER_cert(Path(name).read_text())
+
+
+for name in ('root', 'other'):
+    openssl('req', '-x509', '-newkey', 'rsa:2048', '-noenc', '-days', '1',
+            '-config', 'openssl.cnf', '-subj', '/CN=' + name,
+            '-addext', 'basicConstraints=critical,CA:TRUE,pathlen:0',
+            '-addext', 'keyUsage=critical,keyCertSign', '-keyout', name + '.key', '-out', name)
+openssl('req', '-new', '-newkey', 'rsa:2048', '-noenc', '-config', 'openssl.cnf',
+        '-subj', '/CN=127.0.0.1', '-keyout', 'key', '-out', 'request')
+Path('extensions').write_text('subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n')
+openssl('x509', '-req', '-in', 'request', '-CA', 'root', '-CAkey', 'root.key', '-days', '1',
+        '-set_serial', '1', '-extfile', 'extensions', '-out', 'cert')
+pin = hashlib.sha256(der('cert')).hexdigest().upper()
 seen = set()
 errors = []
 
@@ -82,7 +98,7 @@ expiry = ('proxy-expiry-worker',)
 def invoke(mode, args=cli, *, expected=66, requests=1, changes=None):
     before = len(seen)
     server.mode = mode
-    env = dict(os.environ, SSL_CERT_FILE='/work/cert', PrivilegedHelper__SocketPath='/run/isolated.sock')
+    env = dict(os.environ, SSL_CERT_FILE='/work/root', PrivilegedHelper__SocketPath='/run/isolated.sock')
     env.update({source: url, fingerprint: pin})
     for name, value in (changes or {}).items():
         if value is None:
@@ -106,6 +122,18 @@ try:
     invoke('wrong pin', requests=0, changes={fingerprint: '0' * 64})
     invoke('current', expected=0)
     print('PASS HTTPS current reference accepted, mismatched host, trust, pin and ambiguous sources denied before GET')
+    ca = 'RELAXKONOS_INBOUND_RECOVERY_CA_DER'
+    authority = base64.b64encode(der('root')).decode()
+    private = {ca: authority, 'SSL_CERT_FILE': '/work/absent'}
+    invoke('private root', expected=0, changes=private)
+    for value in ('', 'x' * 8193, authority + '\n', base64.b64encode(der('root') * 2).decode(),
+                  base64.b64encode(der('cert')).decode(), base64.b64encode(der('other')).decode()):
+        invoke('invalid or wrong private root', requests=0, changes={ca: value})
+    invoke('private pin', requests=0, changes={**private, fingerprint: '0' * 64})
+    invoke('private name', requests=0, changes={**private, source: url.replace('127.0.0.1', '127.0.0.2')})
+    for service in ((), expiry):
+        invoke('root without source', service, requests=0, changes={ca: authority, source: None, fingerprint: None})
+    print('PASS private CA scoped to request, invalid CA, system fallback, wrong name, pin and lone CA refused')
     for mode in ('redirect', 'missing', 'cache', 'replay', 'oversize', 'short', 'malformed', 'stale'):
         invoke(mode)
     print('PASS redirect, missing, cacheable, replayed, oversized, short, malformed and superseded references refused')
