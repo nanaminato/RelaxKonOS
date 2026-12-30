@@ -63,6 +63,7 @@ param(
     [switch] $ExerciseNginxReloadRecoveryOnly,
     [switch] $ExerciseNginxWithdrawalRecoveryOnly,
     [switch] $ExerciseNginxPublicationRecoveryOnly,
+    [switch] $ExerciseNginxCertificatePublicationOnly,
     [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxRecoveryOnly,
     [switch] $ExerciseNginxDesktopOnly,
@@ -98,6 +99,13 @@ $certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -o
 $desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
+if ($ExerciseNginxCertificatePublicationOnly) {
+    if ($Mode -ne 'windowsSystem' -or (Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 443)) {
+        throw 'Certificate publication needs an isolated Windows system installation and unused TCP port 443.'
+    }
+    . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
+    $ExerciseNginxPublicationRecoveryOnly = $true
+}
 if ($ExerciseNginxWithdrawalRecoveryOnly -or $ExerciseNginxPublicationRecoveryOnly) { $ExerciseNginxReloadRecoveryOnly = $true }
 if ($ExerciseNginxReloadRecoveryOnly) { $ExerciseRunningNginxOnly = $true }
 $runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
@@ -1925,6 +1933,10 @@ function Start-NginxPublication([string]$endpoint, [string]$directory, [string]$
     } else {
         $intent.definition = @{id='published';name=$change;rootPath="$nginx\html\$change"
             bindings=@(@{domain='published.example.test';port=$bindingPort})}
+        if ($ExerciseNginxCertificatePublicationOnly) {
+            $intent.definition.httpsEnabled = $true
+            $intent.definition.certificateId = $siteLeaves[$change].id
+        }
         if (!$first) { $intent.definition.expectedUpdatedAt = $prior.records[0].updatedAt }
     }
     $null = Invoke-BookmarkTest 'privileged/elevation' (@{capability='NginxConfigurationWrite';target=$instance} | ConvertTo-Json -Compress)
@@ -2194,6 +2206,58 @@ function Test-ManagedNginxUninstall {
         Write-Output 'PASS WindowsUser Nginx receipt after reinstall, revoked plan absent, spent code refused and final purge complete'
         return
     }
+    function Set-PublicationCertificates([switch]$Remove) {
+        Assert-TestListener
+        $handler = [Net.Http.HttpClientHandler]::new()
+        $handler.UseProxy = $false
+        $handler.AllowAutoRedirect = $false
+        $http = [Net.Http.HttpClient]::new($handler)
+        try {
+            $http.BaseAddress = "http://127.0.0.1:$port/api/v1.0/"
+            $http.DefaultRequestHeaders.Add('Authorization',$headers.Authorization)
+            foreach ($key in 'create','update') {
+                if (!$Remove) {
+                    # The store enforces unique primary names. Both SAN sets cover the published host.
+                    $siteLeaves[$key] = New-TestCertificate @("$key.example.test",'published.example.test')
+                    continue
+                }
+                $expected = $siteLeaves[$key]
+                $route = "certificates/$($expected.id)"
+                $observed = Invoke-CertificateFixtureRequest GET $route
+                $revision = $observed.deletionReview.revision
+                if (!$revision -or $observed.fingerprintSha256 -cne $expected.fingerprintSha256) {
+                    throw 'Wrong or still referenced certificate after withdrawal.'
+                }
+                Grant-Access CertificateDelete "$route/delete/$revision"
+                $job = Invoke-CertificateFixtureRequest DELETE $route @{confirmed=$true;expectedRevision=$revision} 202 ([guid]::NewGuid())
+                Wait-CertificateFixtureOperation $expected.id $job.operationId
+            }
+            if ($Remove) {
+                if (Invoke-CertificateFixtureRequest GET certificates) { throw 'Certificate survived deletion.' }
+                Write-Output 'PASS WindowsSystem withdrawal released both original certificates, reviewed deletions and empty inventory'
+            } else {
+                if (!$siteLeaves.create.id -or !$siteLeaves.update.id -or $siteLeaves.create.id -eq $siteLeaves.update.id -or
+                    $siteLeaves.create.fingerprintSha256 -ceq $siteLeaves.update.fingerprintSha256) { throw 'Expected two distinct leaves.' }
+                Write-Output 'PASS WindowsSystem issued two distinct managed leaves for the same published host'
+            }
+        } finally { $http.Dispose() }
+    }
+    function Assert-PublishedCertificate([string]$change, $successor) {
+        $secure = @(Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 443)
+        if ($change -eq 'withdraw') {
+            if ($secure.Count) { throw 'HTTPS port still listening after withdrawal.' }
+            Write-Output 'PASS WindowsSystem withdrawal also closed the HTTPS listener'
+            return
+        }
+        $observed = Invoke-BookmarkTest $endpoint '' 200 GET | ConvertFrom-Json
+        $expected = $siteLeaves[$change]
+        if ($secure.Count -ne 1 -or $secure[0].OwningProcess -ne $successor.Id -or $successor.HasExited -or
+            !$observed.records[0].httpsEnabled -or $observed.records[0].certificateId -ne $expected.id) {
+            throw 'Unexpected HTTPS listener or certificate binding.'
+        }
+        [CertificateFixtureClient]::CheckLeaf(443,'published.example.test',$expected.fingerprintSha256.Replace(':','').ToUpperInvariant())
+        Write-Output "PASS WindowsSystem $change recovered matching managed certificate ID and live SNI SHA256 on first successor"
+    }
     function Assert-PublishedRoute([string]$change, $successor) {
         $listeners = @(Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq $bindingPort)
         if ($change -eq 'withdraw') {
@@ -2218,7 +2282,10 @@ function Test-ManagedNginxUninstall {
         $service = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOSComponent-Nginx-%'")
         $current = @(Get-Process nginx -ErrorAction Stop)
         $listeners = @(Get-NetTCPConnection -State Listen | Where-Object { $_.OwningProcess -in $current.Id })
-        if ($otherPort) { $listeners = @($listeners | Where-Object LocalPort -ne $otherPort) }
+        if ($otherPort) {
+            if ($ExerciseNginxCertificatePublicationOnly) { $listeners = @($listeners | Where-Object LocalPort -ne 443) }
+            $listeners = @($listeners | Where-Object LocalPort -ne $otherPort)
+        }
         if ($reloadTlsPort) {
             $tls = @($listeners | Where-Object LocalPort -eq $reloadTlsPort)
             if ($tls.Count -ne 1 -or $tls[0].LocalAddress -ne '127.0.0.1') { throw 'Unexpected TLS listener.' }
@@ -2520,6 +2587,7 @@ function Test-ManagedNginxUninstall {
             }
             if ($ExerciseNginxPublicationRecoveryOnly) {
                 Assert-PublishedRoute $change $next[0]
+                if ($ExerciseNginxCertificatePublicationOnly) { Assert-PublishedCertificate $change $next[0] }
                 if ($change -eq 'withdraw') { Assert-LiveSite } else { Assert-LiveSite $bindingPort }
             } else {
                 Assert-LiveSite
@@ -2548,6 +2616,10 @@ function Test-ManagedNginxUninstall {
             $reservation.ExclusiveAddressUse = $true
             $reservation.Start()
             try { $bindingPort = $reservation.LocalEndpoint.Port } finally { $reservation.Stop() }
+            if ($ExerciseNginxCertificatePublicationOnly) {
+                $siteLeaves = @{}
+                Set-PublicationCertificates
+            }
             $publicationStart = Get-Date
             foreach ($change in 'create','update','withdraw') {
                 Test-NginxHandover $change $bindingPort
@@ -2555,6 +2627,7 @@ function Test-ManagedNginxUninstall {
                     throw 'Main config changed across publication.'
                 }
             }
+            if ($ExerciseNginxCertificatePublicationOnly) { Set-PublicationCertificates -Remove }
         } else {
             if ($ExerciseNginxWithdrawalRecoveryOnly) { Test-NginxHandover 'withdraw' }
             else { Test-NginxHandover 'reload' }
