@@ -44,6 +44,7 @@ param(
     [switch] $ExerciseBackupAndroidOnly,
     [switch] $ExerciseBackupCustomOnly,
     [switch] $ExerciseBackupBatchOnly,
+    [switch] $ExerciseBackupRemoteBatchOnly,
     [switch] $ExerciseBackupLockedOnly,
     [switch] $ExerciseProxyUninstallOnly,
     [switch] $ExerciseProxyAndroidOnly,
@@ -84,7 +85,9 @@ $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOn
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
 $runningNginx = $nginxClient -or $ExerciseRunningNginxOnly -or $nginxBookmark -or $ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly
 $exerciseNginx = $ExerciseNginxOnly -or $runningNginx
-$exerciseBackup = $ExerciseBackupBatchOnly -or $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
+$remoteBackup = $ExerciseBackupRemoteBatchOnly -or $ExerciseBackupAndroidOnly
+$backupBatch = $ExerciseBackupBatchOnly -or $ExerciseBackupRemoteBatchOnly
+$exerciseBackup = $backupBatch -or $ExerciseBackupAndroidOnly -or $ExerciseBackupLockedOnly -or $ExerciseBackupUninstallOnly -or $ExerciseBackupDesktopOnly -or $ExerciseBackupCustomOnly
 $composeAndroid = $ExerciseComposeAndroidOnly -or $ExerciseComposeAndroidBatchOnly
 $remoteCompose = $ExerciseComposeRemoteDesktopBatchOnly -or $composeAndroid
 $composeBatch = $ExerciseComposeBatchOnly -or $ExerciseComposeRemoteDesktopBatchOnly -or $ExerciseComposeAndroidBatchOnly
@@ -132,7 +135,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) {
+if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $remoteBackup -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires private client acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -3614,7 +3617,7 @@ if ($exerciseRecords) {
         $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
         if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
         $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-        if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $ExerciseBackupAndroidOnly -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+        if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $remoteBackup -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
         $secure = ConvertTo-SecureString $secret -AsPlainText -Force
         $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     }
@@ -3752,7 +3755,7 @@ if ($exerciseRecords) {
             return
         }
         if ($exerciseBackup) {
-            $customBackup = $ExerciseBackupCustomOnly -or $ExerciseBackupBatchOnly
+            $customBackup = $ExerciseBackupCustomOnly -or $backupBatch
             $backupLeaf = if ($customBackup) { 'custom-backups' } else { 'backup-recovery' }
             function Start-BackupFixture([switch]$WithKey) {
                 $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -3760,7 +3763,7 @@ if ($exerciseRecords) {
                 $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -AsHashtable
                 if ($settings.ContainsKey('BackupRecovery')) { throw 'Expected an unconfigured test recovery store.' }
                 $settings.BackupRecovery = @{}
-                if ($ExerciseBackupBatchOnly) { $settings.BackupRecovery.MaximumVerifiedBackupsPerApplication = 3 }
+                if ($backupBatch) { $settings.BackupRecovery.MaximumVerifiedBackupsPerApplication = 3 }
                 if ($WithKey) {
                     $settings.BackupRecovery.KeyEncryptionKeyBase64 = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
                 }
@@ -3799,7 +3802,7 @@ if ($exerciseRecords) {
                 throw 'Unexpected default copy.'
             }
             if ($created.state -ine 'verified' -or !(Test-Path -LiteralPath $cipher -PathType Leaf)) { throw 'Backup not verified.' }
-            if ($ExerciseBackupBatchOnly) {
+            if ($backupBatch) {
                 $additional = @(1..2 | ForEach-Object {
                     $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
                     $item = Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/definition-backups" '' 202 | ConvertFrom-Json
@@ -3816,10 +3819,12 @@ if ($exerciseRecords) {
                 $firstHash = (Get-FileHash -LiteralPath $firstCipher).Hash
                 $firstRoute = "backup-recovery/backups/$($additional[1].backupId)"
                 $firstReview = Invoke-BookmarkTest "$firstRoute/uninstall/review" '' | ConvertFrom-Json -DateKind String
-                $firstBody = @{review=$firstReview; confirmedBackupId=$additional[1].backupId} | ConvertTo-Json -Depth 6 -Compress
-                $firstGrant = Invoke-BookmarkTest "$firstRoute/uninstall/authorize" $firstBody | ConvertFrom-Json
-                if ($firstGrant.planId -cne $firstReview.planId -or $firstGrant.authorizationId -cnotmatch "\Abdf-$firstHex-[a-f0-9]{64}\z") {
-                    throw 'Invalid additional backup grant.'
+                if (!$remoteBackup) {
+                    $firstBody = @{review=$firstReview; confirmedBackupId=$additional[1].backupId} | ConvertTo-Json -Depth 6 -Compress
+                    $firstGrant = Invoke-BookmarkTest "$firstRoute/uninstall/authorize" $firstBody | ConvertFrom-Json
+                    if ($firstGrant.planId -cne $firstReview.planId -or $firstGrant.authorizationId -cnotmatch "\Abdf-$firstHex-[a-f0-9]{64}\z") {
+                        throw 'Invalid additional backup grant.'
+                    }
                 }
                 Write-Output 'PASS WindowsSystem three verified backups under a registered custom root'
             }
@@ -3829,19 +3834,34 @@ if ($exerciseRecords) {
             Invoke-BookmarkTest "$route/removal/apply" $body 409
             $child = $null
             try {
-                if ($ExerciseBackupAndroidOnly) {
+                if ($remoteBackup) {
                     Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
                     $headers.Clear()
                     Assert-TestListener
-                    [Console]::WriteLine("MOBILE $port $accountName $($source.id) $($created.backupId)")
+                    $targets = if ($backupBatch) { "$($additional[1].backupId),$($created.backupId)" } else { $created.backupId }
+                    [Console]::WriteLine("MOBILE $port $accountName $($source.id) $targets")
                     $reply = [Console]::ReadLine()
-                    if ($reply -cnotmatch "\A(uplan-[a-f0-9]{32}) (bdf-$hex-[a-f0-9]{64})\z" -or $Matches[1] -ceq $review.planId) {
-                        throw 'Missing Android backup approval.'
+                    if ($backupBatch) {
+                        if ($reply -cnotmatch "\A(uplan-[a-f0-9]{32}),(uplan-[a-f0-9]{32}) (bdf-$firstHex-[a-f0-9]{64}),(bdf-$hex-[a-f0-9]{64})\z") {
+                            throw 'Missing ordered backup approvals.'
+                        }
+                        $firstGrant = @{planId=$Matches[1]; authorizationId=$Matches[3]}
+                        $plan = $Matches[2]
+                        $code = $Matches[4]
+                        $previousPlans = @($firstReview.planId, $review.planId)
+                        if ($plan -ceq $firstGrant.planId -or $previousPlans -ccontains $plan -or $previousPlans -ccontains $firstGrant.planId) {
+                            throw 'Wrong backup review.'
+                        }
+                        Write-Output 'PASS WindowsSystem accepted ordered client backup approvals for two fresh plans'
+                    } else {
+                        if ($reply -cnotmatch "\A(uplan-[a-f0-9]{32}) (bdf-$hex-[a-f0-9]{64})\z" -or $Matches[1] -ceq $review.planId) {
+                            throw 'Missing Android backup approval.'
+                        }
+                        $plan = $Matches[1]
+                        $code = $Matches[2]
+                        Write-Output 'PASS WindowsSystem accepted Android selection for the exact verified backup and a fresh plan'
                     }
-                    $plan = $Matches[1]
-                    $code = $Matches[2]
                     Assert-TestListener
-                    Write-Output 'PASS WindowsSystem accepted Android selection for the exact verified backup and a fresh plan'
                 } elseif ($ExerciseBackupDesktopOnly) {
                     Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
                     $headers.Clear()
@@ -3867,7 +3887,7 @@ if ($exerciseRecords) {
                 Assert-Blocked @{BackupAuthorizations=$code; RemoveData=$true; ConfirmRemoveData=$true} 'Invalid definition backup approval or uninstall mode.'
                 Assert-Blocked @{BackupAuthorizations=("bdf-$hex-" + ('0' * 64))} 'Business approval or purge blocked.'
                 Write-Output 'PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop'
-                if ($ExerciseBackupBatchOnly) {
+                if ($backupBatch) {
                     $lastCode = $code
                     $code = "$($firstGrant.authorizationId),$lastCode"
                     Assert-Blocked @{BackupAuthorizations="$lastCode,bdf-$hex-$('f'*64)"} 'Duplicate definition backup.'
@@ -3927,9 +3947,9 @@ if ($exerciseRecords) {
                 } else {
                     $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -BackupAuthorizations $code | Where-Object { "$_" -clike 'uninstall-execution *' })
                 }
-                if ($ExerciseBackupAndroidOnly) {
+                if ($remoteBackup) {
                     [Console]::WriteLine('MOBILE REMOVED')
-                    if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android backup dialog did not finish.' }
+                    if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Remote backup dialog did not finish.' }
                 }
                 if ($child) {
                     $child.StandardInput.WriteLine('completed')
@@ -3946,7 +3966,7 @@ if ($exerciseRecords) {
             if (!$ExerciseBackupLockedOnly) {
                 $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
                 $targets = @("application-deployments.definition-backup.$hex")
-                if ($ExerciseBackupBatchOnly) {
+                if ($backupBatch) {
                     $targets = @("application-deployments.definition-backup.$firstHex") + $targets
                     if ((Test-Path -LiteralPath $firstCipher) -or (Get-FileHash -LiteralPath $siblingCipher).Hash -cne $siblingHash) {
                         throw 'Unexpected backup removal scope.'
@@ -3970,7 +3990,7 @@ if ($exerciseRecords) {
                 (Invoke-BookmarkTest 'backup-recovery/availability' '' 200 GET | ConvertFrom-Json).available) { throw 'Unexpected recovery state.' }
             Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*application-deployments.state*'
             Write-Output 'PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked'
-            if ($ExerciseBackupBatchOnly) {
+            if ($backupBatch) {
                 $firstReceipt = Invoke-BookmarkTest "$firstRoute/removal/receipts/$($firstGrant.planId)" '' 200 GET | ConvertFrom-Json
                 $remaining = @(Invoke-BookmarkTest "backup-recovery/applications/$($source.id)/backups" '' 200 GET | ConvertFrom-Json)
                 if ($firstReceipt.backupId -cne $additional[1].backupId -or $firstReceipt.planId -cne $firstGrant.planId -or

@@ -63,7 +63,7 @@ class BackupHandoffReviewTest {
         else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")))
         val applicationId = UUID.fromString(host[2]).toString()
         val ids = host[3].split(',').map { UUID.fromString(it).toString() }
-        require(ids.size in 1..(if (linux) 2 else 1) && ids.distinct().size == ids.size)
+        require(ids.size in 1..2 && ids.distinct().size == ids.size)
         val session = app.container.session
         val logged = runBlocking {
             session.login(ServerConnectionIdentityRules.direct("http://10.0.2.2:" + host[0]), host[1], host[4].toCharArray()) {}
@@ -77,7 +77,7 @@ class BackupHandoffReviewTest {
             rule.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) { BackupRecoveryContent(editor) } } }
             rule.waitUntil(15_000) { !editor.state.loading && editor.state.manifests != null }
             val manifests = (editor.state.manifests as ApiResult.Success).value
-            check(linux || manifests.size == 1)
+            check(linux || manifests.size == if (ids.size == 2) 3 else 1)
             check(manifests.all { it.applicationId == applicationId && it.state.equals("verified", true) })
             check(ids.all { id -> manifests.count { it.backupId == id } == 1 })
             check(ids.size == 1 || manifests.size == 3)
