@@ -2213,11 +2213,18 @@ function Test-ManagedNginxUninstall {
             $successor.HasExited) { throw 'Unexpected content or access policy on published site.' }
         Write-Output "PASS WindowsSystem $change port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker"
     }
+    $reloadTlsPort = 0
     function Assert-LiveSite([int]$otherPort = 0) {
         $service = @(Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOSComponent-Nginx-%'")
         $current = @(Get-Process nginx -ErrorAction Stop)
         $listeners = @(Get-NetTCPConnection -State Listen | Where-Object { $_.OwningProcess -in $current.Id })
         if ($otherPort) { $listeners = @($listeners | Where-Object LocalPort -ne $otherPort) }
+        if ($reloadTlsPort) {
+            $tls = @($listeners | Where-Object LocalPort -eq $reloadTlsPort)
+            if ($tls.Count -ne 1 -or $tls[0].LocalAddress -ne '127.0.0.1') { throw 'Unexpected TLS listener.' }
+            [CertificateFixtureClient]::CheckLeaf($reloadTlsPort,'reload.example.test',$reloadPin)
+            $listeners = @($listeners | Where-Object LocalPort -ne $reloadTlsPort)
+        }
         if ($service.Count -ne 1 -or $service[0].State -ne 'Running' -or $service[0].StartMode -ne 'Auto' -or
             $service[0].ProcessId -ne $hostPid -or $current.Count -lt 2 -or
             @($current | Where-Object { $_.Path -ne "$nginx\nginx.exe" }).Count -or
@@ -2253,6 +2260,32 @@ function Test-ManagedNginxUninstall {
             if ($ExerciseRunningNginxOnly) {
                 $config = $config.Replace('location / {', 'location = /drain.txt { root html; limit_rate 1k; } location / {')
                 [IO.File]::WriteAllText("$nginx\html\drain.txt", ('x' * 65536))
+            }
+            if ($ExerciseNginxReloadRecoveryOnly -and !$ExerciseNginxPublicationRecoveryOnly -and !$ExerciseNginxWithdrawalRecoveryOnly) {
+                . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
+                $grants = ([IO.File]::ReadAllText("$data\privileged-helper\helper.json") | ConvertFrom-Json).nginxTlsRoots
+                if (@($grants).Count -ne 1 -or @($grants)[0] -ine "$data\server\managed-certificates") {
+                    throw 'Unexpected managed certificate grant.'
+                }
+                $tlsLease = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+                $tlsLease.Start()
+                try { $reloadTlsPort = $tlsLease.LocalEndpoint.Port } finally { $tlsLease.Stop() }
+                $reloadLeaf = "$nginx\conf\reload-test.pem"
+                $reloadKey = "$nginx\conf\reload-test.key"
+                if ((Test-Path $reloadLeaf) -or (Test-Path $reloadKey)) { throw 'Unexpected TLS fixture.' }
+                $key = [Security.Cryptography.RSA]::Create(2048)
+                try {
+                    $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=reload.example.test',$key,
+                        [Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+                    $instant = [DateTimeOffset]::UtcNow
+                    $leaf = $request.CreateSelfSigned($instant.AddMinutes(-5),$instant.AddHours(2))
+                    try {
+                        $reloadPin = $leaf.GetCertHashString('SHA256')
+                        [IO.File]::WriteAllText($reloadLeaf,$leaf.ExportCertificatePem())
+                        [IO.File]::WriteAllText($reloadKey,$key.ExportPkcs8PrivateKeyPem())
+                    } finally { $leaf.Dispose() }
+                } finally { $key.Dispose() }
+                $config = $config.Replace('http {', "http { server { listen 127.0.0.1:$reloadTlsPort ssl; server_name reload.example.test; ssl_certificate reload-test.pem; ssl_certificate_key reload-test.key; return 204; }")
             }
             if ($ExerciseNginxPublicationRecoveryOnly) {
                 $interfaceIp = Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
@@ -2409,6 +2442,15 @@ function Test-ManagedNginxUninstall {
                     if ($before.Id -ne "$reload" -or $before.Master -ne $masterId -or $before.Generation -or
                         $core.HasExited -or !$core.Path.StartsWith("$program\",[StringComparison]::OrdinalIgnoreCase) -or
                         $worker.HasExited -or $next[0].HasExited) { throw 'Unexpected pending proof or service.' }
+                    if ($reloadTlsPort) {
+                        foreach ($fileName in $reloadLeaf,$reloadKey) {
+                            $writer = $null
+                            try { $writer = [IO.File]::Open($fileName,'Open','Write','ReadWrite') }
+                            catch [IO.IOException] { if (($_.Exception.HResult -band 0xffff) -ne 32) { throw } }
+                            if ($writer) { $writer.Dispose(); throw 'Reload did not pin its TLS inputs.' }
+                        }
+                        Write-Output 'PASS WindowsSystem Helper blocked leaf and private key writers while both worker generations existed'
+                    }
                     $core.Kill()
                     if (!$core.WaitForExit(5000) -or $worker.HasExited) { throw 'Missed the live handover.' }
                     Write-Output 'PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation'
@@ -2422,7 +2464,28 @@ function Test-ManagedNginxUninstall {
                 }
             }
             if ($ExerciseNginxReloadRecoveryOnly) {
-                if ($change -eq 'update') {
+                if ($reloadTlsPort) {
+                    $deadline = [DateTime]::UtcNow.AddSeconds(20)
+                    do {
+                        if ([DateTime]::UtcNow -ge $deadline) { throw 'Missing final TLS proof.' }
+                        Start-Sleep -Milliseconds 200
+                        $sealed = [IO.File]::ReadAllText($proofFile) | ConvertFrom-Json
+                    } until ($sealed.Id -eq $reload -and $sealed.Generation -and $worker.HasExited)
+                    # A PEM with trailing whitespace is still usable. The original
+                    # reload receipt must nonetheless refuse the changed bytes.
+                    $pem = [IO.File]::ReadAllBytes($reloadLeaf)
+                    [IO.File]::AppendAllText($reloadLeaf, [Environment]::NewLine)
+                    try {
+                        Connect-ReplacementCore $core.Id
+                        Start-Sleep -Seconds 6
+                        $waiting = Invoke-BookmarkTest "webservers/operations/$reload" '' 200 GET | ConvertFrom-Json
+                        if ($waiting.operationId -ne "$reload" -or $waiting.state -ine 'Running' -or $next[0].HasExited) {
+                            throw 'Changed leaf was not kept pending.'
+                        }
+                        Assert-LiveSite
+                        Write-Output 'PASS WindowsSystem changed certificate bytes kept original operation pending across Core restart and retry, same live leaf'
+                    } finally { [IO.File]::WriteAllBytes($reloadLeaf, $pem) }
+                } elseif ($change -eq 'update') {
                     # A confirmed worker generation alone cannot authorize different or unreadable records.
                     $held = [IO.File]::Open($draft.Stage, 'Open', 'Read', 'None')
                     try {
@@ -2625,7 +2688,7 @@ function Test-ManagedNginxUninstall {
         Write-Output "PASS WindowsSystem component cleanup and verification before bookmark removal and program deletion $($second.planId)"
     }
     if ($runningNginx) {
-        if (Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq $sitePort) { throw 'Site survived removal.' }
+        if (Get-NetTCPConnection -State Listen | Where-Object LocalPort -in $sitePort,$reloadTlsPort) { throw 'Site survived removal.' }
         Write-Output 'PASS loopback Nginx listener closed after explicit removal'
     }
     $inner = [IO.File]::ReadAllText($external) | ConvertFrom-Json
