@@ -79,6 +79,8 @@ An administrator on the current controller can grant read or binding access for 
 
 ## Platform removal and publication recovery
 
+Windows personal installations retain the sibling `runtimes` tree, including FRP programs and instance configuration, when removing the dedicated Helper. This also applies when purging platform data. Explicit FRP cleanup still requires its own ownership and publication checks.
+
 Build 235 checks tunnel deactivation, startup with tunnels disabled, explicit FRP removal and platform data deletion. The four instance tables may be absent as a group. A partial group, a substituted table, an unknown state or a pending publication blocks these operations. Expiry, revocation and deletion of the draft cannot settle a publication. A ready review has not been issued. Verified, rejected and restored publications are terminal. This read-only check neither decrypts credentials nor validates the live configuration.
 
 Profiles, definitions, secrets, instance bindings, rendered files, recovery material and managed FRP data inside the platform also block data deletion. Reconcile the publication in the application or uninstall while retaining data. Explicit component removal still requires ownership and dependency checks.

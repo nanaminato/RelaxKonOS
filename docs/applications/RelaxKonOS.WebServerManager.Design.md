@@ -1945,6 +1945,8 @@ Windows 受管 Nginx 的状态、启动前后检查、配置变更以及证书�
 
 ### 平台清空与受管 Nginx
 
+Windows 个人版的受保护 `webserver` 目录位于专属 Helper 的 SID 目录中。移除 Helper 时保留该目录，包括当前实例、站点与已移除实例的保留目录。清空个人版平台数据不授权删除这些文件。个人版没有对受保护保留目录签发独立删除授权的入口。
+
 [平台预检](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)对安装数据根内的 Nginx 存储做两次目录身份和占用检查。Windows 检查 `webserver`，包括正式实例、并列的安装暂存和其他遗留内容。Linux 安装器预建空的 `webserver/nginx`，检查该目录内容，不要求服务账号能列出上级目录。
 
 自定义 `NginxManaged:InstallationRoot` 在启动时使用与受管实例相同的路径解析规则。主机迁移 44 建立 `nginx_storage_roots`。Core 在启动写入服务前登记落在平台数据树内的自定义目录，最多保留 128 个相对路径，重复启动不重复登记。切回默认配置和停用模块不会取消已有登记。离线清空预检对每个目录做两次核对，空目录也参与修订。目录与 Windows 的保留目录边界重叠时同样阻止处置。登记不授予组件维护权或业务删除权。

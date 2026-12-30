@@ -38,7 +38,45 @@ function Assert-NoReparse([string] $Path) {
         $current = [IO.Path]::GetDirectoryName($current)
     }
 }
-Assert-NoReparse $root
+# Only the Helper and ModuleHost payloads belong to this uninstall. Nginx,
+# retained site trees and private runtimes are siblings, even on a data purge.
+function Get-PersonalHelperPayloads {
+    Assert-NoReparse $root
+    $prefix = [IO.Path]::GetFullPath($root).TrimEnd('\') + '\'
+    foreach ($name in @('payload', 'payload.previous', 'module-host')) {
+        $path = [IO.Path]::GetFullPath((Join-Path $root $name))
+        if (-not $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Helper program escaped its installation.'
+        }
+        try { $attributes = [IO.File]::GetAttributes($path) }
+        catch [IO.FileNotFoundException] { continue }
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            -not ($attributes -band [IO.FileAttributes]::Directory)) { throw 'Unexpected Helper program directory.' }
+        # Windows PowerShell 5.1 can traverse junctions during recursive enumeration.
+        $pending = New-Object 'System.Collections.Generic.Stack[string]'
+        $pending.Push($path)
+        while ($pending.Count) {
+            foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($pending.Pop())) {
+                $flags = [IO.File]::GetAttributes($item)
+                if ($flags -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked Helper program entry.' }
+                if ($flags -band [IO.FileAttributes]::Directory) { $pending.Push($item) }
+            }
+        }
+        $path
+    }
+}
+function Remove-PersonalHelperFiles {
+    # Check every owned subtree before the first deletion and retain the
+    # owner/service binding until all program removals have succeeded.
+    Assert-NoReparse $configPath
+    $programs = @(Get-PersonalHelperPayloads)
+    foreach ($path in $programs) {
+        Remove-Item -LiteralPath $path -Recurse -Force
+    }
+    [IO.File]::Delete($configPath)
+    if (![IO.Directory]::GetFileSystemEntries($root).Length) { [IO.Directory]::Delete($root, $false) }
+}
+Assert-NoReparse $configPath
 $existing = if (Test-Path -LiteralPath $configPath) { Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json } else { $null }
 if ($existing -and ($existing.personalOwnerSid -ne $sid -or $existing.serviceName -ne $service)) { throw 'Foreign Helper installation.' }
 $installed = Get-Service -Name $service -ErrorAction SilentlyContinue
@@ -55,13 +93,13 @@ if ($request.action -eq 'firewall') {
     exit 0
 }
 if ($request.action -eq 'uninstall') {
+    if ($existing) { $null = @(Get-PersonalHelperPayloads) }
     if ($installed) { Stop-Service -Name $service -Force; $installed.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }
     if ($installed) { & sc.exe delete $service | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'Helper service removal failed.' } }
     $ruleName = 'RelaxKonOS-Personal-' + $sid
     $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
     if ($rule -and $rule.Group -eq 'RelaxKonOS') { Remove-NetFirewallRule -Name $ruleName }
-    # This fixed, checked directory contains only the protected personal Helper, never user data.
-    if ($existing) { Remove-Item -LiteralPath ([IO.Path]::GetFullPath($root)) -Recurse -Force }
+    if ($existing) { Remove-PersonalHelperFiles }
     exit 0
 }
 $source = [IO.Path]::GetFullPath([string]$request.helperSource)

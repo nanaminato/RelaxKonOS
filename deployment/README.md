@@ -122,7 +122,9 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 ### 随卸载删除当前账号的书签
 
-Windows 个人版在交接书签、历史或定义备份时，由卸载引擎核对运行记录中的可执行文件和启动时间，保留进程句柄后通知当前用户的 Server 正常退出。30 秒内未确认退出码为 0 时，保留运行记录并中止后续步骤。再次操作前先核对运行状态和删除回执。
+Windows 个人版移除专属 Helper 时只清理受保护的 `payload`、`payload.previous`、`module-host` 和 `helper.json`。保留数据和清空平台数据均保留 `%ProgramFiles%\RelaxKonOS-Personal\<SID>` 下的 `webserver`、`runtimes` 与其他同级内容。仅当目录为空时删除 SID 目录。程序子树内发现重解析点时拒绝清理。保留目录不表示 Helper 仍在运行，须按服务、程序与配置分别核实。
+
+Windows 个人版在交接业务授权时，由卸载引擎核对运行记录中的可执行文件和启动时间，保留进程句柄后通知当前用户的 Server 正常退出。30 秒内未确认退出码为 0 时，保留运行记录并中止后续步骤。再次操作前先核对运行状态和删除回执。
 
 在隔离的 Windows x64 虚拟机上，可以用 PowerShell 7.5 或更高版本运行 [个人版跨进程测试](../Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1)。用 `-Bundle` 指向解压后的 Windows Server 包根目录，`-Bin` 指向同一代码版本的 Server.Tests Release 输出目录。测试用临时主库和三份加密备份，分别用 PowerShell 7 和 Windows PowerShell 发出停服信号。核对书签、历史和两份定义备份的回执顺序、剩余密文及授权重放。测试替代了机器级操作，仍须在非提权桌面另验个人版安装、专属 Helper 和重装。
 
