@@ -772,3 +772,4 @@ p5-716-native1.txt -text whitespace=cr-at-eol
 p4-deployment716-2.txt -text whitespace=cr-at-eol
 p5-718-native1.txt -text whitespace=cr-at-eol
 p5-718-ut2.txt -text whitespace=cr-at-eol
+p5-718-native2.txt -text whitespace=cr-at-eol
