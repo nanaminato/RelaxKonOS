@@ -877,3 +877,4 @@ p5-768-user-reboot.txt -text whitespace=cr-at-eol
 p5-768-vmcut774.txt -text whitespace=cr-at-eol
 p2-777-diagnostics.txt -text whitespace=cr-at-eol
 p2-777-run.txt -text whitespace=cr-at-eol
+p5-778-database.txt -text whitespace=cr-at-eol

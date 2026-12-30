@@ -1,0 +1,6 @@
+PASS WindowsSystem Database durable test marker, current boot and remaining installation record verified before power cut
+PASS WindowsSystem Database test process exited at staged uninstall checkpoint
+PASS WindowsSystem Database boot changed and installation record hash intact
+PASS WindowsSystem Database Kernel-Power event 41 on new boot, system event record 6522
+PASS WindowsSystem Database interruption bootChanged=True, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
