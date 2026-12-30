@@ -1,0 +1,2 @@
+PASS WindowsSystem 0.3.0-dev.stateless846 rki-e82df7e6934906ecaaa46c49e4512513 5 steps through platform.data
+PASS nanami no test services, data, components or accounts, verified Nginx staging removed

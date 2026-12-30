@@ -1,0 +1,5 @@
+IPv6=False rawRows=0 matching=0 owners=
+IPv6=True rawRows=6 matching=6 owners=8688,4924,1252,1252,4924,8688
+Generation 1252/639342603593112350,4924/639342603593602450,8688/639342603594175752
+Observed 3 workers, 2 listeners, 2 on [::1]
+PASS removed temporary Windows account and profile

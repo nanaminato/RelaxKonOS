@@ -1,0 +1,2 @@
+PASS WindowsSystem 0.3.0-dev.stateless847 rki-7a0c35a494b01e38c25021a743e107b8 5 steps through platform.data
+PASS system services, files and accounts cleared before personal Helper tests

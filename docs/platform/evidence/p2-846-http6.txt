@@ -1,0 +1,44 @@
+PASS empty WindowsSystem inventory, no-store, path rejection and three retired routes.
+PASS two unregistered sites, included name changed on disk before traffic, stable master and redacted reads after reload.
+PASS mismatched PID denied, out-of-root include partial without revision, restored original view and traffic.
+PASS second unmatched master from same binary blocked full coverage, existing sites retained without revision.
+Observed 1 workers, 2 listeners, 2 on [::1]
+PASS online=True [::1] selected, opposite or missing Loopback read-only
+PASS [::1] opposite-family listener on alternate port blocked online edits, six routes unchanged, grant restored
+PASS no-policy read-only, stale config conflict and changed binary pin denied
+PASS online worker replacement and HTTP response drift both invalidated review
+PASS live rollback 80d8b8ce-3250-4a7d-9865-d0c9b0d1d842 kind=serverName master=8892 worker=7368/639342602797671370->8472/639342602852587796 candidate probe false, original bytes, ACL and all routes restored, replay unchanged
+PASS blocked final receipt after disk edit e9c59741-a466-491b-ac47-e77954d7610a
+PASS Helper restart 9768 to 5592, Core 1344, pending lookup, replay and competing edit blocked
+PASS live response mismatch blocked local confirmation of e9c59741-a466-491b-ac47-e77954d7610a
+PASS online reconciledCandidate e9c59741-a466-491b-ac47-e77954d7610a, kind=serverName worker=8952/639342602879126244 unchanged, CLI and API replay, live proof without reload claim
+PASS online serverName c05de7fd-4450-41f8-82fe-1eeeec7d8f15 master=8892 worker=8952/639342602879126244->7240/639342602949816137 six routes, replay, ACL and exact configuration
+PASS blocked final receipt after disk edit aeb924c6-b65e-4ffb-8b9d-c4df7613581c
+PASS Helper restart 5592 to 5568, Core 1344, pending lookup, replay and competing edit blocked
+PASS pending aeb924c6-b65e-4ffb-8b9d-c4df7613581c master=8892->9584, old reference, implicit restart, worker and changed consent rejected
+PASS live response mismatch blocked local confirmation of aeb924c6-b65e-4ffb-8b9d-c4df7613581c
+PASS online reconciledOriginal aeb924c6-b65e-4ffb-8b9d-c4df7613581c, kind=serverName worker=4852/639342603012280493 unchanged, CLI and API replay, live proof without reload claim
+PASS blocked final receipt after disk edit 576eae4a-b329-4ac0-ac04-bf2e6b35153a
+PASS Helper restart 5568 to 4648, Core 1344, pending lookup, replay and competing edit blocked
+PASS pending 576eae4a-b329-4ac0-ac04-bf2e6b35153a master=9584->1660, old reference, implicit restart, worker and changed consent rejected
+PASS live response mismatch blocked local confirmation of 576eae4a-b329-4ac0-ac04-bf2e6b35153a
+PASS online reconciledCandidate 576eae4a-b329-4ac0-ac04-bf2e6b35153a, kind=serverName worker=5296/639342603107383355 unchanged, CLI and API replay, live proof without reload claim
+PASS online serverName 7220d23a-6c6f-4eed-a629-ef56bb0c2332 master=1660 worker=5296/639342603107383355->7620/639342603170471606 six routes, replay, ACL and exact configuration
+PASS online serverName 6b539757-aa67-4003-9014-4e8f03a91d87 master=1660 worker=7620/639342603170471606->9104/639342603204530943 six routes, replay, ACL and exact configuration
+PASS online listenPort abf24203-3bcb-4894-bf7f-87de5b15b90c master=1660 worker=9104/639342603204530943->7056/639342603231447439 six routes, replay, ACL and exact configuration
+PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.
+PASS online=False [::1] selected, opposite or missing Loopback read-only
+PASS no-policy read-only, stale config conflict and changed binary pin denied
+PASS Windows diskVerified serverName 119322ef-ebf6-468d-9422-0852d9c6c664 replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort 71a76942-85c4-4a6b-8bf8-14bbe537436e replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort 46afcbf7-9c47-4414-860c-c27518ddd42a replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName 8a1928bd-157c-4d14-adc2-212e3a461a9d replay, readback, exact bytes, ACL and stopped service
+PASS blocked final receipt after disk edit f047f99a-a8cd-4255-b89b-74b0cce4bd5c
+PASS Helper restart 4648 to 10192, Core 1344, pending lookup, replay and competing edit blocked
+PASS Windows reconciledOriginal f047f99a-a8cd-4255-b89b-74b0cce4bd5c, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service
+PASS blocked final receipt after disk edit 3842b69a-9e38-4075-9cb1-48c22d17ab55
+PASS Helper restart 10192 to 8844, Core 1344, pending lookup, replay and competing edit blocked
+PASS Windows reconciledCandidate 3842b69a-9e38-4075-9cb1-48c22d17ab55, mismatch denied, idempotent CLI and API replay, unchanged ACL and stopped service
+PASS Windows diskVerified serverName 371afe34-3e61-49fa-a54c-98c8cec7a7b5 replay, readback, exact bytes, ACL and stopped service
+PASS independent test Nginx stopped and removed, inventory empty again.
+PASS removed temporary Windows account and profile
