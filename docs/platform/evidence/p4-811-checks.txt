@@ -1,0 +1,39 @@
+810-acl
+PASS WindowsSystem RelaxKonOSServer refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem RelaxKonOSProxyExpiry refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health
+PASS isolated diagnostic with nonmatching synthetic reference
+PASS restored the original ACLs
+810-retain
+PASS retained uninstall and isolated fixture ledger cleanup
+PASS diagnostic installation, test certificate and account removed
+810-clean
+PASS nanami WindowsSystem test services, programs, components, data, test account and profile absent, verified staging removed
+811-live
+PASS WindowsSystem coordinator refused category inversions and repeated record before inventory or stop
+PASS WindowsSystem orphan proxy-server.protected.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.head.uninstall refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry refused reads, queued changes and purge before stop
+PASS WindowsSystem orphan proxy-server.protected.expiry.new refused reads, queued changes and purge before stop
+PASS WindowsSystem draft refused certificate handoff and stale online deletion
+PASS WindowsSystem inbound online delete of a disabled access record, bare request and rotated revision refusal
+PASS WindowsSystem changed inbound generation or revoked credential blocked the entire pair
+PASS WindowsSystem enabled access record, unconfirmed request, revocation, reuse and purge blocked before stop
+PASS WindowsSystem stage six removed selected certificate then credential uplan-5b2ae94e4fdf431e87cf547a089637f9
+PASS WindowsSystem selected certificate receipt and retained inbound dependency uplan-27955c995b0642b99aee6fa69e4d4d23
+PASS WindowsSystem inbound same identity, sibling, replay refusal and scoped receipt uplan-de80b5754fa9459aaabab6a624e279fa
+PASS WindowsSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS WindowsSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS WindowsSystem principal cancellation, purge refusal, stage six identity and replay
+PASS WindowsSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS WindowsSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied
+PASS WindowsSystem subscription cancellation, purge refusal, stage six identity and replay
+PASS WindowsSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall
+PASS WindowsSystem RelaxKonOSServer refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem RelaxKonOSProxyExpiry refused stale recovery reference with exit 66 and preserved current files
+PASS WindowsSystem installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health
+PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall
+PASS removed temporary Windows account and profile
+PASS WindowsSystem inbound checkpoint exercise complete
+811-clean
+PASS nanami WindowsSystem test services, programs, components, data, test account and profile absent, verified staging removed

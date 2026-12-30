@@ -362,7 +362,7 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 2. 恢复时从独立保管方取回最新参照，在启动任何服务前执行 `RelaxKonOS.Server inbound-checkpoint verify < checkpoint.trusted`。示例重定向适用于 Bash 或 Windows 的 cmd.exe，Windows 程序名加 `.exe`。保留原始字节，格式为 ASCII 前缀 `RK-INBOUND-1-`、64 个大写十六进制字符和一个 LF。不要经过文本管道或编辑器转换。
 3. 核对成功返回 0，不输出业务数据。64 表示参数或重定向错误，66 表示未能确认一致，可能是记录缺失、状态未完成、密钥或版本不匹配。非零退出、参照不可信或无法证明它是最新版本时，保持隔离，调查撤销与发布记录。不要在恢复目标上重新导出作为参照。核对一致后仍要检查运行引擎及当前到期情况，再恢复流量。
 
-[Linux 系统版实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-checkpoint-672)使用服务账号和组、原 HOME 及实例 ID 即可，核对不需要传入 JWT 或 Helper 秘密。Windows 安装器将配置和入站目录访问权授给专用服务 SID，仅以普通 LocalService 运行缺少该权限，管理员会话也不能代替服务密钥环。Windows 服务身份的执行路径仍待验证，不要放宽目录权限。Windows 系统版安装和保留重装期间，安装器仅向到期服务 SID 增加 `Proxy`、`Proxy\state` 与 `Proxy\config` 三个目录本身的读取属性和同步权限，供服务逐层核对路径。这些权限不继承到其他文件或子目录。核对步骤由管理员执行，服务启动时不会自动联系外部保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
+[Linux 系统版实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-checkpoint-672)使用服务账号和组、原 HOME 及实例 ID 即可，核对不需要传入 JWT 或 Helper 秘密。Windows 安装器将配置和入站目录访问权授给专用服务 SID，仅以普通 LocalService 运行缺少该权限，管理员会话也不能代替服务密钥环。Windows 的离线导出和比对命令仍待在服务身份下实测，不要放宽目录权限。Windows 系统版安装和保留重装期间，安装器仅向到期服务 SID 增加 `Proxy`、`Proxy\state` 与 `Proxy\config` 三个目录本身的读取属性和同步权限，供服务逐层核对路径。这些权限不继承到其他文件或子目录。核对步骤由管理员执行，服务启动时不会自动联系外部保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
 
 ### 恢复期间在两个服务启动前核对
 
@@ -595,7 +595,7 @@ Linux 系统版已发布入站的处置用 `linux_system_guardian_boot.sh "$nspa
 
 Windows 系统版对应入口为 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle "$bundle" -ExerciseInboundRuntimeOnly -ConfirmMachineChanges`，在空白 Windows x64 隔离虚拟机用管理员 PowerShell 7.5 或更高版本启动。脚本旁放置 `WindowsCertificateFixtureClient.ps1`、`WindowsInboundRuntimeFixture.ps1` 和固定摘要的 sing-box 1.14.3 Windows amd64 归档 `sing-box.zip`。此用例要求组件目录不存在，使用回环端口 24443。核对 TLS 叶证书、两种运行时文件选项、独立移除与重装重放。此用例还会阻止两次指定文件写入，另在发布中通过核验过的进程句柄终止测试 Core。核对原发布操作与恢复请求的结果，补偿后检查 SCM 仍为手动启动且服务已停止。通过产品入口清空平台后，测试脚本另行清理本轮新建的组件目录。独立到期、存量连接与 Core 接管由 `WindowsManagedExpiryAcceptance.ps1` 单独验证。
 
-Windows 系统版联合验收在空白隔离虚拟机运行下述脚本的 `-ExerciseInboundUninstallOnly` 场景。Linux 系统版使用隔离引导脚本的 `--inbound-uninstall`。两个场景先用合成授权和不存在的测试数据目录调用包内协调器。核对顺序正确但没有授权记录时退出 66，入站排在证书之前、隧道排在代理之前或同一订阅重复选择时退出 64，均无计划输出且服务进程保持不变。随后生成两张自签名证书和禁用的入站草稿，先检查旧授权和旧删除评审失效，再验证未被引用的证书与一条凭据联合卸载。重装后检查在线删除和关联账户变化，单独授权移除一条无凭据的代理用户，再次重装后核对两类入站回执与保留的归属关系。同一凭据签发三条订阅，其中两条撤销。在线删除第一条，再由卸载器单独移除第二条。第三次重装后核对原签发键失效、第三条订阅和凭据不变，按类型查询三份入站回执。
+Windows 系统版联合验收在空白隔离虚拟机运行下述脚本的 `-ExerciseInboundUninstallOnly` 场景。Linux 系统版使用隔离引导脚本的 `--inbound-uninstall`。两个场景先用合成授权和不存在的测试数据目录调用包内协调器。核对顺序正确但没有授权记录时退出 66，入站排在证书之前、隧道排在代理之前或同一订阅重复选择时退出 64，均无计划输出且服务进程保持不变。随后生成两张自签名证书和禁用的入站草稿，先检查旧授权和旧删除评审失效，再验证未被引用的证书与一条凭据联合卸载。重装后检查在线删除和关联账户变化，单独授权移除一条无凭据的代理用户，再次重装后核对两类入站回执与保留的归属关系。同一凭据签发三条订阅，其中两条撤销。在线删除第一条，再由卸载器单独移除第二条。第三次重装后核对原签发键失效、第三条订阅和凭据不变，按类型查询三份入站回执。随后验证[启动时的入站核对](#恢复期间在两个服务启动前核对)。[Windows 系统版](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-inbound-startup-674)通过两项新装服务各自的临时进程环境验证旧参照与当前参照。[Linux 系统版](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-startup-673)固定原参照并分别启动旧账本与当前账本。
 
 Windows 系统版证书专项在空白隔离虚拟机用 PowerShell 7.5 或更高版本运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <已解压的完整包> -ExerciseCertificateUninstallOnly -ConfirmMachineChanges`。同目录放置 `WindowsCertificateFixtureClient.ps1`。该脚本会创建临时本地管理员、安装回环 HTTPS 服务，按指纹校验 Kestrel 换绑，检查旧评审、重复选择、末项授权撤销和目录变化，按指定顺序移除两张证书并保留平台数据。重装后验证两份回执、单独和整批重放拒绝以及第三张证书后，单独在线删除剩余测试证书并清空测试安装。
 
