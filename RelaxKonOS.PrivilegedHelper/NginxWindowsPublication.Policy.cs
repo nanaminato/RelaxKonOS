@@ -88,6 +88,7 @@ internal static partial class NginxWindowsPublication
         try
         {
             var grant = await AuthorizeAsync(candidate, graph, runtimes, ct);
+            if (grant.Master != null && !NginxWindowsWorker.CanReload(grant.Offer.WorkerCount)) return view;
             var items = view.Items.ToArray();
             var actions = items[1].Actions.ToList();
             if (grant.Probes is { } probes)
@@ -125,6 +126,8 @@ internal static partial class NginxWindowsPublication
         if (graph.Revision == null || writer.Revision(instance, graph.Revision) != intent.ExpectedRevision)
             throw new InvalidOperationException();
         var grant = await AuthorizeAsync(candidates[0], graph, runtimes, ct);
+        if (grant.Master != null && !NginxWindowsWorker.CanReload(grant.Offer.WorkerCount))
+            throw new UnauthorizedAccessException();
         var target = writer.Project(instance, graph, ct).Items[1];
         if (intent.Kind != SiteChangeKind.Update || intent.SiteRef != target.SiteRef || intent.Changes is not [var edit] ||
             !(edit.Kind switch

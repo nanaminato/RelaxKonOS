@@ -23,7 +23,7 @@ internal static partial class NginxNativeChecks
     [SupportedOSPlatform("windows")]
     internal static async Task WindowsReloadAsync(string archive)
     {
-        foreach (var workers in new[] { 1, 2 })
+        foreach (var workers in new[] { 1, 2, 4, 30, 31, 32 })
             await WindowsReloadAsync(archive, workers);
     }
 
@@ -180,11 +180,21 @@ internal static partial class NginxNativeChecks
                 || !await NginxRouteChecks.VerifyAsync(checks, true, startup.Token)) await Task.Delay(100, startup.Token);
 
             using var independent = new NginxWindowsWorker(null, master, executable, workers);
-            using var wrongSize = new NginxWindowsWorker(null, master, executable, workers == 1 ? 2 : 1);
+            using var wrongSize = new NginxWindowsWorker(null, master, executable, workers == 1 ? 2 : workers - 1);
             TestAssert.Assert(independent.Owns(checks, ct) && independent.Generation == worker.Generation &&
                 !wrongSize.Owns(checks, ct),
                 "The process census must match the job and the configured worker count.");
             Console.WriteLine($"PASS pinned {workers} worker(s) with matching independent and Job identity, wrong count refused.");
+            if (workers > 30)
+            {
+                TestAssert.Assert(await worker.ReloadAsync(checks, DispatchAsync, ct) == SiteReload.Unknown
+                    && await independent.ReloadAsync(checks, DispatchAsync, ct) == SiteReload.Unknown
+                    && _signals == 0 && worker.Owns(checks, ct) && independent.Owns(checks, ct)
+                    && await NginxRouteChecks.VerifyAsync(checks, true, ct),
+                    "A generation without enough successor slots must remain observable without signaling.");
+                Console.WriteLine($"PASS {workers} workers retained, no reload signal, original HTTP and HTTPS verified.");
+                return;
+            }
             var wrongLeaf = secure with { CertificateHash = new string('0', 64) };
             TestAssert.Assert(!await NginxRouteChecks.VerifyAsync([checks[0],
                 checks[3] with { Before = wrongLeaf, After = wrongLeaf }], true, ct),

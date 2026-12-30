@@ -13,6 +13,11 @@ namespace RelaxKonOS.Server.WebServer.Native;
 [SupportedOSPlatform("windows")]
 internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, string executable, int workerCount) : IDisposable
 {
+    // The Windows master has 60 child slots. Reload must be able to
+    // start a complete successor generation before retiring the previous one.
+    // Reconciliation may still need to observe a larger existing generation.
+    internal static bool CanReload(int count) => count is >= 1 and <= 30;
+
     private readonly DateTime _masterStart = master.StartTime.ToUniversalTime();
     private GenerationSet? _workers;
 
@@ -64,10 +69,13 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
     {
         if (workerCount is < 1 or > 32 || !Member(master) || master.StartTime.ToUniversalTime() != _masterStart) return null;
         if (job == null) return IndependentWorkers();
-        var data = new byte[8 + 34 * IntPtr.Size];
+        // Windows can create one console host per nginx process. Size the
+        // census for the complete Job, but never count a console as a worker.
+        var capacity = 2 * (workerCount + 1);
+        var data = new byte[8 + capacity * IntPtr.Size];
         if (!QueryInformationJobObject(job, 3, data, data.Length, out _)) return null;
         var count = BitConverter.ToInt32(data, 4);
-        if (count is < 2 or > 34 || BitConverter.ToInt32(data) != count) return null;
+        if (count < workerCount + 1 || count > capacity || BitConverter.ToInt32(data) != count) return null;
         var workers = new SortedSet<int>();
         var foundMaster = false;
         for (var index = 0; index < count; index++)
@@ -75,7 +83,13 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
             var pid = BitConverter.ToInt32(data, 8 + index * IntPtr.Size);
             if (pid == master.Id) { foundMaster = true; continue; }
             using var process = Process.GetProcessById(pid);
-            if (!Member(process)) continue; // e.g. console host
+            if (!Member(process))
+            {
+                if (process.HasExited || !string.Equals(process.MainModule?.FileName,
+                        Path.Combine(Environment.SystemDirectory, "conhost.exe"), StringComparison.OrdinalIgnoreCase))
+                    return null;
+                continue;
+            }
             if (!workers.Add(pid) || workers.Count > workerCount) return null;
         }
         return foundMaster && workers.Count == workerCount ? workers.ToArray() : null;
@@ -140,7 +154,7 @@ internal sealed class NginxWindowsWorker(SafeFileHandle? job, Process master, st
     internal async Task<SiteReload> ReloadAsync(IReadOnlyList<NginxRouteCheck> checks,
         Func<CancellationToken, Task<bool>> dispatch, CancellationToken ct)
     {
-        if (_workers == null || !Owns(checks, ct)) return SiteReload.Unknown;
+        if (!CanReload(workerCount) || _workers == null || !Owns(checks, ct)) return SiteReload.Unknown;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(12));
         _uncertain = true;
