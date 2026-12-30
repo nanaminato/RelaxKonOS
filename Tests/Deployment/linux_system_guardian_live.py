@@ -2437,6 +2437,7 @@ def verify_custom_deployment_root():
     with settings.open('x') as stream:
         stream.write('ApplicationDeployments__RootDirectory=data/custom/history\n'
                      'BackupRecovery__RootDirectory=data/custom/backups\n'
+                     f'NginxManaged__InstallationRoot={data}/server/custom/nginx\n'
                      f'DockerCompose__DataDirectory={data}/server/custom/stacks\n')
     with override.open('x') as stream:
         stream.write(f'[Service]\nEnvironmentFile={settings}\n')
@@ -2446,6 +2447,7 @@ def verify_custom_deployment_root():
         try:
             assert db.execute('SELECT relative_path FROM application_deployment_roots ORDER BY relative_path').fetchall() == [
                 ('server/custom/backups',), ('server/custom/history',)]
+            assert db.execute('SELECT relative_path FROM nginx_storage_roots').fetchall() == [('server/custom/nginx',)]
             assert db.execute('SELECT relative_path FROM docker_compose_roots').fetchall() == [('server/custom/stacks',)]
         finally:
             db.close()
@@ -2478,6 +2480,18 @@ def verify_custom_deployment_root():
         fixture.unlink()
         objects.rmdir()
         backup.rmdir()
+    nginx = data/'server/custom/nginx'
+    nginx.mkdir(parents=True, exist_ok=True)
+    site = nginx/'site.conf'
+    with site.open('xb') as stream:
+        stream.write(b'private site')
+    denial = remove('--remove-data', '--keep-guardian', expect=66)
+    assert 'purge-blocked retained=webserver.nginx. Data was preserved.' in denial.splitlines()
+    assert pid('server') == running and pid('guardian') == previous_guardian and not marker.exists()
+    assert site.read_bytes() == b'private site'
+    site.unlink()
+    nginx.rmdir()
+    print('PASS LinuxSystem registered Nginx site survived reset and blocked purge with Core and Guardian unchanged')
     stacks = data/'server/custom/stacks'
     managed = stacks/'managed'
     managed.mkdir(parents=True, exist_ok=True)
@@ -2499,6 +2513,11 @@ def verify_custom_deployment_root():
 
 
 verify_custom_deployment_root()
+if Path('/opt/test-storage-only').is_file():
+    remove('--remove-data')
+    assert not data.exists() and not program.exists() and not pid('server') and not pid('guardian')
+    print('PASS LinuxSystem registered storage and final purge')
+    sys.exit(0)
 agent = pid('guardian')
 core = pid('server')
 with open('/run/relaxkonos-bootstrap.lock', 'a') as lock:
