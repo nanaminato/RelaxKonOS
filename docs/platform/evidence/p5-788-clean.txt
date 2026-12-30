@@ -1,0 +1,1 @@
+PASS nanami WindowsSystem test services, programs, components, data, test account and profile absent, verified staging removed

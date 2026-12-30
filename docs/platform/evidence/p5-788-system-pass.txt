@@ -1,0 +1,17 @@
+Health check passed.
+PASS WindowsSystem backup-recovery protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsSystem definition backup verified, online proof separation, invalid grant and purge combination refused before stop
+PASS WindowsSystem locked ciphertext blocked program removal after one committed retirement
+PASS WindowsSystem startup without key completed original backup receipt, removed pending ciphertext and refused replay
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+Health check passed.
+PASS WindowsSystem same identity, receipt and source after reinstall without recovery key, purge still blocked
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+Health check passed.
+The data directory was removed.
+Uninstallation completed.
+PASS WindowsSystem isolated fixture handoff and confirmed purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem locked backup exercise complete

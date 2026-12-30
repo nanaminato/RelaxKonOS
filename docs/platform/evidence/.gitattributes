@@ -898,3 +898,5 @@ p3-787-residency.txt -text whitespace=cr-at-eol
 p5-788-vmhand2.txt -text whitespace=cr-at-eol
 p5-788-personal.txt -text whitespace=cr-at-eol
 p5-788-backups.txt -text whitespace=cr-at-eol
+p5-788-system-pass.txt -text whitespace=cr-at-eol
+p5-788-clean.txt -text whitespace=cr-at-eol
