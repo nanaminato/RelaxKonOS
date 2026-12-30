@@ -1,0 +1,25 @@
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one disabled access record
+PASS LinuxSystem enabled access record, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem changed inbound generation or revoked credential blocked the entire pair
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan-dedd5344a1574cacb4762aa0afb9a64f steps 7 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-8dcf8c8b95c0433dbf672f7f8e13e509
+PASS LinuxSystem principal in use, absent consent, changed account and stale review refused, fresh deletion confined
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan-601d9c649ee94d59acac2951c8305a7f
+PASS LinuxSystem receipt trigger and foreign key each blocked principal removal before stop
+PASS system uninstall uplan-4060120743cc406fa2ed6e76b2e31e78 steps 6 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-8dcf8c8b95c0433dbf672f7f8e13e509
+PASS LinuxSystem principal removal receipt, credential receipt and owner survived second reinstall
+PASS LinuxSystem online deletion rejected active and unconfirmed records, old link and repeated issuance denied
+PASS LinuxSystem principal cancellation, purge refusal, stage six identity and replay
+PASS system uninstall uplan-ac3dab92fbf54525acfbe4c0b6ab113c steps 6 keep False purge False
+PASS LinuxSystem selected certificate receipt and retained inbound dependency uplan-8dcf8c8b95c0433dbf672f7f8e13e509
+PASS LinuxSystem subscription receipt isolated, original issuance refused, sibling and previous receipts retained after third reinstall
+PASS LinuxSystem subscription cancellation, purge refusal, stage six identity and replay
+PASS LinuxSystem installed service account rejected pre-handoff rollback and verified post-reinstall checkpoint
+PASS LinuxSystem Core and expiry service refused coherent old files at startup with exit 66
+PASS LinuxSystem matching reference restored HTTPS health with independent expiry service running
+PASS LinuxSystem two distinct HTTPS challenges, both installed processes rejected pre-handoff ledger
+PASS LinuxSystem HTTPS health and independent expiry restored via pinned custodian, AF_UNIX and PrivateNetwork retained
+PASS system uninstall uplan-f5285b4d258048a681967914dc16c32a steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall

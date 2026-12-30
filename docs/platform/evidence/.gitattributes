@@ -976,3 +976,5 @@ p5-823-user.txt -text whitespace=cr-at-eol
 p5-823-system-live.txt -text whitespace=cr-at-eol
 p5-823-live.txt -text whitespace=cr-at-eol
 p5-824-cold824a.txt -text whitespace=cr-at-eol
+p4-825-live.txt -text whitespace=cr-at-eol
+p4-825-system.txt -text whitespace=cr-at-eol

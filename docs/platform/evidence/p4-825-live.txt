@@ -1,0 +1,10 @@
+PASS created isolated protected fixtures
+PASS production checkpoint checked original authority without writing state, refused duplicate input, personal mode and foreign identity
+PASS refused hard-linked ledger and accepted original after alias removal
+PASS Core refused empty, malformed and superseded recovery references before normal startup
+PASS Linux isolated Server rejected coherent pre-revocation restoration, accepted latest protected files under original keys
+PASS HTTPS current reference accepted, mismatched host, trust, pin and ambiguous sources denied before GET
+PASS redirect, missing, cacheable, replayed, oversized, short, malformed and superseded references refused
+PASS Core and standalone expiry refused stale and replayed remote references independently with exit 66
+PASS coherent old ledger rejected by CLI, Core and standalone expiry against latest custodian response
+PASS restored current ledger accepted and custodian outage refused without cached fallback
