@@ -638,6 +638,8 @@ Linux 系统版向 [systemd 隔离引导](../Tests/Deployment/linux_system_guard
 
 Linux 两种模式的书签卸载验收还会放入无归属标记的模拟站点文件，验证清空被拒绝且服务进程不变。
 
+Windows 个人版使用空白隔离虚拟机和当前测试账号的非管理员桌面，通过 PowerShell 7.5 或更高版本运行 `WindowsStatelessAcceptance.ps1 -Mode windowsUser -Bundle <解包目录> -ExerciseTunnelUninstallOnly -ConfirmMachineChanges`，配套 `WindowsCertificateFixtureClient.ps1`。使用隐藏提示或 SecureString 类型的 `-PersonalOwnerPassword`。两次安装和两次卸载需确认专属 Helper 的 UAC。脚本核对本机 HTTPS 证书指纹、进程归属和重装身份。只使用已停止的草稿和空档案，不需安装 FRPC。个人版桌面实测待完成。
+
 要核对卸载时删除隧道记录，Linux 系统版可传入 `--tunnel-uninstall`，Windows 系统版可单独使用 `-ExerciseTunnelUninstallOnly`。脚本通过 HTTP 创建停用定义和带测试令牌的档案。先保留数据卸载，再重装核对定义回执和令牌，最后单独授权删除空档案并清空。
 
 Windows 系统版的 Android 代理组合交接使用上面的 `android_system_handoff.py`，将 `--kind backup` 改为 `--kind proxy`。驱动调用 `-ExerciseProxyAndroidOnly`。先注销负责创建两份档案和一条合成失联订阅的临时账号会话，再从[隔离应用](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#代理档案和失联订阅卸载交接)登录。分别拒绝两枚撤销码和不完整清空。按选择顺序核对失联订阅和档案的审计、重装回执及未选档案，再单独移除剩余档案并清空。

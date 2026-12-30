@@ -127,6 +127,13 @@ try {
     Assert-PersonalRecordRemoval $receipt $false $proxy
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $proxy[0,2,1] } $errorText
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $proxy[0,1] } $errorText
+    $definition = 'tunnels.definitions.' + ('5'*32)
+    $profile = 'tunnels.profiles.' + ('5'*32)
+    $receipt.completed = @('plan','revision','plan','browser.bookmarks',$definition,'platform.binaries') |
+        ForEach-Object { [pscustomobject]@{targetId=$_} }
+    Assert-PersonalRecordRemoval $receipt $false @('browser.bookmarks',$definition)
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false @('browser.bookmarks',$profile) } $errorText
+    Write-Output 'PASS personal tunnel definition receipt and profile substitution refusal'
     Write-Output 'PASS personal proxy profile and subscription order, missing record and swapped receipt refused'
     Write-Output 'PASS personal retained instance exact receipt and Compose substitution refusal'
     Write-Output 'PASS personal Compose exact order, reversed projects and substituted backup batch refused'

@@ -104,7 +104,9 @@ $personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or
 $personalCompose = $Mode -eq 'windowsUser' -and ($ExerciseComposeUninstallOnly -or $ExerciseComposeBatchOnly)
 $personalDeployment = $Mode -eq 'windowsUser' -and $ExerciseDeploymentUninstallOnly
 $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
-$personalRecords = $personalProxy -or $personalDeployment -or $personalCompose -or $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
+$personalTunnel = $Mode -eq 'windowsUser' -and $ExerciseTunnelUninstallOnly
+$personalRecords = $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
+    $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
     throw 'Owner credentials are only used by personal record removal cases.'
 }
@@ -4627,7 +4629,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                         $current.id -cne $profileId -or !$current.tokenConfigured -or $current.token -cne $testValue) {
                         throw 'Draft receipt or retained profile mismatch.'
                     }
-                    Write-Output 'PASS WindowsSystem draft receipt and original profile token survived reinstall'
+                    Write-Output "PASS $modeLabel draft receipt and original profile token survived reinstall"
                     $target = @{recordId=$profileId;profileId=$profileId;revision=$current.revision;dataId='tunnels.profiles'}
                     $prefix = 'tpf'
                 } else {
@@ -4652,7 +4654,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 Invoke-BookmarkTest 'tunnels/uninstall/revoke' $revoke 204
                 Invoke-BookmarkTest 'tunnels/uninstall/revoke' $revoke 404
                 Invoke-BookmarkTest 'tunnels/uninstall/authorize' $body 409
-                Write-Output 'PASS WindowsSystem protected tunnel replies, POST revocation and replay refused'
+                Write-Output "PASS $modeLabel protected tunnel replies, POST revocation and replay refused"
                 $review = Invoke-BookmarkTest 'tunnels/uninstall/review' ($target | ConvertTo-Json -Compress)
                 $body = '{"review":' + $review + ',"confirmedDataId":"' + $target.dataId + '"}'
                 $tunnelGrant = Invoke-BookmarkTest 'tunnels/uninstall/authorize' $body | ConvertFrom-Json
@@ -4711,7 +4713,9 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             Assert-Removed
             if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Incomplete uninstall.' }
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-            if ($personalProxy) {
+            if ($personalTunnel) {
+                Assert-PersonalRecordRemoval $result $purge @('browser.bookmarks', ($target.dataId + '.' + $hex))
+            } elseif ($personalProxy) {
                 Assert-PersonalRecordRemoval $result $purge (@('browser.bookmarks') + $items.Target)
             } elseif ($personalRecords) {
                 Assert-PersonalRecordRemoval $result $purge @('browser.bookmarks','browser.history')
@@ -4729,7 +4733,10 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 if ($row.stage -cne 'ProcessExplicitBusinessData' -or $row.targetId -cne ($target.dataId + '.' + $hex)) {
                     throw 'Unexpected tunnel receipt.'
                 }
-                Write-Output "PASS WindowsSystem rejected incomplete purge and committed $($target.dataId) after bookmarks"
+                if ($lines[0] -cmatch '(tdf|tpf)-[0-9a-f]{32}-|bkm-[0-9a-f]{64}' -or $lines[0].Contains($testValue)) {
+                    throw 'Unexpected tunnel material in receipt.'
+                }
+                Write-Output "PASS $modeLabel rejected incomplete purge and committed $($target.dataId) after bookmarks"
             }
             if ($ExerciseProxyUninstallOnly) {
                 if (!$purge) { $audit = Get-Content -LiteralPath "$data\Proxy\state\proxy-audit.jsonl" | ConvertFrom-Json }
@@ -4753,6 +4760,11 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             if (!$purge) {
                 Install-Candidate
                 $reopened = Read-Identity
+                if ($ExerciseTunnelUninstallOnly) {
+                    if (($original -join '|') -cne ($reopened -join '|')) { throw 'Tunnel installation identity changed.' }
+                    Assert-Blocked @{TunnelAuthorizations=$request.TunnelAuthorizations} 'Business approval or purge blocked.'
+                    Write-Output "PASS $modeLabel same identity and spent tunnel approval refused before stop"
+                }
                 if ($ExerciseProxyUninstallOnly) {
                     if (($original -join '|') -cne ($reopened -join '|')) { throw 'Proxy installation identity changed.' }
                     Assert-Blocked @{ProxyAuthorizations=$request.ProxyAuthorizations} 'Business approval or purge blocked.'
