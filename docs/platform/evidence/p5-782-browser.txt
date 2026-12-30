@@ -1,0 +1,15 @@
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser local browser controller on verified HTTPS listener
+PASS WindowsUser history blocked purge before stop, retired DELETE, visit drift, wrong purpose, receipt and replay
+PASS WindowsUser browser/history protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser incomplete purge refused, bookmarks then history, purge False plan uplan-a49e00ff55bf44758c42b3f4bfdf8a24
+PASS WindowsUser rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge False steps 6
+PASS WindowsUser same installation and keys after reinstall, spent browser grants denied before stop
+PASS WindowsUser local browser controller on verified HTTPS listener
+PASS WindowsUser reinstalled Core read history receipt and empty history
+PASS WindowsUser browser/history protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser browser/bookmarks protected responses, invalid and wrong type, query, extra field, POST revoke and replay checked
+PASS WindowsUser incomplete purge refused, bookmarks then history, purge True plan uplan-ea3e5180675b4c48aee2afeab838c639
+PASS WindowsUser rejected wrong approval and unapproved purge before stop, removed bookmarks once, purge True steps 7
+PASS WindowsUser browser exercise complete

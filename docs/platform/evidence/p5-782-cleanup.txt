@@ -1,0 +1,2 @@
+PASS WindowsUser programs, startup, data, processes, Helper service and SID directory absent
+PASS WindowsUser temporary limited task and verified fixture directory removed
