@@ -407,6 +407,27 @@ Linux 和 Windows 系统版可在恢复窗口内自动查询保管方。管理�
 - 每次从可信的最新登记读取，返回 HTTP 200、`Content-Type: application/octet-stream`、`Content-Length: 78` 和 `Cache-Control: no-store`。用同名响应头原样返回本次挑战值。正文是原始单行导出文件，含一个 LF，不压缩、不使用分块传输。
 - 客户端拒绝重放的完整响应，无法判断保管方是否把旧值重新作为最新值发布。保管方的登记权限、代次管理和防回退存储仍须独立于恢复目标。来源不可达时，系统不会退回缓存或手工参照。
 
+#### 在独立 Linux 保管机上登记
+
+[登记工具](linux/inbound_checkpoint_registry.py)由保管方单独部署，使用 Linux、Python 3.10 或更高版本和 SQLite 3.37 或更高版本。它只做本地登记与读取，不开放网络写入，也不随 Server 安装。每个安装实例使用独立的数据库。保管方须在恢复目标之外维护可信实例清单，保护登记权限和存储，限制 HTTPS 服务只能通过受控的只读接口取得已登记值。不要根据请求参数拼接文件名或执行命令。
+
+在安全的本地文件系统上为登记账号预建权限为 0700 的专用目录，所有上级路径均由可信账号控制。数据库由工具以 0600 新建。使用绝对路径，拒绝数据库符号链接或硬链接。以下 Bash 示例假定 `instance` 来自独立核实的安装身份，`first.ref` 与 `second.ref` 是可信源按时间顺序先后完成导出的文件。不要用恢复目标上传的文件自动更新登记。
+
+```bash
+set -euo pipefail
+umask 077
+registry=/opt/keeper/inbound_checkpoint_registry.py
+db=/srv/keeper/private/inbound.db
+python3 -I "$registry" enroll "$db" "$instance" < first.ref
+cat first.ref second.ref | python3 -I "$registry" advance "$db" "$instance"
+python3 -I "$registry" latest "$db" "$instance" | cmp - second.ref
+```
+
+- `enroll` 仅在首次登记时执行。文件已存在时拒绝，首次创建中断需人工核查。缺库、空库或实例不符时，读和更新均不会重新登记。
+- `advance` 要求按原始字节依次提供预期前值与新值。只有库中最新值与预期前值相同、且新值从未登记时，才在同一事务中追加。保留全历史。并发冲突或结果不明时，先重新核实最新登记和源端变更顺序，不能自动替换前值重试。
+- `latest` 每次打开只读连接，在同一快照核实连续序号和实例，向管道或文件写出含 LF 的 78 字节。仅在退出码为 0 且已收到完整输出时提供给 HTTPS 读取端。其他情况应拒绝读取，不返回上一次结果。命令拒绝时返回非零且不打印核对值。
+- 这项检查能拒绝已登记旧值和基于过期前值的写入。核对值本身不含顺序，保管方仍须验证新值来源和时序。未登记过的旧备份、整库回退、历史尾部被删除及保管账号失陷，均需在工具之外防护。请独立保留不可覆盖的登记记录并核实存储代次。严禁将保管库与应用副本一起还原。
+
 #### Linux 系统版的套接字中继
 
 Linux 到期服务启用了 `PrivateNetwork=yes` 和 `RestrictAddressFamilies=AF_UNIX`。请保留这些限制。Linux 上的 CLI、Core 和到期服务都通过固定路径 `/run/relaxkonos-inbound-checkpoint.sock` 连接独立保管方，TLS 在调用进程中完成。Windows 系统版直接连接 HTTPS。Linux 中继只转发字节，不负责选择参照、终止 TLS 或提供证书。必须由恢复管理员在应用数据目录外配置，指向 URL 对应的同一主机与端口。
