@@ -1430,7 +1430,22 @@ function Test-GitBuildStorage {
             Assert-TestListener
             . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
             Stop-PersonalServer $program $data -Drain
-        } else { Stop-Service RelaxKonOSServer }
+        } else {
+            $coreProcess = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+            if (!$coreProcess) { throw 'Missing Git test service process.' }
+            try { Stop-Service RelaxKonOSServer -ErrorAction Stop }
+            catch {
+                $failure = $_
+                Start-Sleep -Seconds 2
+                $current = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+                if ($current.State -eq 'Running' -and $current.ProcessId -eq $coreProcess -and $current.AcceptStop) {
+                    Write-Warning 'Retrying one Git test service stop after verifying the same running process.'
+                    Stop-Service RelaxKonOSServer -ErrorAction Stop
+                } elseif ($current.State -ne 'Stopped' -and
+                    ($current.State -ne 'Stop Pending' -or $current.ProcessId -ne $coreProcess)) { throw $failure }
+            }
+            (Get-Service RelaxKonOSServer).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(45))
+        }
         try {
             if ($Custom) {
                 $settings.GitBuilds = @{RootDirectory='data/custom-git'}
@@ -1509,11 +1524,65 @@ function Test-GitBuildStorage {
         throw 'Git removal receipt was rewritten or never persisted.'
     }
     Write-Output "PASS $modeLabel old Git review refused after reinstall, reviewed removal, idempotent replay and receipt after restart"
+
+    # The default store is active. Only seed the custom test ledger while it is offline.
+    if ((Restart-GitFixture) -ne $subject) { throw 'Git owner changed after reset.' }
+    $gitFixtureLedger = [IO.File]::ReadAllText($ledger) | ConvertFrom-Json -AsHashtable
+    if ($gitFixtureLedger.builds.Count -or $gitFixtureLedger.credentials.Count -or $gitFixtureLedger.credentialRemovals.Count -ne 1) {
+        throw 'Unexpected ledger before Git history test.'
+    }
+    $opId = [guid]::NewGuid().ToString('D')
+    $key = 'removed-build-test'
+    $keyBytes = [Text.Encoding]::UTF8.GetBytes("$subject`n$key")
+    $keyHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($keyBytes)).ToLowerInvariant()
+    $source = @{repositoryUrl='https://github.com/example/project.git';reference='refs/heads/main';
+                commitSha='a'*40;contextDirectory='.';dockerfile='Dockerfile'}
+    $operation = $source + @{id=$opId;state='cancelled';problemCode='git-build.cancelled';imageReference=$null;
+                            imageId=$null;createdAt='2026-01-01T00:00:00Z';finishedAt='2026-01-01T00:01:00Z';
+                            logs=@('fixture-output')}
+    $gitFixtureLedger.builds = @(@{owner=$subject;keyHash=$keyHash;requestHash='a'*64;operation=$operation;dispatchStarted=$true})
+    [IO.File]::WriteAllText($ledger, ($gitFixtureLedger | ConvertTo-Json -Depth 12 -Compress))
+    $reason = 'purge-blocked retained=git.history. Data was preserved.'
+    $stamp = (Get-FileHash -LiteralPath $ledger).Hash
+    Assert-GitStorage
+    if ((Restart-GitFixture -Custom) -ne $subject) { throw 'Git owner changed before history removal.' }
+    $history = @(Invoke-BookmarkTest 'git/builds' '' 200 GET | ConvertFrom-Json)
+    if ($history.Count -ne 1 -or $history[0].id -cne $opId) { throw 'Missing test history.' }
+    $path = "git/builds/$opId/removal"
+    $review = Invoke-BookmarkTest "$path/review" '' | ConvertFrom-Json
+    if ($review.operationId -cne $opId -or $review.dataId -cne 'git.history' -or
+        $review.planId -cnotmatch '^uplan-[0-9a-f]{32}$') { throw 'Unexpected Git history review.' }
+    $historyBody = @{review=$review;confirmedOperationId=$opId;confirmedDataId='git.credentials'}
+    $null = Invoke-BookmarkTest "$path/apply" ($historyBody | ConvertTo-Json -Depth 6 -Compress) 409
+    if ((Get-FileHash -LiteralPath $ledger).Hash -cne $stamp) { throw 'Wrong category changed Git history.' }
+    $historyBody.confirmedDataId = 'git.history'
+    function Assert-HistoryReceipt($Receipt) {
+        if ($Receipt.operationId -cne $opId -or $Receipt.planId -cne $review.planId -or $Receipt.dataId -cne 'git.history') {
+            throw 'Unexpected Git history receipt.'
+        }
+    }
+    $payload = $historyBody | ConvertTo-Json -Depth 6 -Compress
+    Assert-HistoryReceipt (Invoke-BookmarkTest "$path/apply" $payload | ConvertFrom-Json)
+    $finalStamp = (Get-FileHash -LiteralPath $ledger).Hash
+    Assert-HistoryReceipt (Invoke-BookmarkTest "$path/apply" $payload | ConvertFrom-Json)
+    if ((Restart-GitFixture -Custom) -ne $subject) { throw 'Unexpected owner after history removal.' }
+    Assert-HistoryReceipt (Invoke-BookmarkTest "git/builds/history/removal/receipts/$($review.planId)" '' 200 GET | ConvertFrom-Json)
+    Assert-GitReceipt (Invoke-BookmarkTest "$route/removal/receipts/$($approval.review.planId)" '' 200 GET | ConvertFrom-Json)
+    $null = Invoke-BookmarkTest "git/builds/$opId" '' 404 GET
+    Assert-TestListener
+    $http = Open-RecordFixtureClient
+    try {
+        $null = Invoke-CertificateFixtureRequest 'POST' 'git/builds' $source 409 $key 'git-build.idempotency-conflict'
+    } finally { $http.Dispose() }
+    if ((Get-FileHash -LiteralPath $ledger).Hash -cne $finalStamp -or
+        [IO.File]::ReadAllText($ledger) -match 'fixture-output|github[.]com' -or
+        @(Invoke-BookmarkTest 'git/builds' '' 200 GET | ConvertFrom-Json).Count) { throw 'Unexpected remaining history.' }
+    Write-Output "PASS $modeLabel seeded Git history blocked purge, reviewed removal, original receipts and retired key refused after restart"
     $purged = Invoke-Removal $flags
     if ($personalRecords) { Assert-PersonalRecordRemoval $purged $true @() }
     if (Test-Path -LiteralPath $data) { throw 'Unexpected final purge.' }
     Remove-Item -LiteralPath $outside
-    Write-Output "PASS $modeLabel final purge with Git receipt only and no transfer"
+    Write-Output "PASS $modeLabel final purge with Git receipts only and no transfer"
 }
 
 function Test-CustomNginxStorage {

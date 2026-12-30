@@ -42,7 +42,7 @@ function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body
             $problem = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
             if ($problem.problemCode -cne $ExpectedProblem) { throw "Unexpected problem at $Route" }
         }
-        if (($Route -clike '*/uninstall/*' -or $Route -clike 'browser/history/removal/*') -and $Expected -in 200,204 -and
+        if (($Route -clike '*/uninstall/*' -or $Route -clike 'browser/history/removal/*' -or $Route -clike 'git/builds/*/removal/*') -and $Expected -in 200,204 -and
             (!$response.Headers.CacheControl.NoStore -or 'no-referrer' -notin $response.Headers.GetValues('Referrer-Policy'))) {
             throw 'Missing private response headers.'
         }
