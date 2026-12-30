@@ -1,0 +1,7 @@
+PASS pinned read-only test bundle verified
+PASS PostgreSQL partial Helper outage and inventory drift discard staged maintenance and schedules.
+PASS PostgreSQL contradictory instance, reserved port, version or revision discards the full maintenance batch.
+PASS MySQL invalid owner, revision or package version retains only native rows.
+PASS exact PostgreSQL and MySQL maintenance identity, schedule isolation and Helper loss.
+PASS Linux running external mysql.service discovered without ledger, maintenance, backup, credentials or connection rights.
+PASS private fixture removed and Core, Nginx, Squid, Docker and MySQL main PIDs unchanged
