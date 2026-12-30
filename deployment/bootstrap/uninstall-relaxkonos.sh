@@ -127,6 +127,10 @@ pending_selection=$business_selection
 # against its own committed ledger before each unlink. Keep preflighting all
 # later categories in the separate host process.
 advance_business_preflight() {
+  # Use the same selected targets as the plan. Rechecking an already
+  # consumed grant would block the subsequent Guardian and program steps.
+  [[ $1 == bookmarks || $1 == browser.history || -n ${selected_records[$1]+present} ]] || return 0
+  last_business=$1
   if [[ $1 == application-deployments.definition-backup.* ]]; then
     while [[ $pending_selection == bdf-* ]]; do
       if [[ $pending_selection == *,* ]]; then pending_selection=${pending_selection#*,}; else pending_selection=none; fi
@@ -1639,10 +1643,7 @@ for step in "${steps[@]}"; do
     if [[ $step == revision ]]; then
       printf 'revision %s\n' "$removal_revision" >&"$writer"
     else
-      if [[ $step == bookmarks || $step == browser.history || $step == proxy.* || $step == tunnels.* || $step == application-deployments.definition-backup.* || $step == docker.compose-sources.* || $step == application-deployments.instances.* || $step == certificates.leaves.* ]]; then
-        last_business=$step
-        advance_business_preflight "$step"
-      fi
+      advance_business_preflight "$step"
       printf '%s ok\n' "$step" >&"$writer"
     fi
   else

@@ -74,10 +74,25 @@ def main():
     inspect = prefix + 'pending_selection=$business_selection\n' + advance + """
 for target in "${business_targets[@]}"; do
   echo "$pending_selection"
+  if [[ $target == browser.bookmarks ]]; then target=bookmarks; fi
   advance_business_preflight "$target"
+  [[ $last_business == "$target" ]] || exit 1
 done
 echo "$pending_selection"
 """
+    progression = prefix + 'pending_selection=$business_selection\n' + advance + """
+for step in freeze independence "${business_targets[@]}" guardian programs; do
+  last_business=
+  advance_business_preflight "$step"
+  echo "$last_business/$pending_selection"
+done
+"""
+    result = subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "bash", "-s", "--",
+                             retained, nginx, flag, grant], input=progression, capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0 and result.stdout.splitlines() == [
+        "/" + grant + "," + nginx, "/" + grant + "," + nginx, f"proxy.inbound.{key}/" + nginx,
+        f"webserver.nginx-retained.{key}/none", "/none", "/none"]
+    print("PASS Linux consumed Nginx authorization excluded from Guardian and program preflight")
     for later in ([], ["--compose-authorizations", sources[0]]):
         result = subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "bash", "-s", "--",
                                  "--bookmark-authorization", ordered[0], option, ",".join(backups[:3]), *later],
