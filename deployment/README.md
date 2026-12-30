@@ -648,7 +648,9 @@ Android 代理组合交接使用 `--proxy-android <私有目录>` 和 [Linux 交
 
 Android 跨机验收分别使用 `--tunnel-definition-android <私有目录>` 和 `--tunnel-profile-android <私有目录>`。按 Compose 交接相同的目录、SSH 和引导要求调用 [Linux 交接驱动](../Tests/Deployment/linux_uninstall_clients.py)，指定 `kind="tunnel"` 和[隔离模拟器](../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#隧道定义和空档案卸载交接)。每次从空安装开始。先验证已撤销授权和漏选记录的清空请求不会停止服务，再执行保留卸载，核对指定目标的第 6 阶段回执及保留凭据密文。按原身份重装后拒绝重放，按移动端操作编号查询回执，检查同档案另一条定义或另一份档案及其凭据，最后显式删除剩余记录并清空。
 
-要验证书签和代理记录组合删除，Linux 系统版改用 `--proxy-uninstall`，Windows 系统版改用 `-ExerciseProxyUninstallOnly`。两者通过 HTTP 创建停用档案，并在隔离库写入一条合成失联订阅。重装后检查三份回执，再执行清空。Windows 系统版同时检查书签、代理档案和订阅授权的响应头与固定路径 POST 撤销。分别核对格式、错误类别、查询参数和多余字段被拒绝，成功撤销后不能重复撤销或沿用原评审签发。单份定义备份的 `-ExerciseBackupUninstallOnly` 执行同组撤销检查。
+Windows 个人版验证书签、出站档案和失联订阅时，使用空白虚拟机、一次性本地测试账号和非管理员桌面，在 PowerShell 7.5 或更高版本运行 `WindowsStatelessAcceptance.ps1 -Mode windowsUser -Bundle <解包目录> -ExerciseProxyUninstallOnly -ConfirmMachineChanges`。配套 `WindowsCertificateFixtureClient.ps1`，通过本机隐藏提示或 SecureString 类型的 `-PersonalOwnerPassword` 提供测试账号密码。使用固定证书指纹的 HTTPS，核对进程和所有者，检查个人目录的两项审计及三份业务回执。两次安装与两次卸载需桌面确认专属 Helper 的 UAC。个人版完整流程待验。
+
+要验证书签和代理记录组合删除，Linux 系统版改用 `--proxy-uninstall`，Windows 系统版改用 `-ExerciseProxyUninstallOnly`。各模式通过控制 API 创建停用档案，并在隔离库写入一条合成失联订阅。重装后检查三份回执，再执行清空。Windows 系统版同时检查书签、代理档案和订阅授权的响应头与固定路径 POST 撤销。分别核对格式、错误类别、查询参数和多余字段被拒绝，成功撤销后不能重复撤销或沿用原评审签发。单份定义备份的 `-ExerciseBackupUninstallOnly` 执行同组撤销检查。
 
 验证桌面授权与本机脚本交接时，使用空白的 Windows 系统版隔离虚拟机。在受信的构建目录执行 `dotnet publish Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release -r win-x64 --self-contained true -o <输出目录>`。将产物放在验收脚本旁的 `desktop` 子目录中。先核对脚本、客户端和 Server 包的 SHA-256，单独指定 `-ExerciseProxyDesktopOnly -Mode windowsSystem -Bundle <解压目录> -ConfirmMachineChanges`。该入口会创建临时普通账号，用 Avalonia 无界面窗口反向勾选新建的两个停用档案，按预期 ID 自动确认，通过重定向的子进程管道将控件中的授权码交给真实卸载引擎。重装后核对安装身份、已消费授权的拒绝和两个计划号，再以清空模式复验。请勿记录子进程的标准输入输出。
 

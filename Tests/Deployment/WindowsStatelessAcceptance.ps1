@@ -103,9 +103,10 @@ if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -l
 $personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly)
 $personalCompose = $Mode -eq 'windowsUser' -and ($ExerciseComposeUninstallOnly -or $ExerciseComposeBatchOnly)
 $personalDeployment = $Mode -eq 'windowsUser' -and $ExerciseDeploymentUninstallOnly
-$personalRecords = $personalDeployment -or $personalCompose -or $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
+$personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
+$personalRecords = $personalProxy -or $personalDeployment -or $personalCompose -or $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
-    throw 'Owner credentials are only used by personal browser, backup, Compose and deployment cases.'
+    throw 'Owner credentials are only used by personal record removal cases.'
 }
 if ($TabletRecords -and ($Mode -ne 'windowsSystem' -or
     !($ExerciseBackupRemoteBatchOnly -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid))) {
@@ -3891,7 +3892,7 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
-        if ($nginxClient -or $TabletRecords -or $personalDeployment -or $personalCompose -or $personalBackup) {
+        if ($nginxClient -or $TabletRecords -or ($personalRecords -and !$ExerciseBookmarkUninstallOnly)) {
             $http = Open-RecordFixtureClient
             try {
                 $payload = if ($Json) { $Json } else { $null }
@@ -4375,8 +4376,9 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                 $null = Connect-CertificateFixture $credential
                 Write-Output "PASS $modeLabel local browser controller on verified HTTPS listener"
             } else {
-                $body = @{identifier=$accountName; password=$secret; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
+                $body = @{identifier=$accountName; password=$credential.GetNetworkCredential().Password; deviceName='P5'; clientPlatform='windows'; clientVersion='1.0.0'}
                 $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+                if (!$login.tokens.accessToken -or $login.assignedRole -ne 'controller') { throw 'Missing record controller.' }
                 $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
             }
             if ($ExerciseProxyAndroidOnly) {
@@ -4709,7 +4711,11 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             Assert-Removed
             if ($lines.Count -ne 1 -or (Test-Path -LiteralPath $data) -eq $purge) { throw 'Incomplete uninstall.' }
             $result = $lines[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-            if ($personalRecords) { Assert-PersonalRecordRemoval $result $purge @('browser.bookmarks','browser.history') }
+            if ($personalProxy) {
+                Assert-PersonalRecordRemoval $result $purge (@('browser.bookmarks') + $items.Target)
+            } elseif ($personalRecords) {
+                Assert-PersonalRecordRemoval $result $purge @('browser.bookmarks','browser.history')
+            }
             $index = if ($purge -and !$personalRecords) { 5 } else { 3 }
             $programIndex = $index+1
             if ($ExerciseBookmarkUninstallOnly) {
@@ -4734,7 +4740,8 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                         throw 'Missing proxy audit.'
                     }
                 }
-                Write-Output "PASS WindowsSystem blocked incomplete selection, removed profile and orphan in order, purge $purge"
+                if ($lines[0] -cmatch '(prf|sub)-[0-9a-f]{32}-|bkm-[0-9a-f]{64}') { throw 'Approval leaked in execution response.' }
+                Write-Output "PASS $modeLabel blocked incomplete selection, removed profile and orphan in order, purge $purge"
             }
             if (!$result.succeeded -or $result.completed[$index].stage -cne 'ProcessExplicitBusinessData' -or
                 $result.completed[$index].targetId -cne 'browser.bookmarks' -or $result.completed[$programIndex].stage -cne 'RemovePrograms' -or
@@ -4746,6 +4753,11 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
             if (!$purge) {
                 Install-Candidate
                 $reopened = Read-Identity
+                if ($ExerciseProxyUninstallOnly) {
+                    if (($original -join '|') -cne ($reopened -join '|')) { throw 'Proxy installation identity changed.' }
+                    Assert-Blocked @{ProxyAuthorizations=$request.ProxyAuthorizations} 'Business approval or purge blocked.'
+                    Write-Output "PASS $modeLabel same identity and spent proxy approvals refused before stop"
+                }
                 if ($ExerciseBookmarkUninstallOnly) {
                     if (($original -join '|') -cne ($reopened -join '|')) { throw 'Retained identity changed.' }
                     Assert-Blocked @{BookmarkAuthorization=$approval.authorizationId;HistoryAuthorization=$historyGrant.authorizationId} 'Business approval or purge blocked.'

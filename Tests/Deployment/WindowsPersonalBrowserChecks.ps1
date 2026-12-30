@@ -122,6 +122,12 @@ try {
     $receipt.completed = @('plan','revision','plan',$instance,'platform.binaries') | ForEach-Object { [pscustomobject]@{targetId=$_} }
     Assert-PersonalRecordRemoval $receipt $false @($instance)
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false @($sources[0]) } $errorText
+    $proxy = @('browser.bookmarks', ('proxy.profiles.' + ('1'*32)), ('proxy.subscriptions.' + ('2'*32)))
+    $receipt.completed = (@('plan','revision','plan') + $proxy + 'platform.binaries') | ForEach-Object { [pscustomobject]@{targetId=$_} }
+    Assert-PersonalRecordRemoval $receipt $false $proxy
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $proxy[0,2,1] } $errorText
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $proxy[0,1] } $errorText
+    Write-Output 'PASS personal proxy profile and subscription order, missing record and swapped receipt refused'
     Write-Output 'PASS personal retained instance exact receipt and Compose substitution refusal'
     Write-Output 'PASS personal Compose exact order, reversed projects and substituted backup batch refused'
     Write-Output 'PASS personal backup selection, swapped receipts, browser substitution and final purge'
