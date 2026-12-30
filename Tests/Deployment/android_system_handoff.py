@@ -24,6 +24,26 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+GUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+
+
+def record_fixture(ready, kind, tablet):
+    batch = kind == "backup-batch"
+    fields = r"MOBILE ([0-9]{4,5}) (rkbook[0-9a-f]{12}) "
+    if tablet:
+        fields += r"([A-F0-9]{64}) "
+    ids = GUID + ("," + GUID if batch else "")
+    match = re.fullmatch(fields + "(" + GUID + ") (" + ids + ")", ready)
+    require(match is not None, "Invalid record handoff fixture")
+    remote, user, *pins, owner, record = match.groups()
+    pin = pins[0] if tablet else ""
+    require(1024 <= int(remote) <= 65535 and len(set(record.split(","))) == (2 if batch else 1),
+            "Invalid handoff port or repeated selection")
+    if kind not in ("backup", "backup-batch"):
+        require((owner == record) == (kind == "tunnel-profile"), "Unexpected handoff target type")
+    return remote, user, pin, owner, record
+
+
 def validate_compose(approval, projects):
     names = projects.split(",")
     code = ",".join("cps-" + hashlib.sha256(name.encode()).hexdigest()[:32] + "-[0-9a-f]{64}" for name in names)
@@ -33,9 +53,8 @@ def validate_compose(approval, projects):
 
 def validate_backup(approval, record):
     names = record.split(",")
-    guid = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
     require(1 <= len(names) <= 2 and len(set(names)) == len(names) and
-            all(re.fullmatch(guid, name) for name in names), "Invalid backup selection")
+            all(re.fullmatch(GUID, name) for name in names), "Invalid backup selection")
     plans = ",".join(["uplan-[0-9a-f]{32}"] * len(names))
     codes = ",".join("bdf-" + name.replace("-", "") + "-[0-9a-f]{64}" for name in names)
     require(re.fullmatch(plans + " " + codes, approval) and
@@ -100,10 +119,12 @@ def run(args, *, session_check=None):
     ssh = ["ssh", "-F", args.ssh_config, "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
            "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes", "-T"]
 
+    tablet_records = args.tablet_transport is not None and args.kind in (
+        "backup-batch", "proxy", "tunnel-profile", "tunnel-definition")
     if not desktop:
         from linux_uninstall_clients import android_target, reserve_tablet
         endpoint = args.tablet_transport if args.tablet_transport is not None else args.device
-        adb, android, instrumentation, extras = android_target(endpoint, args.kind)
+        adb, android, instrumentation, extras = android_target(endpoint, "windows-" + args.kind if tablet_records else args.kind)
 
     backup_case = args.kind in ("backup", "backup-batch")
     proxy_case = args.kind == "proxy"
@@ -129,6 +150,9 @@ def run(args, *, session_check=None):
         scenario = "-ExerciseBackupRemoteBatchOnly"
     elif batch:
         scenario = "-ExerciseComposeRemoteDesktopBatchOnly" if desktop else "-ExerciseComposeAndroidBatchOnly"
+    if tablet_records:
+        scenario += " -TabletRecords"
+    pinned = tls_case or tablet_records
     test = Path(__file__).with_name("WindowsStatelessAcceptance.ps1")
     digest = hashlib.sha256(test.read_bytes()).hexdigest()
     # The caller uploads the package, extracts it into bundle and verifies the tree on the test VM.
@@ -150,7 +174,7 @@ try {
     exit 1
 }
 """.replace("VERSION", args.release).replace("SCRIPT", digest).replace("ARCHIVE", args.sha256).replace("SCENARIO", scenario)
-    if tls_case:
+    if pinned:
         helper = hashlib.sha256(test.with_name("WindowsCertificateFixtureClient.ps1").read_bytes()).hexdigest()
         script = script.replace("try {", r"""if ((Get-FileHash -LiteralPath "$root\WindowsCertificateFixtureClient.ps1").Hash -ne 'HELPER') {throw 'HTTPS fixture changed'}
 try {""".replace("HELPER", helper), 1)
@@ -224,21 +248,14 @@ try {""".replace("HELPER", helper), 1)
             require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [A-F0-9]{64} " + target_pattern, ready),
                     "Invalid TLS handoff fixture")
             _, remote, user, owner, record = ready.split()
+            pin = owner
         elif compose_case:
             projects = "second,retired" if batch else "retired"
             require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} " + projects, ready), "Invalid Compose target")
             _, remote, user, _ = ready.split()
             print("PASS WindowsSystem fresh Compose fixture ready", flush=True)
         else:
-            extra = r",[0-9a-f-]{36}" if batch else ""
-            require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [0-9a-f-]{36} [0-9a-f-]{36}" + extra, ready),
-                    "Invalid mobile fixture")
-            _, remote, user, owner, record = ready.split()
-            guid = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
-            require(re.fullmatch(guid, owner) and all(re.fullmatch(guid, item) for item in record.split(",")) and
-                    len(set(record.split(","))) == (2 if batch else 1), "Invalid handoff target")
-            if not backup_case:
-                require((owner == record) == (args.kind == "tunnel-profile"), "Unexpected handoff target type")
+            remote, user, pin, owner, record = record_fixture(ready, args.kind, tablet_records)
             print("PASS WindowsSystem fresh fixture ready and prior control session closed", flush=True)
 
         with socket.socket() as temp:
@@ -247,7 +264,7 @@ try {""".replace("HELPER", helper), 1)
         tunnel = child(ssh + ["-N", "-L", f"127.0.0.1:{port}:127.0.0.1:{remote}", args.host])
         for _ in range(30):
             require(tunnel.poll() is None, "SSH listener failed")
-            if tls_case:
+            if pinned:
                 # The VM reports the exact leaf digest over the pinned SSH channel.
                 context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 context.check_hostname = False
@@ -256,9 +273,9 @@ try {""".replace("HELPER", helper), 1)
             else:
                 check = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
             try:
-                if tls_case:
+                if pinned:
                     check.connect()
-                    require(hashlib.sha256(check.sock.getpeercert(True)).hexdigest().upper() == owner, "Unexpected TLS leaf")
+                    require(hashlib.sha256(check.sock.getpeercert(True)).hexdigest().upper() == pin, "Unexpected TLS leaf")
                 check.request("GET", "/healthz")
                 if check.getresponse().status == 200:
                     break
@@ -308,7 +325,7 @@ try {""".replace("HELPER", helper), 1)
                 session_check.assert_passed()
             return
 
-        if tls_case:
+        if pinned:
             android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
             stack.callback(android, "reverse", "--remove", f"tcp:{port}")
             print("PASS WindowsSystem pinned TLS leaf and private Android loopback", flush=True)
@@ -356,15 +373,17 @@ try {""".replace("HELPER", helper), 1)
             raise RuntimeError("Could not verify the Android test socket")
         stack.callback(sock.close)
         stack.callback(stream.close)
-        sock.settimeout(160 if tls_case else 90)
+        sock.settimeout(160 if pinned else 90)
         target = f"{user} {projects}" if compose_case else f"{user} {owner} {record}"
+        if tablet_records:
+            target = f"{user} {pin} {owner} {record}"
         sock.sendall(f"{port} {target} {password}\n".encode("ascii"))
         for expected in ("LOGIN", "INVENTORY", "CANCELLED" if retirement else "REVOKED"):
             if stream.readline(100).strip() != expected.encode("ascii"):
-                if tls_case or backup_case:
+                if pinned or backup_case:
                     # Instrumentation can include UI content. Report only test line numbers.
                     report = runner.communicate(timeout=20)[0]
-                    frames = re.findall(rb"(?:NginxRetentionHandoffTest|(?:Inbound|Certificate|Backup)HandoffReviewTest)\.kt:(\d+)", report)
+                    frames = re.findall(rb"(?:NginxRetentionHandoffTest|(?:Inbound|Certificate|Backup|ProxyUninstall|TunnelUninstall)HandoffReviewTest)\.kt:(\d+)", report)
                     print(args.kind.title(), "test frames", [int(line) for line in frames[:6]], flush=True)
                 raise RuntimeError("Android step failed: " + expected)
             print("PASS Android " + expected, flush=True)
@@ -395,7 +414,7 @@ try {""".replace("HELPER", helper), 1)
             require(re.fullmatch(pattern, approval) and len(set(approval.split())) == 6, "Invalid proxy approvals")
         else:
             code = ("tpf-" if owner == record else "tdf-") + suffix
-            require(re.fullmatch(guid + " " + code + " " + code, approval) and len(set(approval.split())) == 3,
+            require(re.fullmatch(GUID + " " + code + " " + code, approval) and len(set(approval.split())) == 3,
                     "Invalid tunnel grant")
         send(approval)
         if not retirement:
@@ -459,7 +478,7 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--desktop", help="Desktop preview runner DLL for compose-batch, certificate-batch or backup-batch")
     source.add_argument("--device")
-    source.add_argument("--tablet-transport", type=int, help="Dedicated SM-X510, Nginx, certificate and inbound TLS cases only")
+    source.add_argument("--tablet-transport", type=int, help="Dedicated SM-X510 for pinned Nginx, certificate, inbound, backup-batch, proxy and tunnel reviews")
     for option in ("host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--kind", required=True, choices=("backup", "backup-batch", "proxy", "compose", "compose-batch", "nginx", "certificate", "certificate-batch", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))

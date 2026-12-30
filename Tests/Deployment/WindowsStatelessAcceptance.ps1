@@ -43,6 +43,7 @@ param(
     [switch] $ExerciseBackupUninstallOnly,
     [switch] $ExerciseBackupDesktopOnly,
     [switch] $ExerciseBackupAndroidOnly,
+    [switch] $TabletRecords,
     [switch] $ExerciseBackupCustomOnly,
     [switch] $ExerciseBackupBatchOnly,
     [switch] $ExerciseBackupRemoteBatchOnly,
@@ -102,7 +103,11 @@ $personalBrowser = $Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalBrowser) {
     throw 'Owner credentials are only used by the personal browser case.'
 }
-$useHttps = $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly
+if ($TabletRecords -and ($Mode -ne 'windowsSystem' -or
+    !($ExerciseBackupRemoteBatchOnly -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid))) {
+    throw 'Expected a Windows system tablet record review.'
+}
+$useHttps = $TabletRecords -or $nginxClient -or $certificateExercise -or $ExerciseBookmarkUninstallOnly
 if ($useHttps) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
@@ -265,7 +270,7 @@ function Read-Identity {
 function Install-Candidate {
     $tls = if ($useHttps) { 'self-signed' } else { 'none' }
     # The app validates the IP SAN even after reviewing the self-signed leaf.
-    $identities = if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    $identities = if ($TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
     if ($useHttps) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -1392,6 +1397,11 @@ function Assert-Removed {
     }
     if ([IO.File]::ReadAllText($outside) -ne 'independent') { throw 'Independent data was changed.' }
 }
+function Open-RecordFixtureClient {
+    $client = [CertificateFixtureClient]::Open("https://127.0.0.1:$port/api/v1.0/", $script:certificatePin)
+    foreach ($key in $headers.Keys) { $client.DefaultRequestHeaders.Add($key, [string]$headers[$key]) }
+    return $client
+}
 function Test-ManagedNginxUninstall {
     $nginx = Join-Path $data 'webserver\nginx'
     $saved = Join-Path $PSScriptRoot 'retained-nginx'
@@ -1440,11 +1450,6 @@ function Test-ManagedNginxUninstall {
             } finally { $tx.Dispose() }
         } finally { $db.Dispose() }
     }
-    function Open-NginxClient {
-        $client = [CertificateFixtureClient]::Open("https://127.0.0.1:$port/api/v1.0/", $script:certificatePin)
-        foreach ($key in $headers.Keys) { $client.DefaultRequestHeaders.Add($key, [string]$headers[$key]) }
-        return $client
-    }
     function Connect-NginxTest {
         $headers.Clear()
         $body = @{identifier=$accountName; password=$secret; deviceName='P5-Nginx'; clientPlatform='windows'; clientVersion='1.0.0'}
@@ -1470,7 +1475,7 @@ function Test-ManagedNginxUninstall {
     $http = @{Headers=$headers;TimeoutSec=60;MaximumRedirection=0;NoProxy=$true;SkipHttpErrorCheck=$true;Method='POST'}
     $base = "http://127.0.0.1:$port/api/v1.0/installations"
     if ($nginxClient) {
-        $client = Open-NginxClient
+        $client = Open-RecordFixtureClient
         $form = [Net.Http.MultipartFormDataContent]::new()
         try {
             $form.Add([Net.Http.ByteArrayContent]::new([IO.File]::ReadAllBytes($nginxArchive)), 'package', 'nginx-1.30.6.zip')
@@ -3687,6 +3692,15 @@ if ($exerciseRecords) {
     }
     $browserClient = $null
     $headers = @{}
+    function Write-RecordHandoff([string]$OwnerId, [string]$TargetIds) {
+        Assert-TestListener
+        if ($TabletRecords) {
+            if ($script:certificatePin -cnotmatch '\A[A-F0-9]{64}\z') { throw 'Missing TLS certificate pin.' }
+            [Console]::WriteLine("MOBILE $port $accountName $script:certificatePin $OwnerId $TargetIds")
+        } else {
+            [Console]::WriteLine("MOBILE $port $accountName $OwnerId $TargetIds")
+        }
+    }
     function Assert-TestListener {
         if ($personalBrowser) {
             $ownerId = (Get-PersonalBrowserProcess).Id
@@ -3747,8 +3761,8 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
-        if ($nginxClient) {
-            $http = Open-NginxClient
+        if ($nginxClient -or $TabletRecords) {
+            $http = Open-RecordFixtureClient
             try {
                 $payload = if ($Json) { $Json } else { $null }
                 return Invoke-CertificateFixtureRequest $Method $Route $payload $Expected -RawJson
@@ -3901,9 +3915,8 @@ if ($exerciseRecords) {
                 if ($remoteBackup) {
                     Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
                     $headers.Clear()
-                    Assert-TestListener
                     $targets = if ($backupBatch) { "$($additional[1].backupId),$($created.backupId)" } else { $created.backupId }
-                    [Console]::WriteLine("MOBILE $port $accountName $($source.id) $targets")
+                    Write-RecordHandoff $source.id $targets
                     $reply = [Console]::ReadLine()
                     if ($backupBatch) {
                         if ($reply -cnotmatch "\A(uplan-[a-f0-9]{32}),(uplan-[a-f0-9]{32}) (bdf-$firstHex-[a-f0-9]{64}),(bdf-$hex-[a-f0-9]{64})\z") {
@@ -4211,8 +4224,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                     }
                     Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
                     $headers.Clear()
-                    Assert-TestListener
-                    [Console]::WriteLine("MOBILE $port $accountName $($selected.id) $orphan")
+                    Write-RecordHandoff $selected.id $orphan
                     $reply = [Console]::ReadLine()
                     $subHex = ([guid]$orphan).ToString('N')
                     $draftHex = ([guid]$selected.id).ToString('N')
@@ -4318,8 +4330,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
                     if (!$cipher -or !(Read-TestCipher $profileId)) { throw 'Missing encrypted tunnel fixture.' }
                     Invoke-BookmarkTest 'auth/logout' '{"refreshToken":null}' 204
                     $headers.Clear()
-                    Assert-TestListener
-                    [Console]::WriteLine("MOBILE $port $accountName $profileId $recordId")
+                    Write-RecordHandoff $profileId $recordId
                     $reply = [Console]::ReadLine()
                     $hex = ([guid]$recordId).ToString('N')
                     $pattern = "$prefix-$hex-" + '[a-f0-9]{64}'

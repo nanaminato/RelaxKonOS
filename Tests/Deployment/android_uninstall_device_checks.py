@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from android_system_handoff import record_fixture
 from linux_uninstall_clients import android_client, android_target, reserve_tablet
 from tablet_session_switch import TabletSessionCheck
 
@@ -86,6 +87,27 @@ def check_tablet_relay(kind, case, wire):
     print("PASS tablet", case, "Linux TLS relay, private framing and scoped cleanup")
 
 
+def check_windows_records():
+    prefix = "MOBILE 5011 rkbook123456789abc "
+    pin = "A" * 64
+    owner, a, b = (f"00000000-0000-0000-0000-{i:012d}" for i in range(3))
+    for kind, ids in (("backup-batch", a + "," + b), ("proxy", a),
+                      ("tunnel-definition", b), ("tunnel-profile", owner)):
+        target(7, kind="windows-" + kind)
+        row = prefix + pin + " " + owner + " " + ids
+        assert record_fixture(row, kind, True)[2:] == (pin, owner, ids)
+        plain = prefix + owner + " " + ids
+        assert record_fixture(plain, kind, False)[2:] == ("", owner, ids)
+        for invalid in (plain, row.replace(pin, pin.lower()), row.replace("5011", "65536"), row + " extra",
+                        row.removesuffix(ids) + (a + "," + a if kind == "backup-batch" else a if ids == owner else owner)):
+            try:
+                record_fixture(invalid, kind, True)
+            except RuntimeError:
+                continue
+            raise AssertionError("Malformed tablet record selection accepted")
+    print("PASS Windows tablet pin, target scope, ordered backup IDs and isolated APK checks")
+
+
 def check_exclusive_tablet():
     with TemporaryDirectory() as directory:
         with ExitStack() as first:
@@ -103,6 +125,7 @@ def check_exclusive_tablet():
 
 
 def main():
+    check_windows_records()
     check_exclusive_tablet()
     for kind in ("deployment", "volume"):
         check_tablet_relay(kind, "Catalog", b"5011 rktest pin records private\n")

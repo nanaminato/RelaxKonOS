@@ -172,6 +172,10 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 
 使用 `android_system_handoff.py --kind nginx --tablet-transport` 选择独占的 SM-X510，要求主用户及专用包。Windows 系统版隔离虚拟机须无现存 Nginx 进程或服务，并在验收目录提供由 Windows 脚本核验摘要的测试安装包。使用生产保留目录面板。先核对 TLS 指纹，再登录和核对目录编号与修订。取消评审、撤销首份授权并显示新授权。停服后关闭交接，验证授权已清空且撤销结果未确认。在原身份重装后核对回执、取消计划无回执、已用授权不能重放，最后清空隔离安装。请勿在真实站点运行此用例。
 
+### 在实体平板上复核 Windows 系统版的定义备份、停用代理与隧道记录
+
+使用 `android_system_handoff.py --tablet-transport` 与隔离 Windows 系统版，分别选择 `--kind backup-batch`、`proxy`、`tunnel-definition` 或 `tunnel-profile`。专用账号每次重新生成。只允许系统版对应的临时回环监听和指定的专用测试包。先在已核对的 SSH 通道读取当前安装的证书指纹，再由中转进程和 Android 各自核对同一指纹。核对授权绑定、撤销和重装后的回执。隧道测试限平台记录，未启动穿透服务。
+
 ### 在实体平板上复核隧道与出站代理卸载授权
 
 仅限 Ubuntu 私有 systemd 实例和 SM-X510 主用户的专用平板包。使用 `tablet_transport`，在私有通道传入本轮证书指纹和两个记录 ID。必须先拒绝未受信连接，核对引导证书后才能登录。禁止打印授权、口令和密钥。

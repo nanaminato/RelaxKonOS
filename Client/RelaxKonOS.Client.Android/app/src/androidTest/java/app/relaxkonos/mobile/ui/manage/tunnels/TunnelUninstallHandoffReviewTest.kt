@@ -61,7 +61,6 @@ class TunnelUninstallHandoffReviewTest {
         send(name)
         val host = input.readLine().split(' ')
         require(host.size == (if (transport.tablet) 6 else 5))
-        if (transport.tablet) require(host[1] == "rktest")
         if (host[1] == "rktest") require(host.last().matches(Regex("[A-Za-z0-9_-]{43}")))
         else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host.last().matches(Regex("Aa1![a-f0-9]{60}")))
         val profileId = UUID.fromString(host[host.size - 3]).toString()

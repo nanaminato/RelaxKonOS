@@ -43,7 +43,7 @@ class BackupHandoffReviewTest {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val tablet = InstrumentationRegistry.getArguments().getString("tabletReview")
         require(if (tablet == null) app.packageName == "app.relaxkonos.mobile.statelesscheck"
-                else linux && tablet == "true" && android.os.Build.MODEL == "SM-X510" &&
+                else tablet == "true" && android.os.Build.MODEL == "SM-X510" &&
                     app.packageName == "app.relaxkonos.mobile.statelesscheck.tablet")
         val socket = LocalServerSocket(name)
         try {
@@ -63,7 +63,7 @@ class BackupHandoffReviewTest {
         val host = input.readLine().split(' ')
         require(host.size == (if (tablet) 6 else 5) && host[0].toInt() in 1024..65535)
         if (linux) require(host[1] == "rktest" && host.last().matches(Regex("[A-Za-z0-9_-]{43}")))
-        else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")))
+        else require(host[1].matches(Regex("rkbook[a-f0-9]{12}")) && host.last().matches(Regex("Aa1![a-f0-9]{60}")))
         val applicationId = UUID.fromString(host[host.size - 3]).toString()
         val ids = host[host.size - 2].split(',').map { UUID.fromString(it).toString() }
         require(ids.size in 1..2 && ids.distinct().size == ids.size)
