@@ -1069,3 +1069,7 @@ p1-863-linked.txt -text whitespace=cr-at-eol
 p1-863-verified.txt -text whitespace=cr-at-eol
 p1-863-packages.txt -text whitespace=cr-at-eol
 p1-863-ui.txt -text whitespace=cr-at-eol
+p4-864-packages.txt -text whitespace=cr-at-eol
+p4-864-saf.txt -text whitespace=cr-at-eol
+p4-864-ui.txt -text whitespace=cr-at-eol
+p4-864-clean.txt -text whitespace=cr-at-eol

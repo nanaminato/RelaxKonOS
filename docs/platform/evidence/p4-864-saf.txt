@@ -1,0 +1,5 @@
+PASS app.relaxkonos.mobile.ui.manage.guardian.GuardianCancellationFlowTest#isolatedDocumentPickerRoundTripRequiresExplicitRestore
+PASS app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryFlowTest#isolatedDocumentPickerValidatesRegistrationBeforeDescriptorRestore
+PASS app.relaxkonos.mobile.ui.manage.proxy.ProxyTaskFlowTest#isolatedDocumentPickerRestoresSubscriptionOnlyAfterNewLink
+OK (3 tests)
+INSTRUMENTATION_CODE: -1
