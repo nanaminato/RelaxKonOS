@@ -494,6 +494,11 @@ certificate_removal = Path('/opt/test-certificate-removal').is_file()
 if deployment_fixture.is_file():
     assert not Path('/run/docker.sock').exists()
     subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
+if Path('/opt/linux_native_services.py').is_file():
+    import runpy
+    runpy.run_path('/opt/linux_native_services.py')['exercise'](install, remove, program, data, pid)
+    sys.exit(0)
+
 tablet_compose = Path('/opt/test-compose-tablet').is_file()
 tablet_backup = Path('/opt/test-backup-tablet').is_file()
 tablet_deployment = Path('/opt/test-deployment-tablet').is_file()

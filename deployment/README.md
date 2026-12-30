@@ -108,7 +108,7 @@ Windows 系统版卸载在停止每个需移除的运行中服务前核对服务
 
 默认系统卸载保留组件的二进制、配置、托管标记、数据库、共享所有权记录和 Guardian 定义。Windows Nginx、Mihomo、FRP 使用独立 SCM 服务；Linux FRP 使用独立 systemd unit。卸载 Server/Guardian/Helper 不停止这些独立组件，原路径重装按持久化托管记录和实际服务状态恢复管理。
 
-Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。卸载时可以保留平台数据，也可以显式请求清空。平台数据与第三方组件分开选择。
+Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。独立于平台数据目录的 Nginx 站点和 Squid 配置在平台清空后仍由原服务使用。可在隔离 Ubuntu 上用[系统版私有启动脚本](../Tests/Deployment/linux_system_guardian_boot.sh)的 `--native-services` 场景核对保留、清空与重装期间的直连和代理访问。卸载时可以保留平台数据，也可以显式请求清空。平台数据与第三方组件分开选择。
 
 保留数据卸载把系统部署配置存入数据根的受保护 `deployment/` 目录，原路径重装复用其中的 JWT 密钥、审计实例标识和审计签名密钥。Windows 删除程序目录前显式断开指向持久化 Server 数据的 junction。数据保护密钥仍由原服务账户的宿主 Data Protection 提供者保管；不要删除或更换服务账户及其密钥目录。组件现有状态查询核对实际运行时、Nginx 托管标记和 SMB 所有权，保留记录不代表进程仍在运行。Mihomo 和 Nginx 的固定宿主路径是特权操作契约的一部分，不随自定义通用数据根移动。
 
