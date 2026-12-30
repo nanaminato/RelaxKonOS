@@ -138,6 +138,16 @@ internal static partial class WindowsManagedRuntimeHost
                 var extracted = Path.Combine(staging, "package");
                 ExtractNginx(archive, extracted, request.Version!, policy);
                 var package = Path.Combine(extracted, "nginx-" + request.Version);
+                var conf = Path.Combine(package, "conf");
+                var entry = Path.Combine(conf, "nginx.conf");
+                var includes = Path.Combine(conf, "conf.d");
+                if (Directory.Exists(includes) || File.Exists(includes) || new FileInfo(entry).Length > 1024 * 1024)
+                    return Failure(PrivilegedProblemCode.InvalidRequest);
+                var utf8 = new UTF8Encoding(false, true);
+                var initial = WindowsRuntimeConfigurationWriter.PrepareNginxSiteIncludes(
+                    utf8.GetString(await File.ReadAllBytesAsync(entry)), package);
+                ProtectDirectory(Path.Combine(includes, "relaxkonos.d"), policy);
+                await File.WriteAllTextAsync(entry, initial, utf8);
                 ProtectOwnedTree(package, policy);
                 await SaveIntegrityAsync(package, ["nginx.exe"]);
                 await File.WriteAllTextAsync(Path.Combine(package, ".relaxkonos-managed"), ManagedMarker);

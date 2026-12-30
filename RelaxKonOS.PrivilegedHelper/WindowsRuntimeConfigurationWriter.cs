@@ -101,6 +101,21 @@ internal static class WindowsRuntimeConfigurationWriter
         return text.ToString();
     }
 
+    // Only a fresh distribution staging tree may be initialized.
+    // Do not guess an insertion point in a customized or unfamiliar layout.
+    internal static string PrepareNginxSiteIncludes(string text, string root)
+    {
+        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var marker = newline + "http {" + newline + "    include       mime.types;" + newline;
+        var offset = text.IndexOf(marker, StringComparison.Ordinal);
+        if (offset < 0 || offset != text.LastIndexOf(marker, StringComparison.Ordinal) ||
+            text.Contains("conf.d", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        var result = text.Insert(offset + marker.Length, "    include       conf.d/*.conf;" + newline);
+        ValidateNginx(result, root);
+        return result;
+    }
+
     public static void ValidateNginx(string text, string root)
     {
         if (text.Length > 1024 * 1024 || text.Contains('\0')) throw new UnauthorizedAccessException();

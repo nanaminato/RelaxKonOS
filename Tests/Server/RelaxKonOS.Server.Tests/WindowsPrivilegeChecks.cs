@@ -40,6 +40,23 @@ internal static class WindowsPrivilegeChecks
 
         var validConfig = "events { worker_connections 128; } http { include mime.types; include relaxkonos.d/*.conf; server { listen 8080; location / { root html; } } }";
         WindowsRuntimeConfigurationWriter.ValidateNginx(validConfig, nginx);
+        foreach (var newline in new[] { "\n", "\r\n" })
+        {
+            var stock = "events {}" + newline + "http {" + newline + "    include       mime.types;" + newline + "}";
+            var prepared = WindowsRuntimeConfigurationWriter.PrepareNginxSiteIncludes(stock, nginx);
+            TestAssert.Assert(prepared.Replace("    include       conf.d/*.conf;" + newline, "") == stock && prepared != stock,
+                "Managed Nginx changed unrelated sample configuration.");
+            foreach (var unexpected in new[] { prepared, validConfig, stock + stock })
+            {
+                try
+                {
+                    WindowsRuntimeConfigurationWriter.PrepareNginxSiteIncludes(unexpected, nginx);
+                    throw new InvalidOperationException("Unexpected sample layout accepted.");
+                }
+                catch (InvalidDataException) { }
+            }
+        }
+        Console.WriteLine("PASS Windows managed Nginx fresh include insertion preserves sample bytes and rejects ambiguous layouts");
         foreach (var malicious in new[]
         {
             "load_module evil.dll;", "load\\_module evil.dll;", "\"load_module\" evil.dll;",
