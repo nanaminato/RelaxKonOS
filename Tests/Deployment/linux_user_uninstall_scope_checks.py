@@ -307,6 +307,67 @@ echo purge-check-ok
         finally:
             db.close()
 
+    def fail_purge_sync(self, folder, occurrence):
+        import shutil
+        if not shutil.which("strace"):
+            self.skipTest("requires strace syscall injection")
+        server = self.home / "state/server"
+        server.mkdir(mode=0o700)
+        (server / "relaxkonos.db").write_bytes(b"original")
+        # Limit injection to the purge action and the selected directory.
+        wrapper = self.home / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == purge ]]; then
+    exec /usr/bin/strace -qq -y -o "$HOME/trace" -P "$HOME%s" -e trace=fsync -e inject=fsync:error=EIO:when=%d /usr/bin/python3 "$@"
+fi
+exec /usr/bin/python3 "$@"
+""" % (folder, occurrence))
+        wrapper.chmod(0o755)
+        env = dict(self.env, PATH=str(self.home) + ":" + self.env["PATH"])
+        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                capture_output=True, env=env, timeout=20)
+        self.assertEqual(result.returncode, 66, result.stderr)
+        self.assertIn("EIO", (self.home / "trace").read_text())
+        self.assertIn(b"Data removal stopped", result.stderr)
+        self.assertNotIn(b"uninstall-execution ", result.stdout)
+        self.assertFalse(server.exists())
+
+    def test_sync_database_unlink_restores_from_snapshot(self):
+        self.fail_purge_sync("/state", 3)
+        self.assertTrue((self.home / "state/.purge-sqlite").exists())
+        self.check_reinstall(restored=True)
+        self.assertEqual((self.home / "state/server/relaxkonos.db").read_bytes(), b"original")
+
+    def test_sync_snapshot_unlink_keeps_identity(self):
+        self.fail_purge_sync("/state", 4)
+        self.assertFalse((self.home / "state/.purge-sqlite").exists())
+        self.assertTrue((self.home / "config/secrets").is_dir())
+        self.assertTrue(self.record.exists())
+
+    def test_sync_identity_unlink_keeps_manifest_and_record(self):
+        self.fail_purge_sync("/config", 1)
+        self.assertFalse((self.home / "config/secrets").exists())
+        self.assertTrue(self.manifest.exists() and self.record.exists())
+
+    def test_sync_config_removal_keeps_manifest_and_record(self):
+        self.fail_purge_sync("", 1)
+        self.assertFalse((self.home / "config").exists())
+        self.assertTrue(self.manifest.exists() and self.record.exists())
+
+    def test_sync_manifest_unlink_keeps_record(self):
+        self.fail_purge_sync("/state", 5)
+        self.assertFalse(self.manifest.exists())
+        self.assertTrue(self.record.exists())
+
+    def test_sync_record_unlink_stops_before_lock_release(self):
+        self.fail_purge_sync("/state", 6)
+        self.assertFalse(self.record.exists())
+        self.assertTrue((self.home / "state/run/launcher.lock").exists())
+
+    def test_sync_state_removal_cannot_report_success(self):
+        self.fail_purge_sync("", 2)
+        self.assertFalse((self.home / "state").exists())
+
     def interrupt_server_removal(self):
         root = self.home / "state/server"
         root.chmod(0o500)

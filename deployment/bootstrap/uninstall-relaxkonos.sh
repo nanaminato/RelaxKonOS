@@ -1380,6 +1380,19 @@ os.fsync(os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW))
 PY
 }
 
+# Keep the next recovery material until the preceding directory change is
+# durable. A global sync cannot report an error on this particular directory.
+sync_purge_directory() {
+  python3 -I - "$1" <<'PY'
+import os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    os.fsync(fd)
+finally:
+    os.close(fd)
+PY
+}
+
 remove_system_data() {
   [[ $REMOVE_DATA == true ]] || exit 66
   check_removal remaining
@@ -1423,11 +1436,19 @@ remove_system_data() {
   for entry in "$DATA_ROOT/deployment"/*; do
     [[ $entry == "$DATA_ROOT/deployment/server.env" ]] || exit 70
   done
+  sync_purge_directory "$DATA_ROOT" || exit 70
   rm -- "$DATA_ROOT/.purge-sqlite" || exit 70
+  sync_purge_directory "$DATA_ROOT" || exit 70
   rm -- "$DATA_ROOT/deployment/server.env" || exit 70
+  sync_purge_directory "$DATA_ROOT/deployment" || exit 70
   rmdir -- "$DATA_ROOT/deployment" || exit 70
+  sync_purge_directory "$DATA_ROOT" || exit 70
   rm -- "$DATA_ROOT/install-state.json" || exit 70
-  if [[ $KEEP_GUARDIAN == false ]]; then rmdir -- "$DATA_ROOT" || exit 70; fi
+  sync_purge_directory "$DATA_ROOT" || exit 70
+  if [[ $KEEP_GUARDIAN == false ]]; then
+    rmdir -- "$DATA_ROOT" || exit 70
+    sync_purge_directory "$(dirname -- "$DATA_ROOT")" || exit 70
+  fi
 }
 
 system_uninstall_step() {

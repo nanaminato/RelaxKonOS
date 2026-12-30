@@ -548,6 +548,59 @@ exec /bin/rm "$@"
         self.program_failure(expected=66)
         self.assertTrue(json.loads(self.record.read_text())["installed"])
 
+    def fail_purge_sync(self, folder, occurrence):
+        if not shutil.which("strace"):
+            self.skipTest("requires strace syscall injection")
+        # Trace only the unmodified purge directory sync invocation inside
+        # the private mount namespace. Earlier snapshot writes must succeed.
+        wrapper = self.root / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $# == 3 && $1 == -I && $2 == - && $3 == %s ]]; then
+    echo attempt >> /case/sync-attempts
+    if [[ $(wc -l < /case/sync-attempts) == %d ]]; then
+        exec /bin/strace -qq -y -o /case/trace -P "$3" -e trace=fsync -e inject=fsync:error=EIO:when=1 /bin/python3 "$@"
+    fi
+fi
+exec /bin/python3 "$@"
+""" % (folder, occurrence))
+        wrapper.chmod(0o755)
+        self.command[-4:-4] = ["--ro-bind", wrapper, "/usr/bin/python3"]
+        receipt = self.uninstall("--remove-data", expected=70)
+        self.assertIn("EIO", (self.root / "trace").read_text())
+        self.assertEqual(receipt["failed"][0]["stage"], "CleanPlatformData")
+        self.assertFalse(receipt["recoveryMaterialPreserved"])
+        self.assertFalse(self.database.exists())
+
+    def test_sync_database_unlink_keeps_recovery_stream(self):
+        original = self.database.read_bytes()
+        self.fail_purge_sync("/case/data", 1)
+        self.assertTrue((self.data / ".purge-sqlite").read_bytes().endswith(original))
+        self.assertTrue((self.data / "deployment/server.env").exists())
+        self.assertFalse(json.loads(self.record.read_bytes())["installed"])
+
+    def test_sync_snapshot_unlink_keeps_keys(self):
+        self.fail_purge_sync("/case/data", 2)
+        self.assertFalse((self.data / ".purge-sqlite").exists())
+        self.assertTrue((self.data / "deployment/server.env").exists())
+        self.assertTrue(self.record.exists())
+
+    def test_sync_identity_unlink_keeps_record(self):
+        self.fail_purge_sync("/case/data/deployment", 1)
+        self.assertFalse((self.data / "deployment/server.env").exists())
+        self.assertTrue(self.record.exists())
+
+    def test_sync_deployment_directory_removal_keeps_record(self):
+        self.fail_purge_sync("/case/data", 3)
+        self.assertEqual(list(self.data.iterdir()), [self.record])
+
+    def test_sync_record_unlink_cannot_report_success(self):
+        self.fail_purge_sync("/case/data", 4)
+        self.assertEqual(list(self.data.iterdir()), [])
+
+    def test_sync_data_directory_removal_cannot_report_success(self):
+        self.fail_purge_sync("/case", 1)
+        self.assertFalse(self.data.exists())
+
     def test_data_failure_keeps_identity(self):
         block = self.root / "rm"
         block.write_text("""#!/bin/bash

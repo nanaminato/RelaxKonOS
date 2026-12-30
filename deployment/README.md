@@ -291,6 +291,15 @@ Linux 个人版若在 `RemovePrograms` 阶段部分删除，先核对安装登�
 
 Linux 个人版把三份身份文件的组合摘要写入未安装登记。重装前核对安装记录、清单和三份原始文件，缺失或改写时停止，不再给原 ID 生成替代密钥。恢复时须同步恢复安装记录、清单、JWT 密钥、实例 ID 和审计密钥。
 
+Linux 两种安装模式在清空数据库目录后同步所在目录，再移除临时副本。副本删除也必须同步成功，才能开始移除身份文件。系统版在删除 `deployment/server.env` 及其目录后分别同步，个人版在移除配置根和安装清单后分别同步。两种模式都在删除安装登记后同步状态目录，若移除整个状态目录还会同步其父目录。任何一步同步出错都将中止清空。请同时核对回执、剩余文件和挂载点，已删除的文件可能无法恢复。最后一次同步失败时，即使路径已不可见也不能认定卸载成功。
+
+可在装有 `strace`、允许跟踪自己子进程的 Linux 普通账号下运行以下故障测试。系统版夹具还需 bubblewrap 和用户命名空间。用例在临时目录中让指定目录的 `fsync` 返回 I/O 错误，核对中断位置与恢复材料。缺少 `strace` 时跳过这些用例。
+
+```bash
+python3 Tests/Deployment/retained_component_checks.py -v -k test_sync_
+python3 Tests/Deployment/linux_user_uninstall_scope_checks.py -v -k test_sync_
+```
+
 Linux 系统版在清空获得批准后，移除 Server 数据目录前将停服的 `relaxkonos.db`、已有的 `security-audit.db`、`event-alerts.db` 及相应非空 WAL、回滚日志写入数据根的 `.purge-sqlite`。临时副本包含原始数据库内容，仅允许 root 访问（0600），请勿上传。未安装登记的 `purgeDatabase` 绑定服务账号 UID、GID、文件大小和摘要，普通保留卸载将此项写为 null。重装要求未安装登记中有此字段，不会自动接纳早期测试版缺少该字段的登记。使用同一挂载并预留整组数据库大小的空闲空间，文件系统需支持 `O_TMPFILE`，且 `/proc/self/fd` 可用。暂存失败会停止数据库移除，更早阶段已移除的程序和文件不会自动恢复。
 
 遇到 Server 数据删除中断时，保持停服，保留原路径、服务账号、安装登记、`deployment/server.env` 与临时副本。先核对回执和剩余数据，排除故障后从可信完整包执行 `--action install`。安装器验证发行清单后、发布程序前核对登记、账号、暂存与现存文件。仅补回缺失项，权限为 0600，归原服务账号所有。现存文件变化或路径重定向会中止重装。没有临时副本时必须能逐项验证原件。请从可信的同次停服备份恢复，勿手改摘要。复核完整后移除临时副本。恢复不包含独立 Guardian、其他应用目录或已成功清空的数据。现场核对方法见 [Linux 系统版隔离验收](../Tests/Deployment/linux_system_guardian_live.py) 的 `--component-uninstall` 场景。

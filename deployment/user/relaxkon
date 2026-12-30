@@ -442,17 +442,24 @@ def purge(identity_hash):
             remove(data + "/guardian")
         snapshot = stage(saved) if database_hash != database_digest({}) else None
         remove(server)
+        sync_directory(state)
         if snapshot is not None:
-            sync_directory(state)
             discard(snapshot)
+        # XDG configuration and state may be on different filesystems.
+        # Commit identity removal before forgetting the installation record.
         remove(config + "/secrets")
         if os.path.lexists(config):
+            sync_directory(config)
             os.rmdir(config)
+            sync_directory(os.path.dirname(config))
         os.unlink(state + "/install-manifest.json")
+        sync_directory(state)
         os.unlink(record)
+        sync_directory(state)
         os.unlink(state + "/run/launcher.lock")
         os.rmdir(state + "/run")
         os.rmdir(state)
+        sync_directory(os.path.dirname(state))
     except (OSError, ValueError, RecursionError):
         sys.exit("Data removal stopped. Inspect remaining data and identity before reinstalling.")
 
