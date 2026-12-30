@@ -1,0 +1,11 @@
+task Ready result 0
+program=False data=False helper=False services=0
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser disposable read-only pipe fixture active, no real Docker engine
+PASS WindowsUser duplicate project and revoked final grant blocked the entire Compose batch
+PASS WindowsUser simulated project volume blocked uninstall before service stop
+PASS WindowsUser authenticated Compose review, revoke, purge and resume refusal with unchanged service PIDs
+PASS WindowsUser removed both Compose sources in order, sibling and ledger intact
+PASS WindowsUser replay of either Compose grant refused after reinstall
+PASS WindowsUser same-identity reinstall refused replay, fresh purge preserved independent sibling
+PASS WindowsUser case exercise complete

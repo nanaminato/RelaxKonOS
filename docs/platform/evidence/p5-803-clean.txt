@@ -1,0 +1,2 @@
+PASS nanami WindowsUser no personal program, data, processes or dedicated Helper, removed Compose batch source removal test task and staging
+PASS nanami no Docker CLI, service or engine pipe present

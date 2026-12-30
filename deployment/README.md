@@ -621,7 +621,7 @@ Windows 个人版的两个场景都在一次性本地账号的非管理员桌面
 - 已启用本机 Docker 管道的隔离系统使用 `-ExerciseComposeUninstallOnly`。安装所有者须能在不提权时读取管道。
 - 无 Docker 的空白虚拟机使用 `-ExerciseComposeBatchOnly`。只读管道限本机当前所有者，只有测试 Server 启动期间临时指定引擎地址。不会修改系统版服务配置。
 
-脚本通过隐藏输入提示或 `-PersonalOwnerPassword` 接受 SecureString，使用证书指纹固定的 HTTPS 连接。两次安装与两次卸载需要专属 Helper 的 UAC。脚本核对个人版 `compose` 目录、原身份重装、未选项目、授权重放与最后清空。两个场景均待非提权桌面实测。
+脚本通过隐藏输入提示或 `-PersonalOwnerPassword` 接受 SecureString，使用证书指纹固定的 HTTPS 连接。两次安装与两次卸载需要专属 Helper 的 UAC。脚本核对个人版 `compose` 目录、原身份重装、未选项目、授权重放与最后清空。[第 669 轮](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-compose-669)已验非提权桌面的只读模拟管道场景，实际引擎仍待验证。
 
 在同样的空白虚拟机上验证桌面端交接时，将 Windows x64 自包含的 `RelaxKonOS.WindowPreviews.Tests` 发布目录放在验收脚本同级的 `desktop` 目录，改传 `-ExerciseComposeDesktopOnly`。测试通过 .NET Framework 4 的 C# 编译器生成只响应固定版本和清单查询的模拟 CLI，仅临时加入测试 Server 的服务环境。它在自定义的两级目录创建两个测试项目，检查桌面端首次撤销、再次签发、选中项删除、原身份重装及保留项目阻止清空。
 

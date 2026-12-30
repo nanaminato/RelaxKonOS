@@ -1,0 +1,1 @@
+PASS nanami no Docker CLI, service or engine pipe present
