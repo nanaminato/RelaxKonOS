@@ -857,3 +857,4 @@ p5-759-desktopb-pass.txt -text whitespace=cr-at-eol
 p3-760-buildkit.txt -text whitespace=cr-at-eol
 p5-760-system.txt -text whitespace=cr-at-eol
 p5-760-history.txt -text whitespace=cr-at-eol
+p5-760-personal.txt -text whitespace=cr-at-eol
