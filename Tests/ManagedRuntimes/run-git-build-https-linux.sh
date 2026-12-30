@@ -239,6 +239,7 @@ CLI
         touch /run/docker.sock
         mount --bind "$root/docker.sock" /run/docker.sock
         [[ /var/run/docker.sock -ef "$root/docker.sock" ]]
+        dotnet "$pam_fixture" --engine-write-process-only
         RELAXKONOS_TEST_PAM_SERVICE=sshd MB03_TEST_IMAGE="$image" python3 "$(dirname "$0")/run-authenticated-git-build-live.py" \
             "$root" "$server" "$pam_fixture" "$authenticated_commit"
         umount /run/docker.sock

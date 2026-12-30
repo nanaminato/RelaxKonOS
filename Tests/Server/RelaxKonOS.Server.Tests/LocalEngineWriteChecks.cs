@@ -33,6 +33,56 @@ internal static class LocalEngineWriteChecks
         TestAssert.Assert(source.Starts == 0, "Busy build acquired a residency lease");
     }
 
+    internal static async Task WorkerAsync(string kind)
+    {
+        using var permit = kind switch
+        {
+            "build" => LocalEngineWrites.TryBuild(),
+            "change" => LocalEngineWrites.TryChange(),
+            _ => throw new ArgumentException(nameof(kind))
+        };
+        Console.WriteLine(permit == null ? "busy" : "owned");
+        if (permit != null) await Task.Delay(TimeSpan.FromSeconds(30));
+    }
+
+    internal static async Task CrossProcessAsync()
+    {
+        static async Task ProbeAsync(string kind, bool busy)
+        {
+            using var worker = DockerProcessRecoveryChecks.StartWorker("--engine-write-worker", kind);
+            try
+            {
+                var reply = await worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                TestAssert.Assert(reply == (busy ? "busy" : "owned"), $"Unexpected {kind} ownership: {reply}");
+                if (busy)
+                {
+                    await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                    TestAssert.Assert(worker.ExitCode == 0, "Competing writer failed");
+                }
+                else if (kind == "build")
+                    TestAssert.Assert(LocalEngineWrites.TryChange() == null, "Docker bypassed a build in another Core");
+                else
+                    DenyBuild();
+            }
+            finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
+        }
+
+        using (var first = LocalEngineWrites.TryChange())
+        using (var last = LocalEngineWrites.TryChange())
+        {
+            TestAssert.Assert(first != null && last != null, "Local writers did not share the host");
+            first!.Dispose();
+            await ProbeAsync("build", true);
+            await ProbeAsync("change", true);
+        }
+        await ProbeAsync("build", false);
+        await ProbeAsync("change", false);
+        using var afterCrash = LocalEngineWrites.TryBuild();
+        TestAssert.Assert(afterCrash != null, "Dead worker retained ownership");
+        await ProbeAsync("change", true);
+        Console.WriteLine("PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership");
+    }
+
     internal static async Task RunAsync()
     {
         var source = new Source();

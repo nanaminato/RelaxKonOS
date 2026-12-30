@@ -53,13 +53,13 @@ def run(root, server, pam_fixture, commit):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     key = secrets.token_hex(16)
 
-    def request(path, token=None, body=None, expected=200, timeout=6):
+    def request(path, token=None, body=None, expected=200, timeout=6, *, origin=base):
         headers = {"Idempotency-Key": key}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         if body is not None:
             headers["Content-Type"] = "application/json"
-        req = urllib.request.Request(base + path, headers=headers, data=body)
+        req = urllib.request.Request(origin + path, headers=headers, data=body)
         try:
             with opener.open(req, timeout=timeout) as reply:
                 assert reply.status == expected, f"Unexpected HTTP {reply.status} at {path}"
@@ -71,9 +71,9 @@ def run(root, server, pam_fixture, commit):
                 return json.load(error)
 
     @contextmanager
-    def start(assembly, *args):
-        with (state / (assembly.stem + ".stderr")).open("w") as error:
-            process = subprocess.Popen(["dotnet", str(assembly), *args], cwd=state, env=env,
+    def start(assembly, *args, directory=state, environment=env):
+        with (directory / (assembly.stem + ".stderr")).open("w") as error:
+            process = subprocess.Popen(["dotnet", str(assembly), *args], cwd=directory, env=environment,
                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=error)
             try:
                 yield process
@@ -105,15 +105,39 @@ def run(root, server, pam_fixture, commit):
                        "commitSha": commit, "contextDirectory": ".", "dockerfile": "Dockerfile"}).encode()
     with start(pam_fixture, "--isolated-pam-helper", str(configuration)) as helper:
         wait(helper, ipc.is_socket, "PAM Helper readiness")
-        with start(server) as process:
-            def healthy():
-                with opener.open(base + "/healthz", timeout=2) as response:
-                    return response.status == 200
-            wait(process, healthy, "full Server readiness")
-            request(route, body=body, expected=401)
-            token = request("/api/v1.0/auth/login", body=json.dumps({**credentials, "clientPlatform": 1,
-                "deviceName": "Isolated BuildKit acceptance", "clientVersion": "0.2.2"}).encode())["tokens"]["accessToken"]
+        # Two independent installs use the same private Engine. Keep the
+        # storage, sessions and temp directories distinct, including TMPDIR.
+        peer_state = root / "docker-server"
+        peer_state.mkdir(mode=0o700)
+        with socket.socket() as reservation:
+            reservation.bind(("127.0.0.1", 0))
+            peer_port = reservation.getsockname()[1]
+            assert peer_port != port
+        peer = f"http://127.0.0.1:{peer_port}"
+        peer_env = dict(env, HOME=str(peer_state), TMPDIR=str(peer_state), ASPNETCORE_URLS=peer,
+                        Storage__DatabasePath=str(peer_state / "host.db"), Jwt__Secret=secrets.token_hex(48),
+                        Observability__AuditDatabasePath=str(peer_state / "audit.db"),
+                        Observability__LogDirectory=str(peer_state / "logs"),
+                        Observability__InstanceId="22222222-2222-2222-2222-222222222222")
+        with start(server) as process, start(server, directory=peer_state, environment=peer_env) as other:
+            def login(owner, origin):
+                def healthy():
+                    with opener.open(origin + "/healthz", timeout=2) as response:
+                        return response.status == 200
+                wait(owner, healthy, "full Server readiness")
+                request(route, body=body, expected=401, origin=origin)
+                auth = json.dumps({**credentials, "clientPlatform": 1, "deviceName": "Isolated BuildKit acceptance",
+                                   "clientVersion": "0.2.2"}).encode()
+                return request("/api/v1.0/auth/login", body=auth, origin=origin)["tokens"]["accessToken"]
+
+            token = login(process, base)
+            peer_token = login(other, peer)
+            assert process.pid != other.pid and token != peer_token
             assert request(route, token) == []
+            request(route, token, expected=401, origin=peer)
+
+            def docker_request(path, body=None, expected=200, timeout=6):
+                return request(path, peer_token, body, expected, timeout, origin=peer)
             # Hold a real Engine write at SIGTERM. Observe the signal before
             # submitting Git and release the process only after the refusal.
             def docker(*args):
@@ -133,10 +157,10 @@ def run(root, server, pam_fixture, commit):
                 wait(process, lambda: "ready" in docker("logs", cid).splitlines(), "stop witness ready")
                 containers = "/api/v1.0/docker/container-changes/"
                 stop = dict(containerId=cid, name=witness, state="running", action="stop", force=False)
-                review_stop = request(containers + "review", token, json.dumps(stop).encode())
+                review_stop = docker_request(containers + "review", json.dumps(stop).encode())
                 confirm = json.dumps({"review": review_stop, "confirmed": True}).encode()
                 with ThreadPoolExecutor(max_workers=1) as pool:
-                    pending = pool.submit(request, containers + "apply", token, confirm, timeout=20)
+                    pending = pool.submit(docker_request, containers + "apply", confirm, timeout=20)
                     try:
                         def stopping():
                             if pending.done():
@@ -179,13 +203,13 @@ def run(root, server, pam_fixture, commit):
 
             def review(action):
                 change = {"name": name, "driver": "local", "action": action}
-                return request(volumes + "review", token, json.dumps(change).encode())
+                return docker_request(volumes + "review", json.dumps(change).encode())
 
             proof = review("create")
             lookup = volumes + "operations/" + proof["operationId"]
             apply = json.dumps({"review": proof, "confirmed": True}).encode()
-            assert request(volumes + "apply", token, apply, 409)["problemCode"] == "docker.engine_busy"
-            request(lookup, token, expected=404)
+            assert docker_request(volumes + "apply", apply, 409)["problemCode"] == "docker.engine_busy"
+            docker_request(lookup, expected=404)
             assert not volume_exists() and request(receipt_route, token)["state"] == "running"
             print("PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume")
             (root / "release-fetch").touch()
@@ -196,19 +220,22 @@ def run(root, server, pam_fixture, commit):
             assert receipt["state"] == "succeeded" and receipt["imageId"].startswith("sha256:") and receipt["logs"]
             assert request(route, token, body, 202) == receipt
             wait(process, lambda: request(module, token)["residency"]["activeLeases"] == 0, "Git lease drain")
-            created = request(volumes + "apply", token, apply)
+            created = docker_request(volumes + "apply", apply)
             assert created["success"] and created["phase"] == "verified" and volume_exists()
-            assert created["operationId"] == proof["operationId"] and request(lookup, token) == created
-            assert request(volumes + "apply", token, apply) == created
+            assert created["operationId"] == proof["operationId"] and docker_request(lookup) == created
+            assert docker_request(volumes + "apply", apply) == created
             remove = json.dumps({"review": review("remove"), "confirmed": True}).encode()
-            removed = request(volumes + "apply", token, remove)
+            removed = docker_request(volumes + "apply", remove)
             assert removed["success"] and removed["phase"] == "verified" and not volume_exists()
-            assert request(volumes + "apply", token, apply) == created and not volume_exists()
+            assert docker_request(volumes + "apply", apply) == created and not volume_exists()
             print(f"PASS AUTHENTICATED Docker {created['operationId']} original review created volume, "
                   f"{removed['operationId']} removed it, replay did not recreate it")
             image = f"relaxkonos-git:build-{operation.replace('-', '')}"
             assert receipt["imageReference"] == image
             subprocess.run([env["MB03_DOCKER"], "image", "rm", image], check=True, stdout=subprocess.DEVNULL)
+            assert other.poll() is None and process.poll() is None
+            print(f"PASS two authenticated Core processes Git={process.pid} Docker={other.pid}, "
+                  "independent stores, separate TMPDIR and sessions, both conflict directions and retry")
             print(f"PASS AUTHENTICATED GIT BUILDKIT: {operation}; original 202 discarded, same receipt and one build")
 
 

@@ -989,9 +989,20 @@ if (args is ["--docker-isolated-render-only", var composeBinary])
     await IsolatedComposeRendererChecks.RunAsync(composeBinary);
     return;
 }
+if (args is ["--engine-write-worker", var engineWriter])
+{
+    await LocalEngineWriteChecks.WorkerAsync(engineWriter);
+    return;
+}
+if (args is ["--engine-write-process-only"])
+{
+    await LocalEngineWriteChecks.CrossProcessAsync();
+    return;
+}
 if (args is ["--docker-observation-only"])
 {
     await LocalEngineWriteChecks.RunAsync();
+    await LocalEngineWriteChecks.CrossProcessAsync();
     await DockerObservationChecks.RunAsync();
     return;
 }
