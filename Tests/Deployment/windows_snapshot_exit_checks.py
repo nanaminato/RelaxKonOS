@@ -23,10 +23,11 @@ Invoke-StoppedDatabaseRecovery $root windowsUser $record -CommitSnapshot {
     if ($env:RK_POINT -eq 'before') { [Environment]::Exit(91) }
     $record.purgeDatabaseSha256 = $Digest
     [IO.File]::WriteAllText($state, ($record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+    if ($env:RK_POINT -eq 'commit') { return $true }
     if ($env:RK_POINT -eq 'after') { [Environment]::Exit(92) }
     throw 'Unknown checkpoint.'
 }
-throw 'The staging callback did not stop this child.'
+if ($env:RK_POINT -ne 'commit') { throw 'The staging callback did not stop this child.' }
 """
 
 
@@ -76,9 +77,81 @@ def check(shell, point, exit_code):
             print(f"PASS {shell} changed WAL refused and matching originals verified without snapshot")
 
 
+def instrument(engine, marker, action):
+    """Patch only an isolated copy. No crash switch is shipped in the installer."""
+    original = ENGINE.read_text(encoding="utf-8-sig")
+    assert original.count(marker) == 1
+    engine.write_text(original.replace(marker, marker + "\n" + action), encoding="utf-8-sig")
+    return engine
+
+
+def check_interrupted_io(shell):
+    with tempfile.TemporaryDirectory(prefix="rk-files-") as folder:
+        root = Path(folder)
+        server = root / "server"
+        deployment = root / "deployment"
+        server.mkdir()
+        deployment.mkdir()
+        db = server / "relaxkonos.db"
+        snapshot = deployment / ".purge-sqlite"
+        state = root / "install-state.json"
+        original = b"stopped" * 70000
+        db.write_bytes(original)
+        state.write_text(json.dumps(dict(installationId="fixture", retainedIdentitySha256="C"*64,
+                                         purgeDatabaseSha256=None)), encoding="utf8")
+        empty = state.read_bytes()
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+
+        def run(point, marker=None, action=None):
+            engine = instrument(root / "isolated.ps1", marker, action) if marker else ENGINE
+            return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", SCRIPT],
+                                  env={**env, "RK_ROOT": folder, "RK_ENGINE": str(engine), "RK_POINT": point},
+                                  timeout=40, capture_output=True)
+
+        create = next(line for line in ENGINE.read_text().splitlines() if "var file = CreateFileW(" in line)
+        for marker, action, code in (
+                (create, "if (!file.IsInvalid) Environment.Exit(93);", 93),
+                ("writer.Write(file.Length);", "if (output is FileStream) { output.Flush(); Environment.Exit(94); }", 94)):
+            result = run("before", marker, action)
+            assert result.returncode == code, (result.returncode, result.stderr)
+            assert not list(deployment.iterdir()), "snapshot survived interrupted creation or write"
+            assert db.read_bytes() == original and state.read_bytes() == empty
+        print(f"PASS {shell} child exited immediately after create and during snapshot write, no remnants")
+
+        # Simulate a file system that acknowledges clearing the mark but
+        # still removes the file. The caller must not start deleting originals.
+        result = run("commit", "uint flags = 8;", "flags |= 1;")
+        assert result.returncode != 0 and b"Invalid stopped database set" in result.stderr
+        assert not snapshot.exists() and db.read_bytes() == original
+        assert json.loads(state.read_bytes())["purgeDatabaseSha256"]
+        print(f"PASS {shell} missing copy after successful registration blocked purge")
+        state.write_bytes(empty)
+        result = run("commit")
+        assert result.returncode == 0, result.stderr
+        saved = snapshot.read_bytes()
+        record = state.read_bytes()
+        db.unlink()
+        for marker, action, code in (
+                ("output.Write(buffer, 0, count);", "if (output is FileStream) Environment.Exit(95);", 95),
+                ("RenameWithoutReplacement(created.SafeFileHandle, row.Key);", "Environment.Exit(96);", 96)):
+            result = run("verify", marker, action)
+            assert result.returncode == code, (result.returncode, result.stderr)
+            assert not list(server.iterdir()), "partial restore or temporary file survived"
+            assert snapshot.read_bytes() == saved and state.read_bytes() == record
+        result = run("verify", "created.Flush(true);", 'File.WriteAllText(row.Key, "conflict");')
+        assert result.returncode != 0 and list(server.iterdir()) == [db]
+        assert db.read_bytes() == b"conflict" and snapshot.read_bytes() == saved and state.read_bytes() == record
+        db.unlink()
+        result = run("verify")
+        assert result.returncode == 0, result.stderr
+        assert db.read_bytes() == original and not list(deployment.iterdir())
+        print(f"PASS {shell} interrupted restore write and rename, late conflict preserved, clean retry")
+
+
 if __name__ == "__main__":
     if sys.platform != "win32" or not __debug__:
         raise SystemExit("Requires Windows NTFS, both PowerShell hosts and enabled assertions.")
     for host in ("powershell.exe", "pwsh.exe"):
         check(host, "before", 91)
         check(host, "after", 92)
+        check_interrupted_io(host)

@@ -113,7 +113,7 @@ namespace RelaxKonOS {
         static extern SafeFileHandle CreateFileW(string path, uint access, uint share, ref SecurityAttributes security,
             uint disposition, uint flags, IntPtr template);
         [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref byte value, uint length);
+        static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, ref uint value, uint length);
 
         static SafeFileHandle CreateSnapshot(string path, byte[] descriptor) {
             var pin = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
@@ -121,33 +121,50 @@ namespace RelaxKonOS {
                 var attributes = new SecurityAttributes {
                     Length = Marshal.SizeOf(typeof(SecurityAttributes)), Descriptor = pin.AddrOfPinnedObject()
                 };
-                // GENERIC_READ | GENERIC_WRITE | DELETE, CREATE_NEW, OPEN_REPARSE_POINT
-                var file = CreateFileW(path, 0xc0010000u, 0, ref attributes, 1, 0x00200000u, IntPtr.Zero);
+                // GENERIC_READ | GENERIC_WRITE | DELETE, CREATE_NEW, DELETE_ON_CLOSE | OPEN_REPARSE_POINT
+                var file = CreateFileW(path, 0xc0010000u, 0, ref attributes, 1, 0x04200000u, IntPtr.Zero);
                 if (!file.IsInvalid) return file;
                 int error = Marshal.GetLastWin32Error();
                 file.Dispose();
                 throw new Win32Exception(error);
             } finally { pin.Free(); }
         }
-        static void SetPendingDeletion(SafeFileHandle file, bool pending) {
-            // FileDispositionInfo, not FILE_FLAG_DELETE_ON_CLOSE: this mark
-            // can be cleared once the installation record binds the digest.
-            byte delete = pending ? (byte)1 : (byte)0;
-            if (!SetFileInformationByHandle(file, 4, ref delete, 1))
+        static void KeepOnClose(SafeFileHandle file) {
+            // FileDispositionInfoEx: clear the on-close delete set at creation.
+            uint flags = 8; // FILE_DISPOSITION_ON_CLOSE without FILE_DISPOSITION_DELETE
+            if (!SetFileInformationByHandle(file, 21, ref flags, 4))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, byte[] buffer, uint length);
+        static void RenameWithoutReplacement(SafeFileHandle file, string target) {
+            // FILE_RENAME_INFO starts with a zero ReplaceIfExists and a null
+            // RootDirectory, aligned to pointer size. Keep the same exclusive
+            // delete-on-close handle through publication.
+            byte[] name = Encoding.Unicode.GetBytes(target);
+            int offset = IntPtr.Size * 2;
+            byte[] info = new byte[offset + 4 + name.Length + 2];
+            Buffer.BlockCopy(BitConverter.GetBytes(name.Length), 0, info, offset, 4);
+            Buffer.BlockCopy(name, 0, info, offset + 4, name.Length);
+            if (!SetFileInformationByHandle(file, 3, info, (uint)info.Length))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
         }
         public static void Stage(string server, string path, string binding, byte[] descriptor, Func<string, bool> commit) {
+            string expected;
             using (var handle = CreateSnapshot(path, descriptor)) {
-                SetPendingDeletion(handle, true);
                 using (var output = new FileStream(handle, FileAccess.ReadWrite)) {
                     Pack(server, binding, output);
                     output.Flush(true);
-                    string expected = Digest(output);
+                    expected = Digest(output);
                     Verify(server, binding, expected);
                     Require(commit(expected));
-                    SetPendingDeletion(handle, false);
+                    KeepOnClose(handle);
                 }
             }
+            // Only allow the caller to delete originals after reopening the
+            // committed file by name and verifying its contents after close.
+            using (var committed = Read(path))
+                Require(committed != null && Digest(committed) == expected);
         }
         public static void Restore(string server, string path, string binding, string expected) {
             using (var source = Read(path)) {
@@ -180,16 +197,13 @@ namespace RelaxKonOS {
                 foreach (var row in missing) {
                     string temporary = Path.Combine(server, ".restore-" + Guid.NewGuid().ToString("N"));
                     source.Position = row.Value[0];
-                    var created = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-                    try {
-                        using (created) {
-                            Copy(source, created, row.Value[1]);
-                            created.Flush(true);
-                        }
-                        File.Move(temporary, row.Key);
-                    } catch {
-                        File.Delete(temporary);
-                        throw;
+                    using (var created = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite,
+                            FileShare.None, 4096, FileOptions.DeleteOnClose)) {
+                        string digest = Copy(source, created, row.Value[1]);
+                        created.Flush(true);
+                        Require(Digest(created) == digest);
+                        RenameWithoutReplacement(created.SafeFileHandle, row.Key);
+                        KeepOnClose(created.SafeFileHandle);
                     }
                 }
                 Verify(server, binding, expected);
