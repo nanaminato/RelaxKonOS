@@ -49,6 +49,20 @@ foreach ($badProxy in @(
     catch { if ($_.Exception.Message -notin @('Duplicate proxy record.', 'Invalid proxy approvals or uninstall mode.', 'Too many selected records.')) { throw } }
 }
 Write-Output 'PASS Windows personal proxy order, duplicate, resume and combined limit'
+$tunnelPair = $ordered[4..5] -join ','
+$personalTunnel = & $select -Mode windowsUser -BackupAuthorizations $previous -TunnelAuthorizations $tunnelPair -ProxyAuthorizations $proxyPair
+if ($personalTunnel.Selection -cne "$proxyPair,$tunnelPair,$previous" -or
+    ($personalTunnel.Targets -join ',') -cne "proxy.subscriptions.$index,proxy.profiles.$index,tunnels.profiles.$index,tunnels.definitions.$index,$prior") {
+    throw 'Wrong personal tunnel order.'
+}
+foreach ($badTunnel in @(
+    @{TunnelAuthorizations="$tunnelPair,$($ordered[4])"}, @{TunnelAuthorizations=$tunnelPair; ResumePlan=('uplan-' + ('a'*32))},
+    @{ProxyAuthorizations=($profiles -join ','); TunnelAuthorizations=$tunnelPair}
+)) {
+    try { & $select -Mode windowsUser @badTunnel | Out-Null; throw 'Invalid personal tunnel selection accepted.' }
+    catch { if ($_.Exception.Message -notin @('Duplicate tunnel record.', 'Invalid tunnel approvals or uninstall mode.', 'Too many selected records.')) { throw } }
+}
+Write-Output 'PASS Windows personal tunnel order, duplicate, resume and combined limit'
 $personalSources = & $select -Mode windowsUser -BackupAuthorizations $previous -ComposeAuthorizations $code
 if ($personalSources.Selection -cne "$previous,$code" -or ($personalSources.Targets -join ',') -cne "$prior,$target") {
     throw 'Wrong personal backup and Compose order.'

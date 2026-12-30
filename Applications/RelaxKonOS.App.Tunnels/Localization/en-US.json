@@ -10,7 +10,7 @@
     "tunnels.uninstall_issue": "Authorize removal",
     "tunnels.uninstall_warning": "Uninstall will permanently delete these records even if you keep platform data. Each deletion is final if a later step fails. Check your backups first.",
     "tunnels.uninstall_profile": "Empty profile {0} (revision {2}) and its stored token\\n{1}",
-    "tunnels.uninstall_pick": "System installations only. Select up to 16 records in removal order. Reviewing keeps all records intact.",
+    "tunnels.uninstall_pick": "Select up to 16 records in removal order. Reviewing keeps all records intact.",
     "tunnels.uninstall_review": "Review selection ({0}/16)",
     "tunnels.uninstall_reveal": "Show one-time codes",
     "tunnels.uninstall_revoke": "Close and request revocation",

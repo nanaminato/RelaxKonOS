@@ -73,7 +73,7 @@ if ($ProxyAuthorizations) {
     }
 }
 if ($TunnelAuthorizations) {
-    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $TunnelAuthorizations.Length -gt 1631 -or
+    if ($ResumePlan -or $TunnelAuthorizations.Length -gt 1631 -or
         $TunnelAuthorizations -cnotmatch '\A(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}(,(tpf|tdf)-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid tunnel approvals or uninstall mode.'
     }

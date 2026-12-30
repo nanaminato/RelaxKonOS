@@ -10,7 +10,7 @@
     "tunnels.uninstall_issue": "授权删除",
     "tunnels.uninstall_warning": "卸载时会永久删除以下记录，即使选择保留平台数据。各项分别提交，后续失败不会恢复已删除的记录。请先核对备份。",
     "tunnels.uninstall_profile": "空档案 {0}（修订 {2}）和所存令牌\\n{1}",
-    "tunnels.uninstall_pick": "仅限系统版。按删除顺序选择最多 16 项。评审不会删除记录。",
+    "tunnels.uninstall_pick": "按删除顺序选择最多 16 项。评审不会删除记录。",
     "tunnels.uninstall_review": "评审所选项（{0}/16）",
     "tunnels.uninstall_reveal": "显示一次性授权码",
     "tunnels.uninstall_revoke": "关闭并尝试撤销",

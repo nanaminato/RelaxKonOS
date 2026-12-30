@@ -561,7 +561,8 @@ internal static class BookmarkUninstallChecks
         var a = service.AuthorizeTunnel(principal, await Review(definitions[0].Id), Lease, default)!;
         var b = service.AuthorizeTunnel(principal, await Review(definitions[1].Id), Lease, default)!;
         var approvals = a.AuthorizationId + "," + b.AuthorizationId;
-        TestAssert.True(!OfflineBusinessRemoval.ValidSelection(approvals, ServerInstallMode.LinuxUser) &&
+        TestAssert.True(OfflineBusinessRemoval.ValidSelection(approvals, ServerInstallMode.WindowsUser) &&
+            !OfflineBusinessRemoval.ValidSelection(approvals, ServerInstallMode.LinuxUser) &&
             new OfflineBusinessRemoval(directory, approvals, true).Inspect(false) == null, "Profile would be silently purged.");
         var drafts = new OfflineBusinessRemoval(directory, approvals, false);
         checks = 0;

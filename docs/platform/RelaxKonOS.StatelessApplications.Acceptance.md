@@ -8701,7 +8701,7 @@ P5。协议、Server 和桌面端 `a7a72bac6`，Android 入口 `aad123f0d`。因
 | --- | --- |
 | LinuxSystem | [认证检查](../../Tests/Deployment/linux_system_authenticated.py)验证评审、签发、撤销三项 POST 的响应头。撤销码只在 JSON 正文。畸形码和带查询的请求返回 400，首次撤销 204，重复撤销 404。评审用途串用、签发重放以及非空档案均被拒绝。 |
 | LinuxSystem 卸载与重装 | 两条定义与书签、代理数据一起交接。重复或漏选使预检失败。保留卸载后原身份重装，核对两个操作回执和原令牌摘要。随后授权空档案并清空卸载。第二轮输出保留了脱敏的令牌摘要比对结论。宿主 Nginx、Squid、Docker 结束时仍在运行且进程号不变，已移除临时上传目录。 |
-| 本地自动化 | Server 的 FRPC 与 P5 测试、桌面 `--tunnels-scope-only`、Android 四组共 20 项单元测试通过。包含拒绝缺失保护头、请求体与记录绑定、关闭和签发竞态、撤销回包丢失、权限及会话变化。Android 设备测试仅完成编译，使用 [Android 操作说明](../../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md#在系统版-server-卸载时删除一条记录)复验时需另记设备和主机。 |
+| 本地自动化 | Server 的 FRPC 与 P5 测试、桌面 `--tunnels-scope-only`、Android 四组共 20 项单元测试通过。包含拒绝缺失保护头、请求体与记录绑定、关闭和签发竞态、撤销回包丢失、权限及会话变化。Android 设备测试仅完成编译，使用 [Android 操作说明](../../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md#在-server-卸载时删除一条记录)复验时需另记设备和主机。 |
 
 本轮 Linux 实例通过脚本调用生产接口，未覆盖两客户端向主机交接、WindowsSystem 新版接口或两种个人版的拒绝路径。以下本地专项日志取通过行，Android 摘要取自 Gradle JUnit XML。
 

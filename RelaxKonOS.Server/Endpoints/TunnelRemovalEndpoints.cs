@@ -40,7 +40,7 @@ internal static partial class FrpcObservationEndpoints
                         if (!await Authorized()) return Results.Forbid();
                         return result == null ? Results.NotFound() : Results.Ok(result);
                     }
-                    var handoff = uninstall && http.RequestServices.GetService<IServerModeResolver>()?.Mode == ServerMode.System
+                    var handoff = uninstall && http.RequestServices.GetService<IServerModeResolver>()?.Supports(ServerHostFeature.Tunnels) == true
                         ? http.RequestServices.GetService<BusinessUninstall>() : null;
                     if (uninstall && handoff == null) return Results.Forbid();
                     if (revoke)
