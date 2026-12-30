@@ -166,7 +166,9 @@ internal static partial class WindowsManagedRuntimeHost
         }
         if (request.Version is not null || request.ArchivePath is not null) return Failure(PrivilegedProblemCode.InvalidRequest);
         if (request.Action == ManagedRuntimeAction.Status)
-            return new PrivilegedOperationResult(true, NginxRunning: NginxRunning(root));
+            return WindowsComponentService.NginxStatus(root) is { } running
+                ? new PrivilegedOperationResult(true, NginxRunning: running)
+                : Failure(PrivilegedProblemCode.RecoveryRequired);
         if (!await VerifyIntegrityAsync(root, "nginx.exe")) return Failure(PrivilegedProblemCode.ResourceNotAllowed);
         if (request.Action == ManagedRuntimeAction.Uninstall)
         {
@@ -195,7 +197,9 @@ internal static partial class WindowsManagedRuntimeHost
         {
             ManagedRuntimeAction.Test => await NginxCommandAsync(root, ["-t"]),
             ManagedRuntimeAction.Stop => await StopNginxAsync(root),
-            ManagedRuntimeAction.Reload => await NginxCommandAsync(root, ["-s", "reload"]),
+            ManagedRuntimeAction.Reload => WindowsComponentService.NginxStatus(root) == true
+                ? await NginxCommandAsync(root, ["-s", "reload"])
+                : Failure(PrivilegedProblemCode.RecoveryRequired),
             ManagedRuntimeAction.Start => await StartNginxAsync(root),
             ManagedRuntimeAction.Restart => await RestartNginxAsync(root),
             _ => Failure(PrivilegedProblemCode.InvalidRequest),

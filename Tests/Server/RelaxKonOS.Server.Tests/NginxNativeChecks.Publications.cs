@@ -237,10 +237,17 @@ internal static partial class NginxNativeChecks
     {
         internal string Mode = "missing";
         internal int Retirements, Seals;
+        internal bool? WindowsRunning;
         internal readonly TaskCompletionSource FirstRetirement = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
+            if (request.Operation == PrivilegedOperationKind.ManagedRuntime)
+            {
+                TestAssert.Assert(request.ManagedRuntime is { Runtime: ManagedRuntime.Nginx, Action: ManagedRuntimeAction.Status },
+                    "Unexpected Windows command during acknowledgement.");
+                return Task.FromResult(new PrivilegedOperationResult(WindowsRunning.HasValue, NginxRunning: WindowsRunning));
+            }
             if (request.Operation == PrivilegedOperationKind.NginxServiceIdle)
                 return Task.FromResult(new PrivilegedOperationResult(Mode != "busy"));
             TestAssert.Assert(request.OperationId == id, "Wrong publication receipt requested.");
@@ -367,7 +374,25 @@ internal static partial class NginxNativeChecks
                 TestAssert.Assert(proof?.Outcome == (seal ? "committed" : "unconfirmed"),
                     "A Windows reload must seal the identical graph before publication.");
                 if (!seal)
-                    await store.AcknowledgePublicationAsync("instance", op, actor, _ => Task.CompletedTask, default);
+                {
+                    var checks = 0;
+                    Task Check(CancellationToken _) { checks++; return Task.CompletedTask; }
+                    foreach (var state in new bool?[] { true, null })
+                    {
+                        helper.WindowsRunning = state;
+                        try
+                        {
+                            await store.AcknowledgePublicationAsync("instance", op, actor, Check, default);
+                            throw new InvalidOperationException("Acknowledged a reload without proof of stop.");
+                        }
+                        catch (NginxWebServerManager.WebServerSiteConflictException) { }
+                    }
+                    helper.WindowsRunning = false;
+                    var acknowledged = await store.AcknowledgePublicationAsync("instance", op, actor, Check, default);
+                    TestAssert.Assert(checks == 1 && acknowledged?.Outcome == "acknowledged",
+                        "Expected fresh authorization after the Helper confirmed stop.");
+                    Console.WriteLine("PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks");
+                }
             }
             Console.WriteLine("PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed");
             var abandoned = review with { OperationId = Guid.NewGuid() };

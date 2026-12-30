@@ -147,7 +147,14 @@ internal sealed partial class WebServerOperationStore
             {
                 throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");
             }
-            if (checkpoint.TrackedReload)
+            if (checkpoint.WindowsReloadPending)
+            {
+                if (_nativeOperations == null ||
+                    await NginxWebServerManager.WindowsRunningAsync(_nativeOperations, ct) != false)
+                    throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");
+                await revalidate(ct);
+            }
+            else if (checkpoint.TrackedReload)
             {
                 if (_nativeOperations == null)
                     throw new NginxWebServerManager.WebServerSiteConflictException("webserver.site_changed");

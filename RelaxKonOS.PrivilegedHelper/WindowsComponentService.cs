@@ -246,6 +246,50 @@ internal sealed partial class WindowsComponentService : ServiceBase
         return configuration;
     }
 
+    // A missing child snapshot does not distinguish an idle service from
+    // a pending start, a stale PID or a surviving unmanaged master.
+    internal static bool? NginxStatus(string root)
+    {
+        var registration = ReadOwnedRegistration(ComponentKind.Nginx, root);
+        var executable = Path.Combine(root, "nginx.exe");
+        if (registration != null)
+        {
+            if (!string.Equals(registration.Executable, executable, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(registration.Configuration, Path.Combine(root, "conf", "nginx.conf"),
+                    StringComparison.OrdinalIgnoreCase)) return null;
+            using var service = new ServiceController(registration.Name);
+            if (service.Status == ServiceControllerStatus.Running)
+            {
+                var state = ReadVerifiedProcess(ComponentKind.Nginx, root);
+                if (state == null) return null;
+                var pidFile = Path.Combine(root, "logs", "nginx.pid");
+                WindowsManagedRuntimePolicy.RequireNoLinks(pidFile);
+                using var input = new FileStream(pidFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (input.Length is < 1 or > 32) return null;
+                Span<byte> value = stackalloc byte[32];
+                var length = input.Read(value);
+                if (input.ReadByte() != -1) return null;
+                var pid = System.Text.Encoding.ASCII.GetString(value[..length]).TrimEnd('\r', '\n');
+                return pid == state.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) ? true : null;
+            }
+            if (service.Status != ServiceControllerStatus.Stopped) return null;
+        }
+
+        // Do not infer a stop from a missing registration or stale PID.
+        var processes = Process.GetProcessesByName("nginx");
+        try
+        {
+            foreach (var process in processes)
+            {
+                if (process.HasExited) continue;
+                if (process.MainModule?.FileName is not { } path ||
+                    string.Equals(path, executable, StringComparison.OrdinalIgnoreCase)) return null;
+            }
+        }
+        finally { foreach (var process in processes) process.Dispose(); }
+        return false;
+    }
+
     internal static ComponentProcessState? ReadVerifiedProcess(ComponentKind kind, string root)
     {
         var configuration = ReadOwnedRegistration(kind, root);
