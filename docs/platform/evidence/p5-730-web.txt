@@ -1,0 +1,6 @@
+PASS Linux x64 isolated fixture hash verified
+PASS Linux pinned marker creation refuses overwrites, inode reuse and dangling links.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+Web-server checks passed.
+PASS Nginx Squid Docker main process IDs unchanged
+PASS private Linux fixture removed
