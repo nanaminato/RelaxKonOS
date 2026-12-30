@@ -377,7 +377,7 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 2. 恢复时从独立保管方取回最新参照，在启动任何服务前执行 `RelaxKonOS.Server inbound-checkpoint verify < checkpoint.trusted`。示例重定向适用于 Bash 或 Windows 的 cmd.exe，Windows 程序名加 `.exe`。保留原始字节，格式为 ASCII 前缀 `RK-INBOUND-1-`、64 个大写十六进制字符和一个 LF。不要经过文本管道或编辑器转换。
 3. 核对成功返回 0，不输出业务数据。64 表示参数或重定向错误，66 表示未能确认一致，可能是记录缺失、状态未完成、密钥或版本不匹配。非零退出、参照不可信或无法证明它是最新版本时，保持隔离，调查撤销与发布记录。不要在恢复目标上重新导出作为参照。核对一致后仍要检查运行引擎及当前到期情况，再恢复流量。
 
-[Linux 系统版实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-checkpoint-672)使用服务账号和组、原 HOME 及实例 ID 即可，核对不需要传入 JWT 或 Helper 秘密。Windows 安装器将配置和入站目录访问权授给专用服务 SID，仅以普通 LocalService 运行缺少该权限，管理员会话也不能代替服务密钥环。Windows 的离线导出和比对命令仍待在服务身份下实测，不要放宽目录权限。Windows 系统版安装和保留重装期间，安装器仅向到期服务 SID 增加 `Proxy`、`Proxy\state` 与 `Proxy\config` 三个目录本身的读取属性和同步权限，供服务逐层核对路径。这些权限不继承到其他文件或子目录。核对步骤由管理员执行，服务启动时不会自动联系外部保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
+[Linux 系统版实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-checkpoint-672)使用服务账号和组、原 HOME 及实例 ID 即可，核对不需要传入 JWT 或 Helper 秘密。Windows 安装器将配置和入站目录访问权授给专用服务 SID，仅以普通 LocalService 运行缺少该权限，管理员会话也不能代替服务密钥环。Windows 的离线导出和比对命令仍待在服务身份下实测，不要放宽目录权限。Windows 系统版安装和保留重装期间，安装器仅向到期服务 SID 增加 `Proxy`、`Proxy\state` 与 `Proxy\config` 三个目录本身的读取属性和同步权限，供服务逐层核对路径。这些权限不继承到其他文件或子目录。离线核对由管理员执行。只有显式配置下述独立 HTTPS 来源时，服务才会在启动前查询保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
 
 ### 恢复期间在两个服务启动前核对
 
@@ -387,6 +387,47 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 
 - 环境变量存在时，内容为空、格式错误、账本不一致或不能确认密钥和实例身份均拒绝启动。退出码为 66。每个进程只核对自己启动时读到的文件，不会等待另一个进程通过。若其中一个先处理了到期事件，另一个可能因账本更新而拒绝启动，必须重新核实最新状态。
 - 两者启动成功并核实授权、到期和引擎状态后，移除本次添加的临时配置并重新加载单元。正常运行期间不要长期固定同一个参照。环境变量未设置时按原有方式启动，临时配置也不会跨重启保留。外部保管方和恢复流程仍需保证最新参照可用并在每次恢复时注入。
+
+### 从独立保管方获取最新入站参照
+
+Linux 和 Windows 系统版可在恢复窗口内自动查询保管方。管理员仍须在可信源完成导出和登记，由独立保管方按实例保存最新值、防止登记回退，并提供下述 HTTPS 接口。请先隔离引擎流量并停用自动拉起，在业务备份之外向服务进程提供两项环境变量。
+
+| 环境变量 | 要求 |
+| --- | --- |
+| `RELAXKONOS_INBOUND_RECOVERY_URL` | 固定地址 `https://keeper.example.org/v1/inbound/<实例 ID>/latest`。使用规范小写主机名，非默认端口可显式填写。实例 ID 必须与受信任源安装的 `Observability__InstanceId` 一致，使用带连字符的小写 GUID。不得带用户信息、查询或片段。 |
+| `RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256` | 通过独立渠道核实的保管方 TLS 叶证书 DER 字节的 SHA-256，64 个大写十六进制字符。服务账号还须信任证书链，证书名称须匹配主机。换证时需同步更新两项服务的指纹。 |
+
+在与服务相同的安装身份、配置和密钥环境中执行 `RelaxKonOS.Server inbound-checkpoint verify-latest`。退出 0 表示当前本地状态与这次在线读取一致。来源缺失、只配置一项、同时设置手工参照、请求失败或比对不符均返回 66。核对命令不会写入文件或打印参照。两个服务都必须单独注入上述环境变量，不能放在随备份恢复的应用配置里。服务以各自的安装身份在启动前独立读取，每次核对共用 15 秒时限。未配置任何恢复变量时仍按正常模式启动。保持流量隔离，直到两项服务和运行引擎均通过核实。
+
+保管方接口需满足以下要求。
+
+- 接受固定路径的 HTTPS GET。客户端不使用系统代理、Cookie、认证凭据或重定向，不上传本地核对值。请求携带 `Cache-Control: no-cache, no-store` 及本次随机生成的 `X-RelaxKonOS-Challenge`。保管方应通过网络访问控制限制读取方。
+- 每次从可信的最新登记读取，返回 HTTP 200、`Content-Type: application/octet-stream`、`Content-Length: 78` 和 `Cache-Control: no-store`。用同名响应头原样返回本次挑战值。正文是原始单行导出文件，含一个 LF，不压缩、不使用分块传输。
+- 客户端拒绝重放的完整响应，无法判断保管方是否把旧值重新作为最新值发布。保管方的登记权限、代次管理和防回退存储仍须独立于恢复目标。来源不可达时，系统不会退回缓存或手工参照。
+
+#### Linux 系统版的套接字中继
+
+Linux 到期服务启用了 `PrivateNetwork=yes` 和 `RestrictAddressFamilies=AF_UNIX`。请保留这些限制。Linux 上的 CLI、Core 和到期服务都通过固定路径 `/run/relaxkonos-inbound-checkpoint.sock` 连接独立保管方，TLS 在调用进程中完成。Windows 系统版直接连接 HTTPS。Linux 中继只转发字节，不负责选择参照、终止 TLS 或提供证书。必须由恢复管理员在应用数据目录外配置，指向 URL 对应的同一主机与端口。
+
+以下为配对的临时 systemd 单元示例。系统需要提供 `systemd-socket-proxyd`，请替换主机名，核实可执行文件路径和受限账号。将单元分别保存为 `/run/systemd/system/rk-source.socket` 和同名的 `.service`，仅允许管理员写入。
+
+```ini
+[Socket]
+ListenStream=/run/relaxkonos-inbound-checkpoint.sock
+SocketUser=relaxkonos-server
+SocketMode=0600
+RemoveOnStop=yes
+```
+
+```ini
+[Service]
+User=nobody
+Group=nogroup
+NoNewPrivileges=yes
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd keeper.example.org:443
+```
+
+执行 `systemctl daemon-reload` 与 `systemctl start rk-source.socket`，再用服务身份核对。完成验证和恢复后移除两个业务服务的本次临时环境，停止中继套接字与服务，移除临时单元并重新加载。若需在重启后继续强制核对，应由独立受信任的运维系统在启动服务前重新配置来源与中继。临时单元不能保证跨重启强制执行。
 
 ## 官方在线来源
 

@@ -3,13 +3,14 @@
 set -euo pipefail
 dir=$(realpath -- "$1")
 server=$(realpath -- "$2")
+fixture=$(realpath -e -- "$(dirname "$0")/inbound-checkpoint-source.py")
 test -f "$dir/RelaxKonOS.Server.Tests.dll"
 test -f "$server/RelaxKonOS.Server.dll"
 test -f "$server/RelaxKonOS.Server.deps.json"
 exec bwrap --unshare-all --die-with-parent --clearenv --setenv PATH /usr/bin \
     --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 \
-    --dev /dev --proc /proc --tmpfs /tmp --dir /etc --dir /var --dir /work/home \
-    --ro-bind "$dir" /test --ro-bind "$server" /server --chdir /work --setenv HOME /work/home --setenv DOTNET_PROCESSOR_COUNT 1 \
+    --dev /dev --proc /proc --tmpfs /tmp --dir /etc --dir /var --dir /run --dir /work/home \
+    --ro-bind "$fixture" /source.py --ro-bind "$dir" /test --ro-bind "$server" /server --chdir /work --setenv HOME /work/home --setenv DOTNET_PROCESSOR_COUNT 1 \
     --setenv Observability__InstanceId "$(cat /proc/sys/kernel/random/uuid)" \
     /bin/bash -euo pipefail <<'CHECK'
 umask 077
@@ -66,4 +67,9 @@ restore latest
 refuse verify <earlier
 cli verify <reference
 echo 'PASS Linux isolated Server rejected coherent pre-revocation restoration, accepted latest protected files under original keys'
+# Resolve only the synthetic service identity, never mount the host account database.
+printf 'rk-check:x:%s:%s::/work/home:/bin/false\n' "$(id -u)" "$(id -g)" >/etc/passwd
+python3 -IB /source.py
+snapshot >after
+cmp before after
 CHECK

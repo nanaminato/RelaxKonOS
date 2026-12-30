@@ -11,7 +11,7 @@ internal static class InboundCheckpointCommand
     internal static async Task<int> RunAsync(string[] args)
     {
         if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows() ||
-            args is not ["inbound-checkpoint", "export" or "verify"] ||
+            args is not ["inbound-checkpoint", "export" or "verify" or "verify-latest"] ||
             args[1] == "verify" && !Console.IsInputRedirected ||
             args[1] == "export" && !Console.IsOutputRedirected) return 64;
         try
@@ -22,6 +22,8 @@ internal static class InboundCheckpointCommand
             });
             host.Logging.ClearProviders();
             host.Configuration.AddJsonFile("appsettings.host.json", optional: !OperatingSystem.IsWindows(), reloadOnChange: false);
+            if (args[1] == "verify-latest")
+                return await AllowStartupAsync(host.Configuration, host.Environment, requireSource: true) ? 0 : 66;
             if (!TryGetIdentity(host.Configuration, host.Environment, out var id)) return 66;
             host.Services.AddHostDataProtection().DisableAutomaticKeyGeneration();
             using var app = host.Build();
@@ -35,23 +37,31 @@ internal static class InboundCheckpointCommand
 
     // Only the recovery operator may supply this value, independently of
     // restored appsettings. An explicitly empty or malformed value must fail.
-    internal static async Task<bool> AllowStartupAsync(IConfiguration configuration, IHostEnvironment environment)
+    internal static async Task<bool> AllowStartupAsync(IConfiguration configuration, IHostEnvironment environment,
+        bool requireSource = false)
     {
         var expected = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT");
-        if (expected is null) return true;
-        if (expected.Length != ProxyServerStore.CheckpointPrefix.Length + 64 ||
-            !expected.StartsWith(ProxyServerStore.CheckpointPrefix, StringComparison.Ordinal) ||
-            !TryGetIdentity(configuration, environment, out var id)) return false;
+        var url = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_URL");
+        var pin = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256");
+        if (url is null && pin is null && expected is null) return !requireSource;
+        if (!TryGetIdentity(configuration, environment, out var id)) return false;
         try
         {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            if (requireSource || url != null || pin != null)
+            {
+                if (expected != null || url == null || pin == null) return false;
+                expected = await InboundCheckpointSource.ReadAsync(url, pin, id, timeout.Token);
+            }
+            if (!InboundCheckpointSource.IsReference(expected)) return false;
             // Never let a recovery check initialize the normal host key ring.
             var services = new ServiceCollection().AddLogging();
             services.AddHostDataProtection().DisableAutomaticKeyGeneration();
             using var provider = services.BuildServiceProvider();
             var store = new ProxyServerStore(new ProxyPlatformPaths(configuration),
                 provider.GetRequiredService<IDataProtectionProvider>(), id);
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            return expected == await store.RecoveryCheckpointAsync(timeout.Token);
+            var current = await store.RecoveryCheckpointAsync(timeout.Token);
+            return !timeout.IsCancellationRequested && expected == current;
         }
         catch (Exception) { return false; }
     }
