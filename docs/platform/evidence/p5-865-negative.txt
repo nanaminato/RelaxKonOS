@@ -1,0 +1,2 @@
+PASS reproduced on becd9bb30 powershell.exe: Unpublished installation record left behind.
+PASS reproduced on becd9bb30 pwsh.exe: Unpublished installation record left behind.

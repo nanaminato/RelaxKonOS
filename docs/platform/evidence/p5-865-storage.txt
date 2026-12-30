@@ -1,0 +1,8 @@
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+PASS powershell.exe synthetic windowsUser storage checks
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+PASS pwsh.exe synthetic windowsUser storage checks

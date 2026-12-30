@@ -1,0 +1,21 @@
+PASS Tests/Deployment/WindowsPurgeStorageChecks.ps1 70BFB33E51426945E0C03A0E00BED302AB65ED56D1DFD5C4BF169B49FDFE1FCA
+PASS Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1 5A02B96D23FCE86F4BC93E443B10B8ECD47904BBF22496A4EECE7C19904445E0
+PASS deployment/windows/RelaxKonOSDatabaseRecovery.ps1 7CB54CF232565A02BB1753CD62C1BDA42C4D5CD4E4F5E9208957DBA86A67A530
+PASS deployment/bootstrap/Uninstall-RelaxKonOS.ps1 3263AF1D239DBE7FC620607B986A49745022C9F9E2BF92F79AF3E01A7EE887FC
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+PASS windowsUser NTFS error 112 staging snapshot, original database and WAL retained
+PASS windowsUser NTFS error 112 writing record, no partial temp, previous record retained
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+PASS windowsUser NTFS error 112 restoring WAL, recovered database intact, registered snapshot retained
+PASS windowsUser remount preserved original database, record and snapshot hashes before retry
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+PASS windowsUser 160 MiB test VHDX detached and removed
+PASS windowsSystem locked record stopped purge, originals intact, no staged files
+PASS windowsSystem NTFS error 112 staging snapshot, original database and WAL retained
+PASS windowsSystem NTFS error 112 writing record, no partial temp, previous record retained
+PASS windowsSystem retry reached purge gate only after matching published snapshot and record
+PASS windowsSystem NTFS error 112 restoring WAL, recovered database intact, registered snapshot retained
+PASS windowsSystem remount preserved original database, record and snapshot hashes before retry
+PASS windowsSystem recovery retry verified both original hashes and consumed snapshot
+PASS windowsSystem 160 MiB test VHDX detached and removed
+PASS nanami verified all four script hashes and removed only test staging after disk cleanup
