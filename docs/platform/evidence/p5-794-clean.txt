@@ -1,0 +1,4 @@
+PASS removed only empty Nginx webserver and test SID directories after verifying no retained entry or journal
+PASS removed interrupted directory test task
+PASS removed interrupted directory test task
+PASS nanami WindowsUser no personal program, data, processes or dedicated Helper, removed nginx test tasks and staging

@@ -1,0 +1,12 @@
+task Ready result 0
+program=False data=False helper=True services=0
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser resumed installed personal Nginx with original Helper and matching loopback owner
+PASS WindowsUser restarted without binary, only one protected retained directory
+PASS WindowsUser revoked plan refused and fresh plan acquired
+PASS WindowsUser purge mixed with retained authorization refused
+EVENT ready for independent read hold
+PASS WindowsUser locked Nginx configuration refused by read-only preflight before stop
+PASS WindowsUser approved retained tree removed at stage six and no Helper payload or journal remains
+PASS WindowsUser Nginx receipt after reinstall, revoked plan absent, spent code refused and final purge complete
+PASS WindowsUser nginx exercise complete
