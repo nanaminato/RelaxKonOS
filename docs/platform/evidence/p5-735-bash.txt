@@ -1,0 +1,10 @@
+PASS Linux ordered certificate selection, duplicate record, malformed list and shared limit
+PASS Linux retained Nginx selection is last, retain-only and bound to the shared limit
+PASS Linux Compose batch order, duplicate project and shared limit
+PASS Linux backup batch order, duplicate backup, retain only and shared limit
+PASS Linux full backup preflight until first deletion and subsequent Compose preflight preserved
+PASS Linux canonical selection across all business categories with caller order within each batch
+PASS Linux revoked subscription selection, cross-kind rejection and retention rules
+PASS Linux disabled draft selection, cross-kind rejection and retention rules
+PASS Linux empty inbound retirement selection, ordering and retention rules
+PASS Linux inbound principal and credential selection, order, grammar, duplicate, shared limit and retention rules.

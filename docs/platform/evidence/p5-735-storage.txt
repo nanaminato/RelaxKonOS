@@ -1,0 +1,14 @@
+PASS Linux test package hash verified
+PASS Linux Nginx links and foreign ownership refused before package callback
+PASS failure, surviving program and changed site produced no Helper witness
+PASS protected Linux Nginx inventory reopened after marker release and detected later drift
+PASS interrupted Linux removal refused wrong owner, substituted file and stale surviving subset
+PASS Linux service account resumed after SQLite rollback and committed exactly one original receipt
+PASS new Linux Nginx storage recorded empty, original proof and site retained across reinstall
+PASS linked, writable or altered proof and absent or substituted storage refused
+PASS preexisting empty and populated storage not adopted, symbolic parent refused
+PASS protected inventory mode, service group and retained contents verified independently
+PASS nonroot deletion kept original empty storage and installer proof
+PASS isolated root and temporary files removed
+PASS root test program directory removed
+PASS temporary Linux test archive removed

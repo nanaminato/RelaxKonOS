@@ -794,3 +794,5 @@ p5-728-clean.txt -text whitespace=cr-at-eol
 p5-730-web.txt -text whitespace=cr-at-eol
 p5-732-storage.txt -text whitespace=cr-at-eol
 p5-733-storage.txt -text whitespace=cr-at-eol
+p5-735-storage.txt -text whitespace=cr-at-eol
+p5-735-bash.txt -text whitespace=cr-at-eol
