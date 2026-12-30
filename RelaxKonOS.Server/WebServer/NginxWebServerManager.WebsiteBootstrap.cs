@@ -28,7 +28,7 @@ internal sealed partial class NginxWebServerManager
             if (!await HasWebsiteBootstrapAnchorAsync(directory, ct)
                 || Directory.EnumerateFileSystemEntries(directory).Any(path => Path.GetFileName(path) != "sites.json")
                 || !(await privilegedNginx.CheckFirstWebsiteAsync(ct)).Success
-                || !await IsSystemdNginxActiveAsync(ct)
+                || await IsSystemdNginxActiveAsync(ct) != true
                 || await NginxBootstrapBoundary.RevisionAsync(instance, directory, null, ct) != reviewed)
                 return "website.acme_webroot_required";
 
@@ -137,7 +137,7 @@ internal sealed partial class NginxWebServerManager
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, ct)) return false;
             if (!Directory.Exists(directory) || IsSymbolicLink(directory) || !await HasWebsiteBootstrapAnchorAsync(directory, ct)
                 || !await HasSuccessfulWebsiteReloadAsync(publicationId, ct) || !await HasSuccessfulWebsiteReloadAsync(bindingId, ct)
-                || !(await privilegedNginx.ConfirmServiceIdleAsync(ct)).Success || !await IsSystemdNginxActiveAsync(ct))
+                || !(await privilegedNginx.ConfirmServiceIdleAsync(ct)).Success || await IsSystemdNginxActiveAsync(ct) != true)
                 return false;
 
             var config = Path.Combine(directory, site.Id + ".conf");

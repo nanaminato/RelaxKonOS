@@ -80,6 +80,38 @@ internal static class NginxLinuxMaster
         }
     }
 
+    // Only a stable inactive/dead service with no manual master is stopped.
+    // nginx -t may leave an empty PID file. A stale, malformed or unreadable
+    // nonempty file cannot establish that the package is idle.
+    internal static async Task<bool> PackageRunningAsync(CancellationToken ct)
+    {
+        const string unit = "nginx.service";
+        const string pidPath = "/run/nginx.pid";
+        const string binary = "/usr/sbin/nginx";
+        var service = await QueryAsync(unit, ct);
+        var run = new NginxDirectorySource(["/run"]);
+        async Task<int> MasterPidAsync()
+        {
+            try { _ = File.GetAttributes(pidPath); }
+            catch (FileNotFoundException) { return 0; }
+            var file = await run.ReadAsync(pidPath, 32, ct);
+            if (file.Bytes.IsEmpty) return 0;
+            if (!int.TryParse(Utf8.GetString(file.Bytes.Span).TrimEnd('\n'), NumberStyles.None,
+                CultureInfo.InvariantCulture, out var pid) || pid <= 1)
+                throw new InvalidDataException();
+            return pid;
+        }
+        var pid = await MasterPidAsync();
+        if (service.Running && pid != service.Pid) throw new InvalidDataException();
+        var ticks = pid == 0 ? 0 : StartTicks(pid, await ProcAsync(pid, "stat", ct));
+        if (pid != 0 && !NginxDirectorySource.SameLinuxImage(binary, $"/proc/{pid}/exe"))
+            throw new InvalidDataException();
+        if (service != await QueryAsync(unit, ct) || pid != await MasterPidAsync() ||
+            pid != 0 && (ticks != StartTicks(pid, await ProcAsync(pid, "stat", ct)) ||
+                !NginxDirectorySource.SameLinuxImage(binary, $"/proc/{pid}/exe"))) throw new InvalidDataException();
+        return pid != 0;
+    }
+
     private static async Task<string> ProcAsync(int pid, string file, CancellationToken ct)
     {
         await using var stream = File.OpenRead($"/proc/{pid}/{file}");

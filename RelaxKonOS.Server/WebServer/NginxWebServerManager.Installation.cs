@@ -323,13 +323,13 @@ internal sealed partial class NginxWebServerManager
         return result;
     }
 
-    private async Task<bool> IsSystemdNginxActiveAsync(CancellationToken cancellationToken)
+    private async Task<bool?> IsSystemdNginxActiveAsync(CancellationToken cancellationToken)
     {
         var status = await privilegedNginx.GetRuntimeStatusAsync(cancellationToken);
         if (!status.Success)
             logger.LogWarning("Nginx runtime status query failed through the privileged helper. ProblemCode={ProblemCode}, ExitCode={ExitCode}, Error={Error}",
                 status.ProblemCode, status.ExitCode, status.Error);
-        return status.Success && status.NginxRunning == true;
+        return PackageRunning(status);
     }
 
     private async Task StopLegacyCustomManagedInstanceAsync(ManagedLayout layout, CancellationToken cancellationToken)

@@ -172,7 +172,7 @@ internal static async Task VerifyDeploymentAndNginxSnapshotsAsync(string root)
     foreach (var (response, expected) in new (PrivilegedOperationResult, bool?)[]
     {
         (new(true, NginxRunning: true), true), (new(true, NginxRunning: false), false),
-        (new(true), null), (new(false, NginxRunning: true), null)
+        (new(true), null), (new(false, NginxRunning: true), null), (new(false, NginxRunning: false), null)
     })
     {
         var helper = new PrivilegedNginxOperations(new RetirementTransport((request, _) =>
@@ -182,9 +182,12 @@ internal static async Task VerifyDeploymentAndNginxSnapshotsAsync(string root)
                 "Windows Nginx status requires the closed Helper status request.");
             return Task.FromResult(response);
         }));
+        TestAssert.Assert(NginxWebServerManager.PackageRunning(response) == expected,
+            "A missing package status cannot authorize a stopped publication.");
         TestAssert.Assert(await NginxWebServerManager.WindowsRunningAsync(helper, default) == expected,
             "Missing or rejected Helper evidence must remain unknown.");
     }
+    Console.WriteLine("PASS missing or rejected Nginx runtime evidence never reports stopped");
     var databasePath = Path.Combine(root, "deployment-and-snapshots.db");
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     var environment = new TestHostEnvironment(root);

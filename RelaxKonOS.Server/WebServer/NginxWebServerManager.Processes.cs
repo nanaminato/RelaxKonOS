@@ -36,6 +36,9 @@ internal sealed partial class NginxWebServerManager
         return false;
     }
 
+    internal static bool? PackageRunning(RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult status) =>
+        status.Success ? status.NginxRunning : null;
+
     private async Task<bool?> RunningAsync(WebServerDto instance, CancellationToken ct)
     {
         if (UsesSystemPackageNginx(instance)) return await IsSystemdNginxActiveAsync(ct);

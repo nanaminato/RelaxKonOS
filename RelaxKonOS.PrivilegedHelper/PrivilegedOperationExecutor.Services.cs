@@ -158,27 +158,18 @@ public static partial class PrivilegedOperationExecutor
         if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/systemctl"))
             return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx runtime status is unavailable");
 
-        // A manually started system Nginx may not be known to systemd, while the default PID file
-        // still identifies the running master process. Check both fixed, system-owned sources.
-        var service = await RunFixedCommandAsync("/usr/bin/systemctl", ["is-active", "--quiet", "nginx.service"],
-            TimeSpan.FromSeconds(10), "nginx service is inactive");
-        if (service.Success) return new PrivilegedOperationResult(true, NginxRunning: true);
-
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         try
         {
-            const string pidPath = "/run/nginx.pid";
-            if (!File.Exists(pidPath) || !int.TryParse(File.ReadAllText(pidPath).Trim(), out var pid) || pid <= 0)
-                return new PrivilegedOperationResult(true, NginxRunning: false);
-            using var process = System.Diagnostics.Process.GetProcessById(pid);
-            return new PrivilegedOperationResult(true, NginxRunning: !process.HasExited
-                                                                     && (string.Equals(process.ProcessName, "nginx", StringComparison.OrdinalIgnoreCase)
-                                                                         || process.ProcessName.StartsWith("nginx:", StringComparison.OrdinalIgnoreCase)));
+            if (!(await ConfirmNginxServiceIdleAsync()).Success) return UnknownReload();
+            var running = await RelaxKonOS.Server.WebServer.Native.NginxLinuxMaster.PackageRunningAsync(timeout.Token);
+            return (await ConfirmNginxServiceIdleAsync()).Success
+                ? new PrivilegedOperationResult(true, NginxRunning: running) : UnknownReload();
         }
-        catch (ArgumentException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
-        catch (InvalidOperationException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
-        catch (System.ComponentModel.Win32Exception) { return new PrivilegedOperationResult(true, NginxRunning: false); }
-        catch (IOException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
-        catch (UnauthorizedAccessException) { return new PrivilegedOperationResult(true, NginxRunning: false); }
+        catch (Exception error) when (NginxNativeInventory.Unavailable(error))
+        {
+            return UnknownReload();
+        }
     }
 
     static async Task<PrivilegedOperationResult> WriteNginxManagedFileAsync(string? path, string? contentBase64)
