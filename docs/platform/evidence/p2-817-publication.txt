@@ -1,0 +1,38 @@
+PASS WindowsSystem Nginx stopped and running status, same-image worker PID and empty PID return Unknown, original master and loopback HTTP preserved
+PASS WindowsSystem create awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem create receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem create port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live create 74f5e95a-d0cb-4291-afd7-8c3cde62b480 recovered after drain under original service and master
+PASS WindowsSystem update awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem locked update stage preserved prior records and rollback, matched Helper proof but remained unconfirmed
+PASS WindowsSystem update receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem update port owned by original successor, matching loopback HTTP 200, guest interface HTTP 403 without marker
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live update e7b60045-f72e-4a84-9751-ccaa2a61aebc recovered after drain under original service and master
+PASS WindowsSystem withdraw awaiting drain, prior metadata and rollback state verified, candidate stage hashed
+PASS WindowsSystem terminated only the disposable Core during drain with original pending reload ID and no final generation
+PASS WindowsSystem withdraw receipt committed after Core restart with exact staged records, changed revision, no pending operation or rollback files
+PASS WindowsSystem withdrawal closed the previously verified live port
+PASS WindowsSystem replacement Core and fresh login returned original reload success for same graph and first successor without another turnover
+PASS WindowsSystem live withdraw 1cdf0c95-f703-4a84-82b4-f8c2ebba2017 recovered after drain under original service and master
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+PASS removed temporary Windows account and profile
+FRAME Uninstall-RelaxKonOS.ps1 1028
+FRAME Uninstall-RelaxKonOS.ps1 1089
+FRAME Uninstall-RelaxKonOS.ps1 1313
+FRAME Uninstall-RelaxKonOS.ps1 1386
+FRAME WindowsStatelessAcceptance.ps1 507
+FRAME WindowsStatelessAcceptance.ps1 2514
+FRAME WindowsStatelessAcceptance.ps1 4925
+EVENT service
+SCM 7031 00:34:44 RelaxKonOSServer delay_ms=60000
+SCM 7031 00:34:26 RelaxKonOSServer delay_ms=60000
+SCM 7031 00:34:14 RelaxKonOSServer delay_ms=60000
+Core start 00:35:14
+RelaxKonOSServer Running 6020
+RelaxKonOSProxyExpiry Stopped 0
+RelaxKonOSPrivilegedHelper Stopped 0
+RelaxKonOSComponent-Nginx-1FCCF67C9260 Running 9016

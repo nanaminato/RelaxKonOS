@@ -1,0 +1,10 @@
+PASS recovered verified partial uninstall state and original control site
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS retained Nginx data blocked purge after reinstall, isolated fixture handoff survived final platform purge
+PASS WindowsSystem partial uninstall resumed and cleanup complete
+PASS independent versioned Nginx host matched 390 package files
+PASS independent component test copy removed
+PASS nanami WindowsSystem test services, programs, components, data, test account and profile absent, verified staging removed
