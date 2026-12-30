@@ -1,0 +1,16 @@
+task Ready result 0
+program=False data=False helper=False services=0
+PASS WindowsUser interactive session, standard token. Awaiting owner input.
+PASS WindowsUser loaded synthetic retained deployment with read-only CLI and pipe fixtures
+PASS WindowsUser separate secret file replacement with identical ciphertext refused before stop
+PASS WindowsUser deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown
+PASS WindowsUser deployment decision retained after Core drain with original Helper and program
+PASS locked deployment secret stopped stage six after catalog decision and before program removal
+PASS restart rejected identical replacement ciphertext, retained decision and withheld receipt
+PASS original secret file restored, startup finished the same plan and refused replay
+PASS WindowsUser stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations
+PASS WindowsUser restored both registered roots and the original scoped removal receipt
+PASS WindowsUser registered custom deployment root and recovered scoped receipt outside the default location
+PASS WindowsUser same identity, recovered deployment receipt, refused replay and protected remaining data
+PASS WindowsUser detached sibling retained through final test purge
+PASS WindowsUser case exercise complete

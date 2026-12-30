@@ -1,0 +1,2 @@
+PASS detached sibling matches original synthetic deployment and operations, single remaining encrypted entry
+PASS verified detached synthetic test ledgers removed

@@ -931,3 +931,6 @@ p5-802-clean.txt -text whitespace=cr-at-eol
 p5-803-pre.txt -text whitespace=cr-at-eol
 p5-803-case.txt -text whitespace=cr-at-eol
 p5-803-clean.txt -text whitespace=cr-at-eol
+p5-804-case.txt -text whitespace=cr-at-eol
+p5-804-detached.txt -text whitespace=cr-at-eol
+p5-804-clean.txt -text whitespace=cr-at-eol
