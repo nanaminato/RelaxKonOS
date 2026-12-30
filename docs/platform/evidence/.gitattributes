@@ -996,3 +996,4 @@ p3-834-checks.txt -text whitespace=cr-at-eol
 p3-834-buildkit.txt -text whitespace=cr-at-eol
 p3-836-checks.txt -text whitespace=cr-at-eol
 p3-836-buildkit.txt -text whitespace=cr-at-eol
+p5-837-block.txt -text whitespace=cr-at-eol
