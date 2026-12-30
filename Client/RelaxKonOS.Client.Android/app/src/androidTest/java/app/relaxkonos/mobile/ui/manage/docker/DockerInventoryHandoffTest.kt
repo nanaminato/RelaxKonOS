@@ -177,6 +177,6 @@ class DockerInventoryHandoffTest {
         check(denied is ApiResult.Problem && denied.status == 403) { "Observer review was not denied" }
         val revoked = runBlocking { gateway.dockerInventory(address, ticket) }
         // Logout expires the workspace session while the signed access token is still current.
-        check(revoked is ApiResult.Problem && revoked.status == 403) { "Logged-out session remained usable" }
+        check(revoked is ApiResult.Problem && revoked.status == 401) { "Logged-out session remained usable" }
     }
 }

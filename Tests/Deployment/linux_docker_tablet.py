@@ -107,7 +107,7 @@ def verify(api, sign_in, use_session, address, peer, mode=None):
     inventory = "docker/inventory"
     review = "docker/engine-changes/review"
     restart = {"action": "restart", "stopActivationSocket": False}
-    sequence = [(inventory, 200), (review, 200), (inventory, 200), (review, 403), (inventory, 403)]
+    sequence = [(inventory, 200), (review, 200), (inventory, 200), (review, 403), (inventory, 401)]
     if mode not in (None, "--compose-review-fixture", "--archive-review-fixture"):
         raise ValueError("Unknown tablet scenario")
     source, preview = "docker/compose/source", "docker/compose/review"

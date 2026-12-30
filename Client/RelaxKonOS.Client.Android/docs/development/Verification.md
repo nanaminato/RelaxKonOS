@@ -201,7 +201,7 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 2. 在已安装的独立 Ubuntu 验收机上将 [登录脚本](../../../../Tests/Deployment/linux_system_authenticated.py) 和同目录的 linux_docker_tablet.py 放在一起。通过已核验的 SSH 连接以 root 执行 `python3 -IBu linux_system_authenticated.py <已安装版本> <测试用户名> --docker-tablet <宿主私网IPv4> <平板私网IPv4>`。需要 Python 3、OpenSSL、Docker CLI 及监听回环 5000 的 Core。此模式会切换测试账户的工作区控制权。
 3. 收到 `Ready for private PAM input` 后由控制程序经 SSH 标准输入单独传递测试密码，再调用 [平板驱动](../../../../Tests/Deployment/drive_docker_tablet.py) 的 `exercise(adb, transport, address, send, output)`。send 将文本写入同一进程标准输入并立即刷新，output 按行读取其标准输出。返回或失败都要关闭标准输入，等待脚本结束。不得把密码或一次性凭据放入命令参数或日志。
 4. 驱动经 USB 将随机凭据写入隔离包私有文件，应用读后删除。平板经局域网直连临时 TLS 入口。该入口限时、限源地址和请求顺序，默认只允许清单读取和指定的引擎重启评审。登录、交接和注销在宿主完成，真实会话令牌留在宿主。不提供提交入口。
-5. 核对四类清单与 CLI 计数、逐项滚动、交接前后内容、旧控制端评审的 403 和注销后清单的 403。宿主须确认两次刷新均为 401、Docker 资源身份未变、进程退出 0。此项未覆盖 Android 登录页面、外部 Compose 源选择或重启执行。
+5. 核对四类清单与 CLI 计数、逐项滚动、交接前后内容、旧控制端评审的 403 和注销后清单的 401。宿主须确认两次刷新均为 401、Docker 资源身份未变、进程退出 0。此项未覆盖 Android 登录页面、外部 Compose 源选择或重启执行。
 
 ### 在交接前附加外部 Compose 选源
 
