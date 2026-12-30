@@ -354,6 +354,16 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 
 现有安装若遇到 `no System Mode uninstall engine is available on this host`，应先检查 `/opt/relaxkonos/current/deployment/bootstrap/uninstall-relaxkonos.sh` 是否存在，以及经 sudo 执行时能否读取；脚本存在但没有执行位时，可将其权限修复为 `0755` 后重新发起卸载。
 
+## 离线核对入站授权
+
+仅适用于 Linux 和 Windows 系统版。使用生产安装的 Server 可执行文件、服务账号、原安装配置和密钥环。Linux 继承服务单元的 HOME 和 `/etc/relaxkonos/server.env` 环境（含 `Observability__InstanceId`），Windows 读取程序目录中的 `appsettings.host.json`。不要把密钥或环境文件内容作为命令行参数。先隔离入站流量，停止 Core 与到期服务，确保没有其他写入者或正在进行的卸载。核对过程不会自动停服。
+
+1. 在已知可信的源安装上，确认撤销已生效、发布和回执已完成。备份时执行 `RelaxKonOS.Server inbound-checkpoint export > checkpoint.new`，使用新的空闲文件名。只有退出码为 0 才将该文件交给独立保管方，按安装身份登记并防止旧版本覆盖。授权变动或撤销后要重新取得最新值。切勿直接重定向到唯一的可信副本。
+2. 恢复时从独立保管方取回最新参照，在启动任何服务前执行 `RelaxKonOS.Server inbound-checkpoint verify < checkpoint.trusted`。示例重定向适用于 Bash 或 Windows 的 cmd.exe，Windows 程序名加 `.exe`。保留原始字节，格式为 ASCII 前缀 `RK-INBOUND-1-`、64 个大写十六进制字符和一个 LF。不要经过文本管道或编辑器转换。
+3. 核对成功返回 0，不输出业务数据。64 表示参数或重定向错误，66 表示未能确认一致，可能是记录缺失、状态未完成、密钥或版本不匹配。非零退出、参照不可信或无法证明它是最新版本时，保持隔离，调查撤销与发布记录。不要在恢复目标上重新导出作为参照。核对一致后仍要检查运行引擎及当前到期情况，再恢复流量。
+
+该步骤由管理员执行，服务启动时不会自动联系外部保管方。[入站账本设计](../docs/applications/RelaxKonOS.ProxyServer.Design.md)说明了覆盖范围。
+
 ## 官方在线来源
 
 安装器默认从 `https://downloads.relaxkon.com/relaxkonos/stable/latest/{rid}.json` 读取当前稳定版，其中 `{rid}` 是 `win-x64`、`win-arm64`、`linux-x64` 或 `linux-arm64`。

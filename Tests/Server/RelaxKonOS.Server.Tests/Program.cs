@@ -94,6 +94,11 @@ if (args is ["--personal-browser-stop-fixture", "success" or "failure" or "backu
     if (args[1] == "failure") Environment.ExitCode = 7;
     return;
 }
+if (args is ["--inbound-checkpoint-fixture"] && OperatingSystem.IsLinux())
+{
+    await InboundCheckpointChecks.WriteFixtureAsync();
+    return;
+}
 if (args is ["--p5-uninstall-only"])
 {
     await P5UninstallDecouplingChecks.RunAsync();

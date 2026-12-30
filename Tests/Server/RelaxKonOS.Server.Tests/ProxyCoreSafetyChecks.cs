@@ -13,6 +13,7 @@ internal static class ProxyCoreSafetyChecks
     {
         var count = 0;
         void Check(bool ok, string label) { if (!ok) throw new Exception(label); Console.WriteLine($"PASS CORE PROXY {++count}: {label}"); }
+        await InboundCheckpointChecks.RunAsync();
         var responseHost = WebApplication.CreateBuilder();
         responseHost.Logging.ClearProviders();
         var context = ServerModuleContext.Create(responseHost.Configuration, responseHost.Environment, "memory");

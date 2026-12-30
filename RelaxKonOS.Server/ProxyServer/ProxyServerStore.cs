@@ -231,7 +231,7 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
             var bytes = new byte[MaximumIndexBytes + 1];
             var count = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, ct);
             if (count > MaximumIndexBytes) return null;
-            return JsonSerializer.Deserialize<ExpiryIndex>(_expiryProtector.Unprotect(Encoding.UTF8.GetString(bytes, 0, count)), Json);
+            return DecodeIndex(bytes.AsSpan(0, count));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or JsonException or FormatException or RuntimePolicyException)
         {
@@ -239,6 +239,9 @@ public sealed partial class ProxyServerStore(IProxyPlatformPaths paths, IDataPro
             return null;
         }
     }
+
+    private ExpiryIndex? DecodeIndex(ReadOnlySpan<byte> bytes) =>
+        JsonSerializer.Deserialize<ExpiryIndex>(_expiryProtector.Unprotect(Encoding.UTF8.GetString(bytes)), Json);
 
     private static ProxyServerExpirySchedule BuildExpirySchedule(ProxyServerState state)
     {

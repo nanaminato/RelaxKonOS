@@ -388,6 +388,9 @@ internal static class InboundCredentialUninstallChecks
                 Removal(codeId).Inspect(true) == null && ProxyServerStore.RetiredGeneration(paths) != null &&
                 !File.Exists(InboundRecordTransition.Ledger(paths)) && !File.Exists(seal),
                 "Retirement handoff failed or replayed.");
+            var retiredCheckpoint = await InboundCheckpointChecks.ExportAsync(store);
+            await InboundCheckpointChecks.VerifyAsync(store, retiredCheckpoint, true);
+            Console.WriteLine("PASS inbound external checkpoint accepts sealed retirement without reactivation.");
             var retiredOwner = new ProxyServerStore.RetirementOwner(selectedRetirement.PlanId, scope.UserId, scope.WorkspaceId);
             True(await store.RetirementReceiptAsync(retiredOwner, default) == new InboundRetirementReceipt(selectedRetirement.PlanId, 7, 1) &&
                 await store.RetirementReceiptAsync(retiredOwner with { WorkspaceId = Guid.NewGuid() }, default) == null &&
