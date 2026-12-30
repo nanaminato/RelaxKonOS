@@ -62,8 +62,17 @@ def verify_android(stage):
 
 
 if sys.argv[3] == '--guardian-mobile':
+    login = password
+    if Path('/opt/test-guardian-tablet').is_file():
+        assert management is not None
+        connection = http.client.HTTPSConnection('127.0.0.1', 5000, context=management, timeout=10)
+        try:
+            connection.connect()
+            login += '\n' + hashlib.sha256(connection.sock.getpeercert(binary_form=True)).hexdigest().upper()
+        finally:
+            connection.close()
     runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
-        password, verify_android, core_port=5000, by_stage=True, android_only=True)
+        login, verify_android, core_port=5000, by_stage=True, android_only=True)
 else:
     session = sign_in('Guardian recovery verification')
     token = session['accessToken']

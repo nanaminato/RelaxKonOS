@@ -2,6 +2,9 @@
 import concurrent.futures
 from contextlib import ExitStack, contextmanager
 import re
+import runpy
+from pathlib import Path
+import stat
 import select
 import shlex
 import socketserver
@@ -181,8 +184,20 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     return port, ''
                 return cleanup.enter_context(tablet_loopback(target, port, expected_model)), ' -e useTestLoopback true'
 
+            guardian_tablet = tablet_transport is not None and guardian_recovery
+            if guardian_tablet:
+                clients = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'Deployment/linux_uninstall_clients.py'))
+                clients['reserve_tablet'](cleanup)
+                checked, _, runner, extras = clients['android_target'](tablet_transport, 'guardian-recovery')
+                if target != checked or runner != package + '.test/androidx.test.runner.AndroidJUnitRunner':
+                    raise ValueError('Wrong tablet runner')
+                directory, info = sftp.lstat(root), sftp.lstat(root + '/login')
+                if (not stat.S_ISDIR(directory.st_mode) or stat.S_IMODE(directory.st_mode) != 0o700
+                        or not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
+                        or info.st_uid != directory.st_uid or info.st_size != 129):
+                    raise RuntimeError('Unsafe Guardian handoff')
             with sftp.open(root + '/login', 'rb') as login:
-                secret = login.read()
+                secret = login.read(130) if guardian_tablet else login.read()
             sftp.remove(root + '/login')
             if docker_alert:
                 assert re.fullmatch(b'[0-9a-f]{64}', secret)
@@ -224,7 +239,12 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
             if guardian_recovery or deployment_recovery:
                 android_port, instrument_options = android_endpoint()
                 if guardian_recovery:
-                    assert re.fullmatch(b'[0-9a-f]{64}', secret)
+                    if guardian_tablet:
+                        if not re.fullmatch(rb'[0-9a-f]{64}\n[A-F0-9]{64}', secret):
+                            raise RuntimeError('Missing Guardian bootstrap pin')
+                        instrument_options = ' ' + ' '.join(extras)
+                    else:
+                        assert re.fullmatch(b'[0-9a-f]{64}', secret)
                     test, param, name, limit = 'guardian.GuardianRecoveryLiveTest', 'guardianRecoveryPort', 'guardian-recovery', 256 * 1024
                 else:
                     parts = secret.splitlines()
@@ -259,6 +279,8 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     with sftp.open(root + '/exported', 'wx') as dest:
                         dest.write(backup)
                     if guardian_recovery:
+                        if guardian_tablet:
+                            print('PASS Android Guardian verified the installation TLS leaf before login', flush=True)
                         print('PASS Android PAM, Guardian export, tamper, overwrite, restore, replay, logout and stale session', flush=True)
                     else:
                         print('PASS Android PAM, two revisions, mounts, replay, changed payload refused, re-export, Linux takeover, observer read, replay and export forbidden, logout', flush=True)

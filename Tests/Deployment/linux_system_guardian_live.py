@@ -498,8 +498,9 @@ tablet_compose = Path('/opt/test-compose-tablet').is_file()
 tablet_backup = Path('/opt/test-backup-tablet').is_file()
 tablet_deployment = Path('/opt/test-deployment-tablet').is_file()
 tablet_records = Path('/opt/test-records-tablet').is_file()
+tablet_guardian = Path('/opt/test-guardian-tablet').is_file()
 identity = install(tls=receiving or certificate_removal or tablet_compose or tablet_backup or
-                   tablet_deployment or tablet_records)
+                   tablet_deployment or tablet_records or tablet_guardian)
 if deployment_fixture.is_file():
     import runpy
     runpy.run_path(str(deployment_fixture))['verify'](program, data, identity, pid, remove, install,
@@ -2321,12 +2322,25 @@ if Path('/opt/recovery-roles.py').is_file():
             if restart_agent:
                 subprocess.run(['systemctl', 'restart', 'relaxkonos-guardian'], check=True, timeout=45)
             subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
-            for _ in range(120):
-                if subprocess.run(['curl', '-fsS', '--max-time', '2', '-o', '/dev/null',
-                                   'http://127.0.0.1:5000/healthz'], stderr=subprocess.DEVNULL).returncode == 0:
-                    return
-                time.sleep(.25)
-            raise AssertionError('Core recovery settings startup failed')
+            import http.client
+            tls = None
+            if tablet_guardian:
+                import ssl
+                tls = ssl.create_default_context(cadata=tablet_bootstrap())
+            for _ in range(200):
+                health = (http.client.HTTPSConnection('127.0.0.1', 5000, timeout=2, context=tls) if tls
+                          else http.client.HTTPConnection('127.0.0.1', 5000, timeout=2))
+                try:
+                    health.request('GET', '/healthz')
+                    if health.getresponse().status == 200:
+                        break
+                except OSError:
+                    pass
+                finally:
+                    health.close()
+                time.sleep(.15)
+            else:
+                raise AssertionError('Core recovery settings startup failed')
 
         def verify_mobile(action):
             subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', action],
@@ -2342,7 +2356,7 @@ if Path('/opt/recovery-roles.py').is_file():
         for fresh in (False, True):
             if fresh:
                 previous = identity
-                identity = install()
+                identity = install(tls=tablet_guardian)
                 assert identity != previous
                 print('PASS clean installation with new platform identity')
             directory = Path('/etc/systemd/system/relaxkonos-server.service.d')

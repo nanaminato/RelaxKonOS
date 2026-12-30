@@ -13,6 +13,11 @@ if [[ $# == 5 && ( $4 == --certificate-batch-desktop || $4 == --certificate-batc
     batch_certificate=1
     set -- "$1" "$2" "$3" "--certificate-${4##*-}" "$5"
 fi
+tablet_guardian=0
+if [[ $# == 5 && $4 == --guardian-tablet ]]; then
+    tablet_guardian=1
+    set -- "$1" "$2" "$3" --guardian-mobile "$5"
+fi
 tablet_records=0
 if [[ $# == 5 ]]; then
     case "$4" in
@@ -469,6 +474,7 @@ UNIT
             cp "$(dirname "$0")/../Server/nginx_client_handoff.py" "$root/opt/"
         fi
         if [[ ${4:-} == --guardian-mobile ]]; then
+            if (( tablet_guardian )); then touch "$root/opt/test-guardian-tablet"; fi
             cp "$(dirname "$0")/linux_guardian_mobile.py" "$root/opt/"
             success='PASS isolated Guardian mobile recovery'
         fi
