@@ -1,0 +1,20 @@
+--deployment-definition-only
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+--catalog-update-only
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+--deployment-progress-only
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+--docker-observation-only
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+--stack-operations-only
+PASS Compose busy without queue or dispatch, same key accepted after Git drain and replayable during build
