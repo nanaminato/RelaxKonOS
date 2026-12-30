@@ -1,0 +1,9 @@
+PASS database capability rejects empty IDs and mismatched start, active and cancellation receipts
+Database scoped reads, controller-gated credential staging, installation isolation, and host switching passed.
+PASS database SDK scoping, cache rejection, forged instance rejection and connection invalidation.
+PASS database narrow UI, three languages, KeyUnavailable notice, queryDenied distinction and instance/scope clearing.
+PASS database window closed and eleven outstanding queries cancelled after account
+PASS database window closed and eleven outstanding queries cancelled after connection
+PASS database window closed and eleven outstanding queries cancelled after login
+PASS database window closed and eleven outstanding queries cancelled after workspace
+PASS database window closed and eleven outstanding queries cancelled after owner

@@ -1,0 +1,17 @@
+PASS reproduced at 96f4eb3a4, original check failed: reject unbound submission PostgreSql Configure empty=False
+PASS reproduced at 96f4eb3a4, original check failed: only a matching retry commits the original submission key
+PASS reproduced at 96f4eb3a4, original check failed: reject unbound submission MySql Install empty=False
+PASS reproduced at 96f4eb3a4, original check failed: only a matching retry commits the original submission key
+PASS reproduced at 96f4eb3a4, original check failed: reject unbound submission MySql Configure empty=True
+PASS reproduced at 96f4eb3a4, original check failed: only a matching retry commits the original submission key
+PASS reproduced at 96f4eb3a4, original check failed: reject invalid active task PostgreSql Running
+PASS reproduced at 96f4eb3a4, original check failed: reject invalid active task MySql Succeeded
+PASS reproduced at 96f4eb3a4, original check failed: remembered task must match the workspace ID
+PASS reproduced at 96f4eb3a4, original check failed: delayed restore cannot replace a new submission
+PASS reproduced at 96f4eb3a4, original check failed: closed window rejects late submission
+PASS reproduced at 96f4eb3a4, original check failed: cancel receipt must match original kind
+PASS reproduced at 96f4eb3a4, original check failed: late cancellation cannot replace another task
+PASS reproduced at 96f4eb3a4, original check failed: poll cannot publish a different operation ID
+PASS reproduced at 96f4eb3a4, original check failed: login change during upload discards returned reference
+PASS reproduced at 96f4eb3a4, original check failed: old window cannot upload to replacement session
+PASS reproduced at 9982627fe, old workspace survived account switch

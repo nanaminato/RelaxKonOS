@@ -1,0 +1,20 @@
+PASS reject unbound submission PostgreSql Configure empty=False
+PASS only a matching retry commits the original submission key
+PASS reject unbound submission MySql Install empty=False
+PASS only a matching retry commits the original submission key
+PASS reject unbound submission MySql Configure empty=True
+PASS only a matching retry commits the original submission key
+PASS reject invalid active task PostgreSql Running
+PASS reject invalid active task MySql Succeeded
+PASS remembered task must match the workspace ID
+PASS same active ID cannot change the remembered kind
+PASS matching workspace task resumes observation
+PASS delayed restore cannot replace a new submission
+PASS closed window rejects late submission
+PASS cancel receipt must match original kind
+PASS late cancellation cannot replace another task
+PASS poll cannot publish a different operation ID
+PASS older poll cannot reopen a cancelled task
+PASS login change during upload discards returned reference
+PASS old window cannot upload to replacement session
+PASS fresh login receives its own staging reference

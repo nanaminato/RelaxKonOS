@@ -1,0 +1,141 @@
+PASS Database confirmation layout, target and cancellation zh-CN Light
+PASS Database confirmation layout, target and cancellation en-US Light
+PASS Database confirmation layout, target and cancellation ja-JP Light
+PASS Database confirmation layout, target and cancellation zh-CN Dark
+PASS Database confirmation layout, target and cancellation en-US Dark
+PASS Database confirmation layout, target and cancellation ja-JP Dark
+PASS Database Component Center and Databases share recovery labels in zh-CN
+PASS Database Component Center and Databases share recovery labels in zh-CN
+PASS Database open database dialogs follow language changes in zh-CN
+PASS Database Component Center and Databases share recovery labels in ja-JP
+PASS Database Component Center and Databases share recovery labels in ja-JP
+PASS Database open database dialogs follow language changes in ja-JP
+PASS Database Component Center and Databases share recovery labels in en-US
+PASS Database Component Center and Databases share recovery labels in en-US
+PASS Database open database dialogs follow language changes in en-US
+PASS Database application dialogs preserve initialization and cancellation results
+PASS Database installed engine exposes only initialization
+PASS Database cancelled initialization sends no request
+PASS Database running instance exposes stop and verify
+PASS Database pending transaction blocks ordinary actions
+PASS Database stopped instance exposes start
+PASS Database viewer cannot modify state
+PASS Database application confirmation text resolves in zh-CN
+PASS Database start control renders in zh-CN
+PASS Database localized overview in zh-CN
+PASS Database start control renders in zh-CN
+PASS Database localized overview in zh-CN
+PASS Database application confirmation text resolves in en-US
+PASS Database start control renders in en-US
+PASS Database localized overview in en-US
+PASS Database start control renders in en-US
+PASS Database localized overview in en-US
+PASS Database application confirmation text resolves in ja-JP
+PASS Database start control renders in ja-JP
+PASS Database localized overview in ja-JP
+PASS Database start control renders in ja-JP
+PASS Database localized overview in ja-JP
+PASS Database open workspace refreshes labels and status in zh-CN
+PASS Database open workspace refreshes labels and status in en-US
+PASS Database open workspace refreshes labels and status in ja-JP
+PASS Database lost response preserves original request and blocks new work
+PASS Database retry preserves exact command and idempotency key despite refreshed state
+PASS Database accepted original request clears retry state
+PASS Database lost peer identity still exposes dedicated recovery
+PASS Database cancelled administrator recovery has no effect
+PASS Database lost recovery response blocks new operations
+PASS Database administrator recovery retry preserves original intent and key
+PASS Database administrator pending operation uses dedicated recovery entry
+PASS Database administrator recovery control renders in zh-CN
+PASS Database administrator recovery copy localized in zh-CN
+PASS Database administrator recovery control renders in en-US
+PASS Database administrator recovery copy localized in en-US
+PASS Database administrator recovery control renders in ja-JP
+PASS Database administrator recovery copy localized in ja-JP
+PASS Database viewer cannot recover administrator
+PASS Database invalidated session cannot recover administrator
+PASS Database remote access rejects unrestricted source before submission
+PASS Database cancelled remote access does not submit
+PASS Database remote response loss preserves intent and blocks new work
+PASS Database remote retry keeps original source policy and key
+PASS Database remote access localized in zh-CN
+PASS Database remote access localized in en-US
+PASS Database remote access localized in ja-JP
+PASS Database viewer cannot change remote access
+PASS Database invalidated session cannot expose database
+PASS Database maintenance requires a frozen target and typed deletion confirmation
+PASS Database cancelled backup makes no request
+PASS Database exact instance confirmation enables destructive removal
+PASS Database lost maintenance response blocks new destructive work
+PASS Database maintenance retry retains frozen request and idempotency key
+PASS Database migration prerequisite code survives HTTP problem response
+PASS Database major discovery neither grants source trust nor becomes patch update
+PASS Database explicit source selection enables reviewed migration
+PASS Database failed maintenance refresh retires the previous migration plan and source confirmation
+PASS Database a maintenance candidate for a different instance is refused even at the same revision
+PASS Database an exact same-version repair candidate remains available when the managed package reports drift
+PASS Database cancelled migration does not submit
+PASS Database lost migration response preserves pending intent
+PASS Database migration retries exact target and confirmed signing identity
+PASS Database invalidated session cannot resume migration
+PASS Database policy defaults to no recurring downtime
+PASS Database cancelled ongoing grant is not submitted
+PASS Database invalid retention rejected before confirmation
+PASS Database backup confirmation receives the selected instance, revision and downtime policy
+PASS Database lost policy response blocks conflicting work
+PASS Database policy retry retains exact downtime authorization and retention
+PASS Database scheduled pending work uses its dedicated recovery authority
+PASS Database maintenance controls render in zh-CN
+PASS Database maintenance copy localized in zh-CN
+PASS Database maintenance controls render in en-US
+PASS Database maintenance copy localized in en-US
+PASS Database maintenance controls render in ja-JP
+PASS Database maintenance copy localized in ja-JP
+PASS Database viewer cannot maintain instance or grant automatic backups
+PASS Database invalidated maintenance session cannot replay
+PASS Database instance selection requests and displays the selected cluster
+PASS Database primary UUID cannot confirm secondary deletion
+PASS Database shared package plans are not requested while multiple instances exist
+PASS Database secondary confirmation enables independent deletion only
+PASS Database single primary restores shared package maintenance controls
+PASS Database refresh falls back to primary after secondary deletion
+PASS Database MySQL account controls require verified running instance
+PASS Database MySQL remote opening requires a verified instance
+PASS Database MySQL fresh host exposes installation
+PASS Database MySQL installed host exposes initialization
+PASS Database MySQL empty failed initialization offers only original operation recovery
+PASS Database MySQL unknown initialization never offers a retry
+PASS Database MySQL target replacement at the same revision during confirmation blocks submission
+PASS Database MySQL stop carries the reviewed instance and revision
+PASS Database MySQL retry keeps the original target and key
+PASS Database MySQL page renders running lifecycle controls
+PASS Database MySQL running account form masks the password
+PASS Database MySQL page exposes remote opening for a verified instance
+PASS Database MySQL keeps close available on an unverified remote policy and gates other mutations
+PASS Database MySQL current patch offers a backup and rejects old-version restore selection
+PASS Database MySQL eligible backup and independent deletion confirmation gate
+PASS Database MySQL delete data requires the exact instance identity
+PASS Database MySQL desktop exposes only the qualified cross-patch direction
+PASS Database retained MySQL data offers exact-version reinstall only
+PASS Database verified MySQL administrator needs no recovery
+PASS Database lost MySQL administrator has dedicated recovery entry
+PASS Database MySQL pending operation exposes only recovery
+PASS Database MySQL invalidated session cannot mutate
+PASS Database session invalidation disables stale window
+PASS Database accounts cancellation creates neither credentials nor native work
+PASS Database accounts valid inputs enable a least-privilege account
+PASS Database accounts credential staging retries the exact reference after scoped elevation
+PASS Database accounts lost submission clears password fields and blocks new work
+PASS Database accounts installation HTTP body contains only the credential reference
+PASS Database accounts resume preserves exact account command and operation key
+PASS Database accounts accepted retry does not create another credential
+PASS Database accounts partial application update is explicit and connection display omits passwords
+PASS Database accounts selected account can change to a distinct permission template
+PASS Database accounts viewer cannot mutate accounts
+PASS Database accounts localized account page in zh-CN
+PASS Database accounts both password fields remain masked
+PASS Database accounts localized account page in en-US
+PASS Database accounts both password fields remain masked
+PASS Database accounts localized account page in ja-JP
+PASS Database accounts both password fields remain masked
+PASS Database accounts session invalidation clears secret drafts and disables actions

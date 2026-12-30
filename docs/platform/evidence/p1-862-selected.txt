@@ -1,0 +1,20 @@
+PASS: Nginx grant retry keeps its installation route
+PASS: Nginx grant retry keeps its installation route
+PASS: Nginx retries only after a successful grant; cancellation never dispatches again
+PASS: Nginx authorization retry preserves the operation key
+PASS: Nginx grant retry keeps its installation route
+PASS: Nginx retries only after a successful grant; cancellation never dispatches again
+PASS: Nginx authorization retry preserves the operation key
+PASS: Database operation settings preserve workspace identity, document shape, and revision checks
+PASS: Failed installation receipts are retained only when the caller requests them
+PASS: Frozen package submits through the authorized installation ledger route
+PASS: The exact displayed target and frozen revisions reach the ledger
+PASS: Frozen package submits through the authorized installation ledger route
+PASS: The exact displayed target and frozen revisions reach the ledger
+PASS: Uncertain acceptance retries preserve the frozen key instead of creating a second install identity
+PASS: Transport failure stays visible without inventing an active or successful installation
+PASS: A changed login prevents an old installation window from sending a mutation
+PASS: Installation observation remains bound to its original host
+PASS: Package transfer exposes progress and cancellation before a server task exists
+PASS: Concurrent package transfer is rejected
+PASS: Cancel interrupts the transfer HTTP request and returns no install reference
