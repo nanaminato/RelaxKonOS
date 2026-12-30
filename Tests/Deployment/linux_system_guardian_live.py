@@ -535,7 +535,11 @@ if certificate_removal:
 
     if Path('/opt/linux_nginx_retention_live.py').is_file():
         import runpy
-        runpy.run_path('/opt/linux_nginx_retention_live.py')['exercise'](install, remove, exercise, identity, data, pid)
+        def nginx_handoff(kind, item):
+            return receive_approval(kind, f"{password} {tablet_pin()} {item}", 242, count=3)
+
+        runpy.run_path('/opt/linux_nginx_retention_live.py')['exercise'](
+            install, remove, exercise, identity, data, pid, nginx_handoff, confirm_client_closed)
         sys.exit(0)
     if Path('/opt/test-inbound-uninstall').is_file():
         if Path('/opt/test-inbound-runtime').is_file():

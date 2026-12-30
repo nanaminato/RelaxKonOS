@@ -22,7 +22,7 @@ using RelaxKonOS.Protocol.ServerCenter;
 internal static class NginxRemovalHandoffChecks
 {
     // All secrets and selections travel over inherited private pipes. Return only stage numbers on failure.
-    internal static async Task<int> RunAsync(string address, ShellSettings settings, ISystemLanguage language)
+    internal static async Task<int> RunAsync(string address, ShellSettings settings, ISystemLanguage language, bool linux)
     {
         if (!OperatingSystem.IsWindows() || !Console.IsInputRedirected || !Console.IsOutputRedirected ||
             !Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != "https" || uri.Port < 1024 ||
@@ -39,9 +39,11 @@ internal static class NginxRemovalHandoffChecks
             var pin = await Console.In.ReadLineAsync(ct);
             var rawId = await Console.In.ReadLineAsync(ct);
             var parts = rawId?.Split('|');
-            if (account == null || password == null || !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") ||
-                password.Length != 44 || !password.StartsWith("Aa1!", StringComparison.Ordinal) ||
-                parts is not { Length: 1 or 3 } || !Guid.TryParseExact(parts[0], "D", out var id) || id == Guid.Empty ||
+            if (account == null || password == null) return 64;
+            if (linux ? account != "rktest" || !Regex.IsMatch(password, @"\A[A-Za-z0-9_-]{43}\z") || parts is not { Length: 1 }
+                      : !Regex.IsMatch(account, @"\Arkbook[a-f0-9]{12}\z") || password.Length != 44 ||
+                        !password.StartsWith("Aa1!", StringComparison.Ordinal)) return 64;
+            if (parts is not { Length: 1 or 3 } || !Guid.TryParseExact(parts[0], "D", out var id) || id == Guid.Empty ||
                 pin is not { Length: 64 } || !pin.All(char.IsAsciiHexDigitUpper)) return 64;
             using var http = new HttpClient(new HttpClientHandler
             {
@@ -54,6 +56,7 @@ internal static class NginxRemovalHandoffChecks
                 new(account, password, ClientPlatformKind.Windows, "nginx-retained-desktop", "1.0.4"), false, false, ct);
             var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"nginx-retained-{Guid.NewGuid():N}.json"));
             if (!new ExternalServerConnection(memory.Capture(session)).IsController) return 172;
+            if (linux) Console.WriteLine("LOGIN");
             stage = 173;
             var permissions = new CertificateCapabilityChecks.Permission("relaxkonos.webservers");
             permissions.Granted.UnionWith([AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage]);
@@ -71,7 +74,7 @@ internal static class NginxRemovalHandoffChecks
             await entry.ActivateAsync(context, ct);
             host.UpdateLayout();
             if (windows.Windows.Single().View.Content is not WebServerManagerWorkspace { DataContext: WebServerManagerViewModel vm } workspace ||
-                !vm.ShowRetention) return 176;
+                !vm.ShowRetention || vm.IsLinuxServer != linux) return 176;
             var panel = workspace.GetVisualDescendants().OfType<Expander>().Single(e => e.IsVisible);
             panel.IsExpanded = true;
             host.UpdateLayout();
@@ -91,6 +94,7 @@ internal static class NginxRemovalHandoffChecks
             }
             var tree = vm.RetainedTrees.Single();
             if (tree.Id != id || tree.Recovery != null || vm.RetainedTree != null) return 178;
+            if (linux) Console.WriteLine("INVENTORY");
             var picker = panel.GetVisualDescendants().OfType<ComboBox>().Single();
             picker.SelectedIndex = 0;
             host.UpdateLayout();
@@ -128,7 +132,8 @@ internal static class NginxRemovalHandoffChecks
                 if (attempt == 3)
                 {
                     if (revoked == null || revoked == code) return 193;
-                    Console.WriteLine(JsonSerializer.Serialize(new { Code = code, Revoked = revoked, Plan = vm.RetentionPlan, tree.Revision }));
+                    Console.WriteLine(linux ? $"{vm.RetentionPlan} {revoked} {code}"
+                        : JsonSerializer.Serialize(new { Code = code, Revoked = revoked, Plan = vm.RetentionPlan, tree.Revision }));
                     Console.Out.Flush();
                     if (await Task.Run(Console.ReadLine, ct).WaitAsync(ct) != "REMOVED") return 194;
                 }
@@ -139,6 +144,7 @@ internal static class NginxRemovalHandoffChecks
                 await issuing.WaitAsync(ct);
                 var key = attempt == 2 ? "webservers.retained.revoked" : "webservers.retained.uncertain";
                 if (windows.Windows.Count != 1 || vm.RetentionNotice != WebServerLocalization.Resolve(language, key)) return stage + 1;
+                if (linux && attempt == 2) Console.WriteLine("REVOKED");
                 revoked = code;
             }
             Console.WriteLine("CLOSED");

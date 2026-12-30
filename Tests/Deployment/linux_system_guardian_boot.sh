@@ -3,6 +3,14 @@
 set -euo pipefail
 nginx_retention=0
 nginx_component=0
+nginx_client=
+if [[ $# == 5 && ( $4 == --nginx-desktop || $4 == --nginx-android ) ]]; then
+    nginx_client=${4#--nginx-}
+    nginx_channel=$(realpath -e -- "$5")
+    [[ $nginx_channel =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+    [[ $(stat -c '%u:%a' "$nginx_channel") == "$SUDO_UID:700" ]]
+    set -- "$1" "$2" "$3" --nginx-component
+fi
 if [[ $# == 4 && ( $4 == --nginx-retention || $4 == --nginx-component ) ]]; then
     if [[ $4 == --nginx-component ]]; then nginx_component=1; fi
     nginx_retention=1
@@ -565,6 +573,11 @@ if [[ $nginx_retention == 1 ]]; then
         cp -- /var/lib/dpkg/info/nginx-common.* "$root/var/lib/dpkg/info/"
         mkdir -p "$root"/{etc/apt/{sources.list.d,apt.conf.d,preferences.d},var/{lib/apt/lists/partial,cache/apt/archives/partial}}
         touch "$root/opt/test-nginx-component"
+        if [[ -n $nginx_client ]]; then
+            capabilities+=("--bind=$nginx_channel:/opt/nginx-clients")
+            cp "$(dirname "$0")/../Server/nginx_client_handoff.py" "$root/opt/"
+            echo "$nginx_client" >"$root/opt/test-nginx-client"
+        fi
     fi
     cp /var/lib/dpkg/info/format "$root/var/lib/dpkg/info/format"
     : >"$root/var/lib/dpkg/available"

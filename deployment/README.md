@@ -558,6 +558,8 @@ Linux 系统版可将默认受管目录的单次授权交给 `--nginx-retention-
 
 另一次独立启动可将参数换成 `--nginx-component`。还需发行版 nginx-common 包的元数据以核实服务单元的归属。取得提权授权后经 HTTPS 查询组件状态、冻结已安装的包、核对程序摘要，通过安装任务移除 nginx。检查重复请求返回同一操作号，核对组件回执和服务进程号，再走保留重装与独立处置。
 
+跨端验收使用 `--nginx-desktop` 或 `--nginx-android`，之后附 SSH 操作者独占的 `/var/tmp/rk-nginx-clients.<随机串>` 空目录（权限 0700）。与私有启动并行调用 [交接驱动](../Tests/Deployment/linux_uninstall_clients.py) 的 `exercise`，指定 `kind="nginx"` 和单个客户端。通过私有套接字转接隔离系统的 HTTPS，核对自签名证书指纹。测试在客户端取消评审、签发后撤销、再次签发，保持交接界面直到平台移除，检查授权隐藏和撤销结果提示。随后在重装后的服务端按原计划核对回执。不要把临时目录内容或授权原文写入日志。
+
 Windows 两种模式可在移除 Nginx 程序后，单独选择[一个已核验的保留目录](../docs/applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-保留目录)。取得目录专属授权后传入 `-NginxRetentionAuthorization <authorizationId>`，排在所有其他记录之后并计入 16 项上限。个人版须保持专属 Helper 可用，卸载时在非提权桌面为受保护目录额外确认一次 UAC。五分钟授权期限不会延长。仅支持保留数据的新卸载计划。请勿将授权写入日志、脚本或工单。系统版隔离机验收用 `-ExerciseNginxRetentionOnly`，首次安装 Nginx 前必须没有 Web Server 存储目录，并验证清单查询不会创建目录。旁置固定摘要的 `nginx-1.30.6.zip`。同样的独立环境可另选 `-ExerciseNginxRecoveryOnly`，依次锁定子目录、根目录和恢复记录，验证停服后的部分移除、仅剩空根目录和原回执已提交三个阶段。每次中断后启动原服务，重新登录并申请新授权，按最初计划号查回执。不要用整机清空代替恢复。
 
 `-ExerciseNginxDesktopOnly` 在同一类隔离虚拟机运行，另需旁置 `WindowsCertificateFixtureClient.ps1`、`desktop` 目录中的自包含 Windows x64 窗口验收程序及其依赖。程序只通过专用管道交接输入，按本次安装的叶证书指纹连接回环 HTTPS。验收覆盖目录选中、取消确认、隐藏和撤销授权、卸载器拒绝旧授权、使用新授权移除、重装后在新窗口查回执。Android 使用 [隔离交接脚本](../Tests/Deployment/android_system_handoff.py) 的 `--kind nginx`，同样需要固定摘要的 Nginx 归档与 HTTPS 夹具。不得把一次性登录材料或授权码写入命令行和日志。

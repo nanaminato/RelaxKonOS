@@ -77,13 +77,17 @@ def android_client(stack, device, port, target, password, kind):
     local = android("forward", "tcp:0", "localabstract:" + name)
     require(local.isdigit() and 1024 <= int(local) <= 65535, "No Android control socket")
     stack.callback(android, "forward", "--remove", "tcp:" + local)
-    if tablet_relay or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
+    if tablet_relay or kind in ("nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
         android("reverse", "--no-rebind", f"tcp:{port}", f"tcp:{port}")
         stack.callback(android, "reverse", "--remove", f"tcp:{port}")
     if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
         case = ("app.relaxkonos.mobile.ui.manage.proxyserver.InboundHandoffReviewTest#linuxSystem" if kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall")
                 else "app.relaxkonos.mobile.ui.manage.certificates.CertificateHandoffReviewTest#linuxSystem")
         pipe = ("inbound" if kind in ("principal", "subscription", "draft", "retire", "retire-uninstall") else kind) + "Pipe"
+        target = b"rktest " + target
+    elif kind == "nginx":
+        case = "app.relaxkonos.mobile.ui.manage.websites.NginxRetentionHandoffTest#linuxSystem"
+        pipe = "nginxPipe"
         target = b"rktest " + target
     elif kind == "proxy":
         case = "app.relaxkonos.mobile.ui.manage.proxy.ProxyUninstallHandoffReviewTest"
@@ -104,7 +108,7 @@ def android_client(stack, device, port, target, password, kind):
     else:
         case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest#linuxSystem"
         pipe = "composePipe"
-    timeout = 160 if tablet_relay or kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90
+    timeout = 160 if tablet_relay or kind in ("nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else 90
     stream, send, finish = instrument(stack, adb, android, runner, extras, case, pipe, name, local, timeout)
     send(str(port).encode() + b" " + target + b" " + password + b"\n")
     return stream, send, finish
@@ -116,7 +120,7 @@ def instrument(stack, adb, android, runner, extras, case, pipe, name, local, tim
 
     def report_frames(report):
         # A UI failure can include the complete text tree. Emit only source line numbers.
-        frames = re.findall(rb"((?:Catalog|Backup|Compose|Certificate|Inbound|ProxyUninstall|TunnelUninstall)HandoffReviewTest|TunnelsViewModel|CrossHostSessionTest)\.kt:(\d+)", report)
+        frames = re.findall(rb"((?:Catalog|Backup|Compose|Certificate|Inbound|ProxyUninstall|TunnelUninstall)HandoffReviewTest|NginxRetentionHandoffTest|TunnelsViewModel|CrossHostSessionTest)\.kt:(\d+)", report)
         if frames:
             print("FAIL Android test frames", [(name.decode("ascii"), int(line)) for name, line in frames[:6]], flush=True)
 
@@ -166,7 +170,7 @@ def instrument(stack, adb, android, runner, extras, case, pipe, name, local, tim
 def desktop_client(stack, assembly, port, target, password, kind, *, account=b"rktest"):
     require(Path(assembly).name == "RelaxKonOS.WindowPreviews.Tests.dll" and Path(assembly).is_file(),
             "Missing desktop preview runner")
-    scenario = {"volume": "--linux-retained-volume", "deployment": "--linux-deployment-uninstall-handoff", "backup": "--remote-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
+    scenario = {"nginx": "--linux-nginx-uninstall-handoff", "volume": "--linux-retained-volume", "deployment": "--linux-deployment-uninstall-handoff", "backup": "--remote-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
                 "history": "--linux-history-uninstall-handoff", "certificate": "--remote-certificate-uninstall-handoff",
                 "inbound": "--linux-inbound-uninstall-handoff",
                 "principal": "--linux-inbound-uninstall-handoff",
@@ -175,7 +179,7 @@ def desktop_client(stack, assembly, port, target, password, kind, *, account=b"r
                 "retire-uninstall": "--linux-inbound-uninstall-handoff",
                 "draft": "--linux-inbound-uninstall-handoff",
                 "proxy": "--linux-proxy-uninstall-handoff", "compose": "--compose-uninstall-handoff"}[kind]
-    scheme = "https" if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else "http"
+    scheme = "https" if kind in ("nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else "http"
     process = subprocess.Popen(["dotnet", str(assembly), scenario, scheme + "://127.0.0.1:" + str(port)],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
     timeout = threading.Timer(240 if kind == "certificate" else 160, process.kill)
@@ -199,7 +203,7 @@ def desktop_client(stack, assembly, port, target, password, kind, *, account=b"r
     def finish():
         require(process.wait(15) == 0, "Desktop handoff failed")
 
-    if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
+    if kind in ("nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
         send(account + b"\n" + password + b"\n" + target.replace(b" ", b"\n") + b"\n")
     else:
         send(target + b"\n" + password + b"\n")
@@ -208,7 +212,7 @@ def desktop_client(stack, assembly, port, target, password, kind, *, account=b"r
 
 def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transport=None, session_check=None):
     """boot is the running isolated boot future. The caller owns its private root."""
-    require(kind in ("compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and (device is not None or tablet_transport is not None))
+    require(kind in ("nginx", "compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and (device is not None or tablet_transport is not None))
             or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
     if tablet_transport is not None:
         require(device is None and type(tablet_transport) is int and tablet_transport > 0, "Invalid tablet selection")
@@ -254,7 +258,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
                 pattern = rb"[A-F0-9]{64} " + pattern
             elif kind == "certificate":
                 pattern = rb"[A-F0-9]{64} " + identifier + b"(?:," + identifier + b")?"
-            elif kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
+            elif kind in ("nginx", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
                 pattern = rb"[A-F0-9]{64} " + (kind.encode() + b":1" if kind in ("retire", "retire-uninstall") else identifier)
             elif kind in ("deployment", "volume"):
                 pattern = (rb"[A-F0-9]{64} " if tablet_transport else b"") + identifier
@@ -282,7 +286,7 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
             for expected in ("LOGIN", "INVENTORY", "CANCELLED" if kind in ("retire", "volume") else "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), stage + " failed at " + expected)
                 print("PASS", stage, "LinuxSystem", kind, expected, flush=True)
-            pair = stream.readline({"backup": 284, "compose": 410, "proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 487, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244, "retire-uninstall": 244}.get(kind, 216)).strip()
+            pair = stream.readline({"backup": 284, "compose": 410, "proxy": 487, "tunnel": 242, "bookmark": 178, "history": 211, "certificate": 487, "nginx": 244, "inbound": 244, "principal": 244, "subscription": 244, "draft": 244, "retire-uninstall": 244}.get(kind, 216)).strip()
             if kind == "volume":
                 require(re.fullmatch(rb"uplan-[0-9a-f]{32}", pair), "Missing confirmed volume plan")
             elif kind == "retire":
@@ -297,9 +301,9 @@ def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transpo
                 codes = b",".join(b"crt-" + name + b"-[a-f0-9]{64}" for name in names)
                 require(len(set(names)) == len(names) and re.fullmatch(plans + b" " + codes + b" " + codes, pair)
                         and len(set(pair.replace(b",", b" ").split())) == 3 * len(names), "Invalid certificate approvals")
-            elif kind in ("inbound", "principal", "subscription", "draft"):
+            elif kind in ("nginx", "inbound", "principal", "subscription", "draft"):
                 leaf = target.split()[1].replace(b"-", b"")
-                code = {"inbound": b"inc-", "principal": b"inp-", "subscription": b"ins-", "draft": b"ind-"}[kind] + leaf + b"-[a-f0-9]{64}"
+                code = {"nginx": b"ngx-", "inbound": b"inc-", "principal": b"inp-", "subscription": b"ins-", "draft": b"ind-"}[kind] + leaf + b"-[a-f0-9]{64}"
                 require(re.fullmatch(b"uplan-[0-9a-f]{32} " + code + b" " + code, pair) and len(set(pair.split())) == 3,
                         "Invalid single-record grant")
             elif kind == "proxy":

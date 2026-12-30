@@ -23,6 +23,7 @@ def require_private():
 
 control = Path("/opt/nginx-test-approval")
 endpoint = "webservers/nginx/retained"
+client = Path("/opt/test-nginx-client")
 
 
 def uninstall_component(api, key):
@@ -77,6 +78,11 @@ def authorize(api, committed):
         return
     item, = api(endpoint)
     assert item["files"] == 1 and item["directories"] == 1 and item["bytes"] == 5
+    if client.is_file():
+        with control.open("x") as output:
+            os.fchmod(output.fileno(), 0o600)
+            json.dump(dict(id=item["id"], revision=item["revision"]), output)
+        return
     record = endpoint + "/" + item["id"] + "/uninstall/"
 
     def grant():
@@ -98,7 +104,7 @@ def authorize(api, committed):
     print("PASS HTTPS Linux Nginx inventory, explicit confirmation, revocation and fresh grant", flush=True)
 
 
-def exercise(install, remove, authenticate, identity, data, pid):
+def exercise(install, remove, authenticate, identity, data, pid, handoff, closed):
     require_private()
     binary = Path("/usr/sbin/nginx")
     state = Path("/var/lib/dpkg/status")
@@ -144,6 +150,16 @@ def exercise(install, remove, authenticate, identity, data, pid):
     assert install(tls=True) == identity
     authenticate("--nginx-retention")
     issued = json.loads(control.read_bytes())
+    if client.is_file():
+        kind = client.read_text().strip()
+        plan, revoked, code = handoff(kind, issued["id"])
+        assert re.fullmatch("uplan-[a-f0-9]{32}", plan)
+        for value in (revoked, code):
+            assert re.fullmatch("ngx-" + uuid.UUID(issued["id"]).hex + "-[0-9a-f]{64}", value)
+        issued.update(plan=plan, old=revoked, code=code)
+        # Only the public lookup fields need to survive until reinstallation.
+        control.write_text(json.dumps(dict(id=issued["id"], revision=issued["revision"], plan=plan)))
+        print("PASS Linux Nginx", kind, "approved the exact retained target", flush=True)
     flag = "--nginx-retention-authorization"
 
     def blocked(code):
@@ -160,6 +176,8 @@ def exercise(install, remove, authenticate, identity, data, pid):
     site.write_bytes(b"hello")
     print("PASS revoked and drifted Linux Nginx approvals blocked before shutdown", flush=True)
     remove(flag, issued["code"])
+    if client.is_file():
+        closed()
     assert not list(storage.iterdir()) and proof.is_file() and conf.read_text() == config
     print("PASS separate step six Nginx removal preserved the empty root and external configuration", flush=True)
     assert install(tls=True) == identity
