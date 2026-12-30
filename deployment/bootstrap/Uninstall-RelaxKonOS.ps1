@@ -902,10 +902,30 @@ function Get-RemovalRevision {
 }
 function Stop-RegisteredService([string] $Name) {
     $service = Get-Service -Name $Name -ErrorAction Stop
+    $process = $null
     try {
-        if ($service.Status -ne 'Stopped') { Stop-Service -Name $Name -ErrorAction Stop }
+        $registration = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop
+        if (!$registration -or !$registrations.ContainsKey($Name) -or
+            (Get-ServiceStamp $registration) -cne $registrations[$Name]) { throw "Service changed: $Name" }
+        if ($service.Status -ne 'Stopped') {
+            # SCM can report Stopped before the CLR releases the installed image.
+            # Pin the process before stopping and recheck the service-to-PID binding.
+            if ($registration.ProcessId -le 0) { throw "Service changed: $Name" }
+            $process = [Diagnostics.Process]::GetProcessById($registration.ProcessId)
+            [void]$process.Handle
+            $current = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop
+            if (!$current -or $current.ProcessId -ne $process.Id -or $process.HasExited -or
+                (Get-ServiceStamp $current) -cne $registrations[$Name]) { throw "Service changed: $Name" }
+            Stop-Service -Name $Name -ErrorAction Stop
+        } elseif ($registration.ProcessId -ne 0) {
+            throw "Service changed: $Name"
+        }
         $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
-    } finally { $service.Dispose() }
+        if ($process -and !$process.WaitForExit(30000)) { throw "Service process has not exited: $Name" }
+    } finally {
+        if ($process) { $process.Dispose() }
+        $service.Dispose()
+    }
 }
 function Stop-PlatformWrites {
     if ((Get-RemovalRevision) -cne $revision) { throw 'Changed before stop.' }
