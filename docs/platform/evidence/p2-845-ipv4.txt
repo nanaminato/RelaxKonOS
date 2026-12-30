@@ -1,0 +1,32 @@
+Server SHA-256 aa8359bc09411af22d317637869d1b9cd89255f8dbad4b6744a7045242be53b0
+Fixture SHA-256 f02dfa1c20cb4c497f0ac69eb6bfa98f66e0b3f669fe23d8891320a78889956a
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS stopped and running discovery, two unregistered sites, real virtual host routing
+PASS link escape refused, partial coverage, external edits seen before runtime reload
+PASS external systemd reload, same master, new login rejects previous reference and discovers sites
+PASS managed handoff: reads retained, eight management actions and publication preview/commit refused, new controller accepted
+PASS managed publication review, ACL tamper rejection, retired routes, HTTP probe and replay refusal
+PASS external edit retained, no writable revision on drift, updated publication withdrawn without removing site data
+PASS missing, wildcard, mapped and mismatched loopback policies refused
+PASS no host policy and stale reviewed revision both refuse writes
+PASS stopped atomic publication, mode 0640, exact diff, idempotent replay
+PASS failed control evidence prevents exchange, live reboot-free reload verifies three Host routes
+PASS port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy
+PASS live listener changed and returned, exact bytes, stable master, six routes and replay checked
+PASS PAM relogin, Core and Helper restart, encrypted receipt replay and unchanged master
+PASS missing key reports unconfirmed without silently creating a replacement
+PASS incorrect response after live port change caused exact restoration, verified traffic and no duplicate reload
+PASS TLS requires explicit policy, matching SAN, leaf, protected key and original file identity
+PASS TLS stopped and running rename, same-body wrong live certificate blocked before exchange
+PASS TLS response mismatch after reload restored the original listener and six SNI routes
+PASS HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay
+PASS HTTP Helper SIGKILL: pending encrypted, six routes intact, new change blocked
+PASS candidate confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed, operation e17a53eb-09e8-4acd-b504-4fe1743a21eb
+PASS blocked operation retained its separate conflict receipt across reconciliation and fresh publication
+PASS HTTP Helper SIGKILL: pending encrypted, six routes intact, new change blocked
+PASS original confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed, operation 4a7848d3-5a24-4093-9bd9-ce5dc8a250d0
+PASS blocked operation retained its separate conflict receipt across reconciliation and fresh publication
+PASS stopped exchange confirmed from disk, no traffic or reload claim, subsequent edit allowed
+PASS byte-identical target replacement retained pending evidence and blocked reconciliation
+PASS systemd nginx acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged

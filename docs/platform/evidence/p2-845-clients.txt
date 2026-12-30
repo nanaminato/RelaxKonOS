@@ -1,0 +1,9 @@
+PASS restricted IPv4 and IPv6 port previews, address substitution and malformed listener rejection.
+Nginx read-only client states and late results passed.
+Android app.relaxkonos.mobile.core.net.NativeNginxHttpTest tests=6 failures=0 errors=0 skipped=0
+PASS authenticatedRead
+PASS scopedReviewAndImmutableReceipt
+PASS scopedCertificateReviewAndReceipt
+PASS scopedPortReviewAndReceipt
+PASS incompleteAndInvalidEvidence
+PASS reconciliationReportsOnlyFreshEvidence

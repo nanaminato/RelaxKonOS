@@ -1,0 +1,41 @@
+Server SHA-256 aa8359bc09411af22d317637869d1b9cd89255f8dbad4b6744a7045242be53b0
+Fixture SHA-256 f02dfa1c20cb4c497f0ac69eb6bfa98f66e0b3f669fe23d8891320a78889956a
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS stopped and running discovery, two unregistered sites, real virtual host routing
+PASS link escape refused, partial coverage, external edits seen before runtime reload
+PASS external systemd reload, same master, new login rejects previous reference and discovers sites
+PASS managed handoff: reads retained, eight management actions and publication preview/commit refused, new controller accepted
+PASS managed publication review, ACL tamper rejection, retired routes, HTTP probe and replay refusal
+PASS external edit retained, no writable revision on drift, updated publication withdrawn without removing site data
+PASS missing, wildcard, mapped and mismatched loopback policies refused
+PASS no host policy and stale reviewed revision both refuse writes
+PASS stopped atomic publication, mode 0640, exact diff, idempotent replay
+PASS failed control evidence prevents exchange, live reboot-free reload verifies three Host routes
+PASS port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy
+PASS IPv6 rejected extra IPv4 listener, replay after its removal still rejected
+PASS live listener changed and returned, exact bytes, stable master, six routes and replay checked
+PASS PAM relogin, Core and Helper restart, encrypted receipt replay and unchanged master
+PASS missing key reports unconfirmed without silently creating a replacement
+PASS incorrect response after live port change caused exact restoration, verified traffic and no duplicate reload
+PASS TLS requires explicit policy, matching SAN, leaf, protected key and original file identity
+PASS TLS stopped and running rename, same-body wrong live certificate blocked before exchange
+PASS TLS response mismatch after reload restored the original listener and six SNI routes
+PASS HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay
+PASS TLS replacement refused unapproved pairs and stale inactive key before exchange
+PASS TLS certificate alternate and six SNI routes verified, receipt f7cbd1a3-df12-4a6e-8fc4-1d0cca595c87
+PASS TLS certificate primary and six SNI routes verified, receipt 49e0aaa2-f52d-4820-8eca-cbf51a3d4a98
+PASS TLS replacement preserved all key and chain files, fresh handshakes only
+PASS HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked
+PASS TLS certificate primary and six SNI routes verified, receipt 41bd98f1-fac6-4256-8b91-c49c085a7a34
+PASS candidate confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed, operation 4b1febb5-a01a-4294-9e28-c771c2d86f2a
+PASS blocked operation retained its separate conflict receipt across reconciliation and fresh publication
+PASS HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked
+PASS TLS certificate alternate and six SNI routes verified, receipt 168c569e-347f-4905-a52b-b6a98765123e
+PASS TLS certificate primary and six SNI routes verified, receipt 7ceae632-c515-4fed-b5c1-080eb31c767f
+PASS original confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed, operation 83c09048-304c-450d-becf-c42435d796d9
+PASS blocked operation retained its separate conflict receipt across reconciliation and fresh publication
+PASS stopped certificate reconciled and primary restored without reload, pending operation 9130face-45a0-44ad-9e09-49153268d3f8
+PASS stopped exchange confirmed from disk, no traffic or reload claim, subsequent edit allowed
+PASS byte-identical target replacement retained pending evidence and blocked reconciliation
+PASS systemd nginx acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged

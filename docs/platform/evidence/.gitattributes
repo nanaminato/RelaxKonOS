@@ -1003,3 +1003,6 @@ p4-840-handoff.txt -text whitespace=cr-at-eol
 p4-841-verify.txt -text whitespace=cr-at-eol
 p4-843-handoff.txt -text whitespace=cr-at-eol
 p4-843-live.txt -text whitespace=cr-at-eol
+p2-845-ipv6.txt -text whitespace=cr-at-eol
+p2-845-ipv4.txt -text whitespace=cr-at-eol
+p2-845-clients.txt -text whitespace=cr-at-eol
