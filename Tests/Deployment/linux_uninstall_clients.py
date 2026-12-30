@@ -40,7 +40,7 @@ def reserve_tablet(stack, directory=None):
 def android_target(device, kind):
     tablet = type(device) is int
     if tablet:
-        require(device > 0 and kind in ("certificate", "certificate-batch", "compose-tablet", "backup-tablet", "inbound", "principal", "subscription",
+        require(device > 0 and kind in ("certificate", "certificate-batch", "compose-tablet", "backup-tablet", "nginx", "inbound", "principal", "subscription",
                                         "draft", "retire", "retire-uninstall"), "Invalid tablet handoff")
     else:
         require(isinstance(device, str) and re.fullmatch(r"emulator-[0-9]+", device), "Invalid emulator")

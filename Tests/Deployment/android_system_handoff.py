@@ -459,7 +459,7 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--desktop", help="Desktop preview runner DLL for compose-batch, certificate-batch or backup-batch")
     source.add_argument("--device")
-    source.add_argument("--tablet-transport", type=int, help="Dedicated SM-X510, certificate and inbound TLS cases only")
+    source.add_argument("--tablet-transport", type=int, help="Dedicated SM-X510, Nginx, certificate and inbound TLS cases only")
     for option in ("host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--kind", required=True, choices=("backup", "backup-batch", "proxy", "compose", "compose-batch", "nginx", "certificate", "certificate-batch", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))

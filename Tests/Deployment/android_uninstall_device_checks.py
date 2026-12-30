@@ -109,10 +109,12 @@ def main():
     adb, _, runner, flags = target(7)
     assert adb == ["adb", "-t", "7"] and ".tablet.test/" in runner
     assert flags == ["--user", "0", "-e", "tabletReview", "true"]
+    nginx = target(7, kind="nginx")
+    assert (nginx[0], nginx[2], nginx[3]) == (adb, runner, flags)
     adb, _, runner, flags = target("emulator-5596", hardware=False)
     assert adb == ["adb", "-s", "emulator-5596"] and ".tablet" not in runner and not flags
     for device, options in [(0, {}), (True, {}), ("7", {}), ("emulator-5596", {}), (7, {"hardware": False}),
-                            (7, {"user": "10"}), (7, {"model": "other"}), (7, {"kind": "backup"}), (7, {"kind": "compose"}),
+                            (7, {"user": "10"}), (7, {"user": "10", "kind": "nginx"}), (7, {"model": "other"}), (7, {"kind": "backup"}), (7, {"kind": "compose"}),
                             (7, {"package": "app.relaxkonos.mobile"}),
                             (7, {"package": "app.relaxkonos.mobile.statelesscheck"})]:
         try:
