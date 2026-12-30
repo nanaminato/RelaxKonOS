@@ -955,7 +955,7 @@ if certificate_removal:
 
             import runpy
             custodian = runpy.run_path('/opt/linux_inbound_source.py')['custodian']
-            with custodian(instance, current, dropins) as seen:
+            with custodian(instance, previous, current, dropins) as seen:
                 try:
                     restore_inbound(before_handoff)
                     expect_rejection()

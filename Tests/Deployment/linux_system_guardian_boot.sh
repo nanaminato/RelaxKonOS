@@ -363,6 +363,7 @@ else
         cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
         if [[ -f $root/opt/test-inbound-uninstall ]]; then
             cp "$(dirname "$0")/linux_inbound_source.py" "$root/opt/"
+            cp "$(dirname "$0")/../../deployment/linux/inbound_checkpoint_registry.py" "$root/opt/"
         fi
         success='PASS isolated recovery roles'
         if (( tablet_records )); then
