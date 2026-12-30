@@ -960,3 +960,4 @@ p2-817-publication.txt -text whitespace=cr-at-eol
 p2-817-retry.txt -text whitespace=cr-at-eol
 p5-818-removal.txt -text whitespace=cr-at-eol
 p5-818-local.txt -text whitespace=cr-at-eol
+p2-819-owner.txt -text whitespace=cr-at-eol
