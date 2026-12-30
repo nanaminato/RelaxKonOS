@@ -373,6 +373,10 @@ def restore(saved, recorded):
             if (folder.st_uid != os.getuid() or folder.st_mode & 0o077 or
                     not same_mount(root, fd) or not same_mount(root, 9)):
                 raise ValueError()
+            # A previous recovery may have created this directory and then
+            # failed to persist its name. Retry the parent sync before copying
+            # any members or relinquishing the only staged copy.
+            sync_directory(state)
             for name, (size, expected) in parts.items():
                 if name in existing or (not size and name not in databases):
                     continue

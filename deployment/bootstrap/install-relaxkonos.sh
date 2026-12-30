@@ -435,8 +435,11 @@ def recover():
             os.mkdir("server", mode=0o750, dir_fd=parent)
             server = os.open("server", flags, dir_fd=parent)
             os.fchown(server, uid, gid)
-            os.fsync(parent)
-        for leaf in inspect(server):
+        missing = inspect(server)
+        # An existing directory may be left by a failed parent sync. Require
+        # a successful retry before restoring members or removing the snapshot.
+        os.fsync(parent)
+        for leaf in missing:
             size, digest = files[leaf]
             source.seek(offsets[leaf])
             fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=server)

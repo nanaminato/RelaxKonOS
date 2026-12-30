@@ -338,6 +338,27 @@ exec /usr/bin/python3 "$@"
         self.check_reinstall(restored=True)
         self.assertEqual((self.home / "state/server/relaxkonos.db").read_bytes(), b"original")
 
+    def test_sync_recovery_parent_before_copy_and_on_retry(self):
+        self.fail_purge_sync("/state", 3)
+        snapshot = self.home / "state/.purge-sqlite"
+        original = snapshot.read_bytes(), self.record.read_bytes()
+        wrapper = self.home / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == reinstall ]]; then
+    exec /usr/bin/strace -qq -y -o "$HOME/trace" -P "$HOME/state" -e trace=fsync -e inject=fsync:error=EIO:when=1 /usr/bin/python3 "$@"
+fi
+exec /usr/bin/python3 "$@"
+""")
+        for _ in range(2):
+            (self.home / "trace").unlink()
+            self.check_reinstall(env=dict(self.env, PATH=str(self.home) + ":" + self.env["PATH"]))
+            self.assertIn("EIO", (self.home / "trace").read_text())
+            self.assertEqual((snapshot.read_bytes(), self.record.read_bytes()), original)
+            self.assertEqual(list((self.home / "state/server").iterdir()), [])
+        self.check_reinstall(restored=True)
+        self.assertFalse(snapshot.exists())
+        self.assertEqual((self.home / "state/server/relaxkonos.db").read_bytes(), b"original")
+
     def test_sync_snapshot_unlink_keeps_identity(self):
         self.fail_purge_sync("/state", 4)
         self.assertFalse((self.home / "state/.purge-sqlite").exists())
@@ -384,7 +405,7 @@ exec /usr/bin/python3 "$@"
         self.assertEqual(snapshot.stat().st_nlink, 1)
         return snapshot
 
-    def check_reinstall(self, restored=False):
+    def check_reinstall(self, restored=False, env=None):
         # The test bundle cannot run. A version collision stops staging after
         # the identity checks. Published-package tests also exercise startup.
         bundle = self.home / "fixture-bundle"
@@ -397,7 +418,7 @@ exec /usr/bin/python3 "$@"
         (bundle / "manifest.json").write_text(json.dumps(dict(schemaVersion=1, version="1", packageKind="server", files=[])))
         self.server.parent.parent.mkdir(parents=True, exist_ok=True)
         result = subprocess.run(["bash", ENGINE, "install", "--bundle", bundle, "--skip-file-checks"],
-                                capture_output=True, env=self.env, timeout=10)
+                                capture_output=True, env=env or self.env, timeout=10)
         self.assertEqual(result.returncode, 64, result.stderr)
         self.assertIn(b"version already installed" if restored else b"database files changed", result.stderr)
         self.assertFalse(self.server.exists())
