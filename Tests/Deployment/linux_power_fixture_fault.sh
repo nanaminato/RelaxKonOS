@@ -1,14 +1,23 @@
 #!/usr/bin/env bash
 # Sourced by the offline RKPOWER guest only. Never map a pre-existing device.
 set -Eeuo pipefail
-[[ $EUID == 0 && $home == /home/rktest && $step == initial && $PWD == /root ]]
+[[ $EUID == 0 && $step == initial && $PWD == /root ]]
 grep -qw rkpower=isolated /proc/cmdline
 [[ $(blkid -s LABEL -o value /dev/sda1) == RKPOWER && $(ls /sys/class/net) == lo ]]
 [[ $(findmnt -n -o FSTYPE /run) == tmpfs && -f /mnt/fault.sh && ! -e /mnt/cut.id ]]
 control=/run/rkpower
 image=/run/rkblock/state.img
-mountpoint=$home/state
-mkdir -m 700 /run/rkblock "$mountpoint"
+mkdir -m 700 /run/rkblock
+if [[ -f /mnt/user.sh ]]; then
+    [[ $home == /home/rktest ]]
+    mountpoint=$home/state
+    mkdir -m 700 "$mountpoint"
+else
+    [[ $store == /var/lib/relaxkonos && ! -e $store && ! -e /var/lib/relaxkonos-deployment ]]
+    mountpoint=/var/lib
+    record=$state
+    mkdir -m 700 "$control"
+fi
 truncate -s 128M "$image"
 mkfs.ext4 -q -F -b 4096 -O has_journal,extents,dir_index -E lazy_itable_init=0,lazy_journal_init=0 "$image"
 if [[ ! -c /dev/mapper/control ]]; then
@@ -37,17 +46,113 @@ detach() {
     dm remove rk-power-io
     losetup -d "$loop"
 }
+prepare_system() {
+    local override=/run/systemd/system/relaxkonos-server.service.d id status=0
+    if [[ $point == database ]]; then
+        mkdir -p "$override"
+        printf '[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n' > "$override/power.conf"
+        install_candidate
+        rm -- "$override/power.conf"
+        systemctl daemon-reload
+        identity "$envfile" > "$original"
+    else
+        [[ $(identity "$store/deployment/server.env") == "$(cat "$original")" ]]
+        install_candidate
+        [[ $(identity "$envfile") == "$(cat "$original")" && ! -e $store/.purge-sqlite ]]
+        read -r id _ < "$original"
+        sha256sum /var/lib/relaxkonos-deployment/uninstall.json "$state" > before-retry.sha
+        bash "$base/uninstall-relaxkonos.sh" --non-interactive --expected-installation-id "$id" \
+            --remove-data --resume-plan "$(cat /run/failed-plan)" >/run/retry 2>&1 || status=$?
+        [[ $status == 66 ]]
+        grep -Fq 'Uninstall authorization or previous receipt could not be verified.' /run/retry
+        sha256sum -c before-retry.sha
+        systemctl is-active --quiet relaxkonos-server.service
+        curl -fsS http://127.0.0.1:5000/healthz >/dev/null
+        report 'PASS stale running plan refused after reinstall, service healthy and journal unchanged'
+    fi
+    verify_record
+    if [[ $point == record ]]; then touch "$control/recovered"; fi
+    sync -f "$mountpoint"
+}
+purge_system() {
+    local id status=0
+    read -r id _ < "$original"
+    # Pause only the installed directory sync. Run its unmodified stdin and
+    # preserve the interpreter status even when the kernel rejects the write.
+    RK_POINT=$point bash -c '
+        python3() {
+            local status=0 folder=/run/rkpower
+            if [[ ${FUNCNAME[1]} == sync_purge_directory && $# == 3 && $1 == -I && $2 == - &&
+                  $3 == /var/lib/relaxkonos && ! -e $3/server &&
+                  ( ( $RK_POINT == database && -s $3/.purge-sqlite ) ||
+                    ( $RK_POINT == record && ! -e $3/install-state.json && ! -e $3/deployment ) ) ]]; then
+                printf %s "$RK_POINT" > "$folder/pending"
+                mv "$folder/pending" "$folder/ready"
+                for i in {1..400}; do
+                    if [[ -e $folder/go ]]; then
+                        command python3 "$@" 2>"$folder/error" || status=$?
+                        sed -nE "s/^OSError: \\[Errno ([0-9]+)\\].*/\\1/p" "$folder/error" > "$folder/errno"
+                        cat "$folder/error" >&2
+                        return "$status"
+                    fi
+                    sleep .1
+                done
+                exit 91
+            fi
+            command python3 "$@"
+        }
+        source "$0" "$@"
+    ' "$base/uninstall-relaxkonos.sh" --non-interactive --expected-installation-id "$id" --remove-data \
+        > /run/purge 2>&1 || status=$?
+    [[ $status == 66 && ! -e $program ]]
+    grep -Fq 'Uninstall authorization or previous receipt could not be verified.' /run/purge
+}
+check_journal() {
+    python3 -I - <<'PY'
+import json, pathlib
+lines = pathlib.Path("/run/purge").read_text().splitlines()
+receipt, = [json.loads(line.split(" ", 1)[1]) for line in lines if line.startswith("uninstall-execution ")]
+assert receipt["succeeded"] is False and not receipt["notExecuted"]
+assert receipt["recoveryMaterialPreserved"] is False
+failure, = receipt["failed"]
+assert failure["stage"] == "CleanPlatformData" and failure["errorCode"] == "uninstall.system_data_failed"
+journal = json.loads(pathlib.Path("/var/lib/relaxkonos-deployment/uninstall.json").read_bytes())
+assert journal["state"] == "running" and "receipt" not in journal
+assert journal["scope"]["planId"] == receipt["planId"]
+pathlib.Path("/run/failed-plan").write_text(receipt["planId"])
+PY
+    report "PASS $point CleanPlatformData uninstall.system_data_failed, journal finish refused exit=66"
+    report "PASS $point journal still running with same plan after remount"
+}
+refuse_system() {
+    [[ $(ls -A "$store") == install-state.json ]]
+    if bash "$base/install-relaxkonos.sh" --non-interactive --mode system --bundle /opt/bundle \
+        --network local --server-port 5000 --guardian-enabled false --auto-start true >/run/refused 2>&1; then exit 96; fi
+    grep -Fq 'Missing or changed retained identity.' /run/refused
+    [[ $(ls -A "$store") == install-state.json && ! -e $program && ! -e $envfile ]]
+    if systemctl is-active --quiet relaxkonos-server.service; then exit 97; fi
+}
 run_user() {
     setpriv --reuid=1100 --regid=1100 --clear-groups env -i PATH=/usr/bin:/usr/sbin HOME="$home" \
         RK_BLOCK_ERROR=1 bash /mnt/user.sh "$1"
 }
 attach
-chown 1100:1100 "$mountpoint"
-chmod 700 "$mountpoint"
+if [[ -f /mnt/user.sh ]]; then
+    chown 1100:1100 "$mountpoint"
+    chmod 700 "$mountpoint"
+else
+    chmod 755 "$mountpoint"
+    mkdir "$mountpoint/dbus"
+fi
 report 'PASS isolated ext4 on guest tmpfs'
 for point in database record; do
     dm load rk-power-io --table '0 262144 error'
-    run_user "$step" &
+    if [[ -f /mnt/user.sh ]]; then
+        run_user "$step" &
+    else
+        prepare_system
+        purge_system &
+    fi
     child=$!
     for i in {1..900}; do
         if [[ -s $control/ready ]]; then break; fi
@@ -60,7 +165,11 @@ for point in database record; do
         sha256sum "$record" "$mountpoint/relaxkonos/.purge-sqlite" > snapshot.sha
     else
         [[ -e $control/recovered && ! -e $record ]]
-        report 'PASS recovered identity and three SQLite markers after remount'
+        if [[ -f /mnt/user.sh ]]; then
+            report 'PASS recovered identity and three SQLite markers after remount'
+        else
+            report 'PASS recovered identity and registered Git root after remount'
+        fi
     fi
     verify_mapping
     trace=/sys/kernel/tracing
@@ -82,17 +191,24 @@ for point in database record; do
     # nonempty write with EIO for this exact device during this flush.
     sample=$(grep -Eom1 "block_bio_complete: $dev [A-Z]*W[A-Z]* [0-9]+ \+ [1-9][0-9]* \[-5\]" "$trace/trace")
     report "PASS $point $sample"
-    report "PASS $point CleanPlatformData uninstall.user_data_failed exit=66"
+    if [[ -f /mnt/user.sh ]]; then
+        report "PASS $point CleanPlatformData uninstall.user_data_failed exit=66"
+    fi
     report "PASS $point block write failed and uninstall stopped"
     detach
     attach
+    if [[ ! -f /mnt/user.sh ]]; then check_journal; fi
     if [[ $point == database ]]; then
         sha256sum -c snapshot.sha
         rm "$control/ready" "$control/go" "$control/errno"
         step=database
     else
         sha256sum "$record" > record.sha
-        run_user record
+        if [[ -f /mnt/user.sh ]]; then
+            run_user record
+        else
+            refuse_system
+        fi
         sha256sum -c record.sha
         report 'PASS refused incomplete identity after remount, record unchanged'
     fi

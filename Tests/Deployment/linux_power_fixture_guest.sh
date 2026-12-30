@@ -172,6 +172,13 @@ PY
     ' "$path" --non-interactive --expected-installation-id "$id" --remove-data
     return 95
 }
+if [[ -f /mnt/fault.sh ]]; then
+    [[ ! -e phase && ! -e $program && ! -e $store && ! -e $original && ! -e /mnt/cut.id ]]
+    step=initial
+    report "begin LinuxSystem initial"
+    source /mnt/fault.sh
+    exit 0
+fi
 if [[ ! -e phase ]]; then
     [[ ! -e $program && ! -e $store && ! -e $original ]]
     report 'begin installed LinuxSystem release'

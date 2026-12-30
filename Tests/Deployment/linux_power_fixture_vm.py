@@ -108,13 +108,11 @@ def main():
     parser.add_argument("sha")
     parser.add_argument("--user", action="store_true", help="Test LinuxUser instead of LinuxSystem")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--block-error", action="store_true", help="Fail LinuxUser state writes on a guest RAM disk")
+    mode.add_argument("--block-error", action="store_true", help="Fail state writes on a guest RAM disk")
     mode.add_argument("--confirm-two-hard-power-cuts", action="store_true",
                       help="Allow two abrupt power losses only on the newly created disposable disk")
     parser.add_argument("--vmrun", required=True, type=Path)
     args = parser.parse_args()
-    if args.block_error and not args.user:
-        parser.error("--block-error requires --user")
     directory = args.directory.absolute()
     if (not __debug__ or directory.exists() or directory.resolve() != directory or
             not re.fullmatch(r"test-[a-zA-Z0-9]+", directory.name)):
@@ -213,12 +211,18 @@ def main():
                     if len(boots) != phase:
                         raise RuntimeError("Boot identity mismatch")
                     if args.block_error:
-                        expected = ["offline disk verified", "begin LinuxUser initial",
+                        start = "begin LinuxUser initial" if args.user else "begin LinuxSystem initial"
+                        recovered = ("PASS recovered identity and three SQLite markers after remount" if args.user else
+                                     "PASS recovered identity and registered Git root after remount")
+                        expected = ["offline disk verified", start,
                                     "PASS isolated ext4 on guest tmpfs",
                                     "PASS database block write failed and uninstall stopped",
-                                    "PASS recovered identity and three SQLite markers after remount",
+                                    recovered,
                                     "PASS record block write failed and uninstall stopped",
                                     "PASS refused incomplete identity after remount, record unchanged", "DONE"]
+                        if not args.user:
+                            expected.insert(expected.index(recovered),
+                                            "PASS stale running plan refused after reinstall, service healthy and journal unchanged")
                         if [row for row in rows if row in expected] != expected:
                             raise RuntimeError("Missing or unexpected fault checkpoints")
                         check_fixture("serial.log")
