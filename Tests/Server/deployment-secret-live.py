@@ -124,7 +124,7 @@ def verify_certificate_purge(api, launch, purge_status, data, env):
             process.wait(timeout=25)
     with sqlite3.connect(data/'relaxkonos.db') as db:
         assert db.execute('SELECT version FROM relaxkonos_host_schema_migrations WHERE version >= 42 ORDER BY version'
-                          ).fetchall() == [(42,), (43,), (44,)]
+                          ).fetchall() == [(42,), (43,), (44,), (45,)]
         assert db.execute('SELECT COUNT(*) FROM docker_compose_roots').fetchone() == (0,)
         for table in ('certificate_records', 'certificate_deployment_records', 'acme_account_records'):
             assert db.execute('SELECT COUNT(*) FROM '+table).fetchone() == (0,)

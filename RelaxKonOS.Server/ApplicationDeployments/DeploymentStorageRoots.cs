@@ -58,6 +58,9 @@ internal static class DeploymentStorageRoots
             ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) ? null : relative;
     }
 
+    internal static string? CaptureGitBuilds(string contentRoot, string configured) =>
+        Capture(contentRoot, configured, [RelaxKonOS.ServerModule.Git.Contracts.GitBuildOptions.DefaultDirectoryName]);
+
     internal static string? CaptureCertificate(string contentRoot, string configured) =>
         Capture(contentRoot, configured, ["managed-certificates"]);
 

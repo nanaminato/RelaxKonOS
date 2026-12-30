@@ -93,9 +93,10 @@ internal sealed record NginxRetainedSelection(string PlanId, NginxRetainedInvent
             SELECT relative_path AS Value FROM main.application_deployment_roots
             UNION ALL SELECT relative_path FROM main.certificate_material_roots
             UNION ALL SELECT relative_path FROM main.docker_compose_roots
-            UNION ALL SELECT relative_path FROM main.nginx_storage_roots LIMIT 513
+            UNION ALL SELECT relative_path FROM main.nginx_storage_roots
+            UNION ALL SELECT relative_path FROM main.git_build_roots LIMIT 641
             """).ToArray();
-        if (registered.Length > 4 * DeploymentStorageRoots.Limit) return false;
+        if (registered.Length > 5 * DeploymentStorageRoots.Limit) return false;
         foreach (var relative in registered)
         {
             DeploymentStorageRoots.Validate(relative);

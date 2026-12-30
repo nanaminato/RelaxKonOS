@@ -42,7 +42,8 @@ internal class GitModule : IServerModule, IServerModuleResidency, IServerModuleD
         cancellationToken.ThrowIfCancellationRequested();
         var active = services.GetService<ModuleResidencyCoordinator>()?.HasBackgroundWork(Id) == true;
         var facts = GitBuildLedger.InspectLedger(context.ContentRootPath,
-            context.Configuration.GetSection("GitBuilds").Get<GitBuildOptions>() ?? new GitBuildOptions(), active);
+            services.GetService<GitBuildOptions>() ?? context.Configuration.GetSection("GitBuilds").Get<GitBuildOptions>()
+                ?? new GitBuildOptions(), active);
         IReadOnlyList<ServerModuleOrphanedWork> work = facts.Select(fact => new ServerModuleOrphanedWork(fact.ModuleId, fact.Description, fact.RecoveryRequired)).ToArray();
         if (active)
             work = [.. work, new ServerModuleOrphanedWork(Id, "Git background execution or cleanup is still active.")];
@@ -51,6 +52,8 @@ internal class GitModule : IServerModule, IServerModuleResidency, IServerModuleD
 
     public virtual void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
     {
+        // Storage startup and every execution generation must agree on the registered ledger location.
+        builder.Services.AddSingleton(context.Configuration.GetSection("GitBuilds").Get<GitBuildOptions>() ?? new GitBuildOptions());
         builder.Services.AddSingleton(services => new GitWorktreeReferences(
             services.GetRequiredService<RelaxKonOS.Server.Identity.SessionValidityService>(), TimeProvider.System));
         builder.Services.AddSingleton(new GitWorktreeSearch(TimeProvider.System));

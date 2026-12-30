@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.Stateless;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Files;
@@ -131,6 +132,7 @@ public sealed class UninstallPlanCoordinator
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
         var tunnels = new List<DeploymentStorageRoots.Snapshot>();
         var nginx = new List<DeploymentStorageRoots.Snapshot>();
+        var gitBuilds = new List<GitBuildInspection>();
         ProxyPurgeEvidence? proxy = null;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var contents = new Dictionary<string, LedgerContent>(StringComparer.Ordinal);
@@ -215,6 +217,15 @@ public sealed class UninstallPlanCoordinator
                 if (!PurgeSafety.TailscaleSettled(journal, login)) unresolved.Add(inspecting);
                 BindColdWal(journal);
             }
+
+            inspecting = "git.builds";
+            gitBuilds.Add(InspectGitBuilds(parent, platformRoot, Path.Combine(Path.GetFileName(dataDirectory), GitBuildOptions.DefaultDirectoryName)));
+            if (database.GitBuildRoots is { Length: > 0 } registeredGit)
+                foreach (var relative in registeredGit.Split('\n'))
+                    gitBuilds.Add(InspectGitBuilds(parent, platformRoot, relative));
+            if (gitBuilds.Any(g => g.Pending)) unresolved.Add(inspecting);
+            if (gitBuilds.Any(g => g.Credentials)) Retain("git.credentials", platformRoot, "relaxkonos.git");
+            if (gitBuilds.Any(g => g.History)) Retain("git.history", platformRoot, "relaxkonos.git");
 
             inspecting = "platform.modules";
             var modules = Path.Combine(dataDirectory, "module-management");
@@ -326,6 +337,9 @@ public sealed class UninstallPlanCoordinator
                 }
             }
             if (parent.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
+            inspecting = "git.builds";
+            if (gitBuilds.Any(g => g != InspectGitBuilds(parent, platformRoot, g.Root.RelativePath)))
+                unresolved.Add(inspecting);
             inspecting = "certificates.material";
             if (materials.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
@@ -363,13 +377,13 @@ public sealed class UninstallPlanCoordinator
             {
                 dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
                 contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose, customCompose,
-                materials, deployments, tunnels, nginx, proxy, unresolved,
+                materials, deployments, tunnels, nginx, gitBuilds, proxy, unresolved,
                 retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "browser.history" or "proxy.profiles" or "proxy.subscriptions" or "tunnels.definitions"))
             })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             dataDirectory, rootStamp, files, contents, tailscale, compose, customCompose, materials,
-            deployments, tunnels, nginx, proxy, unresolved, retained = retained.Select(r => r.DataId)
+            deployments, tunnels, nginx, gitBuilds, proxy, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
@@ -390,6 +404,29 @@ public sealed class UninstallPlanCoordinator
     }
 
     private sealed record LedgerContent(string Hash, long Limit, bool AllowWriters);
+
+    private sealed record GitBuildInspection(DeploymentStorageRoots.Snapshot Root, string? Stamp = null,
+        string? Digest = null, bool Pending = false, bool Credentials = false, bool History = false);
+
+    // Never activate Git or reconcile interrupted builds during an offline inspection.
+    // Bind the exact bytes parsed, including credentials and receipts, to both review revisions.
+    private static GitBuildInspection InspectGitBuilds(PinnedDirectoryReader parent, string platformRoot, string relative)
+    {
+        var root = DeploymentStorageRoots.Inspect(parent, platformRoot, relative);
+        if (!root.Populated) return new(root);
+        var directory = Path.Combine(platformRoot, relative);
+        var file = Path.Combine(directory, "builds.json");
+        // A leftover temporary write or an unknown sibling cannot prove a settled ledger.
+        if (Directory.EnumerateFileSystemEntries(directory).Take(2).ToArray() is not [var entry] || entry != file)
+            throw new InvalidDataException();
+        var pinned = parent.ReadPinned(file, GitBuildLedger.MaximumLedgerBytes);
+        var ledger = GitBuildLedger.ParseLedger(pinned.Bytes);
+        if (parent.IdentifyDirectory(directory) != root.Stamp || parent.Identify(file) != pinned.PathStamp)
+            throw new IOException();
+        var pending = ledger.Builds.Any(GitBuildLedger.IsUnsettled);
+        return new(root, pinned.PathStamp, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pinned.Bytes.Span)),
+            pending, ledger.Credentials.Length != 0, ledger.Builds.Any(b => !GitBuildLedger.IsUnsettled(b)));
+    }
 
     private sealed record ComposeInspection(string? Root, string? Ledger, string? Managed, string? Preview,
         bool HasSources, bool Settled);

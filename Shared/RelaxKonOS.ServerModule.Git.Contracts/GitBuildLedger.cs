@@ -26,12 +26,15 @@ public static class GitBuildLedger
         entry.Operation.State == "interrupted" && entry.DispatchStarted != false
         || entry.Operation.ProblemCode == "git-build.process-cleanup-failed";
 
+    public static bool IsUnsettled(BuildEntry entry) =>
+        entry.Operation.State is "queued" or "running" || NeedsRecovery(entry);
+
     public static IReadOnlyList<GitBuildRecoveryFact> InspectLedger(string contentRoot, GitBuildOptions options, bool hasActiveWork = false)
     {
         try
         {
             return ReadLedger(Path.Combine(contentRoot, options.RootDirectory, "builds.json")).Builds
-                .Where(entry => entry.Operation.State is "queued" or "running" || NeedsRecovery(entry))
+                .Where(IsUnsettled)
                 .Select(entry => new GitBuildRecoveryFact("relaxkonos.git",
                     $"Git build {entry.Operation.Id} remains {entry.Operation.State}; its execution and recovery ownership must be established before disabling Git.",
                     RecoveryRequired: !hasActiveWork || NeedsRecovery(entry)))
@@ -55,6 +58,12 @@ public static class GitBuildLedger
         }
         catch (FileNotFoundException) { return new Ledger([], []); }
         catch (DirectoryNotFoundException) { return new Ledger([], []); }
+        return ParseLedger(bytes);
+    }
+
+    public static Ledger ParseLedger(ReadOnlyMemory<byte> bytes)
+    {
+        if (bytes.Length > MaximumLedgerBytes) throw new InvalidDataException("Git build ledger exceeds capacity.");
         using var document = JsonDocument.Parse(bytes);
         static void UniqueProperties(JsonElement element)
         {
@@ -76,7 +85,7 @@ public static class GitBuildLedger
             }
         }
         UniqueProperties(document.RootElement);
-        var value = JsonSerializer.Deserialize<Ledger>(bytes, Json) ?? throw new JsonException();
+        var value = JsonSerializer.Deserialize<Ledger>(bytes.Span, Json) ?? throw new JsonException();
         static bool Digest(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigit);
         if (value.Credentials is null || value.Builds is null
             || value.Credentials.Any(entry => entry is null || entry.Id == Guid.Empty || entry.Owner == Guid.Empty

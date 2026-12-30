@@ -24,6 +24,7 @@ internal static class GitAssemblyResidencyChecks
         {
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
             builder.Logging.ClearProviders();
+            builder.Services.AddSingleton(new GitBuildOptions());
             builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
             var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             var factory = new GitModuleRuntimeFactory();

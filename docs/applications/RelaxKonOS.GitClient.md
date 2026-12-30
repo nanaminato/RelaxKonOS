@@ -668,6 +668,12 @@ Windows 与 Linux 完整宿主均实测了认证后的仓库列表、300 秒自�
 
 Git 构建只接受报告单一指定容器端点的专用 remote builder。Linux Release 已验证相似容器名和附加节点在准入前被拒绝。独立 Engine 上的 RootlessKit 仍受宿主用户命名空间限制，实际构建取消与恢复尚待实机联合验收。
 
+平台清空前，Core 离线检查默认的 `data/git-builds` 与主机迁移 45 起登记在平台数据树内的自定义构建目录。服务启动时固定构建配置，变更后需重启。切回默认目录或停用 Git 不会撤销旧登记。平台树外的独立目录不属于本次清空范围。
+
+- 只有空目录、尚未创建的目录或不含凭据和构建记录的合法台账可以通过这项检查。
+- 进行中、派发结果未知、清理未确认、台账异常或存在临时文件的目录返回 `unresolved=git.builds`。清空评审不会恢复构建、调用 Docker 或改写回执。
+- 构建凭据及已结案历史分别返回 `retained=git.credentials` 和 `retained=git.history`。目前尚无从卸载计划独立销毁这两类数据的入口，遇到保留项应保留数据卸载。此处的凭据指构建源凭据，不包括 Git 仓库账号。
+
 Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会阻止新构建，未设置 `DOCKER_HOST` 时只接受当前配置唯一指向 `unix:///var/run/docker.sock`。私有套接字需显式提供 `unix:///绝对路径`，路径分段仅允许 ASCII 字母、数字、点、下划线和短横线，拒绝单独的点和双点。预检、后台复核、构建、镜像读取和失败清理都固定首次选中的端点。CLI 子进程移除继承的上下文、TLS 选项、`BUILDX_BUILDER` 和 `BUILDKIT_HOST`，再绑定原地址。此限制无法识别同路径下替换的守护进程，也不证明套接字后没有代理。
 
 Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。

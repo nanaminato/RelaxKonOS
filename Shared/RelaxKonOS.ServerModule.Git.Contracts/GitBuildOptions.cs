@@ -4,7 +4,8 @@ namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 public sealed class GitBuildOptions
 {
-    public string RootDirectory { get; set; } = "data/git-builds";
+    public const string DefaultDirectoryName = "git-builds";
+    public string RootDirectory { get; set; } = "data/" + DefaultDirectoryName;
     public string BuilderName { get; set; } = "";
     public string BuilderContainer { get; set; } = "";
     public string BuilderNetwork { get; set; } = "";

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.ApplicationDeployments;
+using RelaxKonOS.ServerModule.Git.Contracts;
 using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.Docker;
@@ -285,8 +286,12 @@ internal static class StorageStartup
                 ?? app.Configuration.GetSection("NginxManaged").Get<NginxManagedOptions>();
             var nginxRoot = string.IsNullOrWhiteSpace(nginx?.InstallationRoot) ? null :
                 DeploymentStorageRoots.CaptureNginx(app.Environment.ContentRootPath, NginxManagedPaths.Root(nginx));
+            var gitBuilds = scope.ServiceProvider.GetService<GitBuildOptions>()?.RootDirectory
+                ?? app.Configuration["GitBuilds:RootDirectory"];
+            var gitBuildRoot = gitBuilds is null ? null :
+                DeploymentStorageRoots.CaptureGitBuilds(app.Environment.ContentRootPath, gitBuilds);
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString,
-                app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot, composeRoot, nginxRoot);
+                app.Lifetime.ApplicationStopping, deploymentRoots, certificateRoot, composeRoot, nginxRoot, gitBuildRoot);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
             app.Services.GetService<RelaxKonOS.Server.Stateless.BusinessUninstall>()?.Initialize(db);
             if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)

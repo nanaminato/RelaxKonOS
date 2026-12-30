@@ -16,7 +16,8 @@ def seed_ledger(db):
     db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE relaxkonos_host_schema_migrations(version);
-        INSERT INTO relaxkonos_host_schema_migrations VALUES(44);
+        INSERT INTO relaxkonos_host_schema_migrations VALUES(45);
+        CREATE TABLE git_build_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE nginx_storage_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE docker_compose_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE certificate_material_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
@@ -71,10 +72,11 @@ def exercise(binary, mode, change, stage):
         wal = server / "relaxkonos.db-wal"
         with closing(sqlite3.connect(main, isolation_level=None)) as db:
             seed_ledger(db)
-            if change in ("compose-root", "nginx-root"):
+            if change in ("compose-root", "nginx-root", "git-root"):
                 custom = data / "private-storage" / "selected"
                 custom.mkdir(parents=True)
-                registration = "nginx_storage_roots" if change == "nginx-root" else "docker_compose_roots"
+                registration = {"git-root": "git_build_roots", "nginx-root": "nginx_storage_roots",
+                                "compose-root": "docker_compose_roots"}[change]
                 db.execute(f"INSERT INTO {registration} VALUES(?)", (str(custom.relative_to(data)),))
             db.execute("PRAGMA wal_autocheckpoint=0")
             journal = server / "relaxkonos.db-journal"
@@ -95,6 +97,11 @@ def exercise(binary, mode, change, stage):
                     index.execute(f"CREATE TABLE {table}(id TEXT PRIMARY KEY, document BLOB NOT NULL, "
                                   "pending INTEGER NOT NULL CHECK(pending IN (0,1)))")
                     index.execute(f"INSERT INTO {table} VALUES (?,randomblob(120),0)", (str(uuid.uuid4()),))
+                files = (main, sidecar, ledger)
+            elif change == "git-ledger":
+                ledger = server / "git-builds" / "builds.json"
+                ledger.parent.mkdir()
+                ledger.write_bytes(b'{"credentials":[],"builds":[]} ')
                 files = (main, sidecar, ledger)
             else:
                 files = (main, sidecar)
@@ -122,9 +129,14 @@ def exercise(binary, mode, change, stage):
                     reply("independence", "independence ok")
                     for step in ("programs", "data"):
                         if step == stage:
-                            if change in ("compose-root", "nginx-root"):
+                            if change in ("compose-root", "nginx-root", "git-root"):
                                 custom.rename(custom.with_name("old"))
                                 custom.mkdir()
+                            elif change == "git-ledger":
+                                # Change just one whitespace byte in an otherwise empty, valid ledger.
+                                with ledger.open("r+b") as target:
+                                    target.seek(-1, os.SEEK_END)
+                                    target.write(b"\t")
                             elif table:
                                 with closing(sqlite3.connect(ledger, isolation_level=None)) as index:
                                     assert index.execute(f"UPDATE {table} SET document=randomblob(120) "
@@ -144,7 +156,7 @@ def exercise(binary, mode, change, stage):
                             for stamp, file in zip(stamps, files):
                                 assert os.path.samestat(stamp, file.stat()) and stamp.st_size == file.stat().st_size
                             changed = [old != f.read_bytes() for old, f in zip(original, files)]
-                            expected = [False, False, True] if table else [change == "main", change in ("wal", "journal")]
+                            expected = [False, False, True] if table or change == "git-ledger" else [change == "main", change in ("wal", "journal")]
                             assert changed == expected, changed
                             # A fresh plan can proceed. Only the old approval must fail.
                             result = subprocess.run([binary, "check-data-purge", server], cwd=root,
@@ -182,5 +194,5 @@ if __name__ == "__main__":
     for mode in ("user", "system"):
         exercise(binary, mode, None, None)
         for target in ("programs", "data"):
-            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root", "nginx-root"):
+            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root", "nginx-root", "git-root", "git-ledger"):
                 exercise(binary, mode, variant, target)

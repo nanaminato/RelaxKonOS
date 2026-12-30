@@ -38,6 +38,7 @@ internal static class ModuleBaselineWorkload
         builder.Logging.ClearProviders();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["ModuleResidency:IdleGraceSeconds"] = "300" });
         builder.Services.AddDbContextFactory<RelaxKonOsDbContext>(options => options.UseSqlite($"Data Source={Path.Combine(root, "fixture.sqlite")};Pooling=False"));
+        builder.Services.AddSingleton(new GitBuildOptions());
         builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddSingleton<IGitCredentialStore, HostGitCredentialStore>();
         builder.Services.AddSingleton<IGitRepositoryHost, HostGitRepositoryAccess>();

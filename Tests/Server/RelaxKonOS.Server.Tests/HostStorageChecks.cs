@@ -4,6 +4,7 @@ using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.ServerModule.Git.Contracts;
 
 internal static class HostStorageChecks
 {
@@ -18,6 +19,7 @@ internal static async Task VerifyPurgeCliAsync()
         await CreateUserStorageAsync(connection.ToString());
         await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), default);
         SeedModuleState(root);
+        await VerifyGitBuildRetentionAsync(root, connection.ToString());
         VerifyNginxRetention(root);
         await FrpcRetentionChecks.RunAsync(root, connection.ToString(), allowed => CheckPurgeCli(root, allowed));
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString()))
@@ -114,7 +116,7 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
     }
     checkCli?.Invoke(true);
     foreach (var name in new[] { "bookmarks", "history_entries", "tunnel_server_profiles", "tunnel_definitions", "tunnel_secrets", "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
-        "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "certificate_material_roots", "docker_compose_roots", "nginx_storage_roots", "relaxkonos_host_schema_migrations" })
+        "proxy_profiles", "proxy_profile_publication", "webserver_operations", "certificate_operations", "application_deployment_roots", "certificate_material_roots", "docker_compose_roots", "nginx_storage_roots", "git_build_roots", "relaxkonos_host_schema_migrations" })
     {
         Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
         Deny(name);
@@ -519,7 +521,7 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
     using var db = new Microsoft.Data.Sqlite.SqliteConnection(connection);
     db.Open();
     using var sql = db.CreateCommand();
-    foreach (var table in new[] { "application_deployment_roots", "certificate_material_roots", "docker_compose_roots", "nginx_storage_roots" })
+    foreach (var table in new[] { "application_deployment_roots", "certificate_material_roots", "docker_compose_roots", "nginx_storage_roots", "git_build_roots" })
     foreach (var invalid in new[] { "../outside", ".", "", Path.GetFullPath(root), "a\nb", "a/../b", "a//b" })
     {
         sql.CommandText = $"INSERT INTO {table} VALUES($path)";
@@ -531,6 +533,61 @@ private static async Task VerifyDeploymentRootsAsync(string root, string connect
         sql.ExecuteNonQuery();
     }
     CheckPurgeCli(root, true);
+}
+
+private static async Task VerifyGitBuildRetentionAsync(string root, string connection)
+{
+    var platform = Path.GetDirectoryName(root)!;
+    var storage = Path.Combine(root, GitBuildOptions.DefaultDirectoryName);
+    var path = Path.Combine(storage, "builds.json");
+    var owner = Guid.NewGuid();
+    var now = DateTimeOffset.UtcNow;
+    var entry = new GitBuildLedger.BuildEntry(owner, new string('a', 64), new string('b', 64),
+        new(Guid.NewGuid(), "https://private.invalid/repo", "refs/heads/main", new string('c', 40), ".", "Dockerfile",
+            "running", null, null, null, now, null, ["private-output"]), true);
+    var done = entry with { Operation = entry.Operation with { State = "interrupted", FinishedAt = now } };
+    var secret = new GitBuildLedger.Credential(Guid.NewGuid(), owner, "private-name", "private-value");
+    var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    Directory.CreateDirectory(storage);
+    var empty = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(empty.CanExecute && empty.PlanRevision != before.PlanRevision, "Git directory omitted from revision.");
+    void Write(GitBuildLedger.Ledger value) => File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(value, GitBuildLedger.Json));
+    Write(new([], []));
+    CheckPurgeCli(root, true);
+    CheckInPlaceChange(root, path);
+    foreach (var pending in new[] { entry, done, done with { DispatchStarted = null },
+        done with { Operation = done.Operation with { State = "failed", ProblemCode = "git-build.process-cleanup-failed" } } })
+    {
+        Write(new([], [pending]));
+        var bytes = File.ReadAllBytes(path);
+        CheckPurgeCli(root, false, "unresolved=git.builds");
+        TestAssert.Assert(bytes.SequenceEqual(File.ReadAllBytes(path)), "Purge rewrote a Git receipt.");
+    }
+    Write(new([], [done with { DispatchStarted = false }]));
+    CheckPurgeCli(root, false, "retained=git.history");
+    Write(new([secret], []));
+    CheckPurgeCli(root, false, "retained=git.credentials");
+    File.WriteAllText(path + ".tmp", "private-partial");
+    CheckPurgeCli(root, false, "unresolved=git.builds");
+    File.Delete(path + ".tmp");
+    File.WriteAllText(path, "{");
+    CheckPurgeCli(root, false, "unresolved=git.builds");
+    File.Delete(path);
+    Directory.Delete(storage);
+
+    var custom = Path.Combine(platform, "custom-git");
+    var relative = DeploymentStorageRoots.CaptureGitBuilds(platform, custom);
+    TestAssert.Assert(relative == "custom-git", "Custom Git storage was not registered.");
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default, gitBuildRoot: relative);
+    await HostGlobalMigrationRunner.MigrateAsync(connection, default);
+    Directory.CreateDirectory(custom);
+    path = Path.Combine(custom, "builds.json");
+    Write(new([secret], [entry]));
+    CheckPurgeCli(root, false, "retained=git.credentials unresolved=git.builds");
+    File.Delete(path);
+    Directory.Delete(custom);
+    CheckPurgeCli(root, true);
+    Console.WriteLine("PASS Git build preflight, pending dispatch, cleanup, retained credentials and history, custom root and byte revisions.");
 }
 
 private static void VerifyNginxRetention(string root)
@@ -956,6 +1013,9 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         && !PurgeSafety.InspectDatabase(root).Settled, "Migration evidence must come from the host table.");
     Run("BEGIN; DROP VIEW relaxkonos_host_schema_migrations; " +
         "ALTER TABLE held RENAME TO relaxkonos_host_schema_migrations; COMMIT");
+    Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=45; DROP TABLE git_build_roots");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+        "Pre-Git build inventory schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=44; DROP TABLE nginx_storage_roots");
     TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
         "Pre-Nginx inventory schema can migrate but cannot purge.");
@@ -1063,7 +1123,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 44, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 45, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";
