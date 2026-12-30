@@ -22,7 +22,9 @@ internal static class LinuxDatabaseMaintenance
                 if (!candidates.Any(c => c.NativeIdentity.StartsWith("linux/mysql/relaxkonos-mysql-", StringComparison.Ordinal)))
                     return true;
                 var mysql = await host.ReadMySqlAsync(ct);
-                if (!mysql.Supported || !mysql.Installed || mysql.InstanceId is not Guid id || id == Guid.Empty) return true;
+                if (!mysql.Supported || !mysql.Installed || mysql.InstanceId is not Guid id) return true;
+                if (id == Guid.Empty || mysql.Revision < 1 ||
+                    mysql.Version is null || MySqlMaintenancePolicy.Artifacts(mysql.Version) is null) return false;
                 var index = Find($"linux/mysql/{MySqlBootstrapPolicy.Plan(id).ServiceName}");
                 if (index < 0) return true;
                 var item = candidates[index];
@@ -36,12 +38,17 @@ internal static class LinuxDatabaseMaintenance
             }
             if (engine != DatabaseEngineKind.PostgreSql) return true;
             var primary = await host.ReadPostgreSqlAsync(null, ct);
-            if (!primary.Supported || primary.Instances == null || !primary.Managed || !primary.Installed ||
+            if (!primary.Supported || !primary.Managed || !primary.Installed ||
                 primary.PackageRemoved || primary.DataDeleted) return true;
+            if (primary.Instances == null || primary.Revision < 1) return false;
             var major = primary.Version?.Split('.')[0] switch { "16" => 16, "17" => 17, "18" => 18, _ => 0 };
             var summaries = primary.Instances;
             if (major == 0 || summaries.Any(x => x is null || x.Id == Guid.Empty || x.Port is < 1024 or > 65535) ||
-                summaries.DistinctBy(x => x.Id).Count() != summaries.Count) return false;
+                summaries.DistinctBy(x => x.Id).Count() != summaries.Count ||
+                summaries.DistinctBy(x => x.Port).Count() != summaries.Count) return false;
+            // Package installation can precede initialization of the first cluster.
+            if (primary.InstanceId is not Guid owner) return summaries.Count == 0;
+            if (!summaries.Contains(new PostgreSqlInstanceSummary(owner, primary.Port))) return false;
             // Each Helper query holds its own read lock. Publish evidence only after
             // every selected cluster has reported the same set of identities and ports.
             var inventory = summaries.ToHashSet();
@@ -58,7 +65,8 @@ internal static class LinuxDatabaseMaintenance
                     !inventory.SetEquals(pg.Instances)) return false;
                 if (!pg.Supported || !pg.Installed || !pg.Managed || pg.PackageRemoved || pg.DataDeleted ||
                     pg.InstanceId != summary.Id || pg.Port != summary.Port || pg.Version != primary.Version ||
-                    item.Version != pg.Version?.Split('.')[0]) continue;
+                    pg.Revision < 1) return false;
+                if (item.Version != pg.Version?.Split('.')[0]) continue;
                 var evidence = Evaluate(item, pg.PendingOperationId, pg.ProblemCode, pg.Running, pg.ConnectionVerified);
                 staged.Add((index, item with
                 {
