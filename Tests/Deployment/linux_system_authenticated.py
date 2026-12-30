@@ -184,7 +184,7 @@ if sys.argv[3:] in (["--tailscale-disabled"], ["--tailscale-reviewed"]):
     raise SystemExit(0)
 
 
-if sys.argv[3:] not in (["--nginx-retention"], ["--nginx-receipt"], ["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
+if sys.argv[3:] not in (["--nginx-component"], ["--nginx-retention"], ["--nginx-receipt"], ["--inbound-runtime"], ["--inbound-runtime-replay"], ["--inbound-orphan"], ["--inbound-handoff"], ["--inbound-receipt"], ["--inbound-retired"], ["--inbound-retire-start"], ["--inbound-retire-check"], ["--certificate-create"], ["--certificate-handoff"], ["--certificate-receipt"], ["--certificate-remove"], ["--certificate-import"], ["--proxy-activation"], ["--external-mihomo"], ["--foreign-ledger"], ["--empty-ledger"]):
     squid_listener = "gateway-proxy/squid/native/listener/"
     squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
     api(squid_listener + "apply", {"confirmed": False}, 401)
@@ -228,14 +228,20 @@ def sign_in(device):
                                   deviceName=device, clientVersion="1.0"))["tokens"]
 
 
-if sys.argv[3:] in (["--nginx-retention"], ["--nginx-receipt"]):
+if sys.argv[3:] in (["--nginx-component"], ["--nginx-retention"], ["--nginx-receipt"]):
     import runpy
     assert user == "rktest" and Path(__file__) == Path("/opt/recovery-roles.py")
     assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
     cfg = dict(line.split("=", 1) for line in Path("/etc/relaxkonos/server.env").read_text().splitlines() if "=" in line)
     management = bootstrap_context(cfg)
     token = sign_in("Nginx retention")["accessToken"]
-    runpy.run_path("/opt/linux_nginx_retention_live.py")["authorize"](api, sys.argv[3] == "--nginx-receipt")
+    fixture = runpy.run_path("/opt/linux_nginx_retention_live.py")
+    if sys.argv[3] == "--nginx-component":
+        draft_key = str(uuid.uuid4())
+        assert api("privileged/elevation", dict(capability="NginxInstall", target="nginx", password=password))["elevated"]
+        fixture["uninstall_component"](api, draft_key)
+    else:
+        fixture["authorize"](api, sys.argv[3] == "--nginx-receipt")
     sys.exit(0)
 
 if sys.argv[3:4] == ["--history-client"]:

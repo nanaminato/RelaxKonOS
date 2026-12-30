@@ -1,10 +1,12 @@
 """Private systemd boot only. The host /usr and dpkg database are never writable here."""
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import socket
 import subprocess
+import time
 import uuid
 
 
@@ -21,6 +23,47 @@ def require_private():
 
 control = Path("/opt/nginx-test-approval")
 endpoint = "webservers/nginx/retained"
+
+
+def uninstall_component(api, key):
+    require_private()
+    route = "components/nginx/"
+    observed = api(route + "state")
+    state = observed["state"]
+    assert state and state["activeVersion"] and not state["recoveryRequired"]
+    request = dict(componentId="nginx", hostId=state["hostId"], change="uninstall", mode="systemPackage",
+                   expectedRevision=state["revision"], expectedSourceRevision=0, expectedTrustRevision=0,
+                   keepData=True, idempotencyKey=key)
+    plan = api(route + "plan", request)
+    if not plan["allowed"]:
+        print("FAIL stage plan", [p for p in plan["problems"] if re.fullmatch("component[.][a-z_]+", p)])
+        raise AssertionError("package plan refused")
+    package = plan["target"]["installedPackage"]
+    assert package == observed["installedPackage"] and package["packageName"] == "nginx"
+    assert package["executableSha256"] == hashlib.sha256(Path("/usr/sbin/nginx").read_bytes()).hexdigest().upper()
+    print("PASS HTTPS frozen nginx package and executable identity", flush=True)
+    frozen = dict(componentId="nginx", request=plan["request"], expected=plan["target"])
+    payload = dict(confirmed=True, frozenPackage=frozen)
+    start = "installations/Nginx/Uninstall"
+    operation = api(start, payload, expected=202)["operationId"]
+    for _ in range(240):
+        receipt = api("installations/" + operation)
+        if receipt["state"] not in ("queued", "running"):
+            break
+        time.sleep(.25)
+    if receipt["state"] != "succeeded":
+        code = receipt.get("problemCode") or ""
+        fields = [receipt["state"], receipt["stage"], code]
+        print("FAIL stage operation", [v for v in fields if re.fullmatch("[a-zA-Z0-9._-]{1,66}", v)], flush=True)
+        view = api(route + "state")
+        print("FAIL stage package", bool(view.get("committedOperationId")), bool(view.get("pendingOperationId")),
+              Path("/usr/sbin/nginx").exists(), Path("/run/nginx.pid").exists(), flush=True)
+        raise AssertionError("package did not commit")
+    assert api(start, payload, expected=202)["operationId"] == operation
+    observed = api(route + "state")
+    assert observed["committedOperationId"] == operation
+    assert observed["state"]["ownership"] == "absent" and not observed["state"]["recoveryRequired"]
+    print("PASS frozen component uninstall, durable operation and replay without a second change", flush=True)
 
 
 def authorize(api, committed):
@@ -79,17 +122,30 @@ def exercise(install, remove, authenticate, identity, data, pid):
     for item in storage.iterdir():
         os.chown(item, storage.stat().st_uid, storage.stat().st_gid)
     print("PASS isolated overlay and running distribution Nginx, seeded marker and site", flush=True)
-    remove("--remove-components", "nginx")
+    component = Path("/opt/test-nginx-component").is_file()
+    if component:
+        before = pid("server"), pid("guardian")
+        assert all(before)
+        authenticate("--nginx-component")
+        assert before == (pid("server"), pid("guardian"))
+        assert site.read_bytes() == b"hello" and not marker.exists() and not binary.exists()
+        print("PASS site retained and Core and Guardian PIDs unchanged during component removal", flush=True)
+        remove()
+    else:
+        remove("--remove-components", "nginx")
     witness = storage / ".helper-retained.json"
     assert not marker.exists() and not binary.exists() and not Path("/run/nginx.pid").exists()
     assert witness.stat().st_uid == 0 and witness.stat().st_mode & 0o777 == 0o440
     assert site.read_bytes() == b"hello" and conf.read_text() == config
-    assert "Status: install ok installed" not in state.read_text()
+    installed = {p.splitlines()[0] for p in state.read_text().split("\n\n")
+                 if "Status: install ok installed" in p.splitlines()}
+    assert installed == ({"Package: nginx-common"} if component else set())
     print("PASS real dpkg removal, component receipt, retained site and protected inventory", flush=True)
     assert install(tls=True) == identity
     authenticate("--nginx-retention")
     issued = json.loads(control.read_bytes())
     flag = "--nginx-retention-authorization"
+
     def blocked(code):
         before = (pid("server"), pid("guardian"))
         assert all(before)

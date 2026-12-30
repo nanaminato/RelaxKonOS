@@ -2,7 +2,9 @@
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
 nginx_retention=0
-if [[ $# == 4 && $4 == --nginx-retention ]]; then
+nginx_component=0
+if [[ $# == 4 && ( $4 == --nginx-retention || $4 == --nginx-component ) ]]; then
+    if [[ $4 == --nginx-component ]]; then nginx_component=1; fi
     nginx_retention=1
     # Reuse the private PAM and TLS bootstrap.
     set -- "$1" "$2" "$3" --certificate-removal
@@ -540,7 +542,7 @@ fi
 usr_binding="--bind-ro=$usr:/usr"
 if [[ $nginx_retention == 1 ]]; then
     # A private overlay receives the real dpkg operation, with an isolated
-    # database for the installed distribution nginx package only.
+    # database for nginx and, for component ownership checks, nginx-common.
     test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
     [[ $work =~ ^/var/tmp/rk-guardian-boot\.[A-Za-z0-9]{8}$ && $(realpath "$work") == "$work" ]]
     test "$(dpkg-query -W -f='${Status}' nginx)" = 'install ok installed'
@@ -555,6 +557,15 @@ if [[ $nginx_retention == 1 ]]; then
     mkdir -p "$root"/{etc/nginx,var/{lib/dpkg/{info,updates,triggers,parts},log/nginx,lib/nginx}}
     dpkg-query -s nginx >"$root/var/lib/dpkg/status"
     cp -- /var/lib/dpkg/info/nginx.* "$root/var/lib/dpkg/info/"
+    if [[ $nginx_component == 1 ]]; then
+        # The packaged systemd unit belongs to nginx-common on Ubuntu.
+        test "$(dpkg-query -W -f='${Status}' nginx-common)" = 'install ok installed'
+        echo >>"$root/var/lib/dpkg/status"
+        dpkg-query -s nginx-common >>"$root/var/lib/dpkg/status"
+        cp -- /var/lib/dpkg/info/nginx-common.* "$root/var/lib/dpkg/info/"
+        mkdir -p "$root"/{etc/apt/{sources.list.d,apt.conf.d,preferences.d},var/{lib/apt/lists/partial,cache/apt/archives/partial}}
+        touch "$root/opt/test-nginx-component"
+    fi
     cp /var/lib/dpkg/info/format "$root/var/lib/dpkg/info/format"
     : >"$root/var/lib/dpkg/available"
     cp "$(dirname "$0")/linux_nginx_retention_live.py" "$root/opt/"
