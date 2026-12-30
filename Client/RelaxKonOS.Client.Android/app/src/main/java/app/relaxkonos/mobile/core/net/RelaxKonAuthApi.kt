@@ -143,13 +143,7 @@ internal class RelaxKonAuthApi(
             is ApiResult.Problem -> parsed
             is ApiResult.Transport -> parsed
             is ApiResult.Success -> runCatching {
-                val json = JSONObject(parsed.value)
-                AuthTokens(
-                    accessToken = json.getString("accessToken"),
-                    refreshToken = json.getString("refreshToken"),
-                    accessTokenExpiresAtMillis = IsoInstant.toEpochMillis(json.optString("accessTokenExpiresAt")),
-                    refreshTokenExpiresAtMillis = IsoInstant.toEpochMillis(json.optString("refreshTokenExpiresAt")),
-                )
+                parseAuthTokens(JSONObject(parsed.value))
             }.fold({ ApiResult.Success(it) }, { ApiResult.Transport("Malformed refresh response.") })
         }
     }

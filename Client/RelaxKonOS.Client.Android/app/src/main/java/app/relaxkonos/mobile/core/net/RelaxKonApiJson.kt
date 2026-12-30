@@ -15,6 +15,16 @@ internal fun parseUploadSession(payload: String): ApiResult<UploadSession> = run
     )
 }.fold({ ApiResult.Success(it) }, { ApiResult.Transport("Malformed upload session.") })
 
+internal fun parseAuthTokens(response: JSONObject): AuthTokens {
+    val tokens = response.getJSONObject("tokens")
+    return AuthTokens(
+        accessToken = tokens.getString("accessToken"),
+        refreshToken = tokens.getString("refreshToken"),
+        accessTokenExpiresAtMillis = IsoInstant.toEpochMillis(tokens.optString("accessTokenExpiresAt")),
+        refreshTokenExpiresAtMillis = IsoInstant.toEpochMillis(tokens.optString("refreshTokenExpiresAt")),
+    )
+}
+
 internal fun parseLogin(payload: String): ApiResult<LoginSession> = runCatching {
     val json = JSONObject(payload)
     val server = json.getJSONObject("server")
@@ -33,14 +43,7 @@ internal fun parseLogin(payload: String): ApiResult<LoginSession> = runCatching 
             capabilities = (0 until capabilities.length()).map { capabilities.getString(it) }.toSet(),
             privilegedOperations = server.optJSONObject("host")?.getJSONObject("capabilities")?.getBoolean("privilegedOperations") == true,
         ),
-        tokens = json.getJSONObject("tokens").let { tokens ->
-            AuthTokens(
-                accessToken = tokens.getString("accessToken"),
-                refreshToken = tokens.getString("refreshToken"),
-                accessTokenExpiresAtMillis = IsoInstant.toEpochMillis(tokens.optString("accessTokenExpiresAt")),
-                refreshTokenExpiresAtMillis = IsoInstant.toEpochMillis(tokens.optString("refreshTokenExpiresAt")),
-            )
-        },
+        tokens = parseAuthTokens(json),
         executionEligibility = ExecutionEligibility(
             available = eligibility.getBoolean("available"),
             // Null when the identity is usable, so the absent-reason case is the normal one.
