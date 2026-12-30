@@ -1,0 +1,13 @@
+PASS verified systemd runner
+PASS starting LinuxSystem isolated Docker exit checks
+PASS Core restart with original daemon alive retains both review and purge barriers
+PASS replacement private dockerd process 5 589
+PASS original dockerd clean exit remains waitable and visible across Core restart
+PASS replacement private dockerd process 589 814
+PASS container diverged accepted without retry [id]
+PASS volume unchanged accepted without retry [id]
+PASS container and volume accepted with old PID still present, no replay, purge released only after both receipts
+PASS daemon change required, second turnover, forged effect and changed facts invalidate review
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
