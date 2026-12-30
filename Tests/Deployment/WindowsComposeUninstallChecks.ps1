@@ -17,7 +17,7 @@ $index = 'a'*32
 $ordered = @(('bkm-' + ('a'*64)), ('hst-' + ('b'*64)))
 $ordered += @('sub','prf','tpf','tdf','bdf','cps','dpl','crt','inp','ngx') | ForEach-Object { "$_-$index-" + ('b'*64) }
 $flags = [ordered]@{
-    NginxRetentionAuthorization=$ordered[11]; InboundAuthorization=$ordered[10]; CertificateAuthorization=$ordered[9]
+    NginxRetentionAuthorization=$ordered[11]; InboundAuthorization=$ordered[10]; CertificateAuthorizations=$ordered[9]
     DeploymentAuthorization=$ordered[8]; ComposeAuthorizations=$ordered[7]
     BackupAuthorizations=$ordered[6]; TunnelAuthorizations=($ordered[4..5] -join ',')
     ProxyAuthorizations=($ordered[2..3] -join ','); HistoryAuthorization=$ordered[1]; BookmarkAuthorization=$ordered[0]
@@ -110,19 +110,28 @@ Write-Output 'PASS Windows retained deployment system-only selection, order, sha
 
 $leaf = "crt-$index-" + ('d'*64)
 $expected = "certificates.leaves.$index"
-$selection = & $select -ComposeAuthorizations $code -CertificateAuthorization $leaf
+$leafIds = @(1..16 | ForEach-Object { $_.ToString('x32') })
+$leaves = @($leafIds | ForEach-Object { "crt-$_-" + ('c'*64) })
+$items = & $select -CertificateAuthorizations ($leaves -join ',')
+if ($items.Selection -cne ($leaves -join ',') -or ($items.Targets -join ',') -cne (($leafIds | ForEach-Object { "certificates.leaves.$_" }) -join ',')) {
+    throw 'Unexpected certificate batch order.'
+}
+Write-Output 'PASS Windows ordered certificate selection up to 16 distinct leaves'
+$selection = & $select -ComposeAuthorizations $code -CertificateAuthorizations $leaf
 $businessTargets = $selection.Targets
 if ($selection.Selection -cne "$code,$leaf" -or ($businessTargets -join ',') -cne "$target,$expected") {
     throw 'Unexpected certificate handoff order.'
 }
 foreach ($bad in @(
     @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
-    @{CertificateAuthorization=$leaf.ToUpperInvariant()}, @{CertificateAuthorization="$leaf,$leaf"},
-    @{CertificateAuthorization=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
+    @{CertificateAuthorizations="$leaf,crt-$index-$('f'*64)"}, @{CertificateAuthorizations="$leaf,"},
+    @{CertificateAuthorizations=($leaves -join ','); ComposeAuthorizations=$code},
+    @{CertificateAuthorizations=$leaf.ToUpperInvariant()}, @{CertificateAuthorizations="$leaf,$leaf"},
+    @{CertificateAuthorizations=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
 )) {
-    if (!$bad.CertificateAuthorization) { $bad.CertificateAuthorization = $leaf }
+    if (!$bad.CertificateAuthorizations) { $bad.CertificateAuthorizations = $leaf }
     try { & $select @bad | Out-Null; throw 'Invalid selection accepted.' }
-    catch { if ($_.Exception.Message -notin @('Invalid certificate approval or uninstall mode.', 'Too many selected records.')) { throw } }
+    catch { if ($_.Exception.Message -notin @('Invalid certificate approval or uninstall mode.', 'Duplicate certificate.', 'Too many selected records.')) { throw } }
 }
 $receipt.completed[0].targetId = $target
 $receipt.completed[1].targetId = $expected

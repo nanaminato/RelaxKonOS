@@ -100,6 +100,14 @@ internal static class CertificateUninstallChecks
                 var revoked = Issue(Select())!;
                 True(issuer.Revoke(scope, user, revoked.AuthorizationId) && !issuer.Revoke(scope, user, revoked.AuthorizationId),
                     "Could not revoke a pending certificate approval exactly once.");
+                var otherId = Guid.NewGuid();
+                await store.SaveAsync(CertificateChecks.CreateMaterial(otherId, $"other-{otherId:N}.test"), default);
+                var otherFolder = Path.Combine(storage, otherId.ToString("D"));
+                var otherSnapshot = registry.Snapshot(otherId);
+                var otherLeaf = (await store.GetAsync(otherId, default))!;
+                var otherReview = (await store.ReviewDeletionAsync(otherLeaf, otherSnapshot, default))!;
+                var otherGrant = Issue(Select() with { CertificateId = otherId, Revision = otherReview.Revision,
+                    SelectorDigest = FileCertificateStore.SelectorRevision(otherSnapshot) })!;
                 var grant = Issue(Select())!;
                 var key = grant.AuthorizationId;
                 var removal = new OfflineBusinessRemoval(directory, key, false, paths);
@@ -107,6 +115,11 @@ internal static class CertificateUninstallChecks
                     !OfflineBusinessRemoval.ValidSelection(key + "," + revoked.AuthorizationId, true) &&
                     new OfflineBusinessRemoval(directory, key, true, paths).Inspect(false) == null &&
                     removal.Inspect(false)?.Single().RecordId == id && removal.Inspect(true) == null, "Missing selection boundary.");
+                var codes = key + "," + otherGrant.AuthorizationId;
+                var batch = new OfflineBusinessRemoval(directory, codes, false, paths);
+                True(batch.Inspect(false) is { Length: 2 } && batch.Inspect(true) == null &&
+                    new OfflineBusinessRemoval(directory, codes, true, paths).Inspect(false) == null,
+                    "Two independent leaves must preflight together without allowing purge.");
                 await issuer.StoppedAsync(default);
                 var target = removal.Inspect(true)!.Single();
                 True(removal.ResourcePath(target) == folder && target.Resource == $"certificates.leaves.{id:N}", "Wrong target.");
@@ -128,7 +141,17 @@ internal static class CertificateUninstallChecks
                 db.Database.ExecuteSqlRaw("CREATE TRIGGER unexpected AFTER DELETE ON certificate_records BEGIN DELETE FROM certificate_records; END;");
                 True(!removal.Apply(target.Resource, null, default), "Trigger was accepted.");
                 db.Database.ExecuteSqlRaw("DROP TRIGGER unexpected");
-                True(removal.Apply(target.Resource, null, default) && !removal.CertificateRemovalUncertain &&
+                var pair = batch.Inspect(true)!;
+                True(pair.Length == 2 && pair[0].RecordId == id && pair[1].RecordId == otherId &&
+                    batch.ResourcePath(pair[0]) == folder && batch.ResourcePath(pair[1]) == otherFolder &&
+                    !batch.Apply(pair[1].Resource, null, default), "Certificate targets were reordered or aliased.");
+                var extra = Path.Combine(otherFolder, "unexpected-file");
+                File.WriteAllText(extra, "keep");
+                True(!batch.Apply(target.Resource, null, default) && Directory.Exists(folder) &&
+                    File.ReadAllText(extra) == "keep", "Late drift on the final leaf allowed the first unlink.");
+                File.Delete(extra);
+                True(batch.Apply(target.Resource, null, default) && !batch.CertificateRemovalUncertain &&
+                    Directory.Exists(otherFolder) &&
                     !Directory.Exists(folder) && await metadata.GetAsync(id, default) == null &&
                     !(await deployments.ListKestrelAsync(default)).Any(x => x.CertificateId == id) &&
                     File.Exists(Path.Combine(storage, sibling.ToString("D"), "nginx-private.key")) &&
@@ -137,6 +160,15 @@ internal static class CertificateUninstallChecks
                 True(CertificateUninstallSelection.FindReceipt(db, scope, grant.PlanId) == new CertificateUninstallReceipt(grant.PlanId, id, 1)
                     && CertificateUninstallSelection.FindReceipt(db, scope with { UserId = Guid.NewGuid() }, grant.PlanId) == null,
                     "Receipt scope mismatch.");
+                True(batch.Apply(pair[1].Resource, null, default) && batch.Inspect(true) == null &&
+                    !batch.CertificateRemovalUncertain && !Directory.Exists(otherFolder) &&
+                    await metadata.GetAsync(otherId, default) == null && await metadata.GetAsync(sibling, default) != null &&
+                    File.Exists(Path.Combine(storage, sibling.ToString("D"), "nginx-private.key")) &&
+                    CertificateUninstallSelection.FindReceipt(db, scope, otherGrant.PlanId) ==
+                        new CertificateUninstallReceipt(otherGrant.PlanId, otherId, 1) &&
+                    new OfflineBusinessRemoval(directory, otherGrant.AuthorizationId, false, paths).Inspect(true) == null,
+                    "Second leaf was not independently consumed or changed its neighbour.");
+                Console.WriteLine($"PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root {custom}");
                 Console.WriteLine($"PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root {custom}");
             }
         }

@@ -99,7 +99,7 @@ public sealed class CertificatePackageApp : IExternalRemoteApplication
             bool Allowed() => current() && context.ServerConnection.IsCurrent && context.HasAuthenticatedServer;
             if (!Allowed()) throw new OperationCanceledException();
             await window.ShowDialogAsync<bool>(Text("certificates.uninstall"), dialog =>
-                Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --certificate-authorization\nWindows    -CertificateAuthorization",
+                Shared.UninstallDialogs.Codes(grant.ExpiresAt, "Linux    --certificate-authorizations\nWindows    -CertificateAuthorizations",
                     [$"{grant.CertificateId:D}\n{grant.PlanId}"], () => grant.AuthorizationId,
                     key => Text("certificates." + key), Allowed, () => dialog.Close(false)), new Size(610, 472));
         };

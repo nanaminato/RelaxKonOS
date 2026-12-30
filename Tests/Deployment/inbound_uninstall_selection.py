@@ -18,13 +18,22 @@ def main():
         return subprocess.run([sys.argv[1] if len(sys.argv) > 1 else "bash", "-s", "--", *args],
                               input=parser, capture_output=True, text=True, timeout=10)
 
-    valid = parse(flag, grant, "--certificate-authorization", cert)
+    valid = parse(flag, grant, "--certificate-authorizations", cert)
     assert valid.returncode == 0, valid.stderr
     assert valid.stdout.splitlines() == [cert + "," + grant, f"certificates.leaves.{key},proxy.inbound.{key}"]
+    leaves = [f"crt-{index:032x}-" + "b" * 64 for index in range(16, 0, -1)]
+    batch = ",".join(leaves)
+    approved = parse("--certificate-authorizations", batch)
+    assert approved.returncode == 0
+    assert approved.stdout.splitlines() == [batch, ",".join("certificates.leaves." + leaf[4:36] for leaf in leaves)]
+    for bad in (batch + "," + cert, cert + "," + cert[:-1] + "e", cert + ",", cert.upper()):
+        assert parse("--certificate-authorizations", bad).returncode == 64
+    assert parse("--certificate-authorizations", batch, flag, grant).returncode == 64
+    print("PASS Linux ordered certificate selection, duplicate record, malformed list and shared limit")
     principal = f"inp-{key}-" + "d" * 64
     ordered = ["bkm-" + "a" * 64, "hst-" + "b" * 64] + [
         f"{kind}-{key}-" + "b" * 64 for kind in ("sub", "prf", "tpf", "tdf", "bdf", "cps", "crt", "inp")]
-    combined = parse(flag, ordered[9], "--certificate-authorization", ordered[8],
+    combined = parse(flag, ordered[9], "--certificate-authorizations", ordered[8],
                      "--compose-authorizations", ordered[7], "--backup-authorizations", ordered[6],
                      "--tunnel-authorizations", ",".join(ordered[4:6]), "--proxy-authorizations", ",".join(ordered[2:4]),
                      "--history-authorization", ordered[1], "--bookmark-authorization", ordered[0])
@@ -73,7 +82,7 @@ echo "$pending_selection"
     for options in [(flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:
         assert parse(flag, principal, *options).returncode == 64
     subscription = f"ins-{key}-" + "e" * 64
-    selected = parse(flag, subscription, "--certificate-authorization", cert)
+    selected = parse(flag, subscription, "--certificate-authorizations", cert)
     assert selected.returncode == 0 and selected.stdout.splitlines() == [
         cert + "," + subscription, f"certificates.leaves.{key},proxy.inbound-subscriptions.{key}"]
     for options in [(flag, principal), (flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:
@@ -81,7 +90,7 @@ echo "$pending_selection"
     assert parse("--proxy-authorizations", subscription).returncode == 64
     print("PASS Linux revoked subscription selection, cross-kind rejection and retention rules")
     draft = f"ind-{key}-" + "e" * 64
-    selected = parse(flag, draft, "--certificate-authorization", cert)
+    selected = parse(flag, draft, "--certificate-authorizations", cert)
     assert selected.returncode == 0 and selected.stdout.splitlines() == [
         cert + "," + draft, f"certificates.leaves.{key},proxy.inbound-drafts.{key}"]
     for options in [(flag, subscription), (flag, principal), (flag, grant), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:
@@ -89,7 +98,7 @@ echo "$pending_selection"
     assert parse("--proxy-authorizations", draft).returncode == 64
     print("PASS Linux disabled draft selection, cross-kind rejection and retention rules")
     retirement = f"inr-{key}-" + "b" * 64
-    selected = parse(flag, retirement, "--certificate-authorization", cert)
+    selected = parse(flag, retirement, "--certificate-authorizations", cert)
     assert selected.returncode == 0 and selected.stdout.splitlines() == [
         cert + "," + retirement, f"certificates.leaves.{key},proxy.inbound-retirement.{key}"]
     for options in [(flag, draft), ("--remove-data",), ("--resume-plan", "uplan-" + key)]:

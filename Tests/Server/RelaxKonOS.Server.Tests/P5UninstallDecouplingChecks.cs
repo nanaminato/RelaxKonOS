@@ -350,12 +350,18 @@ internal static class P5UninstallDecouplingChecks
             (changed[index], changed[index + 1]) = (changed[index + 1], changed[index]);
             TestAssert.Assert(!Accepted(changed), "Coordinator accepted an out-of-order business category.");
         }
-        foreach (var kind in new[] { "prf", "sub", "tdf", "tpf", "bdf", "cps" })
+        foreach (var kind in new[] { "prf", "sub", "tdf", "tpf", "bdf", "cps", "crt" })
             TestAssert.Assert(!Accepted(Code(kind), Code(kind, nonce: 'b')), "Two grants selected the same record.");
-        foreach (var kind in new[] { "dpl", "crt", "inc", "inp", "ins", "ind", "inr" })
+        foreach (var kind in new[] { "dpl", "inc", "inp", "ins", "ind", "inr" })
             TestAssert.Assert(!Accepted(Code(kind), Code(kind, 2)), "Singleton target accepted twice.");
         TestAssert.Assert(Accepted(Code("bdf"), Code("cps", 2), Code("cps"), Code("dpl")) &&
             !Accepted(Code("cps"), Code("dpl"), Code("cps", 2)), "Compose groups must be contiguous.");
+        var leaves = Enumerable.Range(1, 16).Select(i => Code("crt", i)).ToArray();
+        TestAssert.Assert(Accepted(leaves) && !Accepted([..leaves, Code("inc")]) &&
+            Accepted(Code("dpl"), Code("crt", 2), Code("crt"), Code("inp")) &&
+            !Accepted(Code("crt"), Code("inp"), Code("crt", 2)) &&
+            !OfflineBusinessRemoval.ValidSelection(string.Join(",", leaves), false),
+            "Certificate batch order, system mode or shared limit violated.");
         var backups = Enumerable.Range(1, 16).Select(i => Code("bdf", i)).ToArray();
         TestAssert.Assert(Accepted(backups) && !Accepted([..backups, Code("cps")]) &&
             !Accepted(Code("bdf"), Code("cps"), Code("bdf", 2)) &&

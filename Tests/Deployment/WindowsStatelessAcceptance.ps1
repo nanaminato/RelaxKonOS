@@ -3052,9 +3052,9 @@ function Test-InboundCredentialUninstall {
         }
         if ($ExerciseInboundUninstallOnly) {
             $selectedLeaf = Offer-Leaf $free
-            $certificateOptions = @{CertificateAuthorization=$selectedLeaf.authorizationId}
-            Assert-Blocked @{CertificateAuthorization=$stale.authorizationId;InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
-            Assert-Blocked @{CertificateAuthorization=$selectedLeaf.authorizationId;InboundAuthorization=$revoked.authorizationId} 'Business approval or purge blocked.'
+            $certificateOptions = @{CertificateAuthorizations=$selectedLeaf.authorizationId}
+            Assert-Blocked @{CertificateAuthorizations=$stale.authorizationId;InboundAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+            Assert-Blocked @{CertificateAuthorizations=$selectedLeaf.authorizationId;InboundAuthorization=$revoked.authorizationId} 'Business approval or purge blocked.'
             Write-Output 'PASS WindowsSystem changed inbound generation or revoked credential blocked the entire pair'
         }
     } finally { $http.Dispose() }
@@ -3501,8 +3501,8 @@ function Test-CertificateUninstall {
         $accepted = New-Offer
         $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
         Invoke-CertificateFixtureRequest GET $receiptRoute $null 404
-        Assert-Blocked @{CertificateAuthorization=$first.authorizationId} 'Business approval or purge blocked.'
-        Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid certificate approval or uninstall mode.'
+        Assert-Blocked @{CertificateAuthorizations=$first.authorizationId} 'Business approval or purge blocked.'
+        Assert-Blocked @{CertificateAuthorizations=$accepted.authorizationId;RemoveData=$true;ConfirmRemoveData=$true} 'Invalid certificate approval or uninstall mode.'
         Write-Output 'PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged'
     } finally { $http.Dispose() }
 
@@ -3528,8 +3528,8 @@ function Test-CertificateUninstall {
                 $choice.Plan -ceq $accepted.planId -or $choice.Code -ceq $accepted.authorizationId) {
                 throw 'Invalid client certificate selection.'
             }
-            Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
-            Assert-Blocked @{CertificateAuthorization=$choice.Revoked} 'Business approval or purge blocked.'
+            Assert-Blocked @{CertificateAuthorizations=$accepted.authorizationId} 'Business approval or purge blocked.'
+            Assert-Blocked @{CertificateAuthorizations=$choice.Revoked} 'Business approval or purge blocked.'
             $accepted = @{authorizationId=$choice.Code; planId=$choice.Plan}
             $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
             if ($ExerciseCertificateAndroidOnly) {
@@ -3538,7 +3538,7 @@ function Test-CertificateUninstall {
                 Write-Output 'PASS Windows native certificate manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
             }
         }
-        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorization $accepted.authorizationId |
+        $lines = @(& $uninstall @options -ExpectedInstallationId $original[0] -CertificateAuthorizations $accepted.authorizationId |
             Where-Object { "$_" -clike 'uninstall-execution *' })
         Assert-Removed
         if ($lines.Count -ne 1) { throw 'Missing uninstall result.' }
@@ -3569,7 +3569,7 @@ function Test-CertificateUninstall {
     }
     Install-Candidate
     if ((Read-Identity)[0] -cne $original[0]) { throw 'Installation identity changed.' }
-    Assert-Blocked @{CertificateAuthorization=$accepted.authorizationId} 'Business approval or purge blocked.'
+    Assert-Blocked @{CertificateAuthorizations=$accepted.authorizationId} 'Business approval or purge blocked.'
     Assert-TestListener
     $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
     try {

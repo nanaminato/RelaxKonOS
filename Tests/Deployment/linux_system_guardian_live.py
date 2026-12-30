@@ -118,9 +118,9 @@ def remove(*options, expect=0):
         approval = options[options.index("--deployment-authorization") + 1]
         assert "dpl-" not in output
         expected.append(("ProcessExplicitBusinessData", "application-deployments.instances." + approval.split("-")[1]))
-    if "--certificate-authorization" in options:
-        approval = options[options.index("--certificate-authorization") + 1]
-        expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
+    if "--certificate-authorizations" in options:
+        for approval in options[options.index("--certificate-authorizations") + 1].split(","):
+            expected.append(("ProcessExplicitBusinessData", "certificates.leaves." + approval.split("-")[1]))
         assert "crt-" not in output
     if "--inbound-authorization" in options:
         approval = options[options.index("--inbound-authorization") + 1]
@@ -689,8 +689,8 @@ if certificate_removal:
             print('PASS LinuxSystem inbound', kind, 'handoff and previous grant refusal')
         certificate = []
         if not client.exists():
-            certificate = ['--certificate-authorization', approved['certificate']['authorizationId']]
-            remove('--certificate-authorization', approved['stale'], option, approved['grant'], expect=66)
+            certificate = ['--certificate-authorizations', approved['certificate']['authorizationId']]
+            remove('--certificate-authorizations', approved['stale'], option, approved['grant'], expect=66)
             remove(*certificate, option, approved['revoked'], expect=66)
             print('PASS LinuxSystem changed inbound generation or revoked credential blocked the entire pair')
         remove(option, approved['revoked'], expect=66)
@@ -794,7 +794,7 @@ if certificate_removal:
         exercise('--certificate-handoff')
         control = Path('/opt/leaf-control')
         approved = json.loads(control.read_bytes())
-        option = '--certificate-authorization'
+        option = '--certificate-authorizations'
         clients = Path('/opt/test-certificate-client')
         if clients.is_file():
             kind = clients.read_text()

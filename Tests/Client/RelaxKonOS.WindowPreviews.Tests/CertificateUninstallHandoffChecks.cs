@@ -117,7 +117,7 @@ internal static class CertificateUninstallHandoffChecks
                 host.UpdateLayout();
                 var view = (Control)windows.Windows.Single(w => w.IsModalDialog).View.Content!;
                 var texts = view.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).ToArray();
-                if (!texts.Any(t => t?.Contains("--certificate-authorization") == true && t.Contains("-CertificateAuthorization")) ||
+                if (!texts.Any(t => t?.Contains("--certificate-authorizations") == true && t.Contains("-CertificateAuthorizations")) ||
                     !texts.Any(t => t?.Contains(plan!) == true && t.Contains(id.ToString("D")))) return stage;
                 stage++;
                 var field = view.GetVisualDescendants().OfType<SelectableTextBlock>().Single();

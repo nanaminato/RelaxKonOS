@@ -13,7 +13,7 @@ param(
     [string] $BackupAuthorizations = '',
     [string] $ComposeAuthorizations = '',
     [string] $DeploymentAuthorization = '',
-    [string] $CertificateAuthorization = '',
+    [string] $CertificateAuthorizations = '',
     [string] $InboundAuthorization = '',
     [string] $NginxRetentionAuthorization = '',
     [ValidatePattern('\Abkm-[0-9a-f]{64}\z')][string] $BookmarkAuthorization,
@@ -117,13 +117,17 @@ if ($DeploymentAuthorization) {
     $businessTargets += 'application-deployments.instances.' + $DeploymentAuthorization.Substring(4,32)
     $approvalIds += $DeploymentAuthorization
 }
-if ($CertificateAuthorization) {
+if ($CertificateAuthorizations) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
-        $CertificateAuthorization -cnotmatch '\Acrt-[0-9a-f]{32}-[0-9a-f]{64}\z') {
+        $CertificateAuthorizations -cnotmatch '\Acrt-[0-9a-f]{32}-[0-9a-f]{64}(,crt-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid certificate approval or uninstall mode.'
     }
-    $businessTargets += 'certificates.leaves.' + $CertificateAuthorization.Substring(4,32)
-    $approvalIds += $CertificateAuthorization
+    foreach ($approval in ($CertificateAuthorizations -split ',')) {
+        $target = 'certificates.leaves.' + $approval.Substring(4,32)
+        if ($target -cin $businessTargets) { throw 'Duplicate certificate.' }
+        $businessTargets += $target
+        $approvalIds += $approval
+    }
 }
 if ($InboundAuthorization) {
     if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
@@ -188,7 +192,7 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     $elevationArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Argument $PSCommandPath), '-Language', $Language,
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
-    if ($CertificateAuthorization) { $elevationArguments += @('-CertificateAuthorization', $CertificateAuthorization) }
+    if ($CertificateAuthorizations) { $elevationArguments += @('-CertificateAuthorizations', $CertificateAuthorizations) }
     if ($NginxRetentionAuthorization) { $elevationArguments += @('-NginxRetentionAuthorization', $NginxRetentionAuthorization) }
     if ($InboundAuthorization) { $elevationArguments += @('-InboundAuthorization', $InboundAuthorization) }
     if ($DeploymentAuthorization) { $elevationArguments += @('-DeploymentAuthorization', $DeploymentAuthorization) }

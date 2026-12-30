@@ -54,7 +54,7 @@ internal fun CertificateUninstallDialogs(model: CertificatesViewModel, owner: ap
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(grant.review.plan)
                     Text(stringResource(R.string.certificates_uninstall_instructions, expires))
-                    Text("Linux    --certificate-authorization\nWindows    -CertificateAuthorization", fontFamily = FontFamily.Monospace)
+                    Text("Linux    --certificate-authorizations\nWindows    -CertificateAuthorizations", fontFamily = FontFamily.Monospace)
                     TextButton(onClick = { reveal = !reveal }) {
                         Text(stringResource(if (reveal) R.string.certificates_uninstall_hide else R.string.certificates_uninstall_reveal))
                     }

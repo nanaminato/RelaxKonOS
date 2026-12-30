@@ -143,7 +143,7 @@ Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核
 
 Linux 系统版使用 `--tunnel-authorizations "$codes"`，Windows 系统版使用 `-TunnelAuthorizations $codes`。在桌面隧道管理器或 [Android 隧道详情](../Client/RelaxKonOS.Client.Android/docs/features/Tunnels.md#在系统版-server-卸载时删除一条记录)中选择“卸载时删除…”，确认后显示整串授权码。保持窗口打开直到交接完成。也可以通过[隧道管理接口](../docs/applications/RelaxKonOS.FRP_Integration.Implementation.md#平台卸载时处理隧道记录)逐项授权。用英文逗号连接同一主机的授权码，避免写入文件、历史记录或日志。仅在可信的本机使用，其他具备权限的用户可能看到进程参数。
 
-两种系统版按书签、历史、出站代理、隧道、定义备份、Compose 项目源文件、模板实例、证书、入站目标的顺序执行。Windows 系统版最后还可处理单个 Nginx 保留目录。书签和历史各占一项，其余类别合计最多 16 项。出站代理与隧道各自按传入顺序逐项提交。同一记录不能重复选择。核对 `tunnels.definitions.<记录ID>` 和 `tunnels.profiles.<记录ID>`，记录 ID 是 32 位小写十六进制。保留数据时也会删除明确选择的记录。含定义的档案不能与其定义一并删除。未选档案、定义、令牌或绑定仍会阻止清空。清空前先处理保留项，重新读取档案并授权。
+两种系统版按书签、历史、出站代理、隧道、定义备份、Compose 项目源文件、模板实例、证书、入站目标的顺序执行。Windows 系统版最后还可处理单个 Nginx 保留目录。书签和历史各占一项，其余类别合计最多 16 项。出站代理、隧道、定义备份、Compose 源文件和证书各自按传入顺序逐项提交。同一记录不能重复选择。核对 `tunnels.definitions.<记录ID>` 和 `tunnels.profiles.<记录ID>`，记录 ID 是 32 位小写十六进制。保留数据时也会删除明确选择的记录。含定义的档案不能与其定义一并删除。未选档案、定义、令牌或绑定仍会阻止清空。清空前先处理保留项，重新读取档案并授权。
 
 ### 随卸载销毁一个已保留的模板实例
 
@@ -522,7 +522,7 @@ Linux 个人版使用[个人版验收脚本](../Tests/Deployment/linux_user_stat
 
 两种系统版可在保留数据卸载时通过[入站凭据评审与授权](../docs/applications/RelaxKonOS.ProxyServer.Design.md#停服后的单条入站凭据交接)移除一条已停用且没有发布、回滚或有效订阅引用的凭据。也可选择一条[无凭据的代理用户记录](../docs/applications/RelaxKonOS.ProxyServer.Design.md#停服后的单条代理用户交接)、一条[已撤销的入站订阅](../docs/applications/RelaxKonOS.ProxyServer.Design.md#单条已撤销入站订阅的移除)或一条[已禁用且无引用的入站草稿](../docs/applications/RelaxKonOS.ProxyServer.Design.md#停服后的单条入站草稿交接)。也可使用[空账本的卸载专用评审](../docs/applications/RelaxKonOS.ProxyServer.Design.md#空入站账本的处置)封存回执并处置空账本。五类共用一个授权位置，最近的授权生效。Linux 传入 `--inbound-authorization <authorizationId>`，Windows 传入 `-InboundAuthorization <authorizationId>`。这一项排在证书之后，与其他记录共享 16 项上限。禁止与清空数据或恢复计划组合。核对第 6 阶段的凭据目标 `proxy.inbound.<32 位 ID>`、代理用户目标 `proxy.principals.<32 位 ID>`、订阅目标 `proxy.inbound-subscriptions.<32 位 ID>`、草稿目标 `proxy.inbound-drafts.<32 位 ID>` 或空账本目标 `proxy.inbound-retirement.<计划号中的 32 位 ID>`，并核对重装后的对应计划回执。不要把一次性授权写入日志。
 
-两种系统版通过[单张证书卸载评审](../docs/applications/RelaxKonOS.CertificateManager.md#系统版卸载时选择一张证书)取得一次性授权后，Linux 传入 `--certificate-authorization <authorizationId>`，Windows 传入 `-CertificateAuthorization <authorizationId>`。仅支持保留数据卸载，不与清空或续跑合并。与其他记录共享 16 项上限，证书在 Compose 之后处理。仅在受控终端传递授权，避免记录参数。第 6 阶段报告材料移除结果不确定时，须先检查文件与回执。
+两种系统版通过[单张证书卸载评审](../docs/applications/RelaxKonOS.CertificateManager.md#系统版卸载时选择一张证书)取得一次性授权后，Linux 传入 `--certificate-authorizations <id[,id...]>`，Windows 传入 `-CertificateAuthorizations <id[,id...]>`。每张叶证书单独授权，按执行顺序用半角逗号连接，不重复选择同一证书。仅支持保留数据卸载，不与清空或续跑合并。每张证书各占一项，与其他记录共享 16 项上限。证书在模板实例之后、入站目标之前处理。仅在受控终端传递授权，避免记录参数。第 6 阶段报告材料移除结果不确定时，须先检查文件与回执。
 
 组合授权时先确认入站草稿、当前发布、回滚版本和待发布配置均未引用所选证书。删除凭据不解除证书引用。签发证书授权后若编辑过入站账本，须重新评审。任一授权在停服前失效都会阻止整份请求。停服后按目标分别提交，第 6 阶段先处理证书，再处理凭据，后项失败不会撤销前项。重装后按两个业务计划号分别核对回执。
 
