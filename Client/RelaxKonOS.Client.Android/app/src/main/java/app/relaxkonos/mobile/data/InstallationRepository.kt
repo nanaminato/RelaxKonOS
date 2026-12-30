@@ -6,6 +6,8 @@ import app.relaxkonos.mobile.core.net.*
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -127,7 +129,7 @@ class InstallationRepository(
     }
 
     private suspend fun lookupOperation(owner: SessionState.Active, id: String): ApiResult<InstallationOperation> {
-        val canonical = InstallationRoutes.canonicalId(id)
+        val canonical = InstallationRoutes.operationId(id)
         val result = read(owner) { url, token -> gateway.installation(url, token, canonical) }
         return if (result is ApiResult.Success &&
             (result.value.operationId != canonical || !matchesLocalIdentity(owner, result.value))) ApiResult.Transport(null) else result
@@ -161,8 +163,17 @@ class InstallationRepository(
         }.forEach { verify(owner); journal.complete(it) }
     }
 
-    suspend fun operation(owner: SessionState.Active, id: String): ApiResult<InstallationOperation> =
-        lookupOperation(owner, id).also { if (it is ApiResult.Success) retainObservation(owner, it.value) }
+    /** A persisted reference carries a service. A live page also knows the original action. */
+    suspend fun operation(owner: SessionState.Active, id: String, service: InstallationService,
+        kind: InstallationKind?): ApiResult<InstallationOperation> {
+        val result = lookupOperation(owner, id)
+        if (result is ApiResult.Success) {
+            if (result.value.service != service || kind != null && result.value.kind != kind)
+                return ApiResult.Transport(null)
+            retainObservation(owner, result.value)
+        }
+        return result
+    }
 
     /** Validate the caller's service and action scope before publishing or resolving a receipt. */
     suspend fun recoverById(owner: SessionState.Active, id: String, expectedService: InstallationService?,
@@ -204,10 +215,13 @@ class InstallationRepository(
         }
     }
 
-    suspend fun active(owner: SessionState.Active, service: InstallationService): ApiResult<InstallationOperation?> {
+    suspend fun active(owner: SessionState.Active, service: InstallationService,
+        previous: InstallationOperation? = null): ApiResult<InstallationOperation?> {
         return read(owner) { url, token -> gateway.activeInstallation(url, token, service) }.let { result ->
             if (result is ApiResult.Success && result.value != null) {
-                if (result.value.service != service || !result.value.state.active || !matchesLocalIdentity(owner, result.value)) return ApiResult.Transport("Invalid active installation response.")
+                if (result.value.service != service || !result.value.state.active ||
+                    previous != null && previous.operationId == result.value.operationId && previous.kind != result.value.kind ||
+                    !matchesLocalIdentity(owner, result.value)) return ApiResult.Transport("Invalid active installation response.")
                 record(owner, result.value)
             }
             result
@@ -226,12 +240,18 @@ class InstallationRepository(
     }
 
     /** The returned operation may still be running. Callers must query it until a real terminal state. */
-    suspend fun cancel(owner: SessionState.Active, id: String): ApiResult<InstallationOperation> = mutations.withLock {
-        val operationId = InstallationRoutes.canonicalId(id)
+    suspend fun cancel(owner: SessionState.Active, reviewed: InstallationOperation): ApiResult<InstallationOperation> = mutations.withLock {
+        verify(owner)
+        if (!owner.privilegedOperations || reviewed.service.capability !in owner.capabilities ||
+            !reviewed.state.active || !reviewed.cancellable || !matchesLocalIdentity(owner, reviewed))
+            return@withLock ApiResult.Transport(null)
+        val operationId = InstallationRoutes.operationId(reviewed.operationId)
         val key = UUID.nameUUIDFromBytes("installation-cancel:${owner.serviceId}:${owner.userName}:$operationId".toByteArray(Charsets.UTF_8)).toString()
         read(owner) { url, token -> gateway.cancelInstallation(url, token, operationId, key) }.let { result ->
             if (result is ApiResult.Success) {
-                if (result.value.operationId != InstallationRoutes.canonicalId(id)) return@withLock ApiResult.Transport("Installation ID mismatch.")
+                if (result.value.operationId != operationId || result.value.service != reviewed.service ||
+                    result.value.kind != reviewed.kind || !matchesLocalIdentity(owner, result.value))
+                    return@withLock ApiResult.Transport(null)
                 record(owner, result.value)
             }
             result
@@ -264,6 +284,7 @@ class InstallationRepository(
     private suspend fun <T> read(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
         verify(owner)
         val result = session.authenticated { url, token -> verify(owner); call(url, token) }
+        currentCoroutineContext().ensureActive()
         verify(owner)
         return result
     }

@@ -92,11 +92,11 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
                 else state = state.copy(installationVerified = false)
                 return@work
             }
-            val active = installations.active(owner, InstallationService.Smb); verify(owner)
+            val active = installations.active(owner, InstallationService.Smb, state.installation); verify(owner)
             if (active is ApiResult.Success && active.value != null) installResult(owner, ApiResult.Success(active.value))
             else if (active is ApiResult.Success) {
                 val id = state.installation?.operationId ?: operationIndex.forOwner(owner).firstOrNull { it.domain == OperationDomain.Installation && it.resourceId == InstallationService.Smb.name }?.operationId
-                if (id != null) installResult(owner, installations.operation(owner, id))
+                if (id != null) installResult(owner, installations.operation(owner, id, InstallationService.Smb, state.installation?.kind))
             } else state = state.copy(installationVerified = false)
         }
     }
@@ -196,13 +196,13 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
         }
         job?.invokeOnCompletion { password?.fill('\u0000') }
     }
-    fun pollInstall() = work { owner -> state.installation?.operationId?.let { installResult(owner, installations.operation(owner, it)) } }
+    fun pollInstall() = work { owner -> state.installation?.let { installResult(owner, installations.operation(owner, it.operationId, InstallationService.Smb, it.kind)) } }
     fun cancelInstall(review: SmbInstallationCancellation) {
         if (installationCancellation !== review) return
         withdrawInstallationCancellation()
         if (session.state.value !== review.owner || state.owner !== review.owner || !state.installationVerified ||
             state.installation != review.operation || !review.operation.state.active || !review.operation.cancellable) return
-        work { owner -> installResult(owner, installations.cancel(owner, review.operation.operationId)) }
+        work { owner -> installResult(owner, installations.cancel(owner, review.operation)) }
     }
     fun recoverInstall(id: String, identified: Boolean) = work { owner ->
         val pending = installations.pending(owner).firstOrNull { it.service == InstallationService.Smb }

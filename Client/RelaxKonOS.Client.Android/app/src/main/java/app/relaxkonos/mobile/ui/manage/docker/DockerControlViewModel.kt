@@ -78,7 +78,7 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
     fun dismissRecovery(form: DockerRecoveryForm) { if (ownsRecovery(form)) recoveryForm = null }
     fun submitRecovery(form: DockerRecoveryForm, draft: DockerRecoveryDraft) {
         if (!ownsRecovery(form) || form.draft !== draft || form.pending != null && !draft.identified) return
-        val id = runCatching { InstallationRoutes.canonicalId(draft.id.trim()) }.getOrNull() ?: return
+        val id = runCatching { InstallationRoutes.operationId(draft.id.trim()) }.getOrNull() ?: return
         recoveryForm = null
         work { owner ->
             if (owner !== form.owner) return@work
@@ -158,13 +158,13 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
                 else state = state.installationLookupFailure(known.operationId, result)
                 return@work
             }
-            val active = installations.active(owner, InstallationService.Docker); verify(owner)
+            val active = installations.active(owner, InstallationService.Docker, state.installation); verify(owner)
             if (active is ApiResult.Success && active.value != null) installResult(owner, ApiResult.Success(active.value), observing = true)
             else if (active is ApiResult.Success) {
                 val id = state.installation?.operationId ?: operationIndex.forOwner(owner).firstOrNull {
                     it.domain == OperationDomain.Installation && it.resourceId == InstallationService.Docker.name }?.operationId
                 if (id != null) {
-                    val result = installations.operation(owner, id); verify(owner)
+                    val result = installations.operation(owner, id, InstallationService.Docker, state.installation?.kind); verify(owner)
                     if (result is ApiResult.Success) installResult(owner, result, observing = true)
                     else state = state.installationLookupFailure(id, result)
                 }
@@ -194,7 +194,7 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
     fun accept(pending: PendingDockerControl) = work { owner ->
         val result = control.acceptFacts(owner, pending); verify(owner); showFacts(owner, result)
     }
-    fun pollInstall() = work { owner -> state.installation?.operationId?.let { installResult(owner, installations.operation(owner, it)) } }
+    fun pollInstall() = work { owner -> state.installation?.let { installResult(owner, installations.operation(owner, it.operationId, InstallationService.Docker, it.kind)) } }
     private fun canCancelInstallation(expectedOwner: SessionState.Active, operation: InstallationOperation): Boolean =
         state.owner === expectedOwner && session.state.value === expectedOwner && expectedOwner.privilegedOperations &&
             state.installationVerified && state.installation == operation && operation.state.active && operation.cancellable
@@ -204,7 +204,7 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
         if (state.busy || !canCancelInstallation(review.owner, review.operation)) return
         work { owner ->
             if (!canCancelInstallation(review.owner, review.operation)) return@work
-            installResult(owner, installations.cancel(owner, review.operation.operationId))
+            installResult(owner, installations.cancel(owner, review.operation))
         }
     }
     private suspend fun installResult(owner: SessionState.Active, result: ApiResult<InstallationOperation>, observing: Boolean = false) {

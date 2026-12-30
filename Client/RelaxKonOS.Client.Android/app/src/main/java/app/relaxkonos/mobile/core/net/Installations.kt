@@ -124,7 +124,7 @@ data class ComponentMaintenanceInstallationRequest(
 object InstallationRoutes {
     const val ROOT = "/api/v1.0/installations"
     fun start(service: InstallationService, kind: InstallationKind) = "$ROOT/${service.name}/${kind.name}"
-    fun operation(id: String) = "$ROOT/${canonicalId(id)}"
+    fun operation(id: String) = "$ROOT/${operationId(id)}"
     fun cancel(id: String) = "${operation(id)}/cancel"
     fun active(service: InstallationService) = "$ROOT/active?service=${service.name}"
     fun fileReference(service: InstallationService) = "$ROOT/${service.name}/file-reference"
@@ -132,6 +132,9 @@ object InstallationRoutes {
     internal fun canonicalId(id: String): String {
         require(id.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")))
         return UUID.fromString(id).toString()
+    }
+    internal fun operationId(id: String) = canonicalId(id).also {
+        require(it != "00000000-0000-0000-0000-000000000000")
     }
 }
 
@@ -178,7 +181,7 @@ internal object InstallationWire {
 
     fun operation(payload: String): InstallationOperation = JSONObject(payload).let { json ->
         InstallationOperation(
-            InstallationRoutes.canonicalId(json.getString("operationId")),
+            InstallationRoutes.operationId(json.getString("operationId")),
             InstallationService.entries.single { it.wire == json.getString("service") },
             InstallationKind.entries.single { it.wire == json.getString("kind") },
             InstallationState.entries.single { it.wire == json.getString("state") },

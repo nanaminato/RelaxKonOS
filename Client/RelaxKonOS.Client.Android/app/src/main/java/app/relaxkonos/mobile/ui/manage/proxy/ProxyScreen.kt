@@ -346,7 +346,7 @@ WorkspaceSection(section == "profiles") {
                     } }
                 }
             } }, confirmButton = { key(interactionVersion, draft) {
-                Button(enabled = !state.busy && resumed && runCatching { InstallationRoutes.canonicalId(draft.id.trim()) }.isSuccess &&
+                Button(enabled = !state.busy && resumed && runCatching { InstallationRoutes.operationId(draft.id.trim()) }.isSuccess &&
                     (form.pending == null || draft.identified), onClick = { model.submitRecovery(form, interactionVersion, draft) }) { ActionLabel(R.string.common_refresh) }
             } }, dismissButton = { key(interactionVersion) {
                 TextButton(onClick = { model.dismissRecovery(form, interactionVersion) }) { Text(stringResource(R.string.common_cancel)) }

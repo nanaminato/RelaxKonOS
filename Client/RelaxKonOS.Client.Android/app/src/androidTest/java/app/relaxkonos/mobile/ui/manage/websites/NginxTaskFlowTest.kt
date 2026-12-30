@@ -39,6 +39,7 @@ class NginxTaskFlowTest {
     private val install = InstallationOperation("44444444-4444-4444-4444-444444444444", InstallationService.Nginx,
         InstallationKind.Install, InstallationState.Running, InstallationStage.Downloading, 20, null, 1, 1, null, true)
     private var current = install
+    private var cancellationReply: InstallationOperation? = null
     private val web = WebServerOperation("55555555-5555-5555-5555-555555555555", "review-instance", "start",
         WebServerOperationState.Running, "starting", "", null, 1, null)
     private val sent = mutableListOf<String>()
@@ -137,7 +138,8 @@ class NginxTaskFlowTest {
                 pollClockTimes += rule.mainClock.currentTime; reads++; return ApiResult.Success(web)
             }
             override suspend fun cancelInstallation(serverUrl: String, accessToken: String, operationId: String, idempotencyKey: String): ApiResult<InstallationOperation> {
-                sent += operationId; return ApiResult.Transport(null)
+                sent += operationId
+                return cancellationReply?.let { ApiResult.Success(it) } ?: ApiResult.Transport(null)
             }
             override suspend fun cancelWebServerOperation(serverUrl: String, accessToken: String, operationId: String, idempotencyKey: String): ApiResult<WebServerOperation> {
                 sent += operationId; return ApiResult.Transport(null)
@@ -269,6 +271,34 @@ class NginxTaskFlowTest {
             assertEquals(web.operationId, model.state.operation?.operationId)
             assertTrue(operationReads > 0)
             assertTrue(sent.isEmpty())
+        }
+    }
+
+    @Test fun mismatchedCancelAndPollDoNotReplaceTheReviewedInstallation() {
+        start()
+        requestButton().performScrollTo().performClick()
+        rule.onNodeWithText(install.operationId).assertIsDisplayed()
+        rule.runOnIdle { cancellationReply = install.copy(kind = InstallationKind.Repair) }
+        rule.onNode(hasText(text(R.string.operations_request_cancel)) and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(5_000) { sent.size == 1 && !model.state.busy }
+        rule.runOnIdle {
+            assertEquals(install, model.state.installation)
+            assertFalse(model.state.installationVerified)
+            assertTrue(model.state.uncertain)
+            current = install.copy(service = InstallationService.Frp)
+            model.pollInstallation()
+        }
+        rule.waitUntil(5_000) { !model.state.busy }
+        rule.runOnIdle {
+            assertEquals(install, model.state.installation)
+            assertFalse(model.state.installationVerified)
+            current = install
+            model.pollInstallation()
+        }
+        rule.waitUntil(5_000) { !model.state.busy && model.state.installationVerified }
+        rule.runOnIdle {
+            assertEquals(install, model.state.installation)
+            assertEquals(listOf(install.operationId), sent)
         }
     }
 

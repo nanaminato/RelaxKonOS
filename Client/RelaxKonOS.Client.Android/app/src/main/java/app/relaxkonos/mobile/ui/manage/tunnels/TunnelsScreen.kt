@@ -231,7 +231,7 @@ WorkspaceSection(section in setOf("profiles", "logs")) {
         Text(stringResource(R.string.tunnels_install_recover_note))
         if (state.pendingInstallation) TunnelCheck(originalIdentified, !state.busy, R.string.tunnels_install_identify) { originalIdentified = it }
         OutlinedTextField(operationId, { operationId = it }, singleLine = true, label = { Text(stringResource(R.string.certificates_operation_id)) })
-    } }, confirmButton = { Button(enabled = !state.busy && (!state.pendingInstallation || originalIdentified) && runCatching { InstallationRoutes.canonicalId(operationId.trim()) }.isSuccess,
+    } }, confirmButton = { Button(enabled = !state.busy && (!state.pendingInstallation || originalIdentified) && runCatching { InstallationRoutes.operationId(operationId.trim()) }.isSuccess,
         onClick = { model.recoverInstall(operationId, originalIdentified); recover = false }) { ActionLabel(R.string.common_refresh) } }, dismissButton = { TextButton(onClick = { recover = false }) { Text(stringResource(R.string.common_cancel)) } })
     cancellation?.let { review -> AlertDialog(onDismissRequest = model::dismissInstallationCancellation,
         title = { Text(stringResource(R.string.tunnels_confirm)) },

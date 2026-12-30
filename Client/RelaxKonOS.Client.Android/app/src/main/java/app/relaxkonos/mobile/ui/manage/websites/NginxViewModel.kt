@@ -64,7 +64,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
             is NginxCancellation.Web -> webMutation { active -> webServers.cancel(active, review.id) }
             is NginxCancellation.Installation -> work { active ->
                 state = state.copy(installationVerified = false)
-                val result = installations.cancel(active, review.id)
+                val result = installations.cancel(active, review.operation)
                 verify(active); failure(result)
                 if (result is ApiResult.Success) {
                     state = state.copy(installation = result.value, installationVerified = true)
@@ -113,11 +113,11 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
             if (server.canTestConfiguration) (webPublishing.configTest(active, server.id) as? ApiResult.Success)?.value?.let { tests[server.id] = it }
         }
         val certificates = if (ServerCapabilities.CERTIFICATES in active.capabilities) webPublishing.certificates(active) else null
-        var installation = if (active.privilegedOperations) installations.active(active, InstallationService.Nginx) else null
+        var installation = if (active.privilegedOperations) installations.active(active, InstallationService.Nginx, state.installation) else null
         if (installation is ApiResult.Success && installation.value == null) {
             val knownId = state.installation?.operationId ?: operationIndex.forOwner(active)
                 .firstOrNull { it.domain == OperationDomain.Installation && it.resourceId == InstallationService.Nginx.name }?.operationId
-            if (knownId != null) installation = installations.operation(active, knownId)
+            if (knownId != null) installation = installations.operation(active, knownId, InstallationService.Nginx, state.installation?.kind)
         }
         // Refresh existing IDs too: the operation center may have observed completion while this
         // ViewModel still holds the original queued/running response.
@@ -308,7 +308,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
         }
         state.installation?.takeIf { it.state.active }?.let { operation ->
             state = state.copy(installationVerified = false)
-            val result = installations.operation(active, operation.operationId)
+            val result = installations.operation(active, operation.operationId, InstallationService.Nginx, operation.kind)
             verify(active); failure(result)
             if (result !is ApiResult.Success && failed == null) failed = result
             if (result is ApiResult.Success) {
@@ -327,7 +327,8 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
     fun pollWeb() = webMutation { active -> webServers.operation(active, requireNotNull(state.operation).operationId) }
     fun pollInstallation() = work { active ->
         state = state.copy(installationVerified = false)
-        val result = installations.operation(active, requireNotNull(state.installation).operationId)
+        val original = requireNotNull(state.installation)
+        val result = installations.operation(active, original.operationId, InstallationService.Nginx, original.kind)
         verify(active); failure(result)
         if (result is ApiResult.Success) {
             state = state.copy(installation = result.value, installationVerified = true)

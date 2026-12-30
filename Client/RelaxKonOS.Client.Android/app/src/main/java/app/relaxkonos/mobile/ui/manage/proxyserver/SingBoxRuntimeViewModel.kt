@@ -65,11 +65,12 @@ internal class SingBoxRuntimeViewModel(private val session: AuthSession, private
         sources = call(active, "GET", ManagedRuntimeRoutes.SOURCES)?.let { ManagedRuntimeWire.sources(it, "sing-box") }.orEmpty()
         recovery = call(active, "GET", ManagedRuntimeRoutes.recovery("sing-box"))
         pending = installations.pending(active).any { it.service == InstallationService.SingBox }
-        val result = installations.active(active, InstallationService.SingBox); verify(active)
+        val result = installations.active(active, InstallationService.SingBox, operation); verify(active)
         if (result is ApiResult.Success) {
             result.value?.let { require(it.service == InstallationService.SingBox); operation = it; operationVerified = true }
             if (result.value == null && operation?.state?.active == true) {
-                val receipt = installations.operation(active, requireNotNull(operation).operationId); verify(active)
+                val original = requireNotNull(operation)
+                val receipt = installations.operation(active, original.operationId, InstallationService.SingBox, original.kind); verify(active)
                 if (receipt is ApiResult.Success) { require(receipt.value.service == InstallationService.SingBox); operation = receipt.value; operationVerified = true }
                 else { installation = null; problems = problems + "installation.recovery_unknown" }
             } else if (result.value == null) operationVerified = operation != null
@@ -126,7 +127,7 @@ internal class SingBoxRuntimeViewModel(private val session: AuthSession, private
     fun observe() = work { active ->
         val current = operation ?: return@work
         operationVerified = false
-        val result = installations.operation(active, current.operationId); verify(active)
+        val result = installations.operation(active, current.operationId, InstallationService.SingBox, current.kind); verify(active)
         if (result is ApiResult.Success) {
             require(result.value.service == InstallationService.SingBox); operation = result.value; operationVerified = true
             if (!result.value.state.active) load(active)
@@ -135,7 +136,7 @@ internal class SingBoxRuntimeViewModel(private val session: AuthSession, private
     fun cancel(review: InstallationOperation) = work { active ->
         require(active.privilegedOperations && operationVerified && operation == review && review.state.active && review.cancellable)
         operationVerified = false
-        val result = installations.cancel(active, review.operationId); verify(active)
+        val result = installations.cancel(active, review); verify(active)
         if (result is ApiResult.Success) { require(result.value.service == InstallationService.SingBox); operation = result.value; operationVerified = true }
         else problems = listOf("installation.recovery_unknown")
     }

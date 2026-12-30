@@ -86,7 +86,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     }
     fun submitRecovery(form: ProxyRecoveryForm, version: Long, draft: ProxyRecoveryDraft) {
         if (!ownsRecovery(form, version) || form.draft !== draft || form.pending != null && !draft.identified) return
-        val id = runCatching { InstallationRoutes.canonicalId(draft.id.trim()) }.getOrNull() ?: return
+        val id = runCatching { InstallationRoutes.operationId(draft.id.trim()) }.getOrNull() ?: return
         recoveryForm = null
         if (form.installation) recoverInstall(form, id) else recoverOperation(id)
     }
@@ -145,7 +145,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
                         installationVerified = if (installation != null) false else state.installationVerified)
                     val operationResponse = operation?.let { repository.operation(current, it.operationId) }
                     if (operationResponse != null) operationResult(current, operationResponse)
-                    val installationResponse = installation?.let { installations.operation(current, it.operationId) }
+                    val installationResponse = installation?.let { installations.operation(current, it.operationId, InstallationService.Mihomo, it.kind) }
                     if (installationResponse != null) installationResult(current, installationResponse)
                     if (operationResponse is ApiResult.Success && !operationResponse.value.state.active &&
                         !(installationResponse is ApiResult.Success && !installationResponse.value.state.active)) load(current)
@@ -211,12 +211,12 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
         val id = operationIndex.forOwner(active).firstOrNull { it.domain == OperationDomain.Proxy }?.operationId ?: state.operation?.operationId
         if (id != null) operationResult(active, repository.operation(active, id))
         if (active.privilegedOperations) {
-            val result = installations.active(active, InstallationService.Mihomo); verify(active)
+            val result = installations.active(active, InstallationService.Mihomo, state.installation); verify(active)
             if (result is ApiResult.Success && result.value != null) installationResult(active, ApiResult.Success(result.value))
             else if (result !is ApiResult.Success) { failure(result); state = state.copy(installationVerified = false) }
             else {
                 val old = state.installation?.operationId ?: operationIndex.forOwner(active).firstOrNull { it.domain == OperationDomain.Installation && it.resourceId == InstallationService.Mihomo.name }?.operationId
-                if (old != null) installationResult(active, installations.operation(active, old))
+                if (old != null) installationResult(active, installations.operation(active, old, InstallationService.Mihomo, state.installation?.kind))
             }
         }
     }
@@ -583,7 +583,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     fun pollInstall() = work { active ->
         val id = state.installation?.operationId ?: return@work
         state = state.copy(installationVerified = false)
-        installationResult(active, installations.operation(active, id))
+        installationResult(active, installations.operation(active, id, InstallationService.Mihomo, state.installation?.kind))
     }
     fun cancelInstall(review: ProxyInstallationCancellation) {
         if (!interactionActive || interactionVersion != review.version || installationCancellation !== review) return
@@ -591,7 +591,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
         if (activeSession !== review.owner || owner !== review.owner || !state.installationVerified || state.installation != review.operation) return
         work { active ->
             state = state.copy(installationVerified = false)
-            installationResult(active, installations.cancel(active, review.operation.operationId))
+            installationResult(active, installations.cancel(active, review.operation))
         }
     }
     private suspend fun installationResult(active: SessionState.Active, result: ApiResult<InstallationOperation>) {

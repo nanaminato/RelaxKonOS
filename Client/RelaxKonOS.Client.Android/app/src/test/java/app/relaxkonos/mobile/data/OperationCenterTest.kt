@@ -50,6 +50,29 @@ class OperationCenterTest {
         return session.state.value as SessionState.Active
     }
 
+    @Test fun `installation cancellation needs the same verified reference and action`() = runTest {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
+            it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.WEB_SERVER), privilegedOperations = true))
+        }) }
+        session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
+        val owner = session.state.value as SessionState.Active
+        val original = InstallationOperation(id, InstallationService.Nginx, InstallationKind.Install,
+            InstallationState.Running, InstallationStage.Preparing, null, null, 1L, null, null, true)
+        val item = ObservedOperation(OperationReference(owner.serviceId, owner.userName, OperationDomain.Installation,
+            original.service.name, id, 1L), OperationCheck.Verified, "Nginx", cancellable = true, installation = original)
+        var calls = 0
+        gateway.onCancelInstallation = { _, _ -> calls++; ApiResult.Success(original.copy(kind = InstallationKind.Repair)) }
+        assertTrue(center.cancel(owner, item.copy(installation = null)) is ApiResult.Transport)
+        assertTrue(center.cancel(owner, item.copy(reference = item.reference.copy(operationId = "other"))) is ApiResult.Transport)
+        assertTrue(center.cancel(owner, item.copy(installation = original.copy(service = InstallationService.Smb))) is ApiResult.Transport)
+        assertEquals(0, calls)
+        assertTrue(center.cancel(owner, item) is ApiResult.Transport)
+        assertEquals(1, calls)
+        assertTrue(index.forOwner(owner).isEmpty())
+        gateway.onCancelInstallation = { _, _ -> ApiResult.Success(original.copy(cancellable = false)) }
+        assertTrue(center.cancel(owner, item) is ApiResult.Success)
+    }
+
     @Test fun `certificate cancellation requires the same verified reference and receipt`() = runTest {
         val owner = signIn(ServerCapabilities.CERTIFICATES)
         val original = CertificateWire.operation(CERTIFICATE_OPERATION_JSON)

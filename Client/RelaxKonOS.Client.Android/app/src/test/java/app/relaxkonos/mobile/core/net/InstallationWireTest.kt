@@ -8,6 +8,13 @@ class InstallationWireTest {
     // Verified against InstallationContracts + RelaxKonOsJsonOptions.Default, not enum ToString().
     private val operation = """{"operationId":"00112233-4455-6677-8899-aabbccddeeff","service":"nginx","kind":"install","state":"running","stage":"updatingPackageLists","progress":42,"problemCode":null,"createdAt":"2026-09-30T00:00:00+00:00","startedAt":null,"completedAt":null,"cancellable":true}"""
 
+    @Test fun `empty operation identity cannot be observed or cancelled`() {
+        val empty = "00000000-0000-0000-0000-000000000000"
+        assertTrue(runCatching { InstallationRoutes.cancel(empty) }.isFailure)
+        val reply = JSONObject(operation).put("operationId", empty)
+        assertTrue(runCatching { InstallationWire.operation(reply.toString()) }.isFailure)
+    }
+
     @Test fun `current operation retains stage progress and nullable facts`() {
         val parsed = InstallationWire.operation(operation)
         assertEquals(InstallationService.Nginx, parsed.service)

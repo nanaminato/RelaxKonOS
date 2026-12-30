@@ -218,7 +218,12 @@ class OperationCenter(
                 certificates.cancel(owner, original)
             }
             OperationDomain.WebServer -> webServers.cancel(owner, item.reference.operationId)
-            OperationDomain.Installation -> installations.cancel(owner, item.reference.operationId)
+            OperationDomain.Installation -> {
+                val reviewed = item.installation ?: return ApiResult.Transport(null)
+                if (reviewed.operationId != item.reference.operationId || reviewed.service.name != item.reference.resourceId)
+                    return ApiResult.Transport(null)
+                installations.cancel(owner, reviewed)
+            }
             OperationDomain.Compose -> docker.cancelStackOperation(owner, item.reference.resourceId, item.reference.operationId)
             OperationDomain.Script -> when (val result = scripts.cancel(owner, item.reference.operationId)) {
                 is ApiResult.Success -> if (result.value.success) result else ApiResult.Transport(result.value.problemCode)
@@ -289,11 +294,14 @@ class OperationCenter(
                 is ApiResult.Problem -> unknown(reference, if (result.status == 404) OperationCheck.Missing else OperationCheck.Unavailable)
                 is ApiResult.Transport -> unknown(reference, OperationCheck.Unavailable)
             }
-            OperationDomain.Installation -> when (val result = installations.operation(owner, reference.operationId)) {
-                is ApiResult.Success -> if (result.value.service.name == reference.resourceId)
-                    fromInstallation(owner, result.value) else unknown(reference, OperationCheck.Missing)
-                is ApiResult.Problem -> unknown(reference, if (result.status == 404) OperationCheck.Missing else OperationCheck.Unavailable)
-                is ApiResult.Transport -> unknown(reference, OperationCheck.Unavailable)
+            OperationDomain.Installation -> {
+                val service = InstallationService.entries.singleOrNull { it.name == reference.resourceId }
+                    ?: return unknown(reference, OperationCheck.Unavailable)
+                when (val result = installations.operation(owner, reference.operationId, service, null)) {
+                    is ApiResult.Success -> fromInstallation(owner, result.value)
+                    is ApiResult.Problem -> unknown(reference, if (result.status == 404) OperationCheck.Missing else OperationCheck.Unavailable)
+                    is ApiResult.Transport -> unknown(reference, OperationCheck.Unavailable)
+                }
             }
             OperationDomain.Backup -> when (val result = backups.manifest(owner, reference.operationId)) {
                 is ApiResult.Success -> if (result.value.applicationId == reference.resourceId)

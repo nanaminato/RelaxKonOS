@@ -150,7 +150,7 @@ class InstallationRepositoryTest {
         val pending = journal.begin(owner, InstallationService.Mihomo, InstallationKind.Install, "digest")
         journal.update(pending.copy(attempted = true, operationId = id))
         gateway.onInstallation = { ApiResult.Success(operation.copy(service = InstallationService.Mihomo, state = InstallationState.Succeeded)) }
-        assertTrue(repository.operation(owner, id) is ApiResult.Success)
+        assertTrue(repository.operation(owner, id, InstallationService.Mihomo, InstallationKind.Install) is ApiResult.Success)
         assertTrue(repository.pending(owner).isEmpty())
     }
 
@@ -159,7 +159,7 @@ class InstallationRepositoryTest {
         val pending = journal.begin(owner, InstallationService.Mihomo, InstallationKind.Install, "digest")
         journal.update(pending.copy(attempted = true))
         gateway.onInstallation = { ApiResult.Success(operation.copy(service = InstallationService.Mihomo, state = InstallationState.Succeeded)) }
-        assertTrue(repository.operation(owner, id) is ApiResult.Success)
+        assertTrue(repository.operation(owner, id, InstallationService.Mihomo, InstallationKind.Install) is ApiResult.Success)
         assertEquals(1, repository.pending(owner).size)
         assertTrue(repository.identifyOriginal(owner, repository.pending(owner).single(), id, InstallationKind.entries.toSet()) is ApiResult.Success)
         assertTrue(repository.pending(owner).isEmpty())
@@ -275,11 +275,41 @@ class InstallationRepositoryTest {
         assertTrue(journal.pending(owner).single().attempted)
     }
 
+    @Test fun `poll and cancel require the original ID service and action before recording`() = runTest {
+        val owner = signIn()
+        for (changed in listOf(operation.copy(service = InstallationService.Frp),
+            operation.copy(kind = InstallationKind.Upgrade),
+            operation.copy(operationId = "10112233-4455-6677-8899-aabbccddeeff"))) {
+            gateway.onInstallation = { ApiResult.Success(changed) }
+            gateway.onCancelInstallation = { _, _ -> ApiResult.Success(changed) }
+            assertTrue(repository.operation(owner, id, operation.service, operation.kind) is ApiResult.Transport)
+            assertTrue(repository.cancel(owner, operation) is ApiResult.Transport)
+            assertTrue(index.forOwner(owner).isEmpty())
+        }
+        gateway.onActiveInstallation = { ApiResult.Success(operation.copy(kind = InstallationKind.Repair)) }
+        assertTrue(repository.active(owner, operation.service, operation) is ApiResult.Transport)
+        assertTrue(index.forOwner(owner).isEmpty())
+        val next = operation.copy(operationId = "10112233-4455-6677-8899-aabbccddeeff", kind = InstallationKind.Upgrade)
+        gateway.onActiveInstallation = { ApiResult.Success(next) }
+        assertEquals(ApiResult.Success(next), repository.active(owner, operation.service, operation))
+    }
+
+    @Test fun `terminal withdrawn and conflicting cancel requests never reach the host`() = runTest {
+        val owner = signIn()
+        var calls = 0
+        gateway.onCancelInstallation = { _, _ -> calls++; ApiResult.Success(operation) }
+        assertTrue(repository.cancel(owner, operation.copy(state = InstallationState.Cancelled)) is ApiResult.Transport)
+        assertTrue(repository.cancel(owner, operation.copy(cancellable = false)) is ApiResult.Transport)
+        index.record(owner, OperationDomain.Installation, InstallationService.Frp.name, id)
+        assertTrue(repository.cancel(owner, operation) is ApiResult.Transport)
+        assertEquals(0, calls)
+    }
+
     @Test fun `cancel is idempotent and running response is not reported as cancelled`() = runTest {
         val owner = signIn()
         val keys = mutableListOf<String>()
         gateway.onCancelInstallation = { queried, key -> assertEquals(id, queried); keys += key; ApiResult.Success(operation.copy(cancellable = false)) }
-        repeat(2) { assertEquals(InstallationState.Running, (repository.cancel(owner, id) as ApiResult.Success).value.state) }
+        repeat(2) { assertEquals(InstallationState.Running, (repository.cancel(owner, operation) as ApiResult.Success).value.state) }
         assertEquals(keys[0], keys[1])
     }
 
@@ -305,7 +335,7 @@ class InstallationRepositoryTest {
     @Test fun `wrong operation ID and inactive discovery cannot enter the index`() = runTest {
         val owner = signIn()
         gateway.onInstallation = { ApiResult.Success(operation.copy(operationId = "10112233-4455-6677-8899-aabbccddeeff")) }
-        assertTrue(repository.operation(owner, id) is ApiResult.Transport)
+        assertTrue(repository.operation(owner, id, InstallationService.Nginx, InstallationKind.Install) is ApiResult.Transport)
         gateway.onActiveInstallation = { ApiResult.Success(operation.copy(state = InstallationState.Succeeded)) }
         assertTrue(repository.active(owner, InstallationService.Nginx) is ApiResult.Transport)
         assertTrue(index.forOwner(owner).isEmpty())

@@ -78,14 +78,14 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         state = state.copy(installationVerified = false)
         load(active)
         if (active.privilegedOperations) {
-            val result = installations.active(active, InstallationService.Frp); verify(active)
+            val result = installations.active(active, InstallationService.Frp, state.installation); verify(active)
             if (result is ApiResult.Success && result.value != null) state = state.copy(installation = result.value, installationVerified = true)
             else if (result !is ApiResult.Success) { state = state.copy(installationVerified = false); failure(result) }
             else {
                 val id = state.installation?.operationId ?: operationIndex.forOwner(active).firstOrNull {
                     it.domain == OperationDomain.Installation && it.resourceId == InstallationService.Frp.name
                 }?.operationId
-                if (id != null) installationResult(active, installations.operation(active, id))
+                if (id != null) installationResult(active, installations.operation(active, id, InstallationService.Frp, state.installation?.kind))
             }
         }
     }
@@ -297,7 +297,7 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
     fun pollInstall() = work { active ->
         val id = state.installation?.operationId ?: return@work
         state = state.copy(installationVerified = false, uncertain = true)
-        installationResult(active, installations.operation(active, id))
+        installationResult(active, installations.operation(active, id, InstallationService.Frp, state.installation?.kind))
     }
     fun cancelInstall(review: TunnelInstallationCancellation) {
         if (installationCancellation !== review) return
@@ -305,7 +305,7 @@ internal class TunnelsViewModel(private val session: AuthSession, private val tu
         if (activeSession !== review.owner || owner !== review.owner || !state.installationVerified || state.installation != review.operation) return
         work { active ->
             state = state.copy(installationVerified = false, uncertain = true)
-            installationResult(active, installations.cancel(active, review.operation.operationId))
+            installationResult(active, installations.cancel(active, review.operation))
         }
     }
     private suspend fun installationResult(active: SessionState.Active, result: ApiResult<InstallationOperation>) {
