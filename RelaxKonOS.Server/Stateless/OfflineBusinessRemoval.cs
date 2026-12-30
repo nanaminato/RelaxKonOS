@@ -74,13 +74,13 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             }
             return true;
         }
-        if (mode == ServerInstallMode.WindowsUser)
-            return ReadBatch(BusinessUninstall.BackupId) && offset == items.Length;
-        if (!ReadBatch(RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId) ||
-            !ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId) ||
-            !ReadBatch(BusinessUninstall.BackupId)) return false;
+        if (mode != ServerInstallMode.WindowsUser &&
+            (!ReadBatch(RelaxKonOS.Protocol.Proxy.ProxyApiRoutes.IsUninstallAuthorizationId) ||
+             !ReadBatch(TunnelApiRoutes.IsUninstallAuthorizationId))) return false;
+        if (!ReadBatch(BusinessUninstall.BackupId)) return false;
         if ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
             !ReadBatch(DockerApiRoutes.IsSourceAuthorization)) return false;
+        if (mode == ServerInstallMode.WindowsUser) return offset == items.Length;
         if (offset < items.Length && ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(items[offset])) offset++;
         if (!ReadBatch(CertificateApiRoutes.IsUninstallAuthorization)) return false;
         if (offset < items.Length && ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;

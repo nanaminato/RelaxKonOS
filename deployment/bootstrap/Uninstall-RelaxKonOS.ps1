@@ -98,7 +98,7 @@ if ($BackupAuthorizations) {
     }
 }
 if ($ComposeAuthorizations) {
-    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+    if ($ResumePlan -or $RemoveData -or
         $ComposeAuthorizations -cnotmatch '\Acps-[0-9a-f]{32}-[0-9a-f]{64}(,cps-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid Compose source approval or uninstall mode.'
     }

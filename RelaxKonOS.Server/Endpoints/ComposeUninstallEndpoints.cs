@@ -1,7 +1,6 @@
 using RelaxKonOS.Protocol.Browser;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Docker;
-using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Globalization;
@@ -23,16 +22,16 @@ public static partial class DockerEndpoints
         control.MapPost(root + "/uninstall/revoke", (DockerSourceUninstallRevoke request, HttpContext http) =>
         {
             ProtectGrant(http);
-            if (SystemBusiness(http) is not { } business || BusinessRemovalScope.From(http.User) is not { } scope)
+            if (ComposeBusiness(http) is not { } business || BusinessRemovalScope.From(http.User) is not { } scope)
                 return Results.Forbid();
             return DockerApiRoutes.IsSourceAuthorization(request.AuthorizationId) &&
                 business.Revoke(scope, http.User, request.AuthorizationId) ? Results.NoContent() : Results.NotFound();
         }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024));
     }
 
-    private static BusinessUninstall? SystemBusiness(HttpContext http) =>
-        (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && http.RequestServices.GetService<IServerModeResolver>()?.Mode ==
-            RelaxKonOS.Protocol.Common.ServerMode.System ? http.RequestServices.GetService<BusinessUninstall>() : null;
+    // The Docker route group already enforces host capability and control policy.
+    private static BusinessUninstall? ComposeBusiness(HttpContext http) =>
+        OperatingSystem.IsLinux() || OperatingSystem.IsWindows() ? http.RequestServices.GetService<BusinessUninstall>() : null;
 
     private static void ProtectGrant(HttpContext http)
     {
@@ -44,7 +43,7 @@ public static partial class DockerEndpoints
         DockerSourceUninstallRequest? request, CancellationToken ct)
     {
         ProtectGrant(http);
-        if (SystemBusiness(http) is not { } business || BusinessRemovalScope.From(http.User) == null ||
+        if (ComposeBusiness(http) is not { } business || BusinessRemovalScope.From(http.User) == null ||
             service is not DockerComposeService compose) return Results.Forbid();
         DockerApplicationResourcePolicy.RequireUnmanagedProject(name);
         var reviews = http.RequestServices.GetRequiredService<DockerProjectReviews>();

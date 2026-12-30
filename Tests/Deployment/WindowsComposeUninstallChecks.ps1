@@ -35,8 +35,13 @@ if ($selection.Selection -cne "$previous,$code" -or ($businessTargets -join ',')
     throw 'Approval ordering changed.'
 }
 $profiles = 0..15 | ForEach-Object { 'prf-' + $_.ToString('x32') + '-' + ('b'*64) }
+$personalSources = & $select -Mode windowsUser -BackupAuthorizations $previous -ComposeAuthorizations $code
+if ($personalSources.Selection -cne "$previous,$code" -or ($personalSources.Targets -join ',') -cne "$prior,$target") {
+    throw 'Wrong personal backup and Compose order.'
+}
 foreach ($bad in @(
-    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{Mode='windowsUser'; RemoveData=$true}, @{Mode='windowsUser'; ResumePlan=('uplan-' + ('d'*32))},
+    @{Mode='windowsUser'; ComposeAuthorizations="$code,cps-$index-$('a'*64)"}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
     @{ComposeAuthorizations=$code.ToUpperInvariant()}, @{ComposeAuthorizations="$code,$code"},
     @{ComposeAuthorizations="$code,cps-$index-$('a'*64)"}, @{ComposeAuthorizations="$code,"}
     @{ComposeAuthorizations=$previous}, @{ProxyAuthorizations=($profiles -join ',')}
@@ -61,6 +66,7 @@ foreach ($bad in @(
     @{BackupAuthorizations=$previous; RemoveData=$true}, @{BackupAuthorizations=$previous; Mode='windowsUser'; RemoveData=$true},
     @{BackupAuthorizations=$previous; Mode='windowsUser'; ResumePlan=('uplan-' + ('a'*32))},
     @{BackupAuthorizations="$previous,bdf-$index-$('a'*64)"; Mode='windowsUser'},
+    @{BackupAuthorizations=($backups -join ','); ComposeAuthorizations=$code; Mode='windowsUser'},
     @{BackupAuthorizations=($backups -join ','); ComposeAuthorizations=$code}
 )) {
     try { & $select @bad | Out-Null; throw 'Invalid backup selection accepted.' }
@@ -74,7 +80,7 @@ if ($many.Selection -cne ($projects -join ',') -or $many.Targets.Count -ne 16 -o
     throw 'Wrong Compose project order.'
 }
 Write-Output 'PASS Windows Compose batch keeps caller order for sixteen distinct projects'
-Write-Output 'PASS Windows Compose retain-only selection, system mode, grammar, no retry, order and shared limit'
+Write-Output 'PASS Windows Compose retain-only selection, system and personal modes, grammar, no retry, order and shared limit'
 $plan = @{planId='plan'; revision='revision'}
 $steps = @($prior,$target,'programs')
 $receipt = @{planId='plan'; revision='revision'; planRevision='revision'; succeeded=$true; recoveryMaterialPreserved=$true; failed=@(); notExecuted=@()

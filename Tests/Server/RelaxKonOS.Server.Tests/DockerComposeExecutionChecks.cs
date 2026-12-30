@@ -227,12 +227,13 @@ internal static class DockerComposeExecutionChecks
                 var batch = string.Join(",", codes.Take(16));
                 var duplicate = codes[0][..37] + new string('b', 64);
                 TestAssert.Assert(RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, ServerInstallMode.WindowsSystem)
+                    && RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, ServerInstallMode.WindowsUser)
                     && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(batch, ServerInstallMode.LinuxUser)
                     && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(string.Join(",", codes), ServerInstallMode.WindowsSystem)
                     && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + "," + duplicate, ServerInstallMode.WindowsSystem)
                     && !RelaxKonOS.Server.Stateless.OfflineBusinessRemoval.ValidSelection(codes[0] + ",", ServerInstallMode.WindowsSystem),
                     "Compose source batch accepted the wrong scope, count or repeated project.");
-                Console.WriteLine("PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and personal mode.");
+                Console.WriteLine("PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and Linux personal mode.");
             }
             Console.WriteLine("PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.");
             foreach (var invalid in new[] { "../demo", "DEMO", "managed", "preview", "relaxkonos-ca-test" })

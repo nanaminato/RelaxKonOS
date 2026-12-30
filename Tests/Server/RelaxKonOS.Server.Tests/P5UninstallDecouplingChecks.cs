@@ -372,10 +372,13 @@ internal static class P5UninstallDecouplingChecks
         TestAssert.Assert(Personal([bookmarks, history, ..backups]) && Personal(backups) &&
             !Personal([..backups, Code("bdf", 17)]) && !Personal(Code("bdf"), Code("bdf", nonce: 'b')) &&
             !Personal(Code("bdf"), history) && !Personal(bookmarks, Code("bdf"), bookmarks) &&
-            selection.Except([bookmarks, history, Code("bdf")]).All(code =>
+            Personal([bookmarks, history, ..backups[..15], Code("cps")]) && Personal(Code("cps")) &&
+            !Personal([..backups, Code("cps")]) && !Personal(Code("cps"), Code("bdf")) &&
+            !Personal(Code("cps"), Code("cps", nonce: 'b')) &&
+            selection.Except([bookmarks, history, Code("bdf"), Code("cps")]).All(code =>
                 !Personal(code) && !Personal(code, backups[0]) && !Personal(backups[0], code)) &&
             !OfflineBusinessRemoval.ValidSelection(bookmarks, (ServerInstallMode)99),
-            "Windows personal uninstall permits only browser data then distinct definition backups.");
+            "Windows personal uninstall permits only browser data, definition backups and Compose sources in order.");
         var full = Enumerable.Range(1, 16).Select(i => Code("sub", i)).ToArray();
         TestAssert.Assert(Accepted([bookmarks, history, ..full[..15], Code("dpl")]) &&
             !Accepted([..full, Code("dpl")]) && !OfflineBusinessRemoval.ValidSelection(Code("dpl"), ServerInstallMode.LinuxUser),
