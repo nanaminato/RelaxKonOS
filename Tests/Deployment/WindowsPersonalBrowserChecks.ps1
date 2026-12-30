@@ -118,6 +118,11 @@ try {
     Assert-PersonalRecordRemoval $receipt $false $sources
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $backups } $errorText
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $sources[1,0] } $errorText
+    $instance = 'application-deployments.instances.' + ('e'*32)
+    $receipt.completed = @('plan','revision','plan',$instance,'platform.binaries') | ForEach-Object { [pscustomobject]@{targetId=$_} }
+    Assert-PersonalRecordRemoval $receipt $false @($instance)
+    Assert-Refused { Assert-PersonalRecordRemoval $receipt $false @($sources[0]) } $errorText
+    Write-Output 'PASS personal retained instance exact receipt and Compose substitution refusal'
     Write-Output 'PASS personal Compose exact order, reversed projects and substituted backup batch refused'
     Write-Output 'PASS personal backup selection, swapped receipts, browser substitution and final purge'
     Write-Output 'PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks'

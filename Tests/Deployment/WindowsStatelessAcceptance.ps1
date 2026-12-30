@@ -102,9 +102,10 @@ $exerciseCompose = $ExerciseComposeUninstallOnly -or $simulateCompose
 if (($exerciseCompose -or $exerciseDeployment) -and $PSVersionTable.PSVersion -lt [version]'7.5') { throw 'Compose checks require PowerShell 7.5 or later.' }
 $personalBackup = $Mode -eq 'windowsUser' -and ($ExerciseBackupUninstallOnly -or $ExerciseBackupBatchOnly)
 $personalCompose = $Mode -eq 'windowsUser' -and ($ExerciseComposeUninstallOnly -or $ExerciseComposeBatchOnly)
-$personalRecords = $personalCompose -or $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
+$personalDeployment = $Mode -eq 'windowsUser' -and $ExerciseDeploymentUninstallOnly
+$personalRecords = $personalDeployment -or $personalCompose -or $personalBackup -or ($Mode -eq 'windowsUser' -and $ExerciseBookmarkUninstallOnly)
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
-    throw 'Owner credentials are only used by personal browser, backup and Compose cases.'
+    throw 'Owner credentials are only used by personal browser, backup, Compose and deployment cases.'
 }
 if ($TabletRecords -and ($Mode -ne 'windowsSystem' -or
     !($ExerciseBackupRemoteBatchOnly -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid))) {
@@ -2043,7 +2044,7 @@ public static class RetainedTreeLock {
 # Private empty VM only. No executable Docker commands, daemon changes or
 # platform registration. Serve a fixed read-only inventory while the test runs.
 function New-ComposeInventoryFixture {
-    # Build in a new administrator-owned directory on the disposable VM. Only the test Core sees it on PATH.
+    # Build in a new directory below the disposable installation. Only the test Core sees it on PATH.
     $dir = Join-Path $program 'inventory-fixture'
     New-Item -ItemType Directory -Path $dir | Out-Null
     $source = Join-Path $dir 'Inventory.cs'
@@ -2084,7 +2085,7 @@ function Start-ComposePipeFixture {
     if ((!$simulateCompose -and !$exerciseDeployment) -or !$ConfirmMachineChanges -or (Get-Command docker.exe -ErrorAction SilentlyContinue) -or
         (Get-Service '*docker*' -ErrorAction SilentlyContinue) -or
         ([IO.Directory]::GetFiles('\\.\pipe\') -like '*\docker_engine')) { throw 'Docker already present.' }
-    $readers = if ($personalCompose) {
+    $readers = if ($personalCompose -or $personalDeployment) {
         $identity.User.Value
     } else {
         'S-1-5-32-544'
@@ -2200,9 +2201,28 @@ function Test-RetainedDeploymentUninstall {
     $inputFile = Join-Path $inputsRoot 'secrets.json'
     $archive = Join-Path $PSScriptRoot 'retained-deployment.zip'
     $service = 'HKLM:\SYSTEM\CurrentControlSet\Services\RelaxKonOSServer'
-    if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
+    if (!$personalDeployment -and (Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
     $pipe = Start-ComposePipeFixture
     function Start-DeploymentFixture([string[]] $variables) {
+        if ($personalDeployment) {
+            if ($customCatalog -or !$cli) { throw 'Expected the default personal deployment directory.' }
+            $previousHost = $env:DOCKER_HOST
+            $previousPath = $env:Path
+            try {
+                $env:DOCKER_HOST = 'npipe:////./pipe/docker_engine'
+                $env:Path = "$cli;$previousPath"
+                Start-PersonalServer $program $data
+            } finally {
+                $env:Path = $previousPath
+                $env:DOCKER_HOST = $previousHost
+            }
+            for ($i=0; $i -lt 60; $i++) {
+                try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+            }
+            Assert-Health
+            Assert-TestListener
+            return
+        }
         if ((Get-Item $service).GetValueNames() -contains 'Environment') { throw 'Unexpected service environment.' }
         if ($customCatalog) { $variables += "ApplicationDeployments__RootDirectory=data/$leafName" }
         if ($separateInputs) { $variables += "ApplicationDeployments__SecretDirectory=$inputsRoot" }
@@ -2216,13 +2236,18 @@ function Test-RetainedDeploymentUninstall {
         } finally { Remove-ItemProperty -Path $service -Name Environment }
     }
     function Connect-DeploymentFixture {
-        $body = @{identifier=$accountName; password=$secret; deviceName='P5 Deployment'; clientPlatform='windows'; clientVersion='1.0.0'}
+        $body = @{identifier=$accountName; password=$credential.GetNetworkCredential().Password; deviceName='P5 Deployment'; clientPlatform='windows'; clientVersion='1.0.0'}
         $login = Invoke-BookmarkTest 'auth/login' ($body | ConvertTo-Json -Compress) | ConvertFrom-Json
+        if (!$login.tokens.accessToken -or $login.assignedRole -ne 'controller') { throw 'Missing deployment controller.' }
         $headers.Authorization = 'Bearer ' + $login.tokens.accessToken
     }
     try {
         $cli = New-ComposeInventoryFixture
-        Stop-Service RelaxKonOSServer
+        if ($personalDeployment) {
+            Assert-TestListener
+            . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
+            Stop-PersonalServer $program $data -Drain
+        } else { Stop-Service RelaxKonOSServer }
         $null = [IO.Directory]::CreateDirectory($root)
         if ((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
         if ($separateInputs) {
@@ -2254,7 +2279,7 @@ function Test-RetainedDeploymentUninstall {
         if ($protected.Count -ne 2 -or !$sibling) { throw 'Expected two test secrets.' }
         $variables = @('DOCKER_HOST=npipe:////./pipe/docker_engine',("Path=$cli;" + [Environment]::GetEnvironmentVariable('Path','Machine')))
         Start-DeploymentFixture $variables
-        Write-Output 'PASS WindowsSystem loaded synthetic retained deployment with read-only CLI and pipe fixtures'
+        Write-Output "PASS $modeLabel loaded synthetic retained deployment with read-only CLI and pipe fixtures"
         Connect-DeploymentFixture
         $route = "application-deployments/applications/$id/catalog-removal"
         function New-DeploymentApproval {
@@ -2285,13 +2310,13 @@ function Test-RetainedDeploymentUninstall {
             Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
             if ($before -cne (Get-FileHash -LiteralPath $inputFile).Hash) { throw 'Changed replacement.' }
             [IO.File]::Move($savedInput,$inputFile,$true)
-            Write-Output 'PASS WindowsSystem separate secret file replacement with identical ciphertext refused before stop'
+            Write-Output "PASS $modeLabel separate secret file replacement with identical ciphertext refused before stop"
         }
         $pipe.State.Changed = $true
         Assert-Blocked @{DeploymentAuthorization=$code} 'Business approval or purge blocked.'
         if (!$pipe.State.ChangedReads) { throw 'Missing engine observation.' }
         $pipe.State.Changed = $false
-        Write-Output 'PASS WindowsSystem deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown'
+        Write-Output "PASS $modeLabel deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown"
         [IO.File]::Delete("$cli\docker.exe")
         [IO.Directory]::Delete($cli,$false)
         if ($ExerciseDeploymentLockedOnly -or $ExerciseDeploymentBatchOnly) {
@@ -2423,6 +2448,7 @@ function Test-RetainedDeploymentUninstall {
             if ($lines.Count -ne 1 -or !$result.succeeded -or $result.completed[3].stage -cne 'ProcessExplicitBusinessData' -or
                 $result.completed[3].targetId -cne "application-deployments.instances.$hex" -or
                 $result.completed[4].stage -cne 'RemovePrograms' -or $pipe.Job.State -ne 'Running') { throw 'Unexpected deployment stages.' }
+            if ($personalDeployment) { Assert-PersonalRecordRemoval $result $false @("application-deployments.instances.$hex") }
         }
         $after = [IO.File]::ReadAllText("$root\catalog.json") | ConvertFrom-Json -DateKind String
         $secrets = ([IO.File]::ReadAllText($inputFile) | ConvertFrom-Json).entries
@@ -2430,7 +2456,7 @@ function Test-RetainedDeploymentUninstall {
             $after.revisions.Count -ne 2 -or ($after.revisions | Where-Object applicationId -NE $other.id) -or
             $operations -cne (Get-FileHash "$root\operations.json").Hash -or $secrets.Count -ne 1 -or
             $sibling -cne ($secrets[0] | ConvertTo-Json -Compress)) { throw 'Unexpected sibling or operation change.' }
-        Write-Output 'PASS WindowsSystem stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations'
+        Write-Output "PASS $modeLabel stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations"
     } finally {
         $pipe.State.Stop = $true
         $pipe.Pipe.Dispose()
@@ -2468,12 +2494,12 @@ function Test-RetainedDeploymentUninstall {
     if ($separateInputs) {
         if (Test-Path -LiteralPath "$root\secrets.json") { throw 'Unexpected colocated secrets.' }
         $remaining = (Get-FileHash -LiteralPath $inputFile).Hash
-        Write-Output 'PASS WindowsSystem restored both registered roots and the original scoped removal receipt'
+        Write-Output "PASS $modeLabel restored both registered roots and the original scoped removal receipt"
     }
     if ($customCatalog) {
-        Write-Output 'PASS WindowsSystem registered custom deployment root and recovered scoped receipt outside the default location'
+        Write-Output "PASS $modeLabel registered custom deployment root and recovered scoped receipt outside the default location"
     }
-    Write-Output 'PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data'
+    Write-Output "PASS $modeLabel same identity, recovered deployment receipt, refused replay and protected remaining data"
     & $uninstall @options -ExpectedInstallationId $original[0] | Out-Null
     Assert-Removed
     if ($ExerciseDeploymentBatchOnly) { Remove-InboundTestLedger }
@@ -2485,14 +2511,14 @@ function Test-RetainedDeploymentUninstall {
         [IO.Directory]::Move($inputsRoot,"$saved\private-inputs")
     }
     Install-Candidate
-    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | Out-Null
-    Assert-Removed
+    $purged = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
+    if ($personalDeployment) { Assert-PersonalRecordRemoval $purged $true @() }
     if ((Test-Path $data) -or $operations -cne (Get-FileHash "$saved\operations.json").Hash) { throw 'Unexpected final purge.' }
     if ($separateInputs -and $remaining -cne (Get-FileHash -LiteralPath "$saved\private-inputs\secrets.json").Hash) {
         throw 'Detached sibling secret changed.'
     }
     Remove-Item -LiteralPath $outside
-    Write-Output 'PASS WindowsSystem detached sibling retained through final test purge'
+    Write-Output "PASS $modeLabel detached sibling retained through final test purge"
 }
 
 function Test-ComposeUninstall {
@@ -3865,7 +3891,7 @@ if ($exerciseRecords) {
     }
     function Invoke-BookmarkTest([string]$Route, [string]$Json, [int]$Expected=200, [string]$Method='POST') {
         Assert-TestListener
-        if ($nginxClient -or $TabletRecords -or $personalCompose -or $personalBackup) {
+        if ($nginxClient -or $TabletRecords -or $personalDeployment -or $personalCompose -or $personalBackup) {
             $http = Open-RecordFixtureClient
             try {
                 $payload = if ($Json) { $Json } else { $null }
