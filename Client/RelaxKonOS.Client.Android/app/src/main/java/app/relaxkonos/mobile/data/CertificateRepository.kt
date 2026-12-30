@@ -145,35 +145,57 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
         return result
     }
 
-    suspend fun operation(owner: SessionState.Active, id: String): ApiResult<CertificateOperation> =
-        read(owner) { url, token -> gateway.certificateOperation(url, token, id) }.let { result ->
-            if (result is ApiResult.Success) {
-                if (result.value.operationId != InstallationRoutes.canonicalId(id) || result.value.certificateId == null) return@let ApiResult.Transport(null)
-                val known = journal.pending(owner).filter { it.operationId == result.value.operationId }
-                if (known.any { it.action != result.value.kind || (it.target != null && it.target != result.value.certificateId) }) return@let ApiResult.Transport(null)
-                record(owner, result.value)
-                journal.pending(owner).filter { it.operationId == result.value.operationId }.forEach(journal::complete)
-            }
-            result
+    private fun CertificateOperation.matches(original: CertificateOperation) =
+        operationId == original.operationId && certificateId != null &&
+            certificateId == original.certificateId && kind == original.kind
+
+    private fun CertificateOperation.matches(request: PendingCertificateRequest) =
+        (request.operationId == null || operationId == request.operationId) && kind == request.action &&
+            (request.target == null || certificateId == request.target)
+
+    suspend fun operation(owner: SessionState.Active, id: String, original: CertificateOperation? = null) =
+        lookup(owner, id, original, null)
+
+    private suspend fun lookup(owner: SessionState.Active, id: String, original: CertificateOperation?,
+        pending: PendingCertificateRequest?): ApiResult<CertificateOperation> {
+        val result = read(owner) { url, token -> gateway.certificateOperation(url, token, id) }
+        if (result is ApiResult.Success) {
+            val receipt = result.value
+            val known = journal.pending(owner).filter { it.operationId == receipt.operationId }
+            if (receipt.operationId != InstallationRoutes.canonicalId(id) || receipt.certificateId == null ||
+                (original != null && !receipt.matches(original)) || (pending != null && !receipt.matches(pending)) ||
+                known.any { !receipt.matches(it) } || !matchesIndex(owner, receipt)) return ApiResult.Transport(null)
+            record(owner, receipt)
+            known.forEach(journal::complete)
         }
-    suspend fun recover(owner: SessionState.Active, id: String, pending: PendingCertificateRequest? = null): ApiResult<CertificateOperation> = mutations.withLock {
+        return result
+    }
+
+    private fun matchesIndex(owner: SessionState.Active, operation: CertificateOperation): Boolean {
+        val indexed = index.resourceFor(owner, OperationDomain.Certificate, operation.operationId)
+        return indexed == null || indexed == operation.certificateId
+    }
+
+    suspend fun recover(owner: SessionState.Active, id: String, pending: PendingCertificateRequest? = null,
+        current: CertificateOperation? = null): ApiResult<CertificateOperation> = mutations.withLock {
         verify(owner)
         if (pending != null) require(pending in journal.pending(owner))
-        val result = operation(owner, id)
+        val original = current?.takeIf { it.operationId == InstallationRoutes.canonicalId(id) }
+        val result = lookup(owner, id, original, pending)
         if (result is ApiResult.Success) {
-            if (pending != null) {
-                if (result.value.kind != pending.action || (pending.target != null && result.value.certificateId != pending.target)) return@withLock ApiResult.Transport(null)
-                // The user explicitly identifies the original operation. No content inference is made from SANs.
-                journal.complete(pending)
-            }
+            if (pending != null && pending.operationId == null) journal.complete(pending)
             index.reveal(owner, OperationDomain.Certificate, result.value.operationId)
         }
         result
     }
-    suspend fun cancel(owner: SessionState.Active, id: String): ApiResult<CertificateOperation> = mutations.withLock {
-        val result = read(owner) { url, token -> gateway.cancelCertificateOperation(url, token, id) }
+
+    suspend fun cancel(owner: SessionState.Active, original: CertificateOperation): ApiResult<CertificateOperation> = mutations.withLock {
+        verify(owner)
+        if (!original.state.active || original.certificateId == null || !matchesIndex(owner, original))
+            return@withLock ApiResult.Transport(null)
+        val result = read(owner) { url, token -> gateway.cancelCertificateOperation(url, token, original.operationId) }
         if (result is ApiResult.Success) {
-            if (result.value.operationId != InstallationRoutes.canonicalId(id) || result.value.certificateId == null) return@withLock ApiResult.Transport(null)
+            if (!result.value.matches(original)) return@withLock ApiResult.Transport(null)
             record(owner, result.value)
         }
         result

@@ -50,6 +50,24 @@ class OperationCenterTest {
         return session.state.value as SessionState.Active
     }
 
+    @Test fun `certificate cancellation requires the same verified reference and receipt`() = runTest {
+        val owner = signIn(ServerCapabilities.CERTIFICATES)
+        val original = CertificateWire.operation(CERTIFICATE_OPERATION_JSON)
+        index.record(owner, OperationDomain.Certificate, requireNotNull(original.certificateId), original.operationId)
+        gateway.onCertificateOperation = { ApiResult.Success(original) }
+        var calls = 0
+        gateway.onCertificateCancel = { calls++; ApiResult.Success(original.copy(kind = CertificateAction.Delete)) }
+        val item = center.refresh(owner).items.single()
+        assertTrue(item.cancellable)
+        assertTrue(center.cancel(owner, item.copy(certificate = null)) is ApiResult.Transport)
+        assertTrue(center.cancel(owner, item.copy(reference = item.reference.copy(resourceId = id))) is ApiResult.Transport)
+        assertEquals(0, calls)
+        assertTrue(center.cancel(owner, item) is ApiResult.Transport)
+        assertEquals(1, calls)
+        gateway.onCertificateCancel = { ApiResult.Success(original.copy(stage = "cancel-requested")) }
+        assertTrue(center.cancel(owner, item) is ApiResult.Success)
+    }
+
     @Test fun `Docker control unknown records have native recovery without fake remote task IDs`() = runTest {
         val owner = signIn(ServerCapabilities.DOCKER)
         dockerJournal.begin(owner, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart)))

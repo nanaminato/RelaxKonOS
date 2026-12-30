@@ -46,6 +46,12 @@ class OperationIndex(private val storage: OperationIndexStorage) {
         read().filter { it.serviceId == owner.serviceId && it.account == owner.userName && !it.hidden }
             .sortedByDescending { it.seenAtMillis }
 
+    /** Hidden references still bind a recovered operation to its original resource. */
+    @Synchronized
+    internal fun resourceFor(owner: SessionState.Active, domain: OperationDomain, operationId: String): String? =
+        read().firstOrNull { it.serviceId == owner.serviceId && it.account == owner.userName &&
+            it.domain == domain && it.operationId == operationId }?.resourceId
+
     @Synchronized
     fun isHidden(owner: SessionState.Active, domain: OperationDomain, operationId: String): Boolean =
         read().any { it.serviceId == owner.serviceId && it.account == owner.userName &&

@@ -182,7 +182,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         (state.operation?.operationId ?: state.recoveryOperationId ?: operationIndex.forOwner(active)
             .firstOrNull { it.domain == OperationDomain.Certificate }?.operationId)?.let { id ->
             state = state.copy(recoveryOperationId = id, operationVerified = false)
-            val result = repository.operation(active, id); verify(active)
+            val result = repository.operation(active, id, state.operation); verify(active)
             if (result is ApiResult.Success) state = state.copy(operation = result.value, operationVerified = true, recoveryOperationId = null)
             else failure(result)
         }
@@ -284,7 +284,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     fun recover(id: String, pending: PendingCertificateRequest? = null) = work { active ->
         state = state.copy(operationVerified = false)
         val closesDraft = pending != null && pending.target == null && state.draftLocked
-        val result = repository.recover(active, id.trim(), pending)
+        val result = repository.recover(active, id.trim(), pending, state.operation)
         if (result is ApiResult.Success && closesDraft) { verify(active); closeAfterSubmit() }
         observe(active, result)
     }
@@ -352,7 +352,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         dismissOrderEvidence()
         val current = state.operation ?: return@work
         state = state.copy(operationVerified = false)
-        val result = repository.operation(active, current.operationId); observe(active, result)
+        val result = repository.operation(active, current.operationId, current); observe(active, result)
         if (result !is ApiResult.Success && current.kind == CertificateAction.DeployKestrel) current.certificateId?.let { deployment(active, it) }
     }
     fun cancel(review: CertificateCancellation) {
@@ -362,7 +362,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         work { active ->
             state = state.copy(operationVerified = false)
             writing = true
-            val result = repository.cancel(active, review.operation.operationId)
+            val result = repository.cancel(active, review.operation)
             writing = false
             observe(active, result, writeResult = true)
         }

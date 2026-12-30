@@ -211,7 +211,12 @@ class OperationCenter(
                     "cancel:${owner.serviceId}:${owner.userName}:${item.reference.operationId}".toByteArray(Charsets.UTF_8)).toString()
                 deployments.cancel(owner, item.reference.resourceId, item.reference.operationId, key)
             }
-            OperationDomain.Certificate -> certificates.cancel(owner, item.reference.operationId)
+            OperationDomain.Certificate -> {
+                val original = item.certificate ?: return ApiResult.Transport(null)
+                if (original.operationId != item.reference.operationId || original.certificateId != item.reference.resourceId)
+                    return ApiResult.Transport(null)
+                certificates.cancel(owner, original)
+            }
             OperationDomain.WebServer -> webServers.cancel(owner, item.reference.operationId)
             OperationDomain.Installation -> installations.cancel(owner, item.reference.operationId)
             OperationDomain.Compose -> docker.cancelStackOperation(owner, item.reference.resourceId, item.reference.operationId)

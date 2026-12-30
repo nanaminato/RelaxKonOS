@@ -215,17 +215,56 @@ class CertificateRepositoryTest {
         val pending = journal.pending(owner).single()
         gateway.onCertificateOperation = { ApiResult.Success(operation) }
         assertTrue(repository.recover(owner, operation.operationId, pending) is ApiResult.Transport)
+        assertTrue(index.forOwner(owner).isEmpty())
         assertEquals(1, journal.pending(owner).size)
         gateway.onCertificateOperation = { ApiResult.Success(operation.copy(kind = CertificateAction.SelfSigned)) }
         assertTrue(repository.recover(owner, operation.operationId, pending) is ApiResult.Success)
         assertTrue(journal.pending(owner).isEmpty())
     }
+    @Test fun `polling and cancellation retain the original target and action before recording`() = runTest {
+        val owner = signIn()
+        val other = "11111111-1111-1111-1111-111111111111"
+        for (wrong in listOf(operation.copy(certificateId = other), operation.copy(kind = CertificateAction.Delete))) {
+            gateway.onCertificateOperation = { ApiResult.Success(wrong) }
+            gateway.onCertificateCancel = { ApiResult.Success(wrong) }
+            assertTrue(repository.operation(owner, operation.operationId, operation) is ApiResult.Transport)
+            assertTrue(repository.cancel(owner, operation) is ApiResult.Transport)
+            assertTrue(index.forOwner(owner).isEmpty())
+        }
+        gateway.onCertificateOperation = { ApiResult.Success(operation) }
+        assertTrue(repository.operation(owner, operation.operationId, operation) is ApiResult.Success)
+        index.hide(owner, index.forOwner(owner).single())
+        gateway.onCertificateOperation = { ApiResult.Success(operation.copy(certificateId = other)) }
+        assertTrue(repository.recover(owner, operation.operationId) is ApiResult.Transport)
+        assertTrue(index.isHidden(owner, OperationDomain.Certificate, operation.operationId))
+        gateway.onCertificateCancel = { error("mismatched target cannot reach the gateway") }
+        assertTrue(repository.cancel(owner, operation.copy(certificateId = other)) is ApiResult.Transport)
+    }
+
+    @Test fun `a known pending id cannot be consumed by another task of the same kind`() = runTest {
+        val owner = signIn()
+        indexStorage.fail = true
+        val accepted = operation.copy(kind = CertificateAction.SelfSigned)
+        gateway.onCertificateMutation = { _, _, _, _ -> ApiResult.Success(accepted) }
+        assertTrue(runCatching { repository.submit(owner, ElevationAnswerProvider.Declines, CertificateAction.SelfSigned, null, request) }.isFailure)
+        indexStorage.fail = false
+        val pending = journal.pending(owner).single()
+        val other = accepted.copy(operationId = "11111111-1111-1111-1111-111111111111")
+        gateway.onCertificateOperation = { ApiResult.Success(other) }
+        assertTrue(repository.recover(owner, other.operationId, pending) is ApiResult.Transport)
+        assertEquals(pending, journal.pending(owner).single())
+        assertTrue(index.forOwner(owner).isEmpty())
+        gateway.onCertificateOperation = { ApiResult.Success(accepted) }
+        assertTrue(repository.recover(owner, accepted.operationId, pending) is ApiResult.Success)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
     @Test fun `first refusal permits correction while old login and foreign cancellation are rejected`() = runTest {
         val owner = signIn()
         gateway.onCertificateMutation = { _, _, _, _ -> ApiResult.Problem(409, "certificate.domains_invalid", null) }
         repository.submit(owner, ElevationAnswerProvider.Declines, CertificateAction.SelfSigned, null, request); assertTrue(journal.pending(owner).isEmpty())
         gateway.onCertificateCancel = { ApiResult.Success(operation.copy(operationId = "11111111-1111-1111-1111-111111111111")) }
-        assertTrue(repository.cancel(owner, operation.operationId) is ApiResult.Transport)
+        assertTrue(repository.cancel(owner, operation) is ApiResult.Transport)
         signIn(); assertTrue(runCatching { repository.list(owner) }.exceptionOrNull() is CancellationException)
     }
 }

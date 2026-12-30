@@ -444,6 +444,27 @@ class CertificatesViewModelTest {
         model.requestCancellation(owner, next); model.cancel(requireNotNull(model.cancellation)); advanceUntilIdle()
         assertEquals(listOf(next.operationId), cancelled)
     }
+    @Test fun `a substituted action never replaces the verified task on poll recovery or cancellation`() = runTest {
+        login(); runCurrent()
+        val owner = session.state.value as SessionState.Active
+        val original = CertificateWire.operation(CERTIFICATE_OPERATION_JSON)
+        val wrong = original.copy(kind = CertificateAction.Delete)
+        gateway.onCertificateOperation = { ApiResult.Success(original) }
+        model.recover(original.operationId); advanceUntilIdle()
+        gateway.onCertificateOperation = { ApiResult.Success(wrong) }
+        model.poll(); advanceUntilIdle()
+        assertFalse(model.state.operationVerified); assertEquals(original, model.state.operation)
+        model.recover(original.operationId.uppercase()); advanceUntilIdle()
+        assertFalse(model.state.operationVerified); assertEquals(original, model.state.operation)
+        model.requestCancellation(owner, original); assertNull(model.cancellation)
+        gateway.onCertificateOperation = { ApiResult.Success(original) }
+        model.poll(); advanceUntilIdle()
+        gateway.onCertificateCancel = { ApiResult.Success(wrong.copy(state = CertificateOperationState.Cancelled)) }
+        model.requestCancellation(owner, original)
+        model.cancel(requireNotNull(model.cancellation)); advanceUntilIdle()
+        assertFalse(model.state.operationVerified); assertEquals(original, model.state.operation)
+        assertTrue(model.state.uncertain)
+    }
     @Test fun `failed operation lookup pauses automatic polling and cancel until explicit retry`() = runTest {
         login(); runCurrent()
         val receipt = CertificateWire.operation(CERTIFICATE_OPERATION_JSON)
