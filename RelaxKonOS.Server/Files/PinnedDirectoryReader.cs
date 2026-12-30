@@ -253,7 +253,14 @@ internal class PinnedDirectoryReader
     private static SafeFileHandle LinuxHandle(int parent, string path, bool directory)
     {
         // O_CLOEXEC | O_NOFOLLOW plus O_PATH | O_DIRECTORY or O_RDONLY | O_NONBLOCK.
-        var fd = openat(parent, path, 0x80000 | 0x20000 | (directory ? 0x210000 : 0x800));
+        // ARM64 uses the ARM UAPI bit assignments for O_DIRECTORY and O_NOFOLLOW.
+        var (noFollow, folder) = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.X64 => (0x20000, 0x10000),
+            Architecture.Arm64 => (0x8000, 0x4000),
+            _ => throw new PlatformNotSupportedException()
+        };
+        var fd = openat(parent, path, 0x80000 | noFollow | (directory ? 0x200000 | folder : 0x800));
         if (fd < 0) throw new IOException("Unable to open configuration.");
         return new SafeFileHandle(fd, ownsHandle: true);
     }
@@ -277,6 +284,11 @@ internal class PinnedDirectoryReader
         [FieldOffset(24)] public uint Gid;
         [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
+        [FieldOffset(40)] public ulong Size;
+        [FieldOffset(80)] public long BirthSeconds;
+        [FieldOffset(88)] public uint BirthNanos;
+        [FieldOffset(96)] public long ChangeSeconds;
+        [FieldOffset(104)] public uint ChangeNanos;
         [FieldOffset(136)] public uint Major;
         [FieldOffset(140)] public uint Minor;
         [FieldOffset(144)] public ulong Mount;
