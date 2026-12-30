@@ -1956,7 +1956,7 @@ Windows 受管 Nginx 的状态、启动前后检查、配置变更以及证书�
 
 Windows 个人版的受保护 `webserver` 目录位于专属 Helper 的 SID 目录中。移除 Helper 时保留该目录，包括当前实例、站点与已移除实例的保留目录。清空个人版平台数据不授权删除这些文件。需处置其中一个已核验的保留目录时，在保留平台数据的新卸载计划中单独授权。
 
-[Windows 整机验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)支持在隔离个人版桌面运行 `-Mode windowsUser -ExerciseNginxRetentionOnly -ConfirmMachineChanges`。需要使用本地管理员账号的普通权限令牌，并在脚本旁放置指定摘要的 Nginx 1.30.6 归档。通过回环 HTTPS 安装和卸载组件，用配置和样例站点摘要对照保留目录。脚本检查授权撤销、内容占用、拒绝与清空混选，在单独确认目录移除后复核重装回执和最终清空。专属 Helper 移除后仅允许 SID 目录下留空的 `webserver`。本项待整机验证。该脚本不写入受保护站点，不覆盖系统版运行中站点测试。
+[Windows 整机验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)支持在隔离个人版桌面运行 `-Mode windowsUser -ExerciseNginxRetentionOnly -ConfirmMachineChanges`。需要使用本地管理员账号的普通权限令牌，并在脚本旁放置指定摘要的 Nginx 1.30.6 归档。通过回环 HTTPS 安装和卸载组件，用主配置和 MIME 类型表的摘要对照保留目录。普通账号无权读取样例首页内容，仅检查目录条目的类型与长度。脚本检查授权撤销、内容占用、拒绝与清空混选，在单独确认目录移除后复核重装回执和最终清空。专属 Helper 移除后仅允许 SID 目录下留空的 `webserver`。本项待整机验证。该脚本不写入受保护站点，不覆盖系统版运行中站点测试。
 
 [平台预检](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)对安装数据根内的 Nginx 存储做两次目录身份和占用检查。Windows 检查 `webserver`，包括正式实例、并列的安装暂存和其他遗留内容。Linux 安装器预建空的 `webserver/nginx`，检查该目录内容，不要求服务账号能列出上级目录。
 

@@ -2020,11 +2020,19 @@ function Test-ManagedNginxUninstall {
     }
     Assert-NginxOperation $operation
     if ($personalNginx) {
-        # The standard desktop can read but must never edit the SID-protected component tree.
+        # The owner has read access to configuration, but no data access to site files.
         if ((Get-FileHash -LiteralPath "$nginx\nginx.exe").Hash -ine
             'fb41500aa2508f3d9f791e0888c75cacdbf21cd904826ae42a577e762e5858f5') { throw 'Wrong personal Nginx binary.' }
         $configHash = (Get-FileHash -LiteralPath "$nginx\conf\nginx.conf").Hash
-        $sampleHash = (Get-FileHash -LiteralPath "$nginx\html\index.html").Hash
+        function Get-IndexLength([string]$Tree) {
+            $index = @(Get-ChildItem -LiteralPath (Join-Path $Tree 'html') -Filter 'index.html' -File -Force)
+            if ($index.Count -ne 1 -or $index[0].Length -le 0 -or $index[0].Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Missing protected sample site.'
+            }
+            return $index[0].Length
+        }
+        $indexLength = Get-IndexLength $nginx
+        $sampleHash = (Get-FileHash -LiteralPath "$nginx\conf\mime.types").Hash
         $headers['Idempotency-Key'] = [guid]::NewGuid().ToString('N')
         $removal = [guid](Invoke-BookmarkTest 'installations/Nginx/Uninstall' '{"confirmed":true}' 202 | ConvertFrom-Json).operationId
         $headers.Remove('Idempotency-Key')
@@ -2034,10 +2042,12 @@ function Test-ManagedNginxUninstall {
             $folders[0].Attributes -band [IO.FileAttributes]::ReparsePoint -or
             $folders[0].Name -cnotmatch '^nginx-retained-[0-9a-f]{32}$') { throw 'Wrong personal retained tree.' }
         $retained = $folders[0].FullName
-        $sample = Join-Path $retained 'html\index.html'
+        $sample = Join-Path $retained 'conf\mime.types'
         if ((Test-Path -LiteralPath "$retained\nginx.exe") -or
             (Get-FileHash -LiteralPath "$retained\conf\nginx.conf").Hash -cne $configHash -or
-            (Get-FileHash -LiteralPath $sample).Hash -cne $sampleHash) { throw 'Personal retained site changed.' }
+            (Get-FileHash -LiteralPath $sample).Hash -cne $sampleHash -or (Get-IndexLength $retained) -ne $indexLength) {
+            throw 'Personal retained site changed.'
+        }
         Write-Output 'PASS WindowsUser pinned Nginx installed and removed online, sample site and configuration retained without binary'
         $id = [guid]::ParseExact($folders[0].Name.Substring('nginx-retained-'.Length),'N')
         $witness = Get-Content -LiteralPath "$retained\.helper-retained.json" -Raw | ConvertFrom-Json

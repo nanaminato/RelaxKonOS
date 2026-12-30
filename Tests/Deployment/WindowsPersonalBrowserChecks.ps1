@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Get-IndexLength','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -206,6 +206,24 @@ try {
     Write-Output 'PASS personal deployment isolated roots, failed start cleanup and recovery without inventory overrides'
     $storage = [IO.Directory]::CreateTempSubdirectory('rk-nginx-check-')
     try {
+        $html = $storage.CreateSubdirectory('html')
+        $file = Join-Path $html.FullName 'index.html'
+        try {
+            $missing = 'Missing protected sample site.'
+            Assert-Refused { Get-IndexLength $storage.FullName } $missing
+            [IO.File]::WriteAllBytes($file,[byte[]]@())
+            Assert-Refused { Get-IndexLength $storage.FullName } $missing
+            $locked = [IO.File]::Open($file,'Open','Write','None')
+            try {
+                $locked.WriteByte(42)
+                $locked.Flush($true)
+                if ((Get-IndexLength $storage.FullName) -ne 1) { throw 'Wrong sample length.' }
+            } finally { $locked.Dispose() }
+        } finally {
+            [IO.File]::Delete($file)
+            $html.Delete()
+        }
+        Write-Output 'PASS personal site entry checked without opening its contents, missing and empty samples refused'
         $web = $storage.CreateSubdirectory('webserver')
         Assert-EmptyPersonalNginxStorage $storage.FullName
         & {
