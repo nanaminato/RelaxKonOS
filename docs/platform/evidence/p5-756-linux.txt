@@ -1,0 +1,7 @@
+PASS LinuxUser authenticated Git build credential git-create
+PASS LinuxUser authenticated Git build credential git-reset
+PASS LinuxUser previous Git ledger blocked purge before shutdown after configuration reset
+PASS LinuxUser authenticated Git build credential git-reopen
+PASS LinuxUser same installation identity, keys, owner, credential ID and ledger bytes after reinstall
+PASS LinuxUser confirmed purge only after moving the fixture ledger outside the data tree
+PASS LinuxUser temporary uploads removed

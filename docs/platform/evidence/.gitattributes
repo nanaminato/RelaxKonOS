@@ -841,3 +841,6 @@ p5-755-purge.txt -text whitespace=cr-at-eol
 p5-755-revision.txt -text whitespace=cr-at-eol
 p5-755-storage.txt -text whitespace=cr-at-eol
 p5-755-modules.txt -text whitespace=cr-at-eol
+p5-756-linux.txt -text whitespace=cr-at-eol
+p5-756-win.txt -text whitespace=cr-at-eol
+p5-756-win-clean.txt -text whitespace=cr-at-eol
