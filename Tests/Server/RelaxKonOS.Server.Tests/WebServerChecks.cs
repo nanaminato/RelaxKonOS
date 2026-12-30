@@ -14,6 +14,11 @@ internal static void VerifyStaticSiteRootValidation()
         TestAssert.Assert(!Accepts(invalid, false), "ACL grants must not bypass static-root syntax validation.");
     }
 }
+[System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+private static extern bool CreateHardLinkW(string link, string existing, nint security);
+[System.Runtime.InteropServices.DllImport("libc", EntryPoint = "link")]
+private static extern int Link(string existing, string link);
+
 internal static void VerifyUninstallCapabilities()
 {
     var fixture = Directory.CreateTempSubdirectory("nginx-cleanup-");
@@ -23,12 +28,51 @@ internal static void VerifyUninstallCapabilities()
         File.WriteAllText(external, "server { listen 8080; }");
         var marker = Path.Combine(fixture.FullName, NginxManagedPaths.MarkerName);
         File.WriteAllText(marker, "replaced");
-        TestAssert.Assert(!NginxWebServerManager.ReleaseManagedMarker(fixture.FullName) && File.ReadAllText(marker) == "replaced",
+        TestAssert.Assert(NginxPackageMarker.Acquire(fixture.FullName) == null && File.ReadAllText(marker) == "replaced",
             "Package cleanup removed a replaced marker.");
         File.WriteAllText(marker, NginxManagedPaths.MarkerContent);
-        TestAssert.Assert(NginxWebServerManager.ReleaseManagedMarker(fixture.FullName) && !File.Exists(marker) &&
+        var alias = marker + ".alias";
+        TestAssert.Assert(OperatingSystem.IsWindows() ? CreateHardLinkW(alias, marker, 0) : Link(marker, alias) == 0,
+            "Could not prepare a linked package marker.");
+        TestAssert.Assert(NginxPackageMarker.Acquire(fixture.FullName) == null &&
+            !NginxManagedPaths.MarkerAbsent(marker), "A hard link cannot authorize package cleanup.");
+        File.Delete(alias);
+        using (var previous = NginxPackageMarker.Acquire(fixture.FullName) ?? throw new IOException())
+        {
+            File.Move(marker, alias);
+            File.WriteAllText(marker, NginxManagedPaths.MarkerContent);
+            TestAssert.Assert(!previous.Matches() && !previous.Release() && File.Exists(marker),
+                "A same-byte replacement cannot complete the original package operation.");
+        }
+        File.Delete(alias);
+        if (OperatingSystem.IsLinux())
+        {
+            using var previous = NginxPackageMarker.Acquire(fixture.FullName) ?? throw new IOException();
+            File.Delete(marker);
+            File.WriteAllText(marker, NginxManagedPaths.MarkerContent);
+            TestAssert.Assert(!previous.Release() && File.Exists(marker), "The original inode must stay pinned.");
+            File.Delete(marker);
+            using (var installed = NginxPackageMarker.Create(fixture.FullName))
+            {
+                try
+                {
+                    using var duplicate = NginxPackageMarker.Create(fixture.FullName);
+                    throw new InvalidOperationException("An install replaced an existing marker.");
+                }
+                catch (IOException) { }
+                TestAssert.Assert(installed.Release(), "Cannot release a newly installed marker.");
+            }
+            File.CreateSymbolicLink(marker, alias);
+            TestAssert.Assert(!NginxManagedPaths.MarkerAbsent(marker) && NginxPackageMarker.Acquire(fixture.FullName) == null,
+                "A dangling symlink is not an absent marker.");
+            File.Delete(marker);
+            File.WriteAllText(marker, NginxManagedPaths.MarkerContent);
+            Console.WriteLine("PASS Linux pinned marker creation refuses overwrites, inode reuse and dangling links.");
+        }
+        using var current = NginxPackageMarker.Acquire(fixture.FullName) ?? throw new IOException();
+        TestAssert.Assert(current.Release() && !current.Release() && NginxManagedPaths.MarkerAbsent(marker) &&
             File.ReadAllText(external) == "server { listen 8080; }", "Package removal must preserve business files.");
-        Console.WriteLine("PASS Nginx package cleanup preserves external files and refuses a replaced marker.");
+        Console.WriteLine("PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.");
         TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) is null,
             "External configuration alone is outside the integration cleanup boundary.");
         var anchor = Path.Combine(fixture.FullName, "relaxkonos.conf");

@@ -25,24 +25,20 @@ public static class NginxManagedPaths
     public static string MarkerPath(NginxManagedOptions options) => Path.Combine(Root(options), MarkerName);
 
     /// <summary>
-    /// True only when the marker file exists, is not a link, and carries the exact owned content.
+    /// True only for a single-link regular marker with the exact bytes under a verified directory chain.
     /// A marker that cannot be read is not ownership evidence.
     /// </summary>
     public static bool IsManaged(NginxManagedOptions options)
     {
-        try
-        {
-            var marker = MarkerPath(options);
-            return File.Exists(marker) && !IsSymbolicLink(marker) && File.ReadAllText(marker) == MarkerContent;
-        }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
+        using var marker = NginxPackageMarker.Acquire(Root(options));
+        return marker != null;
     }
 
-    private static bool IsSymbolicLink(string path)
+    internal static bool MarkerAbsent(string path)
     {
-        try { return File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint); }
-        catch (IOException) { return true; }
-        catch (UnauthorizedAccessException) { return true; }
+        try { _ = File.GetAttributes(path); return false; }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 }

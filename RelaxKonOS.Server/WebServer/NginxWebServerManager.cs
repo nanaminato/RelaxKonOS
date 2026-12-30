@@ -41,7 +41,6 @@ internal sealed partial class NginxWebServerManager(
     private const string OwnershipMarker = "# Managed by RelaxKonOS. Do not edit.";
     private const string ManagedMarkerName = NginxManagedPaths.MarkerName;
     private const string LinuxSystemIncludeDirectory = "/etc/nginx/conf.d";
-    private const string ManagedMarkerContent = NginxManagedPaths.MarkerContent;
     private static readonly JsonSerializerOptions SiteJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly string LegacyOwnedContent = $"{OwnershipMarker}\n# RelaxKonOS-owned Nginx integration anchor.\n";
     private static readonly string PreviousOwnedContent = $"{OwnershipMarker}\n# RelaxKonOS-owned Nginx integration anchor.\ninclude relaxkonos.d/*.conf;\n";
@@ -53,10 +52,10 @@ internal sealed partial class NginxWebServerManager(
     internal async Task<string?> RemoveOwnedInstallationAsync(bool personal, CancellationToken ct)
     {
         var layout = GetManagedLayout();
-        if (File.Exists(layout.MarkerPath))
+        if (!NginxManagedPaths.MarkerAbsent(layout.MarkerPath))
         {
             if (!IsManagedInstallation(layout)) return "webserver.managed_required";
-            return (await UninstallManagedCoreAsync(layout, ct)).ProblemCode;
+            return (await UninstallManagedCoreAsync(layout, ct, requireOwnership: true)).ProblemCode;
         }
         if (OperatingSystem.IsWindows() && File.Exists(layout.ExecutablePath)) return "webserver.managed_required";
         ct.ThrowIfCancellationRequested();

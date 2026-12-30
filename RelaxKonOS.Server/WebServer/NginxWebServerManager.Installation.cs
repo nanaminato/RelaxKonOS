@@ -46,6 +46,9 @@ internal sealed partial class NginxWebServerManager
     {
         if (OperatingSystem.IsWindows())
             return await InstallWindowsManagedAsync(layout, request, progress, cancellationToken);
+        using var existing = NginxPackageMarker.Acquire(layout.Root);
+        if (existing == null && !NginxManagedPaths.MarkerAbsent(layout.MarkerPath))
+            return new WebServerOperationResult("webserver.configuration_changed");
         await progress.ReportAsync("installing_package", cancellationToken);
         // The Web Server page has never pinned a Linux version; only a frozen component identity does.
         var install = await RunInstallerAsync(layout, null, cancellationToken, expectation);
@@ -57,14 +60,18 @@ internal sealed partial class NginxWebServerManager
         try
         {
             await progress.ReportAsync("validating_configuration", cancellationToken);
-            await File.WriteAllTextAsync(layout.MarkerPath, ManagedMarkerContent, new UTF8Encoding(false), cancellationToken);
+            using var created = existing == null ? NginxPackageMarker.Create(layout.Root) : null;
+            var marker = existing ?? created!;
+            if (!marker.Matches()) return new WebServerOperationResult("webserver.configuration_changed");
             var test = await RunManagedConfigurationTestAsync(layout, cancellationToken);
+            if (!marker.Matches()) return new WebServerOperationResult("webserver.configuration_changed");
             if (test.Success)
             {
                 await progress.ReportAsync("finalizing", cancellationToken);
                 return new WebServerOperationResult("");
             }
-            File.Delete(layout.MarkerPath);
+            if (created != null && !created.Release())
+                return new WebServerOperationResult("webserver.configuration_changed");
             return new WebServerOperationResult("webserver.config_test_failed");
         }
         catch (UnauthorizedAccessException) { return new WebServerOperationResult("webserver.install_elevation_required"); }
@@ -145,16 +152,22 @@ internal sealed partial class NginxWebServerManager
         return new CommandResult(result.Success, output);
     }
 
-    private async Task<WebServerOperationResult> UninstallManagedCoreAsync(ManagedLayout layout, CancellationToken cancellationToken)
+    private async Task<WebServerOperationResult> UninstallManagedCoreAsync(ManagedLayout layout, CancellationToken cancellationToken,
+        bool requireOwnership = false)
     {
         if (OperatingSystem.IsWindows())
         {
             var result = await privilegedNginx.ApplyWindowsRuntimeAsync(ManagedRuntimeAction.Uninstall, cancellationToken: cancellationToken);
             return new WebServerOperationResult(result.Success ? "" : ToWebServerProblem(result.ProblemCode, "webserver.uninstall_failed"));
         }
-        var isManaged = IsManagedInstallation(layout);
+        using var marker = NginxPackageMarker.Acquire(layout.Root);
+        var isManaged = marker != null;
+        if (isManaged && (!File.Exists(layout.ExecutablePath) || IsSymbolicLink(layout.ExecutablePath)))
+            return new WebServerOperationResult("webserver.managed_required");
         if (!isManaged)
         {
+            if (requireOwnership || !NginxManagedPaths.MarkerAbsent(layout.MarkerPath))
+                return new WebServerOperationResult("webserver.managed_required");
             var integrated = await DetectAsync(layout.ExecutablePath, null, cancellationToken);
             if (integrated?.Capabilities.CanUninstall != true)
                 return new WebServerOperationResult("webserver.managed_required");
@@ -169,6 +182,8 @@ internal sealed partial class NginxWebServerManager
             _ = await RunNginxAsync(layout.ExecutablePath, ManagedArguments(layout, ["-s", "quit"]), cancellationToken);
         try
         {
+            if (marker != null && !marker.Matches())
+                return new WebServerOperationResult("webserver.configuration_changed");
             var uninstall = UsesSystemPackageManagedExecutable()
                 ? await privilegedNginx.UninstallPackageAsync(cancellationToken)
                 : new PrivilegedOperationResult(true);
@@ -179,7 +194,7 @@ internal sealed partial class NginxWebServerManager
             }
             // The package manager owns the binary. The marker does not
             // authorize removing a site's data or any other directory entry.
-            if (isManaged && !ReleaseManagedMarker(layout.Root))
+            if (marker != null && !marker.Release())
                 return new WebServerOperationResult("webserver.configuration_changed");
             return new WebServerOperationResult("");
         }
@@ -366,22 +381,13 @@ internal sealed partial class NginxWebServerManager
         ? "/etc/nginx/nginx.conf"
         : Path.Combine(root, "conf", "nginx.conf");
 
-    internal static bool ReleaseManagedMarker(string root)
-    {
-        var marker = Path.Combine(root, ManagedMarkerName);
-        if (IsSymbolicLink(root) || IsSymbolicLink(marker) || !File.Exists(marker) ||
-            File.ReadAllText(marker) != ManagedMarkerContent) return false;
-        File.Delete(marker);
-        return true;
-    }
-
     private static bool IsManagedInstallation(ManagedLayout layout)
     {
         try
         {
-            return File.Exists(layout.ExecutablePath) && File.Exists(layout.MarkerPath)
-                && !IsSymbolicLink(layout.Root) && !IsSymbolicLink(layout.ExecutablePath)
-                && !IsSymbolicLink(layout.MarkerPath) && File.ReadAllText(layout.MarkerPath) == ManagedMarkerContent;
+            if (!File.Exists(layout.ExecutablePath) || IsSymbolicLink(layout.ExecutablePath)) return false;
+            using var marker = NginxPackageMarker.Acquire(layout.Root);
+            return marker != null;
         }
         catch (IOException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
