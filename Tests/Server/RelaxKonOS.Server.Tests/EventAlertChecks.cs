@@ -710,6 +710,17 @@ internal static class EventAlertChecks
         TestAssert.Assert(await VersionEvents() == 2, "Version handoff failed.");
         Console.WriteLine("PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.");
 
+        // Both readers survive a handoff. Each sees the same local result as
+        // before, while the other reader has advanced the durable checkpoint.
+        for (var i = 0; i < 2; i++)
+            await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+        TestAssert.Assert(await VersionEvents() == 3, "Returning observer lost the next version timeout or duplicated it.");
+        for (var i = 0; i < 2; i++)
+            await standby.ScheduleProbe(standby.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        TestAssert.Assert(await VersionEvents() == 4 && await NetworkEvents() == 2 &&
+            await InventoryEvents() == 4 && await ApiEvents() == 4, "Recovery after repeated handoff crossed sources.");
+        Console.WriteLine("PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.");
+
         // Move only the fixture's checkpoint. No change to the system clock.
         void ShiftCheckpoint(string source, string time)
         {

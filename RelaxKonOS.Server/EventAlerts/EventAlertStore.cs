@@ -78,13 +78,30 @@ public sealed class EventAlertStore
         try
         {
             await using var connection = await OpenAsync(ct);
-            await using var transaction = connection.BeginTransaction();
             var heartbeat = request.Definition == EventAlertCatalog.GuardianAgentUnavailable ? "guardian-heartbeat"
                 : request.Definition == EventAlertCatalog.DockerEngineUnavailable ? "docker-heartbeat"
                 : request.Definition == EventAlertCatalog.DockerApiTimeout ? "docker-api"
                 : request.Definition == EventAlertCatalog.DockerInventoryTimeout ? "docker-inventory"
                 : request.Definition == EventAlertCatalog.DockerVersionTimeout ? "docker-version"
                 : request.Definition == EventAlertCatalog.DockerNetworkInspectTimeout ? "docker-network-inspect" : null;
+            // Steady Docker API samples need only a read. Every potential
+            // transition is checked again inside the projection transaction.
+            if (heartbeat != null && request.Definition.Source == OperationalEventSource.Docker &&
+                request.Definition != EventAlertCatalog.DockerEngineUnavailable)
+            {
+                await using var current = connection.CreateCommand();
+                current.CommandText = """
+                    SELECT 1 FROM event_source_checkpoints
+                    WHERE source_name=$source AND source_instance_id=$id
+                      AND sequence % 2 = $state AND updated_at <= $time;
+                    """;
+                current.Parameters.AddWithValue("$source", heartbeat);
+                current.Parameters.AddWithValue("$id", request.ResourceId.ToString("N"));
+                current.Parameters.AddWithValue("$state", request.IsRecovery ? 0 : 1);
+                current.Parameters.AddWithValue("$time", Time(request.OccurredAt));
+                if (await current.ExecuteScalarAsync(ct) != null) return;
+            }
+            await using var transaction = connection.BeginTransaction();
             if (heartbeat != null && !await ChangeAvailabilityAsync(connection, transaction, heartbeat, request, ct))
             {
                 await transaction.CommitAsync(ct);

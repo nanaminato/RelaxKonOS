@@ -22,7 +22,6 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
         private readonly SemaphoreSlim _gate = new(1, 1);
         private long _started;
         private long _through;
-        private bool? _responsive;
 
         internal long Begin() => Interlocked.Increment(ref _started);
 
@@ -40,17 +39,11 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
                     // in flight at the timeout cannot prove subsequent recovery.
                     if (attempt <= _through) return;
                     _through = Volatile.Read(ref _started);
-                    if (responsive == _responsive) return;
+                    // A different owner may have advanced the shared checkpoint
+                    // since this reader last reported the same result.
                     await store.AppendAsync(new($"{definition.ResourceType}:{Guid.NewGuid():N}", definition, id, Guid.NewGuid(),
                         responsive ? recovery : definition.Type, null, definition.DefaultSeverity,
                         null, responsive, DateTimeOffset.UtcNow), budget.Token);
-                    _responsive = responsive;
-                }
-                catch
-                {
-                    // A notification can fail after commit. Consult the durable checkpoint again.
-                    _responsive = null;
-                    throw;
                 }
                 finally { _gate.Release(); }
             }
