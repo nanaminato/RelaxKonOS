@@ -1,0 +1,22 @@
+archive b17bde2e174d7c8f8fb97561a70e82396aa112e0fc89b044e412d45561ed5ee6 279623680
+PASS verified systemd runner
+PASS starting Android LinuxSystem isolated inbound handoff
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS android LinuxSystem inbound LOGIN
+PASS android LinuxSystem inbound INVENTORY
+PASS android LinuxSystem inbound REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS LinuxSystem inbound online delete refused bare and rotated reviews then removed one disabled access record
+PASS LinuxSystem enabled access record, altered or unconfirmed review and revoked replay refused
+PASS LinuxSystem inbound android handoff and previous grant refusal
+PASS LinuxSystem inbound revocation and purge blocked before stop
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS LinuxSystem scoped inbound receipt and sibling after reinstall uplan[id]
+PASS system uninstall uplan[id] steps 5 keep False purge False
+PASS LinuxSystem inbound handoff, identity, replay and final retained uninstall
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed

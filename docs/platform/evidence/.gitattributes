@@ -727,3 +727,5 @@ p5-693-stops.txt -text whitespace=cr-at-eol
 p5-693-purge.txt -text whitespace=cr-at-eol
 p1-699-sessions.txt -text whitespace=cr-at-eol
 p1-691-switch4.txt -text whitespace=cr-at-eol
+p5-697-inbound1.txt -text whitespace=cr-at-eol
+p5-699w-inbound2.txt -text whitespace=cr-at-eol
