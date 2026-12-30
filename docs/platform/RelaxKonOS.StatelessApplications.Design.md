@@ -323,7 +323,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 
 #### 第 6 阶段可独立选择的业务数据
 
-表中轮次链接对应安装、授权、执行与重装的验收范围。“未开放”表示当前安装模式只接受其他业务目标。“待验”表示引擎已接入，缺少该模式的完整实机记录。[Windows 账号移除验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)的书签与历史联合场景已支持两种模式。系统版使用独立临时账号，个人版使用非提权桌面的本地实例所有者账号。[第 500 轮](RelaxKonOS.StatelessApplications.Acceptance.md#personal-browser-500)已验证真实停服信号、授权封存和两项数据库提交，机器操作使用测试替身。[第 501 轮](RelaxKonOS.StatelessApplications.Acceptance.md#personal-browser-501)用 562 包内脚本和协调器复验通过。[第 557 轮](RelaxKonOS.StatelessApplications.Acceptance.md#purge-approval-557)用 659 包核对了个人版清空批准前后两类范围拒绝。[第 582 轮](RelaxKonOS.StatelessApplications.Acceptance.md#personal-browser-582)在隔离 Windows 上使用 695 包验证了两种 PowerShell 的停服交接和范围拒绝。仍需在隔离桌面完成专属 Helper 的 UAC 和重装实测。[个人版异常分支测试](../../Tests/Deployment/WindowsPersonalBrowserChecks.ps1)仅核对进程归属、监听、预检连续性和回执判断。单项通过不代表应用的所有状态都可清除。
+表中轮次链接对应安装、授权、执行与重装的验收范围。“未开放”表示当前安装模式只接受其他业务目标。“待验”表示引擎已接入，缺少该模式的完整实机记录。[Windows 账号移除验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)的书签与历史联合场景已支持两种模式。系统版使用独立临时账号，个人版使用非提权桌面的本地实例所有者账号。[第 500 轮](RelaxKonOS.StatelessApplications.Acceptance.md#personal-browser-500)已验证真实停服信号、授权封存和两项数据库提交，机器操作使用测试替身。[第 501 轮](RelaxKonOS.StatelessApplications.Acceptance.md#personal-browser-501)用 562 包内脚本和协调器复验通过。[第 557 轮](RelaxKonOS.StatelessApplications.Acceptance.md#purge-approval-557)用 659 包核对了个人版清空批准前后两类范围拒绝。[第 582 轮](RelaxKonOS.StatelessApplications.Acceptance.md#personal-browser-582)在隔离 Windows 上使用 695 包验证了两种 PowerShell 的停服交接和范围拒绝。[第 599 轮](RelaxKonOS.StatelessApplications.Acceptance.md#personal-backup-599)用 719 包复验书签、历史和两份备份联合交接，核对未选密文与重放拒绝。仍需在隔离桌面完成专属 Helper 的 UAC 和重装实测。[个人版异常分支测试](../../Tests/Deployment/WindowsPersonalBrowserChecks.ps1)仅核对进程归属、监听、预检连续性和回执判断。单项通过不代表应用的所有状态都可清除。
 
 | 业务目标 | Linux 系统版 | Windows 系统版 | Linux 个人版 | Windows 个人版 |
 | --- | --- | --- | --- | --- |
@@ -358,7 +358,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 | P2 原生试点 | 扩展 Nginx 可评审字段和监听范围，补齐磁盘已变更但元数据未提交时的恢复。Windows SMB 缺少支持非空归属清理与共享移除的创建连续性证明 | Windows Nginx 主进程号复用，以及 Windows Server 上已开放的 SMB 操作 |
 | P3 其他原生资源 | 处理 Docker 变更缺失退出证据、约束其他模块的引擎调用，补齐数据库归属丢失后的核验与恢复 | 防火墙物理断连与启停、Tailscale 真实节点登录和授权、FRPC 的 Windows 服务与 ACL、受 AppArmor 限制的 MySQL 初始化、数据库平板维护 |
 | P4 持续任务与恢复 | 扩大停服期间可独立监测的来源和请求范围，补齐安装身份与台账同时回退后的外部撤销核查 | 物理断电与独立机器恢复，系统文件选择器交接密文。仓库级恢复和进程重启的结果不能代替这些检查 |
-| P5 卸载 | §5.4 中“未开放”的组合没有可执行的生产入口。扩展可选范围时须逐项接入评审、确认、处置和回执。保留卷目前在重装后独立评审，平台卸载不连带删除 | Windows 个人版真实非提权桌面、专属 Helper、书签与历史交接、保留重装和失败恢复。Windows 系统版还缺真实 Docker 引擎，断电场景还缺清理中途与身份文件删除期间的验证 |
+| P5 卸载 | §5.4 中“未开放”的组合没有可执行的生产入口。扩展可选范围时须逐项接入评审、确认、处置和回执。保留卷目前在重装后独立评审，平台卸载不连带删除 | Windows 个人版真实非提权桌面、专属 Helper、书签、历史和定义备份交接、保留重装和失败恢复。Windows 系统版还缺真实 Docker 引擎，断电场景还缺清理中途与身份文件删除期间的验证 |
 
 缺少权属证据的旧目录、运行中的代理配置和未结案的防火墙责任记录继续阻止相应清理。不得为了扩大可选范围而按路径猜测归属。
 

@@ -1,0 +1,11 @@
+PASS nanami 719 verified package and personal fixture, no running installation
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete Windows PowerShell stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser scope refusal before data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser scope refusal after data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser pwsh shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser Windows PowerShell shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS nanami fixture temp removed, no personal installation, process, service or startup entry
