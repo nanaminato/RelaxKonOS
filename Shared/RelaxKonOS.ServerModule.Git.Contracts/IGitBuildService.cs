@@ -13,6 +13,13 @@ public interface IGitBuildService
 
     GitBuildCredentialDto SetCredential(Guid owner, GitBuildCredentialRequest request);
 
+    string? CredentialRemovalRevision(Guid owner, Guid credentialId);
+
+    bool RemoveCredential(Guid owner, Guid workspace, Guid credentialId, string planId,
+        string revision, Func<bool> canCommit, CancellationToken cancellationToken);
+
+    GitCredentialRemovalReceipt? CredentialRemovalReceipt(Guid owner, Guid workspace, string planId);
+
     Task<GitBuildResolvedDto> ResolveAsync(Guid owner, GitBuildResolveRequest request, CancellationToken cancellationToken);
 
     Task<GitBuildRefDto[]> RefsAsync(Guid owner, GitBuildResolveRequest request, CancellationToken cancellationToken);

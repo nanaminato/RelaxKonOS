@@ -13,7 +13,7 @@ using RelaxKonOS.Server.Git;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
 
-internal static class ModuleBackgroundWorkChecks
+internal static partial class ModuleBackgroundWorkChecks
 {
     internal static async Task RunAsync(Action<bool, string> check)
     {
@@ -48,6 +48,7 @@ internal static class ModuleBackgroundWorkChecks
         await VerifyProcessCancellationAsync(check);
         await VerifyUnreadableLedgerAsync(check);
         await VerifyDispatchRecoveryAsync(check);
+        await VerifyGitCredentialRemovalAsync(check);
         if (!OperatingSystem.IsLinux()) return;
         var owner = Guid.NewGuid();
         var requestBody = new GitBuildRequest("https://github.com/example/project.git", "refs/heads/main", new string('a', 40), ".", "Dockerfile");
@@ -406,11 +407,18 @@ internal static class ModuleBackgroundWorkChecks
         internal bool SwitchAfterInspection;
         internal string[] BuilderDetails = ["Driver: remote", "Endpoint: docker-container://test-container"];
         internal bool HoldBuildPreflight; private int builderChecks;
-        internal bool HasExplicitMounts;
+        internal bool HasExplicitMounts, HoldRef;
+        internal readonly TaskCompletionSource RefEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource ReleaseRef = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal CancellationToken BuildToken; internal int Builds; internal int Cleanups; internal int CleanupExitCode;
         public async Task<(int ExitCode, List<string> Lines)> RunAsync(string file, IReadOnlyList<string> args, IReadOnlyDictionary<string, string> environment,
             TimeSpan timeout, CancellationToken ct, Action<IReadOnlyList<string>>? onOutput = null)
         {
+            if (file == "git" && HoldRef)
+            {
+                RefEntered.TrySetResult();
+                await ReleaseRef.Task.WaitAsync(ct);
+            }
             if (file == "git") return (0, [new string('a', 40) + "\trefs/heads/main"]);
             if (args.SequenceEqual(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]))
                 return (0, [.. ContextEndpoints]);

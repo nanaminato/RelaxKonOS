@@ -5,7 +5,7 @@ namespace RelaxKonOS.Protocol.Git;
 /// <summary>Routes for the server-side Git repository integration. Shared by server endpoint registration and client URL composition.</summary>
 public static class GitApiRoutes
 {
-    public const string CapabilityContractVersion = "2.0";
+    public const string CapabilityContractVersion = "2.1";
 
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Favorites = $"/{V1}/git/favorites";
@@ -55,6 +55,14 @@ public static class GitApiRoutes
     public const string Unstage = $"/{V1}/git/worktrees/{{id}}/unstage";
     public const string Builds = $"/{V1}/git/builds";
     public const string BuildCredentials = Builds + "/credentials";
+    public const string BuildCredentialRemovalReview = BuildCredentials + "/{credentialId:guid}/removal/review";
+    public const string BuildCredentialRemovalApply = BuildCredentials + "/{credentialId:guid}/removal/apply";
+    public const string BuildCredentialRemovalReceipt = BuildCredentials + "/removal/receipts/{planId}";
+
+    public static bool IsBuildCredentialRemovalPlan(string? id) =>
+        id is { Length: 38 } && id.StartsWith("uplan-", StringComparison.Ordinal) &&
+        Guid.TryParseExact(id.AsSpan(6), "N", out var value) && value != Guid.Empty && id == $"uplan-{value:N}";
+
     public const string BuildResolve = Builds + "/resolve";
     public const string BuildRefs = Builds + "/refs";
 

@@ -12,7 +12,7 @@ namespace RelaxKonOS.ServerModule.Git;
 
 /// <summary>Protected credentials and a durable, bounded build ledger. An unfinished build becomes
 /// interrupted when its runtime opens the ledger; a retry with the same key never reruns it.</summary>
-public sealed class GitBuildService : IGitBuildService, IDisposable
+public sealed partial class GitBuildService : IGitBuildService, IDisposable
 {
     private static readonly Regex Sha = new("\\A[a-fA-F0-9]{40}\\z", RegexOptions.Compiled);
     private static readonly Regex Ref = new("\\A(refs/(heads|tags)/)?[A-Za-z0-9][A-Za-z0-9._/-]{0,199}\\z", RegexOptions.Compiled);
@@ -38,12 +38,12 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         _protector = protection.CreateProtector("RelaxKonOS.GitBuild.Credentials.v1");
         try
         {
-            _ledger = ReadLedger(_path);
+            _ledger = ReadLedger(_path, out _revision);
             var interrupted = _ledger.Builds.Select(entry => entry.Operation.State is "queued" or "running"
                 ? entry with { Operation = entry.Operation with
                     { State = "interrupted", ProblemCode = "git-build.interrupted", FinishedAt = DateTimeOffset.UtcNow } }
                 : entry).ToArray();
-            if (!interrupted.SequenceEqual(_ledger.Builds)) Save(new Ledger(_ledger.Credentials, interrupted));
+            if (!interrupted.SequenceEqual(_ledger.Builds)) Save(_ledger with { Builds = interrupted });
             _recoveryRequired = interrupted.Any(NeedsRecovery);
         }
         catch { _unavailable = true; }
@@ -66,7 +66,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             if (_ledger.Credentials.Any(x => x.Owner == owner && x.Name == request.Name.Trim()))
                 throw new GitBuildProblem("git-build.credential-name-conflict");
             var entry = new Credential(Guid.NewGuid(), owner, request.Name.Trim(), _protector.Protect(request.Token));
-            Save(new Ledger([.. _ledger.Credentials, entry], _ledger.Builds));
+            Save(_ledger with { Credentials = [.. _ledger.Credentials, entry] });
             return new GitBuildCredentialDto(entry.Id, entry.Name);
         }
     }
@@ -77,8 +77,8 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         var reference = ValidRef(request.Reference);
         if (request.CredentialId is not null && new Uri(url).Host != "github.com")
             throw new GitBuildProblem("git-build.private-host-unsupported", 400);
-        var token = Token(owner, request.CredentialId);
-        var env = GitEnvironment(token);
+        using var credential = ReserveCredential(owner, request.CredentialId);
+        var env = GitEnvironment(credential?.Value);
         var result = await RunAsync("git", ["ls-remote", "--exit-code", url, reference], env, TimeSpan.FromSeconds(30), ct);
         if (result.ExitCode != 0) throw new GitBuildProblem("git-build.ref-unavailable");
         var matches = result.Lines.Select(line => line.Split('\t', 2))
@@ -101,8 +101,9 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
         var url = ValidUrl(request.RepositoryUrl);
         if (request.CredentialId is not null && new Uri(url).Host != "github.com")
             throw new GitBuildProblem("git-build.private-host-unsupported", 400);
+        using var credential = ReserveCredential(owner, request.CredentialId);
         var result = await RunAsync("git", ["ls-remote", url, "refs/heads/*", "refs/tags/*"],
-            GitEnvironment(Token(owner, request.CredentialId)), TimeSpan.FromSeconds(30), ct);
+            GitEnvironment(credential?.Value), TimeSpan.FromSeconds(30), ct);
         if (result.ExitCode != 0) throw new GitBuildProblem("git-build.ref-unavailable");
         return [.. result.Lines.Select(line => line.Split('\t', 2))
             .Where(parts => parts.Length == 2 && Sha.IsMatch(parts[0])
@@ -182,7 +183,7 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             workLease = _workLeases.Acquire();
             try
             {
-                Save(new Ledger(_ledger.Credentials, [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)]));
+                Save(_ledger with { Builds = [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)] });
                 _active.Add(operation.Id, CancellationTokenSource.CreateLinkedTokenSource(workLease.Stopping));
             }
             catch { workLease.Dispose(); throw; }
@@ -521,21 +522,35 @@ public sealed class GitBuildService : IGitBuildService, IDisposable
             if (index < 0) throw new GitBuildProblem("git-build.store-unavailable", 503);
             var builds = (BuildEntry[])_ledger.Builds.Clone();
             builds[index] = update(builds[index]);
-            Save(new Ledger(_ledger.Credentials, builds));
+            Save(_ledger with { Builds = builds });
         }
     }
 
-    private void Save(Ledger next)
+    private bool Save(Ledger next, Func<bool>? canCommit = null)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var bytes = JsonSerializer.SerializeToUtf8Bytes(next, Json);
             if (bytes.Length > MaximumLedgerBytes) throw new IOException("Git build ledger exceeds capacity.");
-            using (var file = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
+            using (var file = new FileStream(_path + ".tmp", FileMode.CreateNew, FileAccess.Write, FileShare.None))
             { file.Write(bytes); file.Flush(flushToDisk: true); }
-            File.Move(_path + ".tmp", _path, overwrite: true);
+            var nextRevision = Convert.ToHexString(SHA256.HashData(bytes));
+            if (canCommit != null)
+            {
+                var approved = canCommit();
+                if (!Matches(_path + ".tmp", nextRevision)) throw new IOException("Git removal staging changed.");
+                if (!approved || !IsCurrent())
+                {
+                    File.Delete(_path + ".tmp");
+                    return false;
+                }
+            }
+            else if (!IsCurrent()) throw new IOException("Git ledger changed before commit.");
+            File.Move(_path + ".tmp", _path, overwrite: _revision != null);
             _ledger = next;
+            _revision = nextRevision;
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {

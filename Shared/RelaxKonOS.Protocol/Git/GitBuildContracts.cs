@@ -49,3 +49,25 @@ public sealed record GitBuildOperationDto(
     [property: JsonPropertyName("createdAt")] DateTimeOffset CreatedAt,
     [property: JsonPropertyName("finishedAt")] DateTimeOffset? FinishedAt,
     [property: JsonPropertyName("logs")] IReadOnlyList<string> Logs);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitCredentialRemovalReview(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("dataId")] string DataId,
+    [property: JsonPropertyName("credentialId")] Guid CredentialId,
+    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt,
+    [property: JsonPropertyName("proof")] string Proof)
+{
+    public const string Target = "git.credentials";
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record GitCredentialRemovalRequest(
+    [property: JsonPropertyName("review")] GitCredentialRemovalReview Review,
+    [property: JsonPropertyName("confirmedDataId")] string ConfirmedDataId,
+    [property: JsonPropertyName("confirmedCredentialId")] Guid ConfirmedCredentialId);
+
+public sealed record GitCredentialRemovalReceipt(
+    [property: JsonPropertyName("planId")] string PlanId,
+    [property: JsonPropertyName("dataId")] string DataId,
+    [property: JsonPropertyName("credentialId")] Guid CredentialId);

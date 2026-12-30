@@ -13,7 +13,11 @@ public static class GitBuildLedger
     // Null leaves CLI ownership unknown, including older receipts with no recorded checkpoint.
     public sealed record BuildEntry(Guid Owner, string KeyHash, string RequestHash, GitBuildOperationDto Operation,
         bool? DispatchStarted = null);
-    public sealed record Ledger(Credential[] Credentials, BuildEntry[] Builds);
+    public sealed record CredentialRemoval(Guid Owner, Guid Workspace, string PlanId, Guid CredentialId);
+    public sealed record Ledger(Credential[] Credentials, BuildEntry[] Builds)
+    {
+        public CredentialRemoval[] CredentialRemovals { get; init; } = [];
+    }
     public const int MaximumLedgerBytes = 32 * 1024 * 1024;
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -46,11 +50,16 @@ public static class GitBuildLedger
         }
     }
 
-    public static Ledger ReadLedger(string file)
+    public static Ledger ReadLedger(string file) => ReadLedger(file, out _);
+
+    public static Ledger ReadLedger(string file, out string? revision)
     {
+        revision = null;
         byte[] bytes;
         try
         {
+            if ((File.GetAttributes(file) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+                throw new IOException("Expected a regular Git build ledger.");
             using var input = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (input.Length > MaximumLedgerBytes) throw new InvalidDataException("Git build ledger exceeds capacity.");
             bytes = new byte[checked((int)input.Length)]; input.ReadExactly(bytes);
@@ -58,6 +67,7 @@ public static class GitBuildLedger
         }
         catch (FileNotFoundException) { return new Ledger([], []); }
         catch (DirectoryNotFoundException) { return new Ledger([], []); }
+        revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         return ParseLedger(bytes);
     }
 
@@ -87,10 +97,14 @@ public static class GitBuildLedger
         UniqueProperties(document.RootElement);
         var value = JsonSerializer.Deserialize<Ledger>(bytes.Span, Json) ?? throw new JsonException();
         static bool Digest(string? digest) => digest is { Length: 64 } && digest.All(char.IsAsciiHexDigit);
-        if (value.Credentials is null || value.Builds is null
+        if (value.Credentials is null || value.Builds is null || value.CredentialRemovals is null
+            || value.CredentialRemovals.Any(r => r is null || r.Owner == Guid.Empty || r.Workspace == Guid.Empty ||
+                r.CredentialId == Guid.Empty || !GitApiRoutes.IsBuildCredentialRemovalPlan(r.PlanId))
+            || value.CredentialRemovals.Select(r => r.PlanId).Distinct().Count() != value.CredentialRemovals.Length
             || value.Credentials.Any(entry => entry is null || entry.Id == Guid.Empty || entry.Owner == Guid.Empty
                 || string.IsNullOrWhiteSpace(entry.Name) || string.IsNullOrWhiteSpace(entry.ProtectedToken))
-            || value.Credentials.Select(entry => entry.Id).Distinct().Count() != value.Credentials.Length
+            || value.Credentials.Select(entry => entry.Id).Concat(value.CredentialRemovals.Select(r => r.CredentialId))
+                .Distinct().Count() != value.Credentials.Length + value.CredentialRemovals.Length
             || value.Builds.Any(entry => entry is null || entry.Owner == Guid.Empty || !Digest(entry.KeyHash) || !Digest(entry.RequestHash)
                 || entry.Operation is not { } operation || operation.Id == Guid.Empty || operation.CreatedAt == default
                 || operation.State is not ("queued" or "running" or "succeeded" or "failed" or "cancelled" or "interrupted")

@@ -17,6 +17,9 @@ internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
     internal static readonly Selection Bookmarks = new(BookmarkRemovalReview.Target,
         "relaxkonos.browser", "Remove the reviewed bookmarks of the current account.");
 
+    internal static readonly Selection GitCredential = new(RelaxKonOS.Protocol.Git.GitCredentialRemovalReview.Target,
+        "relaxkonos.git", "Remove one build source credential, keeping repository accounts and build receipts.");
+
     internal static readonly Selection History = new(HistoryRemovalReview.Target,
         "relaxkonos.browser", "Remove the reviewed browsing history of the current account.");
 
@@ -57,7 +60,7 @@ internal sealed class RecordRemovalDriver : IUninstallExecutionDriver
             new(false, false, [], [], [target], [target]),
             [new("business-data." + target, UninstallResourceScope.BusinessData, target, selection.Owner,
                 [], UninstallResourceAction.DestroyData, "No downtime.",
-                selection == History ? "This deletion cannot be undone." : "Restore from an independent backup.",
+                selection == History || selection == GitCredential ? "This deletion cannot be undone." : "Restore from an independent backup.",
                 selection.Consequence)], [], []);
     }
 

@@ -16,7 +16,7 @@
 
 分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
 
-> server.git 2.0。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
+> server.git 2.1。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
 
@@ -666,13 +666,27 @@ Windows 与 Linux 完整宿主均实测了认证后的仓库列表、300 秒自�
 
 2026-11-06 MB-03 预检复核：测试账户创建非特权 user namespace 仍失败。真实构建中的取消、断连、原回执恢复及 ALC 联合验收等待专属 rootless builder 和受信 HTTPS 仓库。 [验收台账 §50](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Git 构建只接受报告单一指定容器端点的专用 remote builder。Linux Release 已验证相似容器名和附加节点在准入前被拒绝。独立 Engine 上的 RootlessKit 仍受宿主用户命名空间限制，实际构建取消与恢复尚待实机联合验收。
+Git 构建只接受报告单一指定容器端点的专用 remote builder。Linux Release 已验证相似容器名和附加节点在准入前被拒绝。[私有 Engine 上的 rootless BuildKit](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-buildkit-630)已验受信 HTTPS 构建、取消清理和中断恢复。
+
+### 构建源凭据的单项移除
+
+`server.git` 2.1 的构建源凭据接口位于 `/api/v1.0/git/builds/credentials`，与 Git 仓库账号分开。使用当前控制会话调用下列接口。评审、执行与回执的成功响应均禁止缓存和传递引用来源。
+
+| 相对路由 | 行为 |
+| --- | --- |
+| `POST /{credentialId}/removal/review` | 取得两分钟内有效的评审，包含 `planId`、`dataId`、`credentialId`、`expiresAt` 和 `proof`，不含名称或凭据内容 |
+| `POST /{credentialId}/removal/apply` | 提交完整 `review`、`confirmedDataId`（固定为 `git.credentials`）及与路径一致的 `confirmedCredentialId`。成功回执只含计划号、数据类别和凭据编号 |
+| `GET /removal/receipts/{planId}` | 同一用户和工作区可在原存储中查询回执。凭据已移除后，同名重建的凭据具有独立编号 |
+
+评审绑定当前进程、用户、工作区、设备、会话、凭据编号和台账内容。Git 模块在提交前复核权限及原台账，删除一条凭据和写入回执使用同一次文件替换。正在查询该凭据的引用、构建进行中、清理未确认或其他台账写入使原评审无法执行时，先核实原回执，再按新状态评审。有效期内重放已经成功的请求会读回原回执。进程重启后请按计划号查询，重新执行需要新评审。变更不删除构建产物、构建历史或仓库账号，也不撤销远端颁发的令牌。
+
+### 平台清空与 Git 构建存储
 
 平台清空前，Core 离线检查默认的 `data/git-builds` 与主机迁移 45 起登记在平台数据树内的自定义构建目录。服务启动时固定构建配置，变更后需重启。切回默认目录或停用 Git 不会撤销旧登记。平台树外的独立目录不属于本次清空范围。
 
 - 只有空目录、尚未创建的目录或不含凭据和构建记录的合法台账可以通过这项检查。
 - 进行中、派发结果未知、清理未确认、台账异常或存在临时文件的目录返回 `unresolved=git.builds`。清空评审不会恢复构建、调用 Docker 或改写回执。
-- 构建凭据及已结案历史分别返回 `retained=git.credentials` 和 `retained=git.history`。目前尚无从卸载计划独立销毁这两类数据的入口，遇到保留项应保留数据卸载。此处的凭据指构建源凭据，不包括 Git 仓库账号。
+- 构建凭据及已结案历史分别返回 `retained=git.credentials` 和 `retained=git.history`。当前存储中的构建凭据可单独在线移除，仅有凭据移除回执不会阻止清空。暂未接入构建历史独立清理、桌面操作界面或卸载授权交接，仍有保留项时应保留数据卸载。
 
 Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会阻止新构建，未设置 `DOCKER_HOST` 时只接受当前配置唯一指向 `unix:///var/run/docker.sock`。私有套接字需显式提供 `unix:///绝对路径`，路径分段仅允许 ASCII 字母、数字、点、下划线和短横线，拒绝单独的点和双点。预检、后台复核、构建、镜像读取和失败清理都固定首次选中的端点。CLI 子进程移除继承的上下文、TLS 选项、`BUILDX_BUILDER` 和 `BUILDKIT_HOST`，再绑定原地址。此限制无法识别同路径下替换的守护进程，也不证明套接字后没有代理。
 
