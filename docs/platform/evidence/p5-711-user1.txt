@@ -1,0 +1,5 @@
+PASS LinuxUser registered custom Nginx directory blocked purge with unchanged PID and site after configuration reset
+PASS LinuxUser original registered Nginx root, identity, keys and site survived reinstall
+PASS LinuxUser confirmed purge after transferring custom Nginx storage, external copy intact
+status 0
+PASS LinuxUser temporary uploads removed

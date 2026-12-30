@@ -1,0 +1,13 @@
+archive 1c147a4eb24835332bc506265ccd6bebad6793e2ad728306db6bf42e830d65eb 279623680
+PASS verified systemd runner
+PASS starting isolated LinuxSystem registered storage verification
+PASS Core registered custom deployment root, retained after config reset, rejected purge before stop
+PASS LinuxSystem registered Nginx site survived reset and blocked purge with Core and Guardian unchanged
+PASS LinuxSystem previous Compose source after reset blocked purge before Core and Guardian shutdown
+PASS default and previous backup roots independently blocked purge before Core and Guardian shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem registered storage and final purge
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed

@@ -1,0 +1,30 @@
+PASS user stable approval
+PASS user wal before programs denied
+PASS user main before programs denied
+PASS user journal before programs denied
+PASS user tailscale-operations before programs denied
+PASS user tailscale-login before programs denied
+PASS user compose-root before programs denied
+PASS user nginx-root before programs denied
+PASS user wal before data denied
+PASS user main before data denied
+PASS user journal before data denied
+PASS user tailscale-operations before data denied
+PASS user tailscale-login before data denied
+PASS user compose-root before data denied
+PASS user nginx-root before data denied
+PASS system stable approval
+PASS system wal before programs denied
+PASS system main before programs denied
+PASS system journal before programs denied
+PASS system tailscale-operations before programs denied
+PASS system tailscale-login before programs denied
+PASS system compose-root before programs denied
+PASS system nginx-root before programs denied
+PASS system wal before data denied
+PASS system main before data denied
+PASS system journal before data denied
+PASS system tailscale-operations before data denied
+PASS system tailscale-login before data denied
+PASS system compose-root before data denied
+PASS system nginx-root before data denied
