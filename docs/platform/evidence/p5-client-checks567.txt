@@ -1,0 +1,4 @@
+PASS desktop certificate ordered picker, cancel before elevation, lost last reply and independent revocation
+Certificate editor checks passed.
+BUILD SUCCESSFUL in 29s
+BUILD SUCCESSFUL in 12s

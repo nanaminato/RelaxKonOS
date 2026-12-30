@@ -711,3 +711,6 @@ p5-678-certificate-pass.txt -text whitespace=cr-at-eol
 p5-679-certificate-pass.txt -text whitespace=cr-at-eol
 p5-678-certificate-checks.txt -text whitespace=cr-at-eol
 p5-679-clean.txt -text whitespace=cr-at-eol
+p5-desktop-leaves567.txt -text whitespace=cr-at-eol
+p5-android-leaves567.txt -text whitespace=cr-at-eol
+p5-client-checks567.txt -text whitespace=cr-at-eol
