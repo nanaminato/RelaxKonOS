@@ -2,6 +2,8 @@ using RelaxKonOS.Protocol.ServerCenter;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
+using System.IO.Pipes;
+using static RelaxKonOS.Server.WebServer.PersonalNginxApproval;
 using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Stateless;
@@ -27,11 +29,60 @@ internal static class NginxRetentionChecks
         throw new InvalidOperationException("Unsafe retained Nginx inventory accepted.");
     }
 
+    private static void CheckElevation(PersonalNginxApproval approval)
+    {
+        Check(!approval.Valid(approval.ExpiresAt) && !approval.Valid(approval.ExpiresAt.AddMinutes(-6)));
+        void Exchange(byte[] actions, int withhold, bool receipt, bool success, int commits)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var ct = timeout.Token;
+            var name = PipeName(Guid.NewGuid());
+            using var worker = new NamedPipeServerStream(name, PipeDirection.InOut, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            var connected = worker.WaitForConnectionAsync(ct);
+            using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            client.Connect(3000);
+            connected.GetAwaiter().GetResult();
+            var peer = Task.Run(() =>
+            {
+                Check(ReadFrom(worker, ct) == approval);
+                foreach (var action in actions)
+                {
+                    Send(worker, action, ct);
+                    if (action == Finished) break;
+                    try { Check(Read(worker, ct) == Accepted); }
+                    catch (IOException) when (!success) { break; }
+                }
+            });
+            int checks = 0, starts = 0, writes = 0;
+            bool result;
+            try
+            {
+                result = PersonalNginxRetention.Coordinate(client, approval, () => ++checks != withhold, () => starts++,
+                    () => { writes++; return receipt; }, ct);
+            }
+            finally { client.Dispose(); }
+            peer.GetAwaiter().GetResult();
+            Check(result == success && writes == commits && starts == (actions[0] == Begin && withhold != 1 ? 1 : 0));
+        }
+        byte[] normal = [Begin, CheckGrant, CheckGrant, CommitStage, Finished];
+        Exchange(normal, 0, true, true, 1);
+        Exchange([CommitStage], 0, true, false, 0);
+        Exchange([Begin, CheckGrant, CommitStage], 0, true, false, 0);
+        Exchange([Begin, CheckGrant, CheckGrant, CheckGrant], 0, true, false, 0);
+        for (int i = 1; i <= 4; i++) Exchange(normal, i, true, false, 0);
+        Exchange(normal, 0, false, false, 1);
+        Exchange([Begin, CheckGrant, CheckGrant, CommitStage, CommitStage], 0, true, false, 1);
+        Console.WriteLine("PASS personal Nginx elevation pipe checks expiry, grant loss, unconfirmed journal and single receipt commit.");
+    }
+
     internal static void Run()
     {
         var scope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         var target = new NginxRetainedInventory(Guid.NewGuid(), new string('A', 64), 2, 3, 20, null);
         var review = NginxRetainedEndpoints.Review(scope, target);
+        CheckElevation(new(new(target, new string('B', 64)), review.PlanId,
+            DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds)));
         var request = new AuthorizeNginxRetention(review, true);
         Check(NginxRetainedEndpoints.Verified(scope, target.Id, request));
         Check(!NginxRetainedEndpoints.Verified(scope, Guid.NewGuid(), request));
@@ -43,16 +94,19 @@ internal static class NginxRetentionChecks
         var code = $"ngx-{target.Id:N}-" + new string('b', 64);
         var other = $"inr-{Guid.NewGuid():N}-" + new string('c', 64);
         Check(OfflineBusinessRemoval.ValidSelection(other + "," + code, ServerInstallMode.WindowsSystem));
+        Check(OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.WindowsUser));
+        Check(!OfflineBusinessRemoval.ValidSelection(other + "," + code, ServerInstallMode.WindowsUser));
+        Check(!OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.LinuxSystem));
         Check(!OfflineBusinessRemoval.ValidSelection(code, ServerInstallMode.LinuxUser));
         Check(!OfflineBusinessRemoval.ValidSelection(code + "," + other, ServerInstallMode.WindowsSystem));
         Check(!OfflineBusinessRemoval.ValidSelection(code + "," + code, ServerInstallMode.WindowsSystem));
-        Console.WriteLine("PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last system slot.");
+        Console.WriteLine("PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last Windows slot.");
 
         using (var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                    .UseSqlite("Data Source=:memory:").Options))
         {
             db.Database.OpenConnection();
-            var selection = new NginxRetainedSelection(review.PlanId, target, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds));
+            var selection = new NginxRetainedSelection(review.PlanId, target, DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), false);
             Check(NginxRetainedSelection.Find(db, scope, review.PlanId) == null);
             using (var tx = db.Database.BeginTransaction())
             {
@@ -62,7 +116,7 @@ internal static class NginxRetentionChecks
             Check(NginxRetainedSelection.Find(db, scope, review.PlanId) == null);
             var recovery = new NginxRetainedRecovery(review.PlanId, new string('B', 64), false);
             var retryReview = NginxRetainedEndpoints.Review(scope, target with { Recovery = recovery });
-            var retry = new NginxRetainedSelection(retryReview.PlanId, retryReview.Target, selection.ExpiresAt);
+            var retry = new NginxRetainedSelection(retryReview.PlanId, retryReview.Target, selection.ExpiresAt, false);
             Check(retry.Valid && !NginxRetainedEndpoints.Verified(scope, target.Id,
                 new(retryReview with { Target = target }, true)));
             Check(!NginxRetainedEndpoints.Verified(scope, target.Id, new(retryReview with

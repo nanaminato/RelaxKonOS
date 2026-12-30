@@ -145,7 +145,7 @@ if ($InboundAuthorization) {
     $approvalIds += $InboundAuthorization
 }
 if ($NginxRetentionAuthorization) {
-    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+    if ($ResumePlan -or $RemoveData -or
         $NginxRetentionAuthorization -cnotmatch '\Angx-[0-9a-f]{32}-[0-9a-f]{64}\z') {
         throw 'Invalid retained Nginx approval or uninstall mode.'
     }
@@ -1114,9 +1114,9 @@ function Remove-PlatformData {
     Assert-Continuity
 }
 
-function Read-PlanLine($Process) {
+function Read-PlanLine($Process, [int] $Timeout = 30000) {
     $read = $Process.StandardOutput.ReadLineAsync()
-    if (-not $read.Wait(30000) -or -not $read.Result -or $read.Result.Length -gt 16384) {
+    if (-not $read.Wait($Timeout) -or -not $read.Result -or $read.Result.Length -gt 16384) {
         throw 'Uninstall coordinator timeout or invalid response.'
     }
     return $read.Result
@@ -1238,7 +1238,11 @@ function Invoke-RemovalPlan($Process) {
     $dataApproved = $false
     $failure = $null
     foreach ($step in $steps) {
-        $line = Read-PlanLine $Process
+        # The owner must approve a separate UAC action during the last business step.
+        # The worker and coordinator still enforce the original authorization deadline.
+        $waitForOwner = $Mode -eq 'windowsUser' -and $NginxRetentionAuthorization -and
+            $completed -gt 0 -and $steps[$completed-1] -ceq ('webserver.nginx-retained.' + $NginxRetentionAuthorization.Substring(4,32))
+        $line = if ($waitForOwner) { Read-PlanLine $Process 330000 } else { Read-PlanLine $Process }
         if ($line.StartsWith('receipt ') -and $step -eq 'independence' -and ($RemoveData -or $approvalIds.Count)) {
             # The stopped ledger was unreadable or had pending work.
             $completed--

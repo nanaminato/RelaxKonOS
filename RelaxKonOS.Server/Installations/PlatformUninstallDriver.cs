@@ -54,7 +54,9 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         var removal = authorizations == "none" ? null :
             new OfflineBusinessRemoval(directory, authorizations, retention == "delete");
         var grants = removal?.Inspect(false);
-        if (removal != null && grants == null) return 66;
+        if (removal != null && grants == null ||
+            grants?.Any(g => g.Nginx is { } tree && tree.Personal != (mode == ServerInstallMode.WindowsUser)) == true)
+            return 66;
         var business = grants?.Select(g => g.Resource).ToArray() ?? [];
         var coordinator = new UninstallPlanCoordinator();
         var selection = new DecoupledUninstallSelection(true, retention == "delete",

@@ -520,7 +520,7 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 Windows 专属 Helper 的本地认证管道提供只读 `InspectPersonalNginxRetention`。请求仅含保留记录及绑定用户、工作区与数据库的摘要。Helper 对照本机所有者 SID、固定安装根、保护记录及原始或恢复中的文件树独立核验，只返回是否相符。系统版和到期服务管道拒绝该操作。此请求没有传入路径、写文件或删除目录的权限。
 
-Windows 系统版下要求 `WebServersManage` 和当前工作区控制权。下列路径以 `/api/v1.0/webservers/nginx/retained` 为前缀，响应禁止缓存。服务端只接受目录编号，不接收磁盘路径。
+Windows 两种模式下要求 `WebServersManage` 和当前工作区控制权。下列路径以 `/api/v1.0/webservers/nginx/retained` 为前缀，响应禁止缓存。服务端只接受目录编号，不接收磁盘路径。
 
 | 方法和相对路径 | 行为 |
 | --- | --- |
@@ -532,7 +532,7 @@ Windows 系统版下要求 `WebServersManage` 和当前工作区控制权。下�
 
 清单和评审目标的 `recovery` 在正常情况下为空。中断后，`originalPlanId` 标识唯一的业务回执，`digest` 绑定受保护记录的身份和内容，`receiptCommitted` 表示该账号和工作区的原回执是否已经提交。数量与修订对应移除前的原清单。恢复须重新评审并签发新计划的授权，不得重放中断前的授权。已提交时只核对目录缺失并清理恢复记录，不再写第二份业务回执。
 
-同目录新授权替换旧授权。停服时重验会话与授权，卸载器仍须核实磁盘内容。签发授权本身不删除数据。[处置限制及失败核对](../applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-系统版保留目录)。
+同目录新授权替换旧授权。停服时重验会话与授权，卸载器仍须核实磁盘内容。签发授权本身不删除数据。[处置限制及失败核对](../applications/RelaxKonOS.WebServerManager.Design.md#独立处置-windows-保留目录)。
 
 ### 入站代理凭据管理
 

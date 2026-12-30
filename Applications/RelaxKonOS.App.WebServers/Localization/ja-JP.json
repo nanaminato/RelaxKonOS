@@ -1,8 +1,8 @@
 {
   "Culture": "ja-JP",
   "Strings": {
-    "webservers.retained.title": "Windows システム版の保留フォルダー",
-    "webservers.retained.help": "Nginx の削除後、保留フォルダーを 1 件ずつ削除できます。先にバックアップを取り、他のサービスが使用していないことを確認してください。",
+    "webservers.retained.title": "Windows の保留フォルダー",
+    "webservers.retained.help": "Nginx の削除後、保留フォルダーを 1 件ずつ削除できます。先にバックアップを取り、他のサービスが使用していないことを確認してください。個人版ではホストで追加の UAC 確認が必要です。",
     "webservers.retained.list": "保留フォルダーを表示",
     "webservers.retained.choose": "確認するフォルダー ID を選択",
     "webservers.retained.empty": "保留フォルダーはありません。",

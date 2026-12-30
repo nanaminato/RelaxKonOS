@@ -1945,7 +1945,7 @@ Windows 受管 Nginx 的状态、启动前后检查、配置变更以及证书�
 
 ### 平台清空与受管 Nginx
 
-Windows 个人版的受保护 `webserver` 目录位于专属 Helper 的 SID 目录中。移除 Helper 时保留该目录，包括当前实例、站点与已移除实例的保留目录。清空个人版平台数据不授权删除这些文件。个人版没有对受保护保留目录签发独立删除授权的入口。
+Windows 个人版的受保护 `webserver` 目录位于专属 Helper 的 SID 目录中。移除 Helper 时保留该目录，包括当前实例、站点与已移除实例的保留目录。清空个人版平台数据不授权删除这些文件。需处置其中一个已核验的保留目录时，在保留平台数据的新卸载计划中单独授权。
 
 [平台预检](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)对安装数据根内的 Nginx 存储做两次目录身份和占用检查。Windows 检查 `webserver`，包括正式实例、并列的安装暂存和其他遗留内容。Linux 安装器预建空的 `webserver/nginx`，检查该目录内容，不要求服务账号能列出上级目录。
 
@@ -1973,11 +1973,13 @@ Linux 受管安装仍由包管理器移除程序。成功后重新验证平台�
 
 两条程序移除路径都没有授权销毁保留文件。先独立备份并核对站点和密钥，再处理平台清空。Windows 的 `nginx-retained-*` 和中断安装暂存仍会阻止清空。
 
-### 独立处置 Windows 系统版保留目录
+### 独立处置 Windows 保留目录
 
 移除程序后，在原安装身份下使用[保留目录接口](../architecture/RelaxKonOS.Protocol.md#受管-nginx-保留目录)。先确认选中目录中的站点、配置、日志和秘密均已备份且不再供外部使用。[尚未安装过 Nginx 时](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-inventory-526)，查询返回空列表，不会创建存储目录。清单展示 Helper 移除程序时记录的目录编号、修订和数量，在线 Core 不会代替管理员读取私有材料。确认后把授权交给保留平台数据的 Windows 卸载器。旧目录缺少核验记录时不能按目录名删除。
 
-桌面端在 Web Server 实例页展开“Windows 系统版保留目录”。使用 HTTPS 连接，由有管理权限的控制端读取目录，按编号选择后核对修订、数量、原计划号与恢复范围。授权默认隐藏，交接期间保持窗口打开，在 Windows 管理员终端把授权传给 `-NginxRetentionAuthorization`。关闭时尝试撤销未使用的授权。失联或撤销结果不明时按原计划号查询回执。受支持的服务端安装模式由 Core 最终校验。[第 524 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-desktop-524)已验同机桌面窗口交接与重装后查询。
+桌面端在 Web Server 实例页展开“Windows 保留目录”。使用 HTTPS 连接，由有管理权限的控制端读取目录，按编号选择后核对修订、数量、原计划号与恢复范围。授权默认隐藏，交接期间保持窗口打开，在 Windows 管理员终端把授权传给 `-NginxRetentionAuthorization`。关闭时尝试撤销未使用的授权。失联或撤销结果不明时按原计划号查询回执。受支持的服务端安装模式由 Core 最终校验。[第 524 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-desktop-524)已验同机桌面窗口交接与重装后查询。
+
+个人版使用当前非提权所有者的数据库、专属 Helper 与固定 SID 目录。Helper 的认证管道只复核文件树，不回传文件名或内容。实际处置时需在本机额外确认一次 UAC。提权进程固定为已核验的专属 Helper，双方核对连接进程，提权端另核对调用者 SID。未批准、失联、过期或复核失败时停止。数据库回执提交成功后才清理受保护的恢复记录。个人版完整交互流程待实机验收。
 
 要求没有现用实例或安装暂存、未决 Web Server 操作、已登记站点、证书部署及重叠的部署、证书或 Compose 根目录。卸载器在停服前重新读取内容。第 6 阶段在同一数据库事务中登记回执并消费授权，逐项核对受保护目录、单链接文件、流和摘要并取得全部文件的删除句柄，然后按句柄删除文件，最后只移除身份一致的空目录。单独选择一个目录不会递归清理同级内容。[第 522 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-retention-522)已验 Windows 系统版真实站点、保留目录文件变化和锁定、按授权移除及重装回执。
 

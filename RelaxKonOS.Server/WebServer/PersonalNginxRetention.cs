@@ -36,7 +36,7 @@ internal static partial class PersonalNginxRetention
 
     // The personal coordinator is not a service and has no host configuration.
     // Use only the owner's protected installation and its authenticated pipe.
-    private static PrivilegedHelperOptions Connection()
+    private static PrivilegedHelperOptions Connection(out string executableHash)
     {
         var sid = OwnerSid;
         var root = NginxRetainedTree.PersonalRoot(sid);
@@ -51,12 +51,13 @@ internal static partial class PersonalNginxRetention
             Read("serviceName") != "RelaxKonOSPersonalHelper-" + sid ||
             !string.Equals(Read("nginxRoot"), Path.Combine(root, "webserver", "nginx"), StringComparison.OrdinalIgnoreCase) ||
             Read("sharedSecret") is not { Length: > 0 } secret) throw new InvalidDataException();
+        executableHash = Read("helperExecutableSha256") ?? throw new InvalidDataException();
         return new() { PipeName = pipe, SharedSecret = secret };
     }
 
     internal static bool Inspect(PersonalNginxInspection check)
     {
-        var transport = new WindowsNamedPipePrivilegedOperationTransport(Connection(),
+        var transport = new WindowsNamedPipePrivilegedOperationTransport(Connection(out _),
             NullLogger<WindowsNamedPipePrivilegedOperationTransport>.Instance);
         return transport.ExecuteAsync(new(PrivilegedOperationKind.InspectPersonalNginxRetention, RetainedNginx: check))
             .GetAwaiter().GetResult().Success;

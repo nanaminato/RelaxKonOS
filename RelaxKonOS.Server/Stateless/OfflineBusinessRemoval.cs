@@ -81,9 +81,10 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             !ReadBatch(DockerApiRoutes.IsSourceAuthorization)) return false;
         if (offset < items.Length && ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(items[offset])) offset++;
         if (!ReadBatch(CertificateApiRoutes.IsUninstallAuthorization)) return false;
-        if (mode == ServerInstallMode.WindowsUser) return offset == items.Length;
-        if (offset < items.Length && ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
-        if (offset < items.Length && OperatingSystem.IsWindows() && WebServerApiRoutes.IsRetainedAuthorization(items[offset])) offset++;
+        if (mode != ServerInstallMode.WindowsUser && offset < items.Length &&
+            ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
+        if (offset < items.Length && OperatingSystem.IsWindows() && mode != ServerInstallMode.LinuxSystem &&
+            WebServerApiRoutes.IsRetainedAuthorization(items[offset])) offset++;
         return offset == items.Length;
     }
 

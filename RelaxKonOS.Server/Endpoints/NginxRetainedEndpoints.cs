@@ -19,27 +19,27 @@ internal static class NginxRetainedEndpoints
 
     internal static void Map(RouteGroupBuilder manage)
     {
-        manage.MapGet(WebServerApiRoutes.Retained, (HttpContext http) => Access(http, (db, scope, _) =>
-            ListRetained(NginxRetainedSelection.Parent, () => NginxRetainedSelection.Detached(db),
-                id => NginxRetainedSelection.Inventory(db, scope, id))));
-        manage.MapPost(WebServerApiRoutes.RetainedReview, (Guid id, HttpContext http) => Access(http, (db, scope, _) =>
-            id != Guid.Empty && NginxRetainedSelection.Detached(db)
-                ? Results.Ok(Review(scope, NginxRetainedSelection.Inventory(db, scope, id))) : Results.Conflict()));
+        manage.MapGet(WebServerApiRoutes.Retained, (HttpContext http) => Access(http, (db, scope, _, personal) =>
+            ListRetained(NginxRetainedSelection.Root(personal), () => NginxRetainedSelection.Detached(db, personal),
+                id => NginxRetainedSelection.Inventory(db, scope, id, personal))));
+        manage.MapPost(WebServerApiRoutes.RetainedReview, (Guid id, HttpContext http) => Access(http, (db, scope, _, personal) =>
+            id != Guid.Empty && NginxRetainedSelection.Detached(db, personal)
+                ? Results.Ok(Review(scope, NginxRetainedSelection.Inventory(db, scope, id, personal))) : Results.Conflict()));
         manage.MapPost(WebServerApiRoutes.RetainedAuthorize, (Guid id, AuthorizeNginxRetention request, HttpContext http) =>
-            Access(http, (_, scope, business) =>
+            Access(http, (_, scope, business, personal) =>
             {
                 if (!Verified(scope, id, request)) return Results.BadRequest();
                 var review = request.Review;
                 var grant = business.AuthorizeNginx(http.User, new(review.PlanId, review.Target,
-                    DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds)), http.RequestAborted);
+                    DateTimeOffset.FromUnixTimeSeconds(review.ExpiresUnixSeconds), personal), http.RequestAborted);
                 return grant == null ? Results.Conflict() : Results.Ok(grant);
             })).WithMetadata(new RequestSizeLimitAttribute(4096));
         manage.MapPost(WebServerApiRoutes.RetainedRevoke, (RevokeNginxRetention request, HttpContext http) =>
-            Access(http, (_, scope, business) => WebServerApiRoutes.IsRetainedAuthorization(request.AuthorizationId) &&
+            Access(http, (_, scope, business, _) => WebServerApiRoutes.IsRetainedAuthorization(request.AuthorizationId) &&
                 business.Revoke(scope, http.User, request.AuthorizationId) ? Results.NoContent() : Results.NotFound()))
             .WithMetadata(new RequestSizeLimitAttribute(1024));
         manage.MapGet(WebServerApiRoutes.RetainedReceipt, (string plan, HttpContext http) =>
-            Access(http, (db, scope, _) => BrowserApiRoutes.IsRemovalPlanId(plan) &&
+            Access(http, (db, scope, _, _) => BrowserApiRoutes.IsRemovalPlanId(plan) &&
                 NginxRetainedSelection.Find(db, scope, plan) is { } receipt ? Results.Ok(receipt) : Results.NotFound()));
     }
 
@@ -60,16 +60,17 @@ internal static class NginxRetainedEndpoints
         return reader.IdentifyDirectory(parent) == stamp ? Results.Ok(results) : Results.Conflict();
     }
 
-    private static IResult Access(HttpContext http, Func<RelaxKonOsDbContext, BusinessRemovalScope, BusinessUninstall, IResult> execute)
+    private static IResult Access(HttpContext http, Func<RelaxKonOsDbContext, BusinessRemovalScope, BusinessUninstall, bool, IResult> execute)
     {
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
         var services = http.RequestServices;
-        if (!OperatingSystem.IsWindows() || services.GetService<IServerModeResolver>()?.Mode != ServerMode.System ||
+        if (!OperatingSystem.IsWindows() || services.GetService<IServerModeResolver>() is not { } resolver ||
+            resolver.Mode is not (ServerMode.System or ServerMode.User) || !resolver.Supports(ServerHostFeature.WebServer) ||
             BusinessRemovalScope.From(http.User) is not { } scope ||
             services.GetService<BusinessUninstall>() is not { } business ||
             !services.GetRequiredService<SessionValidityService>().HasWorkspaceAccess(http.User, true)) return Results.Forbid();
-        try { return execute(services.GetRequiredService<RelaxKonOsDbContext>(), scope, business); }
+        try { return execute(services.GetRequiredService<RelaxKonOsDbContext>(), scope, business, resolver.Mode == ServerMode.User); }
         catch (Exception ex) when (ex is InvalidDataException or IOException or SqliteException or JsonException
             or ArgumentException or UnauthorizedAccessException or InvalidOperationException)
         { return Results.Conflict(); }

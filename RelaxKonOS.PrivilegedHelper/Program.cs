@@ -1,6 +1,9 @@
 using System.Text.Json;
 using RelaxKonOS.PrivilegedHelper;
 
+if (OperatingSystem.IsWindows() && args.FirstOrDefault() == RelaxKonOS.Server.WebServer.PersonalNginxApproval.Command)
+    return PersonalNginxRemoval.Run(args);
+
 if (OperatingSystem.IsWindows() && args.FirstOrDefault() is "--windows-firewall-guard" or "--windows-firewall-transaction")
     return await WindowsFirewallGuard.RunAsync(args);
 

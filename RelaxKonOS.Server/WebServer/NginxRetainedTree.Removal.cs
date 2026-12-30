@@ -119,6 +119,8 @@ internal sealed partial class NginxRetainedTree
         return pending;
     }
 
+    internal bool CanConfirmRemoval(Guid id) => !Present(RetainedPath(id));
+
     internal bool Finish(Pending pending)
     {
         var id = pending.Intent.Original.Id;

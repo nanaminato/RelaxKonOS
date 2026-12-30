@@ -66,8 +66,8 @@
     <string name="nginx_version">Version (for example 1.31.3)</string>
     <string name="nginx_windows_install">Windows installs an official Nginx ZIP. Select a release version matching the archive, or download on the server.</string>
     <string name="nginx_runtime_unverified">Nginx status changed or could not be verified. No action was submitted. Refresh and try again.</string>
-    <string name="ngx_ret_title">Windows system edition retained folders</string>
-    <string name="ngx_ret_help">After removing Nginx, select a folder by ID. Back up the site, keys, logs and configuration first and check that no other service uses them.</string>
+    <string name="ngx_ret_title">Retained folders on Windows</string>
+    <string name="ngx_ret_help">After removing Nginx, select a folder by ID. Back up the site, keys, logs and configuration first and check that no other service uses them. On personal installations, confirm an extra UAC prompt on the host.</string>
     <string name="ngx_ret_list">List retained folders</string>
     <string name="ngx_ret_plan">Original plan ID</string>
     <string name="ngx_ret_check">Check removal receipt</string>

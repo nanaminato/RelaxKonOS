@@ -263,8 +263,14 @@ $chosen = & $select -NginxRetentionAuthorization $nginx -InboundAuthorization $r
 if ($chosen.Selection -cne "$retire,$nginx" -or $chosen.Targets[1] -cne "webserver.nginx-retained.$index") {
     throw 'Unexpected Nginx retained data selection.'
 }
+$personal = & $select -Mode windowsUser -NginxRetentionAuthorization $nginx -CertificateAuthorizations $leaf
+if ($personal.Selection -cne "$leaf,$nginx" -or $personal.Targets[1] -cne "webserver.nginx-retained.$index") {
+    throw 'Unexpected personal Nginx ordering.'
+}
 foreach ($bad in @(
-    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{Mode='windowsUser'; RemoveData=$true}, @{Mode='windowsUser'; ResumePlan=('uplan-' + ('d'*32))},
+    @{Mode='windowsUser'; CertificateAuthorizations=($leaves -join ',')},
+    @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
     @{NginxRetentionAuthorization=$nginx.ToUpperInvariant()}, @{NginxRetentionAuthorization=$retire},
     @{NginxRetentionAuthorization="$nginx,$nginx"}, @{ProxyAuthorizations=($profiles -join ',')}
 )) {
@@ -272,4 +278,4 @@ foreach ($bad in @(
     try { & $select @bad | Out-Null; throw 'Unsafe retained Nginx selection.' }
     catch { if ($_.Exception.Message -notin @('Invalid retained Nginx approval or uninstall mode.', 'Too many selected records.')) { throw } }
 }
-Write-Output 'PASS Windows retained Nginx selection, retain-only system mode, ordering, cross-kind rejection and shared limit'
+Write-Output 'PASS Windows retained Nginx selection, retain-only personal and system modes, ordering, cross-kind rejection and shared limit'
