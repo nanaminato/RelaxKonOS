@@ -802,3 +802,5 @@ p5-738-component.txt -text whitespace=cr-at-eol
 p5-739-desktop-pass.txt -text whitespace=cr-at-eol
 p5-739-tablet-pass.txt -text whitespace=cr-at-eol
 p5-740-cross.txt -text whitespace=cr-at-eol
+p2-741-linux.txt -text whitespace=cr-at-eol
+p2-741-check.txt -text whitespace=cr-at-eol

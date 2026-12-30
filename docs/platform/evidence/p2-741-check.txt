@@ -1,0 +1,15 @@
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Current Nginx selection and certificate deployment checks passed.
+Web-server checks passed.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Web site concurrency and contract checks passed.
