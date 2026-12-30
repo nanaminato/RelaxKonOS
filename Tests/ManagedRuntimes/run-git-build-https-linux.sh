@@ -124,7 +124,10 @@ printf 'PASS MB-03 HOST HTTPS: trust required and depth-one checkout %s\n' "$exp
 docker run -d --name mb03-git-client --network mb03-git --add-host "$host:$address" --memory 1g --cpus 1 --pids-limit 128 \
     --entrypoint /bin/sh "$image" -c 'sleep 60' >/dev/null
 [[ $(docker exec mb03-git-client id -u) -ne 0 ]]
+# docker cp preserves permissions. Only the public test CA is shared with the non-root client.
+chmod 0644 "$root/ca.crt"
 docker cp "$root/ca.crt" mb03-git-client:/tmp/mb03-ca.crt
+docker exec mb03-git-client test -r /tmp/mb03-ca.crt
 if docker exec mb03-git-client git ls-remote --exit-code "$url" refs/heads/main >"$root/untrusted.log" 2>&1; then exit 1; fi
 grep -Ei 'certificate|issuer' "$root/untrusted.log"
 docker exec -e GIT_SSL_CAINFO=/tmp/mb03-ca.crt mb03-git-client \
@@ -140,6 +143,7 @@ if [[ -n $tests ]]; then
         "$image" --oci-worker-snapshotter=native
     docker cp mb03-builder:/etc/ssl/certs/ca-certificates.crt "$root/builder-ca.crt"
     cat "$root/ca.crt" >> "$root/builder-ca.crt"
+    chmod 0644 "$root/builder-ca.crt"
     docker cp "$root/builder-ca.crt" mb03-builder:/etc/ssl/certs/ca-certificates.crt
     docker buildx create --name mb03-live --driver remote docker-container://mb03-builder
     timeout 15 docker buildx inspect --bootstrap mb03-live
