@@ -187,7 +187,7 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 
 ### 在实体平板上交接两个 Compose 项目
 
-在隔离 Ubuntu 系统版使用 `--compose-batch-tablet`，传入专用通道目录。由 `linux_uninstall_clients.exercise` 指定 `kind="compose"` 与 `tablet_transport`。使用同一套 SM-X510 主用户和专用包检查。安装器保留三份源文件集，在用于交接的重装阶段启用自签名 TLS。平板只接受安装器引导证书的 SHA-256 指纹，在信任前确认不能访问。临时通道同时交付两个按顺序排列且互异的项目名，禁止打印授权或密码。
+在隔离 Ubuntu 系统版使用 `--compose-batch-tablet` 或 `--compose-batch-custom-tablet`，传入专用通道目录。自定义模式在默认配置重装后先核查原登记目录仍阻止清空，再接回同一目录并确认三个项目均未在默认根中重建。由 `linux_uninstall_clients.exercise` 指定 `kind="compose"` 与 `tablet_transport`。使用同一套 SM-X510 主用户和专用包检查。安装器保留三份源文件集，在用于交接的重装阶段启用自签名 TLS。平板只接受安装器引导证书的 SHA-256 指纹，在信任前确认不能访问。临时通道同时交付两个按顺序排列且互异的项目名，禁止打印授权或密码。
 
 核对首次授权关闭后失效、再次授权保留至停服、末项撤销和新增卷均会阻止删除。重装后两个旧授权均须拒绝重放，第三个项目仍需单独评审。关闭临时转发并清理本轮专用包。此流程不覆盖 Windows 引擎或自定义目录。
 

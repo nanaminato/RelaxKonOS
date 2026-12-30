@@ -27,17 +27,17 @@ elif [[ $# == 5 && ( $4 == --backup-batch-desktop || $4 == --backup-batch-androi
     set -- "$1" "$2" "$3" "--backup-custom-${4##*-}" "$5"
 fi
 tablet_compose=0
-if [[ $# == 5 && $4 == --compose-batch-tablet ]]; then
+if [[ $# == 5 && ( $4 == --compose-batch-tablet || $4 == --compose-batch-custom-tablet ) ]]; then
     tablet_compose=1
-    set -- "$1" "$2" "$3" --compose-batch-android "$5"
+    set -- "$1" "$2" "$3" "${4%-tablet}-android" "$5"
 fi
 batch_compose=0
 if [[ $# == 4 && $4 == --compose-batch-uninstall ]]; then
     batch_compose=1
     set -- "$1" "$2" "$3" --compose-uninstall
-elif [[ $# == 5 && ( $4 == --compose-batch-desktop || $4 == --compose-batch-android ) ]]; then
+elif [[ $# == 5 && ( $4 == --compose-batch-desktop || $4 == --compose-batch-android || $4 == --compose-batch-custom-android ) ]]; then
     batch_compose=1
-    set -- "$1" "$2" "$3" "--compose-${4##*-}" "$5"
+    set -- "$1" "$2" "$3" "--compose-${4#--compose-batch-}" "$5"
 fi
 tablet_deployment=0
 if [[ $# == 5 && ( $4 == --deployment-tablet || $4 == --deployment-volume-tablet ||

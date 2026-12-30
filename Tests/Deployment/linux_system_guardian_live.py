@@ -918,8 +918,13 @@ if Path('/opt/test-compose-discard').is_file():
         try:
             subprocess.run(['systemctl', 'daemon-reload'], check=True)
             subprocess.run(['systemctl', 'restart', 'relaxkonos-server'], check=True, timeout=45)
+            tls = None
+            if tablet_compose:
+                import ssl
+                tls = ssl.create_default_context(cadata=tablet_bootstrap())
             for _ in range(200):
-                health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+                health = (http.client.HTTPSConnection('127.0.0.1', 5000, timeout=2, context=tls) if tls
+                          else http.client.HTTPConnection('127.0.0.1', 5000, timeout=2))
                 try:
                     health.request('GET', '/healthz')
                     if health.getresponse().status == 200:
@@ -957,7 +962,6 @@ if Path('/opt/test-compose-discard').is_file():
         assert snapshot() == saved
     batch = Path('/opt/test-compose-batch').is_file()
     if batch:
-        assert not custom
         def prepare_retained(label):
             session('--compose-retain')
             record = Path('/opt/compose-' + label)
@@ -974,7 +978,7 @@ if Path('/opt/test-compose-discard').is_file():
     remove()
     assert not program.exists() and snapshot() == saved
     if tablet_compose:
-        assert batch and not custom and Path('/opt/test-compose-client').read_text() == 'android'
+        assert batch and Path('/opt/test-compose-client').read_text() == 'android'
     identity = install(tls=tablet_compose)
     blocked()
     print('PASS installed Compose source and receipt ledger blocked purge before shutdown, survived keep and reinstall')
@@ -989,7 +993,8 @@ if Path('/opt/test-compose-discard').is_file():
                 # Reinstall uses the default configuration. First verify the
                 # retained registration, then serve the same custom root again.
                 configure_root()
-                assert not (data/'docker-compose'/project).exists()
+                for name in ([project, second, sibling] if batch else [project]):
+                    assert not (data/'docker-compose'/name).exists()
                 print(f'PASS {client_kind} LinuxSystem reactivated registered custom Compose root after default reinstall')
             assert (root/project/'compose.source.yaml').is_file() and snapshot() == saved
             targets = [second, project] if batch else [project]
