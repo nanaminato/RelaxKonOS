@@ -1,0 +1,24 @@
+archive 88a7d9aeb75ae547fc2bae9da588ec220c5649091f69b5b7be161c08592d436b 279623680
+PASS verified systemd runner
+PASS starting Android LinuxSystem isolated record removal handoff
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS android LinuxSystem proxy LOGIN
+PASS android LinuxSystem proxy INVENTORY
+PASS android LinuxSystem proxy REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS two distinct inactive Mihomo profiles created over HTTP
+PASS proxy inventory and handoff preserved existing installation identity and bytes
+PASS LinuxSystem refused both revoked codes and incomplete purge before stopping any service
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS Android orphan then profile received ordered started and succeeded audits
+PASS original installation identity and proxy batch replay refused without stopping Core
+PASS reinstalled LinuxSystem matched both receipts, neighbour retained and removed separately
+PASS system uninstall uplan[id] steps 5 keep False purge False
+PASS managed Mihomo ledger protected from both purge attempts and unchanged after retained uninstall
+PASS LinuxSystem proxy client uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed

@@ -1,0 +1,23 @@
+archive 88a7d9aeb75ae547fc2bae9da588ec220c5649091f69b5b7be161c08592d436b 279623680
+PASS verified systemd runner
+PASS starting Android LinuxSystem isolated record removal handoff
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS android LinuxSystem tunnel LOGIN
+PASS android LinuxSystem tunnel INVENTORY
+PASS android LinuxSystem tunnel REVOKED
+PASS android held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS seeded distinct tunnel profile and neighbour through HTTP, preparation session ended
+PASS LinuxSystem rejected Android revoked code and incomplete purge with original processes intact
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS Android profile stage 6 matched target and only expected encrypted rows remain byte for byte
+PASS LinuxSystem original identity and Android tunnel replay refused without stopping Core
+PASS reinstalled Core read Android profile receipt, neighbour and original profile authentication
+PASS remaining records explicitly removed online before purge
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem tunnel client uninstall and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed
