@@ -10,7 +10,7 @@
 
 | 阶段 | 当前已进入生产路径 | 仍需补齐（详见 §6） |
 | --- | --- | --- |
-| P1 公共边界 | `ObservationScope`、工作区控制权交接与旧控制端撤权、账号删除身份隔离、条件写入与修订冲突校验、桌面与 Android 跨端授权隔离 | 真实设备更换主机、撤权与重连的边界补验 |
+| P1 公共边界 | `ObservationScope`、工作区控制权交接与旧控制端撤权、账号删除身份隔离、条件写入与修订冲突校验、桌面与 Android 跨端授权隔离 | [实体平板更换主机、注销撤权与重连](RelaxKonOS.StatelessApplications.Acceptance.md#tablet-reconnect-575)已验，待补物理断网和其他业务域 |
 | P2 原生试点 | Git 工作树解析、Linux/Windows Nginx 原生配置图解析与限定字段（域名/回环端口/预授权主备 TLS 证书）条件写入与回滚、Linux/Windows SMB 原生共享观察、备注/只读/权限变更与移除 | Windows 新主进程复用旧 PID、Nginx 其他字段与外部监听、非空 SMB 归属清理与 Windows 共享移除 |
 | P3 其他原生资源 | Docker/Compose 受审变更与离线构建、Linux UFW 与 Windows 受限防火墙规则/默认策略跨端写入与断连恢复、Tailscale 原生读取、受审操作和旧写请求拒绝、Squid/FRPC 受限发布、PostgreSQL/MySQL 独立观察与授权目录、Linux 受管 PostgreSQL 双集群与 MySQL 8.4.13 的维护权限交接、MySQL 空目录初始化恢复与不确定派发保护 | Docker 联网构建与第三方卷插件、Windows 防火墙物理断网/全局策略与 UFW 启停、Tailscale 真实登录、MySQL 在宿主 AppArmor 限制下的初始化、数据库归属恢复与 Windows 个人版联调 |
 | P4 持续任务与恢复 | 7 类持续任务单执行者交接、独立服务停服执行（证书续期、订阅刷新、入站代理到期、PostgreSQL 备份、Guardian 负载与脚本、Linux 系统版 Guardian 心跳和 Docker 服务、引擎信息、四类资源清单及内置网络详情监测与事件补报）、书签/订阅/Guardian/部署定义加密导出恢复，书签与订阅定义支持跨宿主转交 | 整机断电恢复、完整身份与台账同步回退后的撤销核查、其余 Docker 请求和其他监测源的停服覆盖、订阅外业务域的实体移动端恢复 |
@@ -346,7 +346,7 @@ Linux 系统版 SSH 预览分别列出证书续期、PostgreSQL 备份和订阅�
 
 ## 6. 当前待补齐缺口
 
-- **跨端契约与移动端**：[第 413 轮](RelaxKonOS.StatelessApplications.Acceptance.md#alert-sync-413)已验证桌面与手机模拟器对同一 Docker 告警的状态同步。其他领域继续核对客户端接入与真实服务响应，真实设备上更换主机、撤权与重连行为补验；移动端边界见 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/README.md)。
+- **跨端契约与移动端**：[第 413 轮](RelaxKonOS.StatelessApplications.Acceptance.md#alert-sync-413)已验证桌面与手机模拟器对同一 Docker 告警的状态同步。[第 575 轮](RelaxKonOS.StatelessApplications.Acceptance.md#tablet-reconnect-575)已验证实体平板在 Ubuntu 与 Windows 系统版之间切换登录、注销撤权与续期，覆盖证书清单。其他领域及物理断网后重连仍待实测；移动端边界见 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/README.md)。
 - **WebServers (Nginx) & Squid**：
   - Nginx：Windows 新主进程复用旧 PID 实机核查、限定域名/回环端口/预授权主备证书以外的其他字段编辑、策略外证书部署、外部监听及“磁盘已写但元数据未提交”时的自动恢复。
   - Squid：整机断电恢复验证。

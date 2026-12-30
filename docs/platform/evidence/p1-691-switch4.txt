@@ -1,0 +1,52 @@
+archive b17bde2e174d7c8f8fb97561a70e82396aa112e0fc89b044e412d45561ed5ee6 279623680
+PASS WindowsSystem pinned Kestrel replacement, missing grant, missing revision and stale deletion refused
+PASS WindowsSystem review tamper, purpose, revoke, reuse, premature receipt and purge checks with services unchanged
+PASS both system packages verified, starting private Linux boot after Windows is ready
+PASS verified systemd runner
+PASS starting desktop LinuxSystem two certificate approval and uninstall
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS tablet separate TLS leaf pins checked and Ubuntu inventory matched
+PASS tablet revoked Ubuntu token denied by real service with 401
+PASS tablet Windows inventory matched and Ubuntu request was not replayed
+PASS tablet Windows response discarded after Ubuntu reconnect, token refresh and inventory verified
+PASS tablet final tablet logout cleared the session
+PASS cross-host instrumentation and private transport cleanup
+PASS remote desktop LOGIN
+PASS desktop LinuxSystem certificate LOGIN
+PASS desktop LinuxSystem certificate INVENTORY
+PASS remote desktop INVENTORY
+PASS desktop LinuxSystem certificate REVOKED
+PASS remote desktop REVOKED
+PASS WindowsSystem remote certificate batch ordered, both plans fresh
+PASS WindowsSystem prior session and client revoked certificates blocked before stop
+PASS desktop held second grant through stage 6 and reported uncertain revoke after shutdown
+PASS temporary client transport and SSH loopback relay closed
+PASS WindowsSystem duplicate certificate, revoked last authorization and final directory drift refused before stop
+PASS LinuxSystem authenticated self-signed issuance under bootstrap HTTPS
+PASS LinuxSystem certificate metadata and material blocked purge before stop
+PASS LinuxSystem missing grant, missing revision and stale pre-deployment review denied, served TLS leaf unchanged
+PASS LinuxSystem certificate purpose, plan, review tamper, cancellation, repeat and premature receipt checks
+PASS LinuxSystem certificate desktop two new plans and exact ordered leaves, previous approvals refused
+PASS LinuxSystem certificate desktop handoff and prior session approval refused
+PASS LinuxSystem revoked certificate approval and purge refused before stop
+PASS LinuxSystem duplicate certificate, revoked last grant and final directory drift refused before stop
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS LinuxSystem two authorized leaf directories removed in caller order, retained third key unchanged
+PASS LinuxSystem certificate stage six removed only the authorized material and retained platform data
+PASS LinuxSystem both certificate grants and combined replay refused after reinstall
+PASS LinuxSystem certificate approval replay refused under original installation identity
+PASS LinuxSystem separate receipt for the first certificate in the ordered batch
+PASS LinuxSystem certificate scoped receipt, retained sibling ID and fingerprint after reinstall uplan[id]
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem certificate handoff and cleanup
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS private handoff directory removed
+PASS upload removed
+PASS WindowsSystem stage 6 removed two certificates in order, retained leaf and key hashes intact
+PASS remote desktop closed both grants after shutdown
+PASS WindowsSystem both certificate receipts verified, individual and combined replay refused
+PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified
+PASS WindowsSystem online deletion by exact review followed by clean purge
+PASS Windows driver completed
