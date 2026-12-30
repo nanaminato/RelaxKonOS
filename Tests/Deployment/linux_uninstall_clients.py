@@ -18,9 +18,15 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
-def android_client(stack, device, port, target, password, kind):
-    adb = ["adb", "-s", device]
-    package = "app.relaxkonos.mobile.statelesscheck"
+def android_target(device, kind):
+    tablet = type(device) is int
+    if tablet:
+        require(device > 0 and kind in ("certificate", "certificate-batch", "inbound", "principal", "subscription",
+                                        "draft", "retire", "retire-uninstall"), "Invalid tablet handoff")
+    else:
+        require(isinstance(device, str) and re.fullmatch(r"emulator-[0-9]+", device), "Invalid emulator")
+    adb = ["adb", "-t" if tablet else "-s", str(device)]
+    package = "app.relaxkonos.mobile.statelesscheck" + (".tablet" if tablet else "")
     runner = package + ".test/androidx.test.runner.AndroidJUnitRunner"
 
     def android(*args):
@@ -28,8 +34,21 @@ def android_client(stack, device, port, target, password, kind):
         require(result.returncode == 0, "ADB command failed")
         return result.stdout.decode().strip()
 
-    require(android("shell", "getprop", "ro.kernel.qemu") == "1" and
-            runner in android("shell", "pm", "list", "instrumentation"), "Use the isolated emulator APK pair")
+    if tablet:
+        require(android("shell", "getprop", "ro.kernel.qemu") == "0" and
+                android("shell", "getprop", "ro.product.model") == "SM-X510" and
+                android("shell", "am", "get-current-user") == "0", "Expected dedicated SM-X510 owner session")
+    else:
+        require(android("shell", "getprop", "ro.kernel.qemu") == "1", "Expected disposable emulator")
+    require(f"instrumentation:{runner} (target={package})" in
+            android("shell", "pm", "list", "instrumentation").splitlines(), "Install the isolated debug APK pair first")
+    if tablet:
+        print("PASS dedicated SM-X510 owner session and isolated tablet APK pair", flush=True)
+    return adb, android, runner, ["--user", "0", "-e", "tabletReview", "true"] if tablet else []
+
+
+def android_client(stack, device, port, target, password, kind):
+    adb, android, runner, extras = android_target(device, kind)
     name = "rk-" + ("inbound" if kind in ("principal", "subscription", "draft", "retire", "retire-uninstall") else kind) + "-" + secrets.token_hex(16)
     local = android("forward", "tcp:0", "localabstract:" + name)
     require(local.isdigit() and 1024 <= int(local) <= 65535, "No Android control socket")
@@ -60,7 +79,7 @@ def android_client(stack, device, port, target, password, kind):
     else:
         case = "app.relaxkonos.mobile.ui.manage.docker.ComposeHandoffReviewTest#linuxSystem"
         pipe = "composePipe"
-    process = subprocess.Popen(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case,
+    process = subprocess.Popen(adb + ["shell", "am", "instrument", "-w", "-r", *extras, "-e", "class", case,
                                  "-e", pipe, name, runner], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def report_frames(report):
@@ -78,7 +97,7 @@ def android_client(stack, device, port, target, password, kind):
             report_frames(report)
         except subprocess.TimeoutExpired:
             try:
-                android("shell", "am", "force-stop", package)
+                android("shell", "am", "force-stop", "--user", "0", runner.split(".test/")[0])
             finally:
                 process.kill()
                 process.wait(10)
@@ -156,14 +175,19 @@ def desktop_client(stack, assembly, port, target, password, kind, *, account=b"r
     return process.stdout, send, finish
 
 
-def exercise(ssh, root, boot, *, kind, device=None, desktop=None):
+def exercise(ssh, root, boot, *, kind, device=None, desktop=None, tablet_transport=None):
     """boot is the running isolated boot future. The caller owns its private root."""
     require(kind in ("compose", "deployment", "volume", "backup", "proxy", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") or (kind == "tunnel" and device is not None)
             or (kind in ("bookmark", "history") and desktop is not None), "Missing handoff type")
+    if tablet_transport is not None:
+        require(device is None and type(tablet_transport) is int and tablet_transport > 0, "Invalid tablet selection")
+        device = tablet_transport
+    else:
+        require(device is None or isinstance(device, str), "Use tablet_transport for physical hardware")
     require((device is None) != (desktop is None), "Select a single client")
     stage = "android" if device is not None else "desktop"
     require(re.fullmatch(r"/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+", root)
-            and (desktop is not None or re.fullmatch(r"emulator-[0-9]+", device)), "Invalid fixture configuration")
+            and (desktop is not None or tablet_transport is not None or re.fullmatch(r"emulator-[0-9]+", device)), "Invalid fixture configuration")
     stream_handler = runpy.run_path(str(Path(__file__).parents[1]/"Server"/"drive_nginx_handoff.py"))["stream_handler"]
     with ssh.open_sftp() as sftp, ExitStack() as stack:
         directory = sftp.lstat(root)

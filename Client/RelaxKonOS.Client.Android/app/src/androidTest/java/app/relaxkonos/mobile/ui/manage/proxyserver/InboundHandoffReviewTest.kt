@@ -23,7 +23,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 
-/** Only the isolated runner on a disposable emulator receives the private handoff. */
+/** Private handoff for the isolated emulator or the dedicated tablet build. */
 class InboundHandoffReviewTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private fun action(id: Int) = rule.onNode(hasClickAction() and hasText(rule.activity.getString(id)))
@@ -36,7 +36,10 @@ class InboundHandoffReviewTest {
         org.junit.Assume.assumeTrue(name != null)
         require(name != null && name.matches(Regex("rk-inbound-[a-f0-9]{32}")))
         val app = rule.activity.application as RelaxKonApplication
-        require(app.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val tablet = InstrumentationRegistry.getArguments().getString("tabletReview")
+        require(if (tablet == null) app.packageName == "app.relaxkonos.mobile.statelesscheck"
+            else tablet == "true" && android.os.Build.MODEL == "SM-X510" &&
+                app.packageName == "app.relaxkonos.mobile.statelesscheck.tablet")
         val socket = LocalServerSocket(name)
         try {
             socket.accept().use { client ->

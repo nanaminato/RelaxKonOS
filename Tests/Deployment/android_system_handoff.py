@@ -1,6 +1,6 @@
-"""Run isolated WindowsSystem backup, proxy, certificate, Compose, Nginx or tunnel handoffs from an Android emulator or a remote desktop test.
+"""Run isolated WindowsSystem backup, proxy, certificate, Compose, Nginx or tunnel handoffs from Android or a remote desktop test.
 
-Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD.
+Uses a pinned SSH alias and a temporary APK pair in a read-only test AVD or dedicated tablet.
 Neither test credentials nor live authorization codes belong in argv or logs.
 """
 import argparse
@@ -78,24 +78,17 @@ def run(args):
     batch = cert_batch or args.kind in ("compose-batch", "backup-batch")
     require(args.confirm_machine_changes and
             (batch and Path(desktop).is_file() and Path(desktop).name == "RelaxKonOS.WindowPreviews.Tests.dll"
-             if desktop else re.fullmatch(r"emulator-[0-9]+", args.device))
+             if desktop else args.tablet_transport is not None or re.fullmatch(r"emulator-[0-9]+", args.device))
             and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]*", args.host)
             and re.fullmatch(r"[0-9]{1,6}", args.release)
             and re.fullmatch("[0-9a-fA-F]{64}", args.sha256), "Invalid isolated test configuration")
-    adb = ["adb", "-s", args.device] if not desktop else None
     ssh = ["ssh", "-F", args.ssh_config, "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes",
            "-o", "ConnectTimeout=10", "-o", "ExitOnForwardFailure=yes", "-T"]
 
-    def android(*commands):
-        result = subprocess.run(adb + list(commands), capture_output=True, timeout=25)
-        require(result.returncode == 0, "ADB operation failed")
-        return result.stdout.decode().strip()
-
     if not desktop:
-        require(android("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator")
-        package = "app.relaxkonos.mobile.statelesscheck"
-        require(package + ".test/androidx.test.runner.AndroidJUnitRunner" in android("shell", "pm", "list", "instrumentation"),
-                "Install the isolated debug APK pair first")
+        from linux_uninstall_clients import android_target
+        endpoint = args.tablet_transport if args.tablet_transport is not None else args.device
+        adb, android, instrumentation, extras = android_target(endpoint, args.kind)
 
     backup_case = args.kind in ("backup", "backup-batch")
     proxy_case = args.kind == "proxy"
@@ -312,8 +305,8 @@ try {""".replace("HELPER", helper), 1)
         else:
             case = "app.relaxkonos.mobile.ui.manage.tunnels.TunnelUninstallHandoffReviewTest#system"
             pipe = "tunnelPipe"
-        runner = child(adb + ["shell", "am", "instrument", "-w", "-r", "-e", "class", case, "-e", pipe, name,
-                             package + ".test/androidx.test.runner.AndroidJUnitRunner"])
+        runner = child(adb + ["shell", "am", "instrument", "-w", "-r", *extras, "-e", "class", case,
+                             "-e", pipe, name, instrumentation])
         for _ in range(100):
             if runner.poll() is not None:
                 raise RuntimeError("Mobile runner exited before connecting")
@@ -432,6 +425,7 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--desktop", help="Desktop preview runner DLL for compose-batch, certificate-batch or backup-batch")
     source.add_argument("--device")
+    source.add_argument("--tablet-transport", type=int, help="Dedicated SM-X510, certificate and inbound TLS cases only")
     for option in ("host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
     parser.add_argument("--kind", required=True, choices=("backup", "backup-batch", "proxy", "compose", "compose-batch", "nginx", "certificate", "certificate-batch", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))

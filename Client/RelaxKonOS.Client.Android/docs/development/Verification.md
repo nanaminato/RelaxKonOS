@@ -157,6 +157,15 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 
 对 [交接驱动](../../../../Tests/Server/drive_nginx_handoff.py) 的 `exercise` 传入 `device=None`、`tablet_transport` 为本次连接的 ADB 传输编号，以及相应场景参数。驱动用 `adb reverse --no-rebind tcp:0` 建立临时连接，仅使用回环地址和私有测试服务。凭据通过应用专属临时文件交接。测试退出时核对会话已注销，并确认本次映射移除，其他映射未变。模拟器仍使用专用模拟器包与宿主地址。数据库用例需要能显示 Compose 工作区，防火墙用例只调用生产仓库。
 
+### 在实体平板上交接证书和入站卸载授权
+
+使用上述独立的平板包和主用户。选择空闲、已解锁的 SM-X510，核对当前 ADB 传输编号。只在一次性测试包中信任临时证书。测试前确认目标包未安装，安装时指定 `--user 0`，测试后核对本次 APK 的身份并只移除本次安装的两个包。禁止清空其他测试包或日常客户端。
+
+- [Linux 驱动](../../../../Tests/Deployment/linux_uninstall_clients.py)的 `exercise` 传入 `tablet_transport=<正整数>`，不传 `device` 或 `desktop`。双证书用 `kind="certificate"`，私有系统启动时传入 `--certificate-batch-android` 和交接目录。
+- [Windows 驱动](../../../../Tests/Deployment/android_system_handoff.py)使用 `--tablet-transport <正整数> --kind certificate-batch`。入站场景可选 `inbound`、`principal`、`subscription`、`draft`、`retire`、`retire-uninstall`，每次只跑一项。
+- 驱动核对设备型号、主用户和独立测试包的仪器入口。仪器参数只传入场景、测试开关和临时套接字名。客户端验证私有通道送达的 TLS 叶指纹后登录，凭据和一次性授权只经私有通道传递。结束后核对临时 ADB 转发已撤销。
+- 双证书场景逐张核对未绑定证书和 Kestrel 默认证书，取消末项后重新评审，关闭首次授权并重新签发。停服后关闭交接窗口，必须提示撤销结果未知。由卸载器和重装后的服务核对逐张回执、重放拒绝与保留项。
+
 ## 数据库只读观察
 
 - 分别核对手机和大屏的 PostgreSQL、MySQL 分类。切换引擎、切换账号或离开前台后，不得保留已验证连接或对象列表。
