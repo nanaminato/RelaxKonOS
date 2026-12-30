@@ -7,6 +7,7 @@ using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.Privileged;
 using modulehelper::RelaxKonOS.PrivilegedHelper;
 
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal static class WindowsExpiryPipeChecks
 {
     internal static async Task RunAsync()
@@ -51,6 +52,24 @@ internal static class WindowsExpiryPipeChecks
         var denied = await client.ExecuteAsync(new(PrivilegedOperationKind.HostTimeRead), timeout.Token);
         if (denied.Success || denied.ProblemCode != PrivilegedProblemCode.InvalidRequest || denied.OutputBase64 is not null)
             throw new InvalidOperationException("Expiry pipe failed to reject an unrelated read.");
+        var probe = new PersonalNginxInspection(new(Guid.NewGuid(), new string('A', 64), 1, 0, 1, null), new string('B', 64));
+        var inspect = new PrivilegedOperationRequest(PrivilegedOperationKind.InspectPersonalNginxRetention, RetainedNginx: probe);
+        if ((await client.ExecuteAsync(inspect, timeout.Token)).ProblemCode != PrivilegedProblemCode.InvalidRequest)
+            throw new InvalidOperationException("Expiry pipe accepted personal inspection.");
+        var otherPipe = "RelaxKonOS.Retention.Acceptance." + Guid.NewGuid().ToString("N");
+        await using var system = new WindowsPrivilegedPipeServer(new(otherPipe, key, [], [], caller.User.Value),
+            error => throw error);
+        system.Start();
+        var other = new WindowsNamedPipePrivilegedOperationTransport(new PrivilegedHelperOptions
+            { PipeName = otherPipe, SharedSecret = key }, NullLogger<WindowsNamedPipePrivilegedOperationTransport>.Instance);
+        foreach (var wrong in new[] { inspect, inspect with { Path = "untrusted" },
+            inspect with { Operation = PrivilegedOperationKind.HostTimeRead } })
+        {
+            var result = await other.ExecuteAsync(wrong, timeout.Token);
+            if (result.Success || result.ProblemCode != PrivilegedProblemCode.InvalidRequest || result.OutputBase64 != null)
+                throw new InvalidOperationException("Unexpected personal inspection accepted by a system pipe.");
+        }
+        Console.WriteLine("PASS Windows personal Nginx inspection rejected on system and expiry pipes and unrelated requests");
         Console.WriteLine("PASS Windows proxy expiry authenticated pipe isolation and operation allowlist");
     }
 }

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.Server.WebServer;
 
@@ -143,6 +144,22 @@ internal sealed partial class NginxRetainedTree
                 result.Entries.Count != 0))
             throw new InvalidDataException();
         return result;
+    }
+
+    // Return only an equality result. Never transfer file names, paths, ACLs or contents.
+    internal bool Inspect(PersonalNginxInspection inspection, CancellationToken ct)
+    {
+        if (inspection is not { Owner.Length: 64, Target: { Id: var id, Revision.Length: 64 } target } ||
+            id == Guid.Empty || !inspection.Owner.All(char.IsAsciiHexDigitUpper) ||
+            !target.Revision.All(char.IsAsciiHexDigitUpper) || !Targets().Contains(id)) return false;
+        var pending = ReadIntent(id, inspection.Owner);
+        var original = (pending?.Intent.Original ?? ReadReceipt(id)).Tree;
+        if (target.Revision != original.Revision || target.Files != original.Files ||
+            target.Directories != original.Directories || target.Bytes != original.Bytes) return false;
+        if (pending == null)
+            return target.Recovery == null && Capture(RetainedPath(id), false, true, ct).Tree == original;
+        return target.Recovery is { } recovery && pending.Intent.PlanId == recovery.OriginalPlanId &&
+            pending.Revision == recovery.Digest && (Remaining(pending, ct) == null || !recovery.ReceiptCommitted);
     }
 
     internal bool CanResume(Pending pending, bool completed) =>

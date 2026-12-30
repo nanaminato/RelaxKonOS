@@ -261,6 +261,7 @@ public enum PrivilegedOperationKind
     FirewallUfwGuard,
     DockerEngineAvailability,
     FirewallWindowsGuard,
+    InspectPersonalNginxRetention,
 }
 
 /// <summary>
@@ -611,7 +612,11 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("downloadProxy")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeDownloadProxy? DownloadProxy = null,
     [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null,
     [property: JsonPropertyName("frpcQuery")] FrpcServiceQuery? FrpcQuery = null,
-    [property: JsonPropertyName("frpcPublication")] FrpcPublicationCommand? FrpcPublication = null);
+    [property: JsonPropertyName("frpcPublication")] FrpcPublicationCommand? FrpcPublication = null,
+    [property: JsonPropertyName("retainedNginx")] PersonalNginxInspection? RetainedNginx = null);
+
+/// <summary>Read-only, bounded check against the personal Helper's own protected installation.</summary>
+public sealed record PersonalNginxInspection(RelaxKonOS.Protocol.WebServers.NginxRetainedInventory Target, string Owner);
 
 /// <summary>Original fixed Mihomo probe worker exit, sealed before the native unit was released.</summary>
 public sealed record MihomoProbeExitWitness(Guid OperationId, Guid BootId, Guid InvocationId, int Pid,

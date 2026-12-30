@@ -518,6 +518,8 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 
 ### 受管 Nginx 保留目录
 
+Windows 专属 Helper 的本地认证管道提供只读 `InspectPersonalNginxRetention`。请求仅含保留记录及绑定用户、工作区与数据库的摘要。Helper 对照本机所有者 SID、固定安装根、保护记录及原始或恢复中的文件树独立核验，只返回是否相符。系统版和到期服务管道拒绝该操作。此请求没有传入路径、写文件或删除目录的权限。
+
 Windows 系统版下要求 `WebServersManage` 和当前工作区控制权。下列路径以 `/api/v1.0/webservers/nginx/retained` 为前缀，响应禁止缓存。服务端只接受目录编号，不接收磁盘路径。
 
 | 方法和相对路径 | 行为 |

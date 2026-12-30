@@ -16,6 +16,15 @@ namespace RelaxKonOS.Server.WebServer;
 [SupportedOSPlatform("windows")]
 internal sealed partial class NginxRetainedTree(string parent) : PinnedDirectoryReader([parent])
 {
+    internal static string PersonalRoot(string sid)
+    {
+        var account = new SecurityIdentifier(sid);
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        if (account.Value != sid || !account.IsAccountSid() || !Path.IsPathFullyQualified(programs))
+            throw new InvalidDataException();
+        return Path.Combine(programs, "RelaxKonOS-Personal", sid);
+    }
+
     internal const string Witness = ".helper-retained.json";
     internal const string Prefix = "nginx-retained-";
     internal const long MaximumBytes = 256L * 1024 * 1024;

@@ -66,6 +66,26 @@ internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration
             PrivilegedOperationProtocol.MaximumRequestBytes,
             WindowsPrivilegedPipeSecurity.Build(configuration.ServerServiceSid, configuration.DeveloperUserSids));
 
+    private PrivilegedOperationResult InspectPersonalRetention(PrivilegedOperationRequest request, CancellationToken ct)
+    {
+        if (expiryOnly || configuration.PersonalOwnerSid is not { } sid ||
+            configuration.ServerServiceSid != sid || configuration.PipeName != "relaxkonos-personal-" + sid ||
+            configuration.WindowsRuntimes is not { } policy || request.RetainedNginx is not { } probe ||
+            request != new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId,
+                Correlation: request.Correlation, Version: request.Version, RetainedNginx: probe))
+            return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+        try
+        {
+            var root = RelaxKonOS.Server.WebServer.NginxRetainedTree.PersonalRoot(sid);
+            var parent = Path.Combine(root, "webserver");
+            if (string.Equals(policy.NginxRoot, Path.Combine(parent, "nginx"), StringComparison.OrdinalIgnoreCase) &&
+                new RelaxKonOS.Server.WebServer.NginxRetainedTree(parent).Inspect(probe, ct)) return new(true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or InvalidOperationException or JsonException or CryptographicException) { }
+        return new(false, 1, ProblemCode: PrivilegedProblemCode.Conflict);
+    }
+
     private async Task HandleAsync(Stream pipe, byte[] secret, CancellationToken cancellationToken)
     {
         var frame = await ReadFrameAsync(pipe, cancellationToken);
@@ -107,7 +127,11 @@ internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration
             {
                 // The executable was integrity-checked before the production service starts. Keeping
                 // the executor in-process also avoids a second, debugger-hostile worker process.
-                var result = await PrivilegedOperationExecutor.ExecuteAsync(request,
+                var result = request.Operation == PrivilegedOperationKind.InspectPersonalNginxRetention
+                    ? InspectPersonalRetention(request, cancellationToken)
+                    : request.RetainedNginx != null
+                    ? new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest)
+                    : await PrivilegedOperationExecutor.ExecuteAsync(request,
                     new PrivilegedOperationPolicy(configuration.FileAllowedRoots, configuration.FileAllowedRoots,
                         configuration.FileAllowedRoots, configuration.AllowedServiceIds, configuration.WindowsRuntimes),
                     progress => WriteProtocolFrameAsync(pipe, secret, progress, CancellationToken.None));
