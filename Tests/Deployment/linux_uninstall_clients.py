@@ -113,11 +113,11 @@ def android_client(stack, device, port, target, password, kind):
     return stream, sock.sendall, finish
 
 
-def desktop_client(stack, assembly, port, target, password, kind):
+def desktop_client(stack, assembly, port, target, password, kind, *, account=b"rktest"):
     require(Path(assembly).name == "RelaxKonOS.WindowPreviews.Tests.dll" and Path(assembly).is_file(),
             "Missing desktop preview runner")
     scenario = {"volume": "--linux-retained-volume", "deployment": "--linux-deployment-uninstall-handoff", "backup": "--remote-backup-uninstall-handoff", "bookmark": "--linux-bookmark-uninstall-handoff",
-                "history": "--linux-history-uninstall-handoff", "certificate": "--linux-certificate-uninstall-handoff",
+                "history": "--linux-history-uninstall-handoff", "certificate": "--remote-certificate-uninstall-handoff",
                 "inbound": "--linux-inbound-uninstall-handoff",
                 "principal": "--linux-inbound-uninstall-handoff",
                 "subscription": "--linux-inbound-uninstall-handoff",
@@ -128,7 +128,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
     scheme = "https" if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall") else "http"
     process = subprocess.Popen(["dotnet", str(assembly), scenario, scheme + "://127.0.0.1:" + str(port)],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
-    timeout = threading.Timer(160, process.kill)
+    timeout = threading.Timer(240 if kind == "certificate" else 160, process.kill)
     timeout.daemon = True
     timeout.start()
 
@@ -150,7 +150,7 @@ def desktop_client(stack, assembly, port, target, password, kind):
         require(process.wait(15) == 0, "Desktop handoff failed")
 
     if kind in ("certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall"):
-        send(b"rktest\n" + password + b"\n" + target.replace(b" ", b"\n") + b"\n")
+        send(account + b"\n" + password + b"\n" + target.replace(b" ", b"\n") + b"\n")
     else:
         send(target + b"\n" + password + b"\n")
     return process.stdout, send, finish

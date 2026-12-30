@@ -90,7 +90,7 @@ if (args is ["--example-packages-only", ..])
     throw new ArgumentException("Use --example-packages-only <image.roapp> <monitor.roapp> <help.roapp>.");
 LanguageSwitchDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
 TaskbarPreviewDiagnostics.Initialize(Path.Combine(AppContext.BaseDirectory, "preview-qa", "logs"));
-if (args is ["--nginx-uninstall-handoff" or "--linux-inbound-uninstall-handoff" or "--inbound-uninstall-handoff" or "--linux-certificate-uninstall-handoff" or "--certificate-uninstall-handoff" or "--history-uninstall-handoff" or "--linux-history-uninstall-handoff", var historyServer])
+if (args is ["--nginx-uninstall-handoff" or "--linux-inbound-uninstall-handoff" or "--inbound-uninstall-handoff" or "--remote-certificate-uninstall-handoff" or "--certificate-uninstall-handoff" or "--history-uninstall-handoff" or "--linux-history-uninstall-handoff", var historyServer])
 {
     Environment.ExitCode = 64;
     if (!Console.IsInputRedirected || !Console.IsOutputRedirected) return;
@@ -105,8 +105,8 @@ if (args is ["--nginx-uninstall-handoff" or "--linux-inbound-uninstall-handoff" 
             ? await NginxRemovalHandoffChecks.RunAsync(historyServer, nativeSettings, nativeLanguage)
             : args[0] is "--inbound-uninstall-handoff" or "--linux-inbound-uninstall-handoff"
             ? await InboundUninstallHandoffChecks.RunAsync(historyServer, nativeSettings, nativeLanguage, args[0] == "--linux-inbound-uninstall-handoff")
-            : args[0] is "--certificate-uninstall-handoff" or "--linux-certificate-uninstall-handoff"
-            ? await CertificateUninstallHandoffChecks.RunAsync(historyServer, nativeSettings, nativeLanguage, args[0] == "--linux-certificate-uninstall-handoff")
+            : args[0] is "--certificate-uninstall-handoff" or "--remote-certificate-uninstall-handoff"
+            ? await CertificateUninstallHandoffChecks.RunAsync(historyServer, nativeSettings, nativeLanguage, args[0] == "--remote-certificate-uninstall-handoff")
             : await RecordUninstallHandoffChecks.NativeHistoryAsync(historyServer, args[0], nativeLanguage);
     });
     return;

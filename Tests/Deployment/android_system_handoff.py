@@ -42,6 +42,21 @@ def validate_backup(approval, record):
             len(set(approval.split()[0].split(","))) == len(names), "Invalid backup grants")
 
 
+def validate_certificates(approval, record):
+    leaves = record.split(",")
+    require(len(set(leaves)) == len(leaves) == 2 and all(
+        re.fullmatch("[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", key) for key in leaves), "Invalid leaf targets")
+    codes = ",".join("crt-" + key.replace("-", "") + "-[a-f0-9]{64}" for key in leaves)
+    require(re.fullmatch("uplan-[a-f0-9]{32},uplan-[a-f0-9]{32} " + codes + " " + codes, approval)
+            and len(set(approval.replace(",", " ").split())) == 6, "Invalid certificate approvals")
+
+
+CERTIFICATE_BATCH_CHECKS = ("pinned Kestrel replacement", "remote certificate batch ordered",
+                            "prior session and client revoked certificates blocked", "final directory drift refused",
+                            "removed two certificates in order", "both certificate receipts verified",
+                            "same identity reinstall", "online deletion by exact review followed by clean purge")
+
+
 def backup_checks(batch):
     checks = ("sealed backup removed at stage six", "same identity, receipt and source",
               "isolated fixture handoff and confirmed purge")
@@ -59,7 +74,8 @@ def compose_checks(batch, desktop):
 
 def run(args):
     desktop = args.desktop
-    batch = args.kind in ("compose-batch", "backup-batch")
+    cert_batch = args.kind == "certificate-batch"
+    batch = cert_batch or args.kind in ("compose-batch", "backup-batch")
     require(args.confirm_machine_changes and
             (batch and Path(desktop).is_file() and Path(desktop).name == "RelaxKonOS.WindowPreviews.Tests.dll"
              if desktop else re.fullmatch(r"emulator-[0-9]+", args.device))
@@ -85,7 +101,7 @@ def run(args):
     proxy_case = args.kind == "proxy"
     inbound_case = args.kind in ("inbound", "principal", "subscription", "draft", "retire", "retire-uninstall")
     nginx_case = args.kind == "nginx"
-    tls_case = nginx_case or inbound_case or args.kind == "certificate"
+    tls_case = nginx_case or inbound_case or cert_batch or args.kind == "certificate"
     compose_case = args.kind in ("compose", "compose-batch")
     retirement = args.kind == "retire"
     deferred = args.kind == "retire-uninstall"
@@ -99,7 +115,9 @@ def run(args):
                 "-ExerciseCertificateAndroidOnly" if tls_case else "-ExerciseComposeAndroidOnly" if compose_case else
                 "-ExerciseBackupAndroidOnly" if backup_case else "-ExerciseProxyAndroidOnly" if proxy_case else
                 "-ExerciseTunnelAndroid " + args.kind.split("-")[1])
-    if batch and backup_case:
+    if cert_batch:
+        scenario = "-ExerciseCertificateRemoteBatchOnly"
+    elif batch and backup_case:
         scenario = "-ExerciseBackupRemoteBatchOnly"
     elif batch:
         scenario = "-ExerciseComposeRemoteDesktopBatchOnly" if desktop else "-ExerciseComposeAndroidBatchOnly"
@@ -182,6 +200,8 @@ try {""".replace("HELPER", helper), 1)
         ready = until("MOBILE ")
         if tls_case:
             target_pattern = args.kind + ":1" if retirement or deferred else "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+            if cert_batch:
+                target_pattern += "," + target_pattern
             require(re.fullmatch(r"MOBILE [0-9]{4,5} rkbook[0-9a-f]{12} [A-F0-9]{64} " + target_pattern, ready),
                     "Invalid TLS handoff fixture")
             _, remote, user, owner, record = ready.split()
@@ -233,14 +253,20 @@ try {""".replace("HELPER", helper), 1)
 
         if desktop:
             from linux_uninstall_clients import desktop_client
-            target = f"{user} {owner} {record}" if backup_case else f"{user} {projects}"
-            stream, notify, finish = desktop_client(stack, desktop, port, target.encode(), password.encode(),
-                                                    "backup" if backup_case else "compose")
+            if cert_batch:
+                stream, notify, finish = desktop_client(stack, desktop, port, f"{owner} {record}".encode(),
+                                                        password.encode(), "certificate", account=user.encode())
+            else:
+                target = f"{user} {owner} {record}" if backup_case else f"{user} {projects}"
+                stream, notify, finish = desktop_client(stack, desktop, port, target.encode(), password.encode(),
+                                                        "backup" if backup_case else "compose")
             for expected in ("LOGIN", "INVENTORY", "REVOKED"):
                 require(stream.readline(100).strip() == expected.encode(), "Desktop failed at " + expected)
                 print("PASS remote desktop " + expected, flush=True)
-            approval = stream.readline(410).decode("ascii").strip()
-            if backup_case:
+            approval = stream.readline(487 if cert_batch else 410).decode("ascii").strip()
+            if cert_batch:
+                validate_certificates(approval, record)
+            elif backup_case:
                 validate_backup(approval, record)
             else:
                 validate_compose(approval, projects)
@@ -252,7 +278,7 @@ try {""".replace("HELPER", helper), 1)
             finish()
             print("PASS remote desktop closed both grants after shutdown", flush=True)
             until(None)
-            checks = backup_checks(True) if backup_case else compose_checks(True, True)
+            checks = CERTIFICATE_BATCH_CHECKS if cert_batch else backup_checks(True) if backup_case else compose_checks(True, True)
             require(all(any(prefix in line for line in passed) for prefix in checks),
                     "Missing Windows desktop evidence")
             return
@@ -317,7 +343,7 @@ try {""".replace("HELPER", helper), 1)
                     print(args.kind.title(), "test frames", [int(line) for line in frames[:6]], flush=True)
                 raise RuntimeError("Android step failed: " + expected)
             print("PASS Android " + expected, flush=True)
-        approval = stream.readline(410 if batch else 190 if backup_case else 487 if proxy_case else 244 if tls_case else 242).decode("ascii").strip()
+        approval = stream.readline(487 if cert_batch else 410 if batch else 190 if backup_case else 487 if proxy_case else 244 if tls_case else 242).decode("ascii").strip()
         if not compose_case:
             suffix = record.replace("-", "") + "-[0-9a-f]{64}"
         if retirement:
@@ -326,6 +352,8 @@ try {""".replace("HELPER", helper), 1)
         elif deferred:
             require(re.fullmatch(r"uplan-([0-9a-f]{32}) inr-(?!\1)[0-9a-f]{32}-[0-9a-f]{64} inr-\1-[0-9a-f]{64}", approval),
                     "Invalid deferred retirement reply")
+        elif cert_batch:
+            validate_certificates(approval, record)
         elif tls_case:
             code = ("ngx-" if nginx_case else "ind-" if args.kind == "draft" else "ins-" if args.kind == "subscription" else "inp-" if args.kind == "principal" else "inc-" if inbound_case else "crt-") + suffix
             require(re.fullmatch("uplan-[0-9a-f]{32} " + code + " " + code, approval) and len(set(approval.split())) == 3,
@@ -381,6 +409,7 @@ try {""".replace("HELPER", helper), 1)
                   ("inbound online delete", "Android inbound manager revoked and superseded codes blocked",
                    "stage six selected only the reviewed inbound ID", "inbound same identity, sibling, replay refusal",
                    "disposed isolated inbound fixtures") if inbound_case else
+                  CERTIFICATE_BATCH_CHECKS if cert_batch else
                   ("pinned Kestrel replacement", "Android certificate manager revoked and superseded codes blocked",
                    "stage 6 removed only selected Kestrel leaf", "same identity reinstall, bootstrap TLS, replay refused",
                    "online deletion by exact review followed by clean purge") if tls_case else
@@ -401,10 +430,10 @@ try {""".replace("HELPER", helper), 1)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--desktop", help="Desktop preview runner DLL for compose-batch or backup-batch")
+    source.add_argument("--desktop", help="Desktop preview runner DLL for compose-batch, certificate-batch or backup-batch")
     source.add_argument("--device")
     for option in ("host", "ssh-config", "release", "sha256"):
         parser.add_argument("--" + option, required=True)
-    parser.add_argument("--kind", required=True, choices=("backup", "backup-batch", "proxy", "compose", "compose-batch", "nginx", "certificate", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))
+    parser.add_argument("--kind", required=True, choices=("backup", "backup-batch", "proxy", "compose", "compose-batch", "nginx", "certificate", "certificate-batch", "inbound", "principal", "subscription", "draft", "retire", "retire-uninstall", "tunnel-definition", "tunnel-profile"))
     parser.add_argument("--confirm-machine-changes", action="store_true")
     run(parser.parse_args())

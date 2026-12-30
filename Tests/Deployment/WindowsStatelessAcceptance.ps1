@@ -23,6 +23,7 @@ param(
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
+    [switch] $ExerciseCertificateRemoteBatchOnly,
     [switch] $ExerciseBookmarkUninstallOnly,
     [securestring] $PersonalOwnerPassword,
     [switch] $ExerciseBookmarkDesktopOnly,
@@ -79,7 +80,8 @@ if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
 }
 $deferredRetirement = $ExerciseRetirementUninstallOnly -or $RetirementHandoff
 $inboundExercise = $ExerciseRetirementUninstallOnly -or $ExerciseInboundRuntimeOnly -or $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
-$certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly
+$remoteCertificate = $ExerciseCertificateAndroidOnly -or $ExerciseCertificateRemoteBatchOnly
+$certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $remoteCertificate
 $desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
@@ -135,7 +137,7 @@ if ($exerciseNginx) {
         throw 'Expected a clean VM and pinned Nginx archive.'
     }
 }
-if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $remoteBackup -or $ExerciseTunnelAndroid) {
+if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $remoteCertificate -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $remoteBackup -or $ExerciseTunnelAndroid) {
     if (![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected) { throw 'Requires private client acceptance pipes.' }
     $mobileSecret = [Console]::ReadLine()
     if ($mobileSecret -cnotmatch '\AAa1![0-9a-f]{60}\z') { throw 'Expected a one-time test account secret.' }
@@ -3435,7 +3437,7 @@ function Test-InboundCredentialUninstall {
 }
 
 function Test-CertificateUninstall {
-    $batch = $ExerciseCertificateUninstallOnly
+    $batch = $ExerciseCertificateUninstallOnly -or $ExerciseCertificateRemoteBatchOnly
     function New-Offer($leaf, $after) {
         $route = "certificates/$($leaf.id)"
         $hex = ([guid]$leaf.id).ToString('N')
@@ -3519,11 +3521,26 @@ function Test-CertificateUninstall {
 
     $child = $null
     try {
-        if ($ExerciseCertificateDesktopOnly -or $ExerciseCertificateAndroidOnly) {
-            if ($ExerciseCertificateAndroidOnly) {
+        if ($ExerciseCertificateDesktopOnly -or $remoteCertificate) {
+            if ($remoteCertificate) {
                 Assert-TestListener
-                [Console]::WriteLine("MOBILE $port $accountName $pin $($leaf.id)")
+                $ids = if ($batch) { "$($extra.id),$($leaf.id)" } else { $leaf.id }
+                [Console]::WriteLine("MOBILE $port $accountName $pin $ids")
                 $raw = [Console]::ReadLine()
+                if ($batch) {
+                    $pair = "crt-$extraHex-[a-f0-9]{64},crt-$hex-[a-f0-9]{64}"
+                    if ($raw -cnotmatch "\Auplan-[a-f0-9]{32},uplan-[a-f0-9]{32} $pair $pair\z" -or
+                        @($raw -split '[, ]' | Sort-Object -Unique).Count -ne 6) { throw 'Wrong certificate batch.' }
+                    $extraPlan, $lastPlan, $revokedExtra, $revokedLast, $newExtra, $newLast = $raw -split '[, ]'
+                    if ($extraPlan -in @($accepted.planId,$extraGrant.planId) -or $lastPlan -in @($accepted.planId,$extraGrant.planId)) {
+                        throw 'Reused certificate plan.'
+                    }
+                    Assert-Blocked @{CertificateAuthorizations=$extraGrant.authorizationId} 'Business approval or purge blocked.'
+                    Assert-Blocked @{CertificateAuthorizations=$revokedExtra} 'Business approval or purge blocked.'
+                    $extraGrant = @{planId=$extraPlan;authorizationId=$newExtra}
+                    $raw = "$lastPlan $revokedLast $newLast"
+                    Write-Output 'PASS WindowsSystem remote certificate batch ordered, both plans fresh'
+                }
                 if ($raw -cnotmatch '\A(uplan-[a-f0-9]{32}) (crt-[a-f0-9]{32}-[a-f0-9]{64}) (crt-[a-f0-9]{32}-[a-f0-9]{64})\z') {
                     throw 'Invalid Android certificate reply.'
                 }
@@ -3543,7 +3560,9 @@ function Test-CertificateUninstall {
             Assert-Blocked @{CertificateAuthorizations=$choice.Revoked} 'Business approval or purge blocked.'
             $accepted = @{authorizationId=$choice.Code; planId=$choice.Plan}
             $receiptRoute = "certificates/uninstall/receipts/$($accepted.planId)"
-            if ($ExerciseCertificateAndroidOnly) {
+            if ($ExerciseCertificateRemoteBatchOnly) {
+                Write-Output 'PASS WindowsSystem prior session and client revoked certificates blocked before stop'
+            } elseif ($ExerciseCertificateAndroidOnly) {
                 Write-Output 'PASS WindowsSystem Android certificate manager revoked and superseded codes blocked before stop'
             } else {
                 Write-Output 'PASS Windows native certificate manager cancelled review, revoked first code, superseded previous selection and handed off displayed code'
@@ -3582,9 +3601,9 @@ function Test-CertificateUninstall {
         } else {
             Write-Output "PASS WindowsSystem stage 6 removed only selected Kestrel leaf, sibling file hashes intact $($result.planId)"
         }
-        if ($ExerciseCertificateAndroidOnly) {
+        if ($remoteCertificate) {
             [Console]::WriteLine('MOBILE REMOVED')
-            if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Android certificate dialog did not close.' }
+            if ([Console]::ReadLine() -cne 'CLOSED') { throw 'Remote certificate dialog did not close.' }
         } elseif ($child) {
             $child.StandardInput.WriteLine('REMOVED')
             if (!$child.WaitForExit(25000) -or $child.ExitCode -ne 0 -or $child.StandardOutput.ReadLine() -cne 'CLOSED') {
@@ -3626,7 +3645,7 @@ function Test-CertificateUninstall {
             }
             Write-Output 'PASS WindowsSystem both certificate receipts verified, individual and combined replay refused'
         }
-        Write-Output "PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified $($receipt.planId)"
+        Write-Output "PASS WindowsSystem same identity reinstall, bootstrap TLS, replay refused, sibling and receipt verified"
         $other = "certificates/$($sibling.id)"
         $revision = (Invoke-CertificateFixtureRequest GET $other).deletionReview.revision
         Grant-Access CertificateDelete "$other/delete/$revision"
@@ -3662,7 +3681,7 @@ if ($exerciseRecords) {
         $profilePath = Join-Path "$env:SystemDrive\Users" $accountName
         if (Test-Path -LiteralPath $profilePath) { throw 'Unexpected profile.' }
         $secret = 'Aa1!' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(30))
-        if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseCertificateAndroidOnly -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $remoteBackup -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
+        if ($ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $remoteCertificate -or $remoteCompose -or $ExerciseProxyAndroidOnly -or $remoteBackup -or $ExerciseTunnelAndroid) { $secret = $mobileSecret }
         $secure = ConvertTo-SecureString $secret -AsPlainText -Force
         $account = New-LocalUser -Name $accountName -Password $secure -AccountExpires (Get-Date).AddMinutes(15)
     }
