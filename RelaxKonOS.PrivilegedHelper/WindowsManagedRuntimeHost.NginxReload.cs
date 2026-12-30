@@ -29,6 +29,14 @@ internal static partial class WindowsManagedRuntimeHost
         if (query && id == null) return unknown;
         var executable = Path.Combine(root, "nginx.exe");
         var entry = Path.Combine(root, "conf", "nginx.conf");
+        // Status queries skip the command path's configuration walk. Check
+        // both names before the first open, including the parent of nginx.conf.
+        WindowsManagedRuntimePolicy.RequireNoLinks(executable);
+        WindowsManagedRuntimePolicy.RequireNoLinks(entry);
+        RequireProtectedPath(root, true);
+        RequireProtectedPath(Path.GetDirectoryName(entry)!, true);
+        RequireProtectedPath(entry, false);
+        RequireProtectedPath(executable, false);
         using var binary = File.OpenRead(executable);
         using var config = File.OpenRead(entry);
         if (config.Length > 16 * 1024 * 1024 || !await VerifyIntegrityAsync(root, "nginx.exe")) return unknown;
