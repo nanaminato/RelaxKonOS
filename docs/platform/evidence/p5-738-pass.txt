@@ -1,0 +1,17 @@
+PASS verified systemd runner
+PASS starting isolated LinuxSystem Nginx package and retention verification
+PASS isolated overlay and running distribution Nginx, seeded marker and site
+PASS system uninstall uplan[id] steps 7 keep False purge False
+PASS real dpkg removal, component receipt, retained site and protected inventory
+PASS HTTPS Linux Nginx inventory, explicit confirmation, revocation and fresh grant
+PASS revoked and drifted Linux Nginx approvals blocked before shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge False
+PASS separate step six Nginx removal preserved the empty root and external configuration
+PASS HTTPS original Nginx receipt read after reinstall
+PASS consumed approval replay rejected before shutdown
+PASS system uninstall uplan[id] steps 6 keep False purge True
+PASS LinuxSystem Nginx package and separate retained content removal
+PASS private test files removed
+PASS host nginx binary unchanged
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+PASS upload removed
