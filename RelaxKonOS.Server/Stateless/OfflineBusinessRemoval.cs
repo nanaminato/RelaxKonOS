@@ -26,7 +26,7 @@ namespace RelaxKonOS.Server.Stateless;
 internal sealed class OfflineBusinessRemoval(string directory, string authorizations, bool purge,
     IProxyPlatformPaths? inboundPaths = null)
 {
-    private readonly IProxyPlatformPaths _paths = inboundPaths ?? new RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths();
+    private readonly IProxyPlatformPaths _paths = inboundPaths ?? RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths.ForOfflineInstallation(directory);
     internal bool DeploymentRemovalUncertain { get; private set; }
     internal bool NginxRemovalUncertain { get; private set; }
     internal bool InboundRemovalUncertain { get; private set; }
@@ -80,8 +80,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         if ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
             !ReadBatch(DockerApiRoutes.IsSourceAuthorization)) return false;
         if (offset < items.Length && ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(items[offset])) offset++;
-        if (mode == ServerInstallMode.WindowsUser) return offset == items.Length;
         if (!ReadBatch(CertificateApiRoutes.IsUninstallAuthorization)) return false;
+        if (mode == ServerInstallMode.WindowsUser) return offset == items.Length;
         if (offset < items.Length && ProxyServerRoutes.IsInboundAuthorization(items[offset])) offset++;
         if (offset < items.Length && OperatingSystem.IsWindows() && WebServerApiRoutes.IsRetainedAuthorization(items[offset])) offset++;
         return offset == items.Length;

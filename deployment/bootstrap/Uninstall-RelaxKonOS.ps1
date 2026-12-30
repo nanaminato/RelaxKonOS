@@ -118,7 +118,7 @@ if ($DeploymentAuthorization) {
     $approvalIds += $DeploymentAuthorization
 }
 if ($CertificateAuthorizations) {
-    if ($Mode -ne 'windowsSystem' -or $ResumePlan -or $RemoveData -or
+    if ($ResumePlan -or $RemoveData -or
         $CertificateAuthorizations -cnotmatch '\Acrt-[0-9a-f]{32}-[0-9a-f]{64}(,crt-[0-9a-f]{32}-[0-9a-f]{64}){0,15}\z') {
         throw 'Invalid certificate approval or uninstall mode.'
     }

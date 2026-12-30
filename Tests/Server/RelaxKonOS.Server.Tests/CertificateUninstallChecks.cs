@@ -10,6 +10,8 @@ using RelaxKonOS.Server.Domain;
 using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.Proxy.Platform;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.ProxyServer;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.Storage.Sqlite;
@@ -56,6 +58,27 @@ internal static class CertificateUninstallChecks
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
                 { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = file }).Build();
             var paths = new TestProxyPaths(Path.GetDirectoryName(ProxyUninstallEvidence.StateDirectory(directory))!);
+            if (OperatingSystem.IsWindows())
+            {
+                var personal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "RelaxKonOS-Personal", "data", "server");
+                var offline = ProxyPlatformPaths.ForOfflineInstallation(personal);
+                var online = new ProxyPlatformPaths(new ConfigurationBuilder().AddInMemoryCollection(
+                    new Dictionary<string, string?> { ["Server:Mode"] = "user" }).Build());
+                True(offline.IsWindowsPersonal && online.IsWindowsPersonal &&
+                    offline.GetStateDirectory() == ProxyUninstallEvidence.StateDirectory(personal) &&
+                    online.GetStateDirectory() == offline.GetStateDirectory() &&
+                    online.GetProtectedConfigurationDirectory() == offline.GetProtectedConfigurationDirectory() &&
+                    !ProxyPlatformPaths.ForOfflineInstallation(directory).IsWindowsPersonal &&
+                    !ProxyPlatformPaths.ForOfflineInstallation(personal + "-copy").IsWindowsPersonal,
+                    "Personal certificate preflight accepted an unrelated installation or used system inbound state.");
+            }
+            var wrongRoot = new ProxyServerStore(new ProxyPlatformPaths(),
+                new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), Guid.NewGuid());
+            var guard = new CertificateInboundGuard(ServerMode.User, wrongRoot);
+            True(await guard.AcquireAsync(Guid.NewGuid(), false, default, uninstall: true) == null &&
+                await guard.AcquireAsync(Guid.NewGuid(), false, default) is { Paths: null },
+                "Personal certificate approval accepted system publication paths or changed direct removal.");
             var metadata = new CertificateMetadataRepository(env, config);
             var deployments = new CertificateDeploymentRepository(env, config);
             foreach (var custom in new[] { false, true })
@@ -118,7 +141,8 @@ internal static class CertificateUninstallChecks
                     removal.Inspect(false)?.Single().RecordId == id && removal.Inspect(true) == null, "Missing selection boundary.");
                 var codes = key + "," + otherGrant.AuthorizationId;
                 var batch = new OfflineBusinessRemoval(directory, codes, false, paths);
-                True(batch.Inspect(false) is { Length: 2 } && batch.Inspect(true) == null &&
+                True(OfflineBusinessRemoval.ValidSelection(codes, ServerInstallMode.WindowsUser) &&
+                    batch.Inspect(false) is { Length: 2 } && batch.Inspect(true) == null &&
                     new OfflineBusinessRemoval(directory, codes, true, paths).Inspect(false) == null,
                     "Two independent leaves must preflight together without allowing purge.");
                 await issuer.StoppedAsync(default);

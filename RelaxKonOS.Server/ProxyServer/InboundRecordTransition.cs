@@ -56,9 +56,11 @@ internal sealed record InboundRecordTransition(InboundRecordKind Kind, Guid Reco
 
     // The platform uninstaller has no key ring. Bind the encrypted generation
     // examined by Core, including the absence of any previous publication.
+    internal static string EmptyGeneration { get; } = Hash("no-inbound"u8.ToArray());
+
     internal static string Generation(IProxyPlatformPaths paths)
     {
-        if (!ProxyServerStore.HasPublicationFiles(paths)) return Hash("no-inbound"u8.ToArray());
+        if (!ProxyServerStore.HasPublicationFiles(paths)) return EmptyGeneration;
         if (ProxyServerStore.RetiredGeneration(paths) is { } archive) return archive;
         var ledger = Ledger(paths);
         var head = Head(paths);

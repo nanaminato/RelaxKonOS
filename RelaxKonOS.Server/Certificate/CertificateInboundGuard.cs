@@ -27,18 +27,26 @@ internal sealed class CertificateInboundGuard(ServerMode? mode, ProxyServerStore
                 .Any(material => material != null && Uses(material.Configuration, id));
     }
 
-    internal async Task<Lease?> AcquireAsync(Guid id, bool reviewOnly, CancellationToken ct)
+    internal async Task<Lease?> AcquireAsync(Guid id, bool reviewOnly, CancellationToken ct, bool uninstall = false)
     {
         // Personal hosts cannot manage system inbounds. The listener-free
         // renewal worker has no removal authority or proxy store.
-        if (mode == ServerMode.User) return new(null, null, null);
-        if (mode != ServerMode.System || store == null || id == Guid.Empty) return null;
+        if (mode == ServerMode.User && !uninstall) return new(null, null, null);
+        if (mode is not (ServerMode.System or ServerMode.User) || store == null || id == Guid.Empty) return null;
         var paths = store.PlatformPaths;
         var held = false;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(8));
         try
         {
+            if (mode == ServerMode.User)
+            {
+                ct.ThrowIfCancellationRequested();
+                // Only seal the absence of publication. Never adopt an existing generation.
+                if (paths is not Proxy.Platform.ProxyPlatformPaths { IsWindowsPersonal: true } ||
+                    ProxyServerStore.HasPublicationFiles(paths)) return null;
+                return new(null, paths, InboundRecordTransition.EmptyGeneration);
+            }
             if (reviewOnly && !ProxyServerStore.HasPublicationFiles(paths)) return new(null, null, null);
             await store.Gate.WaitAsync(timeout.Token);
             held = true;

@@ -163,14 +163,14 @@
     <string name="certificates_updated">更新日時: %1$s</string>
     <string name="certificates_invalid_domains">名前と検証方法を確認してください。名前は最大 100 件です。</string>
     <string name="certificates_validity_days">有効日数（1–825）</string>
-    <string name="certificates_uninstall_source">システム版のアンインストール時に削除を許可</string>
-    <string name="certificates_uninstall_confirm">システム版のアンインストール時に全 %1$d バージョンと秘密鍵を完全に削除しますか？今すぐ削除されることはありません。証明書の失効依頼も行いません。</string>
+    <string name="certificates_uninstall_source">アンインストール時に削除を許可</string>
+    <string name="certificates_uninstall_confirm">アンインストール時に全 %1$d バージョンと秘密鍵を完全に削除しますか？今すぐ削除されることはありません。証明書の失効依頼も行いません。</string>
     <string name="certificates_uninstall_instructions">この画面を開いたまま %1$s までにOS に合ったオプションでコードを渡してください。プラットフォームデータを保持する新規プランのみが対象です。ログや履歴に残さないでください。</string>
     <string name="certificates_uninstall_reveal">ワンタイムコードを表示</string>
     <string name="certificates_uninstall_revoke">閉じて未使用の許可を取り消す</string>
     <string name="certificates_uninstall_uncertain">許可の状態が不明です。アンインストールの記録を確認し、有効期限が切れてから再試行してください。</string>
     <string name="certificates_uninstall_closed">未使用の許可を取り消しました。</string>
-    <string name="certificates_uninstall_failed">確認に失敗したか有効期限が切れました。対象の証明書とシステム版のインストールを確認してください。</string>
+    <string name="certificates_uninstall_failed">確認に失敗したか有効期限が切れました。対象の証明書とインストールモードを確認してください。</string>
     <string name="certificates_uninstall_hide">コードを隠す</string>
     <string name="certificates_uninstall_batch">アンインストール時に複数の証明書の削除を承認</string>
     <string name="certificates_uninstall_pick">削除順に証明書を最大 16 件選択</string>

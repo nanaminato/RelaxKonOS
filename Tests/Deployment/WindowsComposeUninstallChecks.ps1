@@ -164,6 +164,14 @@ $items = & $select -CertificateAuthorizations ($leaves -join ',')
 if ($items.Selection -cne ($leaves -join ',') -or ($items.Targets -join ',') -cne (($leafIds | ForEach-Object { "certificates.leaves.$_" }) -join ',')) {
     throw 'Unexpected certificate batch order.'
 }
+$personal = & $select -Mode windowsUser -CertificateAuthorizations ($leaves -join ',')
+if ($personal.Selection -cne $items.Selection -or ($personal.Targets -join ',') -cne ($items.Targets -join ',')) {
+    throw 'Unexpected personal certificate batch order.'
+}
+$personal = & $select -Mode windowsUser -DeploymentAuthorization $deployment -CertificateAuthorizations $leaf
+if ($personal.Selection -cne "$deployment,$leaf" -or $personal.Targets[1] -cne $expected) {
+    throw 'Unexpected personal deployment and certificate order.'
+}
 Write-Output 'PASS Windows ordered certificate selection up to 16 distinct leaves'
 $selection = & $select -ComposeAuthorizations $code -CertificateAuthorizations $leaf
 $businessTargets = $selection.Targets
@@ -171,7 +179,10 @@ if ($selection.Selection -cne "$code,$leaf" -or ($businessTargets -join ',') -cn
     throw 'Unexpected certificate handoff order.'
 }
 foreach ($bad in @(
-    @{Mode='windowsUser'}, @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
+    @{Mode='windowsUser'; RemoveData=$true}, @{Mode='windowsUser'; ResumePlan=('uplan-' + ('d'*32))},
+    @{Mode='windowsUser'; CertificateAuthorizations=($leaves -join ','); DeploymentAuthorization=$deployment},
+    @{Mode='windowsUser'; CertificateAuthorizations="$leaf,crt-$index-$('f'*64)"},
+    @{RemoveData=$true}, @{ResumePlan=('uplan-' + ('d'*32))},
     @{CertificateAuthorizations="$leaf,crt-$index-$('f'*64)"}, @{CertificateAuthorizations="$leaf,"},
     @{CertificateAuthorizations=($leaves -join ','); ComposeAuthorizations=$code},
     @{CertificateAuthorizations=$leaf.ToUpperInvariant()}, @{CertificateAuthorizations="$leaf,$leaf"},
@@ -188,7 +199,7 @@ Assert-PlanReceipt $receipt $plan $steps 3
 $receipt.completed[1].targetId = $target
 try { Assert-PlanReceipt $receipt $plan $steps 3; throw 'Unrelated certificate accepted.' }
 catch { if ($_.Exception.Message -ne 'Unexpected uninstall checkpoint.') { throw } }
-Write-Output 'PASS Windows certificate system retain-only selection, order, shared limit and exact stage six receipt'
+Write-Output 'PASS Windows certificate personal and system retain-only selection, order, shared limit and exact stage six receipt'
 
 $inbound = "inc-$index-" + ('d'*64)
 $expected = "proxy.inbound.$index"

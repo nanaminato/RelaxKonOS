@@ -3,13 +3,31 @@ using Microsoft.Extensions.Hosting;
 namespace RelaxKonOS.Server.Proxy.Platform;
 
 /// <summary>Fixed host-global locations. Callers can select an engine, never a filesystem path.</summary>
-public sealed class ProxyPlatformPaths(IConfiguration? configuration = null) : IProxyPlatformPaths
+public sealed class ProxyPlatformPaths : IProxyPlatformPaths
 {
-    private readonly string _root = OperatingSystem.IsWindows()
-        ? configuration?["Server:Mode"] == "user"
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS-Personal", "data", "Proxy")
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS", "Proxy")
-        : "/var/lib/relaxkonos/proxy";
+    private static string PersonalData => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RelaxKonOS-Personal", "data");
+
+    public ProxyPlatformPaths(IConfiguration? configuration = null) : this(configuration?["Server:Mode"] == "user") { }
+
+    // The offline driver has no host configuration. Only recognize this account's
+    // canonical installation. Certificate checks also require the exact sibling state path.
+    internal static ProxyPlatformPaths ForOfflineInstallation(string server) =>
+        new(OperatingSystem.IsWindows() && Path.IsPathFullyQualified(server) &&
+            string.Equals(server, Path.Combine(PersonalData, "server"), StringComparison.OrdinalIgnoreCase));
+
+    internal bool IsWindowsPersonal { get; }
+    private readonly string _root;
+
+    private ProxyPlatformPaths(bool personal)
+    {
+        IsWindowsPersonal = OperatingSystem.IsWindows() && personal;
+        _root = OperatingSystem.IsWindows()
+            ? personal
+                ? Path.Combine(PersonalData, "Proxy")
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS", "Proxy")
+            : "/var/lib/relaxkonos/proxy";
+    }
 
     public string GetEngineVersionsDirectory(string engineId) => Path.Combine(_root, "engines", ValidateEngine(engineId), "versions");
     public string GetEngineDataDirectory(string engineId) => Path.Combine(_root, "engines", ValidateEngine(engineId), "data");

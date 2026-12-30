@@ -384,8 +384,11 @@ internal static class P5UninstallDecouplingChecks
             Personal(bookmarks, history, Code("sub"), Code("tdf"), Code("tpf"), Code("bdf"), Code("cps"), Code("dpl")) &&
             Personal(Code("tpf"), Code("tdf")) && !Personal(Code("tdf"), Code("sub")) &&
             !Personal(Code("tpf"), Code("tpf", nonce: 'b')) && !Personal([Code("tdf"), ..backups]) &&
+            Personal([bookmarks, history, ..leaves]) && !Personal([Code("dpl"), ..leaves]) &&
+            Personal(Code("dpl"), Code("crt", 2), Code("crt")) && !Personal(Code("crt"), Code("dpl")) &&
+            !Personal(Code("crt"), Code("crt", nonce: 'b')) && !Personal(Code("crt"), Code("inp")) &&
             selection.Except([bookmarks, history, Code("sub"), Code("prf"), Code("tdf"), Code("tpf"),
-                Code("bdf"), Code("cps"), Code("dpl")]).All(code =>
+                Code("bdf"), Code("cps"), Code("dpl"), Code("crt")]).All(code =>
                 !Personal(code) && !Personal(code, backups[0]) && !Personal(backups[0], code)) &&
             !OfflineBusinessRemoval.ValidSelection(bookmarks, (ServerInstallMode)99),
             "Windows personal uninstall permits browser data, proxy and tunnel records, backups, Compose sources and one retained instance in order.");

@@ -163,14 +163,14 @@
     <string name="certificates_updated">更新：%1$s</string>
     <string name="certificates_invalid_domains">请检查名称和验证方式，最多填写 100 个名称。</string>
     <string name="certificates_validity_days">有效天数（1–825）</string>
-    <string name="certificates_uninstall_source">授权系统版卸载时删除</string>
-    <string name="certificates_uninstall_confirm">允许系统版卸载时永久删除全部 %1$d 个版本及私钥吗？现在不会删除，也不会向签发方吊销证书。</string>
+    <string name="certificates_uninstall_source">授权卸载时删除</string>
+    <string name="certificates_uninstall_confirm">允许卸载时永久删除全部 %1$d 个版本及私钥吗？现在不会删除，也不会向签发方吊销证书。</string>
     <string name="certificates_uninstall_instructions">请保持窗口打开，在 %1$s 前按系统选择下方参数，将授权码传给卸载器。仅限保留平台数据的新卸载计划。请勿将授权码写入日志或命令历史。</string>
     <string name="certificates_uninstall_reveal">显示一次性授权码</string>
     <string name="certificates_uninstall_revoke">关闭并撤销未使用的授权</string>
     <string name="certificates_uninstall_uncertain">授权状态未知。请核对卸载回执，等待授权过期后再试。</string>
     <string name="certificates_uninstall_closed">已撤销未使用的授权。</string>
-    <string name="certificates_uninstall_failed">评审失败或过期。请检查所选证书和系统版安装。</string>
+    <string name="certificates_uninstall_failed">评审失败或过期。请检查所选证书和当前安装模式。</string>
     <string name="certificates_uninstall_hide">隐藏授权码</string>
     <string name="certificates_uninstall_batch">授权卸载时删除多张证书</string>
     <string name="certificates_uninstall_pick">按删除顺序勾选证书，最多 16 张</string>

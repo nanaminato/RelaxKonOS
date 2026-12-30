@@ -603,7 +603,7 @@ Windows 系统版下要求 `WebServersManage` 和当前工作区控制权。下�
 | POST | `/api/v1.0/certificates/{id}/deployments/kestrel` | — | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
 | POST | `/api/v1.0/certificates/{id}/revoke` | RevokeCertificateRequest：confirmed | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
 | POST | `/api/v1.0/certificates/{id}/uninstall/review` | 无 | CertificateUninstallReview | 系统版工作区控制端，绑定登录与计划，最长五分钟 |
-| POST | `/api/v1.0/certificates/{id}/uninstall/authorize` | CertificateUninstallRequest | CertificateUninstallAuthorization | 须单独取得[计划与修订授权](../applications/RelaxKonOS.CertificateManager.md#系统版卸载时逐张授权删除证书) |
+| POST | `/api/v1.0/certificates/{id}/uninstall/authorize` | CertificateUninstallRequest | CertificateUninstallAuthorization | Linux 系统版及 Windows 两种模式须单独取得[计划与修订授权](../applications/RelaxKonOS.CertificateManager.md#卸载时逐张授权删除证书) |
 | POST | `/api/v1.0/certificates/uninstall/revoke` | RevokeCertificateUninstallRequest | 204 或 404 | 原登录，限停服前 |
 | GET | `/api/v1.0/certificates/uninstall/receipts/{planId}` | 无 | CertificateUninstallReceipt | 原账号和工作区控制端 |
 | DELETE | `/api/v1.0/certificates/{id}` | DeleteCertificateRequest，须提供 `confirmed=true` 与取自详情 `deletionReview.revision` 的 `expectedRevision` | CertificateOperationDto | JWT + Idempotency-Key，`CertificateDelete` 精确授权目标 `certificates/{id:D}/delete/{expectedRevision}` |

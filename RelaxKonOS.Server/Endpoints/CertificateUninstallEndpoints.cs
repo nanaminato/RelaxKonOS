@@ -31,7 +31,7 @@ public static partial class CertificateEndpoints
         http.Response.Headers["Referrer-Policy"] = "no-referrer";
         scope = default;
         if (http.Request.QueryString.HasValue || BusinessRemovalScope.From(http.User) is not { } owner ||
-            http.RequestServices.GetService<IServerModeResolver>()?.Mode != ServerMode.System ||
+            http.RequestServices.GetService<IServerModeResolver>()?.Supports(ServerHostFeature.Certificates) != true ||
             http.RequestServices.GetService<BusinessUninstall>() == null ||
             http.RequestServices.GetService<SessionValidityService>()?.HasWorkspaceAccess(http.User, true) != true) return false;
         scope = owner;
@@ -71,7 +71,7 @@ public static partial class CertificateEndpoints
             if (http.RequestServices.GetService<ICertificateStore>() is not FileCertificateStore store) return Results.Conflict();
             var registry = http.RequestServices.GetRequiredService<KestrelCertificateRegistry>();
             using var lease = await http.RequestServices.GetRequiredService<CertificateInboundGuard>()
-                .AcquireAsync(id, reviewOnly: false, ct);
+                .AcquireAsync(id, reviewOnly: false, ct, uninstall: true);
             if (lease is not { Paths: { } paths, Generation: { } generation }) return Results.Conflict();
             var selection = new CertificateUninstallSelection(review.PlanId, id, material.Revision,
                 CertificateUninstallSelection.Digest(store.MaterialDirectory), FileCertificateStore.SelectorRevision(registry.Snapshot(id)), generation,
