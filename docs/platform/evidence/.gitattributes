@@ -944,3 +944,6 @@ p4-811-checks.txt -text whitespace=cr-at-eol
 p3-812-quicka.txt -text whitespace=cr-at-eol
 p3-812-buildkita.txt -text whitespace=cr-at-eol
 p3-812-checks.txt -text whitespace=cr-at-eol
+p3-813-quickb.txt -text whitespace=cr-at-eol
+p3-813-buildkitb.txt -text whitespace=cr-at-eol
+p3-813-checks.txt -text whitespace=cr-at-eol
