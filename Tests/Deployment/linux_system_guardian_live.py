@@ -1799,16 +1799,20 @@ fi
 exec /usr/bin/rm "$@"
 """)
     script.chmod(0o700)
-    result = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
-                             '--non-interactive', '--expected-installation-id', identity, '--remove-data'],
-                            env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH']),
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
-    assert result.returncode == 70, result.returncode
-    receipt, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
-                if row.startswith('uninstall-execution ')]
-    failure, = receipt['failed']
-    assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.system_data_failed'
-    assert not receipt['succeeded'] and not receipt['recoveryMaterialPreserved']
+    def interrupted_purge():
+        result = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                                 '--non-interactive', '--expected-installation-id', identity, '--remove-data'],
+                                env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH']),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=110)
+        assert result.returncode == 70, result.returncode
+        receipt, = [json.loads(row.removeprefix('uninstall-execution ')) for row in result.stdout.splitlines()
+                    if row.startswith('uninstall-execution ')]
+        failure, = receipt['failed']
+        assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.system_data_failed'
+        assert not receipt['succeeded'] and not receipt['recoveryMaterialPreserved']
+        return receipt
+
+    receipt = interrupted_purge()
     claim = json.loads((data/'install-state.json').read_bytes())['purgeDatabase']
     assert not wal.exists() and not rollback.exists() and not program.exists()
     assert all(claim['files'][key][1] == value for key, value in initial.items())
@@ -1821,7 +1825,7 @@ exec /usr/bin/rm "$@"
     assert rollback.read_bytes() == b'wrong' and not wal.exists() and not program.exists()
     rollback.unlink()
     assert install() == identity and not (data/'.purge-sqlite').exists()
-    service_sql("""
+    recovered = """
 import sqlite3, sys
 events, audit = [sqlite3.connect('file:' + path + '?mode=ro', uri=True) for path in sys.argv[1:]]
 assert events.execute("select v from recovery_probe").fetchall()==[(42,)]
@@ -1829,8 +1833,34 @@ assert audit.execute("select v,count(*) from recovery_probe group by v").fetchal
 for db in (events,audit):
     assert db.execute("pragma quick_check").fetchall()==[("ok",)]
     db.close()
-""")
+"""
+    service_sql(recovered)
     print('PASS replacement journal blocked both writes, reinstall recovered committed WAL row and rolled back all 180 audit rows')
+    # Fail the actual directory fsync after removal of the complete server
+    # tree. Restrict tracing to the one directory, after the backup is durable.
+    script.unlink()
+    probe = hook/'python3'
+    probe.write_text("""#!/bin/bash
+if [[ $# == 3 && $1 == -I && $2 == - && $3 == /var/lib/relaxkonos &&
+      ! -e $3/server && -f $3/.purge-sqlite ]]; then
+    exec /usr/bin/strace -qq -y -o /opt/flush.trace -P "$3" -e trace=fsync -e inject=fsync:error=EIO:when=1 /usr/bin/python3 "$@"
+fi
+exec /usr/bin/python3 "$@"
+""")
+    probe.chmod(0o700)
+    receipt = interrupted_purge()
+    assert 'EIO' in Path('/opt/flush.trace').read_text()
+    assert not directory.exists() and not program.exists()
+    record = json.loads((data/'install-state.json').read_bytes())
+    assert not record['installed'] and record['installationId'] == identity
+    assert {main.name, audit.name, alerts.name} <= record['purgeDatabase']['files'].keys()
+    assert (data/'deployment/server.env').is_file()
+    snapshot = (data/'.purge-sqlite').stat()
+    assert snapshot.st_uid == 0 and snapshot.st_nlink == 1 and snapshot.st_mode & 0o777 == 0o600
+    print('PASS LinuxSystem fsync EIO after server directory removal, original identity and private recovery stream retained', receipt['planId'])
+    assert install() == identity and not (data/'.purge-sqlite').exists()
+    service_sql(recovered)
+    print('PASS LinuxSystem second reinstall recovered three database files, verified event and audit rows and service startup')
     remove('--remove-data')
     assert not program.exists() and not data.exists()
     print('PASS LinuxSystem journal recovery and fresh purge')

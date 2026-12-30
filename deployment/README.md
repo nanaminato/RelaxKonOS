@@ -304,7 +304,9 @@ Linux 系统版在清空获得批准后，移除 Server 数据目录前将停服
 
 遇到 Server 数据删除中断时，保持停服，保留原路径、服务账号、安装登记、`deployment/server.env` 与临时副本。先核对回执和剩余数据，排除故障后从可信完整包执行 `--action install`。安装器验证发行清单后、发布程序前核对登记、账号、暂存与现存文件。仅补回缺失项，权限为 0600，归原服务账号所有。现存文件变化或路径重定向会中止重装。没有临时副本时必须能逐项验证原件。请从可信的同次停服备份恢复，勿手改摘要。复核完整后移除临时副本。恢复不包含独立 Guardian、其他应用目录或已成功清空的数据。现场核对方法见 [Linux 系统版隔离验收](../Tests/Deployment/linux_system_guardian_live.py) 的 `--component-uninstall` 场景。
 
-在同一[隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的三个位置参数后追加 `--database-recovery` 可单独复验非空日志。测试会停止临时实例的写入进程，以服务账号在事件库和安全审计库内创建测试表。卸载获准清空后，测试包装器只删除 WAL 和回滚日志并返回失败。重装前检查冲突文件是否阻止写入，重装后核对事务、数据库完整性和新计划清空。
+在同一[隔离引导](../Tests/Deployment/linux_system_guardian_boot.sh)的三个位置参数后追加 `--database-recovery` 可单独复验非空日志。测试会停止临时实例的写入进程，以服务账号在事件库和安全审计库内创建测试表。卸载获准清空后，测试包装器只删除 WAL 和回滚日志并返回失败。重装前检查冲突文件是否阻止写入，重装后核对事务和数据库完整性。接着删除整个 Server 目录，使用 `strace` 在删除恢复副本前让数据根同步返回 EIO，核对失败回执、原身份与副本权限。第二次重装后再次检查事务和服务启动，最后使用新计划清空。
+
+[个人版完整安装包脚本](../Tests/Deployment/linux_user_stateless_acceptance.sh)的 ZIP 路径和 SHA-256 后追加 `false --sync-failure`，可在普通账号的独立 XDG 目录中复验同一故障点。脚本核对主库、审计库和事件库的独立标记及 SQLite 完整性，确认重装后安装标识与密钥未变，再验证正常清空不影响目录外文件。这两组整包测试都要求测试环境支持 `strace` 的系统调用错误注入。
 
 Linux 个人版获准清空后，在未安装登记的 `purgeDatabaseSha256` 中保存同次停服的 `relaxkonos.db`、已有的 `security-audit.db`、`event-alerts.db` 及各库非空 `-wal`、`-journal` 的组合摘要。普通保留卸载将此字段写为 null，不复制数据库。空日志和 SQLite 可重建的 `-shm` 索引不参与摘要。
 
