@@ -41,7 +41,9 @@ function Test-NativeNginxEdits([string]$Instance, [bool]$Online, [int]$Capacity 
     if (Test-Path -LiteralPath $recovery) { throw 'Existing Nginx journal.' }
     $policy = "$homePath\conf\relaxkonos-publish.json"
     $endpoint = "$native/$Instance/sites"
-    $rules = @{ First='first.example.test'; Second='second.example.test'; DefaultHost='fallback.example.test'
+    $ip = if ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::IPv6Loopback } else { [Net.IPAddress]::Loopback }
+    $hostLiteral = if ($ExerciseNativeNginxIPv6) { '[::1]' } else { '127.0.0.1' }
+    $rules = @{ Loopback=$ip.ToString(); First='first.example.test'; Second='second.example.test'; DefaultHost='fallback.example.test'
         Port=18280; AlternatePort=18281; ExecutableSha256=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() }
     $original = @'
 worker_processes 1;
@@ -70,10 +72,10 @@ using System.Text;
 
 public static class NginxTlsFixture
 {
-    public static void Check(string host, int port, string expected, string hash)
+    public static void Check(IPAddress ip, string host, int port, string expected, string hash)
     {
-        using var socket = new TcpClient { ReceiveTimeout = 4000, SendTimeout = 4000 };
-        socket.Connect(IPAddress.Loopback, port);
+        using var socket = new TcpClient(ip.AddressFamily) { ReceiveTimeout = 4000, SendTimeout = 4000 };
+        socket.Connect(ip, port);
         using var stream = new SslStream(socket.GetStream(), false, (_, cert, chain, errors) =>
             cert != null && (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == 0 &&
             cert.GetCertHashString(HashAlgorithmName.SHA256).Equals(hash, StringComparison.OrdinalIgnoreCase));
@@ -96,6 +98,7 @@ public static class NginxTlsFixture
             $original = $original.Replace("root $slot;", "root $slot; ssl_certificate C:/nginx/conf/tls/$slot.pem; ssl_certificate_key C:/nginx/conf/tls/$slot.key;")
         }
     }
+    $original = $original.Replace('127.0.0.1:', "${hostLiteral}:")
     function New-FixtureLeaf([string]$Slot) {
         $key = [Security.Cryptography.RSA]::Create(2048)
         try {
@@ -167,10 +170,10 @@ public static class NginxTlsFixture
                 if ($tlsMode) {
                     $hash = if ($body -eq 'fallback') { $leaves.ControlSha256 }
                             elseif ($Slot -eq 'alternate') { $leaves.AlternateSha256 } else { $leaves.SiteSha256 }
-                    [NginxTlsFixture]::Check($address,$listen,$body,$hash)
+                    [NginxTlsFixture]::Check($ip,$address,$listen,$body,$hash)
                     continue
                 }
-                $response = Invoke-WebRequest -NoProxy -TimeoutSec 3 -MaximumRedirection 0 -Uri "http://127.0.0.1:$listen/relaxkonos-probe" -Headers @{Host=$address}
+                $response = Invoke-WebRequest -NoProxy -TimeoutSec 3 -MaximumRedirection 0 -Uri "http://${hostLiteral}:$listen/relaxkonos-probe" -Headers @{Host=$address}
                 if ([Text.Encoding]::ASCII.GetString($response.RawContentStream.ToArray()) -cne $body) { throw 'Unexpected live binding.' }
             }
         }
@@ -206,7 +209,7 @@ public static class NginxTlsFixture
         $old = Get-WorkerGeneration
         $ports = @($rules.Port,$rules.AlternatePort)
         function Get-Owners {
-            $rows = @(Get-NetTCPConnection -State Listen -LocalPort $ports -LocalAddress '127.0.0.1' -ErrorAction Stop |
+            $rows = @(Get-NetTCPConnection -State Listen -LocalPort $ports -LocalAddress $rules.Loopback -ErrorAction Stop |
                 Sort-Object LocalPort,OwningProcess)
             if (($rows.LocalPort | Sort-Object -Unique) -join ',' -ne ($ports -join ',')) { throw 'Unexpected listeners.' }
             return $rows.OwningProcess
@@ -690,7 +693,7 @@ public static class RecycledNginxFixture
         $rights = (Get-Acl -LiteralPath $config).Sddl
         if ($Online) {
             foreach ($number in $rules.Port,$rules.AlternatePort) {
-                $testPort = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$number)
+                $testPort = [Net.Sockets.TcpListener]::new($ip,$number)
                 try { $testPort.Start() } finally { $testPort.Stop() }
             }
             foreach ($name in 'site','fallback') {
@@ -725,6 +728,46 @@ public static class RecycledNginxFixture
             $markers = @{ Tls=$leaves; ControlSha256=(Get-FileHash "$homePath\fallback\relaxkonos-probe").Hash.ToLowerInvariant()
                           SiteSha256=(Get-FileHash "$homePath\site\relaxkonos-probe").Hash.ToLowerInvariant() }
             [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
+        }
+        if (!$Capacity) {
+            $other = if ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::Loopback } else { [Net.IPAddress]::IPv6Loopback }
+            $different = $rules.Clone()
+            $different.Loopback = $other.ToString()
+            try {
+                [IO.File]::WriteAllText($policy, ($different | ConvertTo-Json -Compress))
+                $null = Read-Offer $false
+                $different.Remove('Loopback')
+                [IO.File]::WriteAllText($policy, ($different | ConvertTo-Json -Compress))
+                $null = Read-Offer $false
+            } finally { [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress)) }
+            if ($Online) {
+                $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $rules.Port,$rules.AlternatePort)
+                Write-Output "Observed $workerCount workers, $($listeners.Count) listeners, $(@($listeners | Where-Object LocalAddress -eq $rules.Loopback).Count) on $hostLiteral"
+            }
+            $null = Read-Offer $true
+            Write-Output "PASS online=$Online $hostLiteral selected, opposite or missing Loopback read-only"
+            if ($Online) {
+                if ($ExerciseManagement) {
+                    $review = New-Review $rules.Second
+                    $generation = Get-WorkerGeneration
+                }
+                $conflict = [Net.Sockets.TcpListener]::new($other,$rules.AlternatePort)
+                try {
+                    $conflict.Start()
+                    $null = Read-Offer $false
+                    if ($ExerciseManagement) { Invoke-FixtureRequest $endpoint $review 409 }
+                    Assert-LiveRoutes $rules.First $rules.Port
+                } finally { $conflict.Stop() }
+                $null = Read-Offer $true
+                if ($ExerciseManagement) {
+                    Invoke-FixtureRequest $endpoint $review 409
+                    if ((Get-WorkerGeneration) -cne $generation -or [IO.File]::ReadAllText($config) -cne $original) {
+                        throw 'Stale review changed configuration or workers.'
+                    }
+                    Write-Output "PASS $hostLiteral conflict 409 replayed after release, configuration and workers unchanged"
+                }
+                Write-Output "PASS $hostLiteral opposite-family listener on alternate port blocked online edits, six routes unchanged, grant restored"
+            }
         }
         if ($Capacity) {
             $before = Get-WorkerGeneration

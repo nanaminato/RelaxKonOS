@@ -18,27 +18,30 @@ internal static class NginxWindowsListeners
         if (!NginxRouteChecks.Valid(checks)) return false;
         try
         {
-            // Windows may attribute both shared sockets to just one child. Every
-            // observed owner must be in the pinned generation, including during reload.
+            // A shared socket can appear under one or several children. Check
+            // every owner against the pinned generation, including during reload.
             var ids = new HashSet<int>();
             foreach (var (owner, startedUtc) in workers)
                 if (!ids.Add(owner.Id) || owner.HasExited || owner.StartTime.ToUniversalTime() != startedUtc
                     || !string.Equals(owner.MainModule?.FileName, executable, StringComparison.OrdinalIgnoreCase))
                     return false;
-            foreach (var group in checks.GroupBy(c => c.IPv6))
+            // A second binding on the same port makes the grant ambiguous even
+            // when the other address family belongs to this worker generation.
+            var ports = checks.Select(c => c.Port).ToHashSet();
+            var loopback = checks[0].IPv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback;
+            if (checks.Any(c => c.IPv6 != checks[0].IPv6)) return false;
+            var found = new HashSet<int>();
+            foreach (var ipv6 in new[] { false, true })
             {
                 ct.ThrowIfCancellationRequested();
-                var rows = WindowsOwnedListeners.ReadTcp(group.Key);
-                var loopback = group.Key ? IPAddress.IPv6Loopback : IPAddress.Loopback;
-                var any = group.Key ? IPAddress.IPv6Any : IPAddress.Any;
-                foreach (var port in group.Select(c => c.Port).Distinct())
+                foreach (var row in WindowsOwnedListeners.ReadTcp(ipv6))
                 {
-                    var relevant = rows.Where(row => row.Port == port
-                        && (row.Address.Equals(loopback) || row.Address.Equals(any))).ToArray();
-                    if (relevant.Length == 0 || relevant.Any(r => !ids.Contains(r.ProcessId) || !r.Address.Equals(loopback)))
-                        return false;
+                    if (!ports.Contains(row.Port)) continue;
+                    if (!row.Address.Equals(loopback) || !ids.Contains(row.ProcessId)) return false;
+                    found.Add(row.Port);
                 }
             }
+            if (found.Count != ports.Count) return false;
             return workers.All(w => !w.Owner.HasExited);
         }
         catch (Exception error) when (error is RuntimePolicyException or System.ComponentModel.Win32Exception

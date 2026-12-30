@@ -8,7 +8,8 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 // Only a closed, standalone HTTP or pinned HTTPS configuration may be passed to the elevated validator.
 // The first server owns the fallback on both loopback sockets. Only the second is editable.
-internal sealed record NginxStaticSitePolicy(string First, string Second, string DefaultHost, int Port, int? AlternatePort,
+internal sealed record NginxStaticSitePolicy(string First, string Second, string DefaultHost, string Loopback,
+    int Port, int? AlternatePort,
     string ExecutableSha256)
 {
     internal sealed record Selection(string Name, int Port, string NextName, int? NextPort, string ControlRoot,
@@ -33,7 +34,8 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
     {
         var policy = JsonSerializer.Deserialize<NginxStaticSitePolicy>(data, Json) ?? throw new InvalidDataException();
         var names = new[] { policy.First, policy.Second, policy.DefaultHost };
-        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length ||
+        if (policy.Loopback is not ("127.0.0.1" or "::1") ||
+            names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length ||
             names.Any(n => string.IsNullOrEmpty(n) || !NginxFieldValidation.IsValidServerName(n)
                 || n.EndsWith('.') || !n.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')) ||
             policy.Port is < 1024 or > 65535 || policy.AlternatePort is < 1024 or > 65535 ||
@@ -71,7 +73,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
                           from host in new[] { policy.DefaultHost, policy.First, policy.Second }
                           let before = host == current.Name && port == current.Port
                           let after = host == nextName && port == nextPort
-                          select new NginxRouteCheck(host, port, "/relaxkonos-probe", false,
+                          select new NginxRouteCheck(host, port, "/relaxkonos-probe", policy.Loopback == "::1",
                               !before && !after, before ? site : control, after ? candidate : control,
                               CertificateOnly: before && after)).ToArray();
             if (!NginxRouteChecks.Valid(checks)) throw new InvalidDataException();
@@ -108,7 +110,8 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             !Simple(events.Name) || !Simple(http.Name))
             throw new InvalidDataException();
 
-        static string Socket(int port) => "127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string Socket(int port) => (Loopback == "::1" ? "[::1]:" : "127.0.0.1:") +
+            port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string? current = null;
         (string Name, string[] Listeners, string Root) Site(NginxDirective site, string slot)
         {

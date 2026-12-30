@@ -109,6 +109,23 @@ internal static partial class NginxNativeChecks
                     && !NginxWindowsListeners.Owns([], image, [target], default)
                     && !NginxWindowsListeners.Owns([(owner, started), (owner, started)], image, [target], default),
                     "Only the current process generation and image may claim a loopback listener.");
+                if (System.Net.Sockets.Socket.OSSupportsIPv6)
+                {
+                    using var exclusive = new System.Net.Sockets.TcpListener(IPAddress.IPv6Loopback, 0);
+                    exclusive.Start();
+                    var port6 = ((IPEndPoint)exclusive.LocalEndpoint).Port;
+                    var route6 = target with { IPv6 = true, Port = port6 };
+                    TestAssert.Assert(NginxWindowsListeners.Owns([(owner, started)], image, [route6], default)
+                        && !NginxWindowsListeners.Owns([(owner, started)], image, [route6 with { IPv6 = false }], default)
+                        && !NginxWindowsListeners.Owns([(owner, started)], image, [route6, target], default),
+                        "An explicit family is required for every port in a single grant.");
+                    using var competing = new System.Net.Sockets.TcpListener(IPAddress.IPv6Loopback, endpoint.Port);
+                    competing.Start();
+                    TestAssert.Assert(!NginxWindowsListeners.Owns([(owner, started)], image, [target, other], default)
+                        && !NginxWindowsListeners.Owns([(owner, started)], image, [target with { IPv6 = true }], default),
+                        "A competing family must prevent a grant even with the same process.");
+                    Console.WriteLine("PASS Windows Nginx cross-family listener conflict denied for both grants.");
+                }
             }
             Task<bool> Verify(NginxRouteCheck route, bool original = false) =>
                 NginxRouteChecks.VerifyAsync([route, other], original, default);

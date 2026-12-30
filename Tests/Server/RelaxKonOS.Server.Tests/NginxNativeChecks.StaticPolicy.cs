@@ -7,7 +7,7 @@ internal static partial class NginxNativeChecks
 {
     internal static void StaticPolicy()
     {
-        var policy = new NginxStaticSitePolicy("one.test", "two.test", "fallback.test", 8123, 8124, new string('a', 64));
+        var policy = new NginxStaticSitePolicy("one.test", "two.test", "fallback.test", "127.0.0.1", 8123, 8124, new string('a', 64));
         var bytes = JsonSerializer.SerializeToUtf8Bytes(policy);
         var parsed = NginxStaticSitePolicy.Read(bytes);
         const string config = """
@@ -19,6 +19,23 @@ internal static partial class NginxNativeChecks
                 server { listen 127.0.0.1:8123; server_name one.test; root site; }
             }
             """;
+        var v6 = NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { Loopback = "::1" }));
+        var config6 = config.Replace("127.0.0.1", "[::1]");
+        var selected6 = v6.Inspect(Encoding.UTF8.GetBytes(config6), default);
+        try
+        {
+            NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(new { policy.First, policy.Second,
+                policy.DefaultHost, policy.Port, policy.AlternatePort, policy.ExecutableSha256 }));
+            throw new Exception("Missing loopback grant accepted.");
+        }
+        catch (JsonException) { }
+        foreach (var invalid in new[] { config, config6.Replace("[::1]:8124", "127.0.0.1:8124"),
+            config6.Replace("[::1]", "[::]"), config6.Replace("[::1]", "[::ffff:127.0.0.1]") })
+        {
+            try { v6.Inspect(Encoding.UTF8.GetBytes(invalid), default); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("A listener escaped the IPv6 grant.");
+        }
         var selected = parsed.Inspect(Encoding.UTF8.GetBytes(config), default);
         TestAssert.Assert(selected.NextName == "two.test" && selected.NextPort == 8124, "Unexpected static site authorization.");
         foreach (var number in new[] { 1, 2, 8, 32 })
@@ -26,7 +43,7 @@ internal static partial class NginxNativeChecks
                 default).WorkerCount == number, "Lost the configured worker count.");
         foreach (var invalid in new[]
         {
-            config.Replace("worker_processes 1", "worker_processes 0"),
+            config6, config.Replace("worker_processes 1", "worker_processes 0"),
             config.Replace("worker_processes 1", "worker_processes 02"),
             config.Replace("worker_processes 1", "worker_processes auto"),
             config.Replace("worker_processes 1", "worker_processes 33"),
@@ -46,6 +63,7 @@ internal static partial class NginxNativeChecks
         }
         foreach (var invalid in new[]
         {
+            policy with { Loopback = "[::1]" }, policy with { Loopback = "::" }, policy with { Loopback = "127.0.0.2" },
             policy with { First = "TWO.TEST" }, policy with { Port = 80 }, policy with { AlternatePort = 8123 },
             policy with { ExecutableSha256 = "" }, policy with { DefaultHost = "fallback.test." }
         })
@@ -56,6 +74,9 @@ internal static partial class NginxNativeChecks
         }
         var probes = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64), null);
         var grant = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes));
+        foreach (var kind in new[] { SiteFieldKind.ListenPort, SiteFieldKind.ServerName })
+            TestAssert.Assert(grant.Checks(v6, selected6, kind).All(c => c.IPv6), "Unexpected IPv4 probe.");
+        Console.WriteLine("PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.");
         foreach (var movePort in new[] { true, false })
         {
             var checks = grant.Checks(parsed, selected, movePort ? SiteFieldKind.ListenPort : SiteFieldKind.ServerName);
