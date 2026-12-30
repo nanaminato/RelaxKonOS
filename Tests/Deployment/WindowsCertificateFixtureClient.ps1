@@ -46,7 +46,8 @@ function Invoke-CertificateFixtureRequest([string]$Method, [string]$Route, $Body
             (!$response.Headers.CacheControl.NoStore -or 'no-referrer' -notin $response.Headers.GetValues('Referrer-Policy'))) {
             throw 'Missing private response headers.'
         }
-        if ($Expected -in 200,202 -or ($Expected -eq 201 -and $Route -ceq "proxy-server/subscriptions")) {
+        if ($Expected -in 200,202 -or ($Expected -eq 201 -and $Route -cin @(
+                'proxy-server/subscriptions', 'proxy/profiles', 'tunnels/profiles', 'tunnels'))) {
             $json = $response.Content.ReadAsStringAsync().GetAwaiter().GetResult()
             if ($RawJson) { return $json }
             return $json | ConvertFrom-Json
