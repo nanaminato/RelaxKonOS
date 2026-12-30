@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -56,6 +57,10 @@ internal static class GitCapabilityChecks
         if ((await git.ListFavoritesAsync()).Count != 0) throw new InvalidOperationException("Unexpected test repository.");
         await RejectAsync<UnauthorizedAccessException>(() => git.AddFavoriteAsync(new("wt_test", "name")));
         await RejectAsync<UnauthorizedAccessException>(() => git.RemoveFavoriteAsync("fav_test", "revision"));
+        await RejectAsync<UnauthorizedAccessException>(() => git.ListBuildCredentialsAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => git.ReviewBuildCredentialRemovalAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => git.GetBuildCredentialRemovalReceiptAsync("invalid"));
+        await RejectAsync<UnauthorizedAccessException>(() => git.ApplyBuildCredentialRemovalAsync(null!));
         await RejectAsync<UnauthorizedAccessException>(() => git.ListCredentialAccountsAsync());
         await RejectAsync<UnauthorizedAccessException>(() => git.DeleteCredentialAccountAsync("account"));
         if (transport.Calls != 5) throw new InvalidOperationException("Denied file or Git operations reached the HTTP client.");
@@ -69,6 +74,7 @@ internal static class GitCapabilityChecks
         var favorite = await git.AddFavoriteAsync(new("wt_test", "name"));
         await git.RemoveFavoriteAsync(favorite.FavoriteId, favorite.Revision);
         await git.DeleteCredentialAccountAsync("account");
+        await BuildCredentialsAsync(git, transport);
         transport.BeforeResponse = () => session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
@@ -86,6 +92,13 @@ internal static class GitCapabilityChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                using var resource = GitLocalization.Open($"Git.Localization.{culture}.json");
+                using var labels = System.Text.Json.JsonDocument.Parse(resource);
+                var strings = labels.RootElement.GetProperty("Strings");
+                string Expected(string key) => key.StartsWith("git.", StringComparison.Ordinal)
+                    ? strings.GetProperty(key).GetString()! : LocalizedText.Get(key);
+                if (!Expected("git.build.confirm").Contains("{2}") || string.IsNullOrWhiteSpace(Expected("git.build.lookup")))
+                    throw new InvalidOperationException($"Missing Git credential labels for {culture}.");
                 navigation.Request = null;
                 navigation.SettingsApp = null;
                 navigation.Accept = false;
@@ -100,14 +113,14 @@ internal static class GitCapabilityChecks
                     var actions = (WrapPanel)content.Children[1];
                     if (actions.Children.Any(b => b.IsVisible && b.Bounds.Right > actions.Bounds.Width + 1))
                         throw new InvalidOperationException("Git activation actions overflow the narrow window.");
-                    if (((TextBlock)content.Children[0]).Text != LocalizedText.Get(key) || transport.Calls != 11)
+                    if (((TextBlock)content.Children[0]).Text != Expected(key) || transport.Calls != 11)
                         throw new InvalidOperationException($"Unexpected Git access notice or transport call for {key}.");
                 }
                 void Click(string key)
                 {
                     var content = (StackPanel)notice.Content!;
                     var actions = (WrapPanel)content.Children[1];
-                    var button = actions.Children.OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, LocalizedText.Get(key)));
+                    var button = actions.Children.OfType<Button>().Single(b => b.IsVisible && Equals(b.Content, Expected(key)));
                     button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
                 CheckNotice("git.login_required.message");
@@ -158,10 +171,77 @@ internal static class GitCapabilityChecks
         throw new InvalidOperationException($"Expected {typeof(T).Name}.");
     }
 
+    private static async Task BuildCredentialsAsync(IServerGit git, GitTransport transport)
+    {
+        var item = new GitBuildCredentialDto(Guid.NewGuid(), "same name");
+        var sibling = item with { Id = Guid.NewGuid() };
+        var plan = $"uplan-{Guid.NewGuid():N}";
+        var review = new GitCredentialRemovalReview(plan, GitCredentialRemovalReview.Target,
+            item.Id, DateTimeOffset.UtcNow.AddMinutes(2), "test-proof");
+        var offered = review with { CredentialId = sibling.Id };
+        var receipt = new GitCredentialRemovalReceipt(plan, review.DataId, item.Id);
+        var applies = 0;
+        var lookups = 0;
+        var confirmations = 0;
+
+        static HttpResponseMessage Ok(object value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value) };
+        transport.BuildRoute = async request =>
+        {
+            var basePath = GitApiRoutes.BuildCredentials;
+            var path = request.RequestUri!.PathAndQuery;
+            if (request.Method == HttpMethod.Get && path == basePath) return Ok(new[] { item, sibling });
+            if (request.Method == HttpMethod.Post && path == $"{basePath}/{item.Id:D}/removal/review" && request.Content is null)
+                return Ok(offered);
+            if (request.Method == HttpMethod.Post && path == $"{basePath}/{item.Id:D}/removal/apply")
+            {
+                var payload = await request.Content!.ReadFromJsonAsync<GitCredentialRemovalRequest>();
+                if (payload != new GitCredentialRemovalRequest(review, review.DataId, item.Id))
+                    throw new InvalidOperationException("Incorrect approval.");
+                applies++;
+                return Ok(receipt with { CredentialId = sibling.Id });
+            }
+            if (request.Method == HttpMethod.Get && path == $"{basePath}/removal/receipts/{plan}")
+            {
+                lookups++;
+                return Ok(receipt);
+            }
+            throw new InvalidOperationException("Unexpected build credential request.");
+        };
+        var vm = new GitClientViewModel(git, key => key == "git.build.confirm" ? "{0} {1} {2}" : key);
+        var picker = new GitProjectPickerView(vm);
+        vm.ShowConfirmAsync = message =>
+        {
+            if (message != $"{item.Name} {item.Id} {plan}") throw new InvalidOperationException("Wrong confirmation.");
+            return Task.FromResult(++confirmations > 1);
+        };
+        await vm.LoadBuildCredentialsCommand.ExecuteAsync(null);
+        if (!vm.BuildCredentials.SequenceEqual([item, sibling])) throw new InvalidOperationException("Wrong credential list.");
+        await vm.RemoveBuildCredentialCommand.ExecuteAsync(item);
+        if (vm.BuildCredentialMessage != "git.build.invalidReview") throw new InvalidOperationException("Wrong ID accepted.");
+        offered = review with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) };
+        await vm.RemoveBuildCredentialCommand.ExecuteAsync(item);
+        if (confirmations != 0 || vm.BuildCredentialMessage != "git.build.invalidReview")
+            throw new InvalidOperationException("Expired or unrelated review reached confirmation.");
+        offered = review;
+        await vm.RemoveBuildCredentialCommand.ExecuteAsync(item);
+        if (confirmations != 1 || applies != 0 || vm.BuildReceiptPlan != "")
+            throw new InvalidOperationException("Cancelled confirmation dispatched.");
+        await vm.RemoveBuildCredentialCommand.ExecuteAsync(item);
+        if (confirmations != 2 || applies != 1 || vm.BuildReceiptPlan != plan || vm.BuildCredentialMessage != "git.build.unknown"
+            || vm.BuildCredentials.Count != 2) throw new InvalidOperationException("Mismatched receipt accepted.");
+        await vm.LookupBuildReceiptCommand.ExecuteAsync(null);
+        if (lookups != 1 || applies != 1 || !vm.BuildCredentials.SequenceEqual([sibling]) || vm.BuildCredentialsBusy
+            || vm.BuildCredentialMessage != "git.build.removed") throw new InvalidOperationException("Receipt recovery failed.");
+        await RejectAsync<ArgumentException>(() => git.GetBuildCredentialRemovalReceiptAsync(plan + "/invalid"));
+        transport.BuildRoute = null;
+        Console.WriteLine("PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation");
+    }
+
     private sealed class GitTransport : HttpMessageHandler
     {
         public int Calls { get; private set; }
         public Action? BeforeResponse { get; set; }
+        public Func<HttpRequestMessage, Task<HttpResponseMessage>>? BuildRoute { get; set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -170,6 +250,8 @@ internal static class GitCapabilityChecks
                 throw new InvalidOperationException("The Git SDK used an unexpected authenticated connection.");
 
             var path = request.RequestUri.AbsolutePath;
+            if (BuildRoute is not null && path.StartsWith(GitApiRoutes.BuildCredentials, StringComparison.Ordinal))
+                return BuildRoute(request);
             var snapshot = new GitWorktreeSnapshot("wt_" + new string('a', 48), "/private/project", "project",
                 GitHeadKind.Unborn, "main", null, null, new string('c', 64), new string('d', 64),
                 [new("read", ActionAvailability.Allowed, null)]);

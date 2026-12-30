@@ -53,6 +53,20 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<GitCloneResult> CloneAsync(GitCloneRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitCloneResult>(HttpMethod.Post, GitApiRoutes.Clone, request, cancellationToken);
 
+    public Task<IReadOnlyList<GitBuildCredentialDto>> ListBuildCredentialsAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<IReadOnlyList<GitBuildCredentialDto>>(HttpMethod.Get, GitApiRoutes.BuildCredentials, null, cancellationToken);
+
+    public Task<GitCredentialRemovalReview> ReviewBuildCredentialRemovalAsync(Guid credentialId, CancellationToken cancellationToken = default) =>
+        SendAsync<GitCredentialRemovalReview>(HttpMethod.Post, GitApiRoutes.BuildCredentialRemovalReview.Replace("{credentialId:guid}", credentialId.ToString("D")), null, cancellationToken);
+
+    public Task<GitCredentialRemovalReceipt> ApplyBuildCredentialRemovalAsync(GitCredentialRemovalRequest request, CancellationToken cancellationToken = default) =>
+        SendAsync<GitCredentialRemovalReceipt>(HttpMethod.Post, GitApiRoutes.BuildCredentialRemovalApply.Replace("{credentialId:guid}", request.ConfirmedCredentialId.ToString("D")), request, cancellationToken);
+
+    public Task<GitCredentialRemovalReceipt?> GetBuildCredentialRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default) =>
+        GitApiRoutes.IsBuildCredentialRemovalPlan(planId)
+            ? TrySendAsync<GitCredentialRemovalReceipt>(GitApiRoutes.BuildCredentialRemovalReceipt.Replace("{planId}", planId), cancellationToken)
+            : throw new ArgumentException("Invalid removal plan.", nameof(planId));
+
     public Task<IReadOnlyList<GitCredentialAccountDto>> ListCredentialAccountsAsync(CancellationToken cancellationToken = default)
         => SendAsync<IReadOnlyList<GitCredentialAccountDto>>(HttpMethod.Get, GitApiRoutes.CredentialAccounts, null, cancellationToken);
     public Task<GitCredentialAccountDto> SaveCredentialAccountAsync(GitCredentialAccountRequest request, CancellationToken cancellationToken = default)

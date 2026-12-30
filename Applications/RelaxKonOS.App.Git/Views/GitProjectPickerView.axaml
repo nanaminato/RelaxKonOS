@@ -17,6 +17,33 @@
                     <TextBlock Text="{loc:Loc git.picker.title}" Classes="app-title" VerticalAlignment="Center" />
                     <Button Content="{loc:Loc git.accounts.title}" Command="{Binding ManageCredentialAccountsCommand}" />
                 </WrapPanel>
+                <Expander Header="{loc:Loc git.build.title}" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="8" IsEnabled="{Binding !BuildCredentialsBusy}">
+                        <TextBlock Text="{loc:Loc git.build.scope}" TextWrapping="Wrap" />
+                        <Button Content="{loc:Loc git.build.load}" Command="{Binding LoadBuildCredentialsCommand}" />
+                        <ItemsControl ItemsSource="{Binding BuildCredentials}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="proto:GitBuildCredentialDto">
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,4">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Id}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" VerticalAlignment="Center" Content="{loc:Loc git.build.remove}"
+                                                Command="{ReflectionBinding $parent[UserControl].DataContext.RemoveBuildCredentialCommand}"
+                                                CommandParameter="{Binding}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBox Text="{Binding BuildReceiptPlan, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     PlaceholderText="{loc:Loc git.build.plan}" AutomationProperties.Name="{loc:Loc git.build.plan}" />
+                            <Button Grid.Column="1" Command="{Binding LookupBuildReceiptCommand}" Content="{loc:Loc git.build.lookup}" />
+                        </Grid>
+                        <SelectableTextBlock Text="{Binding BuildCredentialMessage}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Expander>
                 <WrapPanel ItemSpacing="8" LineSpacing="6">
                     <Button Command="{Binding SearchWorktreesCommand}" IsEnabled="{Binding !IsSearching}" Content="{loc:Loc git.discovery.start}" />
                     <Button Command="{Binding CancelDiscoveryCommand}" IsVisible="{Binding IsSearching}" Content="{loc:Loc git.discovery.cancel}" />

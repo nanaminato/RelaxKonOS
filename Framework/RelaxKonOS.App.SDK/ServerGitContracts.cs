@@ -24,6 +24,10 @@ public interface IServerGit
     Task<GitCloneResult> CloneAsync(GitCloneRequest request, CancellationToken cancellationToken = default);
 
     // ── Host Git engine probe & install ──
+    Task<IReadOnlyList<GitBuildCredentialDto>> ListBuildCredentialsAsync(CancellationToken cancellationToken = default);
+    Task<GitCredentialRemovalReview> ReviewBuildCredentialRemovalAsync(Guid credentialId, CancellationToken cancellationToken = default);
+    Task<GitCredentialRemovalReceipt> ApplyBuildCredentialRemovalAsync(GitCredentialRemovalRequest request, CancellationToken cancellationToken = default);
+    Task<GitCredentialRemovalReceipt?> GetBuildCredentialRemovalReceiptAsync(string planId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitCredentialAccountDto>> ListCredentialAccountsAsync(CancellationToken cancellationToken = default);
     Task<GitCredentialAccountDto> SaveCredentialAccountAsync(GitCredentialAccountRequest request, CancellationToken cancellationToken = default);
     Task<bool> DeleteCredentialAccountAsync(string accountId, CancellationToken cancellationToken = default);
