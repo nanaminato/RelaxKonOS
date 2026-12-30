@@ -158,7 +158,8 @@ if [[ -n $tests ]]; then
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ $1 == --host ]]; then
-    [[ $2 == "unix://$MB03_ROOT/docker.sock" && $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} ]]
+    [[ $2 == unix:///proc/"$PPID"/fd/* && ${2#unix://} -ef "$MB03_ROOT/docker.sock" ]]
+    [[ $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} ]]
     command_pair="$3 $4"
 else
     command_pair="$1 $2"
@@ -172,7 +173,31 @@ case "$command_pair" in
             if [[ -e $MB03_ROOT/release-cleanup ]]; then break; fi
             sleep .05
         done
-        [[ -e $MB03_ROOT/release-cleanup ]] ;;
+        [[ -e $MB03_ROOT/release-cleanup ]]
+        # Change the pathname inside the command, after the module's last pre-dispatch check.
+        # Restore it before returning so the subsequent absence check can run normally.
+        exec python3 - "$@" <<'PY'
+import os, pathlib, select, socket, subprocess, sys
+root = pathlib.Path(os.environ["MB03_ROOT"])
+path, saved = root / "docker.sock", root / "held.sock"
+cli = os.environ["MB03_DOCKER"]
+assert path.is_socket() and not saved.exists() and os.path.samefile(sys.argv[2][7:], path)
+with socket.socket(socket.AF_UNIX) as other:
+    path.rename(saved)
+    try:
+        other.bind(str(path))
+        other.listen(2)
+        assert not os.path.samefile(sys.argv[2][7:], path)
+        info = subprocess.check_output([cli, *sys.argv[1:3], "info", "--format", "{{.DockerRootDir}}"], timeout=5)
+        assert info.decode().strip() == str(root / "data")
+        result = subprocess.run([cli, *sys.argv[1:]], timeout=5)
+        assert not select.select([other], [], [], 0)[0]
+        (root / "cleanup-pinned").touch()
+    finally:
+        saved.replace(path)
+sys.exit(result.returncode)
+PY
+        ;;
 esac
 exec "$MB03_DOCKER" "$@"
 CLI
@@ -194,6 +219,8 @@ CLI
     "${worker[@]}" cancel "$root" cancel "$cancelled_commit"
     touch "$root/release-fetch"
     [[ $(wc -l < "$root/dispatches") -eq 2 && -z $(docker image ls -q --filter 'reference=relaxkonos-git:*') ]]
+    [[ -f $root/cleanup-pinned ]]
+    printf 'PASS GIT BUILDKIT SOCKET: real CLI reached original engine, replacement listener received no cleanup connection\n'
     cancelled_pid=$(tail -n 1 "$root/dispatches")
     [[ ! -e /proc/$cancelled_pid ]]
     printf 'PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent\n'

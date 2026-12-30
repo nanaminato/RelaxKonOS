@@ -25,8 +25,12 @@ if [[ $1 == context && $2 == inspect && $# == 4 ]]; then
     echo "$target"
     printf 'context\n' >> "$TARGET_ROOT/commands"
     exit 0
-elif [[ $1 == --host && $2 == "unix://$TARGET_ROOT/private.sock" && $3 == buildx && $4 == inspect && $5 == mb03-live && $# == 5 ]]; then
+elif [[ $1 == --host && $2 == unix:///proc/"$PPID"/fd/* && $3 == buildx && $4 == inspect && $5 == mb03-live && $# == 5 ]]; then
     [[ $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} && -z ${BUILDX_BUILDER:-} && -z ${DOCKER_TLS_VERIFY:-} ]]
+    [[ ${2#unix://} -ef "$TARGET_ROOT/private.sock" ]]
+    mv "$TARGET_ROOT/private.sock" "$TARGET_ROOT/original.sock"
+    python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$TARGET_ROOT/private.sock"
+    [[ ${2#unix://} -ef "$TARGET_ROOT/original.sock" && ! ${2#unix://} -ef "$TARGET_ROOT/private.sock" ]]
     if "$REAL_DOCKER" "$@"; then exit 91; fi
     printf 'private\n' >> "$TARGET_ROOT/commands"
 else
@@ -43,7 +47,8 @@ DOCKER_HOST=tcp://127.0.0.1:1 "${worker[@]}" remote "$sha"
 [[ ! -e $root/invocations ]]
 "${worker[@]}" profile "$sha"
 [[ $(cat "$root/commands") == context && $(wc -l < "$root/invocations") == 1 ]]
+python3 -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$root/private.sock"
 DOCKER_HOST="unix://$root/private.sock" BUILDKIT_HOST=tcp://127.0.0.1:1 BUILDX_BUILDER=other DOCKER_TLS_VERIFY=1 \
     "${worker[@]}" private "$sha"
 [[ $(cat "$root/commands") == $'context\nprivate' && $(wc -l < "$root/invocations") == 2 ]]
-printf 'PASS Git module used only local context inspection and one pinned private Buildx inspection, no build or cleanup\n'
+printf 'PASS Git module used only local context inspection and one pinned private Buildx inspection across socket replacement, no build or cleanup\n'

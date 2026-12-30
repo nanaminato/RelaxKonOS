@@ -157,7 +157,9 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             }
             if (_recoveryRequired) throw new GitBuildProblem("git-build.recovery-required");
         }
-        var engine = await CheckBuilderAsync(null, ct);
+        CheckBuilderOptions();
+        using var admission = GitBuildSocket.Open(await SelectEngineAsync(ct));
+        await CheckBuilderAsync(admission, ct);
         var resolved = await ResolveAsync(owner, new GitBuildResolveRequest(url, reference, canonical.CredentialId), ct);
         if (!string.Equals(resolved.CommitSha, canonical.CommitSha, StringComparison.Ordinal))
             throw new GitBuildProblem("git-build.ref-moved");
@@ -188,6 +190,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             }
             catch { workLease.Dispose(); throw; }
         }
+        var engine = admission.Transfer();
         _ = Task.Run(async () =>
         {
             try { await ExecuteAsync(owner, canonical, operation.Id, engine, workLease.Stopping); }
@@ -203,6 +206,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
                 {
                     if (_unavailable) workLease.RequireRecovery();
                 }
+                engine.Dispose();
                 workLease.Dispose();
             }
         }, CancellationToken.None);
@@ -221,7 +225,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         }
     }
 
-    private async Task ExecuteAsync(Guid owner, GitBuildRequest request, Guid id, string engine, CancellationToken hostStopping)
+    private async Task ExecuteAsync(Guid owner, GitBuildRequest request, Guid id, GitBuildSocket engine, CancellationToken hostStopping)
     {
         var image = $"relaxkonos-git:build-{id:N}";
         var state = "failed";
@@ -344,13 +348,18 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         return host;
     }
 
-    private Task<(int ExitCode, List<string> Lines)> RunDockerAsync(string engine, IReadOnlyList<string> args,
+    private async Task<(int ExitCode, List<string> Lines)> RunDockerAsync(GitBuildSocket engine, IReadOnlyList<string> args,
         IReadOnlyDictionary<string, string> environment, TimeSpan timeout, CancellationToken ct,
-        Action<IReadOnlyList<string>>? onOutput = null) =>
-        RunAsync("docker", ["--host", engine, .. args], new Dictionary<string, string>(environment)
-            { ["DOCKER_HOST"] = engine }, timeout, ct, onOutput);
+        Action<IReadOnlyList<string>>? onOutput = null)
+    {
+        var host = engine.CheckedHost();
+        var result = await RunAsync("docker", ["--host", host, .. args], new Dictionary<string, string>(environment)
+            { ["DOCKER_HOST"] = host }, timeout, ct, onOutput);
+        engine.CheckedHost();
+        return result;
+    }
 
-    private async Task<string> CheckBuilderAsync(string? engine, CancellationToken ct)
+    private void CheckBuilderOptions()
     {
         if (!OperatingSystem.IsLinux() || string.IsNullOrWhiteSpace(_options.BuilderName)
             || string.IsNullOrWhiteSpace(_options.BuilderContainer) || !Builder.IsMatch(_options.BuilderName)
@@ -358,7 +367,11 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             || !Builder.IsMatch(_options.BuilderNetwork)
             || _options.BuilderNetwork is "host" or "bridge" or "none" or "default")
             throw new GitBuildProblem("git-build.builder-unconfigured", 503);
-        engine ??= await SelectEngineAsync(ct);
+    }
+
+    private async Task CheckBuilderAsync(GitBuildSocket engine, CancellationToken ct)
+    {
+        CheckBuilderOptions();
         var details = await RunDockerAsync(engine, ["buildx", "inspect", _options.BuilderName], new Dictionary<string, string>(), TimeSpan.FromSeconds(15), ct);
         if (details.ExitCode != 0 || !HasExpectedBuilderEndpoint(details.Lines, _options.BuilderContainer))
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
@@ -399,7 +412,6 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         {
             throw new GitBuildProblem("git-build.builder-unavailable", 503);
         }
-        return engine;
     }
 
     private static bool HasExpectedBuilderEndpoint(IEnumerable<string> lines, string container)

@@ -704,7 +704,11 @@ Git 构建只接受报告单一指定容器端点的专用 remote builder。Linu
 - 进行中、派发结果未知、清理未确认、台账异常或存在临时文件的目录返回 `unresolved=git.builds`。清空评审不会恢复构建、调用 Docker 或改写回执。
 - 构建凭据及已结案历史分别返回 `retained=git.credentials` 和 `retained=git.history`。当前存储中的构建凭据和已结案历史可分别在线移除，只有移除回执和幂等键摘要时可清空。仍有保留项时可以保留数据卸载，并单独授权卸载器移除选定记录。
 
-Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会阻止新构建，未设置 `DOCKER_HOST` 时只接受当前配置唯一指向 `unix:///var/run/docker.sock`。私有套接字需显式提供 `unix:///绝对路径`，路径分段仅允许 ASCII 字母、数字、点、下划线和短横线，拒绝单独的点和双点。预检、后台复核、构建、镜像读取和失败清理都固定首次选中的端点。CLI 子进程移除继承的上下文、TLS 选项、`BUILDX_BUILDER` 和 `BUILDKIT_HOST`，再绑定原地址。此限制无法识别同路径下替换的守护进程，也不证明套接字后没有代理。
+Git 构建仅在 Linux 选择本机 Docker。显式设置 `DOCKER_CONTEXT` 会阻止新构建，未设置 `DOCKER_HOST` 时只接受当前配置唯一指向 `unix:///var/run/docker.sock`。私有套接字需显式提供 `unix:///绝对路径`，路径分段仅允许 ASCII 字母、数字、点、下划线和短横线，拒绝单独的点和双点。CLI 子进程移除继承的上下文、TLS 选项、`BUILDX_BUILDER` 和 `BUILDKIT_HOST`。
+
+[GitBuildSocket](../../ServerModules/RelaxKonOS.ServerModule.Git/GitBuildSocket.cs) 在预检前以 `O_PATH | O_CLOEXEC` 打开选定的 Unix 套接字，后台任务接管同一个文件描述符，清理完成后释放。每次调用 Docker 时，`--host` 与 `DOCKER_HOST` 均指向模块进程的 `/proc/<pid>/fd/<fd>`。CLI 和 Buildx 需要能读取该引用。命令开始和正常返回时用 `statx` 复核原路径的文件类型、设备号和 inode。即使路径在校验后被重新绑定，CLI 仍连接原套接字。无法核查时拒绝继续使用该端点。
+
+派发前的后台复核发现替换时不执行构建。已派发后的清理无法核实时，操作保留 `git-build.image-cleanup-unverified`，阻止释放和重新派发。同一监听套接字转交给其他进程、激活服务重启以及代理后端替换仍需要独立的进程凭据。
 
 Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 

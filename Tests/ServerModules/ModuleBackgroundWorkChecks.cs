@@ -2,6 +2,7 @@ using RelaxKonOS.ServerModule.Abstractions;
 using RelaxKonOS.ServerModule.Git;
 using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Diagnostics;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -72,6 +73,9 @@ internal static partial class ModuleBackgroundWorkChecks
             check(fixture.Runner.EngineCalls == 0 && fixture.Leases == 0,
                 "Git rejects remote, ambiguous and malformed Docker targets before builder inspection or admission");
             fixture.Runner.ContextEndpoints = [Runner.Default];
+            fixture.Runner.Host = "unix:///dev/null";
+            await RefusedAsync("not-a-socket");
+            fixture.Runner.Host = fixture.Runner.ExpectedHost;
 
             async Task RefusedAsync(string key)
             {
@@ -134,7 +138,6 @@ internal static partial class ModuleBackgroundWorkChecks
         }
         await using (var fixture = new Fixture())
         {
-            fixture.Runner.Host = fixture.Runner.ExpectedHost = "unix:///tmp/private-docker.sock";
             fixture.Runner.SwitchAfterInspection = true;
             using var http = new CancellationTokenSource();
             var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", http.Token);
@@ -160,6 +163,33 @@ internal static partial class ModuleBackgroundWorkChecks
             replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-request-one", default);
             check(replay.State == "cancelled" && fixture.Runner.Builds == 1 && fixture.Leases == 0,
                 "Git build replay after runtime release reads its original ledger instead of rerunning the build");
+        }
+        await using (var fixture = new Fixture())
+        {
+            fixture.Runner.HoldBuildPreflight = true;
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-before-build", default);
+            await fixture.Runner.PreflightEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Runner.ReplaceSocket();
+            fixture.Runner.PreflightCleanup.TrySetResult();
+            await fixture.Idle();
+            check(fixture.Proxy.Get(owner, operation.Id) is { State: "failed", ProblemCode: "git-build.builder-unavailable" }
+                && fixture.Runner.Builds == 0 && fixture.Runner.Cleanups == 0,
+                "replacing the Docker socket during background inspection prevents build and cleanup");
+        }
+        await using (var fixture = new Fixture())
+        {
+            var operation = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-after-build", default);
+            await fixture.Runner.BuildEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            fixture.Runner.ReplaceSocket();
+            fixture.Proxy.Cancel(owner, operation.Id);
+            fixture.Runner.Cleanup.TrySetResult();
+            await fixture.Idle();
+            var replay = await fixture.Proxy.StartAsync(owner, requestBody, "work-replaced-after-build", default);
+            check(replay.Id == operation.Id && replay.State == "interrupted"
+                && replay.ProblemCode == "git-build.image-cleanup-unverified"
+                && fixture.Runner.Cleanups == 0 && fixture.Runner.Builds == 1 && fixture.Runner.EngineCalls == 9
+                && await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default) == "module-release-blocked",
+                "replacing the Docker socket after dispatch blocks cancellation cleanup and replay");
         }
         await using (var fixture = new Fixture())
         {
@@ -363,7 +393,7 @@ internal static partial class ModuleBackgroundWorkChecks
         public async ValueTask DisposeAsync()
         {
             Runner.Build.TrySetResult(); Runner.Cleanup.TrySetResult(); Runner.PreflightCleanup.TrySetResult();
-            await Coordinator.DisposeAsync(); await _services.DisposeAsync(); Directory.Delete(_root, true);
+            await Coordinator.DisposeAsync(); await _services.DisposeAsync(); Runner.Dispose(); Directory.Delete(_root, true);
         }
     }
     private sealed class WorkFactory(IHostEnvironment environment, Runner runner) : IServerModuleRuntimeFactory
@@ -392,8 +422,28 @@ internal static partial class ModuleBackgroundWorkChecks
             ValueTask.FromResult<ModuleUnloadBlocker?>(Service.RequiresRecovery ? new("module-recovery-blocked") : null);
         public ValueTask DisposeAsync() { Disposals++; Service.Dispose(); return ValueTask.CompletedTask; }
     }
-    private sealed class Runner : IGitBuildCommandRunner
+    private sealed class Runner : IGitBuildCommandRunner, IDisposable
     {
+        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("rk-git-");
+        private Socket? _listener;
+        internal Runner()
+        {
+            if (!OperatingSystem.IsLinux()) return;
+            ExpectedHost = Host = "unix://" + Path.Combine(_directory.FullName, "docker.sock");
+            ReplaceSocket();
+        }
+        internal void ReplaceSocket()
+        {
+            _listener?.Dispose();
+            _listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            _listener.Bind(new UnixDomainSocketEndPoint(ExpectedHost[7..]));
+            _listener.Listen(1);
+        }
+        public void Dispose()
+        {
+            _listener?.Dispose();
+            _directory.Delete(true);
+        }
         internal readonly TaskCompletionSource Build = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Cleanup = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource BuildEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -424,7 +474,9 @@ internal static partial class ModuleBackgroundWorkChecks
             if (args.SequenceEqual(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]))
                 return (0, [.. ContextEndpoints]);
             EngineCalls++;
-            if (!args.Take(2).SequenceEqual(["--host", ExpectedHost]) || environment["DOCKER_HOST"] != ExpectedHost)
+            if (args[0] != "--host" || environment["DOCKER_HOST"] != args[1]
+                || !args[1].StartsWith($"unix:///proc/{Environment.ProcessId}/fd/", StringComparison.Ordinal)
+                || new FileInfo(args[1][7..]).LinkTarget != ExpectedHost[7..])
                 throw new InvalidOperationException("Docker CLI and Buildx must both select the original local engine");
             if (SwitchAfterInspection && EngineCalls == 1)
             {
