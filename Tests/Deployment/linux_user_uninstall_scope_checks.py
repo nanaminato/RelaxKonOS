@@ -307,7 +307,49 @@ echo purge-check-ok
         finally:
             db.close()
 
-    def fail_purge_sync(self, folder, occurrence):
+    def test_snapshot_writer_exit_does_not_publish_a_partial_copy(self):
+        root = self.home / "state/server"
+        root.mkdir(mode=0o700)
+        main = root / "relaxkonos.db"
+        main.write_bytes(b"original")
+        wrapper = self.home / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == purge ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, sys
+original = os.fdopen
+def watch(fd, mode="r", *args, **kwargs):
+    stream = original(fd, mode, *args, **kwargs)
+    if mode == "wb":
+        write = stream.write
+        def partial(data):
+            count = write(data)
+            if data.startswith(b"RKSQL2"):
+                stream.flush()
+                with open(os.environ["HOME"] + "/writer-exited", "x"):
+                    pass
+                os._exit(92)
+            return count
+        stream.write = partial
+    return stream
+os.fdopen = watch
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""")
+        wrapper.chmod(0o755)
+        env = dict(self.env, PATH=str(self.home) + ":" + self.env["PATH"])
+        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                capture_output=True, env=env, timeout=20)
+        self.assertTrue((self.home / "writer-exited").exists())
+        self.assertEqual(result.returncode, 66, result.stderr)
+        self.assertEqual(main.read_bytes(), b"original")
+        self.assertFalse((self.home / "state/.purge-sqlite").exists())
+        self.check_reinstall(restored=True)
+
+    def fail_purge_sync(self, folder, occurrence, *, database_removed=True):
         import shutil
         if not shutil.which("strace"):
             self.skipTest("requires strace syscall injection")
@@ -330,7 +372,19 @@ exec /usr/bin/python3 "$@"
         self.assertIn("EIO", (self.home / "trace").read_text())
         self.assertIn(b"Data removal stopped", result.stderr)
         self.assertNotIn(b"uninstall-execution ", result.stdout)
-        self.assertFalse(server.exists())
+        self.assertEqual(server.exists(), not database_removed)
+
+    def test_sync_snapshot_publication_keeps_both_complete_copies(self):
+        self.fail_purge_sync("/state", 2, database_removed=False)
+        snapshot = self.home / "state/.purge-sqlite"
+        self.assertEqual(snapshot.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(snapshot.stat().st_nlink, 1)
+        main = self.home / "state/server/relaxkonos.db"
+        inode = main.stat().st_ino
+        self.check_reinstall(restored=True)
+        self.assertFalse(snapshot.exists())
+        self.assertEqual(main.stat().st_ino, inode)
+        self.assertEqual(main.read_bytes(), b"original")
 
     def test_sync_database_unlink_restores_from_snapshot(self):
         self.fail_purge_sync("/state", 3)
