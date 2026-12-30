@@ -941,3 +941,6 @@ p4-809-start.txt -text whitespace=cr-at-eol
 p4-806-start809.txt -text whitespace=cr-at-eol
 p4-809-checks.txt -text whitespace=cr-at-eol
 p4-811-checks.txt -text whitespace=cr-at-eol
+p3-812-quicka.txt -text whitespace=cr-at-eol
+p3-812-buildkita.txt -text whitespace=cr-at-eol
+p3-812-checks.txt -text whitespace=cr-at-eol

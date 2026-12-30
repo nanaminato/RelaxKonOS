@@ -1,0 +1,54 @@
+module c2eefe6bea02dc94ddab8a71519bee8144844de00b2a63bb481f9a8b1b725456
+bundle: OK
+PASS: accepted background work protects its exact module generation after the request lease ends
+PASS: an old module instance cannot acquire work protection for a replacement generation
+PASS: host stop cancels background work and waits for its cleanup without disposing its runtime underneath it
+PASS: runtime teardown follows completed background cleanup
+PASS: Git command cancellation waits for the real child process to exit before returning
+PASS: the actual Git runtime refuses memory release when its build ledger cannot be read
+PASS: Git reopens queued/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/True in two new processes without replay or changing its original receipt
+PASS: Git reopens running/unknown in two new processes without replay or changing its original receipt
+PASS: Git credential review binds owner, workspace, device, session, target, expiry and original ledger
+PASS: Git credential removal rechecks control after staging without publishing a receipt on revocation
+PASS: Git revalidates ledger bytes after the final authority check
+PASS: Git credential removal refuses external ledger changes without overwriting them
+PASS: Git blocks deletion of a credential held by an active ref lookup
+PASS: Git deletes exactly one credential, returns the original receipt on retry and isolates other owners
+PASS: Git atomic removal receipt survives later writes and module release without deleting a replacement
+PASS: Git refuses removal of a running build
+PASS: Git refuses history removal during image cleanup
+PASS: Git history removal binds owner, record, data category and ledger and refuses staged revocation
+PASS: Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS: Git history receipt survives module release
+PASS: Git rejects retired build keys before preflight without dispatching again
+PASS: Git rejects duplicate retired build keys
+PASS: Git rejects remote, ambiguous and malformed Docker targets before builder inspection or admission
+PASS: a different or additional builder endpoint is rejected before work admission
+PASS: a different or additional builder endpoint is rejected before work admission
+PASS: an explicit Docker mount is rejected before work admission
+PASS: Git preflight owns a real lease and records uncertainty until its CLI has drained
+PASS: Git host shutdown keeps waiting while preflight cleanup is blocked
+PASS: drained preflight records the original interruption without BuildKit dispatch or cleanup
+PASS: Git persists possible external dispatch before starting the BuildKit CLI
+PASS: accepted Git build owns a background lease and does not inherit later HTTP cancellation
+PASS: Git build idempotency returns the original record without creating another worker or work lease
+PASS: Git admission, second preflight, dispatch and cancellation cleanup share the initial private socket
+PASS: Git build cancellation retains protection through its operation-owned image cleanup
+PASS: Git build cleanup persists the cancellation result before ending background ownership
+PASS: Git build replay after runtime release reads its original ledger instead of rerunning the build
+PASS: replacing the Docker socket during background inspection prevents build and cleanup
+PASS: replacing the Docker socket after dispatch blocks cancellation cleanup and replay
+PASS: same Docker listener with a different responder blocks build dispatch
+PASS: same Docker listener with a different responder blocks cancellation cleanup and preserves replay
+PASS: Git build keeps its nonterminal receipt while cleanup is in progress
+PASS: unverified image cleanup persists the original receipt and blocks release without replaying the build
+PASS: host shutdown drains an actual Git build worker and records interruption rather than a user cancellation
+PASS: Git build terminal persistence failure quarantines its original runtime instead of silently dropping recovery responsibility
+PASS Git build target refused before admission (explicit)
+PASS Git build target refused before admission (remote)
+PASS Git build target refused before admission (profile)
+PASS Git build target refused before admission (private)
+PASS Git module used only local context inspection and one pinned private Buildx inspection across socket replacement, no build or cleanup
+status 0

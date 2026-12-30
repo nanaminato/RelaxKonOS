@@ -1,0 +1,4 @@
+PASS: 100 repository ALCs are collected even while callers retain their completed credential request tasks
+PASS: 100 actual Git execution contexts are collectible without accumulated generations
+PASS: Git history receipt survives module release
+PASS: Git rejects duplicate retired build keys

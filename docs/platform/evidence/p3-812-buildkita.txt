@@ -1,0 +1,32 @@
+module c2eefe6bea02dc94ddab8a71519bee8144844de00b2a63bb481f9a8b1b725456
+uploaded 183582720
+bundle: OK
+tests/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+Loaded image: moby/buildkit:rootless
+fatal: unable to access 'https://repo.mb03.test/mb03/source.git/': SSL certificate verification failed: certificate signer not trusted. (CAfile: /etc/ssl/certs/ca-certificates.crt CRLfile: none)
+PASS MB-03 HOST HTTPS: trust required and depth-one checkout [id]
+fatal: unable to access 'https://repo.mb03.test/mb03/source.git/': SSL certificate OpenSSL verify result: unable to get local issuer certificate (20)
+PASS MB-03 CONTAINER HTTPS: trust required and depth-one checkout [id]
+Name:          mb03-live
+Driver:        remote
+Name:             mb03-live0
+Endpoint:         docker-container://mb03-builder
+Status:           running
+BuildKit version: v0.35.2
+Builder full HostConfig bytes: 1293
+PASS GIT BUILDKIT SUCCESS: [id]; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT HISTORY REMOVE receipt and no redispatch
+PASS GIT BUILDKIT HISTORY REMOVED receipt and no redispatch
+PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup
+PASS GIT BUILDKIT CANCEL: [id]; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT SOCKET: real CLI reached original engine, replacement listener received no cleanup connection
+PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent
+PASS GIT BUILDKIT CRASH RECOVERY: [id]; original receipt and dispatch gate
+PASS GIT BUILDKIT CRASH RECOVERY: [id]; original receipt and dispatch gate
+PASS GIT BUILDKIT NO REPLAY: 3 real dispatches, no restart cleanup dispatch
+PASS MB-03 PRIVATE DOCKER CLEANUP: dedicated container and network removed
+PASS isolated private BuildKit acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
+status 0
+PASS upload removed
