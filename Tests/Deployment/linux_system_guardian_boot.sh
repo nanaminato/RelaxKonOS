@@ -39,6 +39,13 @@ if [[ $# == 5 && $4 == --guardian-tablet ]]; then
     tablet_guardian=1
     set -- "$1" "$2" "$3" --guardian-mobile "$5"
 fi
+git_channel=
+if [[ $# == 5 && $4 == --git-desktop ]]; then
+    git_channel=$(realpath -e -- "$5")
+    [[ $git_channel =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]
+    [[ $(stat -c '%u:%a' "$git_channel") == "$SUDO_UID:700" ]]
+    set -- "$1" "$2" "$3" --storage-only
+fi
 tablet_records=0
 if [[ $# == 5 ]]; then
     case "$4" in
@@ -160,6 +167,10 @@ if [[ ${4:-} == --native-services || ${4:-} == --native-services-user ]]; then
     fi
 fi
 if [[ ${4:-} == --storage-only ]]; then
+    if [[ -n $git_channel ]]; then
+        capabilities+=("--bind=$git_channel:/opt/nginx-clients")
+        cp "$(dirname "$0")/../Server/nginx_client_handoff.py" "$root/opt/"
+    fi
     touch "$root/opt/test-storage-only"
     echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
     echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"

@@ -98,6 +98,15 @@ def stream_handler(ssh, root):
 
 def preview_workers(ssh, root, desktop_dll):
     """Verify the installed deployment via the client's pinned SSH.NET transport."""
+    _desktop_check(ssh, root, desktop_dll, git=False)
+
+
+def git_builds(ssh, root, desktop_dll):
+    """Drive the project picker against the isolated Core through the existing SSH session."""
+    _desktop_check(ssh, root, desktop_dll, git=True)
+
+
+def _desktop_check(ssh, root, desktop_dll, *, git):
     with socketserver.ThreadingTCPServer(('127.0.0.1', 0), stream_handler(ssh, root)) as relay, ssh.open_sftp() as sftp:
         relay.daemon_threads = True
         threading.Thread(target=relay.serve_forever, daemon=True).start()
@@ -105,14 +114,15 @@ def preview_workers(ssh, root, desktop_dll):
             with sftp.open(root + '/login', 'rb') as login:
                 payload = login.read(4096)
             sftp.remove(root + '/login')
-            assert len(payload) < 4096 and len(payload.split()) == 4
+            assert re.fullmatch(rb"[a-f0-9]{64}", payload) if git else len(payload) < 4096 and len(payload.split()) == 4
             port = str(relay.server_address[1])
-            result = subprocess.run(['dotnet', str(desktop_dll), '--linux-worker-preview-ssh', port],
+            command = ['--git-build-live', 'http://127.0.0.1:' + port] if git else ['--linux-worker-preview-ssh', port]
+            result = subprocess.run(['dotnet', str(desktop_dll), *command],
                                     input=payload + b'\n', capture_output=True, timeout=65)
             del payload
-            if result.returncode or not result.stdout.startswith(b'PASS Desktop SSH transport'):
+            if result.returncode or not result.stdout.startswith(b'PASS Desktop Git picker' if git else b'PASS Desktop SSH transport'):
                 errors = re.findall(rb'\b[A-Za-z]+Exception\b|\w+\.cs:line \d+', result.stderr)
-                raise RuntimeError('Desktop worker preview failed: ' + str(errors[:8]))
+                raise RuntimeError('Desktop fixture failed: ' + str(errors[:8]))
             with sftp.open(root + '/desktop', 'wx'):
                 pass
             for _ in range(100):

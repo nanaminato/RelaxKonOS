@@ -89,6 +89,7 @@ internal static class NativeSiteHandoffChecks
             using var http = new HttpClient(handler);
             var session = new AuthSession(new RelaxKonOsClient(http), null!, null!);
             phase = "login";
+            var gitBuild = scenario == "--git-build-live";
             var database = scenario == "--database-live";
             var docker = scenario is "--docker-live-resolution" or "--docker-alert-handoff";
             var subscription = scenario is "--subscription-live-handoff" or "--profile-live-handoff";
@@ -99,7 +100,12 @@ internal static class NativeSiteHandoffChecks
             var tunnels = scenario == "--tunnels-live-handoff";
             var publication = scenario == "--nginx-live-publication";
             await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
-                new("rktest", secret, ClientPlatformKind.Windows, database ? "database-desktop" : docker ? "docker-desktop" : subscription ? "subscription-desktop" : smb ? "smb-desktop" : firewall ? "firewall-desktop" : squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+                new("rktest", secret, ClientPlatformKind.Windows, gitBuild ? "git-desktop" : database ? "database-desktop" : docker ? "docker-desktop" : subscription ? "subscription-desktop" : smb ? "smb-desktop" : firewall ? "firewall-desktop" : squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
+            if (gitBuild)
+            {
+                phase = "Git desktop credential and history";
+                return await GitBuildLiveChecks.RunAsync(http, session, ct);
+            }
             if (database)
             {
                 phase = "database observation";

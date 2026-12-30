@@ -2471,7 +2471,7 @@ def verify_custom_deployment_root():
     git_fixture = Path('/opt/test-storage-only').is_file()
     if git_fixture:
         import secrets
-        password = secrets.token_urlsafe(32)
+        password = secrets.token_hex(32)
         subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
 
         def git_action(action):
@@ -2528,41 +2528,76 @@ def verify_custom_deployment_root():
                          createdAt='2026-01-01T00:00:00Z', finishedAt='2026-01-01T00:01:00Z', logs=['fixture-output'])
         fixture['builds'].append(dict(owner=owner, keyHash=key, requestHash='a'*64, operation=operation, dispatchStarted=True))
         ledger.write_text(json.dumps(fixture))
-        with override.open('x') as stream:
-            stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
-        try:
-            restart()
-            git_action('--git-remove')
-            saved = ledger.read_bytes()
-            assert json.loads(saved)['credentials'] == [] and len(json.loads(saved)['credentialRemovals']) == 1
-            restart()
-            git_action('--git-receipt')
-            assert ledger.read_bytes() == saved
-        finally:
-            override.unlink()
-            restart()
-        running = pid('server')
-        denial = remove('--remove-data', '--keep-guardian', expect=66)
-        assert 'purge-blocked retained=git.history. Data was preserved.' in denial.splitlines()
-        assert pid('server') == running and pid('guardian') == previous_guardian and ledger.read_bytes() == saved
-        with override.open('x') as stream:
-            stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
-        try:
-            restart()
-            git_action('--git-history')
-            removed = ledger.read_bytes()
-            state = json.loads(removed)
-            assert not state['builds'] and not state['credentials'] and len(state['credentialRemovals']) == 1
-            assert len(state['historyRemovals']) == 1 and state['historyRemovals'][0]['keyHash'] == key
-            assert b'fixture-output' not in removed and b'github.com' not in removed
-            restart()
-            git_action('--git-history-receipt')
-            assert ledger.read_bytes() == removed
-            print('PASS LinuxSystem seeded Git history blocked purge, scoped removal, receipt after restart and retired key refused')
-        finally:
-            override.unlink()
-            restart()
-        print('PASS LinuxSystem old Git review refused, new removal and original receipt after Core restart')
+        if Path('/opt/nginx-clients').is_dir():
+            import runpy
+            with override.open('x') as stream:
+                stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
+            try:
+                restart()
+                checkpoint = Path('/run/private-git-review.json')
+
+                def verify(stage):
+                    assert stage == 'desktop'
+                    result = json.loads(ledger.read_bytes())
+                    assert not result['credentials'] and not result['builds']
+                    credential, = result['credentialRemovals']
+                    history, = result['historyRemovals']
+                    assert credential['owner'] == history['owner'] == owner and credential['workspace'] == history['workspace']
+                    assert credential['credentialId'] == fixture['credentials'][0]['id']
+                    assert history['operationId'] == operation['id'] and history['keyHash'] == key
+                    assert credential['planId'] != history['planId']
+
+                runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](
+                    password, verify, core_port=5000, by_stage=True, desktop_only=True)
+                saved = ledger.read_bytes()
+                result = json.loads(saved)
+                restart()
+                for kind, action, field in [('credentials', '--git-receipt', 'credentialId'),
+                                            ('history', '--git-history-receipt', 'operationId')]:
+                    row = result['credentialRemovals' if kind == 'credentials' else 'historyRemovals'][0]
+                    checkpoint.write_text(json.dumps({'planId': row['planId'], 'dataId': 'git.' + kind, field: row[field]}))
+                    git_action(action)
+                assert ledger.read_bytes() == saved
+                print('PASS LinuxSystem desktop Git credential and history receipts matched disk, reopened after restart, old key refused')
+            finally:
+                override.unlink()
+                restart()
+        else:
+            with override.open('x') as stream:
+                stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
+            try:
+                restart()
+                git_action('--git-remove')
+                saved = ledger.read_bytes()
+                assert json.loads(saved)['credentials'] == [] and len(json.loads(saved)['credentialRemovals']) == 1
+                restart()
+                git_action('--git-receipt')
+                assert ledger.read_bytes() == saved
+            finally:
+                override.unlink()
+                restart()
+            running = pid('server')
+            denial = remove('--remove-data', '--keep-guardian', expect=66)
+            assert 'purge-blocked retained=git.history. Data was preserved.' in denial.splitlines()
+            assert pid('server') == running and pid('guardian') == previous_guardian and ledger.read_bytes() == saved
+            with override.open('x') as stream:
+                stream.write('[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n')
+            try:
+                restart()
+                git_action('--git-history')
+                removed = ledger.read_bytes()
+                state = json.loads(removed)
+                assert not state['builds'] and not state['credentials'] and len(state['credentialRemovals']) == 1
+                assert len(state['historyRemovals']) == 1 and state['historyRemovals'][0]['keyHash'] == key
+                assert b'fixture-output' not in removed and b'github.com' not in removed
+                restart()
+                git_action('--git-history-receipt')
+                assert ledger.read_bytes() == removed
+                print('PASS LinuxSystem seeded Git history blocked purge, scoped removal, receipt after restart and retired key refused')
+            finally:
+                override.unlink()
+                restart()
+            print('PASS LinuxSystem old Git review refused, new removal and original receipt after Core restart')
     root = data/'server/custom/history'
     root.mkdir(parents=True, exist_ok=True)
     catalog = root/'catalog.json'
