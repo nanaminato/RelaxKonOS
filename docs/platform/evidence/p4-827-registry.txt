@@ -1,0 +1,3 @@
+PASS registry requires explicit enrollment, exact framing and original instance
+PASS competing updates have one winner, stale, repeated and previously registered values refused
+PASS wrong permissions, aliases, history gap and empty register blocked across process restarts
