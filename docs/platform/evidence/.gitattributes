@@ -1022,3 +1022,5 @@ p2-849-regression.txt -text whitespace=cr-at-eol
 p2-849-owner.txt -text whitespace=cr-at-eol
 p2-849-system.txt -text whitespace=cr-at-eol
 p2-849-clean.txt -text whitespace=cr-at-eol
+p2-850-cert2.txt -text whitespace=cr-at-eol
+p2-850-clean.txt -text whitespace=cr-at-eol

@@ -1,0 +1,4 @@
+PASS temporary personal installation removed, task and Helper absent, disabled account outside admin group, profile loaded True
+PASS independent Nginx host matched 390 package files, test services absent
+PASS nanami system services, platform files and data absent, independent test host removed
+PASS nanami system services, platform files and data absent, independent test host and verified staging removed
