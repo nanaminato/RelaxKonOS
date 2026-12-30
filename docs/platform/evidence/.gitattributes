@@ -879,3 +879,5 @@ p2-777-diagnostics.txt -text whitespace=cr-at-eol
 p2-777-run.txt -text whitespace=cr-at-eol
 p5-778-database.txt -text whitespace=cr-at-eol
 p5-778-record.txt -text whitespace=cr-at-eol
+p4-781-checks.txt -text whitespace=cr-at-eol
+p4-781-livea.txt -text whitespace=cr-at-eol

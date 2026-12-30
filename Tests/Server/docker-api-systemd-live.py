@@ -14,6 +14,10 @@ stall = threading.Event()
 info_error = threading.Event()
 info_denied = threading.Event()
 list_denied = threading.Event()
+version_entered = threading.Event()
+version_stall = threading.Event()
+version_error = threading.Event()
+version_denied = threading.Event()
 inspect_entered = threading.Event()
 inspect_stall = threading.Event()
 inspect_error = threading.Event()
@@ -62,6 +66,12 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 list_entered.set()
                 if list_stall.is_set():
                     time.sleep(18)
+            version = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
+                       and request.get('RequestUri') == '/v1.47/version')
+            if version:
+                version_entered.set()
+                if version_stall.is_set():
+                    time.sleep(18)
             inspecting = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
                           and request.get('RequestUri') == '/v1.47/networks/none')
             if inspecting:
@@ -69,9 +79,12 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 if inspect_stall.is_set():
                     time.sleep(18)
             response = dict(Allow=request.get('RequestMethod') in ('GET', 'HEAD')
+                            and not (version and version_error.is_set())
                             and not (inspecting and inspect_error.is_set())
                             and not (info and info_error.is_set()) and not (resource and list_error.is_set()))
             if not response['Allow']:
+                if version:
+                    version_denied.set()
                 if inspecting:
                     inspect_denied.set()
                 if info:
@@ -106,10 +119,13 @@ def daemon_pid():
     return int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'docker.service']))
 
 
-def verify(step, incident=None, inventory=False, network=False):
+def verify(step, incident=None, inventory=False, network=False, version=False):
     source = 'docker-inventory' if inventory else 'docker-api'
     event_type = 'docker.inventory_timeout' if inventory else 'docker.api_timeout'
     recovery = 'docker.inventory_recovered' if inventory else 'docker.api_recovered'
+    if version:
+        assert not inventory and not network
+        source, event_type, recovery = 'docker-version', 'docker.version_timeout', 'docker.version_recovered'
     if network:
         assert not inventory
         source, event_type, recovery = 'docker-network-inspect', 'docker.network_inspect_timeout', 'docker.network_inspect_recovered'

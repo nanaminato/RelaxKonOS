@@ -7,7 +7,8 @@ assert not entered.is_set() and not list_entered.is_set() and not inspect_entere
 # The current Core has already started with all probes off.
 mobile = Path('/opt/nginx-clients').is_dir()
 env.update(EventAlerts__DockerApiProbeEnabled='true', EventAlerts__DockerInventoryProbeEnabled='true',
-           EventAlerts__DockerNetworkInspectProbeEnabled='true')
+           EventAlerts__DockerNetworkInspectProbeEnabled='true',
+           EventAlerts__DockerVersionProbeEnabled='false' if mobile else 'true')
 if mobile:
     env.update(EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='false')
 with Path('/etc/relaxkonos/server.env').open('x') as file:
@@ -55,9 +56,10 @@ time.sleep(14)
 assert not entered.is_set() and not list_entered.is_set() and not inspect_entered.is_set()
 locks = ['docker-network-inspect.lock']
 if not mobile:
-    locks += ['docker-info.lock', 'docker-inventory.lock']
+    locks += ['docker-info.lock', 'docker-inventory.lock', 'docker-version.lock']
 assert all((data/'module-management'/name).is_file() for name in locks)
 expect_offline(None, None, None)
+assert checkpoint('docker-version') is None and not version_entered.is_set()
 check('Core down, no Docker socket permission, enabled probes inconclusive')
 os.chmod('/run/docker.sock', 0o660)
 if mobile:
@@ -110,7 +112,27 @@ if mobile:
 
 expect_offline(0, 0, 0)
 assert entered.is_set() and list_entered.is_set() and inspect_entered.is_set()
-check('three offline baselines with only the standby and Helper, no login')
+def expect_version(sequence):
+    until = time.monotonic() + 42
+    while checkpoint('docker-version') != sequence:
+        assert time.monotonic() < until, ('version', sequence, version_entered.is_set())
+        assert worker == standby() and daemon_pid() == pid and processes[0].poll() is not None
+        time.sleep(.4)
+
+
+expect_version(0)
+assert version_entered.is_set()
+check('four offline baselines with only the standby and Helper, no login')
+version_stall.set()
+version_entered.clear()
+assert version_entered.wait(15)
+expect_version(1)
+expect_offline(0, 0, 0)
+version_error.set()
+version_stall.clear()
+assert version_denied.wait(24)
+expect_version(1)
+check('version alone timed out, Engine denial did not resolve it, other three checkpoints unchanged')
 inspect_stall.set()
 inspect_entered.clear()
 assert inspect_entered.wait(12)
@@ -158,7 +180,8 @@ worker = standby()
 assert worker != previous
 time.sleep(24)
 expect_offline(1, 1)
-check('standby restart preserved all three incidents without duplicate events')
+expect_version(1)
+check('standby restart preserved all four incidents without duplicate events')
 # Replacing latency with a real Engine authorization error cannot establish recovery.
 info_error.set()
 list_error.set()
@@ -192,6 +215,7 @@ time.sleep(19)
 assert worker == standby()
 verify(2)
 verify(2, inventory=True)
+version_incident = verify(1, version=True)
 network_incident = verify(1, network=True)
 check(f'Core authenticated after {elapsed:.1f}s, two resolved incidents, denied inspection still open, no late timeout')
 stall.clear()
@@ -210,7 +234,17 @@ while len(api('event-alerts/events?type=docker.network_inspect_timeout')['items'
     assert time.monotonic() < until
     time.sleep(.25)
 verify(2, network_incident, network=True)
-check(f'Core network-only probe recovered original alert={network_incident}, count=1, no info or lists')
+check(f'Core network probe recovered original alert={network_incident}, count=1, no info or lists')
+verify(1, version_incident, version=True)
+version_denied.clear()
+assert version_denied.wait(15)
+version_error.clear()
+until = time.monotonic() + 18
+while len(api('event-alerts/events?type=docker.version_timeout')['items']) != 2:
+    assert time.monotonic() < until
+    time.sleep(.25)
+verify(2, version_incident, version=True)
+check(f'Core version probe recovered original alert={version_incident}, count=1, no info or lists')
 assert inspect_entered.is_set() and not entered.is_set() and not list_entered.is_set()
 unit('stop')
 stop()
