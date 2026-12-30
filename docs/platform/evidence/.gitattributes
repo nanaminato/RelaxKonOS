@@ -1040,3 +1040,7 @@ p5-857-before.txt -text whitespace=cr-at-eol
 p5-857-suite.txt -text whitespace=cr-at-eol
 p5-857-user857a.txt -text whitespace=cr-at-eol
 p5-857-sys857a.txt -text whitespace=cr-at-eol
+p5-858-before.txt -text whitespace=cr-at-eol
+p5-858-suite.txt -text whitespace=cr-at-eol
+p5-858-user858a.txt -text whitespace=cr-at-eol
+p5-858-block858a.txt -text whitespace=cr-at-eol

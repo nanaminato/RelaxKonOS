@@ -1,0 +1,22 @@
+PASS prepared new isolated guest with verified server archive and private disk
+Mode LinuxUser archive 82635f77cad5fb904f1809fca972f8c9955b613a8f22d0d4412a45eb350ac835
+PASS cold boot 1
+offline disk verified
+begin LinuxUser initial
+PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall
+PASS LinuxUser healthy, captured identity and seeded three databases
+SHUTDOWN database
+PASS guest shutdown 1
+PASS cold boot 2
+offline disk verified
+begin LinuxUser database
+PASS LinuxUser new boot, original keys and three SQLite markers recovered, quick_check passed
+SHUTDOWN record
+PASS guest shutdown 2
+PASS cold boot 3
+offline disk verified
+begin LinuxUser record
+PASS LinuxUser incomplete identity refused on cold boot, record unchanged
+DONE
+PASS guest shutdown 3
+PASS verified both orderly restarts across three distinct boots; fixture stopped

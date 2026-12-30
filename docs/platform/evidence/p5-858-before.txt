@@ -1,0 +1,1 @@
+PASS negative control b48213ef6: exiting immediately after writing the header left a partial .purge-sqlite
