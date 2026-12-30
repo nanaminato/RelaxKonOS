@@ -3,6 +3,9 @@ package app.relaxkonos.mobile.ui.manage.deployments
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import java.util.UUID
+import java.time.Instant
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -106,8 +109,8 @@ class CatalogHandoffReviewTest {
             }
             preview()
             send("INVENTORY")
-            rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
-            rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
             action(R.string.volume_delete).assertDoesNotExist()
             preview()
             send("CANCELLED")
@@ -142,10 +145,16 @@ class CatalogHandoffReviewTest {
         }
 
         val previous = open()
-        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
-        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         rule.waitUntil(12_000) { editor.message == R.string.backup_uninstall_revoked && editor.grant == null }
         send("REVOKED")
+        var paused = false
+        val activity = rule.activity
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) paused = true
+        }
+        rule.runOnUiThread { activity.lifecycle.addObserver(observer) }
         val issued = open()
         check(issued.planId != previous.planId && issued.authorizationId != previous.authorizationId)
         action(R.string.backup_uninstall_show).performScrollTo().performClick()
@@ -153,7 +162,22 @@ class CatalogHandoffReviewTest {
         check(editor.grant === issued)
         send(issued.planId + " " + issued.authorizationId)
         check(input.readLine() == "REMOVED")
-        check(editor.grant === issued)
+        // The driver exposes only frame numbers. Keep these on separate lines to
+        // distinguish a foreground interruption, expiry and a changed owner/revision.
+        rule.runOnIdle {
+            activity.lifecycle.removeObserver(observer)
+            check(!paused)
+            check(activity.lifecycle.currentState == Lifecycle.State.RESUMED)
+            check(Instant.parse(issued.expiresAt).isAfter(Instant.now()))
+            check(session.state.value === owner)
+            val state = browser.state.value
+            check(state.owner === owner)
+            check(state.selectedId == applicationId)
+            check(!state.submitting && !state.controlBlocked && state.pendingRemoval == null)
+            check(!state.detailLoading && (state.detail as? ApiResult.Success)?.value === snapshot)
+            check(editor.grant === issued)
+        }
+        action(R.string.backup_uninstall_hide).assertExists()
         action(R.string.common_close).performClick()
         rule.waitUntil(12_000) { editor.grant == null && !editor.busy }
         check(editor.message == R.string.backup_uninstall_uncertain)
