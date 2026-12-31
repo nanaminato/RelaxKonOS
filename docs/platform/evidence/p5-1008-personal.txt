@@ -1,0 +1,25 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser fsync EIO after real database directory removal, snapshot and identity intact, purge failure receipt uplan-c646e53fb5e642ec8ad243ffe9f71b4f
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser original installation and keys, three database markers and quick_check verified after reinstall
+PASS LinuxUser late event journal stopped purge before database directory removal uplan-a8f5da0d921d4247a375590f3ec50e08
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser conflict refused with both copies intact, original keys and three markers recovered after resolution
+PASS LinuxUser same-content registration replacement stopped purge with all three original markers intact uplan-9cf67f4febbc42a69b7632a4621e4985
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser registration revalidated on reinstall, original identity and all three databases recovered
+PASS LinuxUser busy event transaction stopped purge before snapshot uplan-e1025e044f794d229c624ff3ed98f3bb
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser active writer reinstall retained commit, original keys and three database markers
+PASS LinuxUser SQLITE_BUSY on all three databases at rmtree uplan-c9031604daea42219c99e86040196ebd
+PASS LinuxUser event reader blocked restore before main publication, registration and originals intact
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser SQLITE_BUSY on restored main and both existing databases at snapshot discard
+PASS LinuxUser late writer reinstall retained commit, original keys and three database markers
+PASS LinuxUser subsequent confirmed purge completed with independent file intact

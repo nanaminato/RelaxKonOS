@@ -1456,3 +1456,7 @@ p4-1006-guardian.txt -text whitespace=cr-at-eol
 p4-1007-windows.txt -text whitespace=cr-at-eol
 p4-1007-linux.txt -text whitespace=cr-at-eol
 p4-1007-expiry.txt -text whitespace=cr-at-eol
+p5-1008-user-checks.txt -text whitespace=cr-at-eol
+p5-1008-system-checks.txt -text whitespace=cr-at-eol
+p5-1008-system.txt -text whitespace=cr-at-eol
+p5-1008-personal.txt -text whitespace=cr-at-eol
