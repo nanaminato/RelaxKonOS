@@ -325,6 +325,27 @@ DATA_ROOT="$(realpath -m -- "$DATA_ROOT")"
 command -v sudo >/dev/null || { echo "sudo is required for the privileged helper." >&2; exit 1; }
 command -v visudo >/dev/null || { echo "visudo is required for validating the privileged-helper sudoers rule." >&2; exit 1; }
 
+# Check before creating the service account or populating certificate directories.
+# The direct service installer also runs outside the release bootstrap.
+SERVER_DATA="$DATA_ROOT/server"
+RETAINED_SERVER_ENV="$DATA_ROOT/deployment/server.env"
+IDENTITY_SERVER_ENV=/etc/relaxkonos/server.env
+if [[ ! -e "$IDENTITY_SERVER_ENV" && ! -L "$IDENTITY_SERVER_ENV" ]]; then IDENTITY_SERVER_ENV="$RETAINED_SERVER_ENV"; fi
+IDENTITY_REQUIRED=true
+if [[ ! -e "$IDENTITY_SERVER_ENV" && ! -L "$IDENTITY_SERVER_ENV" ]]; then
+  IDENTITY_REQUIRED=false
+  if [[ -L "$SERVER_DATA" || -e "$DATA_ROOT/install-state.json" || -L "$DATA_ROOT/install-state.json" ||
+        -e "$DATA_ROOT/.purge-sqlite" || -L "$DATA_ROOT/.purge-sqlite" ]]; then
+    echo 'Existing platform identity is missing or invalid. Restore the original keys.' >&2; exit 65
+  fi
+  if [[ -e "$SERVER_DATA" ]]; then
+    first_entry=$(find "$SERVER_DATA" -mindepth 1 -maxdepth 1 -printf x -quit) || exit 65
+    [[ -d "$SERVER_DATA" && -z "$first_entry" ]] || {
+      echo 'Existing platform identity is missing or invalid. Restore the original keys.' >&2; exit 65
+    }
+  fi
+fi
+
 if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
   useradd --system --user-group --home-dir "$DATA_ROOT" --shell /usr/sbin/nologin "$SERVICE_USER"
 fi
@@ -332,7 +353,6 @@ SERVICE_GROUP="$(id -gn "$SERVICE_USER")"
 
 GUARDIAN_DATA="$DATA_ROOT/guardian"
 COMPOSE_DATA="$DATA_ROOT/docker-compose"
-SERVER_DATA="$DATA_ROOT/server"
 install -d -o root -g root -m 0755 /etc/relaxkonos
 printf '%s\n' "$SERVER_DATA/runtimes/frp" > /etc/relaxkonos/frp-archive-root
 chown root:root /etc/relaxkonos/frp-archive-root
@@ -547,17 +567,16 @@ fi
 JWT_SECRET=
 OBSERVABILITY_INSTANCE_ID=
 OBSERVABILITY_AUDIT_HMAC_KEY=
-RETAINED_SERVER_ENV="$DATA_ROOT/deployment/server.env"
-IDENTITY_SERVER_ENV=/etc/relaxkonos/server.env
-if [[ ! -f "$IDENTITY_SERVER_ENV" ]]; then IDENTITY_SERVER_ENV="$RETAINED_SERVER_ENV"; fi
-if [[ -e "$SERVER_DATA/relaxkonos.db" || -e "$SERVER_DATA/security-audit.db" || -e "$IDENTITY_SERVER_ENV" || -L "$IDENTITY_SERVER_ENV" ]]; then
+if [[ "$IDENTITY_REQUIRED" == true || -e "$SERVER_DATA/relaxkonos.db" ||
+      -e "$SERVER_DATA/security-audit.db" || -e "$SERVER_DATA/event-alerts.db" ||
+      -e "$IDENTITY_SERVER_ENV" || -L "$IDENTITY_SERVER_ENV" ]]; then
   identity="$(python3 -I - "$IDENTITY_SERVER_ENV" <<'PY'
 import base64, os, stat, sys, uuid
 try:
     fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, encoding="utf-8") as source:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o077:
             sys.exit(65)
         pairs = [line.rstrip("\n").split("=", 1) for line in source if "=" in line]
     keys = dict(pairs)

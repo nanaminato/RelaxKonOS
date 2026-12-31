@@ -204,7 +204,6 @@ DATA_ROOT="$(realpath -m -- "$DATA_ROOT")"
 # repairs, rollbacks and a reinstall over retained data.
 new_installation_id() { printf 'rki-%s\n' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; }
 state_file() { printf '%s/install-state.json' "$DATA_ROOT"; }
-json_string_or_null() { [[ -n ${1:-} ]] && printf '"%s"' "$1" || printf 'null'; }
 state_field() { # key
   local file; file="$(state_file)"
   [[ -r $file ]] || return 0
@@ -216,14 +215,43 @@ state_flag() { # key
   sed -nE "s/.*\"$1\"[[:space:]]*:[[:space:]]*(true|false).*/\1/p" "$file" | head -n1
 }
 write_install_state() { # version previousVersion
-  local version=$1 previous=$2 temporary
   install -d -o root -g root -m 0755 "$DATA_ROOT"
-  temporary="$(state_file).new"
   umask 077
-  printf '{"schemaVersion":2,"installed":true,"mode":"linuxSystem","installationId":"%s","version":"%s","previousVersion":%s,"installedAtUtc":"%s","installRoot":"%s","dataRoot":"%s","networkProfile":"%s","listenUrl":"%s","certificateMode":"%s","fileAccess":"%s","administratorFileAccess":"%s","rootFileAccess":"%s","dockerAccess":%s,"guardianEnabled":%s,"autoStart":%s}\n' \
-    "$INSTALLATION_ID" "$version" "$(json_string_or_null "$previous")" "$(date -u +%FT%TZ)" "$INSTALL_ROOT" "$DATA_ROOT" \
-    "$NETWORK_PROFILE" "$LISTEN_URL" "$CERTIFICATE_MODE" "$FILE_ACCESS" "$ADMINISTRATOR_FILE_ACCESS" "$ROOT_FILE_ACCESS" "$DOCKER_ACCESS" "$GUARDIAN_ENABLED" "$AUTO_START" > "$temporary"
-  chmod 0600 "$temporary"; mv -f -- "$temporary" "$(state_file)"
+  python3 -I - "$DATA_ROOT" "$INSTALL_ROOT" "$INSTALLATION_ID" "$1" "$2" "$(date -u +%FT%TZ)" \
+    "$NETWORK_PROFILE" "$LISTEN_URL" "$CERTIFICATE_MODE" "$FILE_ACCESS" "$ADMINISTRATOR_FILE_ACCESS" \
+    "$ROOT_FILE_ACCESS" "$DOCKER_ACCESS" "$GUARDIAN_ENABLED" "$AUTO_START" <<'PY'
+import json, os, sys
+(root, program, identifier, version, previous, timestamp, network, url, certificate,
+ access, admin, privileged, docker, guardian, automatic) = sys.argv[1:]
+boolean = {"true": True, "false": False}
+state = dict(schemaVersion=2, installed=True, mode="linuxSystem", installationId=identifier, version=version,
+             previousVersion=previous or None, installedAtUtc=timestamp, installRoot=program, dataRoot=root,
+             networkProfile=network, listenUrl=url, certificateMode=certificate, fileAccess=access,
+             administratorFileAccess=admin, rootFileAccess=privileged, dockerAccess=boolean[docker],
+             guardianEnabled=boolean[guardian], autoStart=boolean[automatic])
+parent = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    directory = os.fstat(parent)
+    if directory.st_uid or directory.st_mode & 0o022:
+        sys.exit("Unsafe installation record directory.")
+    name = ".install-state." + os.urandom(16).hex()
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as output:
+            json.dump(state, output, separators=(",", ":"), ensure_ascii=False)
+            output.write("\n")
+            output.flush()
+            os.fsync(fd)
+        if not os.path.samestat(directory, os.lstat(root)):
+            raise ValueError("Installation directory changed.")
+        os.replace(name, "install-state.json", src_dir_fd=parent, dst_dir_fd=parent)
+    except BaseException:
+        os.unlink(name, dir_fd=parent)
+        raise
+    os.fsync(parent)
+finally:
+    os.close(parent)
+PY
 }
 
 # --- versioned payload ---------------------------------------------------------------------------
@@ -275,9 +303,9 @@ publish_payload() { # bundle version
 # Refuse an interrupted final purge before copying programs or issuing a new
 # installation ID. A retained record and its exact private key file travel together.
 verify_reinstall_identity() {
-  python3 -I - "$DATA_ROOT" <<'PY'
+  python3 -I - "$DATA_ROOT" "$INSTALL_ROOT" <<'PY'
 import hashlib, json, os, re, stat, sys
-root = sys.argv[1]
+root, program = sys.argv[1:]
 record = os.path.join(root, "install-state.json")
 directory = os.path.join(root, "deployment")
 retained = os.path.join(directory, "server.env")
@@ -290,17 +318,35 @@ def read(path):
             raise ValueError()
         return stream.read()
 
+def unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError()
+    return result
+
 try:
     if not os.path.lexists(record):
-        if os.path.lexists(retained) or os.path.lexists(root + "/.purge-sqlite"):
+        if any(os.path.lexists(path) for path in (active, retained, root + "/.purge-sqlite")):
             raise ValueError()
+        try:
+            store = os.open(root + "/server", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            sys.exit(0)
+        try:
+            with os.scandir(store) as entries:
+                if next(entries, None) is not None:
+                    raise ValueError()
+        finally:
+            os.close(store)
         sys.exit(0)
     folder = os.lstat(directory)
     if not stat.S_ISDIR(folder.st_mode) or folder.st_uid or folder.st_mode & 0o022:
         raise ValueError()
-    state = json.loads(read(record))
-    if state["installed"] is not False or state["mode"] != "linuxSystem" or not re.fullmatch(
-            r"rki-[0-9a-f]{32}", state["installationId"]):
+    state = json.loads(read(record), object_pairs_hook=unique)
+    if (type(state["schemaVersion"]) is not int or state["schemaVersion"] != 2 or
+            state["installed"] is not False or state["mode"] != "linuxSystem" or
+            state["dataRoot"] != root or state["installRoot"] != program or
+            not re.fullmatch(r"rki-[0-9a-f]{32}", state["installationId"])):
         raise ValueError()
     if state["purgeDatabase"] is None and os.path.lexists(root + "/.purge-sqlite"):
         raise ValueError()
@@ -312,6 +358,7 @@ try:
         prefixes = (b"Jwt__Secret=", b"Observability__InstanceId=", b"Observability__AuditHmacKey=")
         if [line for line in read(active).splitlines() if line.startswith(prefixes)] != identity.splitlines():
             raise ValueError()
+    print(state["installationId"])
 except (OSError, ValueError, TypeError, KeyError, RecursionError):
     print("Missing or changed retained identity. Restore the matching installation record and server.env.", file=sys.stderr)
     sys.exit(65)
@@ -369,10 +416,10 @@ def recover():
     require(saved["installed"] is False and saved["mode"] == "linuxSystem"
             and saved["installationId"] == identity)
     claim = saved["purgeDatabase"]
+    require(saved["dataRoot"] == root and saved["installRoot"] == program)
     if claim is None:
         require(not os.path.lexists(root + "/" + name))
         return
-    require(saved["dataRoot"] == root and saved["installRoot"] == program)
     account = pwd.getpwnam("relaxkonos-server")
     uid, gid = account.pw_uid, account.pw_gid
     require(uid > 0 and gid > 0 and claim["owner"] == [uid, gid])
@@ -470,7 +517,7 @@ RECORDED_VERSION="$(state_field version)"
 RECORDED_PREVIOUS_VERSION="$(state_field previousVersion)"
 if [[ "$ACTION" == install ]]; then
   [[ "$(state_flag installed)" != true ]] || { echo 'RelaxKonOS is already installed on this host; use --action upgrade or --action repair.' >&2; exit 65; }
-  verify_reinstall_identity || exit 65
+  retained_id="$(verify_reinstall_identity)" || exit 65
 else
   [[ "$(state_flag installed)" == true ]] || { echo "RelaxKonOS is not installed on this host; --action $ACTION is not available." >&2; exit 65; }
   [[ "$(state_field installRoot)" == "$INSTALL_ROOT" && "$(state_field dataRoot)" == "$DATA_ROOT" ]] || {
@@ -649,8 +696,12 @@ case "$ACTION" in
     ;;
 esac
 [[ -d "$(version_root "$TARGET_VERSION")" ]] || [[ "$ACTION" == install || "$ACTION" == upgrade ]] || { echo "The payload for version $TARGET_VERSION is missing on this host." >&2; exit 65; }
-INSTALLATION_ID="$(state_field installationId)"
-[[ -n "$INSTALLATION_ID" ]] || INSTALLATION_ID="$(new_installation_id)"
+if [[ $ACTION == install ]]; then
+  INSTALLATION_ID=${retained_id:-$(new_installation_id)}
+else
+  INSTALLATION_ID="$(state_field installationId)"
+fi
+[[ $INSTALLATION_ID =~ ^rki-[0-9a-f]{32}$ ]] || { echo 'Invalid installation identity.' >&2; exit 65; }
 
 # --- activate ------------------------------------------------------------------------------------
 # The engine only ever passes its own versioned paths to the services installer; no caller-supplied
@@ -807,8 +858,9 @@ fi
 
 case "$ACTION" in
   install)
-    if [[ -e $(state_file) || -L $(state_file) ]]; then
-      verify_reinstall_identity || exit 65
+    checked_id="$(verify_reinstall_identity)" || exit 65
+    [[ "$checked_id" == "$retained_id" ]] || { echo 'Installation identity changed during release verification.' >&2; exit 65; }
+    if [[ -n "$checked_id" ]]; then
       restore_purge_databases || {
         echo 'Interrupted database purge. Verify the stopped databases and private recovery file before reinstalling.' >&2
         exit 65

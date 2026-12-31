@@ -472,6 +472,70 @@ echo guardian-uninstall-ok
                             proc.kill()
         self.assertNotIn("stop ", (self.root / "calls").read_text())
 
+    def test_reinstall_rejects_misdirected_or_ambiguous_identity(self):
+        self.uninstall()
+        (self.root / "install").write_text((REPO / "deployment/bootstrap/install-relaxkonos.sh").read_text())
+        original = self.record.read_bytes()
+        for change in ({"schemaVersion": 1}, {"installRoot": "/case/other"}, {"dataRoot": "/case/other"}, None):
+            with self.subTest(change=change):
+                if change is None:
+                    changed = b'{"installationId":"duplicate",' + original[1:]
+                else:
+                    changed = json.dumps(dict(json.loads(original), **change)).encode()
+                self.record.write_bytes(changed)
+                result = subprocess.run([*self.command, "/case/install", "--mode", "system", "--install-root",
+                    "/case/program", "--data-root", "/case/data", "--non-interactive", "--bundle", "/case/absent"],
+                    capture_output=True, text=True, timeout=25)
+                self.assertEqual(result.returncode, 65, result.stderr)
+                self.assertIn("Missing or changed retained identity.", result.stderr)
+                self.assertEqual(self.record.read_bytes(), changed)
+                self.assertFalse(self.program.exists())
+
+    def test_install_record_sync_failure_and_existing_side_link(self):
+        source = (REPO / "deployment/bootstrap/install-relaxkonos.sh").read_text()
+        block = source[source.index("write_install_state()"):source.index("# --- versioned payload")]
+        other = self.root / "other"
+        other.write_bytes(b"unchanged")
+        self.record.with_suffix(".json.new").symlink_to("../other")
+        (self.root / "publish").write_text("""set -euo pipefail
+DATA_ROOT=/case/data INSTALL_ROOT=/case/program
+NETWORK_PROFILE=local LISTEN_URL=http://127.0.0.1:5000 CERTIFICATE_MODE=none
+FILE_ACCESS=restricted ADMINISTRATOR_FILE_ACCESS=restricted ROOT_FILE_ACCESS=restricted
+DOCKER_ACCESS=false GUARDIAN_ENABLED=true AUTO_START=true
+INSTALLATION_ID=$1
+export FAIL_SYNC=$2
+python3() {
+    command python3 -I -c '
+import errno,os,sys,stat
+flush = os.fsync
+def inject(fd):
+    kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
+    if kind == os.environ["FAIL_SYNC"]:
+        raise OSError(errno.EIO, "sync failed")
+    flush(fd)
+os.fsync = inject
+exec(compile(sys.stdin.read(), "<installation record>", "exec"))
+' "${@:3}"
+}
+""" + block + 'write_install_state 2 1\n')
+        before = self.record.read_bytes()
+        for stage in ("file", "directory", "success"):
+            with self.subTest(stage=stage):
+                result = subprocess.run([*self.command, "/case/publish", self.installation, stage],
+                                        capture_output=True, text=True, timeout=20)
+                if stage == "success":
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("sync failed", result.stderr)
+                self.assertEqual(other.read_bytes(), b"unchanged")
+                self.assertFalse(list(self.data.glob(".install-state.*")))
+                if stage == "file":
+                    self.assertEqual(self.record.read_bytes(), before)
+                else:
+                    self.assertEqual(json.loads(self.record.read_bytes())["version"], "2")
+                    self.assertEqual(self.record.stat().st_mode & 0o777, 0o600)
+
     def test_retain_and_reinstall_identity(self):
         retained = {"data/guardian/workloads.json": "[]", "data/server/runtimes/frp/state.json": "{}",
             "data/proxy/state/mihomo-runtime.json": "{}", "data/webserver/nginx/.relaxkonos-managed": "owned",
@@ -499,7 +563,8 @@ echo guardian-uninstall-ok
             self.assertNotIn(component, calls)
         source = (REPO / "deployment/linux/install-relaxkonos-services.sh").read_text()
         block = source[source.index("JWT_SECRET=\n"):source.index('previous_umask="$(umask)"', source.index("JWT_SECRET=\n"))]
-        (self.root / "recover").write_text("set -eu\nDATA_ROOT=/case/data\nSERVER_DATA=/case/data/server\n" + block +
+        preflight = source[source.index('SERVER_DATA="$DATA_ROOT/server"'):source.index('if ! id -u "$SERVICE_USER"')]
+        (self.root / "recover").write_text("set -eu\nDATA_ROOT=/case/data\n" + preflight + block +
             'printf "%s\\n" "$JWT_SECRET" "$OBSERVABILITY_INSTANCE_ID" "$OBSERVABILITY_AUDIT_HMAC_KEY"\n')
         recovered = subprocess.check_output([*self.command, "/case/recover"], text=True, timeout=20)
         self.assertTrue(recovered.splitlines() == self.keys)
