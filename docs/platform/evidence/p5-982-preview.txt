@@ -1,0 +1,11 @@
+PASS LinuxSystem preview DockerWatch True GuardianWatch True TunnelWatch True ProxyExpiry True
+PASS rejected modified relaxkonos-docker-watch.service before any stop, detach or data change [441, 404, 350, 363, 377, 386, 353]
+PASS rejected modified relaxkonos-guardian-watch.service before any stop, detach or data change [441, 404, 350, 363, 377, 386, 353]
+PASS rejected modified relaxkonos-tunnel-watch.service before any stop, detach or data change [441, 404, 350, 363, 377, 386, 353]
+PASS rejected modified relaxkonos-proxy-expiry.service before any stop, detach or data change [441, 404, 350, 363, 377, 386, 353]
+PASS LinuxSystem preview DockerWatch None GuardianWatch True TunnelWatch True ProxyExpiry True
+PASS LinuxSystem preview DockerWatch False GuardianWatch True TunnelWatch True ProxyExpiry True
+PASS LinuxSystem preview DockerWatch True GuardianWatch True TunnelWatch True ProxyExpiry True
+PASS LinuxSystem preview DockerWatch True GuardianWatch True TunnelWatch True ProxyExpiry True
+PASS LinuxSystem Docker standby registration and removal
+PASS LinuxSystem desktop parsed five live worker snapshots, ten retention and purge previews.
