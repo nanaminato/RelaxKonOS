@@ -380,6 +380,26 @@ internal static class ServerCenterContractChecks
         Check(ServerDeploymentRecordReader.ReadRecord(json, operationId) == completed,
             "断线后可按 operationId 读取权威完成回执");
         Check(RejectsRecord(json, Guid.NewGuid()), "回执不属于当前操作时被拒绝");
+        var interrupted = completed with
+        {
+            Kind = ServerDeploymentKind.Uninstall, State = ServerDeploymentState.Interrupted,
+            Phase = ServerDeploymentPhase.Interrupted, ProblemCode = ServerDeploymentProblemCodes.Interrupted,
+            SafeMessage = "卸载结果待核实", Result = null, Progress = null
+        };
+        var interruptedJson = JsonSerializer.Serialize(interrupted, RelaxKonOsJsonOptions.Default);
+        Check(ServerDeploymentRecordReader.ReadRecord(interruptedJson, operationId) == interrupted, "回查卸载中断");
+        foreach (var invalid in new[]
+        {
+            interrupted with { State = ServerDeploymentState.Running },
+            interrupted with { Phase = ServerDeploymentPhase.Completed },
+            interrupted with { ProblemCode = null },
+            interrupted with { CompletedAtUtc = null },
+            interrupted with { Result = verified with { DataRetained = false } },
+            interrupted with { Progress = 100 },
+            completed with { ProblemCode = ServerDeploymentProblemCodes.Interrupted }
+        })
+            Check(RejectsRecord(JsonSerializer.Serialize(invalid, RelaxKonOsJsonOptions.Default), operationId),
+                "中断回执不能同时声称完成或缺少中断证据");
         Check(RejectsRecord(JsonSerializer.Serialize(completed with { Result = verified with { Healthy = false } },
             RelaxKonOsJsonOptions.Default), operationId), "安装成功回执必须有健康证据");
         Check(RejectsRecord(JsonSerializer.Serialize(completed with { Cancellable = true },

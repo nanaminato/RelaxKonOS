@@ -34,6 +34,17 @@ public static class ServerDeploymentRecordReader
             || record.Cancellable != ServerDeploymentLifecycle.IsCancellable(record.Phase, record.State))
             throw InvalidRecord("operation record violates the deployment contract");
 
+        if (record.State == ServerDeploymentState.Interrupted ||
+            record.Phase == ServerDeploymentPhase.Interrupted ||
+            record.ProblemCode == ServerDeploymentProblemCodes.Interrupted)
+        {
+            if (record.State != ServerDeploymentState.Interrupted ||
+                record.Phase != ServerDeploymentPhase.Interrupted ||
+                record.ProblemCode != ServerDeploymentProblemCodes.Interrupted ||
+                record.CompletedAtUtc is null || record.Result is not null || record.Progress is not null)
+                throw InvalidRecord("an interrupted operation cannot attest an installation or removal outcome");
+        }
+
         if (record.State == ServerDeploymentState.Succeeded)
         {
             if (record.Phase != ServerDeploymentPhase.Completed)

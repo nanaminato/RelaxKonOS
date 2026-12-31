@@ -29,6 +29,31 @@ class ServerDeploymentRecordRulesTest {
     )
 
     @Test
+    fun `interrupted removal cannot report a retention outcome`() {
+        val operation = operationId
+        val json = """{"schemaVersion":1,"operationId":"$operation","installationId":null,
+            "kind":"uninstall","state":"interrupted","phase":"interrupted","sequence":5,
+            "timestampUtc":"2026-01-01T00:00:02Z","startedAtUtc":"2026-01-01T00:00:00Z",
+            "completedAtUtc":"2026-01-01T00:00:02Z","progress":null,"cancellable":false,
+            "problemCode":"server-deployment.interrupted","result":null}"""
+        val receipt = ServerDeploymentWire.readOperation(json, operation)
+        assertEquals(ServerDeploymentState.Interrupted, receipt.state)
+        val result = ServerDeploymentResult(null, ServerInstallMode.LinuxSystem, null, dataRetained = false)
+        for (invalid in listOf(
+            receipt.copy(state = ServerDeploymentState.Running),
+            receipt.copy(phase = ServerDeploymentPhase.Completed),
+            receipt.copy(problemCode = null),
+            receipt.copy(completedAtUtc = null),
+            receipt.copy(result = result),
+            receipt.copy(progress = 100),
+            receipt.copy(state = ServerDeploymentState.Succeeded, phase = ServerDeploymentPhase.Completed, result = result)
+        )) {
+            assertEquals(ServerDeploymentProblemCodes.INVALID_REQUEST,
+                ServerDeploymentRecordRules.validateRecord(invalid, operation))
+        }
+    }
+
+    @Test
     fun `release wire values match the package builders`() {
         assertEquals("win-x64", ServerRuntimeIdentifier.WinX64.wireName())
         assertEquals("linux-arm64", ServerRuntimeIdentifier.LinuxArm64.wireName())

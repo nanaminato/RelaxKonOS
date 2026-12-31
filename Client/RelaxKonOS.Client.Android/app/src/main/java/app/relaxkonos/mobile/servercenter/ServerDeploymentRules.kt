@@ -193,6 +193,17 @@ object ServerDeploymentRecordRules {
             record.cancellable != ServerDeploymentLifecycle.isCancellable(record.phase, record.state)
         ) return ServerDeploymentProblemCodes.INVALID_REQUEST
 
+        if (record.state == ServerDeploymentState.Interrupted ||
+            record.phase == ServerDeploymentPhase.Interrupted ||
+            record.problemCode == ServerDeploymentProblemCodes.INTERRUPTED
+        ) {
+            if (record.state != ServerDeploymentState.Interrupted ||
+                record.phase != ServerDeploymentPhase.Interrupted ||
+                record.problemCode != ServerDeploymentProblemCodes.INTERRUPTED ||
+                record.completedAtUtc.isNullOrBlank() || record.result != null || record.progress != null
+            ) return ServerDeploymentProblemCodes.INVALID_REQUEST
+        }
+
         if (record.state == ServerDeploymentState.Succeeded) {
             if (record.phase != ServerDeploymentPhase.Completed) return ServerDeploymentProblemCodes.INVALID_REQUEST
             when (record.kind) {

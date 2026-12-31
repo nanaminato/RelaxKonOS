@@ -49,7 +49,7 @@ Windows 和 Linux 启动器在各自的部署日志目录中按操作编号登�
 
 校验失败不会覆盖原回执。同一编号改为另一种有效保留策略会返回 `server-deployment.idempotency_conflict`。重放完全相同的请求只返回已有回执。若摘要已经登记但尚无回执、回执已清除，或已有记录缺少摘要，启动器返回 `server-deployment.recovery_unknown`。此时应按原编号回查并核对实际安装状态，不能据此判断卸载成功或失败。清除历史会保留摘要，摘要缺失时拒绝清除对应记录。
 
-Windows 卸载在取得部署写锁后进入预检、快照、停服和收尾阶段。启动器意外退出时，新版启动器查询原操作或重放完全相同的请求，会尝试独占已存在的部署锁。取得锁后重新读取仍处于上述阶段的运行中回执，将其登记为 `interrupted`。锁被占用或锁文件缺失时保持原回执。中断仅表示启动器未能确认终态，底层引擎可能还在运行。应先检查引擎、服务、安装登记和保留数据。查询不会重新执行卸载。
+Windows 和 Linux 卸载在取得部署写锁后进入预检、快照、停服和收尾阶段。启动器意外退出时，新版启动器查询原操作或重放完全相同的请求，会尝试独占已存在的部署锁。取得锁后重新读取仍处于上述阶段的运行中回执，将其登记为 `interrupted`。锁被占用、锁文件缺失或操作仍在请求校验和取锁阶段时保持原回执。Linux 核对日志文件的归属和操作编号，在锁内重新读取，再同步写入并原子替换回执。中断编号沿用原操作号，后续回查直接返回已登记的终态。中断仅表示启动器未能确认终态，底层引擎可能还在运行。应先检查引擎、服务、安装登记和保留数据。查询不会重新执行卸载。
 
 Windows 系统版与个人版共用文件白名单读取逻辑。使用 `-FileAccess whitelist` 时，`-FileRootsFile` 应指向 UTF-8 JSON 文件，顶层是至少包含一条绝对 Windows 路径或 UNC 路径的一维字符串数组。单条路径也要用数组。Windows PowerShell 5.1 和 PowerShell 7 都会保留中文和路径内的空格，拒绝单个字符串、嵌套数组和相对路径。
 
@@ -240,7 +240,7 @@ SSH 私有解压目录使用 `0700/0600` 权限；发布到系统模式安装目
 
 打包脚本仍导出 `artifacts/launcher/` 中的两种脚本，供维护者手动使用，但客户端运行不依赖这个目录。仓库的 `RelaxKonOS.ReleaseVerifier` 仍可用于发布前检查，不再发布或上传它作为安装依赖。
 
-操作记录和独占锁保存在暂存目录之外，因而不同客户端和断线后的新暂存目录仍会读取同一回执：Windows 已提升管理员操作为 `%ProgramData%\RelaxKonOS-Deployment`（未提升账号的只读探测使用 `%LOCALAPPDATA%\RelaxKonOS-Deployment`），Linux System Mode 为 `/var/lib/relaxkonos-deployment`，Linux User Mode 为 `${XDG_STATE_HOME:-$HOME/.local/state}/relaxkonos-deployment`。卸载数据时也保留该操作日志，以便查询卸载回执。
+操作记录和独占锁保存在暂存目录之外，因而不同客户端和断线后的新暂存目录仍会读取同一回执：Windows 已提升管理员操作为 `%ProgramData%\RelaxKonOS-Deployment`（未提升账号的只读探测使用 `%LOCALAPPDATA%\RelaxKonOS-Deployment`），Linux 以 root 直接运行启动器时为 `/var/lib/relaxkonos-deployment`，以普通账号启动时为 `${XDG_STATE_HOME:-$HOME/.local/state}/relaxkonos-deployment`，包括由该账号通过 `--run-with-sudo` 执行系统版引擎的场景。重新连接应使用原账号和原状态目录。卸载数据时也保留该操作日志，以便查询卸载回执。
 
 维护者用下列命令制作一个自包含的单平台发布包（会同时生成 ZIP、`.sha256`、清单与下载描述符）：
 

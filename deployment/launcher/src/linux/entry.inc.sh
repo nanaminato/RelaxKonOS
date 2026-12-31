@@ -45,7 +45,7 @@ PY
     operation_id=${operation_id,,}
     ensure_journal
     [[ -f $(record_path) ]] || { launcher_note "operation not found: $operation_id"; exit 66; }
-    cat -- "$(record_path)"
+    read_operation_receipt
     exit 0
     ;;
   --list)
