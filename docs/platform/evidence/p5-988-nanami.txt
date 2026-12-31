@@ -1,0 +1,13 @@
+PASS WindowsSystem acceptance host Core 7.6.11
+PASS WindowsSystem retain healthy original identity, two exact Helper roots including Unicode
+PASS WindowsSystem idle watch, automatic LocalService, exact payload and dedicated configuration ACL
+PASS retained definition, service and sample interval without Helper configuration
+PASS WindowsSystem retain removed watch registration, process and settings
+PASS WindowsSystem retain installed engine removal, terminal event and independent journal query matched disk
+PASS WindowsSystem retain invalid and opposite policies rejected, identical replay and independent query
+PASS WindowsSystem delete healthy original identity, two exact Helper roots including Unicode
+PASS WindowsSystem retained target, separate pipe key, absent definition, stable worker through Core restart
+PASS WindowsSystem delete removed watch registration, process and settings
+PASS WindowsSystem delete installed engine removal, terminal event and independent journal query matched disk
+PASS WindowsSystem delete invalid and opposite policies rejected, identical replay and independent query
+PASS no remaining installation or service

@@ -1,0 +1,51 @@
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS: 137 Windows deployment payload checks. No live services changed.
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS foreign data junction on another version stopped all detachments
+PASS changed retained identity refused before registration and junction removal
+PASS locked installation record kept both junctions and the original registration
+PASS Windows recovery material rejected on repeated retain and purge checks.
+PASS Windows payload lock leaves a detached, uninstalled record.
+PASS: Windows payload removal preserves junction data and reinstall identity.
+PASS Windows missing, malformed and unbound database metadata refused.
+PASS Windows final record locked after key deletion, reinstall refused. Changed or malformed identity refused.
+PASS: partial Windows purge preserves the record and identity until ordinary files are removed.
+PASS FRPC status pipe, one pinned service, independent credentials, denied mixed requests and no logs.
+PASS Windows personal Nginx inspection rejected on system and expiry pipes and unrelated requests
+PASS Windows proxy expiry authenticated pipe isolation and operation allowlist
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS isolated Windows apphost refused ambient, omitted, empty, malformed and repeated selections
+PASS component preflight refused aliased lock, policy, package ledger and duplicate fields
+PASS mixed selection refused before dispatch, FRP-only inspection unchanged
+PASS Windows component-only preflight preserved unresolved transactions before shutdown
+PASS module state checked without initialization, startup recovery, state writes or cleanup receipt
+PASS Windows PowerShell tailscale.operations missing and pending blocked purge only, settled approved
+PASS Windows PowerShell tailscale.login missing and pending blocked purge only, settled approved
+PASS retained history blocked Windows data purge and allowed program removal with retention
+PASS retained bookmark blocked Windows data purge and allowed program removal with retention
+PASS FRPC definitions, credentials, unresolved publication, component guard and recovery on Windows
+PASS settled subscriptions and deployment state each required retention on Windows
+PASS Windows custom managed and preview sources retained and corrupt stack ledger refused
+PASS Windows custom Nginx storage protected, empty or transferred root allowed
+PASS retained custom certificate material blocked purge with empty certificate metadata
+PASS custom deployment catalog blocked data purge only, absence rechecked
+PASS orphan draft and substituted SMB ledger refused before purge
+PASS personal pre-approval purge refusal and retry, no grant after cancellation or program removal
+PASS personal retry across processes, one-use grant, changed proof, revision, plan and protected bytes rejected
+PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal
+PASS published purge check refused database, module state and lock aliases
+PASS system and personal Compose projects, corrupt or linked ledgers refused before purge
+PASS managed certificate storage and all three retained certificate ledgers block purge
+PASS published Windows purge checks preserved six runtime paths with Mihomo selected
+PASS platform purge uses recorded module ledger and preserves startup evidence
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS both retained database locations rejected purge and retained their original bytes
+PASS firewall responsibility retained independently of pending operations
+PASS Docker and firewall require ordinary tables for purge, retention unaffected
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
