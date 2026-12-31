@@ -45,11 +45,32 @@ acquire_lifecycle_lock() {
   [[ $lifecycle_lock_held == true ]] && return
   ensure_private_dir "$state_root"; ensure_private_dir "$state_root/run"
   command -v flock >/dev/null || fail "flock is required for safe User Mode lifecycle operations"
-  # Keep FD 9 open through this invocation.  The lock belongs to the current UID and prevents
-  # two terminals from racing an atomic current-version switch or a PID-file update.
-  exec 9>"$state_root/run/launcher.lock"
-  chmod 600 "$state_root/run/launcher.lock"
+  # Never truncate or chmod an object before proving it is our private lock.
+  # Open existing locks read-only, then compare the acquired descriptor with
+  # the entry prepared in the private run directory before any lifecycle work.
+  local lock="$state_root/run/launcher.lock" stamp
+  stamp=$(python3 -I - "$state_root/run" <<'PY'
+import os, stat, sys
+try:
+    parent = os.open(sys.argv[1], os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    folder = os.fstat(parent)
+    if folder.st_uid != os.getuid() or folder.st_mode & 0o077:
+        sys.exit(1)
+    fd = os.open("launcher.lock", os.O_RDONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+                 0o600, dir_fd=parent)
+    info = os.fstat(fd)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1 or
+            info.st_size or stat.S_IMODE(info.st_mode) != 0o600):
+        sys.exit(1)
+    print(f"{info.st_dev}:{info.st_ino}:{info.st_mode:x}:{info.st_uid}:1:0")
+except OSError:
+    sys.exit(1)
+PY
+  ) || fail "unsafe lifecycle lock"
+  exec 9<"$lock" || fail "unsafe lifecycle lock"
   flock -n 9 || fail "another RelaxKonOS lifecycle operation is already running"
+  [[ $(stat -Lc '%d:%i:%f:%u:%h:%s' /proc/self/fd/9) == "$stamp" &&
+     $(stat -c '%d:%i:%f:%u:%h:%s' -- "$lock") == "$stamp" ]] || fail "unsafe lifecycle lock"
   lifecycle_lock_held=true
 }
 assert_distinct_roots() {

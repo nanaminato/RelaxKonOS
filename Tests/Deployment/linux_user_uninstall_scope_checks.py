@@ -740,6 +740,50 @@ exec /usr/bin/python3 "$@"
         for code in (bookmarks, history):
             self.assertNotIn(code.encode(), result.stdout + result.stderr)
 
+    def test_lifecycle_lock_never_truncates_or_changes_another_file(self):
+        folder = self.home / "state/run"
+        folder.mkdir(mode=0o700)
+        lock = folder / "launcher.lock"
+        protected = self.home / "private"
+        for kind in ("symlink", "hardlink", "dangling", "occupied", "fifo"):
+            with self.subTest(kind=kind):
+                lock.unlink(missing_ok=True)
+                protected.write_bytes(b"preserve")
+                protected.chmod(0o640)
+                if kind == "hardlink":
+                    os.link(protected, lock)
+                elif kind == "symlink":
+                    lock.symlink_to(protected)
+                elif kind == "dangling":
+                    lock.symlink_to(self.home / "missing")
+                elif kind == "occupied":
+                    lock.write_bytes(b"not a lock")
+                else:
+                    os.mkfifo(lock)
+                result = subprocess.run(["bash", ENGINE, "stop"], env=self.env, capture_output=True, timeout=4)
+                self.assertEqual(result.returncode, 64, result.stderr)
+                self.assertIn(b"unsafe lifecycle lock", result.stderr)
+                self.assertEqual(protected.read_bytes(), b"preserve")
+                self.assertEqual(protected.stat().st_mode & 0o777, 0o640)
+                self.assertFalse((self.home / "missing").exists())
+                if kind == "occupied":
+                    self.assertEqual(lock.read_bytes(), b"not a lock")
+
+    def test_competing_lifecycle_operation_preserves_existing_lock(self):
+        import fcntl
+        folder = self.home / "state/run"
+        folder.mkdir(mode=0o700)
+        lock = folder / "launcher.lock"
+        lock.touch(mode=0o600)
+        with lock.open("rb") as holder:
+            fcntl.flock(holder, fcntl.LOCK_EX)
+            before = lock.stat()
+            result = subprocess.run(["bash", ENGINE, "stop"], env=self.env, capture_output=True, timeout=4)
+            self.assertEqual(result.returncode, 64, result.stderr)
+            self.assertIn(b"another RelaxKonOS lifecycle operation", result.stderr)
+            self.assertEqual(lock.stat().st_ctime_ns, before.st_ctime_ns)
+        self.purge(0)
+
     def test_clean_private_installation(self):
         self.purge(0)
         self.assertTrue((self.home / "called").exists())
