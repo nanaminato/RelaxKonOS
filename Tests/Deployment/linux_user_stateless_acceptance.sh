@@ -12,6 +12,7 @@ export XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data"
 unset RELAXKONOS_USER_DATA_ROOT RELAXKONOS_USER_STATE_ROOT RELAXKONOS_USER_CONFIG_ROOT RELAXKONOS_USER_CACHE_ROOT
 unset RELAXKONOS_PORT RELAXKONOS_GUARDIAN_ENABLED
 guardian=${3:-false}
+sqlite_probe=$(dirname "$(realpath -e -- "$0")")/linux_purge_sqlite_probe.py
 auth_check=$(dirname "$(realpath -e -- "$0")")/linux_user_authenticated.py
 [[ $guardian == true || $guardian == false ]]
 mkdir "$HOME"
@@ -451,11 +452,15 @@ SH
             [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
             [[ $(stat -c '%a:%h' "$state/.purge-sqlite") == 600:1 ]]
             check_purge_failure() {
-                python3 -I - "$state" "$1" <<'PY'
+                python3 -I - "$state" "$1" "${2:-staged}" <<'PY'
 import json, pathlib, sys
 state = pathlib.Path(sys.argv[1])
 record = json.loads((state/'install-state.json').read_bytes())
-assert record['installed'] is False and record['purgeDatabaseSha256']
+assert record['installed'] is False
+if sys.argv[3] == 'busy':
+    assert record['purgeDatabaseSha256'] is None
+else:
+    assert record['purgeDatabaseSha256']
 receipt, = [json.loads(line.split(' ',1)[1]) for line in pathlib.Path('failed').read_text().splitlines() if line.startswith('uninstall-execution ')]
 assert not receipt['succeeded'] and not receipt['notExecuted'] and receipt['recoveryMaterialPreserved'] is False
 failure, = receipt['failed']
@@ -524,6 +529,52 @@ SH
             [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
             database_probe recovered
             echo 'PASS LinuxUser registration revalidated on reinstall, original identity and all three databases recovered'
+            cp -- "$sqlite_probe" "$HOME/writer.py"
+            cat > "$work/probes/python3" <<'SH'
+#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == purge ]]; then
+    if [[ $RK_TEST_WRITER == active ]]; then
+        exec /usr/bin/python3 -I "$HOME/writer.py" active "$5/server" "$HOME/active" "$@"
+    fi
+    exec /usr/bin/python3 -I -c '
+import os, shutil, subprocess, sys
+original = shutil.rmtree
+def intercept(path):
+    home = os.environ["HOME"]
+    if path == sys.argv[3] + "/server":
+        subprocess.run([sys.executable, "-I", home + "/writer.py", path, home + "/late"], timeout=10)
+        raise OSError()
+    original(path)
+intercept.avoids_symlink_attacks = original.avoids_symlink_attacks
+shutil.rmtree = intercept
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+SH
+            for phase in active late; do
+                "$engine" stop
+                status=0
+                RK_TEST_WRITER="$phase" PATH="$work/probes:$PATH" "$engine" uninstall --delete-data --confirm-delete-data > failed 2> reason || status=$?
+                [[ $status == 66 && -f $HOME/$phase && ! -e $data/server && ! -e $data/bin ]]
+                if [[ $phase == active ]]; then
+                    [[ ! -e $state/.purge-sqlite ]]
+                    check_purge_failure 'PASS LinuxUser busy event transaction stopped purge before snapshot' busy
+                else
+                    [[ -s $state/.purge-sqlite ]]
+                    check_purge_failure 'PASS LinuxUser SQLITE_BUSY on all three databases at rmtree'
+                fi
+                install_candidate
+                [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
+                database_probe recovered
+                python3 -I - "$state/server/event-alerts.db" <<'PY'
+import sqlite3, sys
+with sqlite3.connect("file:" + sys.argv[1] + "?mode=ro", uri=True) as db:
+    assert db.execute("SELECT * FROM accepted_writer").fetchall() == [(17,)]
+PY
+                echo "PASS LinuxUser $phase writer reinstall retained commit, original keys and three database markers"
+            done
             "$engine" uninstall --delete-data --confirm-delete-data > purged
             [[ ! -e $state && ! -e $data/server && ! -e $XDG_CONFIG_HOME/relaxkonos && $(cat "$work/business.txt") == keep ]]
             echo 'PASS LinuxUser subsequent confirmed purge completed with independent file intact'

@@ -2035,6 +2035,37 @@ exec /usr/bin/python3 "$@"
         assert install() == identity and not snapshot.exists()
         service_sql(recovered)
         print("PASS LinuxSystem stage exit before", point, "left no orphan snapshot, original databases and identity reinstalled", receipt["planId"])
+    probe.write_text("""#!/bin/bash
+if [[ $# == 4 && $1 == -I && $2 == - && $3 == /var/lib/relaxkonos/install-state.json && $4 == stage ]]; then
+    exec /usr/bin/python3 -I /opt/linux_purge_sqlite_probe.py active /var/lib/relaxkonos/server /opt/busy-writer "$@"
+fi
+exec /usr/bin/python3 "$@"
+""")
+    receipt = interrupted_purge()
+    assert Path('/opt/busy-writer').is_file() and not snapshot.exists() and not program.exists()
+    record = json.loads(registration.read_bytes())
+    assert record["purgeDatabase"] is None and not record["installed"]
+    assert install() == identity
+    recovered += """
+with sqlite3.connect('file:' + sys.argv[1] + '?mode=ro', uri=True) as db:
+    assert db.execute("select * from accepted_writer").fetchall() == [(17,)]
+"""
+    service_sql(recovered)
+    print("PASS LinuxSystem busy event transaction stopped purge, commit survived reinstall", receipt["planId"])
+    probe.unlink()
+    script.write_text("""#!/bin/bash
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /var/lib/relaxkonos/server ]]; then
+    /usr/bin/python3 -I /opt/linux_purge_sqlite_probe.py "$3" /opt/blocked-writers
+    exit 1
+fi
+exec /usr/bin/rm "$@"
+""")
+    script.chmod(0o700)
+    receipt = interrupted_purge()
+    assert Path('/opt/blocked-writers').is_file() and snapshot.exists() and not program.exists()
+    assert install() == identity and not snapshot.exists()
+    service_sql(recovered)
+    print("PASS LinuxSystem SQLITE_BUSY on all three databases at rm, identity and committed rows reinstalled", receipt["planId"])
     remove('--remove-data')
     assert not program.exists() and not data.exists()
     print('PASS LinuxSystem journal recovery and fresh purge')

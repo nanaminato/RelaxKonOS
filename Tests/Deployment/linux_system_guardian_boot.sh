@@ -208,6 +208,7 @@ if [[ ${4:-} == --storage-only ]]; then
     success='PASS LinuxSystem registered storage and final purge'
 fi
 if [[ ${4:-} == --database-recovery ]]; then
+    cp "$(dirname "$0")/linux_purge_sqlite_probe.py" "$root/opt/"
     touch "$root/opt/test-database-recovery"
     success='PASS LinuxSystem journal recovery and fresh purge'
 fi
