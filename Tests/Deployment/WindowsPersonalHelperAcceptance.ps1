@@ -27,12 +27,44 @@ $personal = Join-Path $profilePath 'AppData\Local\RelaxKonOS-Personal'
 $source = Join-Path $personal 'program\versions\test'
 $request = Join-Path $personal 'data\request.json'
 $owned = $false
-function Invoke-TestHelper([string] $Action) {
+function Invoke-TestHelper([string] $Action, [switch]$ExpectBusy, [switch]$ExpectRecovery) {
     $body = @{ownerSid=$sid;action=$Action;helperSource=(Join-Path $source 'privileged-helper')
         fileAccess='restricted';fileRoots=@();addFirewallRule=$false;removeFirewallRules=$false}
+    if ($ExpectRecovery) {
+        # Fail listener validation after publishing a different policy, before any firewall calls.
+        $body.fileAccess = 'whitelist'
+        $body.fileRoots = @(Join-Path $personal 'data')
+        $body.addFirewallRule = $true
+        $body.listenUrl = 'file:///invalid'
+    }
     [IO.File]::WriteAllText($request,($body | ConvertTo-Json))
-    & $ps -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $engine -RequestPath $request | Out-Null
+    $messages = & $ps -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File $engine -RequestPath $request 2>&1
+    if ($ExpectRecovery) {
+        if (!$LASTEXITCODE -or ($messages -join ' ') -notmatch 'Invalid listener') { throw 'Expected post-publication failure.' }
+        return
+    }
+    if ($ExpectBusy) {
+        if (!$LASTEXITCODE -or ($messages -join ' ') -notmatch 'Cannot reserve the personal Helper configuration') {
+            throw 'Expected Helper configuration reservation refusal.'
+        }
+        return
+    }
     if ($LASTEXITCODE -ne 0) { throw "Helper $Action failed." }
+}
+function Assert-PrivateConfiguration {
+    $acl = Get-Acl -LiteralPath "$root\helper.json"
+    $type = [Security.Principal.SecurityIdentifier]
+    $rules = @($acl.GetAccessRules($true,$true,$type))
+    if (!$acl.AreAccessRulesProtected -or $acl.GetOwner($type).Value -ne 'S-1-5-32-544' -or
+        $rules.Count -ne 3 -or (Compare-Object @($sid,'S-1-5-32-544','S-1-5-18') @($rules | ForEach-Object { $_.IdentityReference.Value }))) {
+        throw 'Wrong personal Helper configuration principals.'
+    }
+    foreach ($rule in $rules) {
+        $expected = if ($rule.IdentityReference.Value -eq $sid) { 'Read,Synchronize' } else { 'FullControl' }
+        if ($rule.IsInherited -or $rule.AccessControlType -ne 'Allow' -or
+            $rule.FileSystemRights -ne [Security.AccessControl.FileSystemRights]$expected) { throw 'Wrong Helper rights.' }
+    }
+    if (Get-ChildItem -LiteralPath $root -Filter '*.tmp' -Force) { throw 'Staged configuration remains.' }
 }
 function Assert-TestFiles {
     foreach ($file in $files) {
@@ -73,7 +105,41 @@ try {
             $config.helperExecutableSha256 -cne (Get-FileHash "$payload\privileged-helper\RelaxKonOS.PrivilegedHelper.exe").Hash) {
             throw 'Unexpected running Helper or component paths.'
         }
+        Assert-PrivateConfiguration
         if ($iteration -eq 1) {
+            $path = "$root\helper.json"
+            $currentPid = (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId
+            $started = (Get-Process -Id $currentPid).StartTime
+            $digest = (Get-FileHash $path).Hash
+            $held = [IO.File]::OpenRead($path)
+            try {
+                foreach ($action in 'install','uninstall') {
+                    Invoke-TestHelper $action -ExpectBusy
+                    if ((Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId -ne $currentPid -or
+                        (Get-Process -Id $currentPid).StartTime -ne $started -or
+                        (Get-FileHash $path).Hash -cne $digest) { throw 'Original Helper changed on refusal.' }
+                }
+            } finally { $held.Dispose() }
+            'PASS personal Helper rejected locked reinstall and uninstall before stopping the original process'
+            Invoke-TestHelper install
+            Assert-PrivateConfiguration
+            $replacement = Get-Content $path -Raw | ConvertFrom-Json
+            if (!$replacement.sharedSecret -or $replacement.sharedSecret -cne $config.sharedSecret -or
+                $replacement.personalOwnerSid -cne $sid -or (Get-Service $service).Status -ne 'Running') {
+                throw 'Unexpected reinstallation identity.'
+            }
+            'PASS personal Helper retry preserved identity, administrator ownership and owner read access only'
+
+            $previousHash = (Get-FileHash $path).Hash
+            $previousStart = (Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId).StartTime
+            Invoke-TestHelper install -ExpectRecovery
+            Assert-PrivateConfiguration
+            $restored = Get-CimInstance Win32_Service -Filter "Name='$service'"
+            if ($restored.State -ne 'Running' -or (Get-Process -Id $restored.ProcessId).StartTime -eq $previousStart -or
+                (Get-FileHash $path).Hash -cne $previousHash -or (Test-Path "$root\payload.previous")) {
+                throw 'Previous Helper policy or service did not recover.'
+            }
+            'PASS personal Helper restored original bytes, private ACL and running service after rejected listener'
             if ($NginxOwnerHarness) {
                 & "$PSScriptRoot\WindowsPersonalNginxAcceptance.ps1" -Harness $NginxOwnerHarness -Owner $user -TestAccount $credential -ConfirmMachineChanges
             }

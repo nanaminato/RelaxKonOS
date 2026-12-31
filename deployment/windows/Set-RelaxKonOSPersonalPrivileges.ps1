@@ -2,6 +2,7 @@
 param([Parameter(Mandatory)][string] $RequestPath)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'RelaxKonOSDeploymentVerification.ps1')
+. (Join-Path $PSScriptRoot 'RelaxKonOSDatabaseRecovery.ps1')
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Administrator authorization is required.' }
 if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions').ProductType -ne 'WinNT') { throw 'Personal mode is workstation-only.' }
 $request = Get-Content -LiteralPath $RequestPath -Raw | ConvertFrom-Json
@@ -65,7 +66,12 @@ function Get-PersonalHelperPayloads {
         $path
     }
 }
-function Remove-PersonalHelperFiles {
+function Open-HelperConfiguration {
+    if ([IO.File]::GetAttributes($configPath) -band [IO.FileAttributes]::ReadOnly) { throw 'Read-only Helper configuration.' }
+    try { return [RelaxKonOS.StoppedDatabases]::OpenRemovalDocument($configPath) }
+    catch { throw 'Cannot reserve the personal Helper configuration.' }
+}
+function Remove-PersonalHelperFiles([IO.FileStream] $Removal) {
     # Check every owned subtree before the first deletion and retain the
     # owner/service binding until all program removals have succeeded.
     Assert-NoReparse $configPath
@@ -73,11 +79,25 @@ function Remove-PersonalHelperFiles {
     foreach ($path in $programs) {
         Remove-Item -LiteralPath $path -Recurse -Force
     }
-    [IO.File]::Delete($configPath)
+    [RelaxKonOS.StoppedDatabases]::DeleteOnClose($Removal)
+    $Removal.Dispose()
     if (![IO.Directory]::GetFileSystemEntries($root).Length) { [IO.Directory]::Delete($root, $false) }
 }
 Assert-NoReparse $configPath
-$existing = if (Test-Path -LiteralPath $configPath) { Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json } else { $null }
+$existing = $oldConfig = $oldDigest = $null
+if (Test-Path -LiteralPath $configPath) {
+    $file = if ($request.action -eq 'firewall') {
+        [RelaxKonOS.StoppedDatabases]::OpenDocument($configPath)
+    } else { Open-HelperConfiguration }
+    try {
+        if (!$file -or $file.Length -gt 1MB) { throw 'Invalid Helper configuration.' }
+        $oldDigest = (Get-FileHash -InputStream $file).Hash
+        $existing = Read-InstallationDocument $file
+        $file.Position = 0
+        $copy = [IO.MemoryStream]::new()
+        try { $file.CopyTo($copy); $oldConfig = $copy.ToArray() } finally { $copy.Dispose() }
+    } finally { if ($file) { $file.Dispose() } }
+}
 if ($existing -and ($existing.personalOwnerSid -ne $sid -or $existing.serviceName -ne $service)) { throw 'Foreign Helper installation.' }
 $installed = Get-Service -Name $service -ErrorAction SilentlyContinue
 if ($installed -and -not $existing) { throw 'Unrecognized Helper service.' }
@@ -93,13 +113,22 @@ if ($request.action -eq 'firewall') {
     exit 0
 }
 if ($request.action -eq 'uninstall') {
-    if ($existing) { $null = @(Get-PersonalHelperPayloads) }
-    if ($installed) { Stop-Service -Name $service -Force; $installed.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }
-    if ($installed) { & sc.exe delete $service | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'Helper service removal failed.' } }
-    $ruleName = 'RelaxKonOS-Personal-' + $sid
-    $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
-    if ($rule -and $rule.Group -eq 'RelaxKonOS') { Remove-NetFirewallRule -Name $ruleName }
-    if ($existing) { Remove-PersonalHelperFiles }
+    $removal = $null
+    try {
+        if ($existing) {
+            $removal = Open-HelperConfiguration
+            if ((Get-FileHash -InputStream $removal).Hash -cne $oldDigest) { throw 'Changed Helper configuration.' }
+            $null = @(Get-PersonalHelperPayloads)
+        }
+        if ($installed) { Stop-Service -Name $service -Force; $installed.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }
+        if ($installed) { & sc.exe delete $service | Out-Null; if ($LASTEXITCODE -ne 0) { throw 'Helper service removal failed.' } }
+        $ruleName = 'RelaxKonOS-Personal-' + $sid
+        $rule = Get-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
+        if ($rule -and $rule.Group -eq 'RelaxKonOS') { Remove-NetFirewallRule -Name $ruleName }
+        if ($existing) { Remove-PersonalHelperFiles $removal }
+    } finally {
+        if ($removal) { $removal.Dispose() }
+    }
     exit 0
 }
 $source = [IO.Path]::GetFullPath([string]$request.helperSource)
@@ -131,7 +160,7 @@ foreach ($managedPath in @($payload, $backup)) {
     if (-not [IO.Path]::GetFullPath($managedPath).StartsWith([IO.Path]::GetFullPath($root).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Helper payload path escaped its protected root.' }
 }
 if (@(Get-ChildItem -LiteralPath $source -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }).Count) { throw 'Helper payload cannot contain links.' }
-$oldConfigJson = if ($existing) { [IO.File]::ReadAllText($configPath) } else { $null }
+$publishedDigest = $null
 if ($installed) { Stop-Service -Name $service -Force; $installed.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30)) }
 if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath ([IO.Path]::GetFullPath($backup)) -Recurse -Force }
 if (Test-Path -LiteralPath $payload) { Move-Item -LiteralPath $payload -Destination $backup }
@@ -176,11 +205,9 @@ $config = [ordered]@{
     nginxTlsRoots = @((Join-Path $dataRoot 'server\managed-certificates'))
     runtimeArchiveRoots = @((Join-Path $dataRoot 'server\runtimes\frp'), (Join-Path $dataRoot 'server\webserver-packages'))
 }
-[IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
-& icacls $configPath /reset | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Cannot protect Helper configuration.' }
-& icacls $configPath /setowner '*S-1-5-32-544' | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Cannot protect Helper configuration ownership.' }
+$settings = [Text.Encoding]::UTF8.GetBytes(($config | ConvertTo-Json -Depth 8))
+if ($settings.Length -gt 1MB) { throw 'Too large Helper configuration.' }
+$publishedDigest = Publish-PrivateConfiguration $configPath $settings 'windowsSystem' -PersonalOwnerSid $sid -PriorDigest $oldDigest
 $binary = '"' + $executable + '" --windows-service --config "' + $configPath + '"'
 Set-HelperService -BinaryPath $binary
 Start-Service -Name $service
@@ -196,14 +223,25 @@ if ($request.addFirewallRule) {
     Assert-NoReparse $payload
     if (Test-Path -LiteralPath $payload) { Remove-Item -LiteralPath ([IO.Path]::GetFullPath($payload)) -Recurse -Force }
     if (Test-Path -LiteralPath $backup) { Move-Item -LiteralPath $backup -Destination $payload }
-    if ($oldConfigJson) {
-        [IO.File]::WriteAllText($configPath, $oldConfigJson, [Text.UTF8Encoding]::new($false))
+    if ($oldConfig) {
+        if ($publishedDigest) {
+            $null = Publish-PrivateConfiguration $configPath $oldConfig 'windowsSystem' -PersonalOwnerSid $sid -PriorDigest $publishedDigest
+        } else {
+            [RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord($configPath,$oldDigest).Dispose()
+        }
         $restoredBinary = '"' + (Join-Path $payload 'RelaxKonOS.PrivilegedHelper.exe') + '" --windows-service --config "' + $configPath + '"'
         Set-HelperService -BinaryPath $restoredBinary
         Start-Service -Name $service
     } else {
         if ($failedService) { & sc.exe delete $service | Out-Null }
-        Remove-Item -LiteralPath $configPath -Force -ErrorAction SilentlyContinue
+        if ($publishedDigest) {
+            $created = Open-HelperConfiguration
+            try {
+                if ((Get-FileHash -InputStream $created).Hash -ceq $publishedDigest) {
+                    [RelaxKonOS.StoppedDatabases]::DeleteOnClose($created)
+                }
+            } finally { $created.Dispose() }
+        }
     }
     throw $failure
 }

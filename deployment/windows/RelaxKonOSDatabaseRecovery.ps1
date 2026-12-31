@@ -58,6 +58,17 @@ namespace RelaxKonOS {
             var file = Open(path, false, false, true);
             return file == null ? null : new FileStream(file, FileAccess.Read);
         }
+        public static FileStream OpenRemovalDocument(string path) {
+            var file = Open(path, false, true);
+            if (file == null) throw new InvalidDataException("Missing removal document.");
+            return new FileStream(file, FileAccess.Read);
+        }
+        public static void DeleteOnClose(FileStream stream) {
+            // FileDispositionInfo on the already validated, delete-capable handle.
+            uint remove = 1;
+            if (!SetFileInformationByHandle(stream.SafeFileHandle, 4, ref remove, 4))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
         public static void RequireEmptyStore(string root) {
             using (var parent = Open(root, true, false, true)) {
                 if (parent == null) return;
@@ -204,7 +215,7 @@ namespace RelaxKonOS {
                 throw new IOException(new Win32Exception(error).Message, unchecked((int)0x80070000) | error);
             }
         }
-        public static string PublishRecord(string target, byte[] bytes, byte[] descriptor, string priorDigest) {
+        public static string PublishRecord(string target, byte[] bytes, byte[] descriptor, string priorDigest, bool requireAbsent) {
             string directory = Path.GetDirectoryName(target);
             string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
             string expected;
@@ -214,8 +225,9 @@ namespace RelaxKonOS {
             using (var prior = existing == null ? null : new FileStream(existing, FileAccess.Read))
             using (var handle = CreatePrivateFile(temporary, descriptor))
             using (var record = new FileStream(handle, FileAccess.ReadWrite)) {
+                if (requireAbsent && prior != null) throw new InvalidDataException("Unexpected existing configuration.");
                 if (!String.IsNullOrEmpty(priorDigest) &&
-                    (prior == null || prior.Length > 65536 || Digest(prior) != priorDigest))
+                    (prior == null || prior.Length > 1024 * 1024 || Digest(prior) != priorDigest))
                     throw new InvalidDataException("Installation record changed before publication.");
                 using (var input = new MemoryStream(bytes, false))
                     expected = Copy(input, record, bytes.Length);
@@ -472,7 +484,7 @@ function Lock-ConfigurationParents([string] $Path, $Locks) {
 }
 
 # Apply the final DACL at creation, before the first byte, including during a version switch.
-function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] $Mode, [string] $ReaderSid, [string] $PriorDigest) {
+function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] $Mode, [string] $ReaderSid, [string] $PriorDigest, [string] $PersonalOwnerSid) {
     $name = [IO.Path]::GetFileName($Path)
     if ($name -notin 'install-state.json','appsettings.host.json','helper.json','appsettings.renewal.json',
         'appsettings.subscription.json','appsettings.proxy-expiry.json','appsettings.tunnel-watch.json') {
@@ -487,6 +499,16 @@ function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] 
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
             [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow'))
     }
+    if ($PersonalOwnerSid) {
+        if ($Mode -ne 'windowsSystem' -or $ReaderSid -or
+            $PersonalOwnerSid -cnotmatch '\AS-1-5-21-\d+-\d+-\d+-\d+\z' -or
+            $Path -ine (Join-Path $env:ProgramFiles "RelaxKonOS-Personal\$PersonalOwnerSid\helper.json")) {
+            throw 'Unexpected personal Helper configuration.'
+        }
+        $acl.SetOwner([Security.Principal.SecurityIdentifier]::new($owner))
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($PersonalOwnerSid), 'Read', 'Allow'))
+    }
     if ($ReaderSid) {
         if ($Mode -ne 'windowsSystem' -or $name -in 'install-state.json','helper.json' -or
             $ReaderSid -cnotmatch '\AS-1-5-80-(?:[0-9]+-){4}[0-9]+\z') { throw 'Unexpected configuration reader.' }
@@ -496,7 +518,8 @@ function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] 
     $locks = [Collections.Generic.Stack[IDisposable]]::new()
     try {
         Lock-ConfigurationParents $Path $locks
-        return [RelaxKonOS.StoppedDatabases]::PublishRecord($Path,$Bytes,$acl.GetSecurityDescriptorBinaryForm(),$PriorDigest)
+        $requireAbsent = $PersonalOwnerSid -and !$PriorDigest
+        return [RelaxKonOS.StoppedDatabases]::PublishRecord($Path,$Bytes,$acl.GetSecurityDescriptorBinaryForm(),$PriorDigest,$requireAbsent)
     } finally {
         while ($locks.Count) { $locks.Pop().Dispose() }
     }

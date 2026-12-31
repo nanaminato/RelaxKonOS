@@ -138,9 +138,11 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 ### 随卸载删除当前账号的书签
 
+Windows 个人版专属 Helper 的 `helper.json` 从创建临时文件时起即禁止继承，管理员组拥有文件，SYSTEM 和管理员组可完全控制，安装用户仅有读取权。重装和移除前检查原件是否只读、被占用或有多个硬链接。移除时在停服务前复核摘要，保留该文件的删除句柄，程序清理成功后才标记删除。重装发布新配置失败时须核实原件，发布后出错则在候选摘要匹配时恢复原始字节。配置不明时先检查服务、配置和程序目录，不能仅凭配置存在判定已恢复。
+
 Windows 个人版移除专属 Helper 时只清理受保护的 `payload`、`payload.previous`、`module-host` 和 `helper.json`。保留数据和清空平台数据均保留 `%ProgramFiles%\RelaxKonOS-Personal\<SID>` 下的 `webserver`、`runtimes` 与其他同级内容。仅当目录为空时删除 SID 目录。程序子树内发现重解析点时拒绝清理。保留目录不表示 Helper 仍在运行，须按服务、程序与配置分别核实。
 
-在无 RelaxKonOS 服务的隔离 Windows 11 虚拟机，用管理员 PowerShell 7.5 或更高版本运行 [专属 Helper 文件保留验收](../Tests/Deployment/WindowsPersonalHelperAcceptance.ps1) 的 `-Bundle <已核对摘要的整包解压根目录> -ConfirmMachineChanges`。脚本创建一次性本地普通账号和配置目录，在该 SID 下安装实际服务，两次安装、移除并核对保留文件，最后清理测试样本和账号。它直接调用已提权的脚本，不覆盖桌面 UAC 或 Server 停服。
+在无 RelaxKonOS 服务的隔离 Windows 11 虚拟机，用管理员 PowerShell 7.5 或更高版本运行 [专属 Helper 文件保留验收](../Tests/Deployment/WindowsPersonalHelperAcceptance.ps1) 的 `-Bundle <已核对摘要的整包解压根目录> -ConfirmMachineChanges`。脚本创建一次性本地普通账号和配置目录，在该 SID 下安装实际服务，检查文件权限和配置占用时拒绝重装、移除，验证解除占用后重装和无效监听地址触发的旧配置恢复。两轮移除都核对保留文件，最后清理测试样本和账号。它直接调用已提权的脚本，不覆盖桌面 UAC 或 Server 停服。
 
 Linux 系统版的 Nginx 存储初始化可在测试机以 root 运行 `python3 Tests/Deployment/linux_nginx_storage_checks.py`。它读取安装器的实际初始化逻辑，在私有临时目录使用系统的 nobody 账号编号检查权限、重装和归属变更，不安装服务或调用包管理器。 追加 `--harness <已核对摘要的 Linux 自包含 RelaxKonOS.Server.Tests 路径>` 可复验 Helper 清单，测试使用模拟包回调，独立核对凭据权限和保留内容，再以非特权账号复验部分删除及两种回执中断。该账号需能遍历测试程序目录并读取和运行已核对的程序。
 

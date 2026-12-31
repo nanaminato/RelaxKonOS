@@ -5,9 +5,10 @@ param([string] $Engine)
 if (!$Engine) { $Engine = Join-Path $PSScriptRoot '../../deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1' }
 $ErrorActionPreference = 'Stop'
 $tokens = $errors = $null
+. (Join-Path (Split-Path -Parent $Engine) 'RelaxKonOSDatabaseRecovery.ps1')
 $ast = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path -LiteralPath $Engine).Path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid personal privilege script.' }
-foreach ($name in 'Assert-NoReparse','Get-PersonalHelperPayloads','Remove-PersonalHelperFiles') {
+foreach ($name in 'Assert-NoReparse','Open-HelperConfiguration','Get-PersonalHelperPayloads','Remove-PersonalHelperFiles') {
     $functionAst = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$false))
     if ($functionAst.Count -ne 1) { throw "Missing or duplicate $name." }
     . ([scriptblock]::Create($functionAst[0].Extent.Text))
@@ -17,7 +18,7 @@ if ($branch.Length -ne 2) { throw 'Unexpected uninstall flow.' }
 $body = $branch[1].Substring(0,$branch[1].IndexOf('exit 0'))
 if ($body.IndexOf('Get-PersonalHelperPayloads') -lt 0 -or
     $body.IndexOf('Get-PersonalHelperPayloads') -gt $body.IndexOf('Stop-Service') -or
-    !$body.Contains('if ($existing) { Remove-PersonalHelperFiles }') -or $body.Contains('Remove-Item')) {
+    !$body.Contains('if ($existing) { Remove-PersonalHelperFiles $removal }') -or $body.Contains('Remove-Item')) {
     throw 'Expected a checked Helper removal before service changes and no root sweep.'
 }
 $base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
@@ -25,6 +26,11 @@ $fixture = [IO.Path]::Combine($base,'rk-helper-' + [guid]::NewGuid().ToString('N
 $null = New-Item -ItemType Directory -Path $fixture
 $root = Join-Path $fixture 'program files\personal'
 $configPath = Join-Path $root 'helper.json'
+function Invoke-Removal {
+    $locked = Open-HelperConfiguration
+    try { Remove-PersonalHelperFiles $locked }
+    finally { $locked.Dispose() }
+}
 function New-HelperSample {
     foreach ($sub in 'payload','payload.previous','module-host\runtime-test') {
         $dir = [IO.Directory]::CreateDirectory((Join-Path $root $sub))
@@ -39,7 +45,25 @@ function Assert-PayloadRemoved {
 }
 try {
     New-HelperSample
-    Remove-PersonalHelperFiles
+    $held = [IO.File]::OpenRead($configPath)
+    try {
+        try { Invoke-Removal; throw 'Accepted locked configuration.' }
+        catch { if ($_.Exception.Message -ne 'Cannot reserve the personal Helper configuration.') { throw } }
+    } finally { $held.Dispose() }
+    $aliasPath = Join-Path $fixture 'second-link'
+    New-Item -ItemType HardLink -Path $aliasPath -Target $configPath | Out-Null
+    try {
+        try { Invoke-Removal; throw 'Accepted linked configuration.' }
+        catch { if ($_.Exception.Message -ne 'Cannot reserve the personal Helper configuration.') { throw } }
+    } finally { [IO.File]::Delete($aliasPath) }
+    [IO.File]::SetAttributes($configPath,'ReadOnly')
+    try {
+        try { Invoke-Removal; throw 'Accepted read-only configuration.' }
+        catch { if ($_.Exception.Message -ne 'Read-only Helper configuration.') { throw } }
+    } finally { [IO.File]::SetAttributes($configPath,'Normal') }
+    if (!(Test-Path (Join-Path $root 'payload\binary'))) { throw 'Removed payload on reservation failure.' }
+    'PASS personal Helper refused locked, linked and read-only configuration before program removal'
+    Invoke-Removal
     if (Test-Path -LiteralPath $root) { throw 'Empty Helper root survived.' }
     Write-Output 'PASS clean personal Helper removed its programs, configuration and empty root'
     New-HelperSample
@@ -53,19 +77,19 @@ try {
     $link = Join-Path $root 'module-host\runtime-test\link'
     $null = New-Item -ItemType Junction -Path $link -Target (Join-Path $root 'webserver')
     try {
-        try { Remove-PersonalHelperFiles; throw 'Junction accepted.' }
+        try { Invoke-Removal; throw 'Junction accepted.' }
         catch { if ($_.Exception.Message -ne 'Linked Helper program entry.') { throw } }
         if (!(Test-Path -LiteralPath $configPath) -or !(Test-Path -LiteralPath (Join-Path $root 'payload\binary'))) {
             throw 'Partial deletion before checking the final subtree.'
         }
     } finally { [IO.Directory]::Delete($link,$false) }
     Write-Output 'PASS personal Helper refused nested junction before touching programs or owner configuration'
-    Remove-PersonalHelperFiles
+    Invoke-Removal
     Assert-PayloadRemoved
     New-HelperSample
     [IO.File]::Delete((Join-Path $root 'payload.previous\binary'))
     [IO.Directory]::Delete((Join-Path $root 'payload.previous'),$false)
-    Remove-PersonalHelperFiles
+    Invoke-Removal
     Assert-PayloadRemoved
     foreach ($sub in $retained) {
         if ([IO.File]::ReadAllText((Join-Path $root $sub)) -cne $sub) { throw 'Retained file changed.' }
