@@ -3658,6 +3658,26 @@ function Test-RetainedDeploymentUninstall {
                 $before -cne (Get-FileHash -LiteralPath $inputFile).Hash) { throw 'Recovery changed a replacement.' }
             Write-Output 'PASS restart rejected identical replacement ciphertext, retained decision and withheld receipt'
             [IO.File]::Move($savedInput,$inputFile,$true)
+            if ($ExerciseDeploymentLockedOnly) {
+                # Restore the real ciphertext first. The operation file alone must prevent recovery.
+                $historyFile = Join-Path $root 'operations.json'
+                $savedHistory = Join-Path $root 'operations.original'
+                [IO.File]::Move($historyFile,$savedHistory)
+                [IO.File]::Copy($savedHistory,$historyFile)
+                if ((Get-FileHash -LiteralPath $historyFile).Hash -cne $operations) { throw 'Changed history fixture.' }
+                Start-DeploymentFixture @()
+                Connect-DeploymentFixture
+                Invoke-BookmarkTest "$route/receipts/$($grant.planId)" '' 503 GET
+                Stop-DeploymentFixture
+                if ($pendingHash -cne (Get-FileHash -LiteralPath "$root\catalog.json").Hash -or
+                    $before -cne (Get-FileHash -LiteralPath $inputFile).Hash -or
+                    $operations -cne (Get-FileHash -LiteralPath $historyFile).Hash -or
+                    $operations -cne (Get-FileHash -LiteralPath $savedHistory).Hash) {
+                    throw 'Unexpected change during history isolation.'
+                }
+                [IO.File]::Move($savedHistory,$historyFile,$true)
+                Write-Output 'PASS original ciphertext with identical replacement operation ledger refused on restart, 503 receipt and unchanged ledgers'
+            }
             Start-DeploymentFixture @()
             Connect-DeploymentFixture
             $recovered = Invoke-BookmarkTest "$route/receipts/$($grant.planId)" '' 200 GET | ConvertFrom-Json
