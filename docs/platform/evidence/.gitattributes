@@ -1241,3 +1241,4 @@ p5-920-cold.txt -text whitespace=cr-at-eol
 p5-921-scope.txt -text whitespace=cr-at-eol
 p5-921-block.txt -text whitespace=cr-at-eol
 p5-922-block.txt -text whitespace=cr-at-eol
+p5-923-cold.txt -text whitespace=cr-at-eol
