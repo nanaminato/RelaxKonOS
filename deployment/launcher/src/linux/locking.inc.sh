@@ -7,17 +7,52 @@ acquire_write_lock() {
   chmod 600 -- "$lock_path" 2>/dev/null || true
   flock -n 8 || launcher_fail write_lock_held "another deployment operation is already running on this host"
 }
-check_idempotency() {
-  local digest_file; digest_file=$(digest_path)
-  [[ -f $digest_file ]] || return 0
-  local existing_digest current_digest
-  existing_digest=$(<"$digest_file")
+# Publish a complete digest without replacing a concurrent writer's claim.
+# Validation errors and replays never own the journal, even after a clear.
+register_operation_request() {
+  local digest_file current_digest existing_digest receipt outcome
+  digest_file=$(digest_path)
+  receipt=$(record_path)
   current_digest=$(request_digest)
-  [[ $existing_digest == "$current_digest" ]] || launcher_fail idempotency_conflict "operationId was already used for a different request" 2 false
-  # Same operation, same request: replay the recorded outcome instead of acting twice.
-  [[ -f $(record_path) ]] || launcher_fail recovery_unknown "the earlier operation has no durable receipt; inspect host state before retrying"
-  cat -- "$(record_path)"
+  outcome=$(python3 -I - "$digest_file" "$current_digest" <<'PY'
+import os, sys, tempfile
+from pathlib import Path
+
+path = Path(sys.argv[1])
+if not os.path.lexists(path):
+    for suffix in ('.json', '.jsonl', '.log'):
+        if os.path.lexists(path.with_suffix(suffix)) and not os.path.lexists(path):
+            sys.exit(1)
+    fd, temp = tempfile.mkstemp(dir=path.parent, suffix='.new')
+    try:
+        with os.fdopen(fd, 'wb') as output:
+            output.write(sys.argv[2].encode('ascii') + b'\n')
+            output.flush()
+            os.fsync(output.fileno())
+        try:
+            os.link(temp, path)
+        except FileExistsError:
+            pass
+        else:
+            directory = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+            print('claimed')
+    finally:
+        os.unlink(temp)
+PY
+  ) || launcher_fail recovery_unknown "Cannot safely register this operation. Inspect the deployment journal."
+  if [[ $outcome == claimed ]]; then
+    owns_request=true
+    return 0
+  fi
+  [[ -f $digest_file && ! -L $digest_file ]] || launcher_fail recovery_unknown "Invalid operation digest file."
+  existing_digest=$(<"$digest_file")
+  [[ $existing_digest =~ ^[0-9a-f]{64}$ ]] || launcher_fail recovery_unknown "Incomplete operation digest."
+  [[ $existing_digest == "$current_digest" ]] || launcher_fail idempotency_conflict "operationId was already used for a different request"
+  [[ -f $receipt && ! -L $receipt ]] || launcher_fail recovery_unknown "The earlier operation has no durable receipt. Inspect host state before retrying."
+  cat -- "$receipt"
   exit 0
 }
-persist_digest() { umask 077; request_digest > "$(digest_path)"; chmod 600 -- "$(digest_path)"; }
-

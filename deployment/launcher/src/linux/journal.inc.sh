@@ -3,9 +3,9 @@
 # parse the stream without filtering engine noise.
 launcher_stdout() { printf '%s\n' "$1"; }
 launcher_note() { printf '%s\n' "$*" >&2; }
-launcher_fail() { # problemCode safeMessage exitCode persist
-  local code=$1 message=$2 code_exit=${3:-2} persist=${4:-true}
-  emit_rejection "$code" "$message" "$persist"
+launcher_fail() { # problemCode safeMessage exitCode
+  local code=$1 message=$2 code_exit=${3:-2}
+  emit_rejection "$code" "$message"
   exit "$code_exit"
 }
 
@@ -30,7 +30,7 @@ record_snapshot=
 record_probe=
 started_at=
 completed_at=
-journal_ready=false
+owns_request=false
 
 ensure_journal() {
   [[ ! -L $staging_root ]] || launcher_fail invalid_request "staging directory must not be a symbolic link"
@@ -43,7 +43,6 @@ ensure_journal() {
   [[ -O $journal_root && -O $operations_root && ! -L $operations_root ]] \
     || launcher_fail invalid_request "deployment journal must be owned by the invoking account"
   chmod 700 -- "$journal_root" "$operations_root"
-  journal_ready=true
 }
 events_path() { printf '%s/%s.jsonl' "$operations_root" "$operation_id"; }
 record_path() { printf '%s/%s.json' "$operations_root" "$operation_id"; }
@@ -85,12 +84,12 @@ emit_event() { # phase state progress problemCode safeMessage
   launcher_stdout "$line"
   write_record
 }
-emit_rejection() { # problemCode safeMessage persist
+emit_rejection() { # problemCode safeMessage
   local problem=$1
   [[ $problem == server-deployment.* ]] || problem=server-deployment.$problem
   record_phase=failed; record_state=failed; record_problem=$problem; record_message=$2; record_cancellable=false
   completed_at=$(now_utc)
-  if [[ ${3:-true} == true && $journal_ready == true && $operation_id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+  if [[ $owns_request == true && $operation_id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
     write_record
   fi
   launcher_stdout "$(record_json_only)"

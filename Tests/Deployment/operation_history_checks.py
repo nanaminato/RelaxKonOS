@@ -22,7 +22,7 @@ class OperationHistoryChecks(unittest.TestCase):
             if state is not None:
                 (root / (ID + '.json')).write_text(json.dumps({'operationId': operation_id, 'state': state}))
             for extension in ('.log', '.jsonl', '.digest'):
-                (root / (ID + extension)).write_text('retained test content')
+                (root / (ID + extension)).write_text('a' * 64 if extension == '.digest' else 'retained test content')
             setup = r'''
 $ErrorActionPreference = 'Stop'
 $ClearOperationId = '12345678-1234-1234-1234-123456789abc'
@@ -31,6 +31,7 @@ $operationsRoot = $env:HISTORY_TEST_ROOT
 $lockPath = Join-Path $operationsRoot 'deploy.lock'
 function Initialize-Journal {}
 function ConvertFrom-StrictJsonObject($text) { return ConvertFrom-Json $text }
+function Get-OperationDigestPath { Join-Path $operationsRoot ($script:record.operationId + '.digest') }
 function Get-OperationRecordPath { Join-Path $operationsRoot ($script:record.operationId + '.json') }
 function Get-OperationDiagnosticsPath { Join-Path $operationsRoot ($script:record.operationId + '.log') }
 function Get-OperationEventsPath { Join-Path $operationsRoot ($script:record.operationId + '.jsonl') }

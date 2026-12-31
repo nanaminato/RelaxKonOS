@@ -43,6 +43,12 @@ Windows 10/11 个人电脑可同时运行 Server 与 Client，具体步骤见[�
 
 配置目录定位分别保存在 Windows `%ProgramData%\RelaxKonOS-Deployment\roots.json`、Linux System `/var/lib/relaxkonos-deployment-location/roots.json` 与 Linux User 默认 XDG 状态下的 `relaxkonos-deployment/user-roots.json`。后续探测、修复、更新、回滚和卸载读取这些定位及安装状态，不假定默认目录。定位由受管身份写入，保留数据卸载后也保留定位。部署锁与回执仍使用固定宿主目录，不随自定义数据根漂移。
 
+### 卸载请求重放与回执
+
+Windows 和 Linux 启动器在各自的部署日志目录中按操作编号登记请求摘要。两个客户端同时提交同一编号时，只有成功登记的进程可以开始操作和写入回执。Windows 读取期间允许替换回执文件，查询读取的是替换前或替换后的完整记录。Linux 在同一目录写入临时文件，同步后用硬链接登记，不支持硬链接或目录同步时拒绝开始操作。
+
+校验失败不会覆盖原回执。同一编号改为另一种有效保留策略会返回 `server-deployment.idempotency_conflict`。重放完全相同的请求只返回已有回执。若摘要已经登记但尚无回执、回执已清除，或已有记录缺少摘要，启动器返回 `server-deployment.recovery_unknown`。此时应按原编号回查并核对实际安装状态，不能据此判断卸载成功或失败。清除历史会保留摘要，摘要缺失时拒绝清除对应记录。
+
 Windows 卸载在取得部署写锁后进入预检、快照、停服和收尾阶段。启动器意外退出时，新版启动器查询原操作或重放完全相同的请求，会尝试独占已存在的部署锁。取得锁后重新读取仍处于上述阶段的运行中回执，将其登记为 `interrupted`。锁被占用或锁文件缺失时保持原回执。中断仅表示启动器未能确认终态，底层引擎可能还在运行。应先检查引擎、服务、安装登记和保留数据。查询不会重新执行卸载。
 
 Windows 系统版与个人版共用文件白名单读取逻辑。使用 `-FileAccess whitelist` 时，`-FileRootsFile` 应指向 UTF-8 JSON 文件，顶层是至少包含一条绝对 Windows 路径或 UNC 路径的一维字符串数组。单条路径也要用数组。Windows PowerShell 5.1 和 PowerShell 7 都会保留中文和路径内的空格，拒绝单个字符串、嵌套数组和相对路径。

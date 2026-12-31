@@ -54,6 +54,6 @@ $operationsRoot = Join-Path $journalRoot 'operations'
 $lockPath = Join-Path $journalRoot 'deploy.lock'
 
 $script:lockStream = $null
-$script:journalReady = $false
+$script:ownsRequest = $false
 $script:firewallStatus = $null
 

@@ -35,13 +35,34 @@ function Get-OperationDiagnosticsPath { return (Join-Path $operationsRoot ($scri
 
 function Get-RecordJson { return (ConvertTo-JsonText $script:record) }
 
-function Save-Record {
-    $temporary = (Get-OperationRecordPath) + '.new'
-    [IO.File]::WriteAllText($temporary, (Get-RecordJson) + "`n", [Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $temporary -Destination (Get-OperationRecordPath) -Force
+function Write-RecordFile([string] $Path, [string] $Line) {
+    $temporary = $Path + '.' + [guid]::NewGuid().ToString('N') + '.new'
+    try {
+        [IO.File]::WriteAllText($temporary, $Line + "`n", [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::Replace($temporary, $Path, [NullString]::Value)
+        } else {
+            [IO.File]::Move($temporary, $Path)
+        }
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
 }
 
-function Stop-Launcher([string] $ProblemCode, [string] $SafeMessage, [int] $ExitCode = 2, [bool] $Persist = $true) {
+function Save-Record { Write-RecordFile (Get-OperationRecordPath) (Get-RecordJson) }
+
+# A reader may keep the old file open while its successor becomes visible.
+function Read-RecordFile([string] $Path) {
+    $share = [IO.FileShare]::Read -bor [IO.FileShare]::Delete
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', $share)
+    try {
+        $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+        try { return $reader.ReadToEnd().TrimEnd("`r", "`n") }
+        finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Stop-Launcher([string] $ProblemCode, [string] $SafeMessage, [int] $ExitCode = 2) {
     $script:record.phase = 'failed'
     $script:record.state = 'failed'
     $script:record.problemCode = $ProblemCode
@@ -49,7 +70,7 @@ function Stop-Launcher([string] $ProblemCode, [string] $SafeMessage, [int] $Exit
     $script:record.cancellable = $false
     $script:record.timestampUtc = Get-NowUtc
     $script:record.completedAtUtc = $script:record.timestampUtc
-    if ($Persist -and $script:journalReady -and
+    if ($script:ownsRequest -and
         $script:record.operationId -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
         Save-Record
     }
@@ -125,6 +146,5 @@ function Initialize-Journal {
     }
     Set-RestrictedDirectoryAcl $journalRoot
     Set-RestrictedDirectoryAcl $operationsRoot
-    $script:journalReady = $true
 }
 

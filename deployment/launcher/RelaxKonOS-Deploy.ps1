@@ -54,7 +54,7 @@ $operationsRoot = Join-Path $journalRoot 'operations'
 $lockPath = Join-Path $journalRoot 'deploy.lock'
 
 $script:lockStream = $null
-$script:journalReady = $false
+$script:ownsRequest = $false
 $script:firewallStatus = $null
 
 # --- journal -------------------------------------------------------------------------------------
@@ -94,13 +94,34 @@ function Get-OperationDiagnosticsPath { return (Join-Path $operationsRoot ($scri
 
 function Get-RecordJson { return (ConvertTo-JsonText $script:record) }
 
-function Save-Record {
-    $temporary = (Get-OperationRecordPath) + '.new'
-    [IO.File]::WriteAllText($temporary, (Get-RecordJson) + "`n", [Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $temporary -Destination (Get-OperationRecordPath) -Force
+function Write-RecordFile([string] $Path, [string] $Line) {
+    $temporary = $Path + '.' + [guid]::NewGuid().ToString('N') + '.new'
+    try {
+        [IO.File]::WriteAllText($temporary, $Line + "`n", [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Path)) {
+            [IO.File]::Replace($temporary, $Path, [NullString]::Value)
+        } else {
+            [IO.File]::Move($temporary, $Path)
+        }
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+    }
 }
 
-function Stop-Launcher([string] $ProblemCode, [string] $SafeMessage, [int] $ExitCode = 2, [bool] $Persist = $true) {
+function Save-Record { Write-RecordFile (Get-OperationRecordPath) (Get-RecordJson) }
+
+# A reader may keep the old file open while its successor becomes visible.
+function Read-RecordFile([string] $Path) {
+    $share = [IO.FileShare]::Read -bor [IO.FileShare]::Delete
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', $share)
+    try {
+        $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::UTF8)
+        try { return $reader.ReadToEnd().TrimEnd("`r", "`n") }
+        finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+function Stop-Launcher([string] $ProblemCode, [string] $SafeMessage, [int] $ExitCode = 2) {
     $script:record.phase = 'failed'
     $script:record.state = 'failed'
     $script:record.problemCode = $ProblemCode
@@ -108,7 +129,7 @@ function Stop-Launcher([string] $ProblemCode, [string] $SafeMessage, [int] $Exit
     $script:record.cancellable = $false
     $script:record.timestampUtc = Get-NowUtc
     $script:record.completedAtUtc = $script:record.timestampUtc
-    if ($Persist -and $script:journalReady -and
+    if ($script:ownsRequest -and
         $script:record.operationId -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$') {
         Save-Record
     }
@@ -184,7 +205,6 @@ function Initialize-Journal {
     }
     Set-RestrictedDirectoryAcl $journalRoot
     Set-RestrictedDirectoryAcl $operationsRoot
-    $script:journalReady = $true
 }
 
 # --- strict JSON ---------------------------------------------------------------------------------
@@ -904,7 +924,7 @@ function Test-UnfinishedRemoval($Receipt) {
 }
 
 function Read-OperationReceipt([string] $Path) {
-    $text = [IO.File]::ReadAllText($Path).TrimEnd("`r", "`n")
+    $text = Read-RecordFile $Path
     if (-not (Test-UnfinishedRemoval (ConvertFrom-StrictJsonObject $text))) { return $text }
     try {
         $lease = [IO.File]::Open($lockPath, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
@@ -917,7 +937,7 @@ function Read-OperationReceipt([string] $Path) {
         if ($item.LinkType -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw 'Unexpected link in deployment journal.'
         }
-        $text = [IO.File]::ReadAllText($Path).TrimEnd("`r", "`n")
+        $text = Read-RecordFile $Path
         $receipt = ConvertFrom-StrictJsonObject $text
         if (-not (Test-UnfinishedRemoval $receipt)) { return $text }
         $receipt.phase = 'interrupted'
@@ -932,38 +952,60 @@ function Read-OperationReceipt([string] $Path) {
         # Write-Event can have published one more event than the last saved record.
         $receipt.sequence = [long]$receipt.sequence + 2
         $line = ConvertTo-JsonText $receipt
-        $temporary = $Path + '.' + [guid]::NewGuid().ToString('N') + '.new'
-        try {
-            [IO.File]::WriteAllText($temporary, $line + "`n", [Text.UTF8Encoding]::new($false))
-            [IO.File]::Replace($temporary, $Path, [NullString]::Value)
-        } finally {
-            if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
-        }
+        Write-RecordFile $Path $line
         return $line
     } finally { $lease.Dispose() }
 }
 
-function Test-Idempotency {
+# Publish a complete digest exactly once. Only the process that publishes it
+# may write a receipt, including when validation fails in a competing process.
+function Register-OperationRequest {
     $digestPath = Get-OperationDigestPath
-    if (-not (Test-Path -LiteralPath $digestPath -PathType Leaf)) { return }
-    $existing = ([IO.File]::ReadAllText($digestPath)).Trim()
-    if ($existing -ne (Get-RequestDigest)) {
-        Stop-Launcher 'server-deployment.idempotency_conflict' 'operationId was already used for a different request' 2 $false
-    }
-    # Same operation, same request: replay the recorded outcome instead of acting twice.
     $recordPath = Get-OperationRecordPath
-    if (Test-Path -LiteralPath $recordPath -PathType Leaf) {
-        Write-JsonLine (Read-OperationReceipt $recordPath)
-    } else {
-        Stop-Launcher 'server-deployment.recovery_unknown' 'the earlier operation has no durable receipt; inspect host state before retrying'
+    $digest = Get-RequestDigest
+    if (!(Test-Path -LiteralPath $digestPath)) {
+        foreach ($evidence in @($recordPath, (Get-OperationEventsPath), (Get-OperationDiagnosticsPath))) {
+            if ((Test-Path -LiteralPath $evidence) -and !(Test-Path -LiteralPath $digestPath)) {
+                Stop-Launcher 'server-deployment.recovery_unknown' 'Existing operation has no request digest.'
+            }
+        }
+        $temporary = $digestPath + '.' + [guid]::NewGuid().ToString('N') + '.new'
+        $stream = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
+        try {
+            try {
+                $bytes = [Text.Encoding]::ASCII.GetBytes($digest)
+                $stream.Write($bytes, 0, $bytes.Length)
+                $stream.Flush($true)
+            } finally { $stream.Dispose() }
+            try {
+                [IO.File]::Move($temporary, $digestPath)
+                $script:ownsRequest = $true
+                return
+            } catch [IO.IOException] {
+                if (![IO.File]::Exists($digestPath)) { throw }
+            }
+        } finally {
+            if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
+        }
     }
+    $item = Get-Item -LiteralPath $digestPath -Force
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Stop-Launcher 'server-deployment.recovery_unknown' 'Invalid operation digest file.'
+    }
+    $existing = [IO.File]::ReadAllText($digestPath)
+    if ($existing -cnotmatch '\A[0-9a-f]{64}\z') {
+        Stop-Launcher 'server-deployment.recovery_unknown' 'Incomplete operation digest.'
+    }
+    if ($existing -cne $digest) {
+        Stop-Launcher 'server-deployment.idempotency_conflict' 'operationId was already used for a different request'
+    }
+    if (!(Test-Path -LiteralPath $recordPath -PathType Leaf) -or
+        ((Get-Item -LiteralPath $recordPath -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Stop-Launcher 'server-deployment.recovery_unknown' 'The earlier operation has no durable receipt. Inspect host state before retrying.'
+    }
+    Write-JsonLine (Read-OperationReceipt $recordPath)
     exit 0
 }
-
-function Save-RequestDigest {
-    [IO.File]::WriteAllText((Get-OperationDigestPath), (Get-RequestDigest), [Text.UTF8Encoding]::new($false))
-}
-
 # --- engine --------------------------------------------------------------------------------------
 # The launcher maps a fixed action onto the existing deployment engine. It never passes a caller
 # supplied path, service name or command; only the package directory it staged itself.
@@ -1688,6 +1730,11 @@ if ($ClearOperationId) {
         $receipt = ConvertFrom-StrictJsonObject ([IO.File]::ReadAllText($recordPath))
         if ($receipt.operationId -cne $script:record.operationId -or $receipt.state -cnotin @('succeeded', 'failed', 'cancelled', 'interrupted')) { exit 65 }
     }
+    # Never erase the last evidence of a used operation ID.
+    $digest = Get-OperationDigestPath
+    if (!(Test-Path -LiteralPath $digest -PathType Leaf) -or
+        ((Get-Item -LiteralPath $digest -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        [IO.File]::ReadAllText($digest) -cnotmatch '\A[0-9a-f]{64}\z') { exit 65 }
     # Keep the request digest to prevent a cleared operation from executing again.
     foreach ($path in @((Get-OperationDiagnosticsPath), (Get-OperationEventsPath), $recordPath)) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
@@ -1740,9 +1787,8 @@ if (($script:optionsMode -eq 'windowsUser') -ne [bool]$Personal) { Stop-Launcher
 if ($Personal -and ($script:optionsAddFirewallRule -or $script:optionsInstallRoot -or $script:optionsDataRoot)) {
     if (($script:optionsInstallRoot -and $script:optionsInstallRoot -ne (Get-ModeInstallRoot 'windowsUser')) -or ($script:optionsDataRoot -and $script:optionsDataRoot -ne (Get-ModeDataRoot 'windowsUser'))) { Stop-Launcher 'server-deployment.invalid_request' 'Personal roots are fixed' }
 }
-Test-Idempotency
+Register-OperationRequest
 $script:record.startedAtUtc = Get-NowUtc
-Save-RequestDigest
 
 try {
     switch ($script:record.kind) {

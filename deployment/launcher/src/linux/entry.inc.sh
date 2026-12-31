@@ -18,6 +18,9 @@ if receipt.get('operationId') != sys.argv[2] or receipt.get('state') not in ('su
 PY
       [[ $? == 0 ]] || exit 65
     fi
+    # Never erase the last evidence of a used operation ID.
+    digest_file=$(digest_path)
+    [[ -f $digest_file && ! -L $digest_file && $(<"$digest_file") =~ ^[0-9a-f]{64}$ ]] || exit 65
     # Keep the request digest to prevent a cleared operation from executing again.
     rm -f -- "$(diagnostics_path)" "$(events_path)" "$(record_path)"
     exit $?
@@ -63,9 +66,8 @@ ensure_journal
 read_request
 parse_request
 trap cleanup_staged_payload EXIT
-check_idempotency
+register_operation_request
 started_at=$(now_utc)
-persist_digest
 finish_operation() {
   local status=$?
   trap - EXIT

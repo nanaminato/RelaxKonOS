@@ -12,6 +12,11 @@ if ($ClearOperationId) {
         $receipt = ConvertFrom-StrictJsonObject ([IO.File]::ReadAllText($recordPath))
         if ($receipt.operationId -cne $script:record.operationId -or $receipt.state -cnotin @('succeeded', 'failed', 'cancelled', 'interrupted')) { exit 65 }
     }
+    # Never erase the last evidence of a used operation ID.
+    $digest = Get-OperationDigestPath
+    if (!(Test-Path -LiteralPath $digest -PathType Leaf) -or
+        ((Get-Item -LiteralPath $digest -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        [IO.File]::ReadAllText($digest) -cnotmatch '\A[0-9a-f]{64}\z') { exit 65 }
     # Keep the request digest to prevent a cleared operation from executing again.
     foreach ($path in @((Get-OperationDiagnosticsPath), (Get-OperationEventsPath), $recordPath)) {
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
@@ -64,9 +69,8 @@ if (($script:optionsMode -eq 'windowsUser') -ne [bool]$Personal) { Stop-Launcher
 if ($Personal -and ($script:optionsAddFirewallRule -or $script:optionsInstallRoot -or $script:optionsDataRoot)) {
     if (($script:optionsInstallRoot -and $script:optionsInstallRoot -ne (Get-ModeInstallRoot 'windowsUser')) -or ($script:optionsDataRoot -and $script:optionsDataRoot -ne (Get-ModeDataRoot 'windowsUser'))) { Stop-Launcher 'server-deployment.invalid_request' 'Personal roots are fixed' }
 }
-Test-Idempotency
+Register-OperationRequest
 $script:record.startedAtUtc = Get-NowUtc
-Save-RequestDigest
 
 try {
     switch ($script:record.kind) {
