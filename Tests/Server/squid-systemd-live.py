@@ -1060,18 +1060,22 @@ server {
         enter = ['nsenter', '-t', str(peer.pid), '-n']
         def ip(*args, client=False):
             subprocess.run((enter if client else []) + ['ip', *args], check=True, timeout=5)
-        bind_address = '10.87.3.1'
-        subnet = bind_address + '/30'
+        bind_address = 'fd87:3::1' if ipv6 else '10.87.3.1'
+        peer_address = 'fd87:3::2' if ipv6 else '10.87.3.2'
+        prefix = '/64' if ipv6 else '/30'
+        subnet = bind_address + prefix
+        # Do not wait for duplicate-address detection on this two-node private link.
+        options = ['nodad'] if ipv6 else []
         ip('link', 'add', 'rksite', 'type', 'veth', 'peer', 'name', 'rkclient')
         ip('link', 'set', 'rkclient', 'netns', str(peer.pid))
-        ip('address', 'add', subnet, 'dev', 'rksite')
+        ip('address', 'add', subnet, 'dev', 'rksite', *options)
         ip('link', 'set', 'rksite', 'up')
-        ip('address', 'add', '10.87.3.2/30', 'dev', 'rkclient', client=True)
+        ip('address', 'add', peer_address + prefix, 'dev', 'rkclient', *options, client=True)
         ip('link', 'set', 'rkclient', 'up', client=True)
         check('private veth pair and separate client network, no host interface')
     elif ipv6:
         bind_address = '::1'
-    listen_host = '[::1]' if ipv6 else bind_address
+    listen_host = f'[{bind_address}]' if ipv6 else bind_address
     if private_network or ipv6:
         literal = (listen_host + ':').encode()
         original = original.replace(b'127.0.0.1:', literal)
@@ -1116,8 +1120,14 @@ server {
     if private_network:
         ip('address', 'del', subnet, 'dev', 'rksite')
         review('stopped', policy['Second'], False)
-        ip('address', 'add', subnet, 'dev', 'rksite')
+        ip('address', 'add', subnet, 'dev', 'rksite', *options)
         check('unassigned private address rejected even with matching stopped configuration')
+        if ipv6:
+            ip('address', 'change', subnet, 'dev', 'rksite', 'preferred_lft', '0', 'valid_lft', 'forever')
+            review('stopped', policy['Second'], False)
+            ip('address', 'del', subnet, 'dev', 'rksite')
+            ip('address', 'add', subnet, 'dev', 'rksite', *options)
+            check('deprecated private IPv6 address rejected with matching policy and listener')
     endpoint, stale = review('stopped', policy['Second'])
     target.write_bytes(original + b'# external edit\n')
     api(endpoint, stale, 409)
@@ -1255,9 +1265,10 @@ server {
                 routes.append((host, listener, policy['SiteSha256' if active else 'ControlSha256'], leaf))
         subprocess.run([*enter, 'python3', '-I', '-c', """
 import socket, ssl, json, sys, hashlib, http.client
-for host, port, digest, leaf in json.load(sys.stdin):
-    with socket.create_connection(('10.87.3.1', port), timeout=3) as raw:
-        assert raw.getsockname()[0] == '10.87.3.2'
+server, peer, routes = json.load(sys.stdin)
+for host, port, digest, leaf in routes:
+    with socket.create_connection((server, port), timeout=3) as raw:
+        assert raw.getsockname()[0] == peer
         if leaf:
             context = ssl.create_default_context(cafile='/etc/nginx/tls/' + leaf['Chain'])
             conn = context.wrap_socket(raw, server_hostname=host)
@@ -1269,7 +1280,7 @@ for host, port, digest, leaf in json.load(sys.stdin):
             response = http.client.HTTPResponse(conn)
             response.begin()
             assert response.status == 200 and hashlib.sha256(response.read()).hexdigest() == digest
-"""], input=json.dumps(routes), text=True, check=True, timeout=24)
+"""], input=json.dumps([bind_address, peer_address, routes]), text=True, check=True, timeout=24)
         check(f"peer {'HTTPS' if secure else 'HTTP'} {name}:{port}, six independent routes and payload digests")
 
     def switch_port(port, fetch=fetch, joint=None):
@@ -1299,7 +1310,7 @@ for host, port, digest, leaf in json.load(sys.stdin):
         url, stale_address = port_review('running', 18085)
         ip('address', 'del', subnet, 'dev', 'rksite')
         api(url, stale_address, 403)
-        ip('address', 'add', subnet, 'dev', 'rksite')
+        ip('address', 'add', subnet, 'dev', 'rksite', *options)
         api(url, stale_address, 403)
         assert target.read_bytes() == original
         peer_routes(18084, policy['First'])
