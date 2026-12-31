@@ -17,7 +17,7 @@ class EventAlertRepositoryTest {
         "applicationDeployment", "app", null, 0, "event", null, null, null)
     @Test fun `Docker API timeout can be resolved while open`() {
         for (type in listOf("docker.api_timeout", "docker.inventory_timeout", "docker.ping_timeout", "docker.version_timeout", "docker.network_inspect_timeout",
-        "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.volume_inspect_timeout")) {
+        "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.image_inspect_timeout", "docker.volume_inspect_timeout")) {
             val timeout = alert().copy(type = type)
             assertTrue(canMutateAlert(timeout, AlertMutation.Resolve))
             assertFalse(canMutateAlert(timeout.copy(status = "resolved"), AlertMutation.Resolve))

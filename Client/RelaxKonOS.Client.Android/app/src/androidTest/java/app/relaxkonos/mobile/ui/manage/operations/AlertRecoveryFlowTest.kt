@@ -186,6 +186,9 @@ class AlertRecoveryFlowTest {
     @Test fun dockerContainerStatisticsTimeout() =
         assertTargetedTimeout("docker.container_stats_timeout", R.string.alert_docker_container_stats_timeout)
 
+    @Test fun dockerImageInspectionTimeout() =
+        assertTargetedTimeout("docker.image_inspect_timeout", R.string.alert_docker_image_inspect_timeout)
+
     @Test fun dockerVolumeInspectionTimeout() =
         assertTargetedTimeout("docker.volume_inspect_timeout", R.string.alert_docker_volume_inspect_timeout)
 

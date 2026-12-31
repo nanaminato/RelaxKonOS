@@ -27,6 +27,7 @@
   "alert.docker.ping_timeout": "Docker ping timed out",
   "alert.docker.container_inspect_timeout": "Docker container inspection timed out",
   "alert.docker.container_stats_timeout": "Docker container statistics timed out",
+  "alert.docker.image_inspect_timeout": "Docker image inspection timed out",
   "alert.docker.volume_inspect_timeout": "Docker volume inspection timed out",
   "alert.docker.network_inspect_timeout": "Docker network inspection timed out",
   "alert.docker.operation_failed": "Docker operation failed",

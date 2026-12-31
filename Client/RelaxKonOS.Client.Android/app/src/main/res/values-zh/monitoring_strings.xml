@@ -14,6 +14,7 @@
     <string name="alert_docker_ping_timeout">Docker 存活检查超时</string>
     <string name="alert_docker_container_inspect_timeout">Docker 容器详情读取超时</string>
     <string name="alert_docker_container_stats_timeout">Docker 容器统计读取超时</string>
+    <string name="alert_docker_image_inspect_timeout">Docker 镜像详情读取超时</string>
     <string name="alert_docker_volume_inspect_timeout">Docker 卷详情读取超时</string>
     <string name="alert_docker_network_inspect_timeout">Docker 网络详情读取超时</string>
     <string name="alert_guardian_restart_failed">守护服务重启失败</string>

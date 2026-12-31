@@ -14,6 +14,7 @@
     <string name="alert_docker_ping_timeout">Docker の疎通確認がタイムアウトしました</string>
     <string name="alert_docker_container_inspect_timeout">Docker コンテナ詳細の取得がタイムアウトしました</string>
     <string name="alert_docker_container_stats_timeout">Docker コンテナ統計の取得がタイムアウトしました</string>
+    <string name="alert_docker_image_inspect_timeout">Docker イメージ詳細の取得がタイムアウトしました</string>
     <string name="alert_docker_volume_inspect_timeout">Docker ボリューム詳細の取得がタイムアウトしました</string>
     <string name="alert_docker_network_inspect_timeout">Docker ネットワーク詳細の取得がタイムアウトしました</string>
     <string name="alert_guardian_restart_failed">Guardian サーバーの再起動に失敗</string>

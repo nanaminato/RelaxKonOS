@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.Docker;
 
@@ -27,6 +28,17 @@ internal sealed class DockerResourceProbe
             read.ValueKind == JsonValueKind.String && read.TryGetDateTimeOffset(out var at) && at > DateTimeOffset.UnixEpoch &&
             row.TryGetProperty("cpu_stats", out var cpu) && cpu.ValueKind == JsonValueKind.Object &&
             row.TryGetProperty("memory_stats", out var memory) && memory.ValueKind == JsonValueKind.Object);
+
+    internal static DockerResourceProbe? ImageInspect(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        if (!DockerImageRemoval.FullId(id))
+            throw new InvalidOperationException("Docker probes require a full sha256 image ID.");
+        return new($"images/{id}/json", row =>
+            Matches(row, "Id", id) && row.TryGetProperty("Size", out var size) &&
+            size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var bytes) && bytes >= 0 &&
+            row.TryGetProperty("RootFS", out var root) && Matches(root, "Type", "layers"));
+    }
 
     internal static DockerResourceProbe? VolumeInspect(string? name)
     {

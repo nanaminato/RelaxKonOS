@@ -27,6 +27,7 @@
   "alert.docker.ping_timeout": "Docker 存活检查超时",
   "alert.docker.container_inspect_timeout": "Docker 容器详情读取超时",
   "alert.docker.container_stats_timeout": "Docker 容器统计读取超时",
+  "alert.docker.image_inspect_timeout": "Docker 镜像详情读取超时",
   "alert.docker.volume_inspect_timeout": "Docker 卷详情读取超时",
   "alert.docker.network_inspect_timeout": "Docker 网络详情读取超时",
   "alert.docker.operation_failed": "Docker 操作失败",

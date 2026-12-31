@@ -87,6 +87,7 @@ public sealed class EventAlertStore
                 : request.Definition == EventAlertCatalog.DockerNetworkInspectTimeout ? "docker-network-inspect"
                 : request.Definition == EventAlertCatalog.DockerContainerInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerContainerStatsTimeout ||
+                  request.Definition == EventAlertCatalog.DockerImageInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerVolumeInspectTimeout ? request.Definition.ResourceType : null;
             // Steady Docker API samples need only a read. Every potential
             // transition is checked again inside the projection transaction.

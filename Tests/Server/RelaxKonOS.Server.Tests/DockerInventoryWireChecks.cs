@@ -34,10 +34,24 @@ internal static class DockerInventoryWireChecks
                 (network == none), "The network inspection baseline accepted an unexpected identity.");
 
         var targetId = new string('e', 64);
+        var imageId = "sha256:" + targetId;
+        var inspect = DockerResourceProbe.ImageInspect(imageId)!;
+        TestAssert.Assert(inspect.Path == $"images/{imageId}/json", "Wrong image inspection path.");
+        foreach (var invalid in new[] { "repo:latest", targetId, imageId[..^1], imageId.ToUpperInvariant(),
+                     "sha256:" + targetId.ToUpperInvariant(), imageId + "/json", "sha256:" + new string('g', 64) })
+        {
+            try { DockerResourceProbe.ImageInspect(invalid); throw new Exception("Unsafe image target."); }
+            catch (InvalidOperationException) { }
+        }
+        var inspected = new { Id = imageId, Size = 0L, RootFS = new { Type = "layers" } };
+        foreach (var item in new[] { inspected, inspected with { Size = -1 }, inspected with { RootFS = new { Type = "unknown" } } })
+            TestAssert.Assert(inspect.Accepts(JsonSerializer.SerializeToElement(item)) == (item == inspected),
+                "Invalid image inspection baseline.");
         var targeted = new[]
         {
             DockerResourceProbe.ContainerInspect(targetId)!,
             DockerResourceProbe.ContainerStats(targetId)!,
+            inspect,
             DockerResourceProbe.VolumeInspect("probe-vol")!
         };
         foreach (var invalid in new[] { "a", "x/y", "/abc", "ab#c", "a%2fb", "a?b", ".hidden", "ab\n", new string('a', 256) })
@@ -81,7 +95,8 @@ internal static class DockerInventoryWireChecks
         {
             var path = context.Request.Path + context.Request.QueryString;
             calls.Add(context.Request.Method + " " + path);
-            if (path.StartsWith("/v1.47/containers/" + targetId) || path == "/v1.47/volumes/probe-vol")
+            if (path.StartsWith("/v1.47/containers/" + targetId) || path == "/v1.47/volumes/probe-vol" ||
+                path == $"/v1.47/images/{imageId}/json")
             {
                 if (mode == "denied") { context.Response.StatusCode = 403; return; }
                 if (mode == "missing") { context.Response.StatusCode = 404; return; }
@@ -92,6 +107,8 @@ internal static class DockerInventoryWireChecks
                 }
                 var id = mode == "wrong" ? new string('a', 64) : targetId;
                 await context.Response.WriteAsync(mode == "empty" ? "{}" :
+                    path == $"/v1.47/images/{imageId}/json" ?
+                        JsonSerializer.Serialize(inspected with { Id = "sha256:" + id }) :
                     path == $"/v1.47/containers/{targetId}/json" ?
                         JsonSerializer.Serialize(new { Id = id, State = new { Status = "running" } }) :
                     path == $"/v1.47/containers/{targetId}/stats?stream=false&one-shot=true" ?

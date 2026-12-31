@@ -454,15 +454,16 @@ Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查
 - 网络详情另有独立检查开关 `EventAlerts__DockerNetworkInspectProbeEnabled=true`，默认关闭。它只读取本机内置 `none` 网络详情，使用同样的服务身份、15 秒期限与进程核验。已有成功基线后读取超时产生 `docker.network_inspect_timeout`。列表成功不会解除这条告警。内置网络详情恢复不代表全部资源可用。
 <a id="docker-target-probes"></a>
 
-Linux 系统版支持三项独立的本机目标检查，默认均不设置。管理员在共用服务环境文件中指定每项的单个目标后，重启 Core 与 `relaxkonos-docker-watch.service`。只对已明确选定的目标发出固定 GET，无需为此开启资源列表检查。
+Linux 系统版支持四项独立的本机目标检查，默认均不设置。管理员在共用服务环境文件中指定每项的单个目标后，重启 Core 与 `relaxkonos-docker-watch.service`。只对已明确选定的目标发出固定 GET，无需为此开启资源列表检查。
 
 | 设置 | 读取范围 | 成功条件 |
 | --- | --- | --- |
 | `EventAlerts__DockerContainerInspectId` | 容器详情 | 完整 ID 一致，状态非空 |
 | `EventAlerts__DockerContainerStatsId` | 一次容器统计，`stream=false&one-shot=true` | 完整 ID 一致，含有效采样时间、CPU 和内存统计对象 |
+| `EventAlerts__DockerImageInspectId` | 本机镜像详情 `GET /v1.47/images/{id}/json` | 返回同一完整镜像 ID、非负整数大小和类型为 layers 的 RootFS |
 | `EventAlerts__DockerVolumeInspectName` | 命名卷详情 | 名称一致，驱动及范围均为 local |
 
-两种容器目标均须使用 64 位小写十六进制 ID。卷名限 2 至 255 个 ASCII 字母、数字、下划线、点和短线，首字符须为字母或数字。只指定本机 local 卷。检查复用本机身份核验、单次 15 秒期限及跨进程互斥。容器详情响应可能包含敏感环境信息，监测只向事件中心提交健康结果。调用方取消、目标消失、拒绝访问或身份不符都不能解除告警。改变目标会重新建立基线，卷按名称区分。移除设置后需重启两进程停用对应检查。
+镜像目标只接受 `sha256:` 加 64 位小写十六进制的镜像 ID。检查不解析标签，不拉取镜像，也不执行容器。两种容器目标均须使用 64 位小写十六进制 ID。卷名限 2 至 255 个 ASCII 字母、数字、下划线、点和短线，首字符须为字母或数字。只指定本机 local 卷。检查复用本机身份核验、单次 15 秒期限及跨进程互斥。容器和镜像详情响应可能包含敏感环境信息，监测只向事件中心提交健康结果。调用方取消、目标消失、拒绝访问或身份不符都不能解除告警。改变目标会重新建立基线，卷按名称区分。移除设置后需重启两进程停用对应检查。
 
 - Linux 系统版卸载时，桌面 SSH 预览单独列出 Docker 监测服务。服务运行时先于 Core 停止，服务已停止时只列移除注册。卸载器核对管理标记、文件权限、服务账号、启动参数和运行进程。无法证明归属时拒绝卸载。移除监测服务不清理 Docker 引擎、容器、镜像或卷。
 - [事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)使用独立的 DockerEngineAvailability 查询。它复用服务和激活套接字检查，返回必填的服务执行状态（`Inactive`、`Running`、`Suspended`）、启动与单元范围摘要及 systemd 单调时间。暂停采样只供告警使用，不改变服务控制修订。确认整个线程组停止或单元被冻结时，服务仍可能报告 active，但不能据此清除不可用告警。Core 恢复时可补记同一次系统启动内最近一段达到阈值的完整停机。Helper 与 Core 需同时更新。主进程为零且服务和子状态同时为 failed 时可作为告警证据。引擎控制和代理发布仍拒绝该状态，告警查询不提供操作修订。

@@ -38,6 +38,8 @@ internal static class EventAlertCatalog
         EventAlertSeverity.Error, "docker-container-inspect", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerContainerStatsTimeout = new("docker.container_stats_timeout", OperationalEventSource.Docker,
         EventAlertSeverity.Error, "docker-container-stats", RemediationTargetKind.DockerOverview, true);
+    internal static readonly Definition DockerImageInspectTimeout = new("docker.image_inspect_timeout", OperationalEventSource.Docker,
+        EventAlertSeverity.Error, "docker-image-inspect", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerVolumeInspectTimeout = new("docker.volume_inspect_timeout", OperationalEventSource.Docker,
         EventAlertSeverity.Error, "docker-volume-inspect", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerOperationFailed = new("docker.operation_failed", OperationalEventSource.Docker,
@@ -53,7 +55,7 @@ internal static class EventAlertCatalog
         DeploymentOperationFailed, CertificateRenewalFailed, CertificateRenewalExhausted, CertificateExpiringSoon,
         GuardianAgentUnavailable, GuardianWorkloadFailed, GuardianServerRestartFailed, DockerEngineUnavailable, DockerApiTimeout,
         DockerInventoryTimeout, DockerPingTimeout, DockerVersionTimeout, DockerNetworkInspectTimeout,
-        DockerContainerInspectTimeout, DockerContainerStatsTimeout, DockerVolumeInspectTimeout,
+        DockerContainerInspectTimeout, DockerContainerStatsTimeout, DockerImageInspectTimeout, DockerVolumeInspectTimeout,
         DockerOperationFailed, BackupDefinitionFailed, TunnelDisconnected, SourceDegraded];
 
     internal static bool TryGet(string type, out Definition definition)
