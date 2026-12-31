@@ -15,7 +15,7 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.processguardian.display_name";
     private const string HelperKey = "common.problem.privileged_helper_unavailable";
 
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.processguardian"), "Process Guardian", "1.1.4", "🛡",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.processguardian"), "Process Guardian", "1.1.5", "🛡",
         "View and manage workloads supervised by the Guardian Agent",
         [AppPermissions.ServerGuardianRead, AppPermissions.ServerGuardianManage],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Guardian]),
@@ -49,16 +49,20 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
         }
 
         var views = new ProcessGuardianViews(Label);
+        var expired = false;
+        CancellationToken closed = default;
+        bool Current() => !Volatile.Read(ref expired) && !closed.IsCancellationRequested && connection.IsCurrent;
         var model = new ProcessGuardianViewModel(context.Guardian, () => host.CurrentUsername,
             () => connection.Platform == HostPlatformKind.Windows, Label,
             code => IsHelperProblem(code) ? Label(HelperKey) : null,
-            () => connection.IsCurrent && connection.IsController && permissions.IsGranted(AppPermissions.ServerGuardianManage));
+            () => Current() && connection.IsController && permissions.IsGranted(AppPermissions.ServerGuardianManage));
         var window = context.Windows.ShowWindow(Label(TitleKey), views.CreateWorkspace(model),
             new Rect(80, 60, 1240, 700), Manifest.IconGlyph);
+        closed = window.Closed;
         model.OpenApplication = id => context.Activations.Activate(
             RelaxKonOsActivationUris.LaunchApplication(new AppId(id)));
         model.ConfirmWorkloadAsync = async (title, message, confirm) =>
-            await window.ConfirmAsync(title, message, confirm) && !window.Closed.IsCancellationRequested;
+            await window.ConfirmAsync(title, message, confirm) && Current();
         model.SaveWithAdministratorApprovalAsync = definition => host.SaveWithAdministratorApprovalAsync(window, definition);
         model.ShowPrivilegedHelperUnavailableAsync = _ => window.ShowDialogAsync<bool>(
             Label(HelperKey + ".title"), dialog =>
@@ -95,38 +99,48 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
 
         model.ShowLogsAsync = workload =>
         {
+            if (!Current()) return Task.CompletedTask;
             var logs = new GuardianLogWindowViewModel(context.Guardian, workload, Label);
             var logWindow = context.Windows.ShowWindow(logs.Title, views.CreateLogs(logs,
                 () => context.Activations.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.Guardian, workload.Id)),
                 new Rect(170, 120, 800, 520), Manifest.IconGlyph);
-            void RefreshLogs(object? sender, SystemLanguageChangedEventArgs args) => Dispatch(logWindow.Closed, () =>
+            var logClosed = logWindow.Closed;
+            void RefreshLogs(object? sender, SystemLanguageChangedEventArgs args) => Dispatch(logClosed, () =>
             {
                 logWindow.Window.Title = logs.Title;
                 logs.OnLanguageChanged(sender, args);
             });
             language.LanguageChanged += RefreshLogs;
-            logWindow.Closed.Register(() =>
+            var logObservation = connection.ObserveInvalidation(() =>
+                Dispatch(logClosed, () => logWindow.Window.CloseCommand.Execute(null)));
+            logClosed.Register(() =>
             {
+                logObservation.Dispose();
                 language.LanguageChanged -= RefreshLogs;
                 Dispatcher.UIThread.Post(async () => await logs.DisposeAsync());
             });
-            _ = logs.StartAsync();
+            if (!logClosed.IsCancellationRequested) _ = logs.StartAsync();
             return Task.CompletedTask;
         };
 
-        void RefreshWorkspace(object? sender, SystemLanguageChangedEventArgs args) => Dispatch(window.Closed, () =>
+        void RefreshWorkspace(object? sender, SystemLanguageChangedEventArgs args) => Dispatch(closed, () =>
         {
             window.Window.Title = Label(TitleKey);
             model.OnLanguageChanged(sender, args);
         });
         language.LanguageChanged += RefreshWorkspace;
-        var observation = connection.ObserveInvalidation(() => Dispatch(window.Closed, model.RefreshAccess));
-        window.Closed.Register(() =>
+        var observation = connection.ObserveInvalidation(() =>
+        {
+            // Invalidate pending pickers and confirmations before the UI thread handles closure.
+            Volatile.Write(ref expired, true);
+            Dispatch(closed, () => window.Window.CloseCommand.Execute(null));
+        });
+        closed.Register(() =>
         {
             language.LanguageChanged -= RefreshWorkspace;
             observation.Dispose();
         });
-        await model.StartAsync();
+        if (Current()) await model.StartAsync();
 
         void ShowNotice(string key) => context.Windows.ShowWindow(Label(TitleKey),
             new TextBlock { Text = Label(key), Margin = new Thickness(24), TextWrapping = TextWrapping.Wrap },

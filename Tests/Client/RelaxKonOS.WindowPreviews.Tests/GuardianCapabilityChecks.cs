@@ -356,10 +356,11 @@ internal static class GuardianCapabilityChecks
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "guardian-host-memory.json"));
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         using var http = new HttpClient();
-        var factory = new ExternalAppContextFactory(grants, grants, language, settings, null!, auth, null!,
+        ExternalAppContextFactory CreateFactory(IServerGuardian service) => new(grants, grants, language, settings, null!, auth, null!,
             windows, null!, new ExplorerClient(http, auth, memory), new SshDesktopSession(null!, settings), null!,
             null!, null!, null!, null!, memory, null!, null!, null!, null!,
-            guardian: new RelaxKonOS.Client.Apps.ProcessGuardian.ProcessGuardianClient(http, auth));
+            guardian: service);
+        var factory = CreateFactory(new RelaxKonOS.Client.Apps.ProcessGuardian.ProcessGuardianClient(http, auth));
         var manifest = new ApplicationManifest(id, "Process Guardian", "1.0.0", "", "",
             [AppPermissions.ServerGuardianRead, AppPermissions.ServerGuardianManage]);
         var context = factory.Create(manifest);
@@ -391,6 +392,33 @@ internal static class GuardianCapabilityChecks
             throw new InvalidOperationException("Guardian approval survived an account switch.");
         windows.Close(owner.Window);
         Console.WriteLine("PASS Guardian administrator approval dismissed after switching away and back.");
+        var service = DispatchProxy.Create<IServerGuardian, GuardianCapabilityClient>();
+        var app = new ProcessGuardianPackageApp();
+        var package = CreateFactory(service).Create(app.Manifest);
+        app.ActivateAsync(package).GetAwaiter().GetResult();
+        var workspace = windows.Windows.Single();
+        var model = (ProcessGuardianViewModel)((DockPanel)workspace.View.Content!).DataContext!;
+        model.ShowLogsAsync!(new("old", "Worker", "Stopped", "Stopped", null, 0)).GetAwaiter().GetResult();
+        session.NotifyStateChanged();
+        if (windows.Windows.Count != 2) throw new InvalidOperationException("Unchanged session lost Guardian windows.");
+        var picker = new TaskCompletionSource<GuardianBackup?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asked = false;
+        model.OpenBackupAsync = () => picker.Task;
+        model.ConfirmWorkloadAsync = (_, _, _) => { asked = true; return Task.FromResult(true); };
+        var pending = model.RestoreCommand.ExecuteAsync(null);
+        if (pending.IsCompleted) throw new InvalidOperationException("Guardian did not open the restore picker.");
+        session.UserId = Guid.NewGuid();
+        session.NotifyStateChanged();
+        session.UserId = account;
+        session.NotifyStateChanged();
+        picker.SetResult(new([1, 2]));
+        if (!SpinWait.SpinUntil(() =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                return pending.IsCompletedSuccessfully && windows.Windows.Count == 0;
+            }, TimeSpan.FromSeconds(5)) || asked || ((GuardianCapabilityClient)(object)service).Writes != 0)
+            throw new InvalidOperationException("Stale Guardian windows or restore picker survived account change.");
+        Console.WriteLine("PASS Guardian workspace and log windows closed and late picker result discarded after account switch.");
         session.ServiceId = "http://replacement.invalid";
         if (guardian.CurrentUsername is not null)
             throw new InvalidOperationException("Guardian host interactions exposed the replaced session.");

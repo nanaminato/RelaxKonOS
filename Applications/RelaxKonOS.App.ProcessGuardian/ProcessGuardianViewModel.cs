@@ -227,7 +227,8 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
         workload ??= SelectedWorkload;
         if (workload is not null && ShowLogsAsync is not null) await ShowLogsAsync(workload);
     }
-    private bool CanManage() => !IsLoading && (mayManage?.Invoke() ?? true);
+    internal bool HasManagementAccess => mayManage?.Invoke() ?? true;
+    private bool CanManage() => !IsLoading && HasManagementAccess;
     partial void OnSelectedWorkloadChanged(GuardianWorkloadDto? value)
     {
         NotifyActionCommands();

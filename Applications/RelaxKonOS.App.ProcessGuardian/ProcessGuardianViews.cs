@@ -54,8 +54,9 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
                 Title = localize("guardian.backup"), SuggestedFileName = "workload.rkguardian",
                 DefaultExtension = "rkguardian", FileTypeChoices = [format], ShowOverwritePrompt = true
             });
-            if (file == null || !root.IsLoaded) return false;
+            if (file == null || !root.IsLoaded || !vm.HasManagementAccess) return false;
             await using var output = await file.OpenWriteAsync();
+            if (!root.IsLoaded || !vm.HasManagementAccess) return false;
             if (output.CanSeek) output.SetLength(0);
             await output.WriteAsync(backup.Data);
             return true;
@@ -65,7 +66,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             var top = TopLevel.GetTopLevel(root) ?? throw new InvalidOperationException();
             using var file = (await top.StorageProvider.OpenFilePickerAsync(new()
                 { Title = localize("guardian.restore"), FileTypeFilter = [format] })).SingleOrDefault();
-            if (file == null || !root.IsLoaded) return null;
+            if (file == null || !root.IsLoaded || !vm.HasManagementAccess) return null;
             if (!file.Name.EndsWith(".rkguardian", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
             await using var input = await file.OpenReadAsync();
             var data = new byte[GuardianBackup.MaximumBytes + 1];
