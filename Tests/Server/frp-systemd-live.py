@@ -305,8 +305,9 @@ def exercise_login_monitor(sid, definition):
     def restart_core():
         global processes
         old, daemon = processes
-        old.terminate()
-        old.wait(timeout=15)
+        if old.poll() is None:
+            old.terminate()
+            old.wait(timeout=15)
         core = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101,
                                 extra_groups=[], cwd=server, stdout=log, stderr=log)
         processes = (core, daemon)
@@ -329,12 +330,48 @@ def exercise_login_monitor(sid, definition):
                   'authentication failed', 'connect to server error:', 'connection refused')]
         raise AssertionError(('tunnel checkpoint', sequence, row, counts, state(keys[0], 'MainPID') == pids[0]))
 
-    restart_core()
+    watch = 'tunnel-watch'
+    offline = (units/service(watch)).is_file()
+
+    def worker(action):
+        subprocess.run(['systemctl', action, service(watch)], check=True, timeout=20)
+        pid = int(state(watch, 'MainPID'))
+        if action != 'stop':
+            assert pid > 0 and os.stat(f'/proc/{pid}').st_uid == 1101
+            assert Path(f'/proc/{pid}/exe').samefile(server/'RelaxKonOS.Server')
+            assert Path(f'/proc/{pid}/cmdline').read_bytes().split(b'\0')[1:] == [b'tunnel-watch-worker', b'']
+        return pid
+
+    if offline:
+        with Path('/etc/relaxkonos/server.env').open('a') as file:
+            for key, value in env.items():
+                if key.startswith(('Storage__', 'EventAlerts__', 'PrivilegedHelper__SocketPath',
+                                   'Observability__InstanceId', 'Server__Mode')):
+                    assert '\n' not in value
+                    file.write(key + '=' + value + '\n')
+        first = worker('start')
+        time.sleep(12)
+        with sqlite3.connect('file:' + str(server/'data/event-alerts.db') + '?mode=ro', uri=True) as db:
+            assert not db.execute("SELECT 1 FROM event_source_checkpoints WHERE source_name='tunnel'").fetchone()
+        assert int(state(watch, 'MainPID')) == first
+        processes[0].terminate()
+        processes[0].wait(timeout=15)
+        check('non-root FRPC standby stays idle while unconfigured Core holds host ownership')
+    else:
+        restart_core()
     expect(0)
-    check('bound FRPC login baseline after publication, Core restart and protected profile match')
+    check('bound FRPC login baseline after publication with protected profile match')
     subprocess.run(['systemctl', 'stop', service('frps')], check=True, timeout=20)
     try:
         expect(1)
+        if offline:
+            assert processes[0].poll() is not None and processes[1].poll() is None
+            second = worker('restart')
+            assert second != first
+            time.sleep(16)
+            expect(1)
+            restart_core()
+            check('Core offline, FRPC standby recorded failure and restarted without duplicate')
         alert, = [a for a in api('event-alerts/alerts')['items'] if a['type'] == 'tunnel.disconnected']
         assert alert['occurrenceCount'] == 1 and alert['status'].lower() == 'open'
         restart_core()
@@ -357,6 +394,10 @@ def exercise_login_monitor(sid, definition):
     flow(timeout=65)
     assert [state(k, 'MainPID') for k in keys[:2]] == pids[:2]
     check('same FRPC processes reconnected, one alert and recovery, two live flows and no private details')
+    if offline:
+        assert int(state(watch, 'MainPID')) == second
+        assert worker('stop') == 0
+        check('Core took over FRPC recovery, standby retained its PID until explicitly stopped')
     stop()
     check('systemd frp acceptance')
     raise SystemExit(0)
