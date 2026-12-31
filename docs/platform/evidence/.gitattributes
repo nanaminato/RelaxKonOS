@@ -1397,3 +1397,5 @@ p5-995-local.txt -text whitespace=cr-at-eol
 p5-995-purge.txt -text whitespace=cr-at-eol
 p5-995-locks.txt -text whitespace=cr-at-eol
 p5-995-locked-system.txt -text whitespace=cr-at-eol
+p5-995-personal-deployment.txt -text whitespace=cr-at-eol
+p5-995-browser.txt -text whitespace=cr-at-eol

@@ -1,0 +1,9 @@
+PASS WindowsUser loaded synthetic retained deployment with read-only CLI and pipe fixtures
+PASS WindowsUser deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown
+PASS WindowsUser stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations
+PASS WindowsUser same identity, recovered deployment receipt, refused replay and protected remaining data
+PASS WindowsUser colocated deployment catalog, operations and sibling ciphertext unchanged across reinstall and purge
+PASS WindowsUser detached sibling retained through final test purge
+PASS personal deployment test finished
+PASS detached instance and two revisions match original selection, sibling ciphertext and operations unchanged
+PASS personal task exit zero, services, processes, startup, program and data absent
