@@ -1,0 +1,9 @@
+Trial 1
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+Trial 2
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+Trial 3
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
