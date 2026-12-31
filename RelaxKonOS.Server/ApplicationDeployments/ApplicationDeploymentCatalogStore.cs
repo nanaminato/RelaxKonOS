@@ -391,7 +391,12 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         {
             if (_unavailable || _ledger.SecretPublication is not { } ticket) return;
             var settled = _ledger with { SecretPublication = null };
-            secrets.RecoverPublication(ticket, id => id == null ? Stamp(settled) : RetirementStamp(settled, id.Value));
+            var root = Path.GetDirectoryName(_path)!;
+            var files = new Files.PinnedDirectoryReader([root]);
+            var expected = Stamp(_ledger);
+            if (_fileStamp == null || files.Digest(_path, _fileStamp) != expected) throw new InvalidDataException();
+            secrets.RecoverPublication(ticket, root, id => id == null ? Stamp(settled) : RetirementStamp(settled, id.Value));
+            if (files.Digest(_path, _fileStamp) != expected) throw new InvalidDataException();
             Commit(settled);
         }
     }

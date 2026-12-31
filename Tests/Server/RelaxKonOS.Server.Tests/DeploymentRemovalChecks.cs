@@ -392,6 +392,49 @@ internal static class DeploymentRemovalChecks
             var renamed = new RelaxKonOS.Server.Files.PinnedDirectoryReader([roots.Secrets]);
             var identity = renamed.Identify(secretFile);
             if (!interrupt) File.WriteAllBytes(catalogFile, publishedDecision!);
+            // Both sides of the secret rename still have an outstanding decision.
+            var pending = File.ReadAllBytes(catalogFile);
+            var ciphertext = File.ReadAllBytes(secretFile);
+            void RefusePending()
+            {
+                var unsafeCatalog = new ApplicationDeploymentCatalogStore(home, options);
+                _ = new ApplicationDeploymentSecretStore(home, options, keys, unsafeCatalog);
+                Reject(() => unsafeCatalog.RemovalReceipt(id, review.PlanId, scope));
+                Check(File.ReadAllBytes(catalogFile).SequenceEqual(pending)
+                    && File.ReadAllBytes(secretFile).SequenceEqual(ciphertext)
+                    && renamed.Identify(secretFile) == identity);
+            }
+
+            var originalOperations = operations + ".original";
+            File.Move(operations, originalOperations);
+            RefusePending();
+            File.Copy(originalOperations, operations);
+            RefusePending();
+            File.Move(originalOperations, operations, true);
+            File.AppendAllText(operations, " ");
+            RefusePending();
+            File.WriteAllBytes(operations, bytes);
+            if (separate)
+            {
+                var mount = Directory.CreateDirectory(Path.Combine(root, "mounts", id.ToString("N")));
+                var unknown = Path.Combine(mount.FullName, "unknown");
+                File.WriteAllText(unknown, "foreign");
+                RefusePending();
+                Check(File.ReadAllText(unknown) == "foreign");
+                File.Delete(unknown);
+
+                // Preserve the operation file identity, but put both ledgers in a new directory.
+                var prior = root + "-original";
+                Directory.Move(root, prior);
+                Directory.CreateDirectory(root);
+                File.Move(Path.Combine(prior, "operations.json"), operations);
+                File.Copy(Path.Combine(prior, "catalog.json"), catalogFile);
+                RefusePending();
+                File.Move(operations, Path.Combine(prior, "operations.json"));
+                File.Delete(catalogFile);
+                Directory.Delete(root);
+                Directory.Move(prior, root);
+            }
             var reopened = new ApplicationDeploymentCatalogStore(home, options);
             var store = new ApplicationDeploymentSecretStore(home, options, keys, reopened);
             Check(reopened.Find(id) == null && reopened.Find(sibling) != null && !store.Has(id, "TOKEN", 2)
@@ -401,6 +444,7 @@ internal static class DeploymentRemovalChecks
             if (interrupt) RetainedVolumeChecks.Retire(reopened, store,
                 reopened.RemovalReceipt(id, review.PlanId, scope)!, scope, () => new(home, options));
         }
+        Console.WriteLine("PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.");
         Console.WriteLine("PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.");
         Console.WriteLine("PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.");
     }

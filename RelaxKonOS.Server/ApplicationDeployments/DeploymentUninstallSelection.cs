@@ -15,7 +15,13 @@ internal sealed record DeploymentUninstallRoots(string Catalog, string Secrets)
     internal string CatalogDigest => ApplicationDeploymentValidation.Reference(Catalog);
     internal string SecretsDigest => ApplicationDeploymentValidation.Reference(Secrets);
 
-    internal string Fingerprint(Guid id)
+    internal string Fingerprint(Guid id) => Fingerprint(id, pending: false);
+
+    // The catalog and ciphertext are replaced separately. While a decision is
+    // pending, both directories and the operation history must stay unchanged.
+    internal string RetirementContext(Guid id) => Fingerprint(id, pending: true);
+
+    private string Fingerprint(Guid id, bool pending)
     {
         if (Separate && UninstallPlanCoordinator.MayOverlap(Catalog, Secrets, OperatingSystem.IsWindows()))
             throw new InvalidDataException();
@@ -43,8 +49,10 @@ internal sealed record DeploymentUninstallRoots(string Catalog, string Secrets)
         }
         var digest = ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(new
         {
-            catalog, secrets, definitions = Describe(Catalog, "catalog.json"),
-            operations = Describe(Catalog, "operations.json"), inputs = Describe(Secrets, "secrets.json", optional: true)
+            CatalogDigest, SecretsDigest, catalog, secrets,
+            operations = Describe(Catalog, "operations.json"),
+            definitions = pending ? null : Describe(Catalog, "catalog.json"),
+            inputs = pending ? null : Describe(Secrets, "secrets.json", optional: true)
         }));
         if (files.IdentifyDirectory(Catalog) != catalog || files.IdentifyDirectory(Secrets) != secrets)
             throw new InvalidDataException();
@@ -179,17 +187,27 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         var now = DateTimeOffset.UtcNow;
         var next = WithoutInstance(current, new(selection.PlanId, id, now), scope);
         var finish = ApplicationDeploymentSecretStore.PlanRetirement(roots.Secrets, id);
+        var context = finish == null ? null : roots.RetirementContext(id);
         if ((finish == null) != (selection.Ticket == null) || !selection.MatchesRoots(roots) || !approved() ||
             selection.ExpiresAt <= DateTimeOffset.UtcNow) return false;
 
         // No stage file is needed. The committed catalog authorizes a deterministic
         // filter on the ciphertext ledger. A restart can finish either side of its rename.
         starting();
-        stamp = PinnedJsonLedger.Save(path, next with { SecretPublication = selection.Ticket }, Json, stamp);
+        var pending = next with { SecretPublication = selection.Ticket };
+        stamp = PinnedJsonLedger.Save(path, pending, Json, stamp);
         afterDecision?.Invoke();
         if (finish != null)
         {
+            void CheckDecision()
+            {
+                if (roots.RetirementContext(id) != context ||
+                    new PinnedDirectoryReader([root]).Digest(path, stamp) != Stamp(pending))
+                    throw new InvalidDataException();
+            }
+            CheckDecision();
             finish();
+            CheckDecision();
             PinnedJsonLedger.Save(path, next, Json, stamp);
         }
         return true;
@@ -210,17 +228,18 @@ internal sealed partial class ApplicationDeploymentSecretStore
         var files = new PinnedDirectoryReader([_root]);
         return Seal(new(Guid.NewGuid(), files.IdentifyDirectory(_root),
             Hash(JsonSerializer.SerializeToUtf8Bytes(_ledger, Json)), Hash(JsonSerializer.SerializeToUtf8Bytes(next, Json)),
-            catalog, true, id, roots.SecretsDigest, files.Identify(_path)));
+            catalog, true, id, roots.RetirementContext(id), files.Identify(_path)));
     }
 
     internal static Action? PlanRetirement(string root, Guid id) => PlanRetirement(root, id, null);
 
-    private static void FinishRetirement(string root, Publication plan)
+    private static void FinishRetirement(DeploymentUninstallRoots roots, Publication plan)
     {
         if (!plan.Published || plan.Before == null || plan.Retirement is not Guid id || id == Guid.Empty ||
-            plan.RetirementRoot != ApplicationDeploymentValidation.Reference(root) || plan.RetirementFile is not { Length: 64 })
+            plan.RetirementContext != roots.RetirementContext(id) || plan.RetirementFile is not { Length: 64 })
             throw new InvalidDataException();
-        PlanRetirement(root, id, plan)?.Invoke();
+        PlanRetirement(roots.Secrets, id, plan)?.Invoke();
+        if (plan.RetirementContext != roots.RetirementContext(id)) throw new InvalidDataException();
     }
 
     private static Action? PlanRetirement(string root, Guid id, Publication? recovery)
