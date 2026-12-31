@@ -1,0 +1,8 @@
+PASS WindowsSystem duplicate retain and purge refused with original Server PID, health and record unchanged
+PASS WindowsSystem flag retain and purge refused with original Server PID, health and record unchanged
+PASS WindowsSystem linkedHost retain and purge refused with original Server PID, health and record unchanged
+PASS WindowsSystem locked registration purge=False refused at freeze, unchanged running services, records and links
+PASS WindowsSystem locked registration purge=True refused at freeze, unchanged running services, records and links
+PASS WindowsSystem locked retainedIdentity purge=False refused at freeze, unchanged running services, records and links
+PASS WindowsSystem locked retainedIdentity purge=True refused at freeze, unchanged running services, records and links
+PASS WindowsSystem fresh purge without repair cleared services, programs and data
