@@ -279,6 +279,8 @@ Docker 引擎与镜像源变更确认须绑定原登录、事实和动作；`Doc
 - `deployments.BackupRecoveryFlowTest#isolatedDocumentPickerValidatesRegistrationBeforeDescriptorRestore` 检查同名应用 ID 已登记时禁用恢复，移除模拟登记后重新选择，核对定义文件、应用 ID、幂等键与刷新次数。
 - `proxy.ProxyTaskFlowTest#isolatedDocumentPickerRestoresSubscriptionOnlyAfterNewLink` 检查上限大小的文件、空链接禁用、HTTP 链接拒绝和 HTTPS 链接确认，核对请求字节，禁止自动刷新订阅或激活。
 
+三类定义的读写均在工作线程打开文档前、获得流后和传输返回时核对登录实例及取消状态。用 `DefinitionDocumentTest` 验证换号后不打开文档、打开期间离页或换号后关闭流且不开始写入、读完才失效时不进入确认。文件提供程序可能在打开写入流时就截断文件，已发生的截断和已经开始的写入不保证回滚。
+
 这三项使用模拟宿主和合成数据，通过真实系统选择器将文件保存为随机名称。测试后销毁一次性模拟器。
 
 ### Guardian 与订阅的加密定义交接
@@ -290,7 +292,7 @@ dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Debug
 python Tests/Server/encrypted_picker_review.py $serial $avd Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0 subscription guardian
 ```
 
-驱动核对模拟器身份后，通过应用私有目录交接一次性测试授权。宿主仅监听回环地址，模拟器通过 `10.0.2.2` 访问。测试登录、初始任务列表和详情使用模拟数据。导出、恢复、恢复后查询使用实际网关和 Guardian 端点。可按需单独指定 `subscription` 或 `guardian`。
+驱动核对模拟器身份后，通过应用私有目录交接一次性测试授权。宿主仅监听回环地址，模拟器通过 `10.0.2.2` 访问。测试登录、初始任务列表和详情使用模拟数据。导出和恢复走实际客户端网关和各自的服务端处理器。Guardian 另经网关回读恢复后的工作负载。可按需单独指定 `subscription` 或 `guardian`。
 
 Guardian 源 Agent 和空白目标 Agent 共享测试宿主身份、账号绑定及临时外部密钥。密钥只保留在 Windows 测试宿主。
 

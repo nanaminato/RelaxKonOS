@@ -12,6 +12,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.manage.useDefinitionDocument
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import kotlinx.coroutines.*
@@ -53,10 +54,8 @@ internal fun SubscriptionTransfer(model: ProxyViewModel, owner: SessionState.Act
                 try {
                     if (uri == null || !current()) return@launch
                     require(uri.scheme == "content")
-                    withContext(Dispatchers.IO) {
-                        currentCoroutineContext().ensureActive()
-                        requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
-                    }
+                    useDefinitionDocument(
+                        { model.currentLogin(owner) }, { context.contentResolver.openOutputStream(uri, "wt") }) { it.write(data) }
                     if (current()) Toast.makeText(context, R.string.mihomo_backup_saved, Toast.LENGTH_SHORT).show()
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { failed() }
@@ -89,9 +88,8 @@ internal fun SubscriptionTransfer(model: ProxyViewModel, owner: SessionState.Act
             try {
                 if (uri == null || !current()) return@launch
                 require(uri.scheme == "content")
-                val bytes = withContext(Dispatchers.IO) {
-                    requireNotNull(context.contentResolver.openInputStream(uri)).use(::readSubscriptionFile)
-                }
+                val bytes = useDefinitionDocument(
+                    { model.currentLogin(owner) }, { context.contentResolver.openInputStream(uri) }, ::readSubscriptionFile)
                 if (current()) payload = bytes
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { failed() }

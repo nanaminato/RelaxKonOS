@@ -73,7 +73,8 @@ class GuardianViewModel(private val session: AuthSession, private val repository
         val active = value as? SessionState.Active
         if (owner !== active) { actionReview = null; work?.cancel(); reading?.cancel(); selection?.cancel(); observation?.cancel(); logObserver.stop(); owner = active; editing = null; mutable.value = GuardianUiState() }
     } } }
-    private fun current(active: SessionState.Active) = owner === active && session.state.value === active
+    internal fun currentLogin(active: SessionState.Active) = session.state.value === active
+    private fun current(active: SessionState.Active) = owner === active && currentLogin(active)
     fun observe(active: SessionState.Active, visible: Boolean) {
         if (visible && session.state.value === active && owner !== active) load(active)
         observation?.cancel(); observation = null

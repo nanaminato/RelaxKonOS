@@ -165,6 +165,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     }
 
     private val activeSession get() = session.state.value as? SessionState.Active
+    internal fun currentLogin(active: SessionState.Active) = activeSession === active
     private var owner: SessionState.Active? = null
     private var intent: InstallationSubmission? = null
     var handoff by mutableStateOf<ProxyUninstall?>(null)

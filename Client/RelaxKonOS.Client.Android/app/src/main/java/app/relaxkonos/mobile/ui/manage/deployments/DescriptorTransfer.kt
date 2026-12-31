@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.manage.useDefinitionDocument
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.data.BackupRecoveryRepository
@@ -58,10 +59,8 @@ internal fun DescriptorTransfer(owner: SessionState.Active, enabled: Boolean, ex
             if (uri == null || !current() || file.applicationId != exportId) return@rememberLauncherForActivityResult
             perform {
                 require(uri.scheme == "content")
-                withContext(Dispatchers.IO) {
-                    currentCoroutineContext().ensureActive()
-                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(file.bytes()) }
-                }
+                useDefinitionDocument(
+                    { repository.canTransfer(owner) }, { context.contentResolver.openOutputStream(uri, "wt") }) { it.write(file.bytes()) }
                 notice(R.string.descriptor_saved)
             }
         }
@@ -87,9 +86,8 @@ internal fun DescriptorTransfer(owner: SessionState.Active, enabled: Boolean, ex
         if (uri == null || !current()) return@rememberLauncherForActivityResult
         perform {
             require(uri.scheme == "content")
-            val file = withContext(Dispatchers.IO) {
-                requireNotNull(context.contentResolver.openInputStream(uri)).use(::readDescriptorFile)
-            }
+            val file = useDefinitionDocument(
+                { repository.canTransfer(owner) }, { context.contentResolver.openInputStream(uri) }, ::readDescriptorFile)
             if (current()) pending = file
         }
     }

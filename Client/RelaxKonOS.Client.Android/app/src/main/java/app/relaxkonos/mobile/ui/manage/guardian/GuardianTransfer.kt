@@ -11,15 +11,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.ui.manage.useDefinitionDocument
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.GuardianBackupLimit
 import app.relaxkonos.mobile.core.net.GuardianWorkload
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.InputStream
 
 internal fun readGuardianFile(input: InputStream): ByteArray {
@@ -53,10 +51,8 @@ internal fun GuardianRestoreButton(model: GuardianViewModel, owner: SessionState
         scope.launch {
             try {
                 require(uri.scheme == "content")
-                val data = withContext(Dispatchers.IO) {
-                    currentCoroutineContext().ensureActive()
-                    requireNotNull(context.contentResolver.openInputStream(uri)).use(::readGuardianFile)
-                }
+                val data = useDefinitionDocument(
+                    { model.currentLogin(owner) }, { context.contentResolver.openInputStream(uri) }, ::readGuardianFile)
                 if (model.canTransfer(owner)) pending = data
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -103,10 +99,8 @@ internal fun GuardianBackupButton(model: GuardianViewModel, owner: SessionState.
         scope.launch {
             try {
                 require(uri.scheme == "content")
-                withContext(Dispatchers.IO) {
-                    currentCoroutineContext().ensureActive()
-                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(data) }
-                }
+                useDefinitionDocument(
+                    { model.currentLogin(owner) }, { context.contentResolver.openOutputStream(uri, "wt") }) { it.write(data) }
                 if (model.owns(owner)) Toast.makeText(context, R.string.guardian_transfer_exported, Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
