@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Assert-DeploymentSibling','Assert-DetachedDeployment','Get-IndexLength','Test-ReadSharingViolation','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Assert-DeploymentSibling','Assert-DetachedDeployment','Get-NginxLauncherSnapshot','Get-IndexLength','Test-ReadSharingViolation','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -32,6 +32,19 @@ $port = 10001
 $options = @{}
 $root = [IO.Directory]::CreateTempSubdirectory('rk-personal-check-')
 try {
+    $audit = [IO.Directory]::CreateTempSubdirectory('rk-launcher-check-')
+    try {
+        $operations = $audit.CreateSubdirectory('operations')
+        $fixture = Join-Path $operations.FullName 'test.json'
+        [IO.File]::WriteAllText($fixture,'first')
+        [IO.File]::WriteAllText((Join-Path $audit.FullName 'deploy.lock'),'')
+        $baseline = Get-NginxLauncherSnapshot $audit.FullName
+        [IO.File]::WriteAllText($fixture,'other')
+        if ((Get-NginxLauncherSnapshot $audit.FullName) -ceq $baseline) { throw 'Missed launcher drift.' }
+        [IO.File]::WriteAllText((Join-Path $audit.FullName 'component-cleanup.json'),'')
+        Assert-Refused { Get-NginxLauncherSnapshot $audit.FullName } 'Unexpected receipt directory.'
+    } finally { $audit.Delete($true) }
+    Write-Output 'PASS Nginx recovery detects launcher drift and refuses existing component receipts'
     $data = $root.FullName
     $program = Join-Path $data program
     $state = @{installed=$true; installationId=$original[0]; mode='windowsUser'; version='1.0-dev'; installRoot=$program; dataRoot=$data}

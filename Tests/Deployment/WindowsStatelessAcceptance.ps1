@@ -132,7 +132,7 @@ $personalDeployment = $Mode -eq 'windowsUser' -and ($ExerciseDeploymentUninstall
 $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
 $personalTunnel = $Mode -eq 'windowsUser' -and $ExerciseTunnelUninstallOnly
 $personalCertificate = $Mode -eq 'windowsUser' -and $ExerciseCertificateUninstallOnly
-$personalNginx = $Mode -eq 'windowsUser' -and $ExerciseNginxRetentionOnly
+$personalNginx = $Mode -eq 'windowsUser' -and ($ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly)
 $personalRecords = $personalNginx -or $personalCertificate -or $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
     $personalBackup -or ($Mode -eq 'windowsUser' -and ($ExerciseBookmarkUninstallOnly -or $ExerciseGitStorageOnly))
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
@@ -227,6 +227,39 @@ if ((Test-Path -LiteralPath $program) -or (Test-Path -LiteralPath $data) -or
     throw 'Existing installation or startup detected. Refusing acceptance.'
 }
 $stateFile = Join-Path $data 'install-state.json'
+function Get-NginxLauncherSnapshot([string]$Root) {
+    # Only the independent launcher's history can predate this test.
+    $rows = [Collections.Generic.List[string]]::new()
+    foreach ($entry in Get-ChildItem -LiteralPath $Root -Force -ErrorAction Stop) {
+        if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected receipt directory.' }
+        if (!$entry.PSIsContainer -and $entry.Name -ceq 'deploy.lock') {
+            $rows.Add('lock=' + (Get-FileHash -LiteralPath $entry.FullName -ErrorAction Stop).Hash)
+        } elseif ($entry.PSIsContainer -and $entry.Name -ceq 'operations') {
+            $rows.Add('operations')
+            foreach ($file in Get-ChildItem -LiteralPath $entry.FullName -Force -ErrorAction Stop) {
+                if ($file.PSIsContainer -or $file.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw 'Unexpected receipt directory.'
+                }
+                $rows.Add($file.Name + '=' + (Get-FileHash -LiteralPath $file.FullName -ErrorAction Stop).Hash)
+            }
+        } else { throw 'Unexpected receipt directory.' }
+    }
+    $rows.Sort([StringComparer]::Ordinal)
+    return ($rows -join '|')
+}
+$receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
+$receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
+$existingAudit = Test-Path -LiteralPath $receiptRoot
+# The stream test does not read or clear component receipts. Leave existing operation history alone.
+if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly -or $exerciseRecords) -and $existingAudit -and (
+    ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    (!$ExerciseGuardianStream -and !$ExerciseNginxRecoveryOnly -and [IO.Directory]::GetFileSystemEntries($receiptRoot).Length))) { throw 'Unexpected receipt directory.' }
+if ($ExerciseNginxRecoveryOnly -and $existingAudit) {
+    $launcherSnapshot = Get-NginxLauncherSnapshot $receiptRoot
+}
+if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
+    throw 'The cleanup retry requires a clean VM without existing external receipts.'
+}
 $outside = Join-Path $PSScriptRoot ('independent-' + [guid]::NewGuid().ToString('N'))
 [IO.File]::WriteAllText($outside,'independent')
 $marker = Join-Path $data 'server\acceptance-marker'
@@ -235,16 +268,6 @@ $listener.Start()
 $port = $listener.LocalEndpoint.Port
 $listener.Stop()
 $options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data; NonInteractive=$true}
-$receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
-$receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
-$existingAudit = Test-Path -LiteralPath $receiptRoot
-# The stream test does not read or clear component receipts. Leave existing operation history alone.
-if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly -or $exerciseRecords) -and $existingAudit -and (
-    ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-    (!$ExerciseGuardianStream -and [IO.Directory]::GetFileSystemEntries($receiptRoot).Length))) { throw 'Unexpected receipt directory.' }
-if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
-    throw 'The cleanup retry requires a clean VM without existing external receipts.'
-}
 function Read-Record { return ([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json) }
 function Assert-Health {
     if ($useHttps) {
@@ -2211,7 +2234,7 @@ function Test-ManagedNginxUninstall {
         }
     }
     Connect-NginxTest
-    if ($ExerciseNginxRetentionOnly) {
+    if ($ExerciseNginxRetentionOnly -or $personalNginx) {
         $storage = Split-Path -Parent $nginx
         if ((Test-Path -LiteralPath $storage) -or (Invoke-BookmarkTest 'webservers/nginx/retained' '' 200 GET) -cne '[]' -or
             (Test-Path -LiteralPath $storage)) { throw 'Expected empty inventory without creating managed storage.' }
@@ -2292,6 +2315,146 @@ function Test-ManagedNginxUninstall {
         if ($receipt.id -ne $id -or $receipt.revision -cne $witness.Tree.Revision -or $receipt.planId -cne $accepted.planId -or
             (Invoke-BookmarkTest $api '' 200 GET) -cne '[]') { throw 'Missing Nginx removal receipt.' }
     }
+    function Test-RetainedInterruption {
+        $journal = Join-Path (Split-Path -Parent $retained) ('nginx-removing-' + $id.ToString('N') + '.json')
+        $record = Join-Path $retained '.helper-retained.json'
+        Add-Type -TypeDefinition @'
+using Microsoft.Win32.SafeHandles;
+using System.Runtime.InteropServices;
+public static class RetainedTreeLock {
+    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, System.IntPtr sa,
+        uint disposition, uint flags, System.IntPtr template);
+    public static SafeFileHandle Open(string path, bool personal) {
+        // FILE_READ_ATTRIBUTES alone does not participate in Windows share checks.
+        var held = CreateFileW(path, 0x80000000, 3, System.IntPtr.Zero, 3, 0x02200000, System.IntPtr.Zero);
+        // The ordinary owner has no DELETE permission. Only the elevated
+        // removal and its exact partial receipt can prove the conflict there.
+        if (held.IsInvalid || personal) return held;
+        using (var probe = CreateFileW(path, 0x10080, 3, System.IntPtr.Zero, 3, 0x02200000, System.IntPtr.Zero)) {
+            var error = Marshal.GetLastWin32Error();
+            if (!probe.IsInvalid || error != 32) {
+                held.Dispose();
+                throw new System.InvalidOperationException("Expected a deletion sharing violation.");
+            }
+        }
+        return held;
+    }
+}
+'@
+        function Invoke-RetainedInterruption([string]$lockedPath, [hashtable]$choice) {
+            $expectedCode = 'uninstall.system_nginx_removal_uncertain'
+            if ($personalNginx) {
+                $expectedCode = 'uninstall.user_nginx_removal_uncertain'
+                $beforeLock = Get-PersonalRecordProcess
+                $null = $beforeLock.Handle
+                $helperId = (Get-CimInstance Win32_Service -Filter "Name='$($services[0])'").ProcessId
+                if (!$helperId) { throw 'Missing personal Helper before Nginx lock.' }
+            }
+            $held = [RetainedTreeLock]::Open($lockedPath, $personalNginx)
+            if ($held.IsInvalid) { throw 'Expected a non-deleting test handle.' }
+            $records = [Collections.Generic.List[string]]::new()
+            $failure = $null
+            try {
+                & $uninstall @options @choice -ExpectedInstallationId $original[0] | ForEach-Object {
+                    if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
+                }
+            } catch { $failure = $_ } finally { $held.Dispose() }
+            if ($failure.Exception.Message -cne 'Business removal failed. Check the execution and record receipts.' -or
+                $records.Count -ne 1) {
+                if ($failure) { throw $failure }
+                throw 'Missing interrupted removal receipt.'
+            }
+            $failed = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+            if ($failed.succeeded -or !$failed.recoveryMaterialPreserved -or $failed.failed.Count -ne 1 -or
+                $failed.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
+                $failed.failed[0].targetId -cne ('webserver.nginx-retained.' + $id.ToString('N')) -or
+                $failed.failed[0].errorCode -cne $expectedCode -or
+                (!$personalNginx -and ($failed.notExecuted.targetId -join ',') -cne 'executor.guardian,platform.binaries') -or
+                (Test-Path "$program\uninstall-retry.dpapi") -or !(Test-Path -LiteralPath $journal)) {
+                throw 'Interrupted removal boundary not preserved.'
+            }
+            if ($personalNginx) {
+                Assert-PersonalBusinessStop $failed $beforeLock $helperId
+                . (Join-Path $program 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
+                Start-PersonalServer $program $data
+            } else {
+                foreach ($name in $services) {
+                    if ((Get-Service -Name $name).Status -ne 'Stopped') { throw 'Expected stopped service registrations.' }
+                }
+                foreach ($name in $services) { Start-Service -Name $name }
+            }
+            for ($i=0; $i -lt 60; $i++) {
+                try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
+            }
+            Assert-Health
+            Assert-NginxIdentity
+            Connect-NginxTest
+            Assert-Blocked $choice $denied
+            if ($personalNginx) {
+                $core = Get-PersonalRecordProcess
+                $PSNativeCommandUseErrorActionPreference = $false
+                $probe = @(& $core.Path 'check-data-purge' (Join-Path $data 'server') 2>$null)
+                if ($LASTEXITCODE -ne 66 -or $probe.Count -ne 1 -or
+                    $probe[0] -cne 'purge-blocked unresolved=webserver.nginx') {
+                    throw 'Pending personal Nginx journal did not block purge.'
+                }
+            }
+        }
+        function Get-RetainedRetry([bool]$committed) {
+            $inventory = @(Invoke-BookmarkTest $api '' 200 GET | ConvertFrom-Json)
+            $recovery = $inventory[0].recovery
+            if ($inventory.Count -ne 1 -or $inventory[0].id -ne $id -or
+                $recovery.originalPlanId -cne $accepted.planId -or $recovery.receiptCommitted -ne $committed -or
+                $recovery.digest -cnotmatch '\A[A-F0-9]{64}\z') { throw 'Unexpected recovery scope.' }
+            if ($committed) {
+                $done = Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 200 GET | ConvertFrom-Json
+                if ($done.id -ne $id -or $done.revision -cne $witness.Tree.Revision) { throw 'Missing committed receipt.' }
+            } else { Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 404 GET }
+            $next = Request-RetainedGrant
+            if ($next.planId -ceq $accepted.planId -or $next.authorizationId -ceq $accepted.authorizationId) {
+                throw 'Recovery must require a fresh grant.'
+            }
+            if ($next.authorizationId -ceq $flags.NginxRetentionAuthorization) { throw 'Reused recovery grant.' }
+            $flags.NginxRetentionAuthorization = $next.authorizationId
+        }
+
+        Invoke-RetainedInterruption (Join-Path $retained 'logs') $flags
+        if ((Test-Path -LiteralPath $sample) -or !(Test-Path -LiteralPath $record)) { throw 'Wrong partial state.' }
+        Get-RetainedRetry $false
+        if ($personalNginx) {
+            Write-Output 'PASS WindowsUser partial Nginx removal kept the witness, original Helper and pending journal, refused replay and purge'
+        } else {
+            $added = Join-Path $retained 'new-after-interruption.txt'
+            [IO.File]::WriteAllText($added, $marker)
+            try {
+                Assert-Blocked $flags $denied
+                if ([IO.File]::ReadAllText($added) -cne $marker) { throw 'New file changed.' }
+            } finally { [IO.File]::Delete($added) }
+            Write-Output 'PASS WindowsSystem interrupted Nginx directory removal preserved evidence, rejected old grant and protected newly added file'
+        }
+        Invoke-RetainedInterruption $retained $flags
+        if (!(Test-Path -LiteralPath $retained) -or (Get-ChildItem -LiteralPath $retained -Force)) { throw 'Expected empty original root.' }
+        Get-RetainedRetry $false
+        if ($personalNginx) {
+            Write-Output 'PASS WindowsUser original empty root retained, original plan uncommitted, refused replay and purge'
+        } else {
+            $aside = Join-Path $PSScriptRoot 'empty-original'
+            [IO.Directory]::Move($retained,$aside)
+            try {
+                [IO.Directory]::CreateDirectory($retained) | Out-Null
+                Assert-Blocked $flags $denied
+                if (!(Test-Path -LiteralPath $retained)) { throw 'Replacement directory removed.' }
+                [IO.Directory]::Delete($retained, $false)
+            } finally { [IO.Directory]::Move($aside,$retained) }
+            Write-Output 'PASS WindowsSystem empty Nginx root recovery refused same-name replacement and original plan remained uncommitted'
+        }
+        Invoke-RetainedInterruption $journal $flags
+        if (Test-Path -LiteralPath $retained) { throw 'Directory retained after receipt commit.' }
+        Get-RetainedRetry $true
+        if (!$personalNginx) { Check-PurgeRefused }
+        Write-Output "PASS $modeLabel journal lock preserved original Nginx receipt, refused replay and blocked purge before reconciliation"
+    }
     Assert-NginxOperation $operation
     if ($personalNginx) {
         # The owner has read access to configuration, but no data access to site files.
@@ -2351,6 +2514,7 @@ function Test-ManagedNginxUninstall {
         } finally { if ($locked) { $locked.Dispose() } }
         for ($attempt=0; $attempt -lt 60 -and (Test-ReadSharingViolation $sample); $attempt++) { Start-Sleep -Milliseconds 500 }
         if (Test-ReadSharingViolation $sample) { throw 'Configuration still locked.' }
+        if ($ExerciseNginxRecoveryOnly) { Test-RetainedInterruption }
         $result = Invoke-Removal $flags
         Assert-PersonalRecordRemoval $result $false @(('webserver.nginx-retained.' + $id.ToString('N')))
         if ($result.completed[3].stage -cne 'ProcessExplicitBusinessData') { throw 'Wrong personal Nginx stage.' }
@@ -3138,112 +3302,7 @@ WHERE certificate_id=@id AND NOT EXISTS (SELECT 1 FROM certificate_renewal_attem
         Write-Output 'PASS WindowsSystem Nginx preflight blocked readable file and witness without delete sharing, same approval accepted after release, service processes unchanged'
         Check-Site $retained $false
         Write-Output 'PASS WindowsSystem rejected unconfirmed, altered and revoked Nginx plans and blocked equal-length drift and locked contents before stop'
-        if ($ExerciseNginxRecoveryOnly) {
-            $journal = Join-Path (Split-Path -Parent $retained) ('nginx-removing-' + $id.ToString('N') + '.json')
-            $record = Join-Path $retained '.helper-retained.json'
-            Add-Type -TypeDefinition @'
-using Microsoft.Win32.SafeHandles;
-using System.Runtime.InteropServices;
-public static class RetainedTreeLock {
-    [DllImport("kernel32.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
-    private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, System.IntPtr sa,
-        uint disposition, uint flags, System.IntPtr template);
-    public static SafeFileHandle Open(string path) {
-        // FILE_READ_ATTRIBUTES alone does not participate in Windows share checks.
-        var held = CreateFileW(path, 0x80000000, 3, System.IntPtr.Zero, 3, 0x02200000, System.IntPtr.Zero);
-        if (held.IsInvalid) return held;
-        using (var probe = CreateFileW(path, 0x10080, 3, System.IntPtr.Zero, 3, 0x02200000, System.IntPtr.Zero)) {
-            var error = Marshal.GetLastWin32Error();
-            if (!probe.IsInvalid || error != 32) {
-                held.Dispose();
-                throw new System.InvalidOperationException("Expected a deletion sharing violation.");
-            }
-        }
-        return held;
-    }
-}
-'@
-            function Invoke-RetainedInterruption([string]$lockedPath, [hashtable]$choice) {
-                $held = [RetainedTreeLock]::Open($lockedPath)
-                if ($held.IsInvalid) { throw 'Expected a non-deleting test handle.' }
-                $records = [Collections.Generic.List[string]]::new()
-                $failure = $null
-                try {
-                    & $uninstall @options @choice -ExpectedInstallationId $original[0] | ForEach-Object {
-                        if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
-                    }
-                } catch { $failure = $_ } finally { $held.Dispose() }
-                if ($failure.Exception.Message -cne 'Business removal failed. Check the execution and record receipts.' -or
-                    $records.Count -ne 1) {
-                    if ($failure) { throw $failure }
-                    throw 'Missing interrupted removal receipt.'
-                }
-                $failed = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-                if ($failed.succeeded -or !$failed.recoveryMaterialPreserved -or $failed.failed.Count -ne 1 -or
-                    $failed.failed[0].stage -cne 'ProcessExplicitBusinessData' -or
-                    $failed.failed[0].targetId -cne ('webserver.nginx-retained.' + $id.ToString('N')) -or
-                    $failed.failed[0].errorCode -cne 'uninstall.system_nginx_removal_uncertain' -or
-                    ($failed.notExecuted.targetId -join ',') -cne 'executor.guardian,platform.binaries' -or
-                    (Test-Path "$program\uninstall-retry.dpapi") -or !(Test-Path -LiteralPath $journal)) {
-                    throw 'Interrupted removal boundary not preserved.'
-                }
-                foreach ($name in $services) {
-                    if ((Get-Service -Name $name).Status -ne 'Stopped') { throw 'Expected stopped service registrations.' }
-                }
-                foreach ($name in $services) { Start-Service -Name $name }
-                for ($i=0; $i -lt 60; $i++) {
-                    try { Assert-Health; break } catch { Start-Sleep -Milliseconds 500 }
-                }
-                Assert-Health
-                Assert-NginxIdentity
-                Connect-NginxTest
-                Assert-Blocked $choice $denied
-            }
-            function Get-RetainedRetry([bool]$committed) {
-                $inventory = @(Invoke-BookmarkTest $api '' 200 GET | ConvertFrom-Json)
-                $recovery = $inventory[0].recovery
-                if ($inventory.Count -ne 1 -or $inventory[0].id -ne $id -or
-                    $recovery.originalPlanId -cne $accepted.planId -or $recovery.receiptCommitted -ne $committed -or
-                    $recovery.digest -cnotmatch '\A[A-F0-9]{64}\z') { throw 'Unexpected recovery scope.' }
-                if ($committed) {
-                    $done = Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 200 GET | ConvertFrom-Json
-                    if ($done.id -ne $id -or $done.revision -cne $witness.Tree.Revision) { throw 'Missing committed receipt.' }
-                } else { Invoke-BookmarkTest "$api/uninstall/receipts/$($accepted.planId)" '' 404 GET }
-                $next = Request-RetainedGrant
-                if ($next.planId -ceq $accepted.planId -or $next.authorizationId -ceq $accepted.authorizationId) {
-                    throw 'Recovery must require a fresh grant.'
-                }
-                return @{NginxRetentionAuthorization=$next.authorizationId}
-            }
-
-            Invoke-RetainedInterruption (Join-Path $retained 'logs') $flags
-            if ((Test-Path -LiteralPath $sample) -or !(Test-Path -LiteralPath $record)) { throw 'Wrong partial state.' }
-            $flags = Get-RetainedRetry $false
-            $added = Join-Path $retained 'new-after-interruption.txt'
-            [IO.File]::WriteAllText($added, $marker)
-            try {
-                Assert-Blocked $flags $denied
-                if ([IO.File]::ReadAllText($added) -cne $marker) { throw 'New file changed.' }
-            } finally { [IO.File]::Delete($added) }
-            Write-Output 'PASS WindowsSystem interrupted Nginx directory removal preserved evidence, rejected old grant and protected newly added file'
-            Invoke-RetainedInterruption $retained $flags
-            if (!(Test-Path -LiteralPath $retained) -or (Get-ChildItem -LiteralPath $retained -Force)) { throw 'Expected empty original root.' }
-            $flags = Get-RetainedRetry $false
-            $aside = Join-Path $PSScriptRoot 'empty-original'
-            [IO.Directory]::Move($retained,$aside)
-            try {
-                [IO.Directory]::CreateDirectory($retained) | Out-Null
-                Assert-Blocked $flags $denied
-                if (!(Test-Path -LiteralPath $retained)) { throw 'Replacement directory removed.' }
-                [IO.Directory]::Delete($retained, $false)
-            } finally { [IO.Directory]::Move($aside,$retained) }
-            Write-Output 'PASS WindowsSystem empty Nginx root recovery refused same-name replacement and original plan remained uncommitted'
-            Invoke-RetainedInterruption $journal $flags
-            if (Test-Path -LiteralPath $retained) { throw 'Directory retained after receipt commit.' }
-            $flags = Get-RetainedRetry $true
-            Check-PurgeRefused
-            Write-Output 'PASS WindowsSystem journal lock preserved original Nginx receipt, refused replay and blocked purge before reconciliation'
-        }
+        if ($ExerciseNginxRecoveryOnly) { Test-RetainedInterruption }
         if ($nginxClient) {
             $child = $null
             if ($ExerciseNginxAndroidOnly) {
@@ -3299,6 +3358,7 @@ public static class RetainedTreeLock {
         if ($stage.Count -ne 1 -or $stage[0].targetId -cne ('webserver.nginx-retained.' + $id.ToString('N')) -or
             (Test-Path -LiteralPath $retained)) { throw 'Wrong retained deletion.' }
         if ($ExerciseNginxRecoveryOnly) {
+            $journal = Join-Path (Split-Path -Parent $retained) ('nginx-removing-' + $id.ToString('N') + '.json')
             if (Test-Path -LiteralPath $journal) { throw 'Recovery record remained.' }
             Write-Output 'PASS WindowsSystem stage six reconciled the committed Nginx receipt and cleared only the pending journal'
         } else { Write-Output 'PASS WindowsSystem only approved retained Nginx tree removed by stage six' }
@@ -5615,6 +5675,10 @@ if ($exerciseRecords) {
             if (!$personalNginx) {
                 Remove-Item -LiteralPath (Join-Path $receiptRoot 'component-cleanup.json')
                 if (!$existingAudit) { [IO.Directory]::Delete($receiptRoot, $false) }
+            }
+            if ($ExerciseNginxRecoveryOnly -and $existingAudit) {
+                if ($launcherSnapshot -cne (Get-NginxLauncherSnapshot $receiptRoot)) { throw 'Launcher history changed.' }
+                Write-Output "PASS $modeLabel existing launcher history unchanged after Nginx recovery"
             }
             Remove-Item -LiteralPath $outside
             return
