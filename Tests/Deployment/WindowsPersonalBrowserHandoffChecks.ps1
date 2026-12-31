@@ -53,7 +53,8 @@ function Get-RemovalRevision { return $revision }
 function Stop-PlatformWrites {
     try {
         if ($WindowsPowerShell) {
-            & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command {
+            # Use a process-local policy for the trusted local runtime script on a fresh VM.
+            & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command {
                 param($runtimeScript,$program,$data)
                 $ErrorActionPreference = 'Stop'
                 . $runtimeScript
@@ -175,7 +176,13 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
             if ($_.Exception.Message -cne 'Fixture data scope changed.' -or $driver.ExitCode -ne 66) { throw }
         }
     } else {
-        $lines = @(Invoke-RemovalPlan $driver)
+        try { $lines = @(Invoke-RemovalPlan $driver) }
+        catch {
+            if ($_.Exception.Message -ceq 'Uninstall coordinator closed output (plan).' -and $driver.WaitForExit(5000)) {
+                throw "Coordinator exited before the plan with status $($driver.ExitCode)."
+            }
+            throw
+        }
     }
     if ($lines.Count -ne 1 -or $lines[0] -cnotlike 'uninstall-execution *' -or $lines[0] -cmatch '(bkm|hst|bdf)-') {
         throw 'Unexpected removal response.'
