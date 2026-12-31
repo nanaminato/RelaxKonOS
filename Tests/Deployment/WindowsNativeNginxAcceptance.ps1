@@ -41,8 +41,10 @@ function Test-NativeNginxEdits([string]$Instance, [bool]$Online, [int]$Capacity 
     if (Test-Path -LiteralPath $recovery) { throw 'Existing Nginx journal.' }
     $policy = "$homePath\conf\relaxkonos-publish.json"
     $endpoint = "$native/$Instance/sites"
-    $ip = if ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::IPv6Loopback } else { [Net.IPAddress]::Loopback }
-    $hostLiteral = if ($ExerciseNativeNginxIPv6) { '[::1]' } else { '127.0.0.1' }
+    $ip = if ($NativeNginxPrivateAddress) { [Net.IPAddress]::Parse($NativeNginxPrivateAddress) }
+        elseif ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::IPv6Loopback } else { [Net.IPAddress]::Loopback }
+    $v6 = $ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetworkV6
+    $hostLiteral = if ($v6) { "[$ip]" } else { $ip.ToString() }
     $rules = @{ ListenAddress=$ip.ToString(); First='first.example.test'; Second='second.example.test'; DefaultHost='fallback.example.test'
         Port=18280; AlternatePort=18281; AllowNamePort=$true; ExecutableSha256=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() }
     $original = @'
@@ -186,6 +188,19 @@ public static class NginxTlsFixture
                 if ([Text.Encoding]::ASCII.GetString($response.RawContentStream.ToArray()) -cne $body) { throw 'Unexpected live binding.' }
             }
         }
+    }
+    function Confirm-PrivateRoutes([string]$Stage) {
+        if (!$NativeNginxPrivateAddress) { return }
+        $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $rules.Port,$rules.AlternatePort)
+        if (@($listeners | Where-Object { $_.LocalAddress -cne $rules.ListenAddress }).Count -or
+            @($listeners.LocalPort | Sort-Object -Unique).Count -ne 2) { throw 'Unexpected private socket.' }
+        if ($VerifyNativeNginxPeer) {
+            # Only public certificate digests go to the peer, over the operator's SSH channel.
+            [Console]::WriteLine("PEER $Stage $($leaves.ControlSha256) $($leaves.SiteSha256) $($leaves.AlternateSha256)")
+            [Console]::Out.Flush()
+            if ([Console]::ReadLine() -cne "checked $Stage") { throw 'Private peer failed.' }
+        }
+        Write-Output "PASS private TLS $Stage, two exact listeners, peer=$([bool]$VerifyNativeNginxPeer)"
     }
     function Get-WorkerGeneration {
         $workers = @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe' AND ParentProcessId=$($running.Id)" |
@@ -756,7 +771,7 @@ public static class RecycledNginxFixture
             [IO.File]::WriteAllText($reloadPolicy, ($markers | ConvertTo-Json -Compress))
         }
         if (!$Capacity) {
-            $other = if ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::Loopback } else { [Net.IPAddress]::IPv6Loopback }
+            $other = if ($v6) { [Net.IPAddress]::Loopback } else { [Net.IPAddress]::IPv6Loopback }
             $different = $rules.Clone()
             $different.ListenAddress = $other.ToString()
             try {
@@ -934,6 +949,7 @@ public static class RecycledNginxFixture
             $option = if ($tlsMode) { ' ssl' } else { '' }
             $move = $renamed.Replace("18280$option; server_name $($rules.Second)", "18281$option; server_name $($rules.Second)")
             if ($workerCount -eq 3) { Test-PartialWorkerChange }
+            Confirm-PrivateRoutes initial
             $staleWorker = New-Review $rules.Second
             $prior = Get-WorkerGeneration
             & $exe @arguments -s reload
@@ -974,6 +990,7 @@ public static class RecycledNginxFixture
             Confirm-LiveEdit (New-Review '' 18281) $move $rules.Second $rules.AlternatePort
             Confirm-LiveEdit (New-Review $rules.First $rules.Port) $original $rules.First $rules.Port
             Confirm-LiveEdit (New-Review $rules.Second $rules.AlternatePort) $move $rules.Second $rules.AlternatePort
+            Confirm-PrivateRoutes moved
             Write-Output 'PASS joint name and port changes both directions in one review per publication'
             if ($tlsMode) {
                 Write-Output 'PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit'
@@ -996,7 +1013,9 @@ public static class RecycledNginxFixture
                 Write-Output 'PASS absent grant, duplicate pin, wrong slot, field, path and swapped inactive key denied without reload'
                 $rotated = $move.Replace('/tls/site.', '/tls/alternate.')
                 Confirm-LiveEdit (New-CertificateReview 'alternate') $rotated $rules.Second $rules.AlternatePort 'alternate'
+                Confirm-PrivateRoutes alternate
                 Confirm-LiveEdit (New-CertificateReview 'primary') $move $rules.Second $rules.AlternatePort
+                Confirm-PrivateRoutes restored
                 Write-Output 'PASS primary to alternate to primary, six pinned SNI handshakes after each switch'
             }
             return

@@ -23,6 +23,8 @@ param(
     [switch]$ExerciseNativeNginxWrites,
     [switch]$ExerciseNativeNginxIPv6,
     [switch]$ExerciseNativeNginxPrivateStopped,
+    [string]$NativeNginxPrivateAddress,
+    [switch]$VerifyNativeNginxPeer,
     [switch]$ExerciseNativeNginxTls,
     [switch]$ExerciseNativeNginxWorkers,
     [switch]$ExerciseNativeNginxCapacity,
@@ -84,6 +86,25 @@ if ($ExerciseNativeNginxCapacity -and (!$ExerciseNativeNginxWrites -or !$Exercis
     throw 'Use the dedicated administrator HTTP edit fixture for worker capacity.'
 }
 if ($ExerciseNativeNginxWorkers -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement)) { throw 'Multi-worker testing requires the administrator edit fixture.' }
+if ($VerifyNativeNginxPeer -and (!$NativeNginxPrivateAddress -or ![Console]::IsInputRedirected -or ![Console]::IsOutputRedirected)) {
+    throw 'Use the dedicated private TLS peer driver.'
+}
+if ($PSBoundParameters.ContainsKey('NativeNginxPrivateAddress')) {
+    if (!$ExerciseNativeNginxWrites -or !$ExerciseManagement -or !$ExerciseNativeNginxTls -or
+        $ExerciseNativeNginxPrivateStopped -or $ExerciseNativeNginxIPv6 -or $ExerciseNativeNginxRecovery -or
+        $ExerciseNativeNginxCapacity -or $ConfirmNativePurgeAndReinstall) {
+        throw 'Use a dedicated private TLS fixture, without interruption or purge.'
+    }
+    $literal = [Net.IPAddress]::Parse($NativeNginxPrivateAddress)
+    $bytes = $literal.GetAddressBytes()
+    $permitted = if ($bytes.Length -eq 4) {
+        $bytes[0] -eq 10 -or ($bytes[0] -eq 172 -and $bytes[1] -in 16..31) -or ($bytes[0] -eq 192 -and $bytes[1] -eq 168)
+    } else { $bytes[0] -eq 0xfd -and !$VerifyNativeNginxPeer }
+    if (!$permitted -or $literal.ToString() -cne $NativeNginxPrivateAddress -or
+        @(Get-NetIPAddress -IPAddress $NativeNginxPrivateAddress -AddressState Preferred -ErrorAction Stop).Count -ne 1) {
+        throw 'Expected one assigned, canonical private address.'
+    }
+}
 if ($ExerciseNativeNginxPrivateStopped -and (!$ExerciseNativeNginxWrites -or !$ExerciseManagement -or
     $ExerciseNativeNginxRecovery -or $ExerciseNativeNginxCapacity -or $ExerciseNativeNginxMasterReuse -or $ExerciseNativeNginxPidReuse)) {
     throw 'Private stopped checks require the administrator edit fixture without interruption or capacity checks.'
@@ -91,7 +112,7 @@ if ($ExerciseNativeNginxPrivateStopped -and (!$ExerciseNativeNginxWrites -or !$E
 if ($ExerciseNativeNginxIPv6 -and !$ExerciseNativeNginxWrites) { throw 'IPv6 checks require the native write fixture.' }
 if ($ExerciseNativeNginxTls -and !$ExerciseNativeNginxWrites) { throw 'TLS checks require the native write fixture.' }
 if ($ExerciseNativeNginxWrites -and (!$NativeNginxArchive -or ($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxIPv6','ExerciseNativeNginxPrivateStopped','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxCapacity','ExerciseNativeNginxRecovery','ExerciseNativeNginxPidReuse','ExerciseNativeNginxMasterReuse','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
+    $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseNativeNginxWrites','ExerciseNativeNginxIPv6','ExerciseNativeNginxPrivateStopped','NativeNginxPrivateAddress','VerifyNativeNginxPeer','ExerciseNativeNginxTls','ExerciseNativeNginxWorkers','ExerciseNativeNginxCapacity','ExerciseNativeNginxRecovery','ExerciseNativeNginxPidReuse','ExerciseNativeNginxMasterReuse','PurgeWithLiveNginx','NativeNginxArchive','ExerciseManagement','ConfirmNativePurgeAndReinstall','BundlePath'
 }))) { throw 'Use a separate system Nginx edit fixture.' }
 if ($ExerciseFirewallObservation -and ($PSBoundParameters.Keys | Where-Object {
     $_ -notin 'ExpectedInstallationId','ConfirmMachineChanges','ExerciseFirewallObservation'
