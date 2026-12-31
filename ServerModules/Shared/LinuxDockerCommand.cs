@@ -2,7 +2,7 @@ using System.Diagnostics;
 
 namespace RelaxKonOS.ServerModule;
 
-// Linked into the collectible Git and Docker assemblies. The host supplies
+// Linked into Core and the collectible Git and Docker assemblies. The host supplies
 // the directory and retains its own lease until process cleanup completes.
 internal static class LinuxDockerCommand
 {
@@ -11,12 +11,15 @@ internal static class LinuxDockerCommand
         // Keep the shared lock across exec, including after a Core crash. The
         // trailing /. requires an existing directory. No command text comes
         // from the request. Do not launch Docker on EOF before admission.
+        var executable = start.FileName;
+        if (string.IsNullOrWhiteSpace(executable) || executable[0] == '-' || start.ArgumentList.Count != 0)
+            throw new ArgumentException("Expected a command path before its arguments.", nameof(start));
         start.FileName = "/usr/bin/flock";
         start.RedirectStandardInput = true;
         start.Environment.Remove("BASH_ENV");
         start.Environment.Remove("ENV");
         foreach (var part in new[] { "--shared", "--nonblock", "--no-fork", nativeWriteDirectory + "/.",
-            "/bin/sh", "-c", """printf R && IFS= read -r go && [ "$go" = go ] && exec docker "$@" """, "engine-write" })
+            "/bin/sh", "-c", """printf R && IFS= read -r go && [ "$go" = go ] && exec "$@" """, "engine-write", executable })
             start.ArgumentList.Add(part);
     }
 

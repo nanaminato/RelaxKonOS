@@ -19,7 +19,7 @@ public sealed partial class DockerCliEngineService
             throw new DockerReadException("docker.validation_failed");
         async Task<string> Observe(string[] args)
         {
-            var result = await RunAsync(args, cancellationToken);
+            var result = await RunAsync(writing: false, args, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!result.Success) throw new DockerReadException(ToProblemCode(result));
             return result.Output;

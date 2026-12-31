@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.ServerModule;
 using System.ComponentModel;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Docker;
@@ -19,7 +21,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         var selected = Environment.GetEnvironmentVariable("DOCKER_HOST");
         if (string.IsNullOrEmpty(selected) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_CONTEXT")))
         {
-            var context = await RunAsync(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], ct, CommandTimeout.Status);
+            var context = await RunAsync(writing: false, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], ct, CommandTimeout.Status);
             ct.ThrowIfCancellationRequested();
             if (!context.Success) throw new DockerReadException("docker.connection_failed");
             selected = context.Output.Trim();
@@ -34,7 +36,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
             return false;
         var host = Environment.GetEnvironmentVariable("DOCKER_HOST");
         if (!string.IsNullOrEmpty(host)) return host.StartsWith("unix:///", StringComparison.Ordinal) && host.Length > "unix:///".Length;
-        var context = await RunAsync(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], cancellationToken);
+        var context = await RunAsync(writing: false, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], cancellationToken);
         return context.Success && context.Output.Trim() == "unix:///var/run/docker.sock";
     }
 
@@ -44,7 +46,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
 
     public async Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken = default)
     {
-        var result = await RunAsync(["version", "--format", "{{json .Server}}"], cancellationToken, CommandTimeout.Status);
+        var result = await RunAsync(writing: false, ["version", "--format", "{{json .Server}}"], cancellationToken, CommandTimeout.Status);
         if (!result.Success)
             return new DockerStatusDto(false, ToProblemCode(result), null, null, null);
 
@@ -62,7 +64,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
 
     public async Task<DockerEngineProxyState?> GetProxyStateAsync(CancellationToken cancellationToken = default)
     {
-        var result = await RunAsync(["info", "--format", "{{json .}}"], cancellationToken);
+        var result = await RunAsync(writing: false, ["info", "--format", "{{json .}}"], cancellationToken);
         if (!result.Success) return null;
         try
         {
@@ -84,7 +86,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
     public async Task<DockerImageIdentity?> InspectImageAsync(string imageReference, CancellationToken cancellationToken = default)
     {
         if (!IsImageReference(imageReference)) return null;
-        var result = await RunAsync(["image", "inspect", "--format", "{{json .}}", imageReference], cancellationToken);
+        var result = await RunAsync(writing: false, ["image", "inspect", "--format", "{{json .}}", imageReference], cancellationToken);
         if (!result.Success) return null;
         try
         {
@@ -108,7 +110,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
     public async Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default)
     {
         if (!IsContainerId(id)) return null;
-        var result = await RunAsync(["container", "inspect", id, "--format", "{{json .}}"], cancellationToken);
+        var result = await RunAsync(writing: false, ["container", "inspect", id, "--format", "{{json .}}"], cancellationToken);
         if (!result.Success) return null;
         try
         {
@@ -155,14 +157,14 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         }
 
         arguments.Add(containerId);
-        return ToOperationResult(await RunAsync(arguments, cancellationToken));
+        return ToOperationResult(await RunAsync(writing: true, arguments, cancellationToken));
     }
 
     public async Task<DockerOperationResult> PullImageAsync(DockerImageOperationRequest request, string? resolvedImageReference = null, CancellationToken cancellationToken = default, Action<string>? onOutput = null)
     {
         var imageReference = resolvedImageReference ?? request.ImageReference;
         if (!IsImageReference(request.ImageReference) || !IsImageReference(imageReference)) return new DockerOperationResult(false, "docker.validation_failed");
-        return ToOperationResult(await RunAsync(["pull", imageReference], cancellationToken, CommandTimeout.LongRunning, onOutput));
+        return ToOperationResult(await RunAsync(writing: true, ["pull", imageReference], cancellationToken, CommandTimeout.LongRunning, onOutput));
     }
 
     public async Task<DockerContainerCreation> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default)
@@ -197,7 +199,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         foreach (var logOption in logOptions) { arguments.Add("--log-opt"); arguments.Add(logOption); }
         arguments.Add(request.Image);
         arguments.AddRange(request.Arguments);
-        var result = await RunAsync(arguments, cancellationToken);
+        var result = await RunAsync(writing: true, arguments, cancellationToken);
         return result.Success
             ? DockerContainerCreation.FromOutput(result.Output)
             : new DockerContainerCreation(null, ToProblemCode(result), result.TimedOut || cancellationToken.IsCancellationRequested);
@@ -211,13 +213,13 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         // Rename is Docker's only safe in-place identity edit. Changing image, ports, mounts,
         // or environment requires an explicit replacement workflow rather than a hidden
         // destructive recreation.
-        return ToOperationResult(await RunAsync(["rename", id, request.Name], cancellationToken));
+        return ToOperationResult(await RunAsync(writing: true, ["rename", id, request.Name], cancellationToken));
     }
 
     public async Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default)
     {
         if (!IsContainerId(id)) return null;
-        var result = await RunAsync(["network", "inspect", id, "--format", "{{json .}}"], cancellationToken);
+        var result = await RunAsync(writing: false, ["network", "inspect", id, "--format", "{{json .}}"], cancellationToken);
         if (!result.Success) return null;
         try
         {
@@ -235,7 +237,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
     public async Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default)
     {
         if (!IsContainerId(name)) return null;
-        var result = await RunAsync(["volume", "inspect", name, "--format", "{{json .}}"], cancellationToken);
+        var result = await RunAsync(writing: false, ["volume", "inspect", name, "--format", "{{json .}}"], cancellationToken);
         if (!result.Success)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -259,7 +261,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
     /// </summary>
     private async Task<IReadOnlyList<string>> ReferencingContainersAsync(string name, CancellationToken cancellationToken)
     {
-        var result = await RunAsync(["ps", "--all", "--filter", $"volume={name}", "--format", "{{.Names}}"], cancellationToken);
+        var result = await RunAsync(writing: false, ["ps", "--all", "--filter", $"volume={name}", "--format", "{{.Names}}"], cancellationToken);
         if (!result.Success) throw new DockerReadException(ToProblemCode(result));
         return [.. result.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
     }
@@ -272,7 +274,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         var arguments = new List<string> { "volume", "create", "--driver", "local" };
         foreach (var label in labels) { arguments.Add("--label"); arguments.Add(label); }
         arguments.Add(request.Name);
-        return ToOperationResult(await RunAsync(arguments, cancellationToken));
+        return ToOperationResult(await RunAsync(writing: true, arguments, cancellationToken));
     }
 
     public async Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken = default)
@@ -284,13 +286,13 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         // understand, and it makes the deletion of retained data an explicit, separate decision.
         var references = await ReferencingContainersAsync(name, cancellationToken);
         if (references.Count > 0) return new DockerOperationResult(false, "docker.volume_in_use", [.. references]);
-        return ToOperationResult(await RunAsync(["volume", "rm", name], cancellationToken));
+        return ToOperationResult(await RunAsync(writing: true, ["volume", "rm", name], cancellationToken));
     }
 
     public async Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail, CancellationToken cancellationToken = default)
     {
         if (!IsContainerId(id) || tail is < 1 or > 1000) return null;
-        var result = await RunAsync(["logs", "--timestamps", "--tail", tail.ToString(System.Globalization.CultureInfo.InvariantCulture), id], cancellationToken);
+        var result = await RunAsync(writing: false, ["logs", "--timestamps", "--tail", tail.ToString(System.Globalization.CultureInfo.InvariantCulture), id], cancellationToken);
         if (!result.Success) return null;
         return ContainerLogs(result.Output, result.Error, tail);
     }
@@ -321,7 +323,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         var arguments = new List<string> { "build", "--tag", request.ImageReference };
         if (onOutput is not null) arguments.Add("--progress=plain");
         arguments.Add(request.ContextDirectory);
-        return ToOperationResult(await RunAsync(arguments, cancellationToken, CommandTimeout.LongRunning, onOutput, carriesBuildProxy: true));
+        return ToOperationResult(await RunAsync(writing: true, arguments, cancellationToken, CommandTimeout.LongRunning, onOutput, carriesBuildProxy: true));
     }
 
     private static readonly IReadOnlyDictionary<string, string> AllowedActions = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -339,7 +341,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
 
     private async Task<IReadOnlyList<string[]>> RunTableAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken, int columns)
     {
-        var result = await RunAsync(arguments, cancellationToken);
+        var result = await RunAsync(writing: false, arguments, cancellationToken);
         if (!result.Success) throw new DockerReadException(ToProblemCode(result));
         return ParseTable(result.Output, columns);
     }
@@ -352,8 +354,13 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         return rows;
     }
 
-    private async Task<CommandResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken, CommandTimeout commandTimeout = CommandTimeout.Standard, Action<string>? onOutput = null, bool carriesBuildProxy = false)
+    private async Task<CommandResult> RunAsync(bool writing, IReadOnlyList<string> arguments, CancellationToken cancellationToken, CommandTimeout commandTimeout = CommandTimeout.Standard, Action<string>? onOutput = null, bool carriesBuildProxy = false)
     {
+        // The deployment coordinator normally owns an outer permit. Enforce
+        // admission here too, including cleanup and direct runtime calls.
+        using var admission = writing ? LocalEngineWrites.TryChange() : null;
+        if (writing && admission is null) return new CommandResult(false, "", "docker.engine_busy");
+        var guarded = writing && OperatingSystem.IsLinux();
         var commandName = CommandName(arguments);
         logger.LogInformation("Docker command {DockerCommand} started.", commandName);
         try
@@ -366,6 +373,13 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
             var effectiveArguments = proxy is null
                 ? arguments
                 : [.. arguments.Take(1), .. DockerBuildProxy.ArgumentNames(proxy), .. arguments.Skip(1)];
+            if (guarded)
+            {
+                if (string.IsNullOrWhiteSpace(options.ExecutablePath) || options.ExecutablePath[0] == '-')
+                    return Complete(new CommandResult(false, "", "not_found"), commandName);
+                LinuxDockerCommand.Configure(process.StartInfo, LinuxEngineLease.NativeDirectory);
+            }
+            cancellationToken.ThrowIfCancellationRequested();
             foreach (var argument in effectiveArguments) process.StartInfo.ArgumentList.Add(argument);
             if (!process.Start()) return Complete(new CommandResult(false, "", "start_failed"), commandName);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -375,6 +389,21 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
                 CommandTimeout.LongRunning => TimeSpan.FromSeconds(options.LongRunningCommandTimeoutSeconds),
                 _ => TimeSpan.FromSeconds(options.CommandTimeoutSeconds)
             });
+            if (guarded)
+            {
+                try
+                {
+                    if (!await LinuxDockerCommand.AdmitAsync(process, timeout.Token))
+                        throw new IOException("Engine command admission failed.");
+                }
+                catch (Exception error) when (error is IOException or OperationCanceledException)
+                {
+                    TryStop(process);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                    return Complete(new CommandResult(false, "", "start_failed",
+                        TimedOut: error is OperationCanceledException && !cancellationToken.IsCancellationRequested), commandName);
+                }
+            }
             var outputTask = onOutput is null ? process.StandardOutput.ReadToEndAsync()
                 : DockerLiveOutput.ReadAsync(process.StandardOutput, onOutput);
             var errorTask = onOutput is null ? process.StandardError.ReadToEndAsync()
@@ -473,6 +502,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
 
     private static string ToProblemCode(CommandResult result)
     {
+        if (result.Error == "docker.engine_busy") return "docker.engine_busy";
         if (result.TimedOut) return "docker.operation_timeout";
         if (string.Equals(result.Error, "not_found", StringComparison.OrdinalIgnoreCase)) return "docker.not_installed";
         if (result.Error.Contains("permission denied", StringComparison.OrdinalIgnoreCase)) return "docker.permission_denied";

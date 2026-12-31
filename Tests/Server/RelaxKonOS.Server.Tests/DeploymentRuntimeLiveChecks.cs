@@ -16,6 +16,70 @@ using RelaxKonOS.Server.Startup;
 
 internal static class DeploymentRuntimeLiveChecks
 {
+    internal static async Task VerifyCliWritesAsync(string phase, string name)
+    {
+        var root = Environment.GetEnvironmentVariable("MB03_ROOT");
+        if (!OperatingSystem.IsLinux() || root is null || !File.Exists(Path.Combine(root, "private-engine"))
+            || Environment.GetEnvironmentVariable("DOCKER_HOST") != "unix://" + root + "/docker.sock"
+            || !Regex.IsMatch(name, @"\Arkcli[a-f0-9]{32}\z")) throw new ArgumentException();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = deadline.Token;
+        var builds = Path.Combine(root, "deployment-build");
+        var engine = new DockerCliEngineService(new()
+        {
+            ExecutablePath = Path.Combine(root, "bin", "deployment cli"),
+            DeploymentBuildRoot = builds
+        }, new DisabledDockerProxyResolver(), NullLogger<DockerCliEngineService>.Instance);
+        var receipt = Path.Combine(root, "deployment-id");
+        if (phase == "remove")
+        {
+            var id = await File.ReadAllTextAsync(receipt, ct);
+            TestAssert.Assert((await engine.ApplyContainerActionAsync(id, "delete", new(Confirmed: true), ct)).Success,
+                "Container removal failed");
+            TestAssert.Assert((await engine.DeleteVolumeAsync(name, true, ct)).Success, "Volume removal failed");
+            Console.WriteLine("PASS deployment CLI removed stopped container by exact ID, then unreferenced volume");
+            return;
+        }
+        if (phase != "stop" || File.Exists(receipt)) throw new ArgumentException();
+        var build = new DeploymentImageBuild(builds, Guid.NewGuid(), Guid.NewGuid(), name + ":built");
+        Directory.CreateDirectory(build.ContextDirectory);
+        await File.WriteAllTextAsync(Path.Combine(build.ContextDirectory, "Dockerfile"), "FROM scratch\nCOPY marker /marker\n", ct);
+        await File.WriteAllTextAsync(Path.Combine(build.ContextDirectory, "marker"), name, ct);
+        var volume = new ManagedVolumeCreateRequest(name, []);
+        var create = new RelaxKonOS.Protocol.Docker.DockerContainerCreateRequest(name, "mb03-managed:live",
+            ["-c", "trap 'echo stopping; sleep 4; exit 0' TERM; echo ready; while true; do sleep 0.1; done"],
+            Environment: ["""RK_PROBE=probe "中文" $HOME $(id) & *"""], Mounts: [name + ":/state"], Network: "none");
+        using (LocalEngineWrites.TryBuild() ?? throw new Exception("Build lease unavailable"))
+        {
+            const string busy = "docker.engine_busy";
+            TestAssert.Assert((await engine.GetStatusAsync(ct)).IsAvailable
+                && (await engine.CreateVolumeAsync(volume, ct)).ProblemCode == busy
+                && (await engine.BuildDeploymentImageAsync(build, ct)).ProblemCode == busy
+                && (await engine.PullImageAsync(new("localhost:59999/probe:live"), cancellationToken: ct)).ProblemCode == busy
+                && (await engine.CreateContainerAsync(create, ct)).ProblemCode == busy
+                && (await engine.ApplyContainerActionAsync(name, "start", new(), ct)).ProblemCode == busy
+                && (await engine.UpdateContainerAsync(name, new(name + "-next"), ct)).ProblemCode == busy
+                && (await engine.DeleteVolumeAsync(name, true, ct)).ProblemCode == busy,
+                "Deployment admission did not distinguish reads from the seven write paths");
+        }
+        Console.WriteLine("PASS deployment CLI status available during Git ownership, seven mutation paths refused");
+        var lines = 0;
+        var built = await engine.BuildDeploymentImageAsync(build, ct, _ => Interlocked.Increment(ref lines));
+        TestAssert.Assert(built.Success && lines > 0, "Deployment build with live output failed");
+        TestAssert.Assert((await engine.CreateVolumeAsync(volume, ct)).Success, "Volume creation failed");
+        var created = await engine.CreateContainerAsync(create, ct);
+        TestAssert.Assert(created.Success, "Invalid create receipt");
+        var cid = created.ContainerId!;
+        await File.WriteAllTextAsync(receipt, cid, ct);
+        TestAssert.Assert((await engine.UpdateContainerAsync(cid, new(name + "-next"), ct)).Success, "Rename failed");
+        TestAssert.Assert((await engine.ApplyContainerActionAsync(cid, "start", new(), ct)).Success, "Start failed");
+        while (!(await engine.GetContainerLogsAsync(cid, 20, ct))!.Lines.Any(line => line.EndsWith("ready", StringComparison.Ordinal)))
+            await Task.Delay(100, ct);
+        Console.WriteLine("PASS deployment CLI local image build, volume, container ID, rename, start and readback");
+        await engine.ApplyContainerActionAsync(cid, "stop", new(), ct);
+        throw new InvalidOperationException("Expected interruption while stopping the container");
+    }
+
     public static async Task RunAsync(string imageId, string? desktopRunner = null, string? package = null, DeploymentDeviceReview? device = null)
     {
         if (!Regex.IsMatch(imageId, @"\Asha256:[0-9a-f]{64}\z"))

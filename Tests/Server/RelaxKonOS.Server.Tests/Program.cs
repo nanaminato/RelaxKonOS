@@ -131,6 +131,11 @@ if (args is ["--deployment-device-review", var deviceImageId, var linuxAddress, 
     await DeploymentRuntimeLiveChecks.RunAsync(deviceImageId, device: new(linuxAddress, tabletAddress));
     return;
 }
+if (args is ["--deployment-cli-worker", var cliPhase, var cliProject])
+{
+    await DeploymentRuntimeLiveChecks.VerifyCliWritesAsync(cliPhase, cliProject);
+    return;
+}
 if (args is ["--deployment-runtime-live", var busyBoxImageId])
 {
     await DeploymentRuntimeLiveChecks.RunAsync(busyBoxImageId);

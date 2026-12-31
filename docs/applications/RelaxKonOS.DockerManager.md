@@ -8,7 +8,7 @@
 
 [Compose 执行入口](../../RelaxKonOS.Server/Docker/DockerComposeExecution.cs)的构造参数是 `DockerComposeExecutionContext`，由 Core 提供项目数据目录及 Linux 子命令锁目录。队列外直接调用部署或项目操作时，[服务](../../RelaxKonOS.Server/Docker/DockerComposeService.cs)同样先申请写入权。队列仍持有外层执行权直到对账结束。预览、查询和单独移除源文件不会启动写引擎的命令。
 
-Linux 上，普通和受管项目的 `compose up`、普通项目的 `compose down` 和按项目容器 ID 执行的 `start`、`stop`、`restart` 与 Git 共用[子进程握手](../../ServerModules/Shared/LinuxDockerCommand.cs)。需要 `/usr/bin/flock` 支持 `--no-fork` 并有 `/bin/sh`。子命令取得共享锁且收到 Core 放行后再执行，缺少依赖或取锁失败时中止。Core 消失后，共享同一 `/dev/shm` 的其他 Core 仍需等待持锁的文件描述符关闭。该机制不能判断已脱离 CLI 的插件或引擎后台任务是否结束。
+Linux 上，普通和受管项目的 `compose up`、普通项目的 `compose down` 和按项目容器 ID 执行的 `start`、`stop`、`restart` 与 Git 及[普通应用部署的 CLI 写入](RelaxKonOS.ApplicationDeployment.Design.md#7-发布事务)共用[子进程握手](../../ServerModules/Shared/LinuxDockerCommand.cs)。需要 `/usr/bin/flock` 支持 `--no-fork` 并有 `/bin/sh`。子命令取得共享锁且收到 Core 放行后再执行，缺少依赖或取锁失败时中止。Core 消失后，共享同一 `/dev/shm` 的其他 Core 仍需等待持锁的文件描述符关闭。该机制不能判断已脱离 CLI 的插件或引擎后台任务是否结束。
 
 桌面 Docker 能力在调用前固定所需授权的修订，返回前再次核对连接、会话、授权和修订。只读调用只需要读取权，变更和管理回执需要读取与管理两项授权，Compose 选源、评审与发布另需文件读取权。期间撤权再授权也会拒绝把旧结果交给应用。已经派发的变更可能仍在服务端完成，应查询原回执或重新读取当前状态，不能据此重发。
 

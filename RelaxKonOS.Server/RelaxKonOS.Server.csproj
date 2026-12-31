@@ -12,6 +12,7 @@
              Samba inspection so maintenance never reads executable code from the target host. -->
         <EmbeddedResource Include="../deployment/bootstrap/Uninstall-RelaxKonOS.ps1" LogicalName="RelaxKonOS.WindowsSystemUninstall" />
         <EmbeddedResource Include="../deployment/bootstrap/uninstall-relaxkonos.sh" LogicalName="RelaxKonOS.LinuxSystemUninstall" />
+        <Compile Include="../ServerModules/Shared/LinuxDockerCommand.cs" Link="Docker/LinuxDockerCommand.cs" />
         <Compile Include="../RelaxKonOS.PrivilegedHelper/LinuxEnvironmentDocument.cs" Link="Settings/LinuxEnvironmentDocument.cs" />
         <Compile Include="../RelaxKonOS.PrivilegedHelper/LinuxFileOwnership.cs" Link="Files/LinuxFileOwnership.cs" />
         <Compile Include="../RelaxKonOS.PrivilegedHelper/WindowsOwnedListeners.cs" Link="WebServer/Native/WindowsOwnedListeners.cs" />

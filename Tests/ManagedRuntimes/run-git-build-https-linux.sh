@@ -170,6 +170,20 @@ if [[ -n $tests ]]; then
     cat > "$root/bin/docker" <<'CLI'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ $0 == "$MB03_ROOT/bin/deployment cli" ]]; then
+    [[ $DOCKER_HOST == "unix://$MB03_ROOT/docker.sock" ]]
+    case "$1 ${2:-}" in
+        'volume create'|'volume rm'|'create '*|'rename '*|'start '*|'stop '*|'rm '*|'build '*)
+            /usr/bin/flock -n -E 74 -x /dev/shm/RelaxKonOS.LocalEngineWrites.0.native true && exit 1 || [[ $? == 74 ]]
+            echo "$1" >> "$MB03_ROOT/deployment-writes"
+            if [[ $1 == stop ]]; then
+                [[ $2 == "$(cat "$MB03_ROOT/deployment-id")" ]]
+                echo "$$" > "$MB03_ROOT/stopping-cli"
+            fi ;;
+        'pull '*) exit 1 ;;
+    esac
+    exec "$MB03_DOCKER" "$@"
+fi
 if [[ -e $MB03_ROOT/managed-arm ]]; then
     [[ $1 == --host && $2 == "unix://$MB03_ROOT/docker.sock" && -z ${DOCKER_HOST:-} ]]
     if [[ $3 == compose ]]; then
@@ -256,6 +270,23 @@ CLI
         done
         grep -q '^State:.*T (stopped)' "/proc/$cli_pid/status"
     }
+    crash_stopping_worker() {
+        local probe=$1
+        for attempt in $(seq 1 160); do
+            if [[ -s $root/stopping-cli ]] && "$MB03_DOCKER" logs "$probe" | grep -qx stopping; then break; fi
+            kill -0 "$worker_pid"
+            sleep .05
+        done
+        "$MB03_DOCKER" logs "$probe" | grep -qx stopping
+        cli_pid=$(cat "$root/stopping-cli")
+        stop_real_cli
+        kill -KILL "$worker_pid"
+        wait "$worker_pid" || [[ $? == 137 ]]
+        worker_pid=
+        python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture" "$cli_pid"
+        [[ $("$MB03_DOCKER" inspect -f '{{.State.Status}}' "$probe") == exited ]]
+        rm "$root/stopping-cli"
+    }
     worker=(dotnet "$tests" --git-build-native-worker)
     "${worker[@]}" success "$root" main "$expected"
     success_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["builds"][0]["operation"]["imageReference"])' "$root/builds/builds.json")
@@ -300,19 +331,7 @@ CLI
         "$MB03_DOCKER" logs "$probe" | grep -qx ready
         "${compose_worker[@]}" stop "${target[@]}" &
         worker_pid=$!
-        for attempt in $(seq 1 160); do
-            if [[ -s $root/stopping-cli ]] && "$MB03_DOCKER" logs "$probe" | grep -qx stopping; then break; fi
-            kill -0 "$worker_pid"
-            sleep .05
-        done
-        "$MB03_DOCKER" logs "$probe" | grep -qx stopping
-        cli_pid=$(cat "$root/stopping-cli")
-        stop_real_cli
-        kill -KILL "$worker_pid"
-        wait "$worker_pid" || [[ $? == 137 ]]
-        worker_pid=
-        python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture" "$cli_pid"
-        [[ $("$MB03_DOCKER" inspect -f '{{.State.Status}}' "$probe") == exited ]]
+        crash_stopping_worker "$probe"
         "${compose_worker[@]}" down "${target[@]}"
         [[ $(cat "$root/compose-writes") == $'up\ndown' ]]
         [[ -z $("$MB03_DOCKER" ps -aq --filter "label=com.docker.compose.project=$project") ]]
@@ -335,6 +354,25 @@ CLI
         [[ $("$MB03_DOCKER" exec "$managed_web" printenv RK_PROBE) == 'probe "中文" $HOME $(id) & *' ]]
         "$MB03_DOCKER" rm -fv "$managed_web" >/dev/null
         "$MB03_DOCKER" network rm "${managed}_private" >/dev/null
+        ln -s docker "$root/bin/deployment cli"
+        deploy_worker=(dotnet "$pam_fixture" --deployment-cli-worker)
+        "${deploy_worker[@]}" stop "$project" &
+        worker_pid=$!
+        for attempt in $(seq 1 900); do
+            if [[ -s $root/stopping-cli ]]; then break; fi
+            kill -0 "$worker_pid"
+            sleep .05
+        done
+        app_container=$(cat "$root/deployment-id")
+        [[ $app_container =~ ^[a-f0-9]{64}$ ]]
+        crash_stopping_worker "$app_container"
+        [[ $("$MB03_DOCKER" inspect -f '{{.Name}}' "$app_container") == "/$project-next" ]]
+        "$MB03_DOCKER" inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$app_container" | grep -Fx 'RK_PROBE=probe "中文" $HOME $(id) & *' >/dev/null
+        "${deploy_worker[@]}" remove "$project"
+        [[ $(cat "$root/deployment-writes") == $'build\nvolume\ncreate\nrename\nstart\nstop\nrm\nvolume' ]]
+        [[ -z $("$MB03_DOCKER" volume ls -q --filter "name=^$project$") ]]
+        "$MB03_DOCKER" image rm "$project:built" >/dev/null
+        printf 'PASS deployment custom executable path, eight locked writes, literal container input, SIGKILL during stop and fresh cleanup\n'
         "$MB03_DOCKER" image rm mb03-managed:live >/dev/null
         printf 'PASS managed Compose up holds native lock, config uses placeholder, container received exact UTF-8 and shell metacharacters, test project removed\n'
         RELAXKONOS_TEST_PAM_SERVICE=sshd MB03_TEST_IMAGE="$image" python3 "$(dirname "$0")/run-authenticated-git-build-live.py" \
