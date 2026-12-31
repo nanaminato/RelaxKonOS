@@ -75,7 +75,7 @@ if [[ -f /mnt/user.sh ]]; then
                     [[ -f /run/rkpower/active-checked ]]
                     report 'PASS LinuxUser linked lock, empty-store rekey and five mismatched maintenance actions refused, verified repair healthy'
                     report 'PASS LinuxUser orphan WAL refused, missing audit key not regenerated, changed installation root refused'
-                    report 'PASS LinuxUser launcher journal and retain receipt, changed identity refused, original keys and three markers verified on reinstall'
+                    report 'PASS LinuxUser launcher replay and policy conflict verified, changed identity refused, original keys and three markers verified on reinstall'
                     report 'PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall'
                 fi
                 report 'PASS LinuxUser healthy, captured identity and seeded three databases'
@@ -205,7 +205,7 @@ check_retained_store() {
     install_candidate
     [[ $(identity "$envfile") == "$(cat "$original")" ]]
     verify_record
-    report 'PASS LinuxSystem launcher journal verified, changed root refused, three databases unchanged, retained identity and custom Git root recovered'
+    report 'PASS LinuxSystem launcher replay and policy conflict verified, changed root refused, three databases unchanged, retained identity and custom Git root recovered'
 }
 remove_at() {
     local stage=$1 id=$2 path=$base/uninstall-relaxkonos.sh

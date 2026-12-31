@@ -129,6 +129,13 @@ case ${4:-} in
         set -- "$1" "$2" "$3" "--deployment-${4#--deployment-managed-}" "${@:5}"
         ;;
 esac
+launcher_mode=
+if [[ $# == 6 && $4 == --launcher-replay ]]; then
+    [[ $5 == linuxSystem || $5 == linuxUser ]] || exit 64
+    launcher_mode=$5
+    launcher_file=$(realpath -e -- "$6")
+    set -- "$1" "$2" "$3"
+fi
 guardian_user_stream=0
 if [[ $# == 5 && $4 == --guardian-stream-user ]]; then
     guardian_user_stream=1
@@ -271,7 +278,15 @@ ExecReload=
 ExecReload=/usr/bin/kill -HUP $MAINPID
 UNIT
 fi
-if [[ ${4:-} == --guardian-stream ]]; then
+if [[ -n $launcher_mode ]]; then
+    mkdir "$root/mnt"
+    printf '%s\n' "$launcher_mode" >"$root/opt/test-launcher-replay"
+    printf 'auth required pam_unix.so\naccount required pam_unix.so\n' >"$root/etc/pam.d/login"
+    install -m 0644 "$launcher_file" "$root/mnt/cli.sh"
+    install -m 0644 "$(dirname "$0")/linux_power_fixture_launcher.sh" "$root/mnt/retain.sh"
+    cp "$(dirname "$0")/linux_launcher_replay_live.py" "$root/opt/verify.py"
+    success="PASS $launcher_mode installed launcher policy replay"
+elif [[ ${4:-} == --guardian-stream ]]; then
     # Private nspawn network plus an independent client network namespace.
     capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
     [[ -x /usr/bin/dotnet && -x /usr/bin/ip && -x /usr/bin/ss ]]
