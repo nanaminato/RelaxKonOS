@@ -1430,3 +1430,4 @@ p5-999-personal.txt -text whitespace=cr-at-eol
 p4-1000-windows.txt -text whitespace=cr-at-eol
 p4-1000-linux.txt -text whitespace=cr-at-eol
 p4-1000-docker.txt -text whitespace=cr-at-eol
+p23-1000-native.txt -text whitespace=cr-at-eol

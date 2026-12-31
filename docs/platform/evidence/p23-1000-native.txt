@@ -1,0 +1,92 @@
+PASS --docker-observation-only exit=0 matched_lines=19 sha256=a8d79b026d381b3dd45cd5c4bee2116b73278b9c54a8d4ac9aa29f093223caca
+PASS Git busy before residency, overlapping Docker writers, failed admission, cancellation and cleanup
+PASS post-exit build admission after 1 retries, 15 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.
+PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.
+PASS Compose bounded YAML, explicit variables, missing profiles, external inputs and unsafe mounts.
+PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+PASS --docker-resources-only exit=0 matched_lines=7 sha256=2ff408210d3d2313e1234af3e7464101c1b3cca943a45beeaec44fcbd457509d
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+PASS --file-services-only exit=0 matched_lines=194 sha256=e78400186adbc17cc457ff1ffd6fd30edfaf4c7642cc1123f90fbee89e7e2428
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+PASS FILE SERVICES: A timed-out Samba installation returns an installation failure instead of a configuration error
+PASS --firewall-read-only exit=0 matched_lines=2 sha256=a8d6761bcdf539798373ebababb05c9f15a6c87c4f562ce20531b8723a2978b0
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+PASS --nginx-native-only exit=0 matched_lines=25 sha256=776c0060c6e4d2c0678507070a4a50dc2aeb673c7224914ffbbff697f5691e48
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS Windows Nginx TLS reload pins nested includes, content and identity, blocks writers and unapproved paths.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks
+PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed
+PASS Windows publication recovery requires original successful reload proof, live generation and exact candidate graph
+PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint
+PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss
+PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup
+PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart
+PASS 38 native site checkpoints, invalid stage, refresh and probe evidence refused for each.
+PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+PASS --smb-samples-only exit=0 matched_lines=8 sha256=f9bdaabd53b6b9b145ec658099347a492006e4d5a08ea90cc399f4f18c8a95b1
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+PASS --squid-only exit=0 matched_lines=13 sha256=76aeae2567fcec053c4ccfe5e97dbccb6db5756369fa60bb87dc1207aa987a69
+PASS Squid host reconciliation validates both configurations in running and stopped states.
+PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).
+PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.
+PASS Squid fixed observation request, private IPC shape and malformed responses.
+PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.
+PASS Squid service entry, package default, process conflicts and observation continuity.
+PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.
+PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.
+PASS Squid isolated validator command, package ownership, failure states and post-parse drift.
+PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.
+PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.
+PASS Squid native graph order, byte ranges, identity, revision, gaps, limits and cancellation.
+Squid gateway configuration, injection, ACL ordering, wire and Helper boundary checks passed.
+PASS --tailscale-boundary-only exit=0 matched_lines=48 sha256=491acc64cffe6f07172aefd1844e3e787335853fd8918736d2931c5501520e40
+PASS TAILSCALE BOUNDARY 1: Tailscale coordinators and journals share an independent execution assembly
+PASS TAILSCALE BOUNDARY 21: A new session cannot consume the old session's one-time browser challenge
+PASS TAILSCALE BOUNDARY 22: The original session alone receives a redacted, one-time dedicated challenge response
+Tailscale boundary checks passed: 47
+PASS --tailscale-observation-only exit=0 matched_lines=3 sha256=513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
