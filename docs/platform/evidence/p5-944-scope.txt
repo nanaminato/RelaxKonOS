@@ -1,0 +1,5 @@
+PASS LinuxUser isolated XDG checks and Guardian configuration
+Ran 39 tests in 20.417s
+OK
+Ran 3 tests in 0.071s
+OK

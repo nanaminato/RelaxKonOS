@@ -1273,3 +1273,7 @@ p4-941-live.txt -text whitespace=cr-at-eol
 p4-942-ui.txt -text whitespace=cr-at-eol
 p4-942-live.txt -text whitespace=cr-at-eol
 p4-943-live.txt -text whitespace=cr-at-eol
+p5-944-scope.txt -text whitespace=cr-at-eol
+p5-945-scope.txt -text whitespace=cr-at-eol
+p5-945-cold.txt -text whitespace=cr-at-eol
+p5-946-block.txt -text whitespace=cr-at-eol
