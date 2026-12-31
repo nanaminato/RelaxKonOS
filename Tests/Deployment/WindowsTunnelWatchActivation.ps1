@@ -3,7 +3,7 @@
 # Empty Windows test VM only. No FRP binary, network peer, or real tunnel is required.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$PreviousBundle,
-    [Parameter(Mandatory)][string]$Bundle, [switch]$ConfirmMachineChanges, [switch]$ExerciseFailedActivation)
+    [Parameter(Mandatory)][string]$Bundle, [switch]$ConfirmMachineChanges, [switch]$ExerciseFailedActivation, [switch]$ExerciseRecordLock)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
@@ -105,13 +105,36 @@ function Set-FixtureSelection([string] $Version, [int] $Seconds) {
     [IO.File]::WriteAllText($path, ($doc | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
 }
 
-& "$PreviousBundle/deployment/bootstrap/Install-RelaxKonOS.ps1" @options -Action install -NetworkProfile local -ServerPort $port -GuardianEnabled false -CertificateMode none -FileAccess restricted -BundlePath $PreviousBundle | Out-Null
+# Isolate Add-Type definitions from the earlier release.
+& "$PSHOME/pwsh.exe" -NoProfile -NonInteractive -File "$PreviousBundle/deployment/bootstrap/Install-RelaxKonOS.ps1" -NonInteractive -Mode windowsSystem -InstallRoot $program -DataRoot $data -Language en-US -Action install -NetworkProfile local -ServerPort $port -GuardianEnabled false -CertificateMode none -FileAccess restricted -BundlePath $PreviousBundle | Out-Null
+if ($LASTEXITCODE) { throw 'Previous release installation failed.' }
 Test-ActiveRelease 'install' $old ''
 $options.ExpectedInstallationId = $identity[0]
 Set-FixtureSelection $old 6
 & "$Bundle/deployment/bootstrap/Install-RelaxKonOS.ps1" @options -Action upgrade -BundlePath $Bundle | Out-Null
 Test-ActiveRelease 'upgrade' $new $old
 $installed = Join-Path $program 'deployment/bootstrap/Install-RelaxKonOS.ps1'
+if ($ExerciseRecordLock) {
+    $state = Join-Path $data 'install-state.json'
+    $recordHash = (Get-FileHash -LiteralPath $state).Hash
+    $candidate = Join-Path $program "versions\$old\server\appsettings.tunnel-watch.json"
+    $before = (Get-FileHash -LiteralPath $candidate).Hash
+    $refused = $false
+    $held = [IO.File]::OpenRead($state)
+    try {
+        try { & $installed @options -Action rollback | Out-Null }
+        catch {
+            $expected = "Activation of $old failed. Version $new passed recovery checks. Installation record publication failed."
+            if ($_.Exception.Message -cne $expected) { throw }
+            $refused = $true
+        }
+    } finally { $held.Dispose() }
+    if (!$refused -or (Get-FileHash -LiteralPath $state).Hash -cne $recordHash -or
+        (Get-FileHash -LiteralPath $candidate).Hash -ceq $before -or
+        (Get-ChildItem -LiteralPath $data -Filter '*.tmp' -Force)) { throw 'Unverified record publication failure.' }
+    Test-ActiveRelease 'record-recovery' $new $old
+    'PASS locked install record refused after candidate health, original record retained and no staged file'
+}
 if ($ExerciseFailedActivation) {
     $folder = Join-Path $program "versions\$old\server"
     $victim = Join-Path $folder 'appsettings.tunnel-watch.json'
@@ -148,8 +171,9 @@ if ($ExerciseFailedActivation) {
     Test-ActiveRelease 'rollback' $old $new
     & $installed @options -Action rollback | Out-Null
     Test-ActiveRelease 'return' $new $old
-    if ($keys.Count -ne 4) { throw 'Unexpected number of independent watch keys.' }
-    'PASS four different watch keys and current selection on both active versions'
+    $expectedKeys = if ($ExerciseRecordLock) { 5 } else { 4 }
+    if ($keys.Count -ne $expectedKeys) { throw 'Unexpected number of independent watch keys.' }
+    "PASS $expectedKeys different watch keys and current selection on both active versions"
     Set-FixtureSelection $new 0
     & $installed @options -Action configure | Out-Null
     Test-ActiveRelease 'disable' $new $old

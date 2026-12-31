@@ -690,7 +690,7 @@ Windows 个人版与系统版切换版本时，安装器锁定来源和父目录
 
 升级和回滚先从读取安装记录的同一文件句柄计算摘要，候选服务通过健康检查后，安装器在替换记录前复核原件。发布失败时，只有还能打开、锁定并确认原记录完全一致，才重新激活切换前的版本并检查健康。若记录已经改变、无法读取或回查结果不确定，请先核对安装记录、`current` 联接和实际服务路径，再决定如何恢复，勿直接重试卸载。个人版登录启动项在记录提交后更新，启动项写入失败不会回退已提交的版本。这里覆盖可捕获的升级与回滚错误，不保证突然断电后自动恢复。
 
-在 Windows 上用 `Tests/Deployment/WindowsConfigurationPublicationChecks.ps1` 验证临时目录的配置保护和占用处理。跨版本实机验收仅在空白 Windows 测试机上用管理员 PowerShell 7.5 以上执行 `Tests/Deployment/WindowsTunnelWatchActivation.ps1 -PreviousBundle <旧包解压目录> -Bundle <新包解压目录> -ConfirmMachineChanges`。两个版本都须包含独立监测服务。测试真实安装和移除系统版并清空本次测试数据，使用本机回环与合成目标，不连接 FRP 对端。在另一轮空白环境中加上 `-ExerciseFailedActivation`，将改测升级后回滚时监测配置被占用，检查服务自动恢复、安装记录不变、解除占用后重试成功和完整卸载。
+在 Windows 上用 `Tests/Deployment/WindowsConfigurationPublicationChecks.ps1` 验证临时目录的配置保护和占用处理。跨版本实机验收仅在空白 Windows 测试机上用管理员 PowerShell 7.5 以上执行 `Tests/Deployment/WindowsTunnelWatchActivation.ps1 -PreviousBundle <旧包解压目录> -Bundle <新包解压目录> -ConfirmMachineChanges`。两个版本都须包含独立监测服务。测试真实安装和移除系统版并清空本次测试数据，使用本机回环与合成目标，不连接 FRP 对端。在另一轮空白环境中加上 `-ExerciseFailedActivation`，将改测升级后回滚时监测配置被占用，检查服务自动恢复、安装记录不变、解除占用后重试成功和完整卸载。另可加 `-ExerciseRecordLock` 在第一次回滚时以只读方式占用安装记录，验证候选通过健康检查后提交失败、原服务恢复与解除占用后重试。两个开关可同时使用。
 
 Windows 系统版安装 `RelaxKonOSTunnelWatch`，使用 LocalService、独立服务 SID 和 `appsettings.tunnel-watch.json`。未配置目标时服务待命，Helper 不开通监测管道。要启用离线监测，在当前版本受保护的 `server\appsettings.host.json` 的 `EventAlerts` 节设置 `TunnelDefinitionId` 和 `TunnelServiceId`，可将 `TunnelSampleSeconds` 设为 5 至 60 之间的整数。两个 ID 分别取自受管定义和它绑定的实际服务。用当前完整包的安装器对同一安装执行 `-Action configure`，核对服务和 Core 的健康状态。删除两项 ID 后重新执行配置即可停用。单独设置 Core 进程环境变量不会授权离线服务。需要默认事件库 `data/event-alerts.db`。
 
