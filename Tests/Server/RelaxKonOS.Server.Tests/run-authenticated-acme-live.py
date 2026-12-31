@@ -730,7 +730,10 @@ def run(root, server, tests, mode):
             with process([server, "certificate-renewal-once"], "ari-offline") as offline:
                 wait_for(offline, (root / "offline-ari-response-held").is_file, "ari-offline", attempts=300)
                 taken, = json.loads(schedule.read_bytes())
-                assert taken == dict(scan, ExecutorId="certificate.offline")
+                sample = taken["OfflineExpiry"]
+                assert sample["Warning"] == [certificate.rsplit("/", 1)[1]] and not sample["Expired"]
+                assert datetime.fromisoformat(taken["StartedAt"]) <= datetime.fromisoformat(sample["At"])
+                assert taken == dict(scan, ExecutorId="certificate.offline", OfflineExpiry=sample)
                 assert "certificate.renewal_handoff_offline" in (root / "ari-offline.stdout").read_text()
                 assert all(item["kind"] != "renew" for item in json.loads(ledger.read_bytes()))
                 offline.kill()
@@ -748,7 +751,7 @@ def run(root, server, tests, mode):
             wait_for(resumed, lambda: json.loads(schedule.read_bytes())[0]["CompletedAt"] is not None, "ari-resumed")
             continued, = json.loads(schedule.read_bytes())
             assert continued["Id"] == scan["Id"] and continued["StartedAt"] == scan["StartedAt"]
-            assert continued["ExecutorId"] == "certificate.core"
+            assert continued["ExecutorId"] == "certificate.core" and continued["OfflineExpiry"] == sample
             assert "certificate.renewal_handoff_core" in (root / "ari-resumed.stdout").read_text()
             operation, = continued["Operations"]
             assert continued["Rejected"] == 0 and not continued["RejectedCertificates"]
