@@ -1325,6 +1325,10 @@ def snapshot(root, state):
              for suffix in ("", "-wal", "-journal")]
     entries = {name: stamp(name) for name in names}
     check(entries["relaxkonos.db"] is not None)
+    def verify_sources():
+        check(os.path.samestat(os.fstat(parent), os.lstat(root)))
+        check(os.path.samestat(folder, os.stat("server", dir_fd=parent, follow_symlinks=False)))
+        check(entries == {name: stamp(name) for name in names})
     fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=parent)
     files = {}
     with os.fdopen(fd, "wb") as output:
@@ -1348,11 +1352,16 @@ def snapshot(root, state):
             files[name] = [meta[2], part.hexdigest()]
         output.flush()
         os.fsync(fd)
-        check(entries == {name: stamp(name) for name in names})
-        check(os.path.samestat(folder, os.stat("server", dir_fd=parent, follow_symlinks=False)))
+        verify_sources()
         os.link("/proc/self/fd/%d" % fd, ".purge-sqlite", dst_dir_fd=parent)
+        linked = os.fstat(fd)
         os.fsync(parent)
-    return dict(owner=owner, files=files)
+    def verify_registered():
+        current = os.stat(".purge-sqlite", dir_fd=parent, follow_symlinks=False)
+        check(os.path.samestat(linked, current) and current.st_nlink == 1 and
+              current.st_ctime_ns == linked.st_ctime_ns and current.st_size == linked.st_size)
+        verify_sources()
+    return dict(owner=owner, files=files), verify_registered
 
 with open(path, encoding="utf-8") as source:
     state = json.load(source)
@@ -1367,7 +1376,7 @@ if action == "stage":
     if state["installed"] is not False or state["retainedIdentitySha256"] != digest or state["purgeDatabase"] is not None:
         sys.exit(70)
     try:
-        state["purgeDatabase"] = snapshot(root, state)
+        state["purgeDatabase"], verify_registered = snapshot(root, state)
     except (KeyError, ValueError, OSError):
         sys.exit("Stopped database files could not be secured. Database removal refused.")
 else:
@@ -1379,6 +1388,13 @@ with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(path), delete=Fal
     os.fsync(out.fileno())
 os.replace(out.name, path)
 os.fsync(os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW))
+if action == "stage":
+    # Publication can block. Do not return permission to remove the server
+    # directory if a writer changed any member while the record was synced.
+    try:
+        verify_registered()
+    except (ValueError, OSError):
+        sys.exit("Stopped database files changed during registration. Database removal refused.")
 PY
 }
 

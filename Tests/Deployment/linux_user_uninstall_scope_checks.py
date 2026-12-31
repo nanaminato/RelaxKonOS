@@ -409,6 +409,52 @@ exec /usr/bin/python3 "$@"
         self.assertFalse((self.home / "state/.purge-sqlite").exists())
         self.check_reinstall(restored=True)
 
+    def test_late_journal_after_snapshot_registration_preserves_both_sets(self):
+        server = self.home / "state/server"
+        server.mkdir(mode=0o700)
+        main = server / "relaxkonos.db"
+        main.write_bytes(b"original")
+        (server / "event-alerts.db").write_bytes(b"events")
+        wrapper = self.home / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == purge ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, sys
+publish = os.link
+def inject(src, dst, **kwargs):
+    publish(src, dst, **kwargs)
+    if dst == ".purge-sqlite":
+        with open(os.environ["HOME"] + "/state/server/event-alerts.db-journal", "xb") as stream:
+            stream.write(b"late journal")
+os.link = inject
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""")
+        wrapper.chmod(0o755)
+        env = dict(self.env, PATH=str(self.home) + ":" + self.env["PATH"])
+        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                capture_output=True, env=env, timeout=20)
+        self.assertEqual(result.returncode, 66, result.stderr)
+        self.assertIn(b"Data removal stopped", result.stderr)
+        self.assertNotIn(b"uninstall-execution ", result.stdout)
+        self.check_reinstall()
+        self.assertEqual(main.read_bytes(), b"original")
+        self.assertEqual((server / "event-alerts.db").read_bytes(), b"events")
+        journal = server / "event-alerts.db-journal"
+        self.assertEqual(journal.read_bytes(), b"late journal")
+        saved = json.loads(self.record.read_bytes())
+        self.assertFalse(saved["installed"])
+        self.assertIsNotNone(saved["purgeDatabaseSha256"])
+        snapshot = self.record.with_name(".purge-sqlite")
+        self.assertIn(b"events", snapshot.read_bytes())
+        journal.unlink()
+        self.check_reinstall(restored=True)
+        self.assertFalse(snapshot.exists())
+        self.assertEqual(main.read_bytes(), b"original")
+
     def fail_purge_sync(self, folder, occurrence, *, database_removed=True):
         import shutil
         if not shutil.which("strace"):

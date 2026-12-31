@@ -367,10 +367,13 @@ def publish(name, document):
 def header(saved):
     return b"RKSQL2" + saved["installationId"].encode("ascii") + bytes.fromhex(saved["retainedIdentitySha256"])
 
-def discard(info):
+def verify_snapshot(info):
     current = os.lstat(recovery)
     if not os.path.samestat(info, current) or current.st_nlink != 1 or current.st_ctime_ns != info.st_ctime_ns:
         raise ValueError()
+
+def discard(info):
+    verify_snapshot(info)
     os.unlink(recovery)
     sync_directory(state)
 
@@ -520,6 +523,12 @@ def purge(identity_hash):
         if guardian == "remove":
             remove(data + "/guardian")
         snapshot = stage(saved) if database_hash != database_digest({}) else None
+        # Linking and syncing the snapshot can race a late SQLite writer.
+        # Check even an initially empty set before removing the directory.
+        if database_digest(files()) != database_hash:
+            raise ValueError()
+        if snapshot is not None:
+            verify_snapshot(snapshot)
         remove(server)
         sync_directory(state)
         if snapshot is not None:

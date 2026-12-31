@@ -733,6 +733,43 @@ exec /bin/rm "$@"
         self.program_failure(expected=66)
         self.assertTrue(json.loads(self.record.read_text())["installed"])
 
+    def test_late_journal_after_snapshot_registration_preserves_both_sets(self):
+        server = self.data / "server"
+        (server / "event-alerts.db").write_bytes(b"events")
+        wrapper = self.root / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $4 == stage ]]; then
+    exec /bin/python3 -I -c '
+import os, sys
+publish = os.replace
+def inject(src, dst, **kwargs):
+    publish(src, dst, **kwargs)
+    if dst == "/case/data/install-state.json":
+        with open("/case/data/server/event-alerts.db-journal", "xb") as stream:
+            stream.write(b"late journal")
+os.replace = inject
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
+' "${@:3}"
+fi
+exec /bin/python3 "$@"
+""")
+        wrapper.chmod(0o755)
+        self.command[-4:-4] = ["--ro-bind", wrapper, "/usr/bin/python3"]
+        receipt = self.uninstall("--remove-data", expected=70)
+        self.assertEqual(receipt["failed"][0]["stage"], "CleanPlatformData")
+        self.assertFalse(receipt["recoveryMaterialPreserved"])
+        self.assertEqual((self.data / "deployment/server.env").read_text(), self.identity)
+        self.assertEqual(self.database.read_bytes(), b"ownership")
+        self.assertEqual((server / "event-alerts.db").read_bytes(), b"events")
+        journal = server / "event-alerts.db-journal"
+        self.assertEqual(journal.read_bytes(), b"late journal")
+        saved = json.loads(self.record.read_bytes())
+        self.assertFalse(saved["installed"])
+        self.assertIsNotNone(saved["purgeDatabase"])
+        snapshot = self.record.with_name(".purge-sqlite")
+        self.assertIn(b"events", snapshot.read_bytes())
+
     def fail_purge_sync(self, folder, occurrence):
         if not shutil.which("strace"):
             self.skipTest("requires strace syscall injection")
