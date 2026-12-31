@@ -233,6 +233,7 @@ def main():
                         expected = ["offline disk verified", "begin LinuxUser " + step, result, target]
                         if not cut_id and phase == 1:
                             expected[2:2] = [
+                                "PASS LinuxUser linked lock, empty-store rekey and five mismatched maintenance actions refused, verified repair healthy",
                                 "PASS LinuxUser orphan WAL refused, missing audit key not regenerated, changed installation root refused",
                                 "PASS LinuxUser default retain receipt, changed identity refused, original keys and three markers verified on reinstall",
                                 "PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall"]

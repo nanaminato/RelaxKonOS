@@ -78,6 +78,54 @@ reject_auxiliary_rekey() {
     mv original-hmac "$key"
     probe check
 }
+active_checks() {
+    local lock=$state/run/launcher.lock record=$state/install-state.json manifest=$state/install-manifest.json
+    local key=$config/secrets/observability-audit-hmac.key program=$data/server/current
+    sha256sum "$record" "$manifest" "$key" "$config/appsettings.user.json" "$state"/server/*.db >active.sha
+    # A misplaced link must never truncate or chmod an identity file, even for stop.
+    mv "$lock" original-lock
+    ln -s "$key" "$lock"
+    if "$engine" stop >refused 2>&1; then exit 94; else [[ $? == 64 ]]; fi
+    grep -Fq 'unsafe lifecycle lock' refused
+    sha256sum -c active.sha
+    unlink "$lock"
+    mv original-lock "$lock"
+
+    # Empty storage is insufficient to authorize creation of a replacement key.
+    mv "$state/server" original-server
+    mv "$key" original-key
+    if "$engine" start >refused 2>&1; then exit 94; else [[ $? == 64 ]]; fi
+    grep -Fq 'missing identity file: observability-audit-hmac.key' refused
+    [[ ! -e $key && ! -e $state/server && ! -e $state/run/server.pid ]]
+    mv original-key "$key"
+    mv original-server "$state/server"
+    sha256sum -c active.sha
+
+    mv "$manifest" original-manifest
+    python3 -I - "$manifest" <<'PY'
+import json, pathlib, sys
+saved = json.loads(pathlib.Path('original-manifest').read_bytes())
+saved['stateRoot'] += '-other'
+pathlib.Path(sys.argv[1]).write_text(json.dumps(saved))
+PY
+    for action in start configure repair rollback upgrade; do
+        args=()
+        if [[ $action == upgrade ]]; then args=(--bundle /opt/bundle); fi
+        if "$engine" "$action" "${args[@]}" >refused 2>&1; then exit 94; else [[ $? == 64 ]]; fi
+        grep -Fq 'invalid active installation' refused
+        [[ ! -e $state/run/server.pid && -L $program ]]
+    done
+    mv original-manifest "$manifest"
+    sha256sum -c active.sha
+    # Repair can recreate a missing link for a verified active version.
+    unlink "$program"
+    "$engine" repair
+    "$engine" status
+    [[ $(identity) == "$(cat original)" ]]
+    "$engine" stop
+    probe check
+    touch /run/rkpower/active-checked
+}
 retain_and_reinstall() {
     "$engine" uninstall >retained
     [[ ! -e $data/server && ! -e $data/bin && ! -e $state/.purge-sqlite ]]
@@ -257,6 +305,7 @@ case $1 in
         "$engine" stop
         probe seed
         if [[ -z ${RK_BLOCK_ERROR:-} && ! -e /mnt/cut.id ]]; then
+            active_checks
             reject_auxiliary_rekey
             retain_and_reinstall
             interrupt writer

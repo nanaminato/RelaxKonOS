@@ -67,6 +67,8 @@ if [[ -f /mnt/user.sh ]]; then
                 [[ $point == database ]]
                 if [[ ! -f /mnt/cut.id ]]; then
                     [[ -f /run/rkpower/retain-recovered && -f /run/rkpower/writer-recovered ]]
+                    [[ -f /run/rkpower/active-checked ]]
+                    report 'PASS LinuxUser linked lock, empty-store rekey and five mismatched maintenance actions refused, verified repair healthy'
                     report 'PASS LinuxUser orphan WAL refused, missing audit key not regenerated, changed installation root refused'
                     report 'PASS LinuxUser default retain receipt, changed identity refused, original keys and three markers verified on reinstall'
                     report 'PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall'
