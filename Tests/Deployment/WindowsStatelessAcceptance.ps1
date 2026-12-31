@@ -9,6 +9,7 @@ param(
     [switch] $ExerciseGitUninstall,
     [switch] $ExerciseCleanupRetry,
     [switch] $ExercisePartialDataOnly,
+    [switch] $ExerciseIdentityScopeOnly,
     [switch] $ExercisePartialDatabaseOnly,
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
@@ -157,6 +158,9 @@ if ($ExercisePartialDatabaseOnly -and @($PSBoundParameters.Keys | Where-Object {
 if ($ExercisePartialProgramOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialProgramOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the locked program test separately.' }
+if ($ExerciseIdentityScopeOnly -and @($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'Mode','Bundle','ExerciseIdentityScopeOnly','ConfirmMachineChanges'
+}).Count) { throw 'Run the identity preflight case separately on an empty VM.' }
 if ($ExercisePartialDataOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialDataOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the locked file test separately.' }
@@ -5216,6 +5220,46 @@ if ($personalRecords) {
     $credential = [pscredential]::new($accountName, $PersonalOwnerPassword)
 }
 
+if ($ExercisePartialDataOnly -or $ExerciseIdentityScopeOnly) {
+    if ((Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $program)) { throw 'Expected a clean fixture.' }
+    $store = Join-Path $data 'server'
+    $orphan = Join-Path $store 'event-alerts.db-wal'
+    [void][IO.Directory]::CreateDirectory($store)
+    [IO.File]::WriteAllText($orphan,'unclaimed')
+    foreach ($entry in 'bootstrap','service') {
+        try {
+            if ($entry -eq 'bootstrap') {
+                & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
+            } elseif ($personal) {
+                & (Join-Path $Bundle 'deployment\windows\Install-RelaxKonOSPersonal.ps1') -InstallRoot $program -DataRoot $data -Version '1.0' -ListenUrl "http://127.0.0.1:$port"
+            } else {
+                $payload = Join-Path $Bundle 'payload\windows'
+                $orphanRequest = @{ InstallRoot=$program; DataRoot=$data; GuardianVersion='1.0'; ServerPort=$port
+                    ServerExecutable=(Join-Path $payload 'server\RelaxKonOS.Server.exe')
+                    PrivilegedHelperExecutable=(Join-Path $payload 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe')
+                    GuardianExecutable=(Join-Path $payload 'guardian\RelaxKonOS.Guardian.Agent.exe') }
+                & (Join-Path $Bundle 'deployment\windows\Install-RelaxKonOSServices.ps1') @orphanRequest
+            }
+            throw 'Orphan alert WAL accepted.'
+        } catch { if ($_.Exception.Message -notlike 'Unclaimed server data.*') { throw } }
+        Assert-Removed
+        if ([IO.File]::ReadAllText($orphan) -cne 'unclaimed' -or (Test-Path -LiteralPath $stateFile)) {
+            throw 'Orphan database or installation record changed.'
+        }
+    }
+    [IO.File]::Delete($orphan)
+    [IO.Directory]::Delete($store,$false)
+    [IO.Directory]::Delete($data,$false)
+    Write-Output "PASS $Mode bootstrap and service installer refused orphan alert WAL before identity or program creation"
+    if ($ExerciseIdentityScopeOnly) {
+        if ($personal -and (Test-Path -LiteralPath (Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $identity.User.Value)))) {
+            throw 'Unexpected personal Helper files.'
+        }
+        Remove-Item -LiteralPath $outside
+        Write-Output "PASS $Mode preflight left no program, data, service or startup registration"
+        return
+    }
+}
 Install-Candidate
 $original = Read-Identity
 if ($ExerciseNginxStorageOnly) {
@@ -6367,9 +6411,9 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         # Keep the original in the protected directory on the same volume.
         $savedIdentity = Join-Path $deployment ('identity-' + [guid]::NewGuid().ToString('N'))
         $beforeDigest = (Get-FileHash -LiteralPath $stateFile).Hash
-        function Assert-ReinstallBlocked([string]$Expected = 'Missing or changed retained identity.*') {
+        function Assert-ReinstallBlocked([string]$Expected = 'Missing or changed retained identity.*', $Request = $options) {
             try {
-                & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
+                & $install @Request -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
                 throw 'Unexpected reinstall without recovery material.'
             } catch {
                 if ($_.Exception.Message -notlike $Expected) { throw }
@@ -6378,6 +6422,14 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
             if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $beforeDigest -or
                 (Test-Path -LiteralPath "$data\server\relaxkonos.db")) { throw 'Refusal changed retained state.' }
         }
+        $other = $options.Clone()
+        $other.InstallRoot = $program + '-' + [guid]::NewGuid().ToString('N')
+        $copyHash = (Get-FileHash -LiteralPath $copy).Hash
+        Assert-ReinstallBlocked 'Invalid installation record.*' $other
+        if ((Test-Path -LiteralPath $other.InstallRoot) -or (Get-FileHash -LiteralPath $copy).Hash -cne $copyHash) {
+            throw 'Changed installation root published a program or modified the database snapshot.'
+        }
+        Write-Output "PASS $Mode changed program root refused before snapshot recovery, record and copy unchanged"
         [IO.File]::Move($identityFile, $savedIdentity)
         try {
             Assert-ReinstallBlocked
