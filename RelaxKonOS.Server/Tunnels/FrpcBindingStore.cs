@@ -7,11 +7,14 @@ internal sealed record FrpcBindIntent(Guid ProfileId, long ProfileRevision, stri
 
 internal sealed partial class FrpcAccessStore
 {
-    private sealed record MonitoringBinding(Guid Id, long Expires);
+    internal sealed record MonitoringBinding(Guid Id, long Expires)
+    {
+        internal bool Expired(TimeProvider time) => Expires <= time.GetUtcNow().ToUnixTimeSeconds();
+    }
 
     // The system monitor has its own host-configured pair of IDs. A binding is
     // additional evidence for a separate native service, never a discovery API.
-    internal async Task<Guid?> MonitoringBindingAsync(Guid profile, Guid service, FrpcOwner owner, CancellationToken ct)
+    internal async Task<MonitoringBinding?> MonitoringBindingAsync(Guid profile, Guid service, FrpcOwner owner, CancellationToken ct)
     {
         var now = clock.GetUtcNow().ToUnixTimeSeconds();
         var matches = await db.Database.SqlQuery<MonitoringBinding>($"""
@@ -23,7 +26,7 @@ internal sealed partial class FrpcAccessStore
             """).Take(2).ToListAsync(ct);
         // Waiting for SQLite can outlive the grant used in the WHERE clause.
         return matches is [var binding] && binding.Id != Guid.Empty &&
-            binding.Expires > clock.GetUtcNow().ToUnixTimeSeconds() ? binding.Id : null;
+            !binding.Expired(clock) ? binding : null;
     }
 
     // This association is only a link to a service. Every operation still requires

@@ -10,17 +10,39 @@ internal static class TunnelAlertChecks
     private sealed class BindingClock : TimeProvider
     {
         public DateTimeOffset Now = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => Now;
+        internal bool ExpireAfterRead;
+        public override DateTimeOffset GetUtcNow()
+        {
+            var current = Now;
+            if (ExpireAfterRead)
+            {
+                ExpireAfterRead = false;
+                Now = Now.AddMinutes(5);
+            }
+            return current;
+        }
     }
 
     private sealed class BindingDelay(BindingClock clock) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         internal bool ExpireOnRead;
+        internal Action? DuringLookup;
+        internal bool ExpireBeforeDispatch;
 
         public override ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(
             System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData,
             System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
         {
+            if (DuringLookup is { } lookup)
+            {
+                DuringLookup = null;
+                lookup();
+            }
+            if (ExpireBeforeDispatch && command.CommandText.Contains("FROM frpc_bindings", StringComparison.Ordinal))
+            {
+                ExpireBeforeDispatch = false;
+                clock.ExpireAfterRead = true;
+            }
             if (ExpireOnRead && command.CommandText.Contains("FROM frpc_bindings", StringComparison.Ordinal))
             {
                 ExpireOnRead = false;
@@ -136,7 +158,7 @@ internal static class TunnelAlertChecks
         await db.SaveChangesAsync();
         var transport = new Status(profile.Id);
         TunnelAvailabilityMonitor Monitor() => new(options, store, services.GetRequiredService<IServiceScopeFactory>(),
-            new ManagedRuntimeOperations(transport), NullLogger<TunnelAvailabilityMonitor>.Instance);
+            new ManagedRuntimeOperations(transport), NullLogger<TunnelAvailabilityMonitor>.Instance, clock);
         var monitor = Monitor();
         var up = new ManagedProcessSnapshot(true, FrpcLoginState.Connected, DateTimeOffset.UtcNow, [],
             FrpcAppliedState.Fingerprint(profile, [tunnel], token.ProtectedValue));
@@ -174,13 +196,29 @@ internal static class TunnelAlertChecks
             using var generations = new OfflineGeneration();
             var ownership = new TunnelWatchHost.Ownership(new TestHostEnvironment(host), config, generations);
             monitor = new(options, store, services.GetRequiredService<IServiceScopeFactory>(),
-                new ManagedRuntimeOperations(transport), NullLogger<TunnelAvailabilityMonitor>.Instance, ownership);
+                new ManagedRuntimeOperations(transport), NullLogger<TunnelAvailabilityMonitor>.Instance, clock, ownership);
             using (var live = new ModuleManagementStore(config, host))
             {
                 var before = transport.Calls;
                 await Sample(down, 1);
                 TestAssert.Assert(transport.Calls == before, "Standby sampled during Core ownership.");
             }
+            // A Core can start and stop entirely while SQLite is returning a target.
+            var beforeLookup = transport.Calls;
+            delay.DuringLookup = () => { using var restarted = new ModuleManagementStore(config, host); };
+            await Sample(down, 1);
+            TestAssert.Assert(delay.DuringLookup == null && transport.Calls == beforeLookup,
+                "Standby dispatched a stale FRPC status request after Core restarted during target lookup.");
+            ModuleManagementStore? running = null;
+            try
+            {
+                delay.DuringLookup = () => running = new ModuleManagementStore(config, host);
+                await Sample(down, 1);
+                TestAssert.Assert(running != null && transport.Calls == beforeLookup,
+                    "Standby queried Helper after Core acquired ownership during target lookup.");
+            }
+            finally { running?.Dispose(); }
+            Console.WriteLine("PASS FRPC standby skipped Helper when Core took ownership or restarted during target lookup.");
             await Sample(down, 2);
             var state = Path.Combine(host, "data", "module-management", "state.json");
             var original = File.ReadAllBytes(state);
@@ -258,6 +296,12 @@ internal static class TunnelAlertChecks
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE frpc_grants SET Expires={expires} WHERE Generation={grant}");
         }
         await RenewAsync();
+        delay.ExpireBeforeDispatch = true;
+        await Sample(reapplied, 1);
+        TestAssert.Assert(!delay.ExpireBeforeDispatch && !clock.ExpireAfterRead && transport.Calls == 0,
+            "Grant expired between target lookup and Helper dispatch.");
+        Console.WriteLine("PASS FRPC grant expiring after the SQLite result blocked dispatch.");
+        await RenewAsync();
         var failed = down with { AppliedIdentity = reapplied.AppliedIdentity };
         await Sample(failed, 2);
         transport.DuringRead = () => { delay.ExpireOnRead = true; return Task.CompletedTask; };
@@ -269,6 +313,19 @@ internal static class TunnelAlertChecks
         await Sample(failed, 2);
         await Check(2);
         Console.WriteLine("PASS FRPC grant expiry during SQLite lookup prevents Helper dispatch, late alerts and stale failure counts.");
+        // Renewal can leave the binding ID and the applied fingerprint unchanged.
+        var beforeRenew = transport.Calls;
+        transport.DuringRead = async () =>
+        {
+            clock.Now = clock.Now.AddSeconds(1);
+            await RenewAsync();
+        };
+        await Sample(failed, 1);
+        transport.DuringRead = null;
+        await Sample(failed, 2);
+        TestAssert.Assert(transport.Calls == beforeRenew + 3, "Renewal stopped subsequent FRPC sampling.");
+        await Check(2);
+        Console.WriteLine("PASS FRPC renewal during Helper read discarded the in-flight status and restarted failure counting.");
         var beforeRevoke = transport.Calls;
         await Sample(reapplied, 2);
         transport.DuringRead = async () =>

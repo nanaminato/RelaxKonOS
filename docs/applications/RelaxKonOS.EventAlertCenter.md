@@ -265,7 +265,7 @@ Compose 台账的 `Failed` 与 `PartialFailed` 都计为失败，`Succeeded` 表
 
 ### 8.5 隧道
 
-Linux 和 Windows 系统版的 Core 在隧道模块、事件中心及 Helper 能力可用时，可监测单个受管 frpc 定义。管理员在服务环境中同时指定 `EventAlerts__TunnelDefinitionId` 和 `EventAlerts__TunnelServiceId` 后重启 Core。两项均为非空 GUID，默认不设置。服务 ID 是直接应用时的档案 ID，或独立服务的实例 ID。服务和档案不同时，只有唯一绑定及其有效的读取授权仍存在时才采样，读取草稿和计算应用指纹后，监测器在请求 Helper 前和收到响应后分别核对绑定。每次查询返回时再次检查有效期。若授权在 SQLite 查询期间到期，则不发起请求或丢弃在途响应。撤销或过期会中断连续计数。不会从列表自动选择目标。
+Linux 和 Windows 系统版的 Core 在隧道模块、事件中心及 Helper 能力可用时，可监测单个受管 frpc 定义。管理员在服务环境中同时指定 `EventAlerts__TunnelDefinitionId` 和 `EventAlerts__TunnelServiceId` 后重启 Core。两项均为非空 GUID，默认不设置。服务 ID 是直接应用时的档案 ID，或独立服务的实例 ID。服务和档案不同时，只有唯一绑定及其有效的读取授权仍存在时才采样，读取草稿和计算应用指纹后，监测器在请求 Helper 前和收到响应后分别核对绑定。每次查询返回时再次检查有效期。独立进程在配置查询之后、请求 Helper 之前重新检查宿主锁、模块执行权和 Core 代次。查询期间即使 Core 只短暂启动又退出，也会丢弃旧结果并中断连续计数。发起请求前再次核对绑定期限。若授权在 SQLite 查询期间到期，则不发起请求或丢弃在途响应。撤销、过期或绑定授权到期时间变更都会中断连续计数。监测请求进行中若授权续期，旧响应不会计入新一轮采样。不会从列表自动选择目标。
 
 `EventAlerts__TunnelSampleSeconds` 为每轮结束到下轮开始的间隔，默认 15 秒，范围为 5 至 60 秒。每轮只读取一次 Helper 状态，读取前后核对定义已启用、所属账号、同一档案下的定义集合、修订和受保护令牌的摘要与实际应用身份。不会为采样解密令牌。连续样本必须来自同一启动时间和配置。连续两次采样显示登录成功才建立基线或解除，连续三次采样显示连接或认证失败才记录断开。同一条明确的登录结果可以供多轮采样使用。事件库按定义 ID 保存可用性检查点，重启 Core 后重新计数，持续故障不会重复上报。未连接过的新定义不会因首次失败产生断开事件。
 
@@ -276,8 +276,6 @@ Linux 和 Windows 系统版的 Core 在隧道模块、事件中心及 Helper 能
 Windows 系统版 Helper 可通过 `TunnelWatch` 配置中的 `ServiceId` 和独立 `SharedSecret` 打开 [FRPC 状态专用管道](../../RelaxKonOS.PrivilegedHelper/WindowsTunnelWatchProbe.cs)。未配置时不开启。该管道使用 `RelaxKonOSTunnelWatch` 的服务 SID，拒绝与 Core 或入站到期服务共用身份或密钥。仅允许指定实例的状态请求，返回运行状态、登录状态、启动时间和应用身份，不返回日志。个人版不开放该通道。[Windows 独立监测进程](../../RelaxKonOS.Server/Startup/WindowsTunnelWatchService.cs)要求 SCM 启动、LocalService 账号和对应服务 SID，只加载受保护的 `appsettings.tunnel-watch.json`。等待状态响应时释放宿主锁。Windows 上打开的文件可能阻止原子替换，因此 Core 每次启动在已核对的排他锁内写入新的 16 字节进程标识，独立进程取得同一把锁后核对标识及模块状态文件身份。标识缺失、文件替换或 Core 已接手时丢弃在途结果。[安装与配置](../../deployment/README.md)由 Windows 系统版安装器完成。卸载预览单列该服务，核对命令和账号后才能移除。保留重装只恢复监测选择和采样参数，Helper 密钥重新生成。实际异常登录、重连和流量仍须在允许安装 FRP 的 Windows 环境核对。
 
 Linux 系统版安装 `relaxkonos-tunnel-watch.service`。更改共用服务环境文件后应重启 Core 和该服务。独立进程 `tunnel-watch-worker` 使用非 root 服务账户、私有网络和本机 Unix 套接字，按只读方式打开宿主数据库，向事件库提交结果。未设置定义和服务 ID 时不采样。Core 停机且隧道模块允许执行时，独立进程才读取指定服务状态。等待 Helper 时释放宿主锁，提交前重新检查锁、模块执行权和模块状态文件身份，交接时重新累计连续样本。Helper 停止、宿主状态不明或检查证据不足时不会推断故障或恢复。卸载预览单列监测服务，卸载脚本先核实注册和实际进程，再于 Core 之前停止该服务。移除监测服务本身不会停止 FRP 实例。
-
-Windows 系统版仅在 Core 在线时采样。
 
 ## 9. API、权限与实时更新
 

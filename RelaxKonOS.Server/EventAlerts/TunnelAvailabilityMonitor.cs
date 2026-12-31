@@ -12,10 +12,10 @@ namespace RelaxKonOS.Server.EventAlerts;
 // the profile participate only in the applied configuration fingerprint.
 internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, EventAlertStore store,
     IServiceScopeFactory scopes, ManagedRuntimeOperations helper, ILogger<TunnelAvailabilityMonitor> logger,
-    TunnelWatchHost.Ownership? standby = null)
+    TimeProvider clock, TunnelWatchHost.Ownership? standby = null)
     : BackgroundService
 {
-    private sealed record Target(Guid Profile, string Owner, string Fingerprint, Guid? Binding);
+    private sealed record Target(Guid Profile, string Owner, string Fingerprint, FrpcAccessStore.MonitoringBinding? Binding);
     private Target? _previous;
     private DateTimeOffset? _started;
     private int _samples;
@@ -56,6 +56,15 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
         // Never hold host.lock while waiting for the Helper.
         var target = await ReadTargetAsync(id, service, ct);
         if (target == null) { _samples = 0; return; }
+        if (standby != null)
+        {
+            // Reading the target can span a full Core start/stop, even with unchanged policy.
+            // Recheck ownership without keeping the lease during Helper I/O.
+            using var dispatch = standby.Acquire(out var current);
+            if (dispatch == null || current != before) { _samples = 0; return; }
+        }
+        ct.ThrowIfCancellationRequested();
+        if (target.Binding?.Expired(clock) == true) { _samples = 0; return; }
         var status = await helper.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc,
             ManagedRuntimeAction.Status, ProfileId: service), ct);
         object? after = null;
@@ -67,12 +76,13 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
         if (!status.Success || status.ComponentProcess is not { Running: true, StartedAt: { } started } process ||
             process.Login is not (FrpcLoginState.Connected or FrpcLoginState.AuthenticationFailed or FrpcLoginState.ConnectionFailed) ||
             process.AppliedIdentity != target.Fingerprint ||
-            target != await ReadTargetAsync(id, service, ct))
+            target != await ReadTargetAsync(id, service, ct) || target.Binding?.Expired(clock) == true)
         {
             // Stopped, starting, denied, superseded and contradictory observations are inconclusive.
             _samples = 0;
             return;
         }
+        ct.ThrowIfCancellationRequested();
         if (target != _previous || started != _started) _samples = 0;
         _previous = target;
         _started = started;
@@ -109,7 +119,7 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
         // Check the grant last, both before dispatch and after the Helper returns.
         // A separately published native service can have a different identity from the draft.
         // Never discover a service from the draft or borrow an expired or revoked association.
-        Guid? binding = null;
+        FrpcAccessStore.MonitoringBinding? binding = null;
         if (service != profile.Id)
         {
             var owner = OperatingSystem.IsLinux() ? FrpcOwner.LinuxSystemd : FrpcOwner.WindowsComponent;
