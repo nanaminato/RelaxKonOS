@@ -77,20 +77,16 @@ internal sealed class CertificateRenewalScan(ICertificateStore certificates, ICe
             if (handled.Contains(certificate.Id) || certificate.Kind != CertificateKind.Acme
                 || certificate.Status == CertificateStatus.Revoked || string.IsNullOrWhiteSpace(certificate.ContactEmail)) continue;
 
-            var now = DateTimeOffset.UtcNow;
-            var ariWindow = certificate.RenewalWindowStart is { } start && certificate.RenewalWindowEnd is { } end
-                ? new AcmeRenewalWindow(start, end)
-                : null;
+            AcmeRenewalWindow? ariWindow;
             using (var material = await certificates.LoadRenewalMaterialAsync(certificate, ct))
             {
                 if (material is null) continue;
                 ariWindow = await renewalInfo.GetRenewalWindowAsync(material, certificate.ContactEmail, ct);
             }
-            if (ariWindow is not null && ariWindow.End >= ariWindow.Start)
-                await certificates.UpdateRenewalWindowAsync(certificate.Id, ariWindow, ct);
-            var due = ariWindow is { } window && now <= window.End
-                ? now >= window.Start
-                : certificate.NotAfter <= threshold;
+            var now = DateTimeOffset.UtcNow;
+            if (ariWindow is { } advice && (advice.End < advice.Start || advice.End < now)) ariWindow = null;
+            if (!await certificates.TryUpdateRenewalWindowAsync(certificate, ariWindow, ct)) continue;
+            var due = ariWindow is { } window ? now >= window.Start : certificate.NotAfter <= threshold;
             if (!due) continue;
             var retry = await renewalAttempts.GetScheduleAsync(certificate.Id, ct);
             if (retry.Exhausted)
@@ -100,7 +96,10 @@ internal sealed class CertificateRenewalScan(ICertificateStore certificates, ICe
             }
             if (retry.RetryAfter is { } retryAfter && retryAfter > now) continue;
 
-            var operation = await manager.RenewAsync(certificate.Id, slot.RequestKey, CertificateOperationStore.AutomaticRenewalActor, ct, automatic: true);
+            var reviewed = certificate with { RenewalWindowStart = ariWindow?.Start, RenewalWindowEnd = ariWindow?.End };
+            var operation = await manager.RenewAsync(certificate.Id, slot.RequestKey,
+                CertificateOperationStore.AutomaticRenewalActor, ct, scheduled: reviewed);
+            if (operation.OperationId == Guid.Empty && operation.ProblemCode == "certificate.renewal_version_changed") continue;
             await runs.AddAsync(slot.Id, certificate.Id, operation.OperationId, ct);
             if (operation.ProblemCode == CertificateOperationStore.InterruptedProblem)
                 logger.LogWarning("Automatic certificate renewal remains blocked by an interrupted operation. CertificateId={CertificateId} OperationId={OperationId}",

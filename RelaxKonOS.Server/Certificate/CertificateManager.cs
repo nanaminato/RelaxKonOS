@@ -21,7 +21,7 @@ internal interface ICertificateManager
         CancellationToken cancellationToken, Guid? websitePublicationId = null);
     Task<CertificateOperationDto> CreateSelfSignedAsync(string idempotencyKey, CreateSelfSignedCertificateRequest request, string? actor, CancellationToken cancellationToken);
     Task<CertificateOperationDto> RenewAsync(Guid certificateId, string idempotencyKey, string? actor, CancellationToken cancellationToken,
-        bool automatic = false);
+        StoredCertificate? scheduled = null);
     Task<KestrelCertificateDeploymentDto> GetKestrelDeploymentAsync(Guid certificateId, CancellationToken cancellationToken);
     Task<CertificateOperationDto> DeployKestrelAsync(Guid certificateId, string idempotencyKey, string? actor, CancellationToken cancellationToken);
     Task<CertificateOperationDto> DeleteAsync(Guid certificateId, string idempotencyKey, DeleteCertificateRequest request, string? actor, CancellationToken cancellationToken);
@@ -190,11 +190,14 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
     }
 
     public async Task<CertificateOperationDto> RenewAsync(Guid certificateId, string idempotencyKey, string? actor, CancellationToken cancellationToken,
-        bool automatic = false)
+        StoredCertificate? scheduled = null)
     {
+        var automatic = scheduled != null;
         if (await operations.FindRequestAsync(idempotencyKey, certificateId, "renew", actor, cancellationToken, automatic) is { } replay) return replay;
         var existing = await certificates.GetAsync(certificateId, cancellationToken);
         if (existing is null) return Failure("renew", "certificate.not_found");
+        if (scheduled != null && !existing.MatchesScan(scheduled))
+            return Failure("renew", "certificate.renewal_version_changed");
         if (existing.Kind == CertificateKind.SelfSigned) return Failure("renew", "certificate.self_signed_not_renewable");
         if (existing.Kind != CertificateKind.Acme) return Failure("renew", "certificate.imported_unmanaged");
         if (existing.Status == CertificateStatus.Revoked) return Failure("renew", "certificate.revoked");

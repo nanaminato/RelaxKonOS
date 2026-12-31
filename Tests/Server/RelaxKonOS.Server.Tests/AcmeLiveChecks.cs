@@ -184,15 +184,16 @@ internal static class AcmeLiveChecks
             await live.StartAsync(default);
             var manager = CreateManager(certificates, service, live, environment, configuration, options);
             var actor = CertificateOperationStore.AutomaticRenewalActor;
-            var original = await manager.RenewAsync(certificateId, "before-loss", actor, default, automatic: true);
+            var observedLeaf = await certificates.GetAsync(certificateId, default) ?? throw new InvalidDataException();
+            var original = await manager.RenewAsync(certificateId, "before-loss", actor, default, scheduled: observedLeaf);
             var interrupted = await TerminalAsync(live, original.OperationId);
             var evidence = Path.Combine(root, "truncated-" + response);
             TestAssert.Assert(interrupted is { State: CertificateOperationState.Failed, Stage: "interrupted",
                     ProblemCode: CertificateOperationStore.InterruptedProblem }
                 && File.Exists(evidence) && await File.ReadAllTextAsync(evidence) == statusCode,
                 $"The actual truncated {response} response must preserve the original unknown result: {interrupted.State}/{interrupted.ProblemCode}.");
-            TestAssert.Assert(await manager.RenewAsync(certificateId, "before-loss", actor, default, automatic: true) == interrupted
-                && await manager.RenewAsync(certificateId, "next-daily-key", actor, default, automatic: true) == interrupted,
+            TestAssert.Assert(await manager.RenewAsync(certificateId, "before-loss", actor, default, scheduled: observedLeaf) == interrupted
+                && await manager.RenewAsync(certificateId, "next-daily-key", actor, default, scheduled: observedLeaf) == interrupted,
                 "The still-running owner must return the original receipt for both keys.");
             await live.StopAsync(default).WaitAsync(Budget);
             using var recovered = OpenStore(owner);
@@ -224,7 +225,7 @@ internal static class AcmeLiveChecks
                 GC.KeepAlive(observedTask);
                 Console.WriteLine($"PASS ACME NATIVE SDK COLLECTION: original {original.OperationId}, retained completed observation");
             }
-            TestAssert.Assert(await recoveryManager.RenewAsync(certificateId, "after-restart-key", actor, default, automatic: true) == interrupted
+            TestAssert.Assert(await recoveryManager.RenewAsync(certificateId, "after-restart-key", actor, default, scheduled: observedLeaf) == interrupted
                 && (await recovered.GetRenewalInfoAsync(certificateId, true, default)).ConsecutiveFailures == 0
                 && (await certificates.GetAsync(certificateId, default))?.FingerprintSha256 == previous!.FingerprintSha256,
                 "The persisted interruption must keep the original certificate and prevent an automatic retry after reopening.");
@@ -269,7 +270,8 @@ internal static class AcmeLiveChecks
                 var service = CreateAcme(direct);
                 var manager = CreateManager(certificates, service, crashRecovery, environment, configuration, options);
                 var actor = CertificateOperationStore.AutomaticRenewalActor;
-                var original = await manager.RenewAsync(renewable, key, actor, default, automatic: true);
+                var observedLeaf = await certificates.GetAsync(renewable, default) ?? throw new InvalidDataException();
+                var original = await manager.RenewAsync(renewable, key, actor, default, scheduled: observedLeaf);
                 TestAssert.Assert(original == recovered, "The original renewal key did not return the persisted receipt.");
                 CertificateOrderObservationDto? observation;
                 using (var work = await crashRecovery.AdmitOrderObservationAsync(default))
@@ -298,7 +300,7 @@ internal static class AcmeLiveChecks
                     && await reopenedSchedule.BeginDueAsync(DateTimeOffset.UtcNow, crashRecovery, default) is null,
                     "The production scan must link the original receipt and persist its next due time.");
                 Console.WriteLine($"PASS ACME SCHEDULE RECOVERY: run={run.RunId}; original operation={crashOperationId}; next scan persisted");
-                crashReplay = await manager.RenewAsync(renewable, "next-day-key", actor, default, automatic: true);
+                crashReplay = await manager.RenewAsync(renewable, "next-day-key", actor, default, scheduled: observedLeaf);
             }
             else
                 crashReplay = await crashRecovery.StartAsync(key, Guid.NewGuid(), "issue", "fixture",
@@ -347,8 +349,9 @@ internal static class AcmeLiveChecks
         {
             var slot = await new CertificateRenewalRunRepository(environment).BeginDueAsync(DateTimeOffset.UtcNow, store, default)
                 ?? throw new InvalidOperationException("Expected the original pending renewal scan.");
+            var observedLeaf = await certificates.GetAsync(renewable, default) ?? throw new InvalidDataException();
             operation = await CreateManager(certificates, acme, store, environment, configuration, options)
-                .RenewAsync(renewable, slot.RequestKey, CertificateOperationStore.AutomaticRenewalActor, default, automatic: true);
+                .RenewAsync(renewable, slot.RequestKey, CertificateOperationStore.AutomaticRenewalActor, default, scheduled: observedLeaf);
         }
         else
             operation = await store.StartAsync(key, id, "issue", "fixture", async ct =>

@@ -61,6 +61,8 @@ internal static class CertificateBindingChecks
 
     internal static async Task RunAsync(string root)
     {
+        await CertificateScanIdentityChecks.RunAsync(root, "files");
+        await CertificateScanIdentityChecks.RunAsync(root, "sqlite");
         VerifyKestrelSniProjection();
         VerifyTransferPins();
         TestAssert.Assert(CertificateUsagePolicy.Covers(["*.example.test"], "ONE.EXAMPLE.TEST."), "Wildcard DNS coverage failed.");
@@ -157,7 +159,7 @@ internal static class CertificateBindingChecks
             TestAssert.Assert(visible?.Renewal?.AutomaticEnabled == false, "A missing private key must only disable renewal.");
             foreach (var automatic in new[] { false, true })
             {
-                var denied = await manager.RenewAsync(id, Guid.NewGuid().ToString("N"), "fixture", default, automatic);
+                var denied = await manager.RenewAsync(id, Guid.NewGuid().ToString("N"), "fixture", default, automatic ? metadata : null);
                 TestAssert.Assert(denied.ProblemCode == "certificate.material_unavailable" && denied.OperationId == Guid.Empty,
                     "A renewal with missing material reached the operation queue.");
             }

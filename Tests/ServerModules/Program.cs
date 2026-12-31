@@ -1508,7 +1508,7 @@ sealed class NoCertificateStore : RelaxKonOS.Server.Certificate.ICertificateStor
     public Task SaveAsync(RelaxKonOS.ServerModule.Certificates.Contracts.CertificateMaterial material, CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Server.Certificate.StoredCertificate?> GetAsync(Guid certificateId, CancellationToken ct) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Server.Certificate.StoredCertificate>> ListAsync(CancellationToken ct) => throw Missing();
-    public Task UpdateRenewalWindowAsync(Guid certificateId, RelaxKonOS.ServerModule.Certificates.Contracts.AcmeRenewalWindow? window, CancellationToken ct) => throw Missing();
+    public Task<bool> TryUpdateRenewalWindowAsync(RelaxKonOS.Server.Certificate.StoredCertificate expected, RelaxKonOS.ServerModule.Certificates.Contracts.AcmeRenewalWindow? window, CancellationToken ct) => throw Missing();
     public Task UpdateRenewalOutcomeAsync(Guid certificateId, DateTimeOffset? renewedAt, string? problemCode, CancellationToken ct) => throw Missing();
     public Task UpdateStatusAsync(Guid certificateId, RelaxKonOS.Protocol.Certificates.CertificateStatus status, CancellationToken ct) => throw Missing();
     public Task<System.Security.Cryptography.X509Certificates.X509Certificate2?> LoadCurrentAsync(Guid certificateId, CancellationToken ct) => throw Missing();

@@ -11,14 +11,28 @@ internal sealed record StoredCertificate(Guid Id, string Version, string Primary
     CertificateChallengeType ChallengeType, CertificateKeyAlgorithm KeyAlgorithm, string? Issuer, string? SerialNumber, string? Thumbprint, DateTimeOffset NotBefore,
     DateTimeOffset NotAfter, CertificateStatus Status, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, string? ContactEmail, DateTimeOffset? RenewalWindowStart,
     DateTimeOffset? RenewalWindowEnd, DateTimeOffset? LastRenewalAt, string? LastRenewalProblemCode, CertificateKind Kind = CertificateKind.Acme,
-    string? FingerprintSha256 = null);
+    string? FingerprintSha256 = null)
+{
+    internal bool MatchesScan(StoredCertificate expected) =>
+        MatchesRenewal(expected) && RenewalWindowStart == expected.RenewalWindowStart && RenewalWindowEnd == expected.RenewalWindowEnd;
+
+    internal bool MatchesRenewal(StoredCertificate expected) =>
+        Id == expected.Id && Version == expected.Version && NotAfter == expected.NotAfter &&
+        Kind == CertificateKind.Acme && expected.Kind == Kind &&
+        Status != CertificateStatus.Revoked && expected.Status != CertificateStatus.Revoked &&
+        ContactEmail == expected.ContactEmail && Domains != null && expected.Domains != null &&
+        Domains.SequenceEqual(expected.Domains, StringComparer.OrdinalIgnoreCase) &&
+        ChallengeType == expected.ChallengeType && KeyAlgorithm == expected.KeyAlgorithm &&
+        !string.IsNullOrWhiteSpace(FingerprintSha256) &&
+        string.Equals(FingerprintSha256, expected.FingerprintSha256, StringComparison.OrdinalIgnoreCase);
+}
 
 internal interface ICertificateStore
 {
     Task SaveAsync(CertificateMaterial material, CancellationToken cancellationToken);
     Task<StoredCertificate?> GetAsync(Guid certificateId, CancellationToken cancellationToken);
     Task<IReadOnlyList<StoredCertificate>> ListAsync(CancellationToken cancellationToken);
-    Task UpdateRenewalWindowAsync(Guid certificateId, AcmeRenewalWindow? window, CancellationToken cancellationToken);
+    Task<bool> TryUpdateRenewalWindowAsync(StoredCertificate expected, AcmeRenewalWindow? window, CancellationToken cancellationToken);
     Task UpdateRenewalOutcomeAsync(Guid certificateId, DateTimeOffset? renewedAt, string? problemCode, CancellationToken cancellationToken);
     Task UpdateStatusAsync(Guid certificateId, CertificateStatus status, CancellationToken cancellationToken);
     Task<X509Certificate2?> LoadRenewalMaterialAsync(StoredCertificate expected, CancellationToken cancellationToken);
@@ -181,13 +195,7 @@ internal sealed partial class FileCertificateStore : ICertificateStore
         try
         {
             var current = await ReadMaterialIndexAsync(expected.Id, cancellationToken);
-            if (current == null || current.Id != expected.Id || current.Version != expected.Version ||
-                current.Kind != expected.Kind || current.Status == CertificateStatus.Revoked ||
-                current.ContactEmail != expected.ContactEmail || current.Domains == null || expected.Domains == null ||
-                !current.Domains.SequenceEqual(expected.Domains, StringComparer.OrdinalIgnoreCase) ||
-                current.ChallengeType != expected.ChallengeType || current.KeyAlgorithm != expected.KeyAlgorithm ||
-                !string.Equals(current.FingerprintSha256, expected.FingerprintSha256, StringComparison.OrdinalIgnoreCase))
-                return null;
+            if (current == null || !current.MatchesRenewal(expected)) return null;
 
             certificate = await LoadVersionAsync(expected.Id, expected.Version, cancellationToken);
             if (certificate == null) return null;
@@ -317,17 +325,21 @@ internal sealed partial class FileCertificateStore : ICertificateStore
         finally { _gate.Release(); }
     }
 
-    public async Task UpdateRenewalWindowAsync(Guid certificateId, AcmeRenewalWindow? window, CancellationToken cancellationToken)
+    public async Task<bool> TryUpdateRenewalWindowAsync(StoredCertificate expected, AcmeRenewalWindow? window, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            EnsureSafeCertificateRoot(certificateId);
-            var current = await GetAsync(certificateId, cancellationToken);
-            if (current is null) return;
+            // A manual replacement may have finished while the CA was answering the ARI query.
+            var current = await GetAsync(expected.Id, cancellationToken);
+            if (current == null || !current.MatchesScan(expected))
+                return false;
+            if (current.RenewalWindowStart == window?.Start && current.RenewalWindowEnd == window?.End) return true;
+            EnsureSafeCertificateRoot(expected.Id);
             var updated = current with { RenewalWindowStart = window?.Start, RenewalWindowEnd = window?.End, UpdatedAt = DateTimeOffset.UtcNow };
-            await _metadata.SaveAsync(updated, () => WriteAtomicallyAsync(Path.Combine(CertificateRoot(certificateId), "current.json"),
+            await _metadata.SaveAsync(updated, () => WriteAtomicallyAsync(Path.Combine(CertificateRoot(expected.Id), "current.json"),
                 JsonSerializer.Serialize(updated, Json), cancellationToken), cancellationToken);
+            return true;
         }
         finally { _gate.Release(); }
     }
