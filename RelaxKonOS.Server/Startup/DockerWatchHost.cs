@@ -43,6 +43,7 @@ internal static class DockerWatchHost
         builder.Services.AddSingleton(helper);
         builder.Services.AddSingleton<IPrivilegedOperationTransport, UnixSocketPrivilegedOperationTransport>();
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<OfflineGeneration>();
         builder.Services.AddSingleton<EventAlertStore>();
         builder.Services.AddScoped<DockerApiHealth>();
         builder.Services.AddScoped<DockerAvailabilityMonitor>();
@@ -53,13 +54,13 @@ internal static class DockerWatchHost
     }
 
     private sealed class Standby(IHostEnvironment environment, IConfiguration config, IServiceProvider services,
-        EventAlertsOptions options, ObservabilityOptions identity, ILogger<Standby> logger) : BackgroundService
+        EventAlertsOptions options, ObservabilityOptions identity, OfflineGeneration generations, ILogger<Standby> logger) : BackgroundService
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
 
         // Serialize the short sample and commit sections. Neither waiting on the
         // Engine nor waiting for a turn here keeps Core or another offline job out.
-        private async Task<bool> WithOwnershipAsync(Func<string, CancellationToken, Task> action, CancellationToken ct)
+        private async Task<bool> WithOwnershipAsync(Func<object, CancellationToken, Task> action, CancellationToken ct)
         {
             await _gate.WaitAsync(ct);
             try
@@ -68,9 +69,7 @@ internal static class DockerWatchHost
                 using var ownership = ModuleManagementStore.AcquireOfflineOwnership(root);
                 if (ownership is null || !ownership.AllowsExecution(config, ServerModules.DockerId) ||
                     !Directory.Exists("/run/systemd/system") || !File.Exists("/usr/bin/dockerd")) return false;
-                var data = ModuleManagementStore.DataDirectory(root);
-                var files = new PinnedDirectoryReader([data]);
-                var stamp = files.IdentifySharedFile(Path.Combine(data, "module-management", "state.json"));
+                var stamp = generations.Observe(root);
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 budget.CancelAfter(TimeSpan.FromSeconds(2));
                 await action(stamp, budget.Token);
@@ -91,14 +90,14 @@ internal static class DockerWatchHost
                 using var session = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 using var scope = services.CreateScope();
                 DockerAvailabilityMonitor? monitor = null;
-                string? generation = null;
+                object? generation = null;
 
                 // Core atomically rewrites state on startup even at the same revision.
                 // A fresh scope resets debounce and API caches at every handoff.
                 Task CommitAsync(Func<CancellationToken, Task> commit, CancellationToken ct) =>
                     WithOwnershipAsync((stamp, token) => stamp == generation ? commit(token) : Task.CompletedTask, ct);
 
-                async Task SampleAsync(string stamp, CancellationToken token)
+                async Task SampleAsync(object stamp, CancellationToken token)
                 {
                     generation ??= stamp;
                     if (generation != stamp)

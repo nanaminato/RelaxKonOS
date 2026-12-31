@@ -42,6 +42,7 @@ internal static class GuardianWatchHost
         builder.Services.AddSingleton<Observability.IObservabilitySanitizer>(
             new Observability.ObservabilitySanitizer(new() { InstanceId = id.ToString() }));
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<OfflineGeneration>();
         builder.Services.AddSingleton<EventAlertStore>();
         builder.Services.AddSingleton(new NamedPipeProcessGuardianService(agent));
         if (agent.Enabled && options.Enabled) builder.Services.AddHostedService<Standby>();
@@ -51,17 +52,16 @@ internal static class GuardianWatchHost
     }
 
     private sealed class Standby(IHostEnvironment environment, IConfiguration config,
-        NamedPipeProcessGuardianService agent, EventAlertStore store, ILogger<Standby> log)
+        NamedPipeProcessGuardianService agent, EventAlertStore store, OfflineGeneration generations, ILogger<Standby> log)
         : BackgroundService
     {
         private GuardianAvailabilityState? _monitor;
-        private string? _generation;
+        private object? _generation;
 
-        private string? Generation(ModuleManagementStore.OfflineOwnership? ownership)
+        private object? Generation(ModuleManagementStore.OfflineOwnership? ownership)
         {
             if (ownership == null || (config["ModuleManagement:Mode"] ?? "normal") != "normal") return null;
-            var data = ModuleManagementStore.DataDirectory(environment.ContentRootPath);
-            return new PinnedDirectoryReader([data]).IdentifySharedFile(Path.Combine(data, "module-management", "state.json"));
+            return generations.Observe(environment.ContentRootPath);
         }
 
         private async Task<bool> SampleAsync(CancellationToken ct)
@@ -69,7 +69,7 @@ internal static class GuardianWatchHost
             // Every Core startup replaces state.json, even at an unchanged module revision.
             // Never hold host.lock over the pipe connection or the agent response.
             var root = environment.ContentRootPath;
-            string? before;
+            object? before;
             using (var ownership = ModuleManagementStore.AcquireOfflineOwnership(root))
                 before = Generation(ownership);
             if (before == null) return false;

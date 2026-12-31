@@ -19,7 +19,7 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
     private Target? _previous;
     private DateTimeOffset? _started;
     private int _samples;
-    private string? _generation;
+    private object? _generation;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -45,7 +45,7 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
     internal async Task SampleAsync(CancellationToken ct)
     {
         if (options.TunnelDefinitionId is not { } id || options.TunnelServiceId is not { } service) return;
-        string? before = null;
+        object? before = null;
         if (standby != null)
         {
             using var admission = standby.Acquire(out before);
@@ -58,7 +58,7 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
         if (target == null) { _samples = 0; return; }
         var status = await helper.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc,
             ManagedRuntimeAction.Status, ProfileId: service), ct);
-        string? after = null;
+        object? after = null;
         using var commit = standby?.Acquire(out after);
         if (standby != null && (commit == null || after != before)) { _samples = 0; return; }
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);

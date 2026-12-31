@@ -92,6 +92,48 @@ internal static class TunnelAlertChecks
         await Sample(down, 2);
         await Sample(down with { StartedAt = up.StartedAt!.Value.AddSeconds(1) }, 2);
         await Check(0);
+
+        if (OperatingSystem.IsLinux())
+        {
+            // The last failure is in flight when a new Core takes ownership.
+            // Launch real module stores at identical revisions while the Helper is pending.
+            var host = Directory.CreateDirectory(Path.Combine(root, "tunnel-host")).FullName;
+            var config = new ConfigurationBuilder().Build();
+            using var generations = new OfflineGeneration();
+            var ownership = new TunnelWatchHost.Ownership(new TestHostEnvironment(host), config, generations);
+            monitor = new(options, store, services.GetRequiredService<IServiceScopeFactory>(),
+                new ManagedRuntimeOperations(transport), NullLogger<TunnelAvailabilityMonitor>.Instance, ownership);
+            using (var live = new ModuleManagementStore(config, host))
+            {
+                var before = transport.Calls;
+                await Sample(down, 1);
+                TestAssert.Assert(transport.Calls == before, "Standby sampled during Core ownership.");
+            }
+            await Sample(down, 2);
+            var state = Path.Combine(host, "data", "module-management", "state.json");
+            var original = File.ReadAllBytes(state);
+            var switched = false;
+            transport.DuringRead = () =>
+            {
+                using (var first = new ModuleManagementStore(config, host)) { }
+                TestAssert.Assert(Directory.EnumerateFiles("/proc/self/fd").Any(path =>
+                    new FileInfo(path).LinkTarget == state + " (deleted)"),
+                    "The replaced module state could be recycled during the status request.");
+                using var second = new ModuleManagementStore(config, host);
+                switched = true;
+                return Task.CompletedTask;
+            };
+            await Sample(down, 1);
+            transport.DuringRead = null;
+            TestAssert.Assert(switched && original.SequenceEqual(File.ReadAllBytes(state)),
+                "Fixture did not restart twice at identical policy.");
+            await Sample(down, 2);
+            await Check(0);
+            await Sample(down, 1);
+            await Check(1);
+            Console.WriteLine("PASS tunnel standby yields host lock, rejects late status across two Core generations and resets debounce.");
+        }
+        monitor = Monitor();
         await Sample(down with { Login = FrpcLoginState.AuthenticationFailed }, 4);
         await Check(1);
         monitor = Monitor();

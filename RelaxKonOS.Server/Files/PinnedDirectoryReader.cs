@@ -134,6 +134,18 @@ internal class PinnedDirectoryReader
         return opened.Stamp;
     }
 
+    // Retain only the leaf. An open descriptor prevents reuse of its file ID
+    // after a rename, without retaining directory handles or denying replacement.
+    internal SafeFileHandle PinLinuxFile(string path, out string stamp)
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+        using var opened = OpenShared(path);
+        stamp = opened.Stamp;
+        var leaf = opened.Handle;
+        opened.Handles.RemoveAt(opened.Handles.Count - 1);
+        return leaf;
+    }
+
     private Opened OpenShared(string path) => Authorized(path, false,
         leaf => CreateFileW(leaf, 0x80, 7, 0, 3, 0x00200000, 0));
 

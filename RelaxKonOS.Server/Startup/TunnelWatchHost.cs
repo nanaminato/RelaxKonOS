@@ -46,6 +46,7 @@ internal static class TunnelWatchHost
         builder.Services.AddSingleton<Observability.IObservabilitySanitizer>(
             new Observability.ObservabilitySanitizer(new() { InstanceId = id.ToString() }));
         builder.Services.AddSingleton(options);
+        builder.Services.AddSingleton<OfflineGeneration>();
         builder.Services.AddSingleton<EventAlertStore>();
         if (options.Enabled && options.TunnelDefinitionId.HasValue &&
             mode.Supports(ServerHostFeature.Tunnels) && mode.Supports(ServerHostFeature.PrivilegedOperations) &&
@@ -70,9 +71,9 @@ internal static class TunnelWatchHost
         return 0;
     }
 
-    internal sealed class Ownership(IHostEnvironment environment, IConfiguration config)
+    internal sealed class Ownership(IHostEnvironment environment, IConfiguration config, OfflineGeneration generations)
     {
-        internal ModuleManagementStore.OfflineOwnership? Acquire(out string? stamp)
+        internal ModuleManagementStore.OfflineOwnership? Acquire(out object? stamp)
         {
             stamp = null;
             var root = environment.ContentRootPath;
@@ -85,9 +86,7 @@ internal static class TunnelWatchHost
                     lease.Dispose();
                     return null;
                 }
-                var data = ModuleManagementStore.DataDirectory(root);
-                stamp = new PinnedDirectoryReader([data]).IdentifySharedFile(
-                    Path.Combine(data, "module-management", "state.json"));
+                stamp = generations.Observe(root);
                 return lease;
             }
             catch
