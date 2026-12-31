@@ -337,6 +337,7 @@ SYSTEM_WORKERS = (
     ("ProxyExpiry", "proxy-expiry", b"# RelaxKonOS proxy credential expiry"),
     ("DockerWatch", "docker-watch", b"# RelaxKonOS offline Docker watch"),
     ("GuardianWatch", "guardian-watch", b"# RelaxKonOS offline Guardian watch"),
+    ("TunnelWatch", "tunnel-watch", b"# RelaxKonOS offline FRPC watch"),
 )
 
 

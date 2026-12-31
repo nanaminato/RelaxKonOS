@@ -77,6 +77,7 @@
     "uninstall_preview.NoEngine": "缺少卸载引擎",
     "uninstall_preview.ScopeRejected": "安装记录或恢复状态与卸载范围不符",
     "uninstall_preview.GuardianWatch": "Guardian 心跳监测服务",
+    "uninstall_preview.TunnelWatch": "FRPC 登录监测服务",
     "uninstall_preview.DockerWatch": "Docker 独立监测服务",
     "uninstall_preview.ProxyExpiry": "代理凭据到期服务",
     "uninstall_preview.CertificateRenewalService": "证书续期服务",

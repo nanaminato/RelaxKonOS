@@ -49,7 +49,7 @@ def run(script, *args, expect=0):
                 elif line.startswith(('Business approval', 'Installation or retained', 'Uninstall authorization', 'purge-blocked')):
                     print('FAIL gate', line[:80])
         if Path('/opt/test-guardian-watch').is_file():
-            for role in ('guardian-watch', 'docker-watch', 'server', 'guardian'):
+            for role in ('guardian-watch', 'tunnel-watch', 'docker-watch', 'server', 'guardian'):
                 key = 'relaxkonos-' + role + '.service'
                 status = subprocess.check_output(['systemctl', 'show', key, '-p',
                     'MainPID,ExecMainCode,ExecMainStatus,ActiveState,SubState,NRestarts'], text=True)
@@ -406,7 +406,7 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     new = json.loads((current/'manifest.json').read_bytes())['version']
     assert old != new
     identity = install(source=bundle)
-    roles = ['docker-watch', 'guardian-watch']
+    roles = ['docker-watch', 'guardian-watch', 'tunnel-watch']
 
     def check_version(version, watch):
         record = json.loads((data/'install-state.json').read_bytes())
@@ -436,7 +436,7 @@ if Path('/opt/test-docker-watch-rollback').is_file():
                     rows = subprocess.check_output(['systemctl', command, '--all', '--no-legend',
                                                     '--no-pager', '--plain', '--full'], text=True)
                     assert not any(line.split()[:1] == [unit] for line in rows.splitlines()), command
-        print('PASS active Core and Helper, stable installation, healthy HTTP', version, 'Docker and Guardian watches', watch)
+        print('PASS active Core and Helper, stable installation, healthy HTTP', version, 'Docker, Guardian and FRPC watches', watch)
 
     check_version(old, False)
     for cycle in range(2):
@@ -1843,7 +1843,7 @@ if Path('/opt/test-database-recovery').is_file():
     wal, rollback = directory/'event-alerts.db-wal', directory/'security-audit.db-journal'
     # Let the installed writers release all three databases. The test
     # connections exit with dirty state before the actual purge preflight.
-    subprocess.run(['systemctl', 'stop', 'relaxkonos-docker-watch.service', 'relaxkonos-guardian-watch.service',
+    subprocess.run(['systemctl', 'stop', 'relaxkonos-docker-watch.service', 'relaxkonos-guardian-watch.service', 'relaxkonos-tunnel-watch.service',
                     'relaxkonos-proxy-expiry.service', 'relaxkonos-certificate-renewal.timer',
                     'relaxkonos-postgresql-backup.timer', 'relaxkonos-subscription-refresh.timer'], check=True)
     subprocess.run(['systemctl', 'stop', 'relaxkonos-server.service'], check=True)
@@ -2365,12 +2365,12 @@ if Path('/opt/test-docker-watch').is_file():
         response = json.loads(snapshot)
         assert response['id'] == identity and response['version'] == version
         rows = response['integrations']
-        assert len(rows) == len({r['kind'] for r in rows}) == 9
-        for kind, active in [('DockerWatch', watch), ('GuardianWatch', True), ('ProxyExpiry', proxy)]:
+        assert len(rows) == len({r['kind'] for r in rows}) == 10
+        for kind, active in [('DockerWatch', watch), ('GuardianWatch', True), ('TunnelWatch', True), ('ProxyExpiry', proxy)]:
             row, = [r for r in rows if r['kind'] == kind]
             known = True if active is not None else None
             assert row == dict(kind=kind, installed=known, associated=known, running=active), (kind, active, row)
-        assert b'guardian-watch-worker' not in snapshot and b'docker-watch-worker' not in snapshot and b'proxy-expiry-worker' not in snapshot
+        assert b'tunnel-watch-worker' not in snapshot and b'guardian-watch-worker' not in snapshot and b'docker-watch-worker' not in snapshot and b'proxy-expiry-worker' not in snapshot
         if Path('/opt/test-preview-stream').is_file():
             private = Path('/opt/preview-samples')
             if not private.exists():
@@ -2379,7 +2379,7 @@ if Path('/opt/test-docker-watch').is_file():
                     channel.write(f'{identity} {version}\n'.encode())
             with private.open('ab') as channel:
                 channel.write(snapshot.rstrip() + b'\n')
-        print('PASS LinuxSystem preview DockerWatch', watch, 'GuardianWatch', True, 'ProxyExpiry', proxy)
+        print('PASS LinuxSystem preview DockerWatch', watch, 'GuardianWatch', True, 'TunnelWatch', True, 'ProxyExpiry', proxy)
 
     for purge in (False, True):
         standby = require_standby()
@@ -2391,7 +2391,7 @@ if Path('/opt/test-docker-watch').is_file():
                 version = json.loads((data/'install-state.json').read_bytes())['version']
                 runpy.run_path('/opt/linux_worker_preview_ssh.py')['serve'](identity, version)
                 assert (core, standby) == (pid('server'), pid('docker-watch'))
-            services = ['server', 'guardian', 'privileged-helper', 'docker-watch', 'guardian-watch', 'proxy-expiry']
+            services = ['server', 'guardian', 'privileged-helper', 'docker-watch', 'guardian-watch', 'tunnel-watch', 'proxy-expiry']
             before = [pid(name) for name in services]
             assert min(before) > 1
             state = (data/'install-state.json').read_bytes()
@@ -2400,6 +2400,8 @@ if Path('/opt/test-docker-watch').is_file():
                     (fragment, b'# RelaxKonOS offline Docker watch', b'# foreign', ()),
                     (fragment.with_name('relaxkonos-guardian-watch.service'), b'guardian-watch-worker',
                      b'docker-watch-worker', ('--keep-guardian',)),
+                    (fragment.with_name('relaxkonos-tunnel-watch.service'), b'tunnel-watch-worker',
+                     b'guardian-watch-worker', ()),
                     (expiry, b'User=relaxkonos-server', b'User=root', ('--remove-data',))]:
                 original = target.read_bytes()
                 assert original.count(old) == 1

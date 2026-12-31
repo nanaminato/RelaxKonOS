@@ -880,6 +880,46 @@ EOF
 chown root:root "$watch_unit"
 chmod 0644 "$watch_unit"
 
+# Only the local Helper socket is needed to sample an explicitly selected FRPC service.
+watch_unit=/etc/systemd/system/relaxkonos-tunnel-watch.service
+if [[ -L "$watch_unit" ]] || { [[ -e "$watch_unit" ]] && ! grep -Fxq '# RelaxKonOS offline FRPC watch' "$watch_unit"; }; then
+  echo 'Unrecognized FRPC watch registration.' >&2
+  exit 65
+fi
+cat >"$watch_unit" <<EOF
+# RelaxKonOS offline FRPC watch
+[Unit]
+Description=RelaxKonOS offline FRPC service monitor
+After=relaxkonos-privileged-helper.service
+Wants=relaxkonos-privileged-helper.service
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/relaxkonos/server.env
+UnsetEnvironment=Jwt__Secret GuardianAgent__SharedSecret Kestrel__Certificates__Default__Password Observability__AuditHmacKey
+Environment=HOME=$DATA_ROOT/server-home
+User=$SERVICE_USER
+Group=$SERVICE_GROUP
+WorkingDirectory=$(dirname "$SERVER_EXECUTABLE")
+ExecStart=$SERVER_EXECUTABLE tunnel-watch-worker
+RuntimeDirectory=relaxkonos-tunnel-watch
+RuntimeDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=$SERVER_DATA
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chown root:root "$watch_unit"
+chmod 0644 "$watch_unit"
+
 # The timer invokes the same scheduled scan only while no Core owns this installation.
 renewal=/etc/systemd/system/relaxkonos-certificate-renewal
 for file in "$renewal.service" "$renewal.timer"; do
@@ -1070,7 +1110,7 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0700 "$SERVER_DATA/module-m
 bash "$MODULE_HOST_INSTALLER" "$MODULE_HOST" "$SERVER_DATA/module-management/packages" "$SERVICE_USER"
 
 systemctl daemon-reload
-units=(relaxkonos-privileged-helper.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-server.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer)
+units=(relaxkonos-privileged-helper.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-tunnel-watch.service relaxkonos-server.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer)
 [[ "$GUARDIAN_ENABLED" != true ]] || units+=(relaxkonos-guardian.service)
 if [[ "$AUTO_START" == true ]]; then
   systemctl enable "${units[@]}"
@@ -1079,10 +1119,11 @@ if [[ "$AUTO_START" == true ]]; then
   systemctl restart relaxkonos-proxy-expiry.service
   systemctl restart relaxkonos-docker-watch.service
   systemctl restart relaxkonos-guardian-watch.service
+  systemctl restart relaxkonos-tunnel-watch.service
   systemctl start "${units[@]}"
 else
   systemctl disable "${units[@]}"
-  systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-privileged-helper.service 2>/dev/null || true
+  systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-tunnel-watch.service relaxkonos-privileged-helper.service 2>/dev/null || true
 fi
 if [[ "$DOCKER_ACCESS" == true ]]; then
   # Supplementary groups are captured when systemd spawns the process. A restart is required

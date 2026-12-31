@@ -8,7 +8,7 @@ install="$bundle/deployment/bootstrap/install-relaxkonos.sh"
 remove="$bundle/deployment/bootstrap/uninstall-relaxkonos.sh"
 data=/var/lib/relaxkonos
 program=/opt/relaxkonos
-units=(relaxkonos-server relaxkonos-proxy-expiry relaxkonos-docker-watch relaxkonos-guardian-watch relaxkonos-guardian relaxkonos-privileged-helper)
+units=(relaxkonos-server relaxkonos-proxy-expiry relaxkonos-docker-watch relaxkonos-guardian-watch relaxkonos-tunnel-watch relaxkonos-guardian relaxkonos-privileged-helper)
 external=(nginx squid docker relaxkonos-mihomo relaxkonos-sing-box)
 snapshot() { systemctl show "${external[@]}" -p MainPID -p ActiveState -p UnitFileState -p Id; }
 before=$(snapshot)

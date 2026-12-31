@@ -429,7 +429,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         original = operations.stat()
         units = ['relaxkonos-'+name for name in (
             'privileged-helper.service', 'guardian.service', 'proxy-expiry.service',
-            'docker-watch.service', 'guardian-watch.service', 'certificate-renewal.timer',
+            'docker-watch.service', 'guardian-watch.service', 'tunnel-watch.service', 'certificate-renewal.timer',
             'postgresql-backup.timer', 'subscription-refresh.timer')]
         active = [unit for unit in units if subprocess.run(
             ['systemctl', 'is-active', '--quiet', unit]).returncode == 0]

@@ -77,6 +77,7 @@
     "uninstall_preview.NoEngine": "Missing uninstall engine",
     "uninstall_preview.ScopeRejected": "Installation or recovery state conflicts with the uninstall scope",
     "uninstall_preview.GuardianWatch": "Guardian heartbeat monitor",
+    "uninstall_preview.TunnelWatch": "FRPC login monitor",
     "uninstall_preview.DockerWatch": "Docker monitoring service",
     "uninstall_preview.ProxyExpiry": "Proxy credential expiry service",
     "uninstall_preview.CertificateRenewalService": "Certificate renewal service",

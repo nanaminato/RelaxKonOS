@@ -173,7 +173,20 @@ for policy in ('retain', 'delete'):
     else:
         assert original == active['installationId'] and saved == identity()
     print('PASS', mode, policy, 'healthy installed service and original identity')
+    watch = Path('/etc/systemd/system/relaxkonos-tunnel-watch.service')
+    if mode == 'linuxSystem':
+        assert watch.read_bytes().splitlines()[0] == b'# RelaxKonOS offline FRPC watch'
+        worker = int(subprocess.check_output(['systemctl', 'show', watch.name, '-p', 'MainPID', '--value']))
+        assert worker > 0 and os.stat(f'/proc/{worker}').st_uid != 0
+        assert Path(f'/proc/{worker}/cmdline').read_bytes().split(b'\0')[1:] == [b'tunnel-watch-worker', b'']
+        assert Path(f'/proc/{worker}/exe').samefile(program/'current/server/RelaxKonOS.Server')
+    else:
+        assert not watch.exists()
     run(['bash', '/mnt/retain.sh', mode, original, policy])
+    assert not watch.exists() and not Path('/run/relaxkonos-tunnel-watch').exists()
+    if mode == 'linuxSystem':
+        assert not Path(f'/proc/{worker}').exists()
+        print('PASS', mode, policy, 'non-root FRPC monitor, service and runtime directory removed')
     assert not program.exists()
     with socket.socket() as sock:
         assert sock.connect_ex(('127.0.0.1', 5000)) != 0

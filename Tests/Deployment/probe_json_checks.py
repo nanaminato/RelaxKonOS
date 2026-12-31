@@ -35,7 +35,7 @@ now_utc() { printf '2026-10-15T00:00:00Z'; }
     def test_linux_unit_inventory(self):
         expected = [
             "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
-            "relaxkonos-proxy-expiry.service", "relaxkonos-docker-watch.service", "relaxkonos-guardian-watch.service",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-docker-watch.service", "relaxkonos-guardian-watch.service", "relaxkonos-tunnel-watch.service",
             "relaxkonos-certificate-renewal.timer",
             "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
             "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
