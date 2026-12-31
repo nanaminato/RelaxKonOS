@@ -1,0 +1,24 @@
+PASS dedicated SM-X510 owner session and isolated tablet APK pair
+PASS desktop PAM and initial alert a8d4922b-d675-4297-b7d1-6fabd86fe608
+PASS Android physical transport SM-X510 private loopback
+PASS desktop observed Android acknowledgement and Core recovery a8d4922b-d675-4297-b7d1-6fabd86fe608
+PASS Android PAM, filtered FRPC disconnect, acknowledgement, stale action rejected, two events, automatic resolution and session invalidation
+PASS removed test reverse mapping
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS PAM exact elevation, expiry, one of two FRPC instances visible, idempotent grant and redacted proxies
+PASS stale bind rejected, no publish right, unbind and revoke preserve drafts, service PIDs and traffic, replay refused
+PASS FRPC missing policy and forged review refused, invalid signed origin response triggers verified rollback
+PASS Core killed during target probe, Helper independently verified and persisted, restarted Core reconciled without replay
+PASS HTTP FRPC review and two switches, distinct signed traffic proofs, original bytes, stable siblings and receipt replay
+PASS non-root FRPC standby stays idle while unconfigured Core holds host ownership
+PASS bound FRPC login baseline after publication with protected profile match
+PASS expired FRPC binding suppressed offline connection failures across four sample periods
+PASS Core offline, FRPC standby recorded failure and restarted without duplicate
+PASS FRPS stopped, FRPC login failure persisted across Core restart
+PASS one tablet acknowledgement before FRPS restart a8d4922b-d675-4297-b7d1-6fabd86fe608
+PASS one persisted acknowledgement after automatic FRPC recovery a8d4922b-d675-4297-b7d1-6fabd86fe608
+PASS single FRPC incident resolved after two good samples, one failure and one recovery
+PASS same FRPC processes reconnected, one alert and recovery, two live flows and no private details
+PASS Core took over FRPC recovery, standby retained its PID until explicitly stopped
+PASS systemd frp acceptance
+PASS private handoff directory removed and previous reverse mappings preserved
