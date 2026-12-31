@@ -1001,6 +1001,11 @@ if (args is ["--docker-inventory-live", var liveRenderer, var rendererDigest])
     await DockerObservationChecks.LiveAsync(liveRenderer, rendererDigest);
     return;
 }
+if (args is ["--isolated-publish-worker", var publishProject, var publishBinary, var publishPin])
+{
+    await IsolatedComposeRendererChecks.PublishAsync(publishProject, publishBinary, publishPin);
+    return;
+}
 if (args is ["--docker-isolated-render-only", var composeBinary])
 {
     await IsolatedComposeRendererChecks.RunAsync(composeBinary);

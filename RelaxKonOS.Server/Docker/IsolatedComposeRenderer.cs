@@ -5,6 +5,8 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.ServerModule;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
@@ -30,6 +32,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
             // Same closed local endpoint policy as inventory. Opening a reader does not connect.
             using var endpoint = LocalDockerInventoryReader.Open(grant.Endpoint);
             start.Environment["DOCKER_HOST"] = grant.Endpoint;
+            using var admission = LocalEngineWrites.TryChange() ?? throw new DockerReadException("docker.engine_busy");
             return await UpAndListAsync(start, beforeLaunch,
                 async (info, up, token) => (await ExecuteAsync(info, digest, token, up)).Json, ct);
         }, ct);
@@ -152,10 +155,32 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         return path;
     }
 
+    private static ProcessStartInfo GuardPublish(ProcessStartInfo staged)
+    {
+        // Keep the original start information intact for the independent ps.
+        // The handshake shell can add PWD, SHLVL and other implicit inputs.
+        // Recreate only the fixed, non-secret render environment after it.
+        var launch = new ProcessStartInfo("/usr/bin/env")
+        {
+            WorkingDirectory = staged.WorkingDirectory, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        launch.Environment.Clear();
+        LinuxDockerCommand.Configure(launch, LinuxEngineLease.NativeDirectory);
+        launch.ArgumentList.Add("-i");
+        foreach (var key in new[] { "HOME", "USERPROFILE", "DOCKER_CONFIG", "TEMP", "TMP", "TMPDIR",
+            "DOCKER_HOST", "COMPOSE_DISABLE_ENV_FILE" })
+            launch.ArgumentList.Add(key + "=" + staged.Environment[key]);
+        launch.ArgumentList.Add(staged.FileName);
+        foreach (var argument in staged.ArgumentList) launch.ArgumentList.Add(argument);
+        return launch;
+    }
+
     private async Task<ComposeRenderResult> ExecuteAsync(ProcessStartInfo start, string digest, CancellationToken ct, bool up = false)
     {
         ct.ThrowIfCancellationRequested();
-        using var process = new Process { StartInfo = start };
+        var guarded = up && OperatingSystem.IsLinux();
+        using var process = new Process { StartInfo = guarded ? GuardPublish(start) : start };
         try { if (!process.Start()) throw Invalid(); }
         catch (Win32Exception) { throw Invalid(); }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -168,7 +193,11 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         });
         try
         {
-            process.StandardInput.Close();
+            if (guarded)
+            {
+                if (!await LinuxDockerCommand.AdmitAsync(process, limit.Token)) throw Invalid();
+            }
+            else process.StandardInput.Close();
             var output = DrainAsync(process.StandardOutput.BaseStream, 4194304, limit.Token);
             var error = DrainAsync(process.StandardError.BaseStream, 4096, limit.Token);
             await Task.WhenAll(output, error, process.WaitForExitAsync(limit.Token));

@@ -4,6 +4,61 @@ using RelaxKonOS.Server.Docker;
 
 internal static class IsolatedComposeRendererChecks
 {
+    internal static async Task PublishAsync(string project, string executable, string pin)
+    {
+        var root = Environment.GetEnvironmentVariable("MB03_ROOT");
+        if (!OperatingSystem.IsLinux() || root is null || !File.Exists(Path.Combine(root, "private-engine"))
+            || !System.Text.RegularExpressions.Regex.IsMatch(project, @"\Arkisolated[a-f0-9]{32}\z")
+            || Environment.GetEnvironmentVariable("DOCKER_HOST") != "unix:///var/run/docker.sock")
+            throw new ArgumentException();
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = budget.Token;
+        var scope = new RelaxKonOS.Server.Observations.ObservationScope(Environment.MachineName, Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), "docker", RelaxKonOS.Server.Observations.ObservationPolicy.Docker, null);
+        var engine = new DockerCliEngineService(new(), new DisabledDockerProxyResolver(), NullLogger<DockerCliEngineService>.Instance);
+        var grant = await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, null, ct)
+            ?? throw new Exception("Missing local Engine");
+        var renderer = new IsolatedComposeRenderer(executable, pin);
+        ComposeSourceInput[] inputs = [
+            new("compose.yml", false, """
+                services:
+                  web:
+                    image: mb03-isolated:live
+                    environment:
+                      SOURCE: ${RK_FIXTURE}
+                      LEVEL: ${SHLVL}
+                """u8.ToArray()),
+            new("values.env", true, "RK_FIXTURE=selected\nSHLVL=explicit"u8.ToArray())];
+        var launches = 0;
+        Task BeforeLaunch(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            ++launches;
+            return Task.CompletedTask;
+        }
+        VerifiedComposeCandidate candidate;
+        using (RelaxKonOS.Server.Storage.LocalEngineWrites.TryBuild() ?? throw new Exception("Git slot unavailable"))
+        {
+            var preview = await renderer.RenderAsync(project, inputs, [], ct);
+            using var parsed = JsonDocument.Parse(preview.Json);
+            var services = parsed.RootElement.GetProperty("services");
+            var env = services.GetProperty("web").GetProperty("environment");
+            TestAssert.Assert(!preview.HasWarnings && env.GetProperty("SOURCE").GetString() == "selected"
+                && env.GetProperty("LEVEL").GetString() == "explicit", "Ambient inputs entered preview");
+            candidate = new(project, new(root, [], inputs, "fixture"), "fixture", DateTimeOffset.UtcNow.AddMinutes(2),
+                [], "fixture", preview.Version, ComposeVolumePlan.Parse(project, parsed.RootElement, services));
+            try { await renderer.PublishAsync(grant, candidate, BeforeLaunch, ct); throw new Exception("Git bypassed"); }
+            catch (DockerReadException e) when (e.ProblemCode == "docker.engine_busy") { }
+            TestAssert.Assert(launches == 0, "Dispatch was recorded before admission");
+        }
+        var ids = await renderer.PublishAsync(grant, candidate, BeforeLaunch, ct);
+        TestAssert.Assert(launches == 1 && ids.Count == 1, "Unexpected Compose dispatch or member count");
+        TestAssert.Assert(!Directory.EnumerateDirectories(Path.GetTempPath(), "rk-compose-*").Any(),
+            "Successful publish did not remove staged inputs");
+        await File.WriteAllTextAsync(Path.Combine(root, project + ".id"), ids.Single(), ct);
+        Console.WriteLine("PASS pinned Compose preview during Git, blocked before dispatch, one up and full-ID ps with workspace cleanup");
+    }
+
     internal static async Task RunAsync(string executable)
     {
         const string pin = "4c864dd7f879dd40366e087e68a8a02cbcf018be0128867b13369898e67e1532";

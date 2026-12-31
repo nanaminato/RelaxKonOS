@@ -343,6 +343,65 @@ CLI
         # contacting a registry or starting the builder's original entrypoint.
         seed=$("$MB03_DOCKER" create --network none --entrypoint /bin/sh "$image" -c 'sleep 120')
         "$MB03_DOCKER" commit "$seed" mb03-managed:live >/dev/null
+        if [[ -n ${MB03_PUBLISH_COMPOSE:-} ]]; then
+            # Opt-in pinned standalone renderer. The health gate keeps up
+            # alive until the test has verified its environment and lock.
+            [[ ${MB03_PUBLISH_SHA256:-} =~ ^[a-f0-9]{64}$ ]]
+            [[ $(sha256sum "$MB03_PUBLISH_COMPOSE" | cut -d' ' -f1) == "$MB03_PUBLISH_SHA256" ]]
+            "$MB03_DOCKER" commit --change 'HEALTHCHECK --interval=1s --timeout=2s --retries=30 CMD test -f /tmp/mb03-ready' \
+                "$seed" mb03-isolated:live >/dev/null
+            mkdir "$root/publish-tmp"
+            for phase in success crash; do
+                isolated=rkisolated$(python3 -c 'import uuid;print(uuid.uuid4().hex)')
+                DOCKER_HOST=unix:///var/run/docker.sock TMPDIR="$root/publish-tmp" RK_FIXTURE=outside \
+                    dotnet "$pam_fixture" --isolated-publish-worker "$isolated" "$MB03_PUBLISH_COMPOSE" "$MB03_PUBLISH_SHA256" &
+                worker_pid=$!
+                for attempt in $(seq 1 180); do
+                    member=$("$MB03_DOCKER" ps --no-trunc -q --filter "label=com.docker.compose.project=$isolated")
+                    if [[ -n $member ]]; then break; fi
+                    kill -0 "$worker_pid"
+                    sleep .1
+                done
+                [[ $member =~ ^[a-f0-9]{64}$ ]]
+                cli_pid=$(python3 - "$worker_pid" "$MB03_PUBLISH_COMPOSE" <<'PY'
+from pathlib import Path
+import sys
+worker, executable = sys.argv[1:]
+child, = [p for p in Path("/proc").glob("[0-9]*")
+          if p.joinpath("exe").exists() and p.joinpath("exe").samefile(executable)
+          and f"PPid:\t{worker}\n" in p.joinpath("status").read_text()]
+keys = {v.partition(b"=")[0] for v in (child / "environ").read_bytes().split(b"\0") if v}
+assert keys == set(b"HOME USERPROFILE DOCKER_CONFIG TEMP TMP TMPDIR DOCKER_HOST COMPOSE_DISABLE_ENV_FILE".split())
+assert b"up" in (child / "cmdline").read_bytes().split(b"\0")
+print(child.name)
+PY
+                )
+                /usr/bin/flock -n -E 74 -x /dev/shm/RelaxKonOS.LocalEngineWrites.0.native true && exit 1 || [[ $? == 74 ]]
+                [[ $("$MB03_DOCKER" exec "$member" printenv SOURCE LEVEL) == $'selected\nexplicit' ]]
+                if [[ $phase == crash ]]; then
+                    MB03_DOCKER="$MB03_PUBLISH_COMPOSE" stop_real_cli
+                    kill -KILL "$worker_pid"
+                    wait "$worker_pid" || [[ $? == 137 ]]
+                    worker_pid=
+                fi
+                "$MB03_DOCKER" exec "$member" touch /tmp/mb03-ready
+                if [[ $phase == success ]]; then
+                    wait "$worker_pid"
+                    worker_pid=
+                    [[ $(cat "$root/$isolated.id") == "$member" ]]
+                else
+                    MB03_DOCKER="$MB03_PUBLISH_COMPOSE" python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture" "$cli_pid"
+                    [[ ! -e $root/$isolated.id ]]
+                    [[ $(find "$root/publish-tmp" -path '*/rk-compose-*/input-*' -type f | wc -l) == 2 ]]
+                    printf 'PASS interrupted standalone up left two unconfirmed staged inputs in isolated tmp, no success receipt\n'
+                fi
+                [[ $("$MB03_DOCKER" inspect -f '{{.State.Health.Status}}' "$member") == healthy ]]
+                "$MB03_DOCKER" rm -fv "$member" >/dev/null
+                "$MB03_DOCKER" network rm "${isolated}_default" >/dev/null
+            done
+            "$MB03_DOCKER" image rm mb03-isolated:live >/dev/null
+            printf 'PASS standalone Compose pinned executable, exact closed environment, file inputs, native lock and post-crash exclusion\n'
+        fi
         "$MB03_DOCKER" rm -v "$seed" >/dev/null
         touch "$root/managed-arm"
         "${compose_worker[@]}" managed "${target[@]}"
