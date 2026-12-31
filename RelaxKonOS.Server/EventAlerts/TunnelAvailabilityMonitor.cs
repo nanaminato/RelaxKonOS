@@ -93,7 +93,18 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
         var definition = EventAlertCatalog.TunnelDisconnected;
         await store.AppendAsync(new($"tunnel:{Guid.NewGuid():N}", definition, id, Guid.NewGuid(),
             healthy ? "tunnel.reconnected" : definition.Type, null, definition.DefaultSeverity,
-            null, healthy, DateTimeOffset.UtcNow), ct);
+            null, healthy, DateTimeOffset.UtcNow), ct, confirmObservation: ConfirmAsync);
+
+        async Task<bool> ConfirmAsync(CancellationToken token)
+        {
+            // Only a new baseline or a state transition reaches this path. Never call the
+            // Helper under the event transaction. Recheck the local definition and grant.
+            token.ThrowIfCancellationRequested();
+            if (target == await ReadTargetAsync(id, service, token) && target.Binding?.Expired(clock) != true)
+                return true;
+            _samples = 0;
+            return false;
+        }
     }
 
     private async Task<Target?> ReadTargetAsync(Guid id, Guid service, CancellationToken ct)

@@ -79,7 +79,8 @@ public sealed class EventAlertStore
         return false;
     }
 
-    internal async Task AppendAsync(AppendRequest request, CancellationToken ct, GuardianEventCursor? guardian = null)
+    internal async Task AppendAsync(AppendRequest request, CancellationToken ct, GuardianEventCursor? guardian = null,
+        Func<CancellationToken, Task<bool>>? confirmObservation = null)
     {
         AlertChangedDto? changed = null;
         await _gate.WaitAsync(ct);
@@ -119,6 +120,8 @@ public sealed class EventAlertStore
             await using var transaction = connection.BeginTransaction();
             if (heartbeat != null && !await ChangeAvailabilityAsync(connection, transaction, heartbeat, request, ct))
             {
+                // The first healthy sample can establish a baseline without creating an event.
+                if (confirmObservation != null && !await confirmObservation(ct)) return;
                 await transaction.CommitAsync(ct);
                 return;
             }
@@ -150,6 +153,9 @@ public sealed class EventAlertStore
             { await transaction.CommitAsync(ct); return; }
 
             changed = await ProjectAsync(connection, transaction, request, ct);
+            // Waiting for the writer and staging the projection may outlive the observation.
+            // Returning here disposes the uncommitted transaction and skips notification.
+            if (confirmObservation != null && !await confirmObservation(ct)) return;
             await transaction.CommitAsync(ct);
         }
         finally { _gate.Release(); }

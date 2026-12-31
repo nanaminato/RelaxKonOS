@@ -7,6 +7,22 @@ using RelaxKonOS.Server.Startup.Modules;
 
 internal static class TunnelAlertChecks
 {
+    // Projection starts after the event writer has been acquired and its checkpoint updated.
+    private sealed class DuringProjection(IObservabilitySanitizer inner) : IObservabilitySanitizer
+    {
+        internal Action? Once;
+        public string ToReference(string? value)
+        {
+            var action = Once;
+            Once = null;
+            action?.Invoke();
+            return inner.ToReference(value);
+        }
+
+        public string SanitizeSummary(string? value, int maximumLength) => inner.SanitizeSummary(value, maximumLength);
+        public SanitizedException SanitizeException(Exception exception) => inner.SanitizeException(exception);
+    }
+
     private sealed class BindingClock : TimeProvider
     {
         public DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -143,7 +159,8 @@ internal static class TunnelAlertChecks
         options.Enabled = false;
         TestAssert.Assert(!Registered("sqlite"), "Disabled event center still sampled tunnels.");
         options.Enabled = true;
-        var store = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
+        var projection = new DuringProjection(sanitizer);
+        var store = new EventAlertStore(new TestHostEnvironment(root), options, projection);
         await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
         var clock = new BindingClock();
@@ -326,6 +343,53 @@ internal static class TunnelAlertChecks
         TestAssert.Assert(transport.Calls == beforeRenew + 3, "Renewal stopped subsequent FRPC sampling.");
         await Check(2);
         Console.WriteLine("PASS FRPC renewal during Helper read discarded the in-flight status and restarted failure counting.");
+        var notifications = 0;
+        store.AlertChanged += _ => { notifications++; return Task.CompletedTask; };
+        projection.Once = () => clock.Now = DateTimeOffset.FromUnixTimeSeconds(expires);
+        await Sample(failed, 1);
+        TestAssert.Assert(projection.Once == null && notifications == 0, "Expired binding published a late alert.");
+        await Check(2);
+        await RenewAsync();
+        await Sample(failed, 2);
+        projection.Once = () => db.Database.ExecuteSqlInterpolated($"UPDATE frpc_grants SET Rights=0 WHERE Generation={grant}");
+        await Sample(failed, 1);
+        TestAssert.Assert(projection.Once == null && notifications == 0, "Revoked binding published a late alert.");
+        await Check(2);
+        await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE frpc_grants SET Rights=1 WHERE Generation={grant}");
+        await Sample(failed, 2);
+        await Check(2);
+        TestAssert.Assert(notifications == 0, "A stale failure contributed to a replacement observation.");
+        await using (var checkpoint = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(root, options.DatabasePath), Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly }.ToString()))
+        {
+            await checkpoint.OpenAsync();
+            using var read = checkpoint.CreateCommand();
+            read.CommandText = "SELECT sequence FROM event_source_checkpoints WHERE source_name='tunnel' AND source_instance_id=$id";
+            read.Parameters.AddWithValue("$id", id.ToString("N"));
+            TestAssert.Assert(await read.ExecuteScalarAsync() is 2L, "Rejected observation advanced the FRPC checkpoint.");
+        }
+        Console.WriteLine("PASS expired and revoked FRPC grants during projection rolled back checkpoint, events and notifications.");
+        // Starting from an empty event file also checks the baseline-only commit.
+        store = new EventAlertStore(new TestHostEnvironment(root),
+            new EventAlertsOptions { DatabasePath = "tunnel-projection.db" }, projection);
+        monitor = Monitor();
+        await Sample(reapplied, 2);
+        await Sample(failed, 3);
+        await Check(1);
+        notifications = 0;
+        store.AlertChanged += _ => { notifications++; return Task.CompletedTask; };
+        projection.Once = () => { tunnel.Enabled = false; db.SaveChanges(); };
+        await Sample(reapplied, 2);
+        TestAssert.Assert(projection.Once == null && notifications == 0, "Disabled definition resolved an open alert.");
+        await Check(1);
+        tunnel.Enabled = true;
+        await db.SaveChangesAsync();
+        await Sample(reapplied, 1);
+        await Check(1);
+        await Sample(reapplied, 1);
+        await Check(2);
+        TestAssert.Assert(notifications == 1, "Valid recovery did not publish exactly once.");
+        Console.WriteLine("PASS disabled FRPC definition blocked recovery at projection, two fresh successes resolved the original incident.");
         var beforeRevoke = transport.Calls;
         await Sample(reapplied, 2);
         transport.DuringRead = async () =>
