@@ -1,0 +1,64 @@
+Bundle SHA-256 25228018c001eec4eabfcca9027c2dbdc0b9afd6d1854c6215afdb26336cbee8
+bundle: OK
+server/RelaxKonOS.Server.dll: OK
+server/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+server/Modules/Docker/RelaxKonOS.ServerModule.Docker.dll: OK
+tests/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+tests/RelaxKonOS.Server.dll: OK
+PASS MB-03 HOST HTTPS: trust required and depth-one checkout 47a8a209559eb63326ccc495075c27fd27a13795
+PASS MB-03 CONTAINER HTTPS: trust required and depth-one checkout 47a8a209559eb63326ccc495075c27fd27a13795
+BuildKit version: v0.35.2
+PASS Git refused concurrent Docker change before queueing, key remains reusable
+PASS GIT BUILDKIT SUCCESS: 8e38990c-71fc-47ee-a5b9-ef8c6a0eb3cf; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT HISTORY REMOVE receipt and no redispatch
+PASS GIT BUILDKIT HISTORY REMOVED receipt and no redispatch
+PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup
+PASS Git holds Engine during real BuildKit fetch and cancelled image cleanup, active retry unchanged
+PASS GIT BUILDKIT CANCEL: 3281e93a-6cf9-43a3-bf09-1c29541d0591; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT SOCKET: real CLI reached original engine, replacement listener received no cleanup connection
+PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent
+PASS post-exit build admission after 0 retries, 0 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS umask 0077, permission change before atomic move, abandoned staging ignored and lock inode reused
+PASS separate network namespaces, same and different UID, both conflict directions and post-kill recovery
+PASS linked, non-directory and mismatched-owner markers refused untouched, retry after removal
+PASS direct Compose deploy rejected during Git lease, original preview applied after release
+PASS orphan Docker CLI retained the native lock after Core SIGKILL, Git and Docker refused across namespaces and admitted after CLI exit
+PASS Compose down with refreshed project review
+PASS real Compose up, stop after SIGTERM and Core SIGKILL, held CLI exclusion, down removed project and network
+PASS 32 anonymous Compose inputs match the two-file preview
+PASS pinned Compose up has two distinct 0400 sealed anonymous inputs, no staged directory entries
+PASS pinned Compose preview during Git, blocked before dispatch, one up and full-ID ps with workspace cleanup
+PASS 32 anonymous Compose inputs match the two-file preview
+PASS pinned Compose up has two distinct 0400 sealed anonymous inputs, no staged directory entries
+PASS orphan Docker CLI retained the native lock after Core SIGKILL, Git and Docker refused across namespaces and admitted after CLI exit
+PASS interrupted standalone up left no staged inputs, no success receipt
+PASS standalone Compose pinned executable, exact closed environment, file inputs, native lock and post-crash exclusion
+PASS managed Compose rejected during Git ownership, original inputs deployed and temporary configuration removed
+PASS deployment CLI status available during Git ownership, seven mutation paths refused
+PASS deployment CLI local image build, volume, container ID, rename, start and readback
+PASS orphan Docker CLI retained the native lock after Core SIGKILL, Git and Docker refused across namespaces and admitted after CLI exit
+PASS deployment CLI removed stopped container by exact ID, then unreferenced volume
+PASS deployment custom executable path, eight locked writes, literal container input, SIGKILL during stop and fresh cleanup
+PASS managed Compose up holds native lock, config uses placeholder, container received exact UTF-8 and shell metacharacters, test project removed
+PASS authenticated Git and Docker Core processes use distinct network namespaces and shared /dev/shm
+PASS real template retained volume after instance retirement uplan-50cc5d9b31ab47a98ed94433244b2af4
+PASS stopped volume and bind consumers both refused before review
+PASS AUTHENTICATED Docker stop 0260a750-5458-497a-913f-276a550af85e held at SIGTERM, Git 409 git-build.busy with empty history, one signal and clean exit
+PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume
+PASS Git fetch allows definition, refuses deploy with 409 and empty history
+PASS independent removal refused during Git fetch, retained native volume and no pending attempt
+PASS detached volume removed by original review uplan-419764ceb5b546a08d74175948bb5592, replay returned same receipt
+PASS AUTHENTICATED Docker 12ea7818-2cee-4397-9254-454765735834 original review created volume, 79fc891d-e85d-4cda-bb09-081ba31b4e05 removed it, replay did not recreate it
+PASS Git image activated by original key, operation 7280bbd8-6db5-4155-ae7c-5b1131b54830 native image ID matches, one record
+PASS application removed 9ac767b4-15ba-4cdd-b09b-fc75f345ecd6 without removing original Git image
+PASS two authenticated Core processes Git=3968 Docker=4008, independent stores, separate TMPDIR and sessions, both conflict directions and retry
+PASS AUTHENTICATED GIT BUILDKIT: 8919dfcf-f93f-4657-ad7f-3b6a905e727d; original 202 discarded, same receipt and one build
+PASS orphan Docker CLI retained the native lock after Core SIGKILL, Git and Docker refused across namespaces and admitted after CLI exit
+PASS GIT BUILDKIT CRASH RECOVERY: d5f94ebf-6d33-4f8e-b819-30ba011020aa; original receipt and dispatch gate
+PASS GIT BUILDKIT CRASH RECOVERY: d5f94ebf-6d33-4f8e-b819-30ba011020aa; original receipt and dispatch gate
+PASS GIT BUILDKIT NO REPLAY: 4 real dispatches, no restart cleanup dispatch
+PASS MB-03 PRIVATE DOCKER CLEANUP: dedicated container and network removed
+PASS isolated private BuildKit acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
