@@ -55,6 +55,21 @@ def run(root, server, pam_fixture, commit):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     key = secrets.token_hex(16)
 
+    @contextmanager
+    def network(origin):
+        if origin == peer:
+            yield
+            return
+        assert origin == base
+        # setns affects only this HTTP worker thread. The registry and Engine
+        # stay in the original private network for the duration of the test.
+        with open('/proc/thread-self/ns/net', 'rb') as prior:
+            os.setns(build_net.fileno(), os.CLONE_NEWNET)
+            try:
+                yield
+            finally:
+                os.setns(prior.fileno(), os.CLONE_NEWNET)
+
     def request(path, token=None, body=None, expected=200, timeout=6, *, origin=base, method=None, request_key=key):
         headers = {"Idempotency-Key": request_key}
         if token:
@@ -63,7 +78,7 @@ def run(root, server, pam_fixture, commit):
             headers["Content-Type"] = "application/json"
         req = urllib.request.Request(origin + path, headers=headers, data=body, method=method)
         try:
-            with opener.open(req, timeout=timeout) as reply:
+            with network(origin), opener.open(req, timeout=timeout) as reply:
                 assert reply.status == expected, f"Unexpected HTTP {reply.status} at {path}"
                 return json.load(reply)
         except urllib.error.HTTPError as error:
@@ -73,9 +88,12 @@ def run(root, server, pam_fixture, commit):
                 return json.load(error)
 
     @contextmanager
-    def start(assembly, *args, directory=state, environment=env):
+    def start(assembly, *args, directory=state, environment=env, separate_network=False):
+        command = ["dotnet", str(assembly), *args]
+        if separate_network:
+            command = ["unshare", "--net", "bash", "-ec", 'ip link set lo up; exec "$@"', "peer", *command]
         with (directory / (assembly.stem + ".stderr")).open("w") as error:
-            process = subprocess.Popen(["dotnet", str(assembly), *args], cwd=directory, env=environment,
+            process = subprocess.Popen(command, cwd=directory, env=environment,
                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=error)
             try:
                 yield process
@@ -135,13 +153,41 @@ def run(root, server, pam_fixture, commit):
                 catalog.mkdir(parents=True, exist_ok=True)
                 with (catalog / "git-retention.json").open("x") as stream:
                     json.dump(manifest, stream)
+                # The catalog publisher must probe the container's loopback port
+                # in the Engine network. Isolate the Git Core instead.
                 with start(program / server.name, directory=peer_state, environment=peer_env) as owner:
                     yield owner
 
-        with start(server) as process, peer_server() as other:
+        @contextmanager
+        def build_server():
+            with start(server, separate_network=True) as owner:
+                net = Path(f"/proc/{owner.pid}/ns/net")
+                wait(owner, lambda: not net.samefile("/proc/self/ns/net"), "separate Git network namespace")
+                # Only the isolated HTTPS repository is reachable from Git.
+                # BuildKit fetches the same commit via its own internal bridge.
+                def ip(*args, inside=False):
+                    prefix = ["nsenter", "--net=" + str(net)] if inside else []
+                    return subprocess.check_output([*prefix, "ip", *args], text=True, timeout=5)
+                assert not ip("route", "show", "default", inside=True)
+                ip("link", "add", "rk-repo", "type", "veth", "peer", "name", "rk-git")
+                try:
+                    ip("link", "set", "rk-git", "netns", str(owner.pid))
+                    ip("addr", "add", "10.87.9.1/30", "dev", "rk-repo")
+                    ip("link", "set", "rk-repo", "up")
+                    ip("addr", "add", "10.87.9.2/30", "dev", "rk-git", inside=True)
+                    ip("link", "set", "rk-git", "up", inside=True)
+                    ip("route", "add", "172.29.63.1/32", "via", "10.87.9.1", inside=True)
+                    assert not ip("route", "show", "default", inside=True)
+                    with net.open("rb") as handle:
+                        yield owner, handle
+                finally:
+                    if Path("/sys/class/net/rk-repo").exists() or "rk-repo" in ip("-o", "link"):
+                        ip("link", "del", "rk-repo")
+
+        with build_server() as (process, build_net), peer_server() as other:
             def login(owner, origin):
                 def healthy():
-                    with opener.open(origin + "/healthz", timeout=2) as response:
+                    with network(origin), opener.open(origin + "/healthz", timeout=2) as response:
                         return response.status == 200
                 wait(owner, healthy, "full Server readiness")
                 request(route, body=body, expected=401, origin=origin)
@@ -152,6 +198,10 @@ def run(root, server, pam_fixture, commit):
             token = login(process, base)
             peer_token = login(other, peer)
             assert process.pid != other.pid and token != peer_token
+            assert os.path.samefile(f"/proc/{process.pid}/ns/net", build_net.fileno())
+            assert not os.path.samefile(f"/proc/{other.pid}/ns/net", build_net.fileno())
+            assert os.path.samefile(f"/proc/{process.pid}/root/dev/shm", f"/proc/{other.pid}/root/dev/shm")
+            print("PASS authenticated Git and Docker Core processes use distinct network namespaces and shared /dev/shm")
             assert request(route, token) == []
             request(route, token, expected=401, origin=peer)
 
@@ -237,7 +287,8 @@ def run(root, server, pam_fixture, commit):
                             return "stopping" in docker("logs", cid).splitlines()
 
                         wait(process, stopping, "native SIGTERM")
-                        assert request(route, token, body, 409)["problemCode"] == "git-build.busy"
+                        conflict = request(route, token, body, 409)["problemCode"]
+                        assert conflict == "git-build.busy", conflict
                         assert request(route, token) == [] and not pending.done()
                     finally:
                         (gate / "done").touch()
@@ -250,7 +301,7 @@ def run(root, server, pam_fixture, commit):
                       "Git 409 git-build.busy with empty history, one signal and clean exit")
             finally:
                 docker("rm", "-fv", cid)
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
+            with network(base), socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
                 headers = (f"POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {token}\r\n"
                            f"Idempotency-Key: {key}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
                 connection.sendall(headers.encode("ascii") + body)

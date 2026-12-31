@@ -42,24 +42,13 @@ internal static class LocalEngineWrites
     {
         try
         {
-            if (OperatingSystem.IsLinux())
-            {
-                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                try
-                {
-                    socket.Bind(new UnixDomainSocketEndPoint("\0RelaxKonOS.LocalEngineWrites"));
-                    host = socket;
-                }
-                catch { socket.Dispose(); throw; }
-            }
-            else
-            {
-                host = HostOperationLease.TryEnter("LocalEngineWrites", Guid.Empty);
-            }
+            host = OperatingSystem.IsLinux()
+                ? LinuxEngineLease.TryEnter()
+                : HostOperationLease.TryEnter("LocalEngineWrites", Guid.Empty);
             return host != null;
         }
         catch (Exception ex) when (ex is SocketException or UnauthorizedAccessException or IOException
-            or WaitHandleCannotBeOpenedException or PlatformNotSupportedException)
+            or WaitHandleCannotBeOpenedException or PlatformNotSupportedException or EntryPointNotFoundException)
         {
             // A conflicting or inaccessible kernel object must not allow a
             // fallback to uncoordinated process-local writes.

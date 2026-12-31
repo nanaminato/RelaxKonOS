@@ -15,6 +15,7 @@ if [[ -n $server ]]; then [[ $$ == 1 && -f $tests && -f $server && -f $pam_fixtu
 [[ $(ip -o link show | wc -l) -eq 1 ]]
 mount --make-rprivate /
 if [[ -n $server ]]; then
+    mount -t tmpfs -o mode=1777 tmpfs /dev/shm
     mount -t tmpfs -o mode=0755 tmpfs /run
     mkdir /run/containerd
 fi
@@ -247,6 +248,7 @@ CLI
         mount --bind "$root/docker.sock" /run/docker.sock
         [[ /var/run/docker.sock -ef "$root/docker.sock" ]]
         dotnet "$pam_fixture" --engine-write-process-only
+        python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture"
         RELAXKONOS_TEST_PAM_SERVICE=sshd MB03_TEST_IMAGE="$image" python3 "$(dirname "$0")/run-authenticated-git-build-live.py" \
             "$root" "$server" "$pam_fixture" "$authenticated_commit"
         umount /run/docker.sock
