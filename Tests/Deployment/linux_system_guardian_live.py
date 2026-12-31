@@ -2000,6 +2000,41 @@ exec /usr/bin/python3 "$@"
     assert install() == identity and not snapshot.exists()
     service_sql(recovered)
     print('PASS LinuxSystem third reinstall retained identity, committed event and 180 audit rows after resolving conflict')
+    # Stop only the staging interpreter on either side of the durable claim.
+    # No database directory removal is permitted at either point.
+    for point in ("replace", "link"):
+        exit_marker = hook/point
+        probe.write_text("""#!/bin/bash
+if [[ $# == 4 && $1 == -I && $2 == - && $3 == /var/lib/relaxkonos/install-state.json && $4 == stage ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, sys
+from pathlib import Path
+point = "%s"
+def stop(src, dst, **kwargs):
+    assert dst == (sys.argv[1] if point == "replace" else ".purge-sqlite")
+    Path("/opt/database-journal-failure", point).touch(exist_ok=False)
+    os._exit(92)
+setattr(os, point, stop)
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<stage>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""" % point)
+        receipt = interrupted_purge()
+        assert exit_marker.is_file() and not os.path.lexists(snapshot) and not program.exists()
+        record = json.loads(registration.read_bytes())
+        assert not record["installed"] and record["installationId"] == identity
+        assert digest(data/'deployment/server.env') == record["retainedIdentitySha256"]
+        assert all(file.is_file() for file in (main, audit, alerts))
+        if point == "replace":
+            assert record["purgeDatabase"] is None
+        else:
+            parts = record["purgeDatabase"]["files"]
+            assert all(parts[file.name][1] == digest(file) for file in (main, audit, alerts))
+        assert install() == identity and not snapshot.exists()
+        service_sql(recovered)
+        print("PASS LinuxSystem stage exit before", point, "left no orphan snapshot, original databases and identity reinstalled", receipt["planId"])
     remove('--remove-data')
     assert not program.exists() and not data.exists()
     print('PASS LinuxSystem journal recovery and fresh purge')

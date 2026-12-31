@@ -450,7 +450,8 @@ SH
             grep -Fq 'EIO' "$HOME/flush.trace"
             [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" ]]
             [[ $(stat -c '%a:%h' "$state/.purge-sqlite") == 600:1 ]]
-            python3 -I - "$state" <<'PY'
+            check_purge_failure() {
+                python3 -I - "$state" "$1" <<'PY'
 import json, pathlib, sys
 state = pathlib.Path(sys.argv[1])
 record = json.loads((state/'install-state.json').read_bytes())
@@ -459,8 +460,10 @@ receipt, = [json.loads(line.split(' ',1)[1]) for line in pathlib.Path('failed').
 assert not receipt['succeeded'] and not receipt['notExecuted'] and receipt['recoveryMaterialPreserved'] is False
 failure, = receipt['failed']
 assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.user_data_failed'
-print('PASS LinuxUser fsync EIO after real database directory removal, snapshot and identity intact, purge failure receipt', receipt['planId'])
+print(sys.argv[2], receipt['planId'])
 PY
+            }
+            check_purge_failure 'PASS LinuxUser fsync EIO after real database directory removal, snapshot and identity intact, purge failure receipt'
             install_candidate
             [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
             database_probe recovered
@@ -475,8 +478,16 @@ publish = os.link
 def inject(src, dst, **kwargs):
     publish(src, dst, **kwargs)
     if dst == ".purge-sqlite":
-        with open(sys.argv[3] + "/server/event-alerts.db-journal", "xb") as stream:
-            stream.write(b"late journal")
+        if os.environ.get("RK_TEST_SWAP_RECORD") == "1":
+            record = sys.argv[3] + "/install-state.json"
+            with open(record, "rb") as source, open(record + ".new", "xb") as output:
+                output.write(source.read())
+            os.chmod(record + ".new", 0o600)
+            os.replace(record + ".new", record)
+            open(os.environ["HOME"] + "/record-swapped", "xb").close()
+        else:
+            with open(sys.argv[3] + "/server/event-alerts.db-journal", "xb") as stream:
+                stream.write(b"late journal")
 os.link = inject
 sys.argv[0] = "-"
 exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
@@ -490,14 +501,7 @@ SH
             grep -Fq 'Data removal stopped' reason
             late="$state/server/event-alerts.db-journal"
             printf 'late journal' | cmp - "$late"
-            python3 -I - <<'PY'
-import json, pathlib
-receipt, = [json.loads(line.split(' ',1)[1]) for line in pathlib.Path('failed').read_text().splitlines() if line.startswith('uninstall-execution ')]
-failure, = receipt['failed']
-assert not receipt['succeeded'] and not receipt['recoveryMaterialPreserved']
-assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.user_data_failed'
-print('PASS LinuxUser late event journal stopped purge before database directory removal', receipt['planId'])
-PY
+            check_purge_failure 'PASS LinuxUser late event journal stopped purge before database directory removal'
             files=("$state/install-state.json" "$state/.purge-sqlite" "$late" "$db" "$state/server/"{event-alerts,security-audit}.db)
             retained=$(sha256sum "${files[@]}")
             status=0
@@ -509,6 +513,17 @@ PY
             [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
             database_probe recovered
             echo 'PASS LinuxUser conflict refused with both copies intact, original keys and three markers recovered after resolution'
+            "$engine" stop
+            status=0
+            RK_TEST_SWAP_RECORD=1 PATH="$work/probes:$PATH" "$engine" uninstall --delete-data --confirm-delete-data > failed 2> reason || status=$?
+            [[ $status == 66 && -f $HOME/record-swapped && -s $state/.purge-sqlite && ! -e $data/server && ! -e $data/bin ]]
+            grep -Fq 'Data removal stopped' reason
+            database_probe recovered
+            check_purge_failure 'PASS LinuxUser same-content registration replacement stopped purge with all three original markers intact'
+            install_candidate
+            [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
+            database_probe recovered
+            echo 'PASS LinuxUser registration revalidated on reinstall, original identity and all three databases recovered'
             "$engine" uninstall --delete-data --confirm-delete-data > purged
             [[ ! -e $state && ! -e $data/server && ! -e $XDG_CONFIG_HOME/relaxkonos && $(cat "$work/business.txt") == keep ]]
             echo 'PASS LinuxUser subsequent confirmed purge completed with independent file intact'
