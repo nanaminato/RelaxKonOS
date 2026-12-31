@@ -422,15 +422,15 @@ internal static class EventAlertChecks
         {
             var firstSample = sampling.SampleAsync(default);
             var queued = sampling.SampleAsync(cancel.Token);
-            var otherSamples = Enumerable.Range(0, 4).Select(_ => sampling.SampleAsync(default)).ToArray();
+            var otherSamples = Enumerable.Range(0, 5).Select(_ => sampling.SampleAsync(default)).ToArray();
             cancel.Cancel();
             busy.Release.SetResult();
             try { await queued; throw new InvalidOperationException("Cancelled confirmation reached Helper."); }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             var samples = await Task.WhenAll(otherSamples.Append(firstSample)).WaitAsync(TimeSpan.FromSeconds(3));
-            TestAssert.Assert(samples.All(item => item == activeSample) && busy.Calls == 5,
+            TestAssert.Assert(samples.All(item => item == activeSample) && busy.Calls == 6,
                 "Competing Engine probes lost their service confirmations.");
-            Console.WriteLine("PASS four Docker confirmations and passive sample serialized, cancelled waiter skipped.");
+            Console.WriteLine("PASS five Docker confirmations and passive sample serialized, cancelled waiter skipped.");
         }
         var docker = DockerMonitor();
         async Task<double> DockerSamples(params bool?[] values)
@@ -752,6 +752,33 @@ internal static class EventAlertChecks
         await standby.ScheduleProbe(standby.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await VersionEvents() == 2, "Version handoff failed.");
         Console.WriteLine("PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.");
+
+        async Task<int> PingEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
+            "docker.ping_timeout", null, null, default)).Items.Count;
+        var pingCalls = 0;
+        var pendingPing = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<bool?> ReadPing(CancellationToken _) { pingCalls++; return pendingPing.Task; }
+        await docker.ScheduleProbe(docker.Ping, activeSample, ReadPing, Confirm, default);
+        TestAssert.Assert(pingCalls == 0, "Ping probe enabled by default.");
+        dockerOptions.DockerPingProbeEnabled = true;
+        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+        TestAssert.Assert(await PingEvents() == 0, "Ping timeout without a baseline.");
+        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var ping = docker.ScheduleProbe(docker.Ping, activeSample, ReadPing, Confirm, default);
+        await standby.ScheduleProbe(standby.Ping, activeSample, ReadPing, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
+        TestAssert.Assert(pingCalls == 1 && !docker.DrainAsync().IsCompleted, "Ping not protected by lease and drain.");
+        pendingPing.SetResult(false);
+        await ping;
+        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default,
+            (_, _) => Task.CompletedTask);
+        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(true),
+            _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 181 }), default);
+        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        TestAssert.Assert(await PingEvents() == 1 && await VersionEvents() == 2, "Unverified or unrelated ping recovery.");
+        await standby.ScheduleProbe(standby.Ping, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        TestAssert.Assert(await PingEvents() == 2, "Ping handoff failed.");
+        Console.WriteLine("PASS Docker ping opt-in, baseline, isolated timeout, lease, ownership and recovery.");
 
         // Both readers survive a handoff. Each sees the same local result as
         // before, while the other reader has advanced the durable checkpoint.

@@ -106,13 +106,33 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         Text(row, "Name") == "none" && Text(row, "Driver") == "null" && Text(row, "Scope") == "local" &&
         Text(row, "Id") is { Length: 64 } id && id.All(char.IsAsciiHexDigitLower);
 
-    private static async Task<bool?> ProbeLocalAsync(string path, Func<JsonElement, bool> validate, CancellationToken ct)
+    internal static Task<bool?> ProbeLocalPingAsync(CancellationToken ct) =>
+        ProbeLocalAsync(static (reader, token) => reader.CheckPingAsync(token), ct);
+
+    // Match the Git build responder's unversioned HEAD. No body, inventory or CLI required.
+    internal async Task<bool?> CheckPingAsync(CancellationToken ct)
+    {
+        using var ping = new HttpRequestMessage(HttpMethod.Head, "/_ping");
+        try
+        {
+            using var response = await http.SendAsync(ping, HttpCompletionOption.ResponseHeadersRead, ct);
+            ct.ThrowIfCancellationRequested();
+            return response.Version == HttpVersion.Version11 && response.StatusCode == HttpStatusCode.OK ? true : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+    }
+
+    private static Task<bool?> ProbeLocalAsync(string path, Func<JsonElement, bool> validate, CancellationToken ct) =>
+        ProbeLocalAsync((reader, token) => reader.CheckEndpointAsync(path, validate, token), ct);
+
+    private static async Task<bool?> ProbeLocalAsync(
+        Func<LocalDockerInventoryReader, CancellationToken, Task<bool?>> probe, CancellationToken ct)
     {
         const string local = "unix:///var/run/docker.sock";
         var expected = DockerProcessStamp.RunningService();
         if (expected == null) return null;
         using var reader = Open(local, trackProcess: true, expected);
-        var healthy = await reader.CheckEndpointAsync(path, validate, ct);
+        var healthy = await probe(reader, ct);
         return reader.DaemonProcess == expected && DockerProcessStamp.RunningService() == expected ? healthy : null;
     }
 

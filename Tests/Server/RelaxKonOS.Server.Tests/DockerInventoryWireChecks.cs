@@ -64,6 +64,12 @@ internal static class DockerInventoryWireChecks
         {
             var path = context.Request.Path + context.Request.QueryString;
             calls.Add(context.Request.Method + " " + path);
+            if (path == "/_ping")
+            {
+                if (mode == "moved") context.Response.Redirect("/unexpected");
+                else context.Response.StatusCode = mode == "denied" ? 403 : 200;
+                return;
+            }
             if (mode == "disconnect") context.Response.Headers.Connection = "close";
             if ((mode == "info-error" && path == "/v1.47/info") ||
                 (mode is "list-error" or "partial" or "large" && path == "/v1.47/networks"))
@@ -154,6 +160,25 @@ internal static class DockerInventoryWireChecks
             calls.All(c => !c.Contains("unexpected")), "Redirect followed");
         TestAssert.Assert((await Read("duplicate")).Summary.Outcome == ObservationOutcome.Unavailable &&
             calls.Count == 1, "Duplicate Engine identity accepted");
+        foreach (var scenario in new[] { "ok", "denied", "moved" })
+        {
+            mode = scenario;
+            calls.Clear();
+            using var ping = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            var healthy = await ping.CheckPingAsync(default);
+            TestAssert.Assert(healthy == (scenario == "ok" ? true : (bool?)null) &&
+                calls.SequenceEqual(["HEAD /_ping"]), "Ping followed a redirect, read inventory or trusted a rejection.");
+        }
+        using (var ping = new LocalDockerInventoryReader(grant.Endpoint, Connect))
+        {
+            try
+            {
+                await ping.CheckPingAsync(new CancellationToken(canceled: true));
+                throw new Exception("A cancelled ping was reported.");
+            }
+            catch (OperationCanceledException) { }
+        }
+        Console.WriteLine("PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.");
         var before = connections;
         TestAssert.Assert((await Read("disconnect")) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 } &&
             connections == before + 1 && calls.Count == 1, "Connection replaced during inventory");

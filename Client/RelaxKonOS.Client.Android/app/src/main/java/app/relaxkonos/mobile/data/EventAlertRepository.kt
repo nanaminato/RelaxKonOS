@@ -98,7 +98,7 @@ fun canMutateAlert(alert: OperationalAlert, action: AlertMutation): Boolean = wh
     AlertMutation.RemoveSuppression -> alert.status == "suppressed"
     AlertMutation.Suppress -> alert.status in setOf("open", "acknowledged")
     AlertMutation.Resolve -> alert.status in setOf("open", "acknowledged") && alert.type in setOf(
-        "deployment.operation_failed", "backup.definition_failed", "docker.engine_unavailable", "docker.api_timeout", "docker.inventory_timeout", "docker.version_timeout", "docker.network_inspect_timeout", "docker.operation_failed", "tunnel.disconnected", "event-center.source_degraded")
+        "deployment.operation_failed", "backup.definition_failed", "docker.engine_unavailable", "docker.api_timeout", "docker.inventory_timeout", "docker.ping_timeout", "docker.version_timeout", "docker.network_inspect_timeout", "docker.operation_failed", "tunnel.disconnected", "event-center.source_degraded")
 }
 
 private fun expectedAlertStatus(action: AlertMutation): String = when (action) {

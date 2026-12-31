@@ -14,6 +14,8 @@ class AlertNotificationRulesTest {
         assertEquals(AlertNotificationCategory.Infrastructure,
             AlertNotificationCategories.forType("docker.inventory_timeout"))
         assertEquals(AlertNotificationCategory.Infrastructure,
+            AlertNotificationCategories.forType("docker.ping_timeout"))
+        assertEquals(AlertNotificationCategory.Infrastructure,
             AlertNotificationCategories.forType("docker.version_timeout"))
         assertEquals(AlertNotificationCategory.Infrastructure,
             AlertNotificationCategories.forType("docker.network_inspect_timeout"))
