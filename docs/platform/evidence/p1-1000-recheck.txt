@@ -1,0 +1,15 @@
+Windows Desktop preview 762a63602402aedba9fb9f5b149c503c346e63779e39a230ec2db9c0beb067ef
+PASS --notepad-only exit=0 matched_lines=202
+PASS: A failed reopen preserves the draft and encoding.
+PASS: Incompatible encoding preserves the draft and reports the alternative without a write.
+Editor draft state checks passed.
+PASS --editor-capacity-only exit=0 capacityRows=44 conflictPairs=4
+PASS --project-editor-only exit=0 matched_lines=1126
+PASS LOCALIZATION: shipped resource schema, duplicate keys, 3935 keys present in all three languages, format arguments and live editor, cloud storage, and Git translations.
+PASS: A failed reopen preserves the draft and encoding.
+PASS: Incompatible encoding preserves the draft and reports the alternative without a write.
+Editor draft state checks passed.
+PASS --fused-apps-only exit=0 matched_lines=205
+PASS: A failed reopen preserves the draft and encoding.
+PASS: Incompatible encoding preserves the draft and reports the alternative without a write.
+Editor draft state checks passed.

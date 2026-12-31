@@ -1,0 +1,68 @@
+Windows AMD64 SDK 10.0.300 Python 3.14.8 runner=317e4575e5bfae7b5680dbda1d5cf7426dbb3db8e952b71a3569075429cd89a7
+commit=7a4aba3b37c604a635c72bca65192deb2cee0b9e dirty=True fullMatrix=True completed=True passed=False
+PASS RelaxKonOS.Server.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.Server.Tests --observations-only exit=0 passLines=45 skips=0 assembly=39730a8659321680f48a38f9f03dba0c8db71b5a936c427bdb5ec5f483f704d8
+PASS RelaxKonOS.Server.Tests --session-valid-only exit=0 passLines=34 skips=0
+PASS RelaxKonOS.Server.Tests --components-only exit=0 passLines=280 skips=0
+PASS RelaxKonOS.Server.Tests --registry-access-only exit=0 passLines=2 skips=0
+PASS RelaxKonOS.Server.Tests --uploads-only exit=0 passLines=127 skips=0
+PASS RelaxKonOS.Server.Tests --terminal-contract-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.Server.Tests --user-execution-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.Server.Tests --settings-only exit=0 passLines=9 skips=0
+PASS RelaxKonOS.Server.Tests --text-editor-only exit=0 passLines=88 skips=0
+PASS RelaxKonOS.Server.Tests --terminal-lifecycle-only exit=0 passLines=34 skips=0
+PASS RelaxKonOS.Server.Tests --media-leases-only exit=0 passLines=2 skips=0
+PASS RelaxKonOS.Server.Tests --postgresql-only exit=0 passLines=119 skips=0
+PASS RelaxKonOS.ServerCenter.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.ServerCenter.Tests --json-contract-only exit=0 passLines=27 skips=0 assembly=a8c30259fb46b478b890631e1b5db22d06ae4e601f9fb58f3fc1376614f4ef14
+PASS RelaxKonOS.ManagedRuntimes.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.ManagedRuntimes.Tests component-package-resolution-only exit=0 passLines=6 skips=0 assembly=d1f6354e456835b13245bdee1f03f93dc454b2c4b0e0884fc414105f93afbbfe
+PASS RelaxKonOS.Tailscale.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.Tailscale.Tests --offline-contracts exit=0 passLines=24 skips=0 assembly=c8c1f6b9075282b067e1c83c7908251f704080219a878a81566edb0d0f2d0ebd
+PASS RelaxKonOS.Tailscale.Tests --quiescence-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.Installation.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.Installation.Tests --component-lifecycle-only exit=0 passLines=49 skips=0 assembly=460f6e2cf888f8df7d6ea276616c69d31f9c6c9c5df0c759c1772934a9869a5f
+PASS RelaxKonOS.Installation.Tests --application-availability-only exit=0 passLines=140 skips=0
+PASS RelaxKonOS.Installation.Tests --component-refresh-only exit=0 passLines=42 skips=0
+PASS RelaxKonOS.Installation.Tests --component-selection-only exit=0 passLines=27 skips=0
+PASS RelaxKonOS.Installation.Tests --vsd-install-storage-only exit=0 passLines=5 skips=0
+PASS RelaxKonOS.FileServices.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.FileServices.Tests --editor-write-only exit=0 passLines=3 skips=0 assembly=5bdde92fe08ef866530b9f70dae06f3a2961e5663796b71d51dae3f015545ee2
+PASS RelaxKonOS.Explorer.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.Explorer.Tests default exit=0 passLines=598 skips=0 assembly=e8f2e2283adcc01e005de60fd1d3004ae2665cb249ebab0b2a6b8aff433ab927
+PASS RelaxKonOS.ApplicationLayout.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.ApplicationLayout.Tests --registry-only exit=0 passLines=6 skips=0 assembly=799025a5d650cda0f4151f3042be9912783b79933e406cbd8b64f78c334cfeb2
+PASS RelaxKonOS.ApplicationLayout.Tests --task-manager-only exit=0 passLines=66 skips=0
+PASS RelaxKonOS.ApplicationLayout.Tests --file-progress-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --settings-only exit=0 passLines=8 skips=0 assembly=f5598ad2a4861f4adaf93621817ed56d6a76849efffcc3dbf2362668dc9e4a60
+PASS RelaxKonOS.WindowPreviews.Tests --settings-window-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --device-settings-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --workspace-environment-only exit=0 passLines=1 skips=0
+status=failed RelaxKonOS.WindowPreviews.Tests --notepad-only exit=1 passLines=97 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --editor-capacity-only exit=0 passLines=0 skips=0 capacityRows=44 conflictPairs=4
+status=failed RelaxKonOS.WindowPreviews.Tests --project-editor-only exit=1 passLines=0 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --registry-capability-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --welcome-only exit=0 passLines=1 skips=0
+status=failed RelaxKonOS.WindowPreviews.Tests --fused-apps-only exit=1 passLines=1 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --desktop-actions-only exit=0 passLines=124 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --server-installation-dialogs-only exit=0 passLines=122 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --roapp-catalog-only exit=0 passLines=7 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --readiness-only exit=0 passLines=4914 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --component-installs-only exit=0 passLines=166 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --component-center-only exit=0 passLines=8 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --ssh-files-only exit=0 passLines=3 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --terminal-tabs-only exit=0 passLines=5 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --terminal-disconnect-only exit=0 passLines=3 skips=0
+PASS RelaxKonOS.WindowPreviews.Tests --server-monitor-only exit=0 passLines=5 skips=0
+PASS RelaxKonOS.TaskManager.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.TaskManager.Tests default exit=0 passLines=1 skips=0 assembly=2d746e5f42510213f6e9fdb369bfb6adcafb9e6cf5f8572a6331813757625ccf
+PASS RelaxKonOS.WorkspacePreferences.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.WorkspacePreferences.Tests default exit=0 passLines=3 skips=0 assembly=310469ca5b5bb315911612992fc22a31c6a9e29dd95ed608414e8bed8de540f2
+PASS RelaxKonOS.Wallpaper.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.Wallpaper.Tests default exit=0 passLines=1 skips=0 assembly=5afd77dd60593b32c427359f57b906e8311709ec8bc712ae413bb2985b768b3c
+PASS RelaxKonOS.ServerCenter.Tests build exit=0 passLines=0 skips=0
+PASS RelaxKonOS.ServerCenter.Tests --auth-cancellation-only exit=0 passLines=28 skips=0 assembly=f498e96a3b8de82473f1c3bd0274499d1c0a21c591fec23ee4c2eea38534667f
+PASS RelaxKonOS.ServerCenter.Tests --ssh-cancellation-only exit=0 passLines=1 skips=0
+PASS RelaxKonOS.ServerCenter.Tests --uninstall-preview-only exit=0 passLines=13 skips=0
+status=skipped uninstall_preview_linux_checks unittest exit=0 passLines=0 skips=3 testsRun=35 testSource=a44a72592ff786babbfa120d0e30742cf743e73e0cd3eb009a51116c3a4fe496
