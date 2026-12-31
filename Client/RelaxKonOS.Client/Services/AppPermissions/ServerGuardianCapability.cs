@@ -56,9 +56,11 @@ internal sealed class ServerGuardianCapability(AppId appId, IAppPermissionManage
 
     private async Task<T> InvokeAsync<T>(Func<CancellationToken, Task<T>> operation, bool manage, CancellationToken cancellationToken)
     {
-        using var linked = lifetime.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken) : null;
-        var token = linked?.Token ?? cancellationToken;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+        var token = linked.Token;
         CheckAccess(manage, token);
+        using var observation = connection.ObserveInvalidation(linked.Cancel);
+        token.ThrowIfCancellationRequested();
         var result = await operation(token);
         CheckAccess(manage, token);
         return result;

@@ -684,6 +684,9 @@ public sealed class ExternalAppContextFactory
             if (!CanManage(owner) || TopLevel.GetTopLevel(owner.Window.View)?.StorageProvider is not { } storage)
                 return null;
 
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime, owner.Closed);
+            using var observation = connection.ObserveInvalidation(cancellation.Cancel);
+            if (cancellation.IsCancellationRequested) return null;
             string? path = kind switch
             {
                 GuardianWorkloadPathKind.Executable => (await UsageFilePicker.OpenFilePickerAsync(storage,
@@ -694,21 +697,31 @@ public sealed class ExternalAppContextFactory
                     .FirstOrDefault()?.TryGetLocalPath(),
                 _ => throw new ArgumentOutOfRangeException(nameof(kind)),
             };
-            return CanManage(owner) ? path : null;
+            return !cancellation.IsCancellationRequested && CanManage(owner) ? path : null;
         }
 
         public async Task<GuardianAgentResponse?> SaveWithAdministratorApprovalAsync(IExternalAppWindowHandle owner, ProcessDefinitionDto definition)
         {
             if (transport is null || !CanManage(owner)) return null;
-            definition = definition with { Arguments = definition.Arguments.ToArray() };
-            string Label(string key) => LocalizedText.Get(key);
-            var approval = await windows.ShowSystemDialogAsync<RunAsAdministratorApproval?>(Label("guardian.admin_approval.title"),
-                dialog => GuardianAdministratorDialog.Create(dialog, Label, definition), new Size(540, 320));
-            if (approval is null || !CanManage(owner)) return null;
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime, owner.Closed);
             using var observation = connection.ObserveInvalidation(cancellation.Cancel);
+            if (cancellation.IsCancellationRequested) return null;
+            definition = definition with { Arguments = definition.Arguments.ToArray() };
+            string Label(string key) => LocalizedText.Get(key);
+            ModalDialog<RunAsAdministratorApproval?>? prompt = null;
+            var pending = windows.ShowSystemDialogAsync<RunAsAdministratorApproval?>(Label("guardian.admin_approval.title"),
+                dialog =>
+                {
+                    prompt = dialog;
+                    return GuardianAdministratorDialog.Create(dialog, Label, definition);
+                }, new Size(540, 320));
+            using var dismiss = cancellation.Token.Register(() => Avalonia.Threading.Dispatcher.UIThread.Post(() => prompt?.Cancel()));
+            var approval = await pending;
+            if (approval is null || cancellation.IsCancellationRequested || !CanManage(owner)) return null;
+            var result = await transport.SubmitDefinitionAsync(new UpsertGuardianWorkloadRequest(definition, approval), cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
-            return await transport.SubmitDefinitionAsync(new UpsertGuardianWorkloadRequest(definition, approval), cancellation.Token);
+            if (!CanManage(owner)) throw new UnauthorizedAccessException();
+            return result;
         }
 
         private bool CanManage(IExternalAppWindowHandle owner) =>

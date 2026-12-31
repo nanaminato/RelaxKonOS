@@ -352,16 +352,18 @@ internal static class GuardianCapabilityChecks
     {
         var id = new AppId("relaxkonos.processguardian");
         var grants = new CertificateCapabilityChecks.Permission(id.Value);
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>();
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "guardian-host-memory.json"));
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         using var http = new HttpClient();
         var factory = new ExternalAppContextFactory(grants, grants, language, settings, null!, auth, null!,
             windows, null!, new ExplorerClient(http, auth, memory), new SshDesktopSession(null!, settings), null!,
-            null!, null!, null!, null!, memory, null!, null!, null!, null!);
+            null!, null!, null!, null!, memory, null!, null!, null!, null!,
+            guardian: new RelaxKonOS.Client.Apps.ProcessGuardian.ProcessGuardianClient(http, auth));
         var manifest = new ApplicationManifest(id, "Process Guardian", "1.0.0", "", "",
             [AppPermissions.ServerGuardianRead, AppPermissions.ServerGuardianManage]);
-        var guardian = factory.Create(manifest).GuardianHost
+        var context = factory.Create(manifest);
+        var guardian = context.GuardianHost
             ?? throw new InvalidOperationException("Missing Guardian host interactions.");
         var foreign = factory.Create(manifest with { Id = new AppId("fixture.other") });
         if (foreign.GuardianHost is not null || guardian.CurrentUsername is not null)
@@ -369,7 +371,27 @@ internal static class GuardianCapabilityChecks
         grants.Granted.Add(AppPermissions.ServerGuardianRead);
         if (guardian.CurrentUsername != "fixture")
             throw new InvalidOperationException("Guardian could not read the current username with a read grant.");
-        ((EventAlertsAuthFixture)(object)auth).ServiceId = "http://replacement.invalid";
+        grants.Granted.Add(AppPermissions.ServerGuardianManage);
+        windows.Attach(new Canvas { Width = 1000, Height = 720 });
+        var owner = context.Windows.ShowWindow("Guardian", new Panel());
+        var session = (EventAlertsAuthFixture)(object)auth;
+        var account = session.UserId;
+        var approval = guardian.SaveWithAdministratorApprovalAsync(owner, new("worker", "Worker", "fixture", [], "test"));
+        if (approval.IsCompleted || windows.Windows.Count != 2)
+            throw new InvalidOperationException("Missing Guardian approval dialog.");
+        session.UserId = Guid.NewGuid();
+        session.NotifyStateChanged();
+        session.UserId = account;
+        session.NotifyStateChanged();
+        if (!SpinWait.SpinUntil(() =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                return approval.IsCompleted && windows.Windows.Count == 1;
+            }, TimeSpan.FromSeconds(5)) || approval.GetAwaiter().GetResult() is not null || windows.Windows.Single() != owner.Window)
+            throw new InvalidOperationException("Guardian approval survived an account switch.");
+        windows.Close(owner.Window);
+        Console.WriteLine("PASS Guardian administrator approval dismissed after switching away and back.");
+        session.ServiceId = "http://replacement.invalid";
         if (guardian.CurrentUsername is not null)
             throw new InvalidOperationException("Guardian host interactions exposed the replaced session.");
         Console.WriteLine("Guardian host interaction access checks passed.");
@@ -413,6 +435,32 @@ internal static class GuardianCapabilityChecks
         await guardian.ApplyActionAsync("worker", "stop");
         if (calls.Writes != 1) throw new InvalidOperationException("Guardian management call was not delegated.");
 
+        var delayedClient = DispatchProxy.Create<IServerGuardian, GuardianCapabilityClient>();
+        var delayed = (GuardianCapabilityClient)(object)delayedClient;
+        var scope = new ExternalServerConnection(memory.Capture(auth));
+        IServerGuardian transfer = new ServerGuardianCapability(id, grants, scope, delayedClient, CancellationToken.None);
+        var receipt = new TaskCompletionSource<GuardianRestoreReceipt>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken restoreToken = default;
+        delayed.Restore = token => { restoreToken = token; return receipt.Task; };
+        var restore = transfer.RestoreAsync(new([1, 2]));
+        var account = role.UserId;
+        role.NotifyStateChanged();
+        if (restoreToken.IsCancellationRequested) throw new InvalidOperationException("An unchanged account cancelled the restore.");
+        role.UserId = Guid.NewGuid();
+        role.NotifyStateChanged();
+        role.UserId = account;
+        role.NotifyStateChanged();
+        receipt.SetResult(new("old-worker"));
+        if (!restoreToken.IsCancellationRequested) throw new InvalidOperationException("Guardian restore survived the account switch.");
+        await RejectAsync<OperationCanceledException>(() => restore);
+
+        delayed.Backup = async token =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException("Expected backup cancellation.");
+        };
+        var pendingBackup = transfer.BackupAsync("worker");
+
         await using var logs = guardian.WatchLogsAsync("worker").GetAsyncEnumerator();
         if (!await logs.MoveNextAsync() || logs.Current.Count != 0)
             throw new InvalidOperationException("Guardian did not forward the log snapshot.");
@@ -423,6 +471,8 @@ internal static class GuardianCapabilityChecks
         session.NotifyStateChanged();
         await RejectAsync<InvalidOperationException>(() => guardian.ListWorkloadsAsync());
         await RejectAsync<OperationCanceledException>(async () => await nextSnapshot.WaitAsync(TimeSpan.FromSeconds(5)));
+        await RejectAsync<OperationCanceledException>(() => pendingBackup.WaitAsync(TimeSpan.FromSeconds(5)));
+        Console.WriteLine("PASS Guardian account switch discarded a late restore receipt and server switch cancelled backup and log streaming.");
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => guardian.ListWorkloadsAsync());
         if (calls.Reads != 2) throw new InvalidOperationException("Guardian read reached an invalidated connection.");
@@ -592,17 +642,19 @@ public class GuardianCapabilityClient : DispatchProxy
     public bool RejectSave { get; set; }
     public bool LongFailure { get; set; }
     public Action? OnSave { get; set; }
+    public Func<CancellationToken, Task<GuardianRestoreReceipt>>? Restore { get; set; }
+    public Func<CancellationToken, Task<GuardianBackup>>? Backup { get; set; }
 
     protected override object Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method?.Name)
         {
             case nameof(IServerGuardian.BackupAsync):
-                return Task.FromResult(new GuardianBackup([1, 2]));
+                return Backup?.Invoke((CancellationToken)args![1]!) ?? Task.FromResult(new GuardianBackup([1, 2]));
             case nameof(IServerGuardian.RestoreAsync):
                 Writes++;
                 if (args![0] is not GuardianBackup { Data: [1, 2] }) throw new InvalidDataException();
-                return Task.FromResult(new GuardianRestoreReceipt(Rows.Single().Id));
+                return Restore?.Invoke((CancellationToken)args[1]!) ?? Task.FromResult(new GuardianRestoreReceipt(Rows.Single().Id));
             case nameof(IServerGuardian.GetStatusAsync):
                 return Task.FromResult(new GuardianStatusDto(true, true, string.Empty, "1.0.0"));
             case nameof(IServerGuardian.ListWorkloadsAsync):
