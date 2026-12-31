@@ -1,0 +1,43 @@
+Bundle SHA-256 d65c9b1229c70a8fe46300d86602112c9253668d803c38003a184cf1e0d7072a
+bundle: OK
+server/RelaxKonOS.Server.dll: OK
+server/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+server/Modules/Docker/RelaxKonOS.ServerModule.Docker.dll: OK
+tests/Modules/Git/RelaxKonOS.ServerModule.Git.dll: OK
+tests/RelaxKonOS.Server.dll: OK
+PASS MB-03 HOST HTTPS: trust required and depth-one checkout 916c47f539ce7b6e59fb3ef42ee1154f869e11f2
+PASS MB-03 CONTAINER HTTPS: trust required and depth-one checkout 916c47f539ce7b6e59fb3ef42ee1154f869e11f2
+BuildKit version: v0.35.2
+PASS Git refused concurrent Docker change before queueing, key remains reusable
+PASS GIT BUILDKIT SUCCESS: bf2995dc-1348-43b4-b1c5-b2ba6d3ae724; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT HISTORY REMOVE receipt and no redispatch
+PASS GIT BUILDKIT HISTORY REMOVED receipt and no redispatch
+PASS GIT BUILDKIT HISTORY image still present after removal and fresh process lookup
+PASS Git holds Engine during real BuildKit fetch and cancelled image cleanup, active retry unchanged
+PASS GIT BUILDKIT CANCEL: 00853a4c-31cb-4542-b9a1-faa0f785cdfa; actual ALC collected; original receipt reopened
+PASS GIT BUILDKIT SOCKET: real CLI reached original engine, replacement listener received no cleanup connection
+PASS GIT BUILDKIT CLEANUP: cancelled CLI exited and operation tag absent
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS umask 0077, permission change before atomic move, abandoned staging ignored and lock inode reused
+PASS separate network namespaces, same and different UID, both conflict directions and post-kill recovery
+PASS linked, non-directory and mismatched-owner markers refused untouched, retry after removal
+PASS authenticated Git and Docker Core processes use distinct network namespaces and shared /dev/shm
+PASS real template retained volume after instance retirement uplan-9fc24f53e2a341629a84ea5cf782b521
+PASS stopped volume and bind consumers both refused before review
+PASS AUTHENTICATED Docker stop d6eaf364-6dc5-4ca6-9bcb-ced948fa508b held at SIGTERM, Git 409 git-build.busy with empty history, one signal and clean exit
+PASS AUTHENTICATED Docker review while Git fetch held, apply 409 docker.engine_busy, receipt 404, no native volume
+PASS Git fetch allows definition, refuses deploy with 409 and empty history
+PASS independent removal refused during Git fetch, retained native volume and no pending attempt
+PASS detached volume removed by original review uplan-c0537a1947504e0daf1c1c13b3fbc18b, replay returned same receipt
+PASS AUTHENTICATED Docker dc48e51a-cdac-4c75-bcbf-01484a52f2f7 original review created volume, 54eb8431-3b58-4553-903d-2c7267b55693 removed it, replay did not recreate it
+PASS Git image activated by original key, operation 75f5eb18-081f-4ac2-bf20-e44bb24af3e0 native image ID matches, one record
+PASS application removed 43bafe9f-d5a3-4b9d-bd09-624a1b49543f without removing original Git image
+PASS two authenticated Core processes Git=1895 Docker=1936, independent stores, separate TMPDIR and sessions, both conflict directions and retry
+PASS AUTHENTICATED GIT BUILDKIT: 32ce2cb3-9249-4f0d-9d3b-515d6c6fe1ce; original 202 discarded, same receipt and one build
+PASS GIT BUILDKIT CRASH RECOVERY: 2f5b5d65-f102-4f28-a8f6-c428a52c8eb0; original receipt and dispatch gate
+PASS GIT BUILDKIT CRASH RECOVERY: 2f5b5d65-f102-4f28-a8f6-c428a52c8eb0; original receipt and dispatch gate
+PASS GIT BUILDKIT NO REPLAY: 4 real dispatches, no restart cleanup dispatch
+PASS MB-03 PRIVATE DOCKER CLEANUP: dedicated container and network removed
+PASS isolated private BuildKit acceptance
+PASS private test files removed
+PASS host nginx, squid and docker stayed active with unchanged PIDs, smbd PID unchanged
