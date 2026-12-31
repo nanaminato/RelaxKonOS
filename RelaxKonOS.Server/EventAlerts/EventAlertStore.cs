@@ -20,12 +20,20 @@ public sealed class EventAlertStore
     private DateTimeOffset _baseline;
 
     public EventAlertStore(IHostEnvironment environment, EventAlertsOptions options, IObservabilitySanitizer sanitizer)
+        : this(environment, options, sanitizer, standby: false) { }
+
+    internal EventAlertStore(IHostEnvironment environment, EventAlertsOptions options, IObservabilitySanitizer sanitizer,
+        bool standby)
     {
         _options = options;
         _sanitizer = sanitizer;
         var path = Path.Combine(environment.ContentRootPath, options.DatabasePath);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        _connectionString = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
+        var connection = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate };
+        // BEGIN IMMEDIATE waits synchronously for a writer. A cancelled two-second ownership
+        // lease cannot interrupt that wait. Leave time to unwind and retry on the next sample.
+        if (standby) connection.DefaultTimeout = 1;
+        _connectionString = connection.ToString();
     }
 
     internal int MaximumEvidenceLength => _options.MaximumEvidenceLength;

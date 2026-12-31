@@ -54,7 +54,7 @@ internal static class TunnelWatchHost
             new Observability.ObservabilitySanitizer(new() { InstanceId = id.ToString() }));
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<OfflineGeneration>();
-        builder.Services.AddSingleton<EventAlertStore>();
+        builder.Services.AddStandbyEventStore();
         if (options.Enabled && options.TunnelDefinitionId.HasValue &&
             mode.Supports(ServerHostFeature.Tunnels) && mode.Supports(ServerHostFeature.PrivilegedOperations) &&
             StorageOptions.ResolveProvider(storage.Provider) == "sqlite")

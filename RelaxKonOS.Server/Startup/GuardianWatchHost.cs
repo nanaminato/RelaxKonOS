@@ -43,7 +43,7 @@ internal static class GuardianWatchHost
             new Observability.ObservabilitySanitizer(new() { InstanceId = id.ToString() }));
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<OfflineGeneration>();
-        builder.Services.AddSingleton<EventAlertStore>();
+        builder.Services.AddStandbyEventStore();
         builder.Services.AddSingleton(new NamedPipeProcessGuardianService(agent));
         if (agent.Enabled && options.Enabled) builder.Services.AddHostedService<Standby>();
         using var host = builder.Build();

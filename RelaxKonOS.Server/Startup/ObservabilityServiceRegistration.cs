@@ -5,6 +5,10 @@ namespace RelaxKonOS.Server.Startup;
 
 internal static class ObservabilityServiceRegistration
 {
+    internal static void AddStandbyEventStore(this IServiceCollection services) =>
+        services.AddSingleton(sp => new EventAlertStore(sp.GetRequiredService<IHostEnvironment>(),
+            sp.GetRequiredService<EventAlertsOptions>(), sp.GetRequiredService<IObservabilitySanitizer>(), standby: true));
+
     public static RelaxKonOS.Server.EventAlerts.EventAlertsOptions AddServerObservability(this IHostApplicationBuilder builder, bool isDevelopment, bool includeEventAlerts = true)
     {
         // Critical privileged operations fail closed when their security audit cannot be persisted. A

@@ -304,6 +304,8 @@ Linux 系统版安装 `relaxkonos-tunnel-watch.service`。更改共用服务环�
 
 ## 10. 存储、保留与审计
 
+Docker、Guardian 和隧道独立监测进程通过 [AddStandbyEventStore](../../RelaxKonOS.Server/Startup/ObservabilityServiceRegistration.cs) 打开事件库。独立进程持有宿主执行权时，SQLite 开启写事务可能同步等待其他写入，取消令牌无法中断这一步。独立连接将每条命令的默认锁等待超时设为 1 秒，让两秒采样窗口留出释放执行权的时间。写锁冲突时不提交本次状态变化，下一轮重新观察。该设置不改变 Core 的连接参数，也不保证慢存储上的整个事务在一秒内结束。
+
 当前实现使用 WAL：写入/投影继续串行事务，列表与汇总使用独立读连接，详情在 deferred 事务中读取告警、事件和动作的同一快照，保留作业整体提交。schema 初始化有独立门控。游标 ID 绑定为 Guid 参数以匹配 SQLite 的实际存储表示，事件和告警分页均有全页无重复回归。运行中的数据库可能包含 `-wal`/`-shm` sidecar，备份应使用 SQLite 一致性备份或停服/检查点流程，不只复制主文件。负载与回归证据见 [优化台账](../architecture/RelaxKonOS.CodebaseOptimization.Design.md)。
 
 中心使用 Server 本地 SQLite 中独立的 `operational_events`、`operational_alerts`、`alert_actions`、`alert_suppressions` 和 `event_source_checkpoints` 表。迁移由既有 Server storage 机制管理，所有时间 UTC；事件/告警行不得保存 JSON 自由文本、原始异常或领域密钥。

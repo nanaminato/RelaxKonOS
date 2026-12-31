@@ -44,7 +44,7 @@ internal static class DockerWatchHost
         builder.Services.AddSingleton<IPrivilegedOperationTransport, UnixSocketPrivilegedOperationTransport>();
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<OfflineGeneration>();
-        builder.Services.AddSingleton<EventAlertStore>();
+        builder.Services.AddStandbyEventStore();
         builder.Services.AddScoped<DockerApiHealth>();
         builder.Services.AddScoped<DockerAvailabilityMonitor>();
         builder.Services.AddHostedService<Standby>();

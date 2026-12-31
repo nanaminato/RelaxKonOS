@@ -216,6 +216,57 @@ internal static class EventAlertChecks
         TestAssert.Assert(desktop.ExitCode == 0, "The installed desktop package failed its loopback HTTP acceptance.");
     }
 
+    private static async Task VerifyStandbyWriterContentionAsync(string root, IObservabilitySanitizer sanitizer)
+    {
+        var options = new EventAlertsOptions { DatabasePath = "standby-contention.db" };
+        var services = new ServiceCollection();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment(root));
+        services.AddSingleton(options);
+        services.AddSingleton(sanitizer);
+        services.AddStandbyEventStore();
+        using var provider = services.BuildServiceProvider();
+        var store = provider.GetRequiredService<EventAlertStore>();
+        var id = Guid.NewGuid();
+        var running = new DockerServiceSample(DockerServiceState.Running, new string('a', 64), 100, 0, 0, 90);
+        var stopped = running with { State = DockerServiceState.Inactive, ActiveExit = 120, InactiveEnter = 130 };
+        var gap = TimeSpan.FromSeconds(15);
+        await store.RecordDockerAsync(id, running, gap, default);
+
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = Path.Combine(root, options.DatabasePath), Pooling = false }.ToString());
+        db.Open();
+        using var blocker = db.BeginTransaction();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempt = Task.Run(async () =>
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            started.SetResult();
+            try
+            {
+                await store.RecordDockerAsync(id, stopped, gap, budget.Token);
+                throw new InvalidOperationException("Blocked standby accepted a sample.");
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode is 5 or 6) { }
+            catch (OperationCanceledException) when (budget.IsCancellationRequested) { }
+            return elapsed.Elapsed;
+        });
+        await started.Task;
+        try { await Task.WhenAny(attempt, Task.Delay(TimeSpan.FromSeconds(3))); }
+        finally { blocker.Rollback(); }
+        var elapsed = await attempt;
+        TestAssert.Assert(elapsed < TimeSpan.FromSeconds(2),
+            $"Standby held execution past the sample budget during SQLite contention ({elapsed.TotalMilliseconds:F0} ms).");
+        async Task<int> Events() => (await store.ListEventsAsync(10, null, null, null, null, default)).Items.Count;
+        TestAssert.Assert(await Events() == 0, "Busy standby left a partial outage.");
+        await store.RecordDockerAsync(id, stopped, gap, default);
+        await store.RecordDockerAsync(id, stopped, gap, default);
+        await store.RecordDockerAsync(id, running, gap, default);
+        TestAssert.Assert(await Events() == 2 && (await store.ListAlertsAsync(10, null, null, null, default)).Items.Single()
+            is { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 1 }, "Standby lost a transition after contention.");
+        Console.WriteLine($"PASS standby SQLite contention returned in {elapsed.TotalMilliseconds:F0} ms, no partial outage, one incident and one recovery.");
+    }
+
     internal static async Task VerifyAppendProjectionAndRecoveryAsync(string root)
     {
         await CertificateRenewalAlertChecks.RunAsync(root);
@@ -223,6 +274,7 @@ internal static class EventAlertChecks
         var options = new EventAlertsOptions { DatabasePath = "event-alerts-test.db" };
         options.Validate();
         var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) });
+        await VerifyStandbyWriterContentionAsync(root, sanitizer);
         await TunnelAlertChecks.RunAsync(root, sanitizer);
         var store = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
         var publisher = new OperationalEventPublisher(store, sanitizer);
