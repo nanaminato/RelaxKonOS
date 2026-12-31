@@ -63,6 +63,14 @@ foreach ($Mode in 'windowsSystem','windowsUser') {
             Assert-Refused { Read-InstallState } 'Invalid installation record.*'
         }
         [IO.File]::WriteAllText($path,$json)
+        foreach ($file in $path,$keys) {
+            $link = Join-Path $case 'alias'
+            New-Item -ItemType HardLink -Path $link -Target $file | Out-Null
+            try {
+                $errorText = if ($file -eq $path) { 'Invalid installation record.*' } else { 'Missing or changed retained identity.*' }
+                Assert-Refused { Open-RetainedIdentity (Read-InstallState) } $errorText
+            } finally { [IO.File]::Delete($link) }
+        }
         [IO.File]::WriteAllText($config, ($original.Replace($settings.Observability.InstanceId,[guid]::Empty.ToString())))
         Assert-Refused { Read-ServerIdentity $DataRoot $config $InstallRoot $Mode } 'Invalid host identity.*'
         [IO.File]::Delete($config)
@@ -78,6 +86,12 @@ foreach ($Mode in 'windowsSystem','windowsUser') {
         $active.PSObject.Properties.Remove('purgeDatabaseSha256')
         [IO.File]::WriteAllText($path, ($active | ConvertTo-Json -Compress))
         Assert-Refused { Read-ServerIdentity $DataRoot $config $InstallRoot $Mode } 'Invalid retained identity binding.*'
+        # Even identical duplicate values would be collapsed by ConvertFrom-Json.
+        $duplicate = $original.Replace('"Secret":', '"Se\u0063ret":"' + $settings.Jwt.Secret + '","Secret":')
+        if ($duplicate -ceq $original) { throw 'Could not create nested duplicate fixture.' }
+        [IO.File]::WriteAllText($config, $duplicate)
+        Assert-Refused { Read-ServerIdentity $DataRoot $config $InstallRoot $Mode } 'Invalid host identity.*'
+        Write-Output "PASS $Mode hard-linked record and identity refused, escaped duplicate host key refused"
         [IO.File]::WriteAllText($config, $original)
         $null = Read-ServerIdentity $DataRoot $config $InstallRoot $Mode
         [IO.File]::Delete($config)
