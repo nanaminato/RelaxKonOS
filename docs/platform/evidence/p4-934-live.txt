@@ -1,0 +1,9 @@
+Server SHA-256 07BF26D531567F1C203BE9622BAC46DB510DFE50E6CCD06F6A194C19786766B1
+Script SHA-256 50E0DCF3A182441137D0125AB6DD851466E420D2E62FBAF0A78328FE719A2F17
+Client SHA-256 3AF9C48E36537775C310CC70FEAAD71ED665A679BD5578D93B10F5A1CAA35A80
+PASS WindowsSystem 45-day leaf issued via pinned HTTPS, no alert under Core 30-day policy
+PASS WindowsSystem LocalService recorded one expiry warning before renewal with Core stopped
+PASS WindowsSystem Core start 1, matched offline scan and leaf, one warning and one recovery
+PASS WindowsSystem Core start 2, matched offline scan and leaf, one warning and one recovery
+PASS WindowsSystem reviewed leaf removed, software and test data purged
+PASS removed temporary Windows account and profile

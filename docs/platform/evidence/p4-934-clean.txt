@@ -1,0 +1,2 @@
+PASS independent check found no platform service, installation, data root or temporary test profile
+PASS removed checked 934 staging directory
