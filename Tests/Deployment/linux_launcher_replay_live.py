@@ -1,6 +1,9 @@
 """Real engine retain, reinstall and purge. Only inside the private systemd boot."""
 import json
 import os
+import signal
+import time
+import uuid
 from pathlib import Path
 import socket
 import subprocess
@@ -57,6 +60,97 @@ def identity():
     return values
 
 
+def interrupt_launcher(phase):
+    # At preflight, also prevent dispatch with a mismatched installation ID.
+    # At stopping, let the real engine finish while only the parent is paused.
+    operation = str(uuid.uuid4())
+    other = 'rki-' + uuid.uuid4().hex
+    assert other != original
+    payload = json.dumps(dict(schemaVersion=1, operationId=operation, kind='uninstall', options=dict(
+        source='officialStable', network='loopback', mode=mode, retention='retain', confirmed=True,
+        expectedInstallationId=other if phase == 'preflight' else original))).encode()
+    home = Path(env['HOME'])
+    journal = (home / 'state' if uid else Path('/var/lib')) / 'relaxkonos-deployment'
+    receipt = journal / 'operations' / (operation + '.json')
+    diagnostics = receipt.with_suffix('.log')
+    stages = [home / (phase + '-' + name) for name in ('dispatch', 'reconnect')]
+    for folder in stages:
+        folder.mkdir(mode=0o700)
+        for name, data in [('launcher.sh', Path('/mnt/cli.sh').read_bytes()), ('request.json', payload)]:
+            target = folder / name
+            target.write_bytes(data)
+            target.chmod(0o600)
+            os.chown(target, uid, uid)
+        os.chown(folder, uid, uid)
+
+    options = dict(env=env, user=uid, group=uid, extra_groups=[], stdin=subprocess.DEVNULL)
+
+    def query(*args):
+        return subprocess.check_output(['bash', 'launcher.sh', *args], cwd=stages[1], timeout=20, **options)
+
+    before = record.read_bytes()
+    with subprocess.Popen(['bash', 'launcher.sh', '--run'], cwd=stages[0], stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, **options) as child:
+        try:
+            deadline = time.monotonic() + 45
+            while True:
+                assert child.poll() is None and time.monotonic() < deadline
+                ready = phase == 'preflight' or diagnostics.is_file()
+                if ready and receipt.is_file() and json.loads(receipt.read_bytes())['phase'] == phase:
+                    child.send_signal(signal.SIGSTOP)
+                    break
+                time.sleep(.003)
+            pending = query('--query', operation)
+            running = json.loads(pending)
+            assert running['state'] == 'running' and running['phase'] == phase
+            assert pending == receipt.read_bytes()
+            if phase == 'stopping':
+                deadline = time.monotonic() + 100
+                children = Path(f'/proc/{child.pid}/task/{child.pid}/children')
+                while True:
+                    ids = children.read_text().split()
+                    if len(ids) == 1:
+                        fields = Path(f'/proc/{ids[0]}/stat').read_text().rsplit(')', 1)[1].split()
+                        if fields[0] == 'Z':
+                            assert fields[49] == '0'  # /proc/pid/stat field 52, exit_code
+                            break
+                    assert time.monotonic() < deadline
+                    time.sleep(.1)
+                engine_data = diagnostics.read_bytes()
+                outcome, = [json.loads(line.split(b' ', 1)[1]) for line in engine_data.splitlines()
+                            if line.startswith(b'uninstall-execution ')]
+                assert outcome['succeeded'] and outcome['recoveryMaterialPreserved']
+                assert outcome['completed'][-1]['targetId'] == 'platform.binaries'
+                assert not program.exists() and query('--query', operation) == pending
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=15)
+        assert child.returncode == -signal.SIGKILL
+    # A short-lived subprocess can also have inherited the lock.
+    for _ in range(50):
+        data = query('--query', operation)
+        if json.loads(data)['state'] != 'running':
+            break
+        time.sleep(.1)
+    item = json.loads(data)
+    assert item['operationId'] == operation and item['state'] == item['phase'] == 'interrupted'
+    assert item['problemCode'] == 'server-deployment.interrupted' and item['completedAtUtc']
+    assert item['sequence'] > running['sequence'] and not item['cancellable'] and item['result'] is None
+    assert data == query('--run') == query('--query', operation) == receipt.read_bytes()
+    if phase == 'stopping':
+        assert diagnostics.read_bytes() == engine_data
+        kept = json.loads(record.read_bytes())
+        assert not kept['installed'] and kept['installationId'] == original
+        print('PASS', mode, 'engine retained data successfully, lost launcher marked interrupted without inferring success or redispatch')
+        return
+    assert not diagnostics.exists()
+    assert before == record.read_bytes() and saved == identity() and program.is_dir()
+    with urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=5) as response:
+        assert response.status == 200
+    print('PASS', mode, 'live preflight held, lost launcher interrupted, same receipt from second staging, untouched healthy installation')
+
+
 record = state / 'install-state.json'
 assert not program.exists() and not record.exists()
 for policy in ('retain', 'delete'):
@@ -68,6 +162,14 @@ for policy in ('retain', 'delete'):
     if policy == 'retain':
         original = active['installationId']
         saved = identity()
+        interrupt_launcher('preflight')
+        interrupt_launcher('stopping')
+        run(install)
+        with urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=5) as response:
+            assert response.status == 200
+        active = json.loads(record.read_bytes())
+        assert active['installed'] and original == active['installationId'] and saved == identity()
+        print('PASS', mode, 'original identity and keys restored after launcher interruption')
     else:
         assert original == active['installationId'] and saved == identity()
     print('PASS', mode, policy, 'healthy installed service and original identity')
