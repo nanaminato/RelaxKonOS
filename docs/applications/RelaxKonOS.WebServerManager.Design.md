@@ -2038,7 +2038,7 @@ Linux 受管安装仍由包管理器移除程序。安装时[核对归属标记]
 
 Windows 个人版处置计划绑定原账号和默认平台数据库。专属 Helper 的 `webserver` 目录在平台数据根之外。清空预检和桌面本机、SSH 预览检查该用户 SID 目录下的 `nginx-removing-*` 与 `.removing-*`。前者记录正式移除决定，后者可能是尚未发布的暂存文件。存在任一种时请保留数据，先核对原计划和回执。主机清空预检返回 `unresolved=webserver.nginx`。清空检查不读取站点内容或删除外部文件。普通保留目录本身不构成平台数据根的删除目标。
 
-[第 795 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#personal-nginx-recovery-795)已在 Windows 个人版普通桌面验证子目录、空根目录与回执提交后日志被占用。三次重启均需新授权，原计划号始终可查，前两次未提交回执，第三次已提交。配置文件独占预检因第二次读取成功跳过。此处验证保留目录处置，不涵盖运行中站点发布中断。
+[第 795 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#personal-nginx-recovery-795)已在 Windows 个人版普通桌面验证子目录、空根目录与回执提交后日志被占用。三次重启均需新授权，原计划号始终可查，前两次未提交回执，第三次已提交。该轮普通账号请求独占后仍可再次读取，跳过配置文件占用预检。[第 797 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#personal-nginx-reader-797)由管理员只读独占原 MIME 表，普通桌面验证共享冲突时拒绝、释放后同一授权通过，Helper 和 Core 进程未改变。此处验证保留目录处置，不涵盖运行中站点发布中断。
 
 个人版使用当前非提权所有者的数据库、专属 Helper 与固定 SID 目录。Helper 的认证管道只复核文件树，不回传文件名或内容。实际处置时需在本机额外确认一次 UAC。提权进程固定为已核验的专属 Helper，双方核对连接进程，提权端另核对调用者 SID。未批准、失联、过期或复核失败时停止。数据库回执提交成功后才清理受保护的恢复记录。[第 662 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-nginx-lock-662)与[第 663 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-nginx-resume-663)已分段验证个人版在线卸载、独立目录授权、UAC、重装回执和清空。
 

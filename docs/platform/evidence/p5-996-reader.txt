@@ -1,0 +1,8 @@
+PASS WindowsUser empty authenticated Nginx inventory before the first install, no directory created
+PASS WindowsUser pinned Nginx installed and removed online, sample site and configuration retained without binary
+PASS WindowsUser rejected unconfirmed, altered and revoked plans and mixed purge before stop
+PASS WindowsUser locked Nginx configuration refused by read-only preflight before stop
+PASS WindowsUser original grant accepted after release, MIME hash, Helper and Core unchanged
+PASS WindowsUser approved retained tree removed at stage six and no Helper payload or journal remains
+PASS WindowsUser Nginx receipt after reinstall, revoked plan absent, spent code refused and final purge complete
+PASS personal Nginx reader test finished

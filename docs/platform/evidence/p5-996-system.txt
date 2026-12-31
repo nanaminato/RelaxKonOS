@@ -1,0 +1,16 @@
+PASS WindowsSystem Nginx 1.30.6 package upload, installation receipt, binary hash and two pre-stop purge refusals
+PASS default platform uninstall and reinstall retained Nginx program, site and configuration
+PASS WindowsSystem managed Nginx loopback HTTP 200 with same automatic SCM service PID and master before, after uninstall and after reinstall
+PASS loopback Nginx listener closed after explicit removal
+PASS explicit Nginx removal, nested and external receipts matched, binary absent, configuration and site intact
+PASS WindowsSystem Nginx Helper retained the site and a bounded inventory after removing the running component
+PASS WindowsSystem Nginx preflight blocked readable file and witness without delete sharing, same approval accepted after release, service processes unchanged
+PASS WindowsSystem rejected unconfirmed, altered and revoked Nginx plans and blocked equal-length drift and locked contents before stop
+PASS WindowsSystem interrupted Nginx directory removal preserved evidence, rejected old grant and protected newly added file
+PASS WindowsSystem empty Nginx root recovery refused same-name replacement and original plan remained uncommitted
+PASS WindowsSystem journal lock preserved original Nginx receipt, refused replay and blocked purge before reconciliation
+PASS WindowsSystem stage six reconciled the committed Nginx receipt and cleared only the pending journal
+PASS WindowsSystem Nginx removal receipt retained after reinstall, cancelled plan absent, spent code refused and final purge complete
+PASS WindowsSystem existing launcher history unchanged after Nginx recovery
+PASS removed temporary Windows account and profile
+PASS final system removal checked
