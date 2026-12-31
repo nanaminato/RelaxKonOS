@@ -1036,8 +1036,8 @@ server {
     if any(Path('/opt/nginx-publication-' + name).exists() for name in ('interrupt', 'clients', 'state')):
         return
     ipv6 = Path('/opt/nginx-ipv6').exists()
-    private = Path('/opt/nginx-private').exists()
-    if private:
+    private_network = Path('/opt/nginx-private').exists()
+    if private_network:
         # Both ends live inside this disposable boot. The client has no route to the host.
         import atexit
         net = os.readlink('/proc/self/ns/net')
@@ -1068,7 +1068,7 @@ server {
     elif ipv6:
         bind_address = '::1'
     listen_host = '[::1]' if ipv6 else bind_address
-    if private or ipv6:
+    if private_network or ipv6:
         literal = (listen_host + ':').encode()
         original = original.replace(b'127.0.0.1:', literal)
         default = root/'conf.d/default.conf'
@@ -1109,7 +1109,7 @@ server {
         review('stopped', policy['Second'], False)
     rules.write_text(json.dumps(policy))
     check('missing, wildcard, mapped and mismatched listener policies refused')
-    if private:
+    if private_network:
         ip('address', 'del', subnet, 'dev', 'rksite')
         review('stopped', policy['Second'], False)
         ip('address', 'add', subnet, 'dev', 'rksite')
@@ -1239,7 +1239,7 @@ server {
             check(f"joint stopped diskVerified {response['operationId']}, exact bytes, mode, replay, no reload or probe")
 
     def peer_routes(port, name):
-        if not private:
+        if not private_network:
             return
         # Use a separate client stack for every combination, including the two partial moves.
         secure = policy['Tls'] is not None
@@ -1291,7 +1291,7 @@ for host, port, digest, leaf in json.load(sys.stdin):
         if joint:
             peer_routes(port, name)
         return response
-    if private:
+    if private_network:
         url, stale_address = port_review('running', 18085)
         ip('address', 'del', subnet, 'dev', 'rksite')
         api(url, stale_address, 403)
@@ -1300,8 +1300,8 @@ for host, port, digest, leaf in json.load(sys.stdin):
         assert target.read_bytes() == original
         peer_routes(18084, policy['First'])
         check('live address loss denied, same operation still denied after address restored')
-    if ipv6 or private:
-        # An extra IPv4 listener must not be mistaken for an authorized IPv6 socket.
+    if ipv6 or private_network:
+        # An extra loopback listener must not be mistaken for the approved socket.
         with socket.socket(socket.AF_INET) as other:
             other.bind(('127.0.0.1', 18085))
             other.listen(1)
