@@ -1373,3 +1373,7 @@ p5-990-local.txt -text whitespace=cr-at-eol
 p5-990-identity.txt -text whitespace=cr-at-eol
 p5-990-nanami.txt -text whitespace=cr-at-eol
 p5-990-purge.txt -text whitespace=cr-at-eol
+p5-991-local.txt -text whitespace=cr-at-eol
+p5-991-nanami.txt -text whitespace=cr-at-eol
+p5-991-restore.txt -text whitespace=cr-at-eol
+p5-991-purge.txt -text whitespace=cr-at-eol

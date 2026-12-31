@@ -1,0 +1,67 @@
+PASS windowsUser refused missing, changed and locked installation record, matched digest retry succeeded
+PASS windowsUser private host switch, exclusive ACL, locked target, missing source, hard links and rollback
+PASS windowsUser changed installation and substituted retained identity refused before snapshot
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+PASS: 157 Windows activation and recovery checks with simulated services.
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS: 137 Windows deployment payload checks. No live services changed.
+PASS windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS foreign data junction on another version stopped all detachments
+PASS changed retained identity refused before registration and junction removal
+PASS locked installation record kept both junctions and the original registration
+PASS Windows recovery material rejected on repeated retain and purge checks.
+PASS Windows payload lock leaves a detached, uninstalled record.
+PASS: Windows payload removal preserves junction data and reinstall identity.
+PASS Windows missing, malformed and unbound database metadata refused.
+PASS Windows final record locked after key deletion, reinstall refused. Changed or malformed identity refused.
+PASS: partial Windows purge preserves the record and identity until ordinary files are removed.
+PASS personal Helper refused locked, linked and read-only configuration before program removal
+PASS clean personal Helper removed its programs, configuration and empty root
+PASS personal Helper refused nested junction before touching programs or owner configuration
+PASS repeated Helper removal preserved active and retained Nginx, FRP configuration and binaries, and unrelated siblings
+PASS: Windows firewall choice, disabled notice, active profile, loopback, installation-bound release and read-only status.
+PASS: Personal firewall uses only enabled active private profiles and its owner-specific rule.
+PASS personal Helper refused locked, linked and read-only configuration before program removal
+PASS clean personal Helper removed its programs, configuration and empty root
+PASS personal Helper refused nested junction before touching programs or owner configuration
+PASS repeated Helper removal preserved active and retained Nginx, FRP configuration and binaries, and unrelated siblings
+PASS windowsUser refused missing, changed and locked installation record, matched digest retry succeeded
+PASS windowsUser private host switch, exclusive ACL, locked target, missing source, hard links and rollback
+PASS: 157 Windows activation and recovery checks with simulated services.
+PASS windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS powershell.exe install-state.json exit after create, partial write and verification retained prior bytes
+PASS powershell.exe install-state.json prior record blocked competing writes during verification
+PASS powershell.exe install-state.json exit after replace and first publication kept complete single-link record
+PASS powershell.exe install-state.json late creation preserved, retry replaced record with protected DACL
+PASS powershell.exe appsettings.host.json exit after create, partial write and verification retained prior bytes
+PASS powershell.exe appsettings.host.json prior record blocked competing writes during verification
+PASS powershell.exe appsettings.host.json exit after replace and first publication kept complete single-link record
+PASS powershell.exe appsettings.host.json late creation preserved, retry replaced record with protected DACL
+PASS powershell.exe pre-existing hard-linked installation record refused without changes
+PASS pwsh.exe install-state.json exit after create, partial write and verification retained prior bytes
+PASS pwsh.exe install-state.json prior record blocked competing writes during verification
+PASS pwsh.exe install-state.json exit after replace and first publication kept complete single-link record
+PASS pwsh.exe install-state.json late creation preserved, retry replaced record with protected DACL
+PASS pwsh.exe appsettings.host.json exit after create, partial write and verification retained prior bytes
+PASS pwsh.exe appsettings.host.json prior record blocked competing writes during verification
+PASS pwsh.exe appsettings.host.json exit after replace and first publication kept complete single-link record
+PASS pwsh.exe appsettings.host.json late creation preserved, retry replaced record with protected DACL
+PASS pwsh.exe pre-existing hard-linked installation record refused without changes

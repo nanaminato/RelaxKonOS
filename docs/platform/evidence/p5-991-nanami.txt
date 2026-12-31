@@ -1,0 +1,7 @@
+PASS personal Helper rejected locked reinstall and uninstall before stopping the original process
+PASS personal Helper retry preserved identity, administrator ownership and owner read access only
+PASS personal Helper running with verified payload, owner, Nginx and runtime roots, fixture bytes intact round 1
+PASS personal Helper removed service, programs and config, preserved active and retained site fixtures, FRP and unrelated file round 1
+PASS personal Helper running with verified payload, owner, Nginx and runtime roots, fixture bytes intact round 2
+PASS personal Helper removed service, programs and config, preserved active and retained site fixtures, FRP and unrelated file round 2
+PASS temporary personal Helper owner, profile and fixture directory removed
