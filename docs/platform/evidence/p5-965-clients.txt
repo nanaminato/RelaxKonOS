@@ -1,0 +1,6 @@
+PASS: 回查卸载中断
+PASS: 中断回执不能同时声称完成或缺少中断证据 (7 cases)
+ServerCenter 部署契约检查通过。
+PASS Android ServerCenter 33 suites, 236 tests, no skips or failures
+PASS Android debug APK asset matches relaxkonos-deploy.sh SHA256 71167a71657389301f9bbadfcee968ebe4e4d8307e579e6081570cb784f5938c
+PASS Android debug APK asset matches RelaxKonOS-Deploy.ps1 SHA256 85da1814117efa10d14eb6e7a2f41340b96f13120e09b06147b11eeb071151c5

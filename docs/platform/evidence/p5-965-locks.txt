@@ -1,0 +1,11 @@
+PASS missing and busy deployment locks preserved running receipt
+PASS abandoned uninstall in four locked phases, independent query and exact replay
+PASS pre-lock phases, unrelated actions and recorded terminal states unchanged
+PASS eight concurrent readers, one stable interruption, no leftover temporary files
+PASS invalid, duplicate, wrong operation and linked receipts rejected without replacement
+PASS linuxUser invalid policy and conflicting retention preserved original receipt and events
+PASS linuxUser original replay, lost digest and cleared receipt kept separate
+PASS linuxUser six launcher processes, one removal attempt, no engine execution
+PASS linuxSystem invalid policy and conflicting retention preserved original receipt and events
+PASS linuxSystem original replay, lost digest and cleared receipt kept separate
+PASS linuxSystem six launcher processes, one removal attempt, no engine execution

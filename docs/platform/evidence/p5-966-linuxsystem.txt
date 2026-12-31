@@ -1,0 +1,8 @@
+PASS linuxSystem live preflight held, lost launcher interrupted, same receipt from second staging, untouched healthy installation
+PASS linuxSystem engine retained data successfully, lost launcher marked interrupted without inferring success or redispatch
+PASS linuxSystem original identity and keys restored after launcher interruption
+PASS linuxSystem retain healthy installed service and original identity
+PASS linuxSystem retain engine removed, invalid and opposite policies rejected, exact replay and query
+PASS linuxSystem delete healthy installed service and original identity
+PASS linuxSystem delete engine removed, invalid and opposite policies rejected, exact replay and query
+PASS linuxSystem installed launcher policy replay
