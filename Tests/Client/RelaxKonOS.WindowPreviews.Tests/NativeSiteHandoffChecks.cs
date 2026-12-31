@@ -42,7 +42,9 @@ internal static class NativeSiteHandoffChecks
                 return await FirewallHandoffChecks.WindowsAsync(uri, guarded, ct);
             }
             var dockerAlert = scenario is "--docker-alert-handoff" or "--docker-ping-handoff" or "--docker-container-handoff" or "--docker-image-handoff" or "--docker-target-network-handoff" or "--docker-volume-handoff";
-            var pinnedAlert = dockerAlert && uri.Scheme == "https";
+            var frpcAlert = scenario == "--frpc-alert-handoff";
+            var pinnedAlert = (dockerAlert || frpcAlert) && uri.Scheme == "https";
+            if (frpcAlert && !pinnedAlert) return 64;
             if ((!pinnedAlert && uri.Scheme != "http") || uri.Host != "127.0.0.1" || uri.Port < 1024 ||
                 uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.PathAndQuery != "/"
                 || !Console.IsInputRedirected) return 64;
@@ -98,7 +100,7 @@ internal static class NativeSiteHandoffChecks
             var firewall = scenario is "--firewall-live-handoff" or "--firewall-incoming-live-handoff" or "--firewall-outgoing-live-handoff" or "--firewall-incoming-reject-live-handoff" or "--firewall-outgoing-reject-live-handoff";
             var squid = scenario == "--squid-live-handoff";
             var proxy = scenario == "--proxy-live-handoff";
-            var tunnels = scenario == "--tunnels-live-handoff";
+            var tunnels = frpcAlert || scenario == "--tunnels-live-handoff";
             var publication = scenario == "--nginx-live-publication";
             await session.LoginAsync(ServerConnectionIdentityRules.Direct(address),
                 new("rktest", secret, ClientPlatformKind.Windows, gitBuild ? "git-desktop" : database ? "database-desktop" : docker ? "docker-desktop" : subscription ? "subscription-desktop" : smb ? "smb-desktop" : firewall ? "firewall-desktop" : squid ? "squid-desktop" : proxy ? "proxy-desktop" : tunnels ? "tunnels-desktop" : "nginx-desktop", "1.0"), false, false, ct);
@@ -112,10 +114,11 @@ internal static class NativeSiteHandoffChecks
                 phase = "database observation";
                 return await DatabaseLiveChecks.RunAsync(http, session, language, ct);
             }
-            if (dockerAlert)
+            if (dockerAlert || frpcAlert)
             {
                 var probe = scenario switch
                 {
+                    "--frpc-alert-handoff" => "frpc",
                     "--docker-ping-handoff" => "ping",
                     "--docker-container-handoff" => "container_inspect",
                     "--docker-image-handoff" => "image_inspect",
@@ -124,9 +127,9 @@ internal static class NativeSiteHandoffChecks
                     "--docker-alert-handoff" => "network_inspect",
                     _ => throw new ArgumentException(nameof(scenario))
                 };
-                phase = $"docker {probe} alert";
-                var type = $"docker.{probe}_timeout";
-                var recovery = $"docker.{probe}_recovered";
+                phase = $"{probe} alert";
+                var type = frpcAlert ? "tunnel.disconnected" : $"docker.{probe}_timeout";
+                var recovery = frpcAlert ? "tunnel.reconnected" : $"docker.{probe}_recovered";
                 var alertMemory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"alerts-{Guid.NewGuid():N}.json"));
                 var connection = alertMemory.Capture(session);
                 var alerts = new RemoteEventAlertClient(http, session);

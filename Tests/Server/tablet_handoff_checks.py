@@ -81,6 +81,16 @@ class TabletTransportTests(unittest.TestCase):
                 self.fail("accepted wrong user")
         self.assertEqual(self.existing, [self.previous])
 
+    def test_frpc_requires_dedicated_tablet_and_desktop_before_reading_login(self):
+        ssh = MagicMock()
+        for desktop, transport, other in [(None, 7, {}), ("desktop", None, {}),
+                                          ("desktop", True, {}), ("desktop", 7, {"docker_alert": True}),
+                                          ("desktop", 7, {"tunnels": True})]:
+            with self.subTest(desktop=desktop, transport=transport, other=other), self.assertRaises(ValueError):
+                exercise(ssh, "/var/tmp/rk-nginx-clients.example", desktop, "adb", None,
+                         frpc_alert=True, tablet_transport=transport, **other)
+        ssh.open_sftp.assert_not_called()
+
     def test_recovery_uses_mapped_port_and_isolated_package(self):
         ssh = MagicMock()
         sftp = ssh.open_sftp.return_value.__enter__.return_value

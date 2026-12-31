@@ -386,6 +386,42 @@ with sqlite3.connect('file:/opt/server/data/identity.db?mode=rw', uri=True) as d
         expired = int(time.time())
         assert expiry > expired + 90
         replace_test_expiry(expiry, expired)
+    def verify_tablet(incident):
+        from concurrent.futures import ThreadPoolExecutor
+        import runpy
+        verify_clients = runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients']
+        assert offline and tablet_tls is not None
+
+        def incident_state():
+            with sqlite3.connect('file:' + str(server/'data/event-alerts.db') + '?mode=ro', uri=True) as db:
+                row, = db.execute("SELECT alert_id,occurrence_count,status FROM operational_alerts "
+                                  "WHERE type='tunnel.disconnected'")
+                assert uuid.UUID(row[0]) == uuid.UUID(incident) and row[1] == 1
+                actions = db.execute("SELECT kind FROM alert_actions WHERE alert_id=?", (row[0],)).fetchall()
+                return row[2], actions
+
+        def final_check(_):
+            assert incident_state() == (2, [('acknowledged',)])
+            expect(2, 3)
+
+        assert incident_state() == (0, [])
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(verify_clients, password + '\n' + tablet_pin, final_check, android_only=True)
+            until = time.monotonic() + 90
+            while incident_state()[0] == 0:
+                if pending.done():
+                    pending.result()
+                    raise AssertionError('missing tablet acknowledgement')
+                assert time.monotonic() < until
+                time.sleep(.2)
+            assert incident_state() == (1, [('acknowledged',)])
+            expect(1, 3)
+            assert state('frps', 'MainPID') == '0'
+            check('one tablet acknowledgement before FRPS restart ' + incident)
+            subprocess.run(['systemctl', 'start', service('frps')], check=True, timeout=20)
+            pending.result(timeout=85)
+        check('one persisted acknowledgement after automatic FRPC recovery ' + incident)
+
     subprocess.run(['systemctl', 'stop', service('frps')], check=True, timeout=20)
     try:
         if offline:
@@ -419,8 +455,11 @@ with sqlite3.connect('file:/opt/server/data/identity.db?mode=rw', uri=True) as d
         time.sleep(16)
         expect(1)
         check('FRPS stopped, FRPC login failure persisted across Core restart')
+        if Path('/opt/nginx-clients').is_dir():
+            verify_tablet(alert['alertId'])
     finally:
-        subprocess.run(['systemctl', 'start', service('frps')], check=True, timeout=20)
+        if state('frps', 'MainPID') == '0':
+            subprocess.run(['systemctl', 'start', service('frps')], check=True, timeout=20)
     expect(2, 70)
     restored, = [a for a in api('event-alerts/alerts')['items'] if a['type'] == 'tunnel.disconnected']
     history = api('event-alerts/events?type=tunnel.disconnected')['items']

@@ -46,7 +46,7 @@ env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONM
 tablet_tls = None
 if Path('/opt/tablet_fixture_tls.py').is_file():
     import runpy
-    assert Path('/opt/docker-watch-api-live.py').is_file()
+    assert Path('/opt/docker-watch-api-live.py').is_file() or Path('/opt/frp-monitor').is_file()
     tablet_tls, tablet_pin = runpy.run_path('/opt/tablet_fixture_tls.py')['configure'](env)
 if Path('/opt/identity-systemd-live.py').is_file() or Path('/opt/tunnel-removal-live.py').is_file():
     env['Storage__DatabasePath'] = str(data/'relaxkonos.db')

@@ -137,7 +137,7 @@ def main():
     adb, _, runner, flags = target(7)
     assert adb == ["adb", "-t", "7"] and ".tablet.test/" in runner
     assert flags == ["--user", "0", "-e", "tabletReview", "true"]
-    for kind in ("guardian-recovery", "deployment-recovery", "docker-alert"):
+    for kind in ("guardian-recovery", "deployment-recovery", "docker-alert", "frpc-alert"):
         recovery = target(7, kind=kind)
         assert (recovery[0], recovery[2], recovery[3]) == (adb, runner, flags)
     nginx = target(7, kind="nginx")
@@ -145,7 +145,7 @@ def main():
     adb, _, runner, flags = target("emulator-5596", hardware=False)
     assert adb == ["adb", "-s", "emulator-5596"] and ".tablet" not in runner and not flags
     for device, options in [(0, {}), (True, {}), ("7", {}), ("emulator-5596", {}), (7, {"hardware": False}),
-                            (7, {"user": "10", "kind": "docker-alert"}),
+                            (7, {"user": "10", "kind": "docker-alert"}), (7, {"user": "10", "kind": "frpc-alert"}),
                             (7, {"user": "10", "kind": "guardian-recovery"}),
                             (7, {"user": "10", "kind": "deployment-recovery"}),
                             (7, {"user": "10"}), (7, {"user": "10", "kind": "nginx"}), (7, {"model": "other"}), (7, {"kind": "backup"}), (7, {"kind": "compose"}),

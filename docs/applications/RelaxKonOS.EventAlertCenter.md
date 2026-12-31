@@ -273,6 +273,8 @@ Linux 和 Windows 系统版的 Core 在隧道模块、事件中心及 Helper 能
 
 [Linux 隔离实测](../../Tests/Server/frp-systemd-live.py)的 `watch-alerts` 场景使用私有 systemd-nspawn 和回环流量。Core 退出且独立监测建立成功基线后，仅在隔离库把该绑定授权的到期秒改到当前时间。停止 FRPS 后先从服务日志确认连接失败，等待四个采样周期，检查断线事件未产生。按服务、授权代次与原到期值恢复测试数据后，在仍然断线时核对告警、监测重启去重和 Core 接手。此项通过直接设置测试数据模拟授权到期，不验证用户端续期流程。
 
+在 `watch-alerts` 后追加操作员私有交接目录，可用 [双端驱动](../../Tests/Server/drive_nginx_handoff.py) 的 `frpc_alert=True` 场景复核故障。Core 仅监听隔离环境的回环 HTTPS，客户端核对本轮证书指纹。Windows 桌面先读取未确认告警。服务端查到同一告警只有一条平板确认记录且 FRPS 仍停机，才启动 FRPS。恢复后用桌面原会话和事件库复核告警 ID、发生次数、确认和解除结果。此场景不涉及 Windows 上的 FRP 服务。
+
 Windows 系统版 Helper 可通过 `TunnelWatch` 配置中的 `ServiceId` 和独立 `SharedSecret` 打开 [FRPC 状态专用管道](../../RelaxKonOS.PrivilegedHelper/WindowsTunnelWatchProbe.cs)。未配置时不开启。该管道使用 `RelaxKonOSTunnelWatch` 的服务 SID，拒绝与 Core 或入站到期服务共用身份或密钥。仅允许指定实例的状态请求，返回运行状态、登录状态、启动时间和应用身份，不返回日志。个人版不开放该通道。[Windows 独立监测进程](../../RelaxKonOS.Server/Startup/WindowsTunnelWatchService.cs)要求 SCM 启动、LocalService 账号和对应服务 SID，只加载受保护的 `appsettings.tunnel-watch.json`。等待状态响应时释放宿主锁。Windows 上打开的文件可能阻止原子替换，因此 Core 每次启动在已核对的排他锁内写入新的 16 字节进程标识，独立进程取得同一把锁后核对标识及模块状态文件身份。标识缺失、文件替换或 Core 已接手时丢弃在途结果。[安装与配置](../../deployment/README.md)由 Windows 系统版安装器完成。卸载预览单列该服务，核对命令和账号后才能移除。保留重装只恢复监测选择和采样参数，Helper 密钥重新生成。实际异常登录、重连和流量仍须在允许安装 FRP 的 Windows 环境核对。
 
 Linux 系统版安装 `relaxkonos-tunnel-watch.service`。更改共用服务环境文件后应重启 Core 和该服务。独立进程 `tunnel-watch-worker` 使用非 root 服务账户、私有网络和本机 Unix 套接字，按只读方式打开宿主数据库，向事件库提交结果。未设置定义和服务 ID 时不采样。Core 停机且隧道模块允许执行时，独立进程才读取指定服务状态。等待 Helper 时释放宿主锁，提交前重新检查锁、模块执行权和模块状态文件身份，交接时重新累计连续样本。Helper 停止、宿主状态不明或检查证据不足时不会推断故障或恢复。卸载预览单列监测服务，卸载脚本先核实注册和实际进程，再于 Core 之前停止该服务。移除监测服务本身不会停止 FRP 实例。

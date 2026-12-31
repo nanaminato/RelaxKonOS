@@ -141,13 +141,15 @@ def _desktop_check(ssh, root, desktop_dll, *, git):
             relay.shutdown()
 
 
-def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, docker_alert=False, docker_probe='network_inspect', nginx_binding='loopback'):
+def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, frpc_alert=False, docker_alert=False, docker_probe='network_inspect', nginx_binding='loopback'):
     if nginx_binding not in ('loopback', 'private', 'ula'):
         raise ValueError('Unknown native site binding')
     scenarios = {'ping': '--docker-ping-handoff', 'network_inspect': '--docker-alert-handoff',
                  'container_inspect': '--docker-container-handoff', 'image_inspect': '--docker-image-handoff',
                  'target_network_inspect': '--docker-target-network-handoff',
                  'volume_inspect': '--docker-volume-handoff'}
+    if frpc_alert and (tablet_transport is None or desktop is None):
+        raise ValueError("FRPC requires a pinned tablet and desktop observer")
     if docker_probe not in scenarios or (docker_probe != 'network_inspect' and not docker_alert):
         raise ValueError('Select a supported Docker alert probe')
     if firewall_reject and (not firewall or firewall_defaults is not None):
@@ -156,13 +158,13 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
         raise ValueError("UFW defaults require a firewall scenario and direction")
     if smb_removal and not smb:
         raise ValueError("Samba removal requires the Samba scenario")
-    if sum((nginx_binding != 'loopback', publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery, deployment_recovery, docker_alert)) > 1:
+    if sum((nginx_binding != 'loopback', publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery, deployment_recovery, docker_alert, frpc_alert)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
     if tablet_transport is not None:
         if (not adb or device is not None or type(tablet_transport) is not int or tablet_transport < 1
-                or not (firewall or database or subscription_recovery or guardian_recovery or deployment_recovery or docker_alert)):
+                or not (firewall or database or subscription_recovery or guardian_recovery or deployment_recovery or docker_alert or frpc_alert)):
             raise ValueError('Select one explicit tablet transport for firewall, database or mobile recovery')
         target = [str(adb), '-t', str(tablet_transport)]
     else:
@@ -202,11 +204,11 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     return port, ''
                 return cleanup.enter_context(tablet_loopback(target, port, expected_model)), ' -e useTestLoopback true'
 
-            pinned_tablet = tablet_transport is not None and (guardian_recovery or deployment_recovery or docker_alert)
+            pinned_tablet = tablet_transport is not None and (guardian_recovery or deployment_recovery or docker_alert or frpc_alert)
             if pinned_tablet:
                 clients = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'Deployment/linux_uninstall_clients.py'))
                 clients['reserve_tablet'](cleanup)
-                kind = ('docker-alert' if docker_alert else
+                kind = ('frpc-alert' if frpc_alert else 'docker-alert' if docker_alert else
                         'guardian-recovery' if guardian_recovery else 'deployment-recovery')
                 checked, _, runner, extras = clients['android_target'](tablet_transport, kind)
                 if target != checked or runner != package + '.test/androidx.test.runner.AndroidJUnitRunner':
@@ -221,14 +223,16 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                 if pinned_tablet and len(secret) != info.st_size:
                     raise RuntimeError('Tablet handoff changed')
             sftp.remove(root + '/login')
-            if docker_alert:
+            if docker_alert or frpc_alert:
+                probe = 'frpc' if frpc_alert else docker_probe
+                scenario = '--frpc-alert-handoff' if frpc_alert else scenarios[docker_probe]
                 pattern = rb'[0-9a-f]{64}\n[A-F0-9]{64}' if pinned_tablet else rb'[0-9a-f]{64}'
                 if not re.fullmatch(pattern, secret):
                     raise RuntimeError('Invalid alert login')
                 scheme = 'https' if pinned_tablet else 'http'
                 if desktop is not None:
                     observer = cleanup.enter_context(subprocess.Popen(
-                        [str(desktop), scenarios[docker_probe], scheme + '://127.0.0.1:' + port + '/'],
+                        [str(desktop), scenario, scheme + '://127.0.0.1:' + port + '/'],
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
                     cleanup.callback(observer.kill)
                     observer.stdin.write(secret + b'\n')
@@ -241,16 +245,16 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                 android_port, options = android_endpoint()
                 if pinned_tablet:
                     options = ' ' + ' '.join(extras)
-                options += ' -e dockerProbe ' + docker_probe
+                options += ' -e serviceProbe ' + probe
                 prefix = "run-as " + package
                 try:
-                    shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/docker-alert'", secret)
+                    shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/service-alert'", secret)
                     del secret
-                    result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.operations.DockerAlertLiveTest"
-                                   " -e dockerAlertPort " + android_port + options + " " + package +
+                    result = shell("am instrument -w -e class app.relaxkonos.mobile.ui.manage.operations.ServiceAlertLiveTest"
+                                   " -e serviceAlertPort " + android_port + options + " " + package +
                                    ".test/androidx.test.runner.AndroidJUnitRunner")
                     if b'OK (1 test)' not in result or b'FAILURES' in result:
-                        frames = re.findall(rb'DockerAlertLiveTest.kt:[0-9]+', result)
+                        frames = re.findall(rb'ServiceAlertLiveTest.kt:[0-9]+', result)
                         raise RuntimeError('Android alert test failed at ' + str(frames[:3]))
                     if desktop is not None:
                         output, _ = observer.communicate(b'refresh\n', timeout=25)
@@ -259,11 +263,12 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                             raise RuntimeError('Desktop failed to observe recovery, exit ' + str(observer.returncode))
                         print(expected, flush=True)
                     verify('android')
-                    print('PASS Android PAM, filtered ' + docker_probe + ' timeout, acknowledgement, stale action rejected, '
+                    failure = 'FRPC disconnect' if frpc_alert else docker_probe + ' timeout'
+                    print('PASS Android PAM, filtered ' + failure + ', acknowledgement, stale action rejected, '
                           'two events, automatic resolution and session invalidation', flush=True)
                     return
                 finally:
-                    shell(prefix + " rm -f files/docker-alert")
+                    shell(prefix + " rm -f files/service-alert")
             if guardian_recovery or deployment_recovery:
                 android_port, instrument_options = android_endpoint()
                 if pinned_tablet:

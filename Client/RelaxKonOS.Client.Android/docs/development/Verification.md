@@ -547,7 +547,9 @@ Compose 检查覆盖真实宿主、认证 HTTP 往返与 Android 设备交互。
 
 容器详情、容器统计、镜像详情、指定网络详情和卷详情五类超时需分别检查三语文案、基础设施通知分类以及仅在告警未解除时开放处理。使用 `AlertNotificationRulesTest` 与 `EventAlertRepositoryTest` 验证分类和操作范围。
 
-[DockerAlertLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/DockerAlertLiveTest.kt) 使用 PAM 登录。在生产仓库查询 `status=open`、`source=docker` 和指定的事件类型。用 `-e dockerProbe <探测名>` 指明 `network_inspect`、`ping`、`container_inspect`、`image_inspect`、`target_network_inspect` 或 `volume_inspect`，查询对应的 `docker.<探测名>_timeout`。驱动 `drive_nginx_handoff.py` 的 `exercise` 设置 `docker_alert=True` 和 `docker_probe=<探测名>`。容器、镜像、指定网络和卷分别配合 `watch-container`、`watch-image`、`watch-target-network` 和 `watch-volume`，每次只启用一类检查。确认一次后重用旧状态须返回 409。服务端查到唯一确认记录后才恢复对应请求，检查原告警已解决、原始事件与相应恢复事件各一条、注销后旧会话失效。双端场景还要核对桌面原会话刷新后仍是同一告警。
+[ServiceAlertLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/ServiceAlertLiveTest.kt) 使用 PAM 登录。在生产仓库查询 `status=open`、`source=docker` 和指定的事件类型。用 `-e serviceProbe <探测名>` 指明 `network_inspect`、`ping`、`container_inspect`、`image_inspect`、`target_network_inspect` 或 `volume_inspect`，查询对应的 `docker.<探测名>_timeout`。驱动 `drive_nginx_handoff.py` 的 `exercise` 设置 `docker_alert=True` 和 `docker_probe=<探测名>`。容器、镜像、指定网络和卷分别配合 `watch-container`、`watch-image`、`watch-target-network` 和 `watch-volume`，每次只启用一类检查。确认一次后重用旧状态须返回 409。服务端查到唯一确认记录后才恢复对应请求，检查原告警已解决、原始事件与相应恢复事件各一条、注销后旧会话失效。双端场景还要核对桌面原会话刷新后仍是同一告警。
+
+FRPC 场景使用同一测试，传入 `-e serviceAlertPort <端口> -e serviceProbe frpc`，由驱动指定 `frpc_alert=True`、桌面测试程序和独立平板传输编号。仅允许隔离平板包和固定证书指纹的回环 HTTPS。按 `source=tunnel` 与 `type=tunnel.disconnected` 过滤，核对处置目标为 `tunnelDefinition`。确认和过期操作检查沿用上述步骤。服务器验证唯一确认后启动 FRPS，平板应收到同一事件的 `tunnel.reconnected`，并在注销后拒用旧会话。
 
 ### 功能与故障场景
 
