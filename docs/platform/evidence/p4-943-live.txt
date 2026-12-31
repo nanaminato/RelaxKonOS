@@ -1,0 +1,13 @@
+Server SHA-256 14a974d58d78216341bec5c2246101ccb558a84c8076424adec3429465d1262a
+Fixture SHA-256 8cddef9895fe7c9e4fc0ff505a3d66590a4a7d6670dbd539136c5320e1921811
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, enabled probes inconclusive
+PASS standby alone opened network inspection incident, holding Engine denial
+PASS Android acknowledgement committed once while the Engine request was denied
+PASS one persisted Android acknowledgement and automatic Core recovery 922CA0B3-26EB-4FB7-987B-10AA0414AF1F
+PASS systemd docker acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged
+PASS desktop PAM and initial alert 922ca0b3-26eb-4fb7-987b-10aa0414af1f
+PASS desktop observed Android acknowledgement and Core recovery 922ca0b3-26eb-4fb7-987b-10aa0414af1f
+PASS Android PAM, filtered network timeout, acknowledgement, stale action rejected, two events, automatic resolution and session invalidation

@@ -1270,3 +1270,6 @@ p4-938-live.txt -text whitespace=cr-at-eol
 p4-939-live.txt -text whitespace=cr-at-eol
 p4-941-checks.txt -text whitespace=cr-at-eol
 p4-941-live.txt -text whitespace=cr-at-eol
+p4-942-ui.txt -text whitespace=cr-at-eol
+p4-942-live.txt -text whitespace=cr-at-eol
+p4-943-live.txt -text whitespace=cr-at-eol

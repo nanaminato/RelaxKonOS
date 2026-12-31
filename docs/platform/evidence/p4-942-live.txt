@@ -1,0 +1,13 @@
+Server SHA-256 14a974d58d78216341bec5c2246101ccb558a84c8076424adec3429465d1262a
+Fixture SHA-256 8cddef9895fe7c9e4fc0ff505a3d66590a4a7d6670dbd539136c5320e1921811
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core disabled by default, standby idle, socket denial did not establish a baseline
+PASS standby alone established HEAD /_ping baseline on real dockerd, no inventory or info requests
+PASS HEAD timeout persisted across independent service restart and Engine rejection
+PASS Android acknowledgement committed once while the Engine request was denied
+PASS one persisted Android acknowledgement and automatic Core recovery 349DBDBA-537E-4CCA-8855-10C134FF1897
+PASS systemd docker acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged
+PASS desktop PAM and initial alert 349dbdba-537e-4cca-8855-10c134ff1897
+PASS desktop observed Android acknowledgement and Core recovery 349dbdba-537e-4cca-8855-10c134ff1897
+PASS Android PAM, filtered ping timeout, acknowledgement, stale action rejected, two events, automatic resolution and session invalidation
