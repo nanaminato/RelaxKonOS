@@ -68,6 +68,10 @@ switch (args)
         Environment.ExitCode = await GuardianWatchHost.RunAsync(); return;
     case ["guardian-watch-worker", ..]:
         Environment.ExitCode = 64; return;
+    case ["tunnel-watch-worker"]:
+        Environment.ExitCode = await TunnelWatchHost.RunAsync(); return;
+    case ["tunnel-watch-worker", ..]:
+        Environment.ExitCode = 64; return;
     case ["docker-watch-worker"]:
         Environment.ExitCode = await DockerWatchHost.RunAsync(); return;
     case ["docker-watch-worker", ..]:

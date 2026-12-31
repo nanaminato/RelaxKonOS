@@ -51,7 +51,7 @@ FRP 官方配置参考将 `frpc verify -c <config>` 作为此处使用的验证�
 
 ## 运维
 
-系统版可为单个受管定义和服务 ID 启用[登录告警](RelaxKonOS.EventAlertCenter.md#85-隧道)。采样只读，不启动、停止或重新应用实例。Core 停机时不采样。
+系统版可为单个受管定义和服务 ID 启用[登录告警](RelaxKonOS.EventAlertCenter.md#85-隧道)。采样只读，不启动、停止或重新应用实例。Linux 系统版在 Core 停机后由独立服务 `relaxkonos-tunnel-watch.service` 接手，Windows 系统版只在 Core 在线时采样。
 
 独立 frpc 的登录快照按当前进程内最后一条明确的登录成功、连接失败或认证失败记录判定。Helper 协议及 Windows 组件状态文件统一使用必填的 `Login` 枚举（`Unknown`、`Connected`、`ConnectionFailed`、`AuthenticationFailed`）。更新时需同步部署 Server、Helper 与 Windows 组件服务宿主，并由新宿主重新生成进程状态。普通活动不改变登录结果，每条日志只输出该条对应的固定摘要。Windows 组件服务在子进程切换时清空状态与日志，忽略旧子进程的迟到输出。Linux Helper 按当前启动、单元、服务运行编号和主进程号查询最近 200 条日志，读取后复核进程启动时间与路径。缺少可用日志或没有明确记录时不推断已连接。登录成功仅表示控制连接的最近一次登录结果，不证明代理端口可达或连接仍存活。
 

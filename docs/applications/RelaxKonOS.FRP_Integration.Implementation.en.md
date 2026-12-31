@@ -41,7 +41,7 @@ FRP's official configuration reference documents `frpc verify -c <config>` as th
 
 ## Operations
 
-System mode supports opt-in [login alerts](RelaxKonOS.EventAlertCenter.md#85-隧道) for one managed definition and service ID. Sampling is read-only and stops when Core stops. It never starts, stops or reapplies an instance.
+System mode supports opt-in [login alerts](RelaxKonOS.EventAlertCenter.md#85-隧道) for one managed definition and service ID. Sampling is read-only. Linux system installations use `relaxkonos-tunnel-watch.service` when Core stops. Windows requires a running Core. It never starts, stops or reapplies an instance.
 
 For an independent frpc instance, the latest explicit login success, connection failure or authentication failure in the current process determines the login snapshot. The Helper protocol and Windows component state file require the `Login` enum (`Unknown`, `Connected`, `ConnectionFailed`, `AuthenticationFailed`). Deploy Server, Helper and the Windows component service host together and let the updated host regenerate its process state. Other lines leave it unchanged. Each log line yields only a fixed summary. The Windows component service resets the state and logs for each child and ignores late output from old children. The Linux Helper reads up to 200 entries filtered by boot, unit, invocation and main PID, then rechecks the process start time and executable path. Missing evidence cannot establish a connection. A successful login alone does not establish current liveness or proxy reachability.
 

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Server.Tunnels;
 
@@ -10,13 +11,15 @@ namespace RelaxKonOS.Server.EventAlerts;
 // One configured definition, one read-only Helper request. Other definitions in
 // the profile participate only in the applied configuration fingerprint.
 internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, EventAlertStore store,
-    IServiceScopeFactory scopes, ManagedRuntimeOperations helper, ILogger<TunnelAvailabilityMonitor> logger)
+    IServiceScopeFactory scopes, ManagedRuntimeOperations helper, ILogger<TunnelAvailabilityMonitor> logger,
+    TunnelWatchHost.Ownership? standby = null)
     : BackgroundService
 {
     private sealed record Target(Guid Profile, string Owner, string Fingerprint, Guid? Binding);
     private Target? _previous;
     private DateTimeOffset? _started;
     private int _samples;
+    private string? _generation;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -42,10 +45,25 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
     internal async Task SampleAsync(CancellationToken ct)
     {
         if (options.TunnelDefinitionId is not { } id || options.TunnelServiceId is not { } service) return;
+        string? before = null;
+        if (standby != null)
+        {
+            using var admission = standby.Acquire(out before);
+            if (admission == null) { _samples = 0; return; }
+            if (_generation != before) _samples = 0;
+            _generation = before;
+        }
+        // Never hold host.lock while waiting for the Helper.
         var target = await ReadTargetAsync(id, service, ct);
         if (target == null) { _samples = 0; return; }
         var status = await helper.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc,
             ManagedRuntimeAction.Status, ProfileId: service), ct);
+        string? after = null;
+        using var commit = standby?.Acquire(out after);
+        if (standby != null && (commit == null || after != before)) { _samples = 0; return; }
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (standby != null) budget.CancelAfter(TimeSpan.FromSeconds(2));
+        ct = budget.Token;
         if (!status.Success || status.ComponentProcess is not { Running: true, StartedAt: { } started } process ||
             process.Login is not (FrpcLoginState.Connected or FrpcLoginState.AuthenticationFailed or FrpcLoginState.ConnectionFailed) ||
             process.AppliedIdentity != target.Fingerprint ||
