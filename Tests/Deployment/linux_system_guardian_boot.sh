@@ -101,7 +101,10 @@ elif [[ $# == 4 && ( $4 == --deployment-mounted-uninstall || $4 == --deployment-
     set -- "$1" "$2" "$3" --deployment-split-uninstall
 fi
 batch_deployment=0
-if [[ ${4:-} == --deployment-batch-uninstall ]]; then
+if [[ ${4:-} == --deployment-batch-uninstall || ${4:-} == --deployment-batch-write-failure ]]; then
+    if [[ $4 == --deployment-batch-write-failure ]]; then
+        deployment_fault=write-failure
+    fi
     batch_deployment=1
     set -- "$1" "$2" "$3" --deployment-split-custom-managed-uninstall "${@:5}"
 fi
