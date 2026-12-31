@@ -173,6 +173,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             // Cancellation and semaphore release can race. Do not dispatch a stale confirmation.
             ct.ThrowIfCancellationRequested();
             var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineAvailability), ct);
+            // A successful Helper reply can race the offline sampling deadline.
+            ct.ThrowIfCancellationRequested();
             return result.Success ? result.DockerAvailability : null;
         }
         finally { _sampleGate.Release(); }

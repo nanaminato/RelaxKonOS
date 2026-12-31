@@ -14,7 +14,7 @@ using RelaxKonOS.Server.Startup;
 
 internal static class EventAlertChecks
 {
-    private sealed class BusyDockerHelper(DockerServiceSample sample) : IPrivilegedOperationTransport
+    private sealed class BusyDockerHelper(DockerServiceSample sample, Action? beforeReply = null) : IPrivilegedOperationTransport
     {
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal int Calls;
@@ -28,6 +28,7 @@ internal static class EventAlertChecks
             try
             {
                 await Release.Task.WaitAsync(cancellationToken);
+                beforeReply?.Invoke();
                 return new(true, DockerAvailability: sample);
             }
             finally { Volatile.Write(ref _reading, 0); }
@@ -432,6 +433,23 @@ internal static class EventAlertChecks
             TestAssert.Assert(samples.All(item => item == activeSample) && busy.Calls == 6,
                 "Competing Engine probes lost their service confirmations.");
             Console.WriteLine("PASS five Docker confirmations and passive sample serialized, cancelled waiter skipped.");
+        }
+        using (var deadline = new CancellationTokenSource())
+        {
+            // The transport may finish successfully just as the offline sample budget expires.
+            var delayedHelper = new BusyDockerHelper(activeSample, deadline.Cancel);
+            using var sampling = DockerMonitor(delayedHelper);
+            var delayedSample = sampling.SampleAsync(deadline.Token);
+            delayedHelper.Release.SetResult();
+            try
+            {
+                await delayedSample.WaitAsync(TimeSpan.FromSeconds(3));
+                throw new InvalidOperationException("Expired Docker Helper sample escaped into service monitoring.");
+            }
+            catch (OperationCanceledException ex) when (ex.CancellationToken == deadline.Token) { }
+            TestAssert.Assert(await sampling.SampleAsync(default).WaitAsync(TimeSpan.FromSeconds(3)) == activeSample &&
+                delayedHelper.Calls == 2, "Expired sample blocked the next Docker observation.");
+            Console.WriteLine("PASS Docker Helper success past cancellation discarded, next sample accepted.");
         }
         var docker = DockerMonitor();
         async Task<double> DockerSamples(params bool?[] values)

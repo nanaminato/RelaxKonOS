@@ -108,6 +108,8 @@ internal static class DockerWatchHost
                     monitor ??= scope.ServiceProvider.GetRequiredService<DockerAvailabilityMonitor>();
                     var sample = await monitor.SampleAsync(token);
                     delay = await monitor.ObserveAsync(instanceId, sample, token);
+                    // Probe reads outlive this short lease. Only launch them from a current sample.
+                    token.ThrowIfCancellationRequested();
                     monitor.ScheduleLocalProbes(sample, session.Token, CommitAsync);
                 }
 

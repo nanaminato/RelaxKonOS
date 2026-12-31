@@ -225,7 +225,7 @@ Guardian Agent 心跳、Docker 服务、引擎信息、版本、资源清单、�
 
 Linux 系统版在 Docker 管理模块、Docker 能力和事件中心同时启用时注册 [DockerAvailabilityMonitor](../../RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs)。Core 使用安装实例的 Observability.InstanceId 和 Helper 的 DockerEngineAvailability 只读查询。服务状态采样仅检查本地 /usr/bin/dockerd，不打开 Docker 套接字，也不执行 CLI 或容器操作。[Helper](../../RelaxKonOS.PrivilegedHelper/DockerExecutionProbe.cs) 联合单元 FreezerState 和 Linux 进程状态区分运行、暂停及停机，不能证明可调度进程的 Engine API 一定响应。
 
-Linux 系统版同时安装 [独立监测进程](../../RelaxKonOS.Server/Startup/DockerWatchHost.cs)。Core 运行时持有宿主锁，独立进程等待。Core 退出后，独立进程每次采样前取得同一把锁，复核模块管理状态与配置，通过 Helper 被动查询服务，并在释放锁前提交事件和检查点。采样与提交共用两秒取消期限，轮询等待和退避期间释放锁。Core 启动遇到锁竞争最多重试三秒。宿主交接、模块停用或无法确认所有权会中断连续计数，已提交的告警保留。停服期间客户端不能查询事件，Core 恢复后可读取停服期间已提交的中断和恢复。
+Linux 系统版同时安装 [独立监测进程](../../RelaxKonOS.Server/Startup/DockerWatchHost.cs)。Core 运行时持有宿主锁，独立进程等待。Core 退出后，独立进程每次采样前取得同一把锁，复核模块管理状态与配置，通过 Helper 被动查询服务，并在释放锁前提交事件和检查点。采样与提交共用两秒取消期限，轮询等待和退避期间释放锁。Helper 返回后再次检查取消状态，过期的成功答复不能计入连续样本。被动观察结束后若期限已过，独立进程不会据此发起新的引擎请求。Core 启动遇到锁竞争最多重试三秒。宿主交接、模块停用或无法确认所有权会中断连续计数，已提交的告警保留。停服期间客户端不能查询事件，Core 恢复后可读取停服期间已提交的中断和恢复。
 
 Linux 系统版的 Docker、Guardian 和受管 FRPC 独立监测在取得宿主锁后核对模块状态文件。Core 每次启动都会原子替换该文件。监测进程在两次核对之间[保留旧文件的只读句柄](../../RelaxKonOS.Server/Startup/OfflineGeneration.cs)，防止连续启动时文件系统复用编号。即使模块配置内容相同，换代前的在途响应和连续采样计数也不会带入新一轮判断。该句柄不阻止 Core 替换文件。
 
