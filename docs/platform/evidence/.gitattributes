@@ -1417,3 +1417,7 @@ p4-997-expiry.txt -text whitespace=cr-at-eol
 p5-998-personal.txt -text whitespace=cr-at-eol
 p5-998-sqlite.txt -text whitespace=cr-at-eol
 p5-998-system.txt -text whitespace=cr-at-eol
+p5-998-powershell.exe.txt -text whitespace=cr-at-eol
+p5-998-pwsh.exe.txt -text whitespace=cr-at-eol
+p5-998-windows_database_journal_checks.txt -text whitespace=cr-at-eol
+p5-998-windows_snapshot_exit_checks.txt -text whitespace=cr-at-eol

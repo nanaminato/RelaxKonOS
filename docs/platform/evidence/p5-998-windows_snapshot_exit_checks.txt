@@ -1,0 +1,16 @@
+PASS powershell.exe exit before digest registration, no orphan snapshot, original set intact
+PASS powershell.exe exit after digest registration, no orphan snapshot, original set intact
+PASS powershell.exe changed WAL refused and matching originals verified without snapshot
+PASS powershell.exe child exited immediately after create and during snapshot write, no remnants
+PASS powershell.exe missing copy after successful registration blocked purge
+PASS powershell.exe snapshot publication sync failure blocked purge and retained a verifiable copy
+PASS powershell.exe restore publication sync failure and exit after sync retained member, copy and record
+PASS powershell.exe interrupted restore write and rename, late conflict preserved, clean retry
+PASS pwsh.exe exit before digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe exit after digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe changed WAL refused and matching originals verified without snapshot
+PASS pwsh.exe child exited immediately after create and during snapshot write, no remnants
+PASS pwsh.exe missing copy after successful registration blocked purge
+PASS pwsh.exe snapshot publication sync failure blocked purge and retained a verifiable copy
+PASS pwsh.exe restore publication sync failure and exit after sync retained member, copy and record
+PASS pwsh.exe interrupted restore write and rename, late conflict preserved, clean retry
