@@ -1,0 +1,50 @@
+PASS post-exit build admission after 1 retries, 20 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 1 retries, 14 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 1 retries, 13 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 2 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS post-exit build admission after 0 retries, 3 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership

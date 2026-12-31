@@ -1,0 +1,30 @@
+p3-884-cross-process-1.log | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-cross-process-2.log | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-cross-process-3.log | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-cross-process-4.log | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-cross-process-5.log | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-cross-process-6.log | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-cross-process-7.log | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-cross-process-8.log | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-cross-process-9.log | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-cross-process-10.log | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-1.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-2.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-3.log | direct abandoned | direct created=False acquired=True us=3329.5 | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-diagnostic-4.log | direct abandoned | direct created=False acquired=True us=3387.2 | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-diagnostic-5.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-6.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-7.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-8.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-9.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-10.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-11.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-12.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-13.log | direct abandoned | direct created=False acquired=True us=3270.4 | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-diagnostic-14.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-15.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-16.log | direct abandoned | direct created=False acquired=True us=3297 | Unhandled exception. System.InvalidOperationException: Dead worker retained ownership
+p3-884-diagnostic-17.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-18.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-19.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+p3-884-diagnostic-20.log | probe: AbandonedMutexException 0x8013152d The wait completed due to an abandoned mutex. | PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
