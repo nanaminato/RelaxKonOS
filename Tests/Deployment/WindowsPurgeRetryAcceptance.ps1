@@ -6,6 +6,7 @@ param(
     [switch] $ExerciseIdentityPreflight,
     [switch] $VerifyInterruption,
     [switch] $WaitForPowerCut,
+    [switch] $PauseForWorkspaceLock,
     [switch] $ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,10 @@ if (!$ConfirmMachineChanges -or !([Security.Principal.WindowsPrincipal]$identity
 $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
 $data = Join-Path $env:ProgramData 'RelaxKonOS'
 $components = Join-Path $env:ProgramData 'RelaxKonOS-Components'
+if ($PauseForWorkspaceLock -and ($InterruptAt -ne 'AfterDataDetach' -or $VerifyInterruption -or
+    $ExerciseRegistrationLock -or $ExerciseIdentityPreflight -or $WaitForPowerCut -or ![Console]::IsInputRedirected)) {
+    throw 'Run through WindowsCoordinatorLockChecks.ps1.'
+}
 if ($ExerciseRegistrationLock -and $InterruptAt) { throw 'Run the registration lock check separately.' }
 if (($VerifyInterruption -or $WaitForPowerCut) -and !$InterruptAt) { throw 'Select an interruption point.' }
 $snapshotExit = $InterruptAt -in @('BeforeSnapshotRecord','AfterSnapshotRecord')
@@ -373,6 +378,7 @@ if ($InterruptAt) {
         identityDigest=(Get-IdentityDigest $settings)
     }
     $global:purgeTestMarker = $checkpoint
+    $global:purgePauseForLock = $PauseForWorkspaceLock
     $global:purgeTestRoot = $data
     $breakpoint = Set-PSBreakpoint -Script $uninstall -Line $locations[0].LineNumber -Action {
         $snapshot = $global:purgeTestPoint.stage -in @('BeforeSnapshotRecord','AfterSnapshotRecord')
@@ -421,6 +427,11 @@ if ($InterruptAt) {
             $bytes = [Text.Encoding]::UTF8.GetBytes(($global:purgeTestPoint | ConvertTo-Json -Compress))
             $stream = [IO.File]::Open($global:purgeTestMarker, 'CreateNew', 'Write', 'None')
             try { $stream.Write($bytes); $stream.Flush($true) } finally { $stream.Dispose() }
+            if ($global:purgePauseForLock) {
+                [Console]::Out.WriteLine('workspace ' + $global:purgeTestPoint.workspace)
+                [Console]::Out.Flush()
+                if ([Console]::In.ReadLine() -cne 'locked') { throw 'No lock confirmation.' }
+            }
             if ($global:purgeTestPoint.power) { Start-Sleep -Seconds 300 }
         } catch { [Environment]::Exit(77) }
         [Environment]::Exit(76)

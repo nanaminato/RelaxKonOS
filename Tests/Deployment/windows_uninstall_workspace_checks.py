@@ -137,19 +137,33 @@ if (!$driver.Start()) { throw 'Missing coordinator.' }
 $driver.BeginErrorReadLine()
 if (!$driver.StandardOutput.ReadLine().StartsWith('plan ') -or $driver.StandardOutput.ReadLine() -cne 'freeze' -or
     $owner.HasExited -or $driver.HasExited -or !(Test-Path -LiteralPath $work)) { throw 'No active coordinator.' }
+if ($env:RK_HOLD_COPIES -ceq '1') {
+    [Console]::Out.WriteLine('workspace ' + $env:RK_WORKSPACE)
+    [Console]::Out.Flush()
+    if ([Console]::In.ReadLine() -cne 'locked') { throw 'Missing lock confirmation.' }
+}
 [Environment]::Exit(76)
 """, encoding='utf-8-sig')
-        dest = Path(os.environ['LOCALAPPDATA']) / ('RelaxKonOS-Uninstall-' + uuid4().hex)
-        assert not dest.exists()
-        result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-File', parent],
-                                env={**os.environ, 'RK_WORKSPACE': dest.name, 'RK_SOURCE': str(source),
-                                     'RK_DATA': str(root / 'data')}, timeout=130, capture_output=True)
-        assert result.returncode == 76, result.stderr[:600]
-        deadline = time.monotonic() + 60
-        while dest.exists() and time.monotonic() < deadline:
-            time.sleep(.2)
-        assert not dest.exists(), 'Abandoned personal coordinator workspace.'
-        print(f'PASS {shell} personal release coordinator at freeze cleaned after parent exit', flush=True)
+        wrapper = Path(__file__).with_name('WindowsCoordinatorLockChecks.ps1')
+        for held in (False, True):
+            dest = Path(os.environ['LOCALAPPDATA']) / ('RelaxKonOS-Uninstall-' + uuid4().hex)
+            assert not dest.exists()
+            command = [wrapper, '-PersonalFixture', parent] if held else [parent]
+            result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-File', *command],
+                                    env={**os.environ, 'RK_WORKSPACE': dest.name, 'RK_SOURCE': str(source),
+                                         'RK_HOLD_COPIES': str(int(held)), 'RK_DATA': str(root / 'data')},
+                                    timeout=245, capture_output=True)
+            assert result.returncode == (0 if held else 76), result.stderr[:600]
+            if held:
+                lines = result.stdout.decode('ascii').splitlines()
+                assert len(lines) == 2 and all(line.startswith('PASS windowsUser ') for line in lines), lines
+                for line in lines:
+                    print(line, flush=True)
+            deadline = time.monotonic() + 60
+            while dest.exists() and time.monotonic() < deadline:
+                time.sleep(.2)
+            assert not dest.exists(), 'Abandoned personal coordinator workspace.'
+            print(f'PASS {shell} personal coordinator cleaned after parent exit, locks={held}', flush=True)
 
 
 if __name__ == '__main__':
