@@ -1890,6 +1890,7 @@ if (args.Contains("--proxy-only"))
     ProxyServerTransportChecks.VerifyLocalization();
     return;
 }
+if (args.Contains("--guardian-reconnect-only")) { Task.Run(GuardianReconnectChecks.RunAsync).GetAwaiter().GetResult(); return; }
 if (args.Contains("--guardian-capability-only")) { GuardianCapabilityChecks.VerifyViews(localization, settings); GuardianCapabilityChecks.VerifyHostInteraction(localization, settings); Task.Run(GuardianCapabilityChecks.RunAsync).GetAwaiter().GetResult(); return; }
 if (args.Contains("--firewall-only"))
 {
