@@ -55,9 +55,14 @@ function Remove-CoordinatorCopies {
     }
     # After a lost pipe the coordinator may still have mapped assemblies.
     # Only retry sharing violations and mappings that have not yet closed.
-    $deadline = [DateTime]::UtcNow.AddSeconds(30)
-    foreach ($item in $copies.Values) {
-        while ($true) {
+    # A single long-lived mapping must not prevent unrelated copies from
+    # being verified and removed. All retries share one monotonic deadline.
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $pending = @($copies.Values)
+    $failure = $null
+    while ($pending.Count) {
+        $retry = [Collections.Generic.List[object]]::new()
+        foreach ($item in $pending) {
             try {
                 $file = [RelaxKonOS.StoppedDatabases]::OpenRemovalDocument($item.Path)
                 try {
@@ -67,15 +72,18 @@ function Remove-CoordinatorCopies {
                     }
                     [RelaxKonOS.StoppedDatabases]::DeleteOnClose($file)
                 } finally { $file.Dispose() }
-                break
             } catch {
                 $errorCode = $_.Exception.GetBaseException()
-                if ($errorCode -isnot [ComponentModel.Win32Exception] -or $errorCode.NativeErrorCode -notin 5,32,1224 -or
-                    [DateTime]::UtcNow -ge $deadline) { throw }
-                Start-Sleep -Milliseconds 150
+                if ($errorCode -is [ComponentModel.Win32Exception] -and $errorCode.NativeErrorCode -in 5,32,1224 -and
+                    $timer.Elapsed.TotalSeconds -lt 30) {
+                    $retry.Add($item)
+                } elseif (!$failure) { $failure = $_ }
             }
         }
+        $pending = $retry
+        if ($pending.Count) { Start-Sleep -Milliseconds 150 }
     }
+    if ($failure) { throw $failure }
 }
 
 try {

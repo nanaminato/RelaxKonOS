@@ -21,7 +21,7 @@ def exercise(shell):
         for name in PAYLOAD + ('appsettings.host.json', 'other.exe'):
             (source / name).write_bytes(name.encode())
 
-        for case in ('ready', 'held', 'sibling', 'existing', 'link', 'incomplete'):
+        for case in ('ready', 'held', 'blocked', 'sibling', 'existing', 'link', 'incomplete'):
             dest = Path(os.environ['LOCALAPPDATA']) / ('RelaxKonOS-Uninstall-' + uuid4().hex)
             assert not dest.exists()
             if case == 'existing':
@@ -52,6 +52,30 @@ def exercise(shell):
                             raise AssertionError('A live coordinator file was writable.')
                     if case == 'sibling':
                         (dest / 'foreign').write_bytes(b'retain')
+                    if case == 'blocked':
+                        # Leave two mappings past the shared deadline. Other copies
+                        # should disappear before either conflicting handle closes.
+                        locked = {PAYLOAD[0], PAYLOAD[-1]}
+                        with (dest / PAYLOAD[0]).open('rb') as exe, (dest / PAYLOAD[-1]).open('rb') as dll:
+                            worker.stdin.close()
+                            deadline = time.monotonic() + 10
+                            while time.monotonic() < deadline and {p.name for p in dest.iterdir()} != locked:
+                                time.sleep(.1)
+                            isolated = {p.name for p in dest.iterdir()} == locked
+                            assert worker.poll() is None
+                            assert worker.wait(timeout=40) != 0
+                            assert exe.read() == PAYLOAD[0].encode() and dll.read() == PAYLOAD[-1].encode()
+                        remaining = {p.name for p in dest.iterdir()}
+                        assert locked <= remaining <= set(PAYLOAD)
+                        for name in remaining:
+                            entry = dest / name
+                            assert entry.is_file() and not entry.is_symlink() and entry.stat().st_nlink == 1
+                            assert entry.read_bytes() == name.encode()
+                            entry.unlink()
+                        dest.rmdir()
+                        assert isolated and remaining == locked, 'A blocked file left other coordinator copies behind.'
+                        print(f'PASS {shell} personal coordinator kept only two locked files and failed cleanup', flush=True)
+                        continue
                     if case == 'held':
                         with (dest / PAYLOAD[0]).open('rb') as held:
                             worker.stdin.close()
