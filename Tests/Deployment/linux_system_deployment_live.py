@@ -249,7 +249,10 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     separate = Path('/opt/test-deployment-split').is_file()
     inputs = data/'server/retained-inputs' if separate else root
     mounted = Path('/opt/test-deployment-mounted-uninstall').is_file()
-    write_failure = Path('/opt/test-deployment-write-failure').is_file()
+    settle_failure = Path('/opt/test-deployment-settle-failure').is_file()
+    write_failure = settle_failure or Path('/opt/test-deployment-write-failure').is_file()
+    if settle_failure:
+        assert managed and custom
     if mounted:
         assert separate and not custom and not batch and not managed and not write_failure
     if write_failure:
@@ -431,16 +434,17 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         active = [unit for unit in units if subprocess.run(
             ['systemctl', 'is-active', '--quiet', unit]).returncode == 0]
 
-        # Wait for the production catalog writer to create its staging file.
-        # Only the disposable input directory loses write access. The original
-        # installer and its subprocesses run with their normal privileges.
+        # Deny only the next publication. Both files live under separate
+        # disposable directories and the installer runs with normal privileges.
+        observed, restricted = (inputs, root) if settle_failure else (root, inputs)
+        staging = rb'secrets' if settle_failure else rb'catalog'
         import ctypes
         import select
         import struct
         import threading
         libc = ctypes.CDLL(None, use_errno=True)
         watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
-        assert watch >= 0 and not os.path.ismount(inputs)
+        assert watch >= 0 and not os.path.ismount(restricted)
         stop = threading.Event()
         changed = threading.Event()
 
@@ -455,15 +459,17 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
                     offset += 16
                     name = events[offset:offset+length].rstrip(b'\0')
                     offset += length
-                    if mask & 0x100 and re.fullmatch(rb'catalog\.json\.[a-f0-9]{32}\.tmp', name):
+                    if mask & 0x100 and re.fullmatch(staging + rb'\.json\.[a-f0-9]{32}\.tmp', name):
                         os.fchmod(directory, 0o500)
                         changed.set()
                         return
 
-        directory = os.open(inputs, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        directory = os.open(restricted, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
         try:
             assert os.fstat(directory).st_uid == owner.st_uid and owner.st_uid != 0
-            assert libc.inotify_add_watch(watch, os.fsencode(root), 0x100) >= 0  # IN_CREATE
+            mode = os.fstat(directory).st_mode & 0o7777
+            assert mode & 0o200
+            assert libc.inotify_add_watch(watch, os.fsencode(observed), 0x100) >= 0  # IN_CREATE
             watcher = Thread(target=deny_write)
             watcher.start()
             try:
@@ -474,7 +480,7 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
             assert changed.is_set() and os.fstat(directory).st_mode & 0o777 == 0o500
         finally:
             if changed.is_set():
-                os.fchmod(directory, 0o700)
+                os.fchmod(directory, mode)
             os.close(directory)
             os.close(watch)
         receipt, = [json.loads(line.removeprefix('uninstall-execution ')) for line in denied.splitlines()
@@ -494,8 +500,19 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         decision = (root/'catalog.json').read_bytes()
         record = json.loads(decision)
         assert record['secretPublication'] and record['removals'][0]['receipt']['planId'] == plan
-        assert secret_file.read_bytes() == encrypted and operations.read_bytes() == initial
-        print('PASS restricted secret write interrupted stage six after decision, before program removal', flush=True)
+        assert operations.read_bytes() == initial
+        pending = secret_file.read_bytes()
+        published = secret_file.stat()
+        if settle_failure:
+            assert pending != encrypted and not json.loads(pending)['entries']
+            print('PASS catalog write failed after ciphertext replacement with decision pending, program retained', flush=True)
+        else:
+            assert pending == encrypted
+            print('PASS restricted secret write interrupted stage six after decision, before program removal', flush=True)
+
+        def verify_pending_file():
+            assert secret_file.read_bytes() == pending and os.path.samestat(published, secret_file.stat())
+            assert secret_file.stat().st_mtime_ns == published.st_mtime_ns
 
         saved = root/'operations.original'
         assert not saved.exists() and not operations.is_symlink()
@@ -513,13 +530,14 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         if batch:
             print('PASS both original browser receipts available with empty collections while template recovery blocked', flush=True)
         subprocess.run(['systemctl', 'stop', 'relaxkonos-server'], check=True, timeout=40)
-        assert (root/'catalog.json').read_bytes() == decision and secret_file.read_bytes() == encrypted
+        assert (root/'catalog.json').read_bytes() == decision
+        verify_pending_file()
         assert operations.read_bytes() == saved.read_bytes() == initial and os.path.samestat(original, saved.stat())
         saved.replace(operations)
         if managed:
             verify_database()
             assert all((default/k).read_bytes() == v for k, v in copies.items())
-        print('PASS replacement operation ledger withheld receipt and volume list with HTTP 503 and preserved original ciphertext', flush=True)
+        print('PASS replacement operation ledger withheld receipt and volume list with HTTP 503 and preserved pending file', flush=True)
         restart()
         if managed:
             recovered = session(aid=aid, plan=plan, retained_volume=volume, browser_plans=browser_plans)
@@ -530,6 +548,8 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         assert operations.read_bytes() == initial and os.path.samestat(original, operations.stat())
         assert not json.loads((root/'catalog.json').read_bytes()).get('secretPublication')
         assert not json.loads(secret_file.read_bytes())['entries']
+        if settle_failure:
+            verify_pending_file()
         detach_storage()
         restored_pid = pid('server')
         assert restored_pid
@@ -565,6 +585,9 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     if managed and write_failure:
         assert session(aid=aid, plan=plan, retained_volume=volume, browser_plans=browser_plans) == recovered
         assert operations.read_bytes() == initial and os.path.samestat(original, operations.stat())
+        if settle_failure:
+            verify_pending_file()
+            print('PASS settled ciphertext bytes, inode and mtime unchanged through recovery and reinstall', flush=True)
         print('PASS identical managed receipt and volume record after reinstall, original operation inode and bytes intact', flush=True)
     else:
         assert session(aid=aid, plan=plan, browser_plans=browser_plans) == {'recovered': True}
