@@ -150,6 +150,9 @@ def exercise(api, params):
         assert row['lastAttempt'] == receipt and receipt['outcome'].lower() == 'removed'
         assert receipt['planId'] == params['volume_plan'] and receipt['key'] == 'content'
         return dict(verified=True)
+    if 'pending' in params:
+        api(route+'receipts/'+params['pending'], expected=503)
+        return dict(blocked=True)
     if 'plan' in params:
         api(path, expected=404)
         receipt = api(route+'receipts/'+params['plan'])
@@ -166,7 +169,11 @@ def exercise(api, params):
     assert api(path)['application']['desiredState'].lower() == 'retained'
     review = api(route+'uninstall/review', method='POST')
     assert review['applicationId'] == aid and review['secretVersionCount'] == 1 and review['preservedVolumeCount'] == 1
-    result = api(route+'uninstall/authorize', dict(review=review, confirmedApplicationId=aid, confirmedName='probe-template'))
+    confirmation = dict(review=review, confirmedApplicationId=aid, confirmedName='probe-template')
+    if params.get('mounted'):
+        api(route+'uninstall/authorize', confirmation, expected=409)
+        return dict(refused=True)
+    result = api(route+'uninstall/authorize', confirmation)
     assert result['planId'] == review['planId'] and result['applicationId'] == aid
     handoff = dict(code=result['authorizationId'], plan=result['planId'])
     if batch:
@@ -232,12 +239,23 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     root = data/'server/custom/retained-apps' if custom else default
     separate = Path('/opt/test-deployment-split').is_file()
     inputs = data/'server/retained-inputs' if separate else root
+    mounted = Path('/opt/test-deployment-mounted-uninstall').is_file()
+    write_failure = Path('/opt/test-deployment-write-failure').is_file()
+    if mounted or write_failure:
+        assert separate and not custom and not batch and not managed
     if separate:
         owner = Path(f'/proc/{pid("server")}').stat()
         assert owner.st_uid > 0
         inputs.mkdir(mode=0o700)
         os.chown(inputs, owner.st_uid, owner.st_gid)
         inputs.chmod(0o700)
+        if mounted:
+            # A registered directory must still be on the Server storage mount.
+            assert inputs.resolve(strict=True) == inputs and not os.path.ismount(inputs)
+            subprocess.run(['mount', '-t', 'tmpfs', '-o',
+                            f'size=4m,mode=0700,uid={owner.st_uid},gid={owner.st_gid},nosuid,nodev,noexec',
+                            'rk-retirement', inputs], check=True, timeout=10)
+            assert os.path.ismount(inputs)
     storage = drop/'storage.conf'
 
     def configure_storage():
@@ -299,6 +317,15 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
 
     flag = Path('/opt/test-deployment-client')
     volume_test = Path('/opt/test-deployment-volume').is_file()
+    if mounted:
+        before = pid('server')
+        records = [root/'catalog.json', root/'operations.json', inputs/'secrets.json']
+        snapshot = [p.read_bytes() for p in records]
+        assert session(aid=aid, mounted=True) == {'refused': True}
+        assert before and pid('server') == before and marker.read_bytes() == content
+        assert [p.read_bytes() for p in records] == snapshot and docker('volume', 'ls', '-q') == volume
+        print('PASS LinuxSystem mounted deployment refused authorization with HTTP 409 before stop', flush=True)
+        return
     if flag.is_file() and not volume_test:
         plan, code = receive_approval(flag.read_text(), login(), 140)
         assert re.fullmatch('uplan-[a-f0-9]{32}', plan)
@@ -380,7 +407,106 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         finally:
             db.close()
         print('PASS missing registration blocked before stop and left both identical catalogs untouched', flush=True)
-    remove(*approvals)
+    if write_failure:
+        operations = root/'operations.json'
+        initial = operations.read_bytes()
+        original = operations.stat()
+        units = ['relaxkonos-'+name for name in (
+            'privileged-helper.service', 'guardian.service', 'proxy-expiry.service',
+            'docker-watch.service', 'guardian-watch.service', 'certificate-renewal.timer',
+            'postgresql-backup.timer', 'subscription-refresh.timer')]
+        active = [unit for unit in units if subprocess.run(
+            ['systemctl', 'is-active', '--quiet', unit]).returncode == 0]
+
+        # Wait for the production catalog writer to create its staging file.
+        # Only the disposable input directory loses write access. The original
+        # installer and its subprocesses run with their normal privileges.
+        import ctypes
+        import select
+        import struct
+        import threading
+        libc = ctypes.CDLL(None, use_errno=True)
+        watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        assert watch >= 0 and not os.path.ismount(inputs)
+        stop = threading.Event()
+        changed = threading.Event()
+
+        def deny_write():
+            while not stop.is_set():
+                if not select.select([watch], [], [], .1)[0]:
+                    continue
+                events = os.read(watch, 65536)
+                offset = 0
+                while offset < len(events):
+                    _, mask, _, length = struct.unpack_from('iIII', events, offset)
+                    offset += 16
+                    name = events[offset:offset+length].rstrip(b'\0')
+                    offset += length
+                    if mask & 0x100 and re.fullmatch(rb'catalog\.json\.[a-f0-9]{32}\.tmp', name):
+                        os.fchmod(directory, 0o500)
+                        changed.set()
+                        return
+
+        directory = os.open(inputs, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            assert os.fstat(directory).st_uid == owner.st_uid and owner.st_uid != 0
+            assert libc.inotify_add_watch(watch, os.fsencode(root), 0x100) >= 0  # IN_CREATE
+            watcher = Thread(target=deny_write)
+            watcher.start()
+            try:
+                denied = remove(*approvals, expect=66)
+            finally:
+                stop.set()
+                watcher.join()
+            assert changed.is_set() and os.fstat(directory).st_mode & 0o777 == 0o500
+        finally:
+            if changed.is_set():
+                os.fchmod(directory, 0o700)
+            os.close(directory)
+            os.close(watch)
+        receipt, = [json.loads(line.removeprefix('uninstall-execution ')) for line in denied.splitlines()
+                    if line.startswith('uninstall-execution ')]
+        failure, = receipt['failed']
+        assert not receipt['succeeded'] and failure['stage'] == 'ProcessExplicitBusinessData'
+        assert failure['targetId'] == 'application-deployments.instances.'+uuid.UUID(aid).hex
+        assert failure['errorCode'] == 'uninstall.system_deployment_removal_uncertain'
+        assert receipt['notExecuted'][-1]['stage'] == 'RemovePrograms' and not pid('server') and program.is_dir()
+        decision = (root/'catalog.json').read_bytes()
+        record = json.loads(decision)
+        assert record['secretPublication'] and record['removals'][0]['receipt']['planId'] == plan
+        assert secret_file.read_bytes() == encrypted and operations.read_bytes() == initial
+        print('PASS restricted secret write interrupted stage six after decision, before program removal', flush=True)
+
+        saved = root/'operations.original'
+        assert not saved.exists() and not operations.is_symlink()
+        operations.rename(saved)
+        with operations.open('xb') as output:
+            os.fchown(output.fileno(), original.st_uid, original.st_gid)
+            os.fchmod(output.fileno(), original.st_mode & 0o777)
+            output.write(initial)
+        assert not operations.samefile(saved) and operations.read_bytes() == initial
+        configure_storage()
+        subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=15)
+        subprocess.run(['systemctl', 'start', *active], check=True, timeout=50)
+        restart()
+        assert session(aid=aid, pending=plan) == {'blocked': True}
+        subprocess.run(['systemctl', 'stop', 'relaxkonos-server'], check=True, timeout=40)
+        assert (root/'catalog.json').read_bytes() == decision and secret_file.read_bytes() == encrypted
+        assert operations.read_bytes() == saved.read_bytes() == initial and os.path.samestat(original, saved.stat())
+        saved.replace(operations)
+        print('PASS replacement operation ledger withheld receipt with HTTP 503 and preserved original ciphertext', flush=True)
+        restart()
+        assert session(aid=aid, plan=plan) == {'recovered': True}
+        assert operations.read_bytes() == initial and os.path.samestat(original, operations.stat())
+        assert not json.loads((root/'catalog.json').read_bytes()).get('secretPublication')
+        assert not json.loads(secret_file.read_bytes())['entries']
+        detach_storage()
+        remove(*approvals, expect=66)
+        assert pid('server') and marker.read_bytes() == content and docker('volume', 'ls', '-q') == volume
+        print('PASS original operation ledger restored same receipt and protected the named volume, replay refused', flush=True)
+        remove()
+    else:
+        remove(*approvals)
     assert not program.exists() and data.is_dir() and marker.read_bytes() == content
     current = json.loads((root/'catalog.json').read_bytes())
     assert not current['applications'] and not current['revisions'] and not current['receipts']

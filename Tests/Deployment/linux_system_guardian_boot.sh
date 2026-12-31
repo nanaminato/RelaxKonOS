@@ -92,6 +92,11 @@ if [[ $# == 5 && ( $4 == --deployment-tablet || $4 == --deployment-volume-tablet
     tablet_deployment=1
     set -- "$1" "$2" "$3" "${4%-tablet}-android" "$5"
 fi
+deployment_fault=
+if [[ $# == 4 && ( $4 == --deployment-mounted-uninstall || $4 == --deployment-write-failure ) ]]; then
+    deployment_fault=${4#--deployment-}
+    set -- "$1" "$2" "$3" --deployment-split-uninstall
+fi
 batch_deployment=0
 if [[ ${4:-} == --deployment-batch-uninstall ]]; then
     batch_deployment=1
@@ -391,6 +396,9 @@ else
                 install -D -m 0644 /etc/ssl/openssl.cnf "$root/etc/ssl/openssl.cnf"
                 touch "$root/opt/test-deployment-tablet"
             fi
+            if [[ -n $deployment_fault ]]; then
+                touch "$root/opt/test-deployment-$deployment_fault"
+            fi
             if [[ $batch_deployment == 1 ]]; then
                 touch "$root/opt/test-deployment-batch"
             fi
@@ -420,6 +428,9 @@ TimeoutStartSec=30
 ExecStart=/usr/bin/dockerd --host=unix:///run/docker.sock --group=docker --data-root=/var/lib/rk-docker --storage-driver=vfs --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false
 UNIT
             success='PASS LinuxSystem retained deployment uninstall and reinstall'
+            if [[ $deployment_fault == mounted-uninstall ]]; then
+                success='PASS LinuxSystem mounted deployment refused authorization with HTTP 409 before stop'
+            fi
         fi
         if [[ $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom ]]; then
             if [[ $4 == --compose-uninstall || $4 == --compose-uninstall-custom ]]; then touch "$root/opt/test-compose-uninstall"; fi
