@@ -454,6 +454,57 @@ exec /usr/bin/python3 "$@"
         self.assertEqual((server / "event-alerts.db").read_bytes(), b"events")
         return server, self.record.with_name(".purge-sqlite")
 
+    def test_restore_refuses_reader_before_replacing_missing_member(self):
+        root = self.home / "state/server"
+        seed(root)
+        snapshot = self.interrupt_server_removal()
+        original = snapshot.read_bytes(), self.record.read_bytes()
+        missing = root / "relaxkonos.db"
+        missing.unlink()
+        reader = sqlite3.connect((root/"event-alerts.db").as_uri() + "?mode=ro", uri=True)
+        try:
+            reader.execute("BEGIN")
+            self.assertEqual(reader.execute("SELECT * FROM witness").fetchall(), [])
+            self.check_reinstall()
+            self.assertFalse(missing.exists())
+            self.assertEqual((snapshot.read_bytes(), self.record.read_bytes()), original)
+        finally:
+            reader.close()
+        self.check_reinstall(restored=True)
+        self.assertTrue(missing.exists())
+        self.assertFalse(snapshot.exists())
+
+    def test_restore_locks_existing_and_new_databases_until_discard(self):
+        root = self.home / "state/server"
+        seed(root)
+        snapshot = self.interrupt_server_removal()
+        (root / "relaxkonos.db").unlink()
+        (root / "security-audit.db").unlink()
+        (self.home / "writer.py").write_bytes(Path(__file__).with_name("linux_purge_sqlite_probe.py").read_bytes())
+        wrapper = self.home / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == reinstall ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, subprocess, sys
+unlink = os.unlink
+def intercept(path, **kwargs):
+    home = os.environ["HOME"]
+    if path == home + "/state/.purge-sqlite":
+        subprocess.run([sys.executable, "-I", home + "/writer.py", home + "/state/server", home + "/blocked"],
+                       check=True, timeout=10)
+    unlink(path, **kwargs)
+os.unlink = intercept
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<reinstall>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""")
+        wrapper.chmod(0o755)
+        self.check_reinstall(restored=True, env=dict(self.env, PATH=str(self.home) + ":" + self.env["PATH"]))
+        self.assertTrue((self.home / "blocked").exists())
+        self.assertFalse(snapshot.exists())
+
     def test_active_sqlite_writer_refuses_purge(self):
         folder = self.home / "state/server"
         seed(folder)

@@ -293,12 +293,16 @@ def transfer(source, count, output=None):
         count -= len(block)
     return part.digest()
 
-# The purge process must keep its POSIX locks across every pass over
-# the databases. Even closing a second fd for that inode releases them.
+# Purge and recovery must keep POSIX locks across every pass over the
+# databases. Even closing a second fd for that inode releases them.
 locked_databases = {}
 
-def lock_database(root, name):
+def hold_database(name, fd):
     import fcntl
+    fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    locked_databases[name] = fd
+
+def lock_database(root, name):
     if name not in locked_databases:
         handle = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=root)
         try:
@@ -312,8 +316,7 @@ def lock_database(root, name):
                 raise ValueError() from error
         finally:
             os.close(handle)
-        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        locked_databases[name] = fd
+        hold_database(name, fd)
     fd = locked_databases[name]
     os.lseek(fd, 0, os.SEEK_SET)
     return fd
@@ -328,7 +331,7 @@ def files(output=None):
         if os.fstat(root).st_uid != os.getuid():
             raise ValueError()
         for name in members:
-            lock = action == "purge" and name in databases
+            lock = action in ("purge", "reinstall") and name in databases
             try:
                 fd = lock_database(root, name) if lock else os.open(
                     name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
@@ -498,11 +501,13 @@ def restore(saved, recorded):
                 # Link a fully synced anonymous inode, with no overwrite
                 # window and no half-written file to confuse a second retry.
                 temp = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=root)
-                with os.fdopen(temp, "wb") as output:
+                with os.fdopen(temp, "wb", closefd=name not in databases) as output:
                     if transfer(source, size, output) != expected:
                         raise ValueError()
                     output.flush()
                     os.fsync(temp)
+                    if name in databases:
+                        hold_database(name, temp)
                     os.link("/proc/self/fd/%d" % temp, name, dst_dir_fd=root)
             os.fsync(root)
             if not os.path.samestat(folder, os.lstat(server)):
@@ -510,7 +515,8 @@ def restore(saved, recorded):
         finally:
             os.close(root)
         if (database_digest(files()) != saved["purgeDatabaseSha256"] or
-                checked_installation() != (saved, recorded)):
+                checked_installation() != (saved, recorded) or
+                identity_digest() != saved["retainedIdentitySha256"]):
             raise ValueError()
         discard(info)
 

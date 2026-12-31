@@ -431,7 +431,7 @@ PY
 # digests. Only fixed leaves can be created, never overwritten.
 restore_purge_databases() {
   python3 -I - "$DATA_ROOT" "$INSTALL_ROOT" "$INSTALLATION_ID" <<'PY'
-import hashlib, json, os, pwd, re, stat, sys
+import fcntl, hashlib, json, os, pwd, re, stat, sys
 root, program, identity = sys.argv[1:]
 name = ".purge-sqlite"
 flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -464,8 +464,8 @@ def recover():
     require(folder.st_uid == 0 and not folder.st_mode & 0o022)
     boundary = mount(parent)
 
-    def private(leaf):
-        fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    def private(leaf, directory=parent):
+        fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
         info = os.fstat(fd)
         require(stat.S_ISREG(info.st_mode) and not info.st_uid and info.st_nlink == 1
                 and not info.st_mode & 0o077 and mount(fd) == boundary)
@@ -492,6 +492,14 @@ def recover():
         require(type(size) is int and size >= 0 and re.fullmatch("[a-f0-9]{64}", digest))
         require(leaf.removesuffix("-wal").removesuffix("-journal") in files)
 
+    # Hold every database until the recovery stream is durably removed.
+    # Reuse the same descriptor for verification: closing any file handle
+    # for a locked inode can release this process's POSIX byte-range lock.
+    locked = {}
+    def hold(leaf, fd):
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        locked[leaf] = fd
+
     def inspect(server):
         folder = os.fstat(server)
         require(folder.st_uid == uid and folder.st_gid == gid and not folder.st_mode & 0o022
@@ -499,7 +507,7 @@ def recover():
         missing = []
         for leaf in names:
             try:
-                fd = os.open(leaf, os.O_PATH | os.O_NOFOLLOW, dir_fd=server)
+                fd = locked[leaf] if leaf in locked else os.open(leaf, os.O_PATH | os.O_NOFOLLOW, dir_fd=server)
             except FileNotFoundError:
                 if leaf in files:
                     missing.append(leaf)
@@ -512,9 +520,19 @@ def recover():
             else:
                 size, digest = files[leaf]
                 require(info.st_size == size)
-                with open("/proc/self/fd/%d" % fd, "rb") as source:
-                    require(transfer(source, size) == digest)
-            os.close(fd)
+                if leaf in bases:
+                    if leaf not in locked:
+                        handle = os.open("/proc/self/fd/%d" % fd, os.O_RDWR)
+                        os.close(fd)
+                        hold(leaf, handle)
+                    os.lseek(locked[leaf], 0, os.SEEK_SET)
+                    stream = os.fdopen(locked[leaf], "rb", closefd=False)
+                else:
+                    stream = open("/proc/self/fd/%d" % fd, "rb")
+                with stream:
+                    require(transfer(stream, size) == digest)
+            if leaf not in locked:
+                os.close(fd)
             current = os.stat(leaf, dir_fd=server, follow_symlinks=False)
             require(os.path.samestat(info, current) and info.st_ctime_ns == current.st_ctime_ns)
         require(os.path.samestat(folder, os.stat("server", dir_fd=parent, follow_symlinks=False)))
@@ -551,16 +569,25 @@ def recover():
             size, digest = files[leaf]
             source.seek(offsets[leaf])
             fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=server)
-            with os.fdopen(fd, "wb") as output:
+            with os.fdopen(fd, "wb", closefd=leaf not in bases) as output:
                 require(transfer(source, size, output) == digest)
                 output.flush()
                 os.fchown(fd, uid, gid)
                 os.fsync(fd)
+                if leaf in bases:
+                    hold(leaf, fd)
                 os.link("/proc/self/fd/%d" % fd, leaf, dst_dir_fd=server)
         os.fsync(server)
         require(not inspect(server))
         with private("install-state.json") as record:
             require(original == record.read())
+        deployment = os.open("deployment", flags, dir_fd=parent)
+        retained = os.fstat(deployment)
+        require(not retained.st_uid and not retained.st_mode & 0o022)
+        with private("server.env", deployment) as keys:
+            require(hashlib.sha256(keys.read(65537)).hexdigest() == saved["retainedIdentitySha256"])
+        require(os.path.samestat(retained, os.stat("deployment", dir_fd=parent, follow_symlinks=False)))
+        require(os.path.samestat(folder, os.lstat(root)))
         now = os.stat(name, dir_fd=parent, follow_symlinks=False)
         require(os.path.samestat(stamp, now) and stamp.st_ctime_ns == now.st_ctime_ns)
         os.unlink(name, dir_fd=parent)
