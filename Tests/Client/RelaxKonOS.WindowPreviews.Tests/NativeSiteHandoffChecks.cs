@@ -41,7 +41,7 @@ internal static class NativeSiteHandoffChecks
                 phase = "Windows firewall TLS handoff";
                 return await FirewallHandoffChecks.WindowsAsync(uri, guarded, ct);
             }
-            var dockerAlert = scenario is "--docker-alert-handoff" or "--docker-ping-handoff" or "--docker-container-handoff" or "--docker-volume-handoff";
+            var dockerAlert = scenario is "--docker-alert-handoff" or "--docker-ping-handoff" or "--docker-container-handoff" or "--docker-image-handoff" or "--docker-volume-handoff";
             var pinnedAlert = dockerAlert && uri.Scheme == "https";
             if ((!pinnedAlert && uri.Scheme != "http") || uri.Host != "127.0.0.1" || uri.Port < 1024 ||
                 uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.PathAndQuery != "/"
@@ -118,6 +118,7 @@ internal static class NativeSiteHandoffChecks
                 {
                     "--docker-ping-handoff" => "ping",
                     "--docker-container-handoff" => "container_inspect",
+                    "--docker-image-handoff" => "image_inspect",
                     "--docker-volume-handoff" => "volume_inspect",
                     "--docker-alert-handoff" => "network_inspect",
                     _ => throw new ArgumentException(nameof(scenario))

@@ -143,7 +143,8 @@ def _desktop_check(ssh, root, desktop_dll, *, git):
 
 def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, docker_alert=False, docker_probe='network_inspect'):
     scenarios = {'ping': '--docker-ping-handoff', 'network_inspect': '--docker-alert-handoff',
-                 'container_inspect': '--docker-container-handoff', 'volume_inspect': '--docker-volume-handoff'}
+                 'container_inspect': '--docker-container-handoff', 'image_inspect': '--docker-image-handoff',
+                 'volume_inspect': '--docker-volume-handoff'}
     if docker_probe not in scenarios or (docker_probe != 'network_inspect' and not docker_alert):
         raise ValueError('Select a supported Docker alert probe')
     if firewall_reject and (not firewall or firewall_defaults is not None):

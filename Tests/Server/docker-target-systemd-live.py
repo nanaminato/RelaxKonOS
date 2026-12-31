@@ -11,7 +11,7 @@ def configure_targets():
     if not isolated_docker_vm:
         assert mobile and Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
         probe = Path('/opt/docker-probe').read_text().strip()
-        assert probe in ('container_inspect', 'volume_inspect')
+        assert probe in ('container_inspect', 'image_inspect', 'volume_inspect')
     assert {item[1] for item in socket.if_nameindex()} == {'lo'}
     assert '--bridge=none' in Path('/etc/systemd/system/docker.service').read_text()
     assert daemon_pid() == pid and not target_requests
@@ -22,13 +22,13 @@ def configure_targets():
 
     # Permit the fixture's setup endpoints only until the disposable resources exist.
     volume = 'rk-private-target'
-    cid = ''
+    cid = image = ''
     try:
-        if probe != 'container_inspect':
+        if probe in (None, 'volume_inspect'):
             seed_routes.add('/volumes/create')
             assert cli('volume', 'create', volume) == volume
         if probe != 'volume_inspect':
-            seed_routes.update(['/images/create', '/containers/create'])
+            seed_routes.add('/images/create')
             with io.BytesIO() as stream:
                 with tarfile.open(fileobj=stream, mode='w', dereference=True) as archive:
                     binary = '/usr/bin/sleep'
@@ -36,7 +36,10 @@ def configure_targets():
                     for part in subprocess.check_output(['ldd', binary], text=True).split():
                         if part.startswith('/'):
                             archive.add(part, arcname=part.lstrip('/'))
-                cli('import', '-', 'rk-target:local', content=stream.getvalue())
+                image = cli('import', '-', 'rk-target:local', content=stream.getvalue())
+                assert re.fullmatch('sha256:[0-9a-f]{64}', image)
+        if probe in (None, 'container_inspect'):
+            seed_routes.add('/containers/create')
             cid = cli('create', '--pull=never', '--network=none', '--cap-drop=ALL', '--read-only',
                       'rk-target:local', '/sleep', '480')
             assert re.fullmatch('[0-9a-f]{64}', cid)
@@ -47,14 +50,17 @@ def configure_targets():
         seed_routes.clear()
     env.update(EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='false',
                EventAlerts__DockerVersionProbeEnabled='false', EventAlerts__DockerNetworkInspectProbeEnabled='false')
+    if probe in (None, 'image_inspect'):
+        env['EventAlerts__DockerImageInspectId'] = image
     if cid:
         env['EventAlerts__DockerContainerInspectId'] = cid
     if isolated_docker_vm:
         env['EventAlerts__DockerContainerStatsId'] = cid
-    if probe != 'container_inspect':
+    if probe in (None, 'volume_inspect'):
         env['EventAlerts__DockerVolumeInspectName'] = volume
     for label, path in [('container_inspect', f'containers/{cid}/json'),
                         ('container_stats', f'containers/{cid}/stats?stream=false&one-shot=true'),
+                        ('image_inspect', f'images/{image}/json'),
                         ('volume_inspect', f'volumes/{volume}')]:
         if probe and label != probe:
             continue
@@ -126,7 +132,8 @@ def run_targets():
         alert, = [a for a in api('event-alerts/alerts')['items'] if a['type'] == kind]
         assert alert['alertId'] == ids[name] and alert['status'].lower() == 'resolved' and alert['occurrenceCount'] == 1
         public = json.dumps([history, alert])
-        identifiers = ('EventAlerts__DockerContainerInspectId', 'EventAlerts__DockerVolumeInspectName')
+        identifiers = ('EventAlerts__DockerContainerInspectId', 'EventAlerts__DockerImageInspectId',
+                       'EventAlerts__DockerVolumeInspectName')
         assert not any(env[key] in public for key in identifiers if key in env)
         assert all(not row.get('evidence') for row in history)
         check(name + ' one warning, one independent recovery under Core, no evidence or raw target')
