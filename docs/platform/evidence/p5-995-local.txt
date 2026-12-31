@@ -1,0 +1,24 @@
+PASS Windows PowerShell 5.1 personal runtime checks
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS personal runtime verified a Unicode executable path and rejected a different path
+PASS: 140 Windows deployment payload checks. No live services changed.
+PASS PowerShell 7 personal runtime checks
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS personal runtime verified a Unicode executable path and rejected a different path
+PASS: 140 Windows deployment payload checks. No live services changed.
+PASS: 157 Windows activation and recovery checks with simulated services.
+PASS personal Helper preserved BOM-less UTF-8 roots and refused duplicate fields and malformed UTF-8
+PASS personal Helper refused locked, linked and read-only configuration before program removal
+PASS clean personal Helper removed its programs, configuration and empty root
+PASS personal Helper refused nested junction before touching programs or owner configuration
+PASS repeated Helper removal preserved active and retained Nginx, FRP configuration and binaries, and unrelated siblings
+PASS windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS release gate requires the coordinator workspace script
