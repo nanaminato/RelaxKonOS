@@ -1,0 +1,16 @@
+PASS verified 877 release dfbfe8ef5b934e3294fedae39609a324587b4d59570a0bb65e21a7a0532ae5c4
+PASS verified client ca020bbf5695ac894bb0652271d90041e00b1790640b869b756dee45d0e05c4c and fixture 92985d6fa7c4032cfcfcfe0d1462ec9a846005ba08e8cf081aead24a4501846e
+INFO RelaxKonOS.Client.dll 9eede4c33c606029a10fa5fa42b7968d936cab4dc58065b9e522468045579443
+INFO RelaxKonOS.WindowPreviews.Tests.dll cdb0aa946edf783241063b0d679c09644e912436b09c57cac2d6ce2139622e2f
+PASS private veth pair 10.87.7.1 and 10.87.7.2, separate namespaces without default routes
+PASS Agent captured the new marker while the peer link was still down
+PASS peer link down for 36s, new TCP connection after link up [34650, 34656, 34670] [34650, 44740, 44748]
+PASS desktop Guardian received outage logs and subsequent push with original PAM session
+PASS Guardian REST rejected revoked session with HTTP 401
+PASS second PAM session received the next push for the same workload
+PASS server terminated first stream without client cancellation or delivery of the new marker
+PASS Guardian SignalR refused revoked login with HTTP 401
+PASS Guardian log window cleared paused history on refused resubscription
+PASS original Core and Guardian PIDs survived link loss and session revocation
+PASS system uninstall uplan-c0bdffa29eb24f80983cad252153b6de steps 6 keep False purge True
+PASS isolated LinuxSystem Guardian stream and final purge

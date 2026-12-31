@@ -1143,3 +1143,7 @@ p5-875-release.txt -text whitespace=cr-at-eol
 p5-875-clean.txt -text whitespace=cr-at-eol
 p1-876-debug.txt -text whitespace=cr-at-eol
 p1-876-release.txt -text whitespace=cr-at-eol
+p1-877-live-b.txt -text whitespace=cr-at-eol
+p1-878-local.txt -text whitespace=cr-at-eol
+p1-877-live-c.txt -text whitespace=cr-at-eol
+p1-877-clean.txt -text whitespace=cr-at-eol
