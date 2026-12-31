@@ -219,7 +219,9 @@ def main():
                         step, result = checkpoints[phase - 1]
                         expected = ["offline disk verified", "begin LinuxUser " + step, result, target]
                         if not cut_id and phase == 1:
-                            expected.insert(2, "PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall")
+                            expected[2:2] = [
+                                "PASS LinuxUser default retain receipt, changed identity refused, original keys and three markers verified on reinstall",
+                                "PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall"]
                         if [row for row in rows if row in expected] != expected:
                             raise RuntimeError("Missing LinuxUser recovery checkpoints")
                     if args.block_error:

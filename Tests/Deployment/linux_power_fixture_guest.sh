@@ -66,7 +66,8 @@ if [[ -f /mnt/user.sh ]]; then
             if [[ $step == initial ]]; then
                 [[ $point == database ]]
                 if [[ ! -f /mnt/cut.id ]]; then
-                    [[ -f /run/rkpower/writer-recovered ]]
+                    [[ -f /run/rkpower/retain-recovered && -f /run/rkpower/writer-recovered ]]
+                    report 'PASS LinuxUser default retain receipt, changed identity refused, original keys and three markers verified on reinstall'
                     report 'PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall'
                 fi
                 report 'PASS LinuxUser healthy, captured identity and seeded three databases'

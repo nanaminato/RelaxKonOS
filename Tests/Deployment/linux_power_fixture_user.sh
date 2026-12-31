@@ -46,6 +46,49 @@ for name in ('relaxkonos.db', 'event-alerts.db', 'security-audit.db'):
     db.close()
 PY
 }
+retain_and_reinstall() {
+    "$engine" uninstall >retained
+    [[ ! -e $data/server && ! -e $data/bin && ! -e $state/.purge-sqlite ]]
+    python3 -I - "$state" <<'PY'
+import json, pathlib, stat, sys
+state = pathlib.Path(sys.argv[1])
+lines = pathlib.Path("retained").read_text().splitlines()
+receipt, = [json.loads(line.split(" ", 1)[1]) for line in lines if line.startswith("uninstall-execution ")]
+assert receipt["succeeded"] is True and receipt["recoveryMaterialPreserved"] is True
+assert receipt["completed"][-1]["targetId"] == "platform.binaries"
+assert all(item["stage"] != "CleanPlatformData" for item in receipt["completed"])
+identifier, digest = pathlib.Path("original").read_text().split()
+for name in ("install-state.json", "install-manifest.json"):
+    path = state / name
+    info = path.lstat()
+    assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600 and info.st_nlink == 1
+    document = json.loads(path.read_bytes())
+    assert document["mode"] == "user" and document["installationId"] == identifier
+    if name == "install-state.json":
+        assert document["installed"] is False and document["purgeDatabaseSha256"] is None
+        assert document["retainedIdentitySha256"] == digest
+PY
+    probe check
+    sha256sum "$state"/install-{state,manifest}.json "$state"/server/{relaxkonos,event-alerts,security-audit}.db > retained.sha
+    # Replace just one private file in this disposable user's stopped installation.
+    local key=$config/secrets/observability.instance-id
+    mv "$key" original-id
+    cat /proc/sys/kernel/random/uuid >"$key"
+    if "$engine" install --bundle /opt/bundle --port 5000 --guardian-enabled false >changed 2>&1; then
+        exit 94
+    else
+        [[ $? == 64 ]]
+    fi
+    grep -Fq 'missing or changed retained installation identity' changed
+    [[ ! -e $data/server && ! -e $state/run/server.pid ]]
+    sha256sum -c retained.sha
+    mv original-id "$key"
+    install_candidate
+    [[ $(identity) == "$(cat original)" ]]
+    "$engine" stop
+    probe check
+    touch /run/rkpower/retain-recovered
+}
 interrupt() {
     # Observe a selected unlink for reboot tests or the subsequent directory
     # flush for block failures. Never change a syscall result.
@@ -172,6 +215,7 @@ case $1 in
         "$engine" stop
         probe seed
         if [[ -z ${RK_BLOCK_ERROR:-} && ! -e /mnt/cut.id ]]; then
+            retain_and_reinstall
             interrupt writer
             probe check
             install_candidate
