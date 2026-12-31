@@ -10,11 +10,13 @@ import subprocess
 import time
 import uuid
 
-assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+isolated_docker_vm = ('rkpower=isolated' in Path('/proc/cmdline').read_text().split()
+                      and Path('/mnt/docker.tar').is_file() and Path('/opt/docker-target-systemd-live.py').is_file())
+assert isolated_docker_vm or Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
 assert Path('/proc/1/comm').read_text().strip() == 'systemd'
 assert {i[1] for i in socket.if_nameindex()} == {'lo'}
 database_fixture = Path('/opt/database-systemd-live.py').is_file()
-assert database_fixture or Path('/etc/squid/squid.conf').read_text().startswith('http_port 127.0.0.1:12345\n')
+assert isolated_docker_vm or database_fixture or Path('/etc/squid/squid.conf').read_text().startswith('http_port 127.0.0.1:12345\n')
 server = Path('/opt/server')
 helper = Path('/opt/privileged-helper/RelaxKonOS.PrivilegedHelper')
 data = server / 'data'
@@ -22,7 +24,7 @@ data.mkdir(mode=0o700)
 os.chown(data, 1101, 1101)
 password = secrets.token_hex(32)
 hashed = subprocess.check_output(['openssl', 'passwd', '-6', '-stdin'], input=password + '\n', text=True).strip()
-if database_fixture:
+if database_fixture or isolated_docker_vm:
     subprocess.run(['chpasswd', '-e'], input='rktest:' + hashed + '\n', text=True, check=True, timeout=10)
 else:
     with open('/etc/shadow', 'x') as shadow:

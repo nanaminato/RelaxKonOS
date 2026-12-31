@@ -15,6 +15,9 @@ if ping_test.is_file():
                EventAlerts__DockerVersionProbeEnabled='false')
 if mobile or ping_test.is_file():
     env.update(EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='false')
+if target_fixture.is_file():
+    exec(compile(target_fixture.read_bytes(), target_fixture.name, 'exec'))
+    configure_targets()
 with Path('/etc/relaxkonos/server.env').open('x') as file:
     os.fchmod(file.fileno(), 0o600)
     for key, value in env.items():
@@ -81,6 +84,9 @@ def verify_mobile(source, event_type, blocked):
     check('one persisted Android acknowledgement and automatic Core recovery ' + incident)
 
 
+if target_fixture.is_file():
+    run_targets()
+    raise SystemExit(0)
 if ping_test.is_file():
     exec(compile(ping_test.read_bytes(), ping_test.name, 'exec'))
 

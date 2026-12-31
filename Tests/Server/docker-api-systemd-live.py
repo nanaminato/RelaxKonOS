@@ -1,12 +1,13 @@
 """Exercise the actual Engine API using a delayed read in a private Docker boot."""
 import http.server
+import re
 from concurrent.futures import ThreadPoolExecutor
 import signal
 import socketserver
 import sqlite3
 import threading
 
-assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+assert isolated_docker_vm or Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
 assert {item[1] for item in socket.if_nameindex()} == {'lo'}
 assert '--authorization-plugin=rk-latency' in Path('/etc/systemd/system/docker.service').read_text()
 assert not Path('/run/docker.sock').exists()
@@ -38,6 +39,11 @@ release_containers = threading.Event()
 images_requested = threading.Event()
 entered = threading.Event()
 plugin_socket = '/run/rk-latency.sock'
+
+
+target_fixture = Path('/opt/docker-target-systemd-live.py')
+seed_routes = set()
+target_requests = {}
 
 
 class Latency(http.server.BaseHTTPRequestHandler):
@@ -97,6 +103,19 @@ class Latency(http.server.BaseHTTPRequestHandler):
                             and not (version and version_error.is_set())
                             and not (inspecting and inspect_error.is_set())
                             and not (info and info_error.is_set()) and not (resource and list_error.is_set()))
+            if target_fixture.is_file():
+                route = request.get('RequestUri', '')
+                if request.get('RequestMethod') == 'POST':
+                    path = re.sub(r'^/v[0-9]+\.[0-9]+/', '/', route.partition('?')[0])
+                    response['Allow'] = path in seed_routes
+                if request.get('RequestMethod') == 'GET' and route in target_requests and self.path == '/AuthZPlugin.AuthZReq':
+                    reached, block, refuse, denied = target_requests[route]
+                    reached.set()
+                    if block.is_set():
+                        time.sleep(18)
+                    if refuse.is_set():
+                        response['Allow'] = False
+                        denied.set()
             if version and response['Allow']:
                 version_allowed.set()
             if (self.path == '/AuthZPlugin.AuthZRes' and request.get('RequestMethod') == 'GET'

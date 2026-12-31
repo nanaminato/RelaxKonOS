@@ -12,6 +12,7 @@ import re
 import secrets
 import shutil
 import struct
+import tarfile
 import subprocess
 import time
 
@@ -23,7 +24,7 @@ def checksum(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def create(directory, image, bundle, sha, user, cut_id, block_error):
+def create(directory, image, bundle, sha, user, cut_id, block_error, docker_targets=False):
     assert checksum(bundle) == sha and re.fullmatch("[a-f0-9]{64}", sha)
     signatures = {name: value for value, name in (row.split() for row in (image/"sha256").read_text().splitlines())}
     for name in ("boot.img", "disk.gz"):
@@ -37,7 +38,22 @@ def create(directory, image, bundle, sha, user, cut_id, block_error):
     script = Path(__file__).with_name("linux_power_fixture_guest.sh").read_bytes().replace(b"\r\n", b"\n")
     for short, data in [("TEST.SH", script), ("BUNDLE.SHA", (sha + "  /mnt/server.zip\n").encode())]:
         iso.add_fp(io.BytesIO(data), len(data), iso_path="/" + short + ";1")
-    if not cut_id and not block_error:
+    if docker_targets:
+        test_root = Path(__file__).resolve().parent
+        script = (test_root / 'linux_docker_probe_guest.sh').read_bytes().replace(b"\r\n", b"\n")
+        # Use the normal verified disk and boot guard, selecting the offline test only.
+        iso.add_fp(io.BytesIO(script), len(script), iso_path="/DOCKER.SH;1")
+        stream = io.BytesIO()
+        with tarfile.open(fileobj=stream, mode='w') as archive:
+            for filename in ('squid-systemd-live.py', 'docker-api-systemd-live.py',
+                             'docker-watch-api-live.py', 'docker-target-systemd-live.py'):
+                body = (test_root.parent / 'Server' / filename).read_bytes().replace(b"\r\n", b"\n")
+                info = tarfile.TarInfo(filename)
+                info.size = len(body)
+                archive.addfile(info, io.BytesIO(body))
+        stream.seek(0)
+        iso.add_fp(stream, len(stream.getvalue()), iso_path="/DOCKER.TAR;1")
+    elif not cut_id and not block_error:
         tests = Path(__file__).resolve().parent
         for name, source in (("CLI.SH", tests.parents[1] / "deployment/launcher/relaxkonos-deploy.sh"),
                              ("RETAIN.SH", tests / "linux_power_fixture_launcher.sh")):
@@ -114,6 +130,7 @@ def main():
     parser.add_argument("sha")
     parser.add_argument("--user", action="store_true", help="Test LinuxUser instead of LinuxSystem")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--docker-targets", action="store_true", help="Boot a private Docker daemon for offline target probes")
     mode.add_argument("--block-error", action="store_true", help="Fail state writes on a guest RAM disk")
     mode.add_argument("--confirm-two-hard-power-cuts", action="store_true",
                       help="Allow two abrupt power losses only on the newly created disposable disk")
@@ -124,7 +141,9 @@ def main():
             not re.fullmatch(r"test-[a-zA-Z0-9]+", directory.name)):
         raise ValueError("Expected an unused test directory")
     cut_id = secrets.token_hex(16) if args.confirm_two_hard_power_cuts else None
-    vm = create(directory, directory.parent, args.bundle, args.sha, args.user, cut_id, args.block_error)
+    if args.user and args.docker_targets:
+        parser.error("Docker standby requires LinuxSystem")
+    vm = create(directory, directory.parent, args.bundle, args.sha, args.user, cut_id, args.block_error, args.docker_targets)
     disk = (directory/"guest-flat.vmdk").stat()
     print("PASS prepared new isolated guest with verified server archive and private disk", flush=True)
     print("Mode", "LinuxUser" if args.user else "LinuxSystem", "archive", args.sha, flush=True)
@@ -183,7 +202,7 @@ def main():
     serial = directory/"serial.log"
     boots = set()
     points = [f"CUT {point} {cut_id}" if cut_id else "SHUTDOWN " + point for point in ("database", "record")]
-    if args.block_error:
+    if args.block_error or args.docker_targets:
         points = []
     for phase, target in enumerate([*points, "DONE"], 1):
         if running() or serial.exists():
@@ -216,7 +235,10 @@ def main():
                 if target in rows:
                     if len(boots) != phase:
                         raise RuntimeError("Boot identity mismatch")
-                    if not args.user and not args.block_error and not cut_id:
+                    if args.docker_targets:
+                        if 'PASS systemd docker acceptance' not in rows:
+                            raise RuntimeError("Missing Docker target checks")
+                    elif not args.user and not args.block_error and not cut_id:
                         checks = [
                             ["begin installed LinuxSystem release",
                              "PASS LinuxSystem bootstrap and services installer refused orphan WAL without publishing identity",
@@ -291,6 +313,9 @@ def main():
         else:
             print("PASS guest shutdown", phase, flush=True)
         serial.rename(directory/f"boot-{phase}.log")
+    if args.docker_targets:
+        print("PASS isolated Docker target guest stopped after orderly shutdown")
+        return
     if args.block_error:
         count = "four" if args.user else "three"
         print(f"PASS {count} block errors on guest RAM disk, orderly shutdown, fixture stopped")

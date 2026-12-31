@@ -25,6 +25,11 @@ mkdir -p /etc/ssl /var/lib/dbus
 [[ -f /etc/ssl/openssl.cnf ]] || printf '[req]\ndistinguished_name=dn\n[dn]\n' > /etc/ssl/openssl.cnf
 sha256sum -c /mnt/bundle.sha
 if [[ ! -d /opt/bundle ]]; then unzip -qq /mnt/server.zip -d /opt/bundle; fi
+if [[ -f /mnt/docker.sh ]]; then
+    source /mnt/docker.sh
+    report DONE
+    exit 0
+fi
 if [[ -f /mnt/user.sh ]]; then
     home=/home/rktest
     record=$home/state/relaxkonos/install-state.json
