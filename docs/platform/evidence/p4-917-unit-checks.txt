@@ -1,0 +1,10 @@
+PASS staleLoginDoesNotOpenOrTruncateDocument
+PASS leavingDuringProviderOpenDoesNotStartTransfer
+PASS liveLoginTransfersExactBytesAndClosesStream
+PASS loginChangeWhileOpeningClosesStreamWithoutWriting
+PASS lateReadDoesNotReachConfirmation
+PASS Android 13 suites with 138 tests, no skips, failures or errors
+PASS DefinitionDocumentTest 5
+PASS deployments 50
+PASS guardian 43
+PASS proxy 40

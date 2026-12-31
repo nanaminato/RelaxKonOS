@@ -1,0 +1,4 @@
+PASS API 35 DocumentsUI encryptedDocumentPickerRestoresInactiveSubscription
+PASS subscription receiver: device subscription recovery across separate databases and protection rings.
+PASS API 35 DocumentsUI encryptedDocumentPickerRestoresToFreshAgent
+PASS guardian receiver: restored once and stopped

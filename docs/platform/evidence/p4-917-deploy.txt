@@ -1,0 +1,11 @@
+PASS private LAN SSH host key matched
+INFO SHA256 28fd3f8c932e8d04ad24bd2f1f29ac5bdb80cbf572601d0d296270a86a507248
+host.tar.gz: OK
+PASS API 35 DocumentsUI exported and restored encrypted deployment descriptor over direct LAN, JUnit 1/1
+PASS device deployment recovery, same live container, two revisions, healthy after source stop.
+PASS recovered rollback with the original port and revision.
+PASS duplicate and replacement refused before stop, active health and exact deletion verified.
+Live deployment HTTP submission, terminal receipt, replay and activated workload passed (registry pull: False).
+PASS original host container identities and states unchanged
+PASS cleaned temporary deployment test assemblies
+PASS removed uploaded test package
