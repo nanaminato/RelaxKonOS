@@ -361,8 +361,49 @@ def exercise_login_monitor(sid, definition):
         restart_core()
     expect(0)
     check('bound FRPC login baseline after publication with protected profile match')
+
+    def replace_test_expiry(previous, replacement):
+        # Only the isolated fixture's service account writes its own database.
+        # Match the original binding and expiry on restore, never renew a different grant.
+        script = '''
+import sqlite3, sys
+with sqlite3.connect('file:/opt/server/data/identity.db?mode=rw', uri=True) as db:
+    service, generation, before, after = sys.argv[1:]
+    changed = db.execute("UPDATE frpc_grants SET Expires=? WHERE Service=? AND Generation=? AND Expires=? "
+                         "AND Generation IN (SELECT Generation FROM frpc_bindings)",
+                         (int(after), service, generation, int(before)))
+    assert changed.rowcount == 1
+'''
+        subprocess.run(['/usr/bin/python3', '-I', '-', sid.hex, generation, str(previous), str(replacement)],
+                       input=script, text=True, check=True, timeout=10, user=1101, group=1101, extra_groups=[])
+
+    if offline:
+        assert processes[0].poll() is not None and Path(env['Storage__DatabasePath']) == server/'data/identity.db'
+        with sqlite3.connect('file:' + env['Storage__DatabasePath'] + '?mode=ro', uri=True) as db:
+            (generation, expiry), = db.execute(
+                'SELECT g.Generation, g.Expires FROM frpc_grants g JOIN frpc_bindings b ON g.Generation=b.Generation '
+                'WHERE g.Service=?', (sid.hex,))
+        expired = int(time.time())
+        assert expiry > expired + 90
+        replace_test_expiry(expiry, expired)
     subprocess.run(['systemctl', 'stop', service('frps')], check=True, timeout=20)
     try:
+        if offline:
+            # Wait beyond three sample periods while the same FRPC is failing.
+            deadline = time.monotonic() + 30
+            while True:
+                journal = subprocess.check_output(['journalctl', '-u', service(keys[0]), '--since', '@' + str(expired),
+                                                    '-o', 'cat'], text=True, errors='replace').lower()
+                if 'connection refused' in journal:
+                    break
+                assert time.monotonic() < deadline, 'Missing FRPC refusal during expired binding'
+                time.sleep(.5)
+            time.sleep(20)
+            assert processes[0].poll() is not None and int(state(watch, 'MainPID')) == first
+            assert state(keys[0], 'MainPID') == pids[0]
+            expect(0, 2)
+            check('expired FRPC binding suppressed offline connection failures across four sample periods')
+            replace_test_expiry(expired, expiry)
         expect(1)
         if offline:
             assert processes[0].poll() is not None and processes[1].poll() is None
