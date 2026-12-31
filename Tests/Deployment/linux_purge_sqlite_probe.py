@@ -51,7 +51,14 @@ def active(folder, marker, stage):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "writer":
+    if sys.argv[1] == "reader":
+        with closing(sqlite3.connect(Path(sys.argv[2]).as_uri() + "?mode=ro", uri=True)) as db:
+            db.execute("BEGIN")
+            assert db.execute("SELECT * FROM accepted_writer").fetchall() == [(17,)]
+            print("ready", flush=True)
+            assert input() == "release"
+            assert db.execute("SELECT * FROM accepted_writer").fetchall() == [(17,)]
+    elif sys.argv[1] == "writer":
         with closing(sqlite3.connect(Path(sys.argv[2]).as_uri() + "?mode=rw", uri=True)) as db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE accepted_writer(n INTEGER)")

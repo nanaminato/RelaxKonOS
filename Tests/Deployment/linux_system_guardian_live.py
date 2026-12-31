@@ -2063,7 +2063,47 @@ exec /usr/bin/rm "$@"
     script.chmod(0o700)
     receipt = interrupted_purge()
     assert Path('/opt/blocked-writers').is_file() and snapshot.exists() and not program.exists()
-    assert install() == identity and not snapshot.exists()
+    script.unlink()
+    main.unlink()
+    retained = {file: digest(file) for file in (registration, snapshot, audit, alerts)}
+    with subprocess.Popen([sys.executable, '-I', '/opt/linux_purge_sqlite_probe.py', 'reader', alerts],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd='/',
+                          user=owner.pw_uid, group=owner.pw_gid, extra_groups=[]) as reader:
+        try:
+            assert reader.stdout.readline() == 'ready\n'
+            assert 'Interrupted database purge.' in install(expect=65)
+            assert not main.exists() and not program.exists()
+            assert all(digest(file) == value for file, value in retained.items())
+        finally:
+            reader.communicate('release\n', timeout=10)
+        assert reader.returncode == 0
+    print("PASS LinuxSystem event reader blocked restore before main publication, registration and originals intact")
+    probe.write_text("""#!/bin/bash
+if [[ $# == 5 && $1 == -I && $2 == - && $3 == /var/lib/relaxkonos && $4 == /opt/relaxkonos && $5 == rki-* ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, subprocess, sys
+unlink = os.unlink
+def intercept(path, **kwargs):
+    if path == ".purge-sqlite":
+        subprocess.run([sys.executable, "-I", "/opt/linux_purge_sqlite_probe.py",
+                        "/var/lib/relaxkonos/server", "/opt/restore-blocked"], check=True, timeout=10)
+    unlink(path, **kwargs)
+os.unlink = intercept
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<restore>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""")
+    probe.chmod(0o700)
+    previous = os.environ['PATH']
+    try:
+        os.environ['PATH'] = str(hook) + ':' + previous
+        assert install() == identity and not snapshot.exists()
+    finally:
+        os.environ['PATH'] = previous
+    assert Path('/opt/restore-blocked').is_file()
+    print("PASS LinuxSystem SQLITE_BUSY on restored main and both existing databases at snapshot discard")
     service_sql(recovered)
     print("PASS LinuxSystem SQLITE_BUSY on all three databases at rm, identity and committed rows reinstalled", receipt["planId"])
     remove('--remove-data')

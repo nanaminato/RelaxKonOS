@@ -550,6 +550,20 @@ shutil.rmtree = intercept
 sys.argv[0] = "-"
 exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
 ' "${@:3}"
+elif [[ $1 == -I && $2 == - && $3 == reinstall ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, subprocess, sys
+unlink = os.unlink
+def intercept(path, **kwargs):
+    home, state = os.environ["HOME"], sys.argv[3]
+    if path == state + "/.purge-sqlite":
+        subprocess.run([sys.executable, "-I", home + "/writer.py", state + "/server",
+                        home + "/restore-blocked"], check=True, timeout=10)
+    unlink(path, **kwargs)
+os.unlink = intercept
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<restore>", "exec"), {})
+' "${@:3}"
 fi
 exec /usr/bin/python3 "$@"
 SH
@@ -561,11 +575,36 @@ SH
                 if [[ $phase == active ]]; then
                     [[ ! -e $state/.purge-sqlite ]]
                     check_purge_failure 'PASS LinuxUser busy event transaction stopped purge before snapshot' busy
+                    install_candidate
                 else
                     [[ -s $state/.purge-sqlite ]]
                     check_purge_failure 'PASS LinuxUser SQLITE_BUSY on all three databases at rmtree'
+                    mv -- "$db" "$HOME/main.before"
+                    python3 -I - "$state" "$engine" "$bundle" "$port" <<'PY'
+from contextlib import closing
+from pathlib import Path
+import hashlib, sqlite3, subprocess, sys
+state = Path(sys.argv[1])
+root = state / "server"
+def retained():
+    return [hashlib.sha256(path.read_bytes()).digest() for path in (
+        state / ".purge-sqlite", state / "install-state.json", root / "event-alerts.db", root / "security-audit.db")]
+original = retained()
+with closing(sqlite3.connect((root/"event-alerts.db").as_uri() + "?mode=ro", uri=True)) as db:
+    db.execute("BEGIN")
+    assert db.execute("SELECT * FROM accepted_writer").fetchall() == [(17,)]
+    result = subprocess.run([sys.argv[2], "install", "--bundle", sys.argv[3], "--port", sys.argv[4],
+                             "--guardian-enabled", "false"], capture_output=True, text=True, timeout=50)
+    assert result.returncode == 64 and "database files changed after interrupted purge" in result.stdout + result.stderr
+    assert not (root/"relaxkonos.db").exists()
+assert retained() == original
+PY
+                    [[ ! -e $data/server && ! -e $data/bin ]]
+                    echo 'PASS LinuxUser event reader blocked restore before main publication, registration and originals intact'
+                    PATH="$work/probes:$PATH" install_candidate
+                    [[ -f $HOME/restore-blocked ]]
+                    echo 'PASS LinuxUser SQLITE_BUSY on restored main and both existing databases at snapshot discard'
                 fi
-                install_candidate
                 [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
                 database_probe recovered
                 python3 -I - "$state/server/event-alerts.db" <<'PY'
