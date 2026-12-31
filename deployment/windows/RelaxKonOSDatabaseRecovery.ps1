@@ -446,6 +446,33 @@ function Read-ServerIdentity([string]$Root, [string]$Config, [string]$Program, [
 }
 
 function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$PassThruDigest) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
+    $target = [IO.Path]::GetFullPath($Path)
+    if ($target -ne $Path -or $target -notmatch '^[A-Za-z]:\\[^\\]' -or
+        [IO.Path]::GetFileName($target) -notin 'install-state.json','appsettings.host.json') {
+        throw 'Unexpected installation file.'
+    }
+    $digest = Publish-PrivateConfiguration $target $bytes $Mode
+    if ($PassThruDigest) { return $digest }
+}
+
+function Lock-ConfigurationParents([string] $Path, $Locks) {
+    if ([IO.Path]::GetFullPath($Path) -cne $Path -or $Path -notmatch '^[A-Za-z]:\\[^\\]' -or
+        $Path.Substring(2).Contains(':')) { throw 'Unexpected configuration path.' }
+    $cursor = [IO.Path]::GetDirectoryName($Path)
+    while ($cursor.Length -gt 3) {
+        $Locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($cursor))
+        $cursor = [IO.Path]::GetDirectoryName($cursor)
+    }
+}
+
+# Apply the final DACL at creation, before the first byte, including during a version switch.
+function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] $Mode, [string] $ReaderSid) {
+    $name = [IO.Path]::GetFileName($Path)
+    if ($name -notin 'install-state.json','appsettings.host.json','helper.json','appsettings.renewal.json',
+        'appsettings.subscription.json','appsettings.proxy-expiry.json','appsettings.tunnel-watch.json') {
+        throw 'Unexpected configuration file.'
+    }
     if ($Mode -eq 'windowsUser') { $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
     elseif ($Mode -eq 'windowsSystem') { $owner = 'S-1-5-32-544' }
     else { throw 'Unexpected installation scope.' }
@@ -455,21 +482,16 @@ function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$
         $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
             [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow'))
     }
-    $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
-    $target = [IO.Path]::GetFullPath($Path)
-    if ($target -ne $Path -or $target -notmatch '^[A-Za-z]:\\[^\\]' -or
-        [IO.Path]::GetFileName($target) -notin 'install-state.json','appsettings.host.json') {
-        throw 'Unexpected installation file.'
+    if ($ReaderSid) {
+        if ($Mode -ne 'windowsSystem' -or $name -in 'install-state.json','helper.json' -or
+            $ReaderSid -cnotmatch '\AS-1-5-80-(?:[0-9]+-){4}[0-9]+\z') { throw 'Unexpected configuration reader.' }
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($ReaderSid), 'Read', 'Allow'))
     }
     $locks = [Collections.Generic.Stack[IDisposable]]::new()
     try {
-        $cursor = [IO.Path]::GetDirectoryName($target)
-        while ($cursor.Length -gt 3) {
-            $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($cursor))
-            $cursor = [IO.Path]::GetDirectoryName($cursor)
-        }
-        $digest = [RelaxKonOS.StoppedDatabases]::PublishRecord($target,$bytes,$acl.GetSecurityDescriptorBinaryForm())
-        if ($PassThruDigest) { return $digest }
+        Lock-ConfigurationParents $Path $locks
+        return [RelaxKonOS.StoppedDatabases]::PublishRecord($Path,$Bytes,$acl.GetSecurityDescriptorBinaryForm())
     } finally {
         while ($locks.Count) { $locks.Pop().Dispose() }
     }

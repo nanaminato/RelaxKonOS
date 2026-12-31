@@ -300,9 +300,23 @@ function Copy-HostConfig([string] $FromVersion, [string] $ToVersion, [switch] $F
     if (-not $FromVersion -or $FromVersion -eq $ToVersion) { return }
     $source = Join-Path (Get-VersionRoot $FromVersion) 'server\appsettings.host.json'
     $destination = Join-Path (Get-VersionRoot $ToVersion) 'server\appsettings.host.json'
-    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { return }
-    if ($Force -or -not (Test-Path -LiteralPath $destination -PathType Leaf)) {
-        Copy-Item -LiteralPath $source -Destination $destination -Force
+    $locks = [Collections.Generic.Stack[IDisposable]]::new()
+    try {
+        Lock-ConfigurationParents $source $locks
+        $file = [RelaxKonOS.StoppedDatabases]::OpenDocument($source)
+        if (!$file) { throw 'Missing active host identity.' }
+        try {
+            $null = Read-HostIdentityDocument $file
+            if (!$Force -and (Test-Path -LiteralPath $destination)) { throw 'Unexpected candidate host identity.' }
+            $file.Position = 0
+            $buffer = [IO.MemoryStream]::new()
+            try {
+                $file.CopyTo($buffer)
+                $null = Publish-PrivateConfiguration $destination $buffer.ToArray() $Mode
+            } finally { $buffer.Dispose() }
+        } finally { $file.Dispose() }
+    } finally {
+        while ($locks.Count) { $locks.Pop().Dispose() }
     }
 }
 

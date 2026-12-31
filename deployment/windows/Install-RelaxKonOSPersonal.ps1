@@ -78,7 +78,8 @@ if ($CertificateMode -ne 'none') {
     } elseif ([IO.Path]::GetFullPath($CertificatePath) -ne [IO.Path]::GetFullPath($pfx)) { Copy-Item -LiteralPath $CertificatePath -Destination $pfx -Force }
     $config.Kestrel = @{ Certificates = @{ Default = @{ Path = $pfx; Password = $CertificatePassword } } }
 }
-[IO.File]::WriteAllText($configPath, (ConvertTo-RelaxKonOSModuleHostConfigurationJson $config $settings), [Text.UTF8Encoding]::new($false))
+$hostBytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-RelaxKonOSModuleHostConfigurationJson $config $settings))
+$null = Publish-PrivateConfiguration $configPath $hostBytes 'windowsUser'
 Stop-PersonalServer $InstallRoot $DataRoot
 $startup = Join-Path $InstallRoot 'Start-PersonalServer.ps1'
 $body = ". '" + (Join-Path $InstallRoot 'deployment\windows\RelaxKonOSPersonalRuntime.ps1').Replace("'", "''") + "'`nStart-PersonalServer '" + $InstallRoot.Replace("'", "''") + "' '" + $DataRoot.Replace("'", "''") + "'"

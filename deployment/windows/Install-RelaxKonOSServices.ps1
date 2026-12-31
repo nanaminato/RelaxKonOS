@@ -615,11 +615,7 @@ $expirySettings = [ordered]@{
     }
 }
 $expiryConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsettings.proxy-expiry.json'
-if (-not (Test-Path -LiteralPath $expiryConfig)) { New-Item -ItemType File -Path $expiryConfig | Out-Null }
-if ((Get-Item -LiteralPath $expiryConfig -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe proxy expiry configuration.' }
-& icacls $expiryConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' ("*" + $expirySid + ':R') | Out-Null
-if ($LASTEXITCODE -ne 0) { throw 'Cannot protect proxy expiry configuration.' }
-[IO.File]::WriteAllText($expiryConfig, ($expirySettings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+$null = Publish-PrivateConfiguration $expiryConfig ([Text.Encoding]::UTF8.GetBytes(($expirySettings | ConvertTo-Json -Depth 5))) 'windowsSystem' $expirySid
 
 function Install-OfflineWorker($workerName, $workerCommand, $Kind, $workerSettings) {
     Install-OrUpdateService $workerName $workerCommand
@@ -630,19 +626,8 @@ function Install-OfflineWorker($workerName, $workerCommand, $Kind, $workerSettin
     & sc.exe config $workerName obj= 'NT AUTHORITY\LocalService' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot set offline worker identity.' }
     $workerConfig = Join-Path (Split-Path -Parent $ServerExecutable) ("appsettings." + $Kind + ".json")
-    $workerTemp = $workerConfig + '.' + [guid]::NewGuid().ToString('N')
-    $body = [Text.UTF8Encoding]::new($false).GetBytes(($workerSettings | ConvertTo-Json -Depth 8))
-    # Apply the service-only ACL before writing the dedicated pipe key.
-    [IO.File]::Open($workerTemp, 'CreateNew', 'Write', 'None').Dispose()
-    & icacls $workerTemp /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' ("*" + $workerSid + ':R') | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot protect offline worker settings.' }
-    $outFile = [IO.File]::Open($workerTemp, 'Open', 'Write', 'None')
-    try { $outFile.Write($body, 0, $body.Length); $outFile.Flush($true) } finally { $outFile.Dispose() }
-    if ([IO.File]::Exists($workerConfig)) {
-        if ([IO.File]::GetAttributes($workerConfig) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe worker settings path.' }
-        [IO.File]::Delete($workerConfig)
-    }
-    [IO.File]::Move($workerTemp, $workerConfig)
+    $body = [Text.Encoding]::UTF8.GetBytes(($workerSettings | ConvertTo-Json -Depth 8))
+    $null = Publish-PrivateConfiguration $workerConfig $body 'windowsSystem' $workerSid
     return $workerSid
 }
 $renewalSid = Install-OfflineWorker $renewalName $renewalCommand 'renewal' $renewalSettings
@@ -689,9 +674,9 @@ $helperSettings = [ordered]@{
 if ($watchActive) {
     $helperSettings.tunnelWatch = @{ ServiceId = $watchPolicy.TunnelServiceId; SharedSecret = $watchSettings.PrivilegedHelper.SharedSecret }
 }
-[IO.File]::WriteAllText($serverHostConfig, (ConvertTo-RelaxKonOSModuleHostConfigurationJson $serverSettings $existingServerSettings), [Text.UTF8Encoding]::new($false))
-[IO.File]::WriteAllText($privilegedConfig, ($helperSettings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
-& icacls $serverHostConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' ("*" + $serverServiceSid + ':R') | Out-Null
+$hostBytes = [Text.Encoding]::UTF8.GetBytes((ConvertTo-RelaxKonOSModuleHostConfigurationJson $serverSettings $existingServerSettings))
+$null = Publish-PrivateConfiguration $serverHostConfig $hostBytes 'windowsSystem' $serverServiceSid
+$null = Publish-PrivateConfiguration $privilegedConfig ([Text.Encoding]::UTF8.GetBytes(($helperSettings | ConvertTo-Json -Depth 5))) 'windowsSystem'
 if ($bootstrapCertificate) {
     & icacls $bootstrapCertificate.Path /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' ("*" + $serverServiceSid + ':R') | Out-Null
 }
@@ -757,7 +742,6 @@ foreach ($relative in @('state','config','config\profiles','engines','logs')) {
     & icacls $path /grant:r ("*" + $subscriptionSid + ':' + $rights) | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot grant access to subscription storage.' }
 }
-& icacls $privilegedConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
 Install-OrUpdateService $PrivilegedHelperServiceName ('"' + $PrivilegedHelperExecutable + '" --windows-service --config "' + $privilegedConfig + '"') -Automatic $true
 
 if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
