@@ -29,6 +29,8 @@ internal static class WindowsIntegrationProbe
                     $@"versions\{version}\server\RelaxKonOS.Server.exe"),
                 Query(manager, "RelaxKonOSSubscriptionRefresh", ResourceKind.SubscriptionRefreshService, program,
                     $@"versions\{version}\server\RelaxKonOS.Server.exe"),
+                Query(manager, "RelaxKonOSTunnelWatch", ResourceKind.TunnelWatch, program,
+                    $@"versions\{version}\server\RelaxKonOS.Server.exe"),
                 Query(manager, "RelaxKonOSProxyExpiry", ResourceKind.ProxyExpiry, program, @"server\RelaxKonOS.Server.exe"),
                 Query(manager, "RelaxKonOSGuardian", ResourceKind.Guardian, program, $@"guardian-service\{version}\RelaxKonOS.Guardian.Agent.exe"),
                 Query(manager, "RelaxKonOSPrivilegedHelper", ResourceKind.Helper, program, @"privileged-helper\RelaxKonOS.PrivilegedHelper.exe")];
@@ -63,6 +65,9 @@ internal static class WindowsIntegrationProbe
                     string.Equals(key?.GetValue("ObjectName") as string, @"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
             if (kind == ResourceKind.SubscriptionRefreshService)
                 matches = command == $"\"{Path.Combine(root, suffix)}\" subscription-refresh-worker" &&
+                    string.Equals(key?.GetValue("ObjectName") as string, @"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
+            if (kind == ResourceKind.TunnelWatch)
+                matches = command == $"\"{Path.Combine(root, suffix)}\" tunnel-watch-worker" &&
                     string.Equals(key?.GetValue("ObjectName") as string, @"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
             return new(kind, Finding.Present, matches ? Finding.Present : Finding.Unknown, running);
         }

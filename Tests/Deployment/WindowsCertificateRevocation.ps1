@@ -50,7 +50,7 @@ function Get-ListenerFingerprint([string]$Name) {
 }
 
 $body = [byte[]]::new(2097185)
-$services = 'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSProxyExpiry','RelaxKonOSServer'
+$services = 'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch','RelaxKonOSProxyExpiry','RelaxKonOSServer'
 try {
     $n = [Console]::OpenStandardInput().ReadAtLeast($body, $body.Length, $false)
     if ($n -le 32 -or $n -eq $body.Length -or

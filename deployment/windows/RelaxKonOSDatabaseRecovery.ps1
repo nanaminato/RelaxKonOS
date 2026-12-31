@@ -339,6 +339,38 @@ function Read-InstallationDocument([IO.FileStream]$Stream) {
     return ($json | ConvertFrom-Json -ErrorAction Stop)
 }
 
+function Get-TunnelWatchPolicy($Settings) {
+    $alerts = $Settings.EventAlerts
+    if ($null -eq $alerts) { return $null }
+    if ($alerts -isnot [pscustomobject]) { throw 'Invalid event alert settings.' }
+    $enabled = $true
+    if ($alerts.PSObject.Properties['Enabled']) {
+        if ($alerts.Enabled -isnot [bool]) { throw 'Invalid event alert switch.' }
+        $enabled = $alerts.Enabled
+    }
+    $result = @{ Enabled = $enabled }
+    if ($alerts.PSObject.Properties['TunnelServiceId'] -or $alerts.PSObject.Properties['TunnelDefinitionId']) {
+        foreach ($key in 'TunnelServiceId','TunnelDefinitionId') {
+            $id = [guid]::Empty
+            if ($alerts.$key -isnot [string] -or ![guid]::TryParse($alerts.$key, [ref]$id) -or $id -eq [guid]::Empty) {
+                throw 'Two valid tunnel watch identifiers are required.'
+            }
+            $result[$key] = $id.ToString('D')
+        }
+    }
+    if ($alerts.PSObject.Properties['TunnelSampleSeconds']) {
+        $interval = $alerts.TunnelSampleSeconds
+        if (($interval -isnot [int] -and $interval -isnot [long]) -or $interval -lt 5 -or $interval -gt 60) {
+            throw 'Invalid tunnel sample interval.'
+        }
+        $result.TunnelSampleSeconds = $interval
+    }
+    if ($result.TunnelServiceId -and $alerts.DatabasePath -and $alerts.DatabasePath -cne 'data/event-alerts.db') {
+        throw 'Tunnel watch requires the installed event database.'
+    }
+    return $result
+}
+
 function Read-HostIdentityDocument([IO.FileStream]$Stream) {
     try {
         $settings = Read-InstallationDocument $Stream

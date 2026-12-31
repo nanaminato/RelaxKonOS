@@ -214,7 +214,7 @@ $uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
 $program = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\program' } else { Join-Path $env:ProgramFiles 'RelaxKonOS' }
 $data = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\data' } else { Join-Path $env:ProgramData 'RelaxKonOS' }
 [string[]]$services = if ($personal) { 'RelaxKonOSPersonalHelper-' + $identity.User.Value } else {
-    @('RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper','RelaxKonOSProxyExpiry','RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh','RelaxKonOSServer')
+    @('RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper','RelaxKonOSProxyExpiry','RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch','RelaxKonOSServer')
 }
 $startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 function Test-PersonalStartup {
@@ -458,6 +458,15 @@ function Assert-GuardianRestart {
         $subscriptionSettings.Certificate) {
         throw 'Subscription refresh service configuration or identity differs from the installed release.'
     }
+    $tunnelWatch = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'"
+    $tunnelWatchSettings = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.tunnel-watch.json')) | ConvertFrom-Json
+    if (-not $tunnelWatch.ProcessId -or $tunnelWatch.StartName -ne 'NT AUTHORITY\LocalService' -or
+        $tunnelWatch.PathName -cne ('"' + (Join-Path $versionRoot 'server\RelaxKonOS.Server.exe') + '" tunnel-watch-worker') -or
+        $tunnelWatchSettings.Jwt -or $tunnelWatchSettings.GuardianAgent -or $tunnelWatchSettings.PrivilegedHelper.SharedSecret -or
+        $tunnelWatchSettings.Storage.DatabasePath -ne (Join-Path $data 'server\relaxkonos.db') -or
+        $tunnelWatchSettings.Certificate) {
+        throw 'Tunnel watch service configuration or identity differs from the installed release.'
+    }
     $workerConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.proxy-expiry.json')) | ConvertFrom-Json
     $coreConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.host.json')) | ConvertFrom-Json
     if ($workerConfig.Jwt -or $workerConfig.GuardianAgent -or
@@ -506,6 +515,7 @@ function Assert-GuardianRestart {
             try { Assert-Health } catch { continue }
             if ((Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'").ProcessId -ne $renewal.ProcessId -or
                 (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSSubscriptionRefresh'").ProcessId -ne $subscription.ProcessId -or
+                (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'").ProcessId -ne $tunnelWatch.ProcessId -or
                 (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSProxyExpiry'").ProcessId -ne $worker.ProcessId -or
                 (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId -ne $guardian -or
                 (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId -ne $helper) {
@@ -3736,7 +3746,7 @@ function Test-RetainedDeploymentUninstall {
             [IO.File]::Copy($savedInput,$inputFile)
             if (!$personalDeployment) {
                 foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
-                    'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh') { Start-Service -Name $name }
+                    'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch') { Start-Service -Name $name }
             }
             Start-DeploymentFixture @()
             Connect-DeploymentFixture
@@ -5818,7 +5828,7 @@ if ($exerciseRecords) {
                         Start-PersonalServer $program $data
                     } else {
                         foreach ($name in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian','RelaxKonOSProxyExpiry',
-                            'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSServer') {
+                            'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch','RelaxKonOSServer') {
                             Start-Service -Name $name
                         }
                     }

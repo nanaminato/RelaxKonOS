@@ -25,7 +25,7 @@ foreach ($path in $data,$dir,"$dir\managed-certificates") {
 $exe = "$env:ProgramFiles\RelaxKonOS\versions\$($record.version)\server\RelaxKonOS.Server.exe"
 if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash -LiteralPath "$Bundle\payload\windows\server\RelaxKonOS.Server.exe").Hash -or
     (Get-ChildItem -LiteralPath "$dir\managed-certificates" -Force)) { throw 'Wrong bundle or certificate state.' }
-$writers = 'RelaxKonOSServer','RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh'
+$writers = 'RelaxKonOSServer','RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch'
 function Assert-Quiescent {
     foreach ($service in $writers) {
         if ((Get-Service $service).Status -ne 'Stopped') { throw 'A ledger writer is active.' }

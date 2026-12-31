@@ -273,7 +273,8 @@ with isolated_payload() as temporary:
     runtime = json.loads((root/'server/RelaxKonOS.Server.runtimeconfig.json').read_bytes())
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.CertificateRenewalService'] is True
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.SubscriptionRefreshService'] is True
-    for command in ('subscription-refresh-worker', 'subscription-refresh-once', 'certificate-renewal-worker', 'certificate-renewal-once'):
+    assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.TunnelWatchService'] is True
+    for command in ('tunnel-watch-worker', 'subscription-refresh-worker', 'subscription-refresh-once', 'certificate-renewal-worker', 'certificate-renewal-once'):
         for extra in ([], ['--contentRoot', str(root)]):
             probe = subprocess.run([base[0], command, *extra], cwd=root, capture_output=True, timeout=15)
             assert probe.returncode == 64 and not list(server.iterdir()) and not (root/'server/data').exists()

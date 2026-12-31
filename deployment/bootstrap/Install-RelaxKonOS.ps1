@@ -223,6 +223,10 @@ function Assert-OfflineWorkerPayload([string] $ServerDirectory) {
     if ($support -isnot [bool] -or -not $support) {
         throw 'This Windows system payload cannot run the dedicated subscription service.'
     }
+    $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.TunnelWatchService'
+    if ($support -isnot [bool] -or -not $support) {
+        throw 'This Windows system payload cannot run the dedicated tunnel watch service.'
+    }
 }
 
 function Assert-ActivationPayloads([string] $CandidateDirectory) {
@@ -336,7 +340,7 @@ function Stop-RelaxKonOSServices {
         Stop-PersonalServer $InstallRoot $DataRoot
         return
     }
-    foreach ($serviceName in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')) {
+    foreach ($serviceName in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')) {
         $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
         if ($service -and $service.Status -ne 'Stopped') { Stop-Service -Name $serviceName -Force }
     }
@@ -559,6 +563,16 @@ if ($Mode -eq 'windowsSystem') {
         $installedServer = Join-Path (Get-VersionRoot (Get-StateValue $existingState 'version')) 'server\RelaxKonOS.Server.exe'
         if ($subscription.PathName -cne ('"' + $installedServer + '" subscription-refresh-worker')) {
             throw 'Subscription refresh service belongs to a different payload.'
+        }
+    }
+    $tunnelWatch = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'" -ErrorAction Stop
+    if ($tunnelWatch) {
+        if ($Action -eq 'install' -or -not $existingState -or $tunnelWatch.StartName -ne 'NT AUTHORITY\LocalService') {
+            throw 'Unexpected tunnel watch service.'
+        }
+        $installedServer = Join-Path (Get-VersionRoot (Get-StateValue $existingState 'version')) 'server\RelaxKonOS.Server.exe'
+        if ($tunnelWatch.PathName -cne ('"' + $installedServer + '" tunnel-watch-worker')) {
+            throw 'Tunnel watch service belongs to a different payload.'
         }
     }
 }

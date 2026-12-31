@@ -686,6 +686,12 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 
 ### Windows 系统版订阅刷新
 
+Windows 系统版安装 `RelaxKonOSTunnelWatch`，使用 LocalService、独立服务 SID 和 `appsettings.tunnel-watch.json`。未配置目标时服务待命，Helper 不开通监测管道。要启用离线监测，在当前版本受保护的 `server\appsettings.host.json` 的 `EventAlerts` 节设置 `TunnelDefinitionId` 和 `TunnelServiceId`，可将 `TunnelSampleSeconds` 设为 5 至 60 之间的整数。两个 ID 分别取自受管定义和它绑定的实际服务。用当前完整包的安装器对同一安装执行 `-Action configure`，核对服务和 Core 的健康状态。删除两项 ID 后重新执行配置即可停用。单独设置 Core 进程环境变量不会授权离线服务。需要默认事件库 `data/event-alerts.db`。
+
+服务配置仅允许管理员、系统和该服务 SID 读取。启用时，监测进程以只读方式查询主库并写入事件库。与续期和订阅服务一样，SQLite 及其旁文件需要 Server 数据目录的直接文件修改权限，授权不传入业务子目录。安装器生成独立管道密钥，Helper 仅返回指定实例的运行与登录状态、启动时间及应用身份。保留卸载保存公开目标、采样间隔和启用开关，重装时重新生成密钥。个人版不安装此服务。
+
+安装器检查目标包的 `RelaxKonOS.TunnelWatchService` 布尔标记。升级与回滚还会检查当前版本是否能在切换失败后恢复运行，不支持该服务的包不能用于该版本对的直接切换。先验证保留卸载和重装所需的业务凭据与安装身份，再计划跨此边界的部署。可在空白 Windows 测试机运行 [WindowsLauncherRemovalAcceptance.ps1](../Tests/Deployment/WindowsLauncherRemovalAcceptance.ps1)，传入完整解包目录 `-Bundle`、启动器路径 `-Launcher`、`-ExerciseTunnelWatch` 和 `-ConfirmMachineChanges`。该检查使用不存在的测试定义，不验证真实 FRPC 登录。
+
 161 起安装 RelaxKonOSSubscriptionRefresh，使用 LocalService、单独的服务 SID 和 appsettings.subscription.json。服务与 Core 共用 SQLite，允许写 Server 数据目录的直接文件、代理配置的 profiles 子目录和代理日志。服务不具备 Helper 管道权限。仅在管理员[授权订阅](../docs/proxy/recovery.md#windows-系统版定时更新草稿)后运行任务。卸载前须撤回授权。
 
 升级和回滚前同时检查当前和目标程序的 RelaxKonOS.CertificateRenewalService 与 RelaxKonOS.SubscriptionRefreshService 布尔标记。缺少其中任一能力时拒绝切换，旧预览包无法直接升级或作为回滚目标。Windows 个人版不安装这两个服务。

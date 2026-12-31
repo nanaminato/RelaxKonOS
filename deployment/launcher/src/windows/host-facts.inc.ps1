@@ -38,7 +38,7 @@ function Get-ModeServiceNames([string] $Mode) {
     if ($Mode -eq 'windowsSystem') {
         $state = Read-InstallState (Get-ModeInstallState $Mode)
         if (-not (Get-StateFlag $state 'installed')) { return @() }
-        $names = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSPrivilegedHelper')
+        $names = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch', 'RelaxKonOSPrivilegedHelper')
         if (Get-StateFlag $state 'guardianEnabled') { $names += 'RelaxKonOSGuardian' }
         foreach ($name in $names) {
             $service = Get-Service -Name $name -ErrorAction SilentlyContinue

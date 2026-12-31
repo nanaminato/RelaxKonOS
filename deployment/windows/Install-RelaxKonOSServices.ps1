@@ -69,6 +69,8 @@ $renewalName = 'RelaxKonOSCertificateRenewal'
 $renewalCommand = '"' + $ServerExecutable + '" certificate-renewal-worker'
 $subscriptionName = 'RelaxKonOSSubscriptionRefresh'
 $subscriptionCommand = '"' + $ServerExecutable + '" subscription-refresh-worker'
+$tunnelWatchName = 'RelaxKonOSTunnelWatch'
+$tunnelWatchCommand = '"' + $ServerExecutable + '" tunnel-watch-worker'
 $runtimeFile = Join-Path (Split-Path -Parent $ServerExecutable) 'RelaxKonOS.Server.runtimeconfig.json'
 $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json
 $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService'
@@ -78,6 +80,10 @@ if ($support -isnot [bool] -or -not $support) {
 $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.SubscriptionRefreshService'
 if ($support -isnot [bool] -or -not $support) {
     throw 'Payload does not support subscription refresh services.'
+}
+$support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.TunnelWatchService'
+if ($support -isnot [bool] -or -not $support) {
+    throw 'Payload does not support tunnel watch services.'
 }
 $previousWorker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop
 if ($previousWorker) {
@@ -96,6 +102,15 @@ if ($previousWorker) {
         throw 'Subscription refresh service ownership mismatch.'
     }
     if ($previousWorker.State -ne 'Stopped') { Stop-Service -Name $subscriptionName -ErrorAction Stop }
+}
+$previousWorker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'" -ErrorAction Stop
+if ($previousWorker) {
+    $prefix = [regex]::Escape($InstallRoot.TrimEnd('\') + '\versions\')
+    if ($previousWorker.StartName -ne 'NT AUTHORITY\LocalService' -or
+        $previousWorker.PathName -notmatch ('^"' + $prefix + '[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\server\\RelaxKonOS\.Server\.exe" tunnel-watch-worker$')) {
+        throw 'Tunnel watch service ownership mismatch.'
+    }
+    if ($previousWorker.State -ne 'Stopped') { Stop-Service -Name $tunnelWatchName -ErrorAction Stop }
 }
 
 function New-ComposeDirectoryAcl([string] $ServiceSid) {
@@ -424,6 +439,7 @@ $agentSettings = [ordered]@{
         failureThreshold = 3
     }
 }
+$watchPolicy = Get-TunnelWatchPolicy $existingServerSettings
 $renewalSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
 $serverSettings = [ordered]@{
     Jwt = [ordered]@{
@@ -616,10 +632,12 @@ function Install-OfflineWorker($workerName, $workerCommand, $Kind, $workerSettin
     $workerConfig = Join-Path (Split-Path -Parent $ServerExecutable) ("appsettings." + $Kind + ".json")
     $workerTemp = $workerConfig + '.' + [guid]::NewGuid().ToString('N')
     $body = [Text.UTF8Encoding]::new($false).GetBytes(($workerSettings | ConvertTo-Json -Depth 8))
-    $outFile = [IO.File]::Open($workerTemp, 'CreateNew', 'Write', 'None')
-    try { $outFile.Write($body, 0, $body.Length); $outFile.Flush($true) } finally { $outFile.Dispose() }
+    # Apply the service-only ACL before writing the dedicated pipe key.
+    [IO.File]::Open($workerTemp, 'CreateNew', 'Write', 'None').Dispose()
     & icacls $workerTemp /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' ("*" + $workerSid + ':R') | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Cannot protect offline worker settings.' }
+    $outFile = [IO.File]::Open($workerTemp, 'Open', 'Write', 'None')
+    try { $outFile.Write($body, 0, $body.Length); $outFile.Flush($true) } finally { $outFile.Dispose() }
     if ([IO.File]::Exists($workerConfig)) {
         if ([IO.File]::GetAttributes($workerConfig) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe worker settings path.' }
         [IO.File]::Delete($workerConfig)
@@ -632,6 +650,23 @@ $subscriptionSettings = New-OfflineWorkerSettings $serverData $existingServerSet
 $subscriptionSettings.Remove('Certificate')
 $subscriptionSid = Install-OfflineWorker $subscriptionName $subscriptionCommand 'subscription' $subscriptionSettings
 if ($subscriptionSid -eq $renewalSid) { throw 'Offline service SID collision.' }
+$watchSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
+$watchSettings.Remove('Certificate')
+$watchSettings.Observability = @{ InstanceId = $observabilityInstanceId }
+if ($watchPolicy) {
+    $watchSettings.EventAlerts = $watchPolicy
+    $serverSettings.EventAlerts = $watchPolicy
+}
+$watchActive = $watchPolicy -and $watchPolicy.Enabled -and $watchPolicy.TunnelServiceId
+if ($watchActive) {
+    $watchBytes = New-Object byte[] 48
+    Fill-CryptographicRandomBytes $watchBytes
+    $watchSettings.PrivilegedHelper.PipeName = 'relaxkonos-privileged-helper-tunnel-watch'
+    $watchSettings.PrivilegedHelper.SharedSecret = [Convert]::ToBase64String($watchBytes)
+}
+$tunnelWatchSid = Install-OfflineWorker $tunnelWatchName $tunnelWatchCommand 'tunnel-watch' $watchSettings
+if ($tunnelWatchSid -ne 'S-1-5-80-2999077168-3703600517-674606217-2574407306-3066540918' -or
+    $tunnelWatchSid -in @($renewalSid, $subscriptionSid)) { throw 'Unexpected tunnel watch service SID.' }
 
 . (Join-Path $PSScriptRoot 'RelaxKonOSModuleHostRuntime.ps1')
 $moduleHostPolicy = Install-RelaxKonOSModuleHostRuntime (Join-Path (Split-Path -Parent $ServerExecutable) 'module-host') (Join-Path $privilegedData 'module-host') (Join-Path $serverData 'module-management\packages')
@@ -651,6 +686,9 @@ $helperSettings = [ordered]@{
     nginxTlsRoots = @($managedCertificateData)
     runtimeArchiveRoots = @((Join-Path $serverData 'runtimes\frp'), (Join-Path $serverData 'webserver-packages'))
 }
+if ($watchActive) {
+    $helperSettings.tunnelWatch = @{ ServiceId = $watchPolicy.TunnelServiceId; SharedSecret = $watchSettings.PrivilegedHelper.SharedSecret }
+}
 [IO.File]::WriteAllText($serverHostConfig, (ConvertTo-RelaxKonOSModuleHostConfigurationJson $serverSettings $existingServerSettings), [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText($privilegedConfig, ($helperSettings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 & icacls $serverHostConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' ("*" + $serverServiceSid + ':R') | Out-Null
@@ -662,7 +700,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot protect server data.' }
 # SQLite sidecars and atomic ledgers are created directly inside serverData.
 # Do not propagate the worker grant to unrelated trees or the bootstrap PFX.
 $acl = Get-Acl -LiteralPath $serverData -ErrorAction Stop
-foreach ($sid in @($renewalSid, $subscriptionSid)) {
+$workerSids = @($renewalSid, $subscriptionSid)
+$acl.PurgeAccessRules([Security.Principal.SecurityIdentifier]::new($tunnelWatchSid))
+if ($watchActive) { $workerSids += $tunnelWatchSid }
+else {
+    # An idle service only checks the installer junction and directory attributes.
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        [Security.Principal.SecurityIdentifier]::new($tunnelWatchSid), 'ReadAttributes, Synchronize', 'None', 'None', 'Allow'))
+}
+foreach ($sid in $workerSids) {
     $identity = [Security.Principal.SecurityIdentifier]::new($sid)
     $acl.PurgeAccessRules($identity)
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
@@ -721,7 +767,8 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     Restart-Service -Name $expiryServiceName -Force
     Restart-Service -Name $renewalName -Force
     Restart-Service -Name $subscriptionName -Force
-    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName, $renewalName, $subscriptionName)
+    Restart-Service -Name $tunnelWatchName -Force
+    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName, $renewalName, $subscriptionName, $tunnelWatchName)
     if ($GuardianEnabled) { $startedServices += $GuardianServiceName }
     foreach ($startedService in $startedServices) { (Get-Service -Name $startedService).WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) }
     Assert-WindowsServicePayload $PrivilegedHelperServiceName $PrivilegedHelperExecutable
@@ -729,6 +776,7 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     Assert-WindowsServicePayload $expiryServiceName $ServerExecutable
     Assert-WindowsServicePayload $renewalName $ServerExecutable
     Assert-WindowsServicePayload $subscriptionName $ServerExecutable
+    Assert-WindowsServicePayload $tunnelWatchName $ServerExecutable
     if ($GuardianEnabled) {
         Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable
         if ($reattach) {
@@ -739,4 +787,4 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     }
 }
 
-Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName, $renewalName, $subscriptionName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."
+Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName, $renewalName, $subscriptionName, $tunnelWatchName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."

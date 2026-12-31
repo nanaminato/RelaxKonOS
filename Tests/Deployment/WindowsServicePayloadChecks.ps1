@@ -40,12 +40,12 @@ Check ($uninstallText.Contains("if (`$hash -cne '$pinned')")) 'Guardian handoff 
         if ($Name -ne $missing) { [IO.MemoryStream]::new() }
     }
     $missing = ''
-    $expected = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh',
+    $expected = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch',
         'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')
     Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected -join ',')) 'Windows service inventory mismatch.'
     $missing = 'RelaxKonOSCertificateRenewal'
     $fixture.guardianEnabled = $false
-    Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected[0,1,3,4] -join ',')) 'Missing or disabled services reported.'
+    Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected[0,1,3,4,5] -join ',')) 'Missing or disabled services reported.'
     $fixture.installed = $false
     Check (@(Get-ModeServiceNames 'windowsSystem').Count -eq 0) 'Uninstalled service names reported.'
     $fixture.installed = $true
@@ -57,6 +57,22 @@ $tokens = $errors = $null
 $installerPath = Join-Path $repository 'deployment/windows/Install-RelaxKonOSServices.ps1'
 $installer = [Management.Automation.Language.Parser]::ParseFile($installerPath, [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Service installer syntax.'
+$recovery = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/windows/RelaxKonOSDatabaseRecovery.ps1'), [ref]$tokens, [ref]$errors)
+$function = $recovery.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-TunnelWatchPolicy' }, $true)
+. ([scriptblock]::Create($function.Extent.Text))
+& {
+    Check ($null -eq (Get-TunnelWatchPolicy $null)) 'Fresh installation must not select a tunnel.'
+    $alerts = [pscustomobject]@{ TunnelServiceId = [guid]::NewGuid().ToString('N'); TunnelDefinitionId = [guid]::NewGuid().ToString('D'); TunnelSampleSeconds = 5 }
+    $inputSettings = [pscustomobject]@{ EventAlerts = $alerts }
+    $selected = Get-TunnelWatchPolicy $inputSettings
+    Check ($selected.Enabled -and $selected.TunnelServiceId -ceq ([guid]$alerts.TunnelServiceId).ToString('D') -and
+        $selected.TunnelDefinitionId -ceq $alerts.TunnelDefinitionId -and $selected.TunnelSampleSeconds -eq 5) 'Watch target lost.'
+    $alerts.TunnelSampleSeconds = 1
+    Reject { Get-TunnelWatchPolicy $inputSettings } 'Invalid interval accepted.'
+    $alerts.TunnelSampleSeconds = 60
+    $alerts.TunnelDefinitionId = $null
+    Reject { Get-TunnelWatchPolicy $inputSettings } 'Partial target accepted.'
+}
 Check ($installer.Extent.Text.Contains('$subscriptionSid + '':(RA,S)''')) 'Pinned subscription reads need synchronous root handles.'
 Check ($installer.Extent.Text -notmatch "'engines\\mihomo(?:\\|')") 'Installer must not manufacture retained runtime evidence.'
 & {
@@ -171,7 +187,16 @@ Check ($preflight -gt 0 -and $preflight -lt $uninstallText.IndexOf('Write-Host $
 $retain = $removeAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
     $n.Name -eq 'New-RetainedHostIdentity' }, $true)
 . ([scriptblock]::Create($retain.Extent.Text))
+$policy | Add-Member NoteProperty EventAlerts ([pscustomobject]@{
+    Enabled = $true; TunnelDefinitionId = [guid]::NewGuid().ToString(); TunnelServiceId = [guid]::NewGuid().ToString()
+    TunnelSampleSeconds = 17; SharedSecret = 'private'
+})
 $retained = New-RetainedHostIdentity $policy 'windowsSystem'
+$restored = Get-TunnelWatchPolicy ($retained | ConvertTo-Json -Depth 5 | ConvertFrom-Json)
+Check ($restored.Enabled -and $restored.TunnelDefinitionId -ceq $policy.EventAlerts.TunnelDefinitionId -and
+    $restored.TunnelServiceId -ceq $policy.EventAlerts.TunnelServiceId -and $restored.TunnelSampleSeconds -eq 17 -and
+    !$retained.EventAlerts.SharedSecret) 'Reinstalled tunnel watch target drifted or retained a key.'
+Check (!(New-RetainedHostIdentity $policy 'windowsUser').EventAlerts) 'Personal install inherited system watch policy.'
 $reinstalled = New-OfflineWorkerSettings 'C:\Data\server' ($retained | ConvertTo-Json -Depth 4 | ConvertFrom-Json)
 Check ($retained.Certificate.Count -eq 6 -and ($retained | ConvertTo-Json -Depth 4) -notmatch 'private|StorageRoot' -and
     $reinstalled.Certificate.DirectoryUrl -ceq $policy.Certificate.DirectoryUrl -and
@@ -238,13 +263,22 @@ $subscription.StartName = 'NT AUTHORITY\LocalService'
 $subscription.PathName += ' --urls http://localhost'
 Reject { Assert-WindowsServicePayload RelaxKonOSSubscriptionRefresh $server } 'Unexpected worker arguments accepted.'
 $subscription.PathName = '"' + $server + '" subscription-refresh-worker'
+Set-Fixture RelaxKonOSTunnelWatch $server 107
+$tunnelWatch = $script:services.RelaxKonOSTunnelWatch
+$tunnelWatch.PathName = '"' + $server + '" tunnel-watch-worker'
+$tunnelWatch.StartName = 'LocalSystem'
+Reject { Assert-WindowsServicePayload RelaxKonOSTunnelWatch $server } 'Wrong worker identity accepted.'
+$tunnelWatch.StartName = 'NT AUTHORITY\LocalService'
+$tunnelWatch.PathName += ' --urls http://localhost'
+Reject { Assert-WindowsServicePayload RelaxKonOSTunnelWatch $server } 'Unexpected worker arguments accepted.'
+$tunnelWatch.PathName = '"' + $server + '" tunnel-watch-worker'
 Set-Fixture RelaxKonOSProxyExpiry $server 104
 $script:services.RelaxKonOSProxyExpiry.PathName = '"' + $server + '" proxy-expiry-worker'
 Set-Fixture RelaxKonOSPrivilegedHelper $helper 102
 Set-Fixture RelaxKonOSGuardian $guardian 103
 Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true
 Check $true 'Current system services pass.'
-foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
+foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
     $service = $script:services[$component]
     $original = $service.PathName
     $service.PathName = $original.Replace('0.1.5', 'gitfix')
@@ -310,14 +344,18 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
             'C:\versions\active\server\RelaxKonOS.Server.runtimeconfig.json' { $activeMarker }
             default { throw 'Unexpected runtime path.' }
         }
-        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.SubscriptionRefreshService":' + $subscriptionMarker + ',"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
+        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.TunnelWatchService":' + $watchMarker + ',"RelaxKonOS.SubscriptionRefreshService":' + $subscriptionMarker + ',"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
     }
+    $watchMarker = 'true'
     $subscriptionMarker = 'true'
     foreach ($Action in @('upgrade', 'rollback')) {
         $targetMarker = 'true'
         $activeMarker = 'true'
         Assert-ActivationPayloads 'C:\candidate'
         foreach ($bad in @('false','null','1','"true"','[true]')) {
+            $watchMarker = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid tunnel watch capability accepted.'
+            $watchMarker = 'true'
             $subscriptionMarker = $bad
             Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid subscription capability accepted.'
             $subscriptionMarker = 'true'

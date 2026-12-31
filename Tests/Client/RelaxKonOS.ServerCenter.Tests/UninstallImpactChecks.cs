@@ -21,6 +21,7 @@ internal static class UninstallImpactChecks
         Check(ServerDeploymentModeMatrix.LinuxUser.ServiceNames.Count == 0);
         Check(ServerDeploymentModeMatrix.WindowsSystem.ServiceNames.Contains("RelaxKonOSCertificateRenewal"));
         Check(ServerDeploymentModeMatrix.WindowsSystem.ServiceNames.Contains("RelaxKonOSSubscriptionRefresh"));
+        Check(ServerDeploymentModeMatrix.WindowsSystem.ServiceNames.Contains("RelaxKonOSTunnelWatch"));
         Check(ServerDeploymentModeMatrix.WindowsUser.ServiceNames.Count == 0);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv/rk-data-old", false) == PathRelation.Separate);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv", false) == PathRelation.Inside);

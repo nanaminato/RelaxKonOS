@@ -353,6 +353,10 @@ function Assert-CurrentRelease {
 function New-RetainedHostIdentity($Settings, [string] $InstallMode) {
     $identity = @{ Jwt = @{ Secret = $Settings.Jwt.Secret }
         Observability = @{ InstanceId = $Settings.Observability.InstanceId; AuditHmacKey = $Settings.Observability.AuditHmacKey } }
+    if ($InstallMode -eq 'windowsSystem' -and $null -ne $Settings.EventAlerts) {
+        # Keep only the public target and interval. The installer rotates the pipe key.
+        $identity.EventAlerts = Get-TunnelWatchPolicy $Settings
+    }
     if ($InstallMode -eq 'windowsSystem' -and $null -ne $Settings.Certificate) {
         $policy = $Settings.Certificate
         if ($policy -isnot [pscustomobject]) { throw 'Cannot retain an ambiguous certificate policy.' }
@@ -619,7 +623,7 @@ if ($KeepGuardian) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($verification))).Replace('-','') }
     finally { $sha.Dispose() }
-    if ($hash -cne 'A7FAB57D5036D621E0DBE256859BE4DE8C96C425E576D5886E28F30869C9D5A6') { throw 'Guardian verifier mismatch.' }
+    if ($hash -cne 'B57B2F25578EE7059A46E7B0CCE8AB34FAF8A5F8D0D0582F747AB4A7E09382E9') { throw 'Guardian verifier mismatch.' }
     . ([scriptblock]::Create($verification))
     $listen = [Uri]$state.listenUrl
     $healthUrl = $listen.Scheme + '://127.0.0.1:' + $listen.Port + '/healthz'
@@ -629,6 +633,7 @@ if ($Mode -eq 'windowsSystem') {
     $ownedServices = @{
         RelaxKonOSCertificateRenewal = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSSubscriptionRefresh = 'server\RelaxKonOS.Server.exe'
+        RelaxKonOSTunnelWatch = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSProxyExpiry = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSServer = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSGuardian = $null
@@ -653,6 +658,11 @@ if ($Mode -eq 'windowsSystem') {
             $service.StartName -ne 'NT AUTHORITY\LocalService' -or
             $service.PathName -cne ('"' + $binary + '" subscription-refresh-worker'))) {
             throw 'Subscription refresh identity or command mismatch.'
+        }
+        if ($name -eq 'RelaxKonOSTunnelWatch' -and (
+            $service.StartName -ne 'NT AUTHORITY\LocalService' -or
+            $service.PathName -cne ('"' + $binary + '" tunnel-watch-worker'))) {
+            throw 'Tunnel watch identity or command mismatch.'
         }
         if ($name -eq 'RelaxKonOSProxyExpiry' -and $service.PathName -ne ('"' + $binary + '" proxy-expiry-worker')) {
             throw 'Proxy expiry service arguments do not match the installed worker.'
@@ -947,7 +957,7 @@ $guardianDirectory = Join-Path $DataRoot 'guardian'
 $marker = Join-Path $guardianDirectory 'handoff.json'
 $choice = if ($KeepGuardian) { 'keep' } elseif ($registrations.ContainsKey('RelaxKonOSGuardian')) { 'remove' } else { 'absent' }
 $retention = if ($RemoveData) { 'delete' } else { 'retain' }
-$serviceNames = @('RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSGuardian',
+$serviceNames = @('RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch','RelaxKonOSGuardian',
     'RelaxKonOSServer','RelaxKonOSProxyExpiry','RelaxKonOSPrivilegedHelper') | Where-Object {
         $registrations.ContainsKey($_) -and ($_ -ne 'RelaxKonOSGuardian' -or -not $KeepGuardian)
     }

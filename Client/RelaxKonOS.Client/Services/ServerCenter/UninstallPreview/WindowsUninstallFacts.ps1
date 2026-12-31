@@ -363,7 +363,7 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
             if ($null -eq $key) { $row.installed = $false; return $row }
             try {
                 $cmd = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService')) { $account = $key.GetValue('ObjectName') }
+                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService','TunnelWatch')) { $account = $key.GetValue('ObjectName') }
             }
             finally { $key.Dispose() }
             $service = Get-Service -Name $name -ErrorAction Stop
@@ -376,9 +376,9 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
                 $exe = Get-LocalPath $Matches[1]
                 $allowed = if ($kind -eq 'Guardian') { "$program\guardian-service\$($expected.version)\$suffix" }
                     else { @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") }
-                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService')) {
+                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService','TunnelWatch')) {
                     $payload = "$program\versions\$($expected.version)\$suffix"
-                    $argument = if ($kind -eq 'CertificateRenewalService') { 'certificate-renewal-worker' } else { 'subscription-refresh-worker' }
+                    $argument = if ($kind -eq 'CertificateRenewalService') { 'certificate-renewal-worker' } elseif ($kind -eq 'TunnelWatch') { 'tunnel-watch-worker' } else { 'subscription-refresh-worker' }
                     if ($account -ne 'NT AUTHORITY\LocalService' -or $cmd -cne ('"' + $payload + '" ' + $argument)) {
                         return $row
                     }
@@ -467,6 +467,7 @@ function Read-WindowsFacts {
             Read-Integration 'Startup' '' ''
         } else {
             Read-Integration 'CertificateRenewalService' 'RelaxKonOSCertificateRenewal' 'server\RelaxKonOS.Server.exe'
+            Read-Integration 'TunnelWatch' 'RelaxKonOSTunnelWatch' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'SubscriptionRefreshService' 'RelaxKonOSSubscriptionRefresh' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'ProxyExpiry' 'RelaxKonOSProxyExpiry' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'RelaxKonOS.Guardian.Agent.exe'

@@ -72,7 +72,7 @@ function Assert-ImportedListener {
     Write-Output 'PASS exact source leaf and HTTPS health over SNI and default listeners'
 }
 
-$services = 'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSServer'
+$services = 'RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch','RelaxKonOSServer'
 try {
     Invoke-CertificateImport 75
     Stop-Service -Name $services

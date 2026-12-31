@@ -35,6 +35,11 @@ function Assert-WindowsServicePayload([string] $Name, [string] $ExpectedExecutab
             $service.StartName -ne 'NT AUTHORITY\LocalService')) {
         throw 'Unexpected subscription refresh command or identity.'
     }
+    if ($Name -eq 'RelaxKonOSTunnelWatch' -and (
+            $command -cne ('"' + $ExpectedExecutable + '" tunnel-watch-worker') -or
+            $service.StartName -ne 'NT AUTHORITY\LocalService')) {
+        throw 'Unexpected tunnel watch command or identity.'
+    }
     $serviceProcessId = [int]$service.ProcessId
     $process = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$serviceProcessId" -ErrorAction Stop
     Assert-DeploymentExecutablePath ([string]$process.ExecutablePath) $ExpectedExecutable "$Name running process"
@@ -70,6 +75,7 @@ function Assert-WindowsDeploymentPayload([string] $VersionRoot, [string] $Mode, 
     Assert-WindowsServicePayload 'RelaxKonOSProxyExpiry' $server
     Assert-WindowsServicePayload 'RelaxKonOSCertificateRenewal' $server
     Assert-WindowsServicePayload 'RelaxKonOSSubscriptionRefresh' $server
+    Assert-WindowsServicePayload 'RelaxKonOSTunnelWatch' $server
     Assert-WindowsServicePayload 'RelaxKonOSPrivilegedHelper' (Join-Path $VersionRoot 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe')
     if ($GuardianEnabled) {
         $install = Split-Path -Parent (Split-Path -Parent $VersionRoot)

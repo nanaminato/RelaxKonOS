@@ -407,7 +407,7 @@ try {
         } while ($true)
     }
     Wait-CoreReady
-    Stop-Service $worker,$core,RelaxKonOSSubscriptionRefresh
+    Stop-Service $worker,$core,RelaxKonOSSubscriptionRefresh,RelaxKonOSTunnelWatch
     foreach ($file in @($path, "$server\appsettings.renewal.json")) {
         $policy = (Get-Content -Raw $file | ConvertFrom-Json).Certificate
         if ($policy.DirectoryUrl -cne $uri -or $policy.DirectoryRootDer -cne $anchor -or
@@ -586,7 +586,7 @@ END;
         Write-Output 'PASS LocalService crossed the one-day threshold, one warning and successful HTTP-01 replacement during Core outage'
     }
     $before = (Get-FileHash $schedule).Hash
-    Start-Service $core,RelaxKonOSSubscriptionRefresh
+    Start-Service $core,RelaxKonOSSubscriptionRefresh,RelaxKonOSTunnelWatch
     Start-Sleep -Seconds 75
     if ($original.HasExited -or (Get-FileHash $schedule).Hash -ne $before -or
         (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -ne 1 -or
