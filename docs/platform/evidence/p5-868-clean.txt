@@ -1,0 +1,2 @@
+PASS nanami verified 1435 extracted files against the exact archive
+PASS nanami services, program, data, component and staging directories absent

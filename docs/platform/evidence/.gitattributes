@@ -1103,3 +1103,6 @@ p5-867-verifier.txt -text whitespace=cr-at-eol
 p5-867-live.txt -text whitespace=cr-at-eol
 p5-867-volume.txt -text whitespace=cr-at-eol
 p5-867-clean.txt -text whitespace=cr-at-eol
+p5-868-verifier.txt -text whitespace=cr-at-eol
+p5-868-live.txt -text whitespace=cr-at-eol
+p5-868-clean.txt -text whitespace=cr-at-eol

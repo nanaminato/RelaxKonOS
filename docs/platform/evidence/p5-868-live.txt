@@ -1,0 +1,18 @@
+PASS nanami no installed program, data, components or services. Private staging created.
+PASS nanami stateless867 archive and test hashes verified, unpacked in private directory
+PASS Windows system script 61ec832c-2e8b-4fdc-af4c-367d4c61a103 after Guardian restart 5128 -> 8392 with Core 10052
+PASS WindowsSystem Guardian record lock failed at platform.binaries, data skipped, pending repair and ordinary removal refused, task still producing output
+PASS WindowsSystem fresh keep plan retained pending handoff, original installation ID and stopped main database
+PASS live Windows workload ac6f120339844cb298571d473a387475:3012:40ddf8bef04a11f184c7be2636e4c425:2 detached purge=False stable creation time and fresh output
+PASS Windows system script 61ec832c-2e8b-4fdc-af4c-367d4c61a103 detached purge=False retained receipt and rejected changed timeout
+PASS WindowsSystem reattached healthy Server with original instance, JWT and audit keys
+PASS live Windows workload ac6f120339844cb298571d473a387475:3012:40ddf8bef04a11f184c7be2636e4c425:2 attached purge=False stable creation time and fresh output
+PASS Windows system script 61ec832c-2e8b-4fdc-af4c-367d4c61a103 attached purge=False retained receipt and rejected changed timeout
+PASS independent Windows Guardian retained and reattached, purge=False
+PASS live Windows workload ac6f120339844cb298571d473a387475:3012:40ddf8bef04a11f184c7be2636e4c425:2 detached purge=True stable creation time and fresh output
+PASS Windows system script 61ec832c-2e8b-4fdc-af4c-367d4c61a103 detached purge=True retained receipt and rejected changed timeout
+PASS live Windows workload ac6f120339844cb298571d473a387475:3012:40ddf8bef04a11f184c7be2636e4c425:2 attached purge=True stable creation time and fresh output
+PASS Windows system script 61ec832c-2e8b-4fdc-af4c-367d4c61a103 attached purge=True retained receipt and rejected changed timeout
+PASS independent Windows Guardian retained and reattached, purge=True
+PASS handoff child retired and journal empty ac6f120339844cb298571d473a387475:3012:40ddf8bef04a11f184c7be2636e4c425:2
+PASS Windows live Guardian handoff cleanup rki-4a5cb568ee25e484f11527e4e56de4f5
