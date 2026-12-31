@@ -1110,6 +1110,11 @@ if (args is ["--guardian-recovery-review", var agentPath, .. var addresses])
     await GuardianDeviceRecoveryChecks.RunAsync(agentPath, addresses);
     return;
 }
+if (args is ["--subscription-picker-review"])
+{
+    await SubscriptionRecoveryChecks.RunPickerAsync();
+    return;
+}
 if (args is ["--subscription-device-review", var reviewServer, var reviewDevice])
 {
     await SubscriptionRecoveryChecks.RunDeviceAsync(reviewServer, reviewDevice);

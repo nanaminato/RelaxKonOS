@@ -56,6 +56,13 @@ internal static class SubscriptionRecoveryChecks
         return ip;
     }
 
+    internal static Task RunPickerAsync()
+    {
+        if (!Console.IsInputRedirected || !Console.IsOutputRedirected)
+            throw new ArgumentException("Use the isolated picker test driver.");
+        return RunAsync(IPAddress.Loopback, IPAddress.Loopback);
+    }
+
     internal static Task RunDeviceAsync(string server, string device)
     {
         if (server == device) throw new ArgumentException("Expected a separate Android device.");
@@ -127,7 +134,6 @@ internal static class SubscriptionRecoveryChecks
                     Console.WriteLine($"READY {before.Id:D} {originHttp.BaseAddress!.Port} {destinationHttp.BaseAddress!.Port} {reviewId}");
                     using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
                     var completion = await Task.Run(Console.ReadLine).WaitAsync(deadline.Token);
-                    if (completion is null) return;
                     Check(completion == "DONE", "device review interrupted");
                     await destination.StopAsync();
                     await original.StopAsync();

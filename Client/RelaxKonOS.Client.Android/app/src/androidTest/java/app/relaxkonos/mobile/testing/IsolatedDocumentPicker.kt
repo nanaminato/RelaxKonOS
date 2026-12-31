@@ -20,6 +20,20 @@ internal class IsolatedDocumentPicker {
         check(android.os.Build.VERSION.SDK_INT == 35 && android.os.Build.HARDWARE == "ranchu")
     }
 
+    class Endpoints(val id: String, val source: String, val target: String, val token: String)
+
+    fun endpoints(kind: String): Endpoints {
+        require(kind in setOf("guardian", "subscription"))
+        val input = java.io.File(instrumentation.targetContext.filesDir, "$kind-picker")
+        val parts = input.readText().trim().split(' ')
+        check(input.delete() && parts.size == 4)
+        val (id, source, target, grant) = parts
+        require(UUID.fromString(id).toString() == id && grant.matches(Regex("[0-9a-f]{32}")))
+        val ports = listOf(source, target).map { it.toInt() }
+        require(ports.distinct().size == 2 && ports.all { it in 1024..65535 })
+        return Endpoints(id, "http://10.0.2.2:${ports[0]}", "http://10.0.2.2:${ports[1]}", "review-$grant")
+    }
+
     private fun await(label: String, condition: () -> Boolean) {
         val end = SystemClock.elapsedRealtime() + 12_000
         while (!condition()) {

@@ -79,10 +79,12 @@ class ProxyTaskFlowTest {
     }
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     @After fun cleanup() { rule.mainClock.autoAdvance = true; rule.runOnUiThread { store.clear() } }
-    private val payload = ByteArray(SubscriptionBackupLimit) { (it * 7).toByte() }
+    private var endpoints: IsolatedDocumentPicker.Endpoints? = null
+    private var received: ProxySubscription? = null
+    private var payload = ByteArray(SubscriptionBackupLimit) { (it * 7).toByte() }
     private val restores = mutableListOf<SubscriptionRestore>()
     private fun start(withTasks: Boolean = true, withSubscription: Boolean = false) {
-        val subscription = ProxySubscription("88888888-8888-8888-8888-888888888888", "review", profile.id, false, null)
+        val subscription = ProxySubscription(endpoints?.id ?: "88888888-8888-8888-8888-888888888888", "review", profile.id, false, null)
         tasks = withTasks
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -109,10 +111,20 @@ class ProxyTaskFlowTest {
                 ApiResult.Success(if (withSubscription) listOf(subscription) else emptyList())
             override suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
                 check(id == subscription.id)
+                endpoints?.let { pair ->
+                    val result = app.container.gateway.backupProxySubscription(pair.source, pair.token, id)
+                    if (result is ApiResult.Success) payload = result.value.copyOf()
+                    return result
+                }
                 return ApiResult.Success(payload.copyOf())
             }
             override suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore): ApiResult<ProxySubscription> {
                 restores.add(request)
+                endpoints?.let { pair ->
+                    val result = app.container.gateway.restoreProxySubscription(pair.target, pair.token, request)
+                    if (result is ApiResult.Success) received = result.value
+                    return result
+                }
                 return ApiResult.Success(subscription.copy(id = "99999999-9999-9999-9999-999999999999"))
             }
             override suspend fun proxyControllerConfiguration(serverUrl: String, accessToken: String) =
@@ -206,7 +218,23 @@ class ProxyTaskFlowTest {
         rule.waitUntil(5_000) { !model.state.busy && model.state.overview is ApiResult.Success }
     }
     @Test fun isolatedDocumentPickerRestoresSubscriptionOnlyAfterNewLink() {
+        restoreViaPicker(IsolatedDocumentPicker(), "https://subscription.invalid/new")
+    }
+
+    @Test fun encryptedDocumentPickerRestoresInactiveSubscription() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("subscriptionHosts") == "true")
         val picker = IsolatedDocumentPicker()
+        val pair = picker.endpoints("subscription")
+        endpoints = pair
+        restoreViaPicker(picker, "https://feed.example.test/device")
+        val row = checkNotNull(received)
+        assertNotEquals(pair.id, row.id)
+        assertEquals("Feed", row.name)
+        assertFalse(row.active)
+        assertNull(row.lastUpdatedAtMillis)
+    }
+
+    private fun restoreViaPicker(picker: IsolatedDocumentPicker, url: String) {
         showProfile = true
         start(withTasks = false, withSubscription = true)
         tab(R.string.workspace_profiles)
@@ -217,7 +245,6 @@ class ProxyTaskFlowTest {
         rule.waitUntil(5_000) { rule.onAllNodesWithText(text(R.string.mihomo_restore_hint)).fetchSemanticsNodes().isNotEmpty() }
         val confirm = rule.onNode(hasClickAction() and hasText(text(R.string.mihomo_restore)) and hasAnyAncestor(isDialog()))
         confirm.assertIsNotEnabled()
-        val url = "https://subscription.invalid/new"
         val field = rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
         field.performTextReplacement("http://subscription.invalid/invalid")
         confirm.performClick()

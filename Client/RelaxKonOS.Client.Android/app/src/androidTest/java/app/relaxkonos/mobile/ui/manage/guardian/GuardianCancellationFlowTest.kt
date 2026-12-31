@@ -45,8 +45,7 @@ class GuardianCancellationFlowTest {
         "/bin/job", "/tmp", false, "review", null, null)
     private var payload = ByteArray(12_347) { (it * 31).toByte() }
     private val restores = mutableListOf<ByteArray>()
-    private class AgentPair(val id: String, val source: String, val target: String, val token: String)
-    private var agents: AgentPair? = null
+    private var agents: IsolatedDocumentPicker.Endpoints? = null
     private var restored = workload.copy(id = "restored", name = "Restored", desiredState = "stopped",
         actualState = "stopped", processId = null, enabledOnBoot = false)
     private val visible = mutableStateOf(true)
@@ -162,15 +161,10 @@ class GuardianCancellationFlowTest {
     @Test fun encryptedDocumentPickerRestoresToFreshAgent() {
         Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("guardianAgents") == "true")
         val picker = IsolatedDocumentPicker()
-        val input = java.io.File(context.filesDir, "guardian-picker")
-        val parts = input.readText().trim().split(' ')
-        check(input.delete() && parts.size == 4)
-        val (id, source, target, grant) = parts
-        require(java.util.UUID.fromString(id).toString() == id && grant.matches(Regex("[0-9a-f]{32}")))
-        require(source != target && listOf(source, target).all { it.toInt() in 1024..65535 })
-        agents = AgentPair(id, "http://10.0.2.2:$source", "http://10.0.2.2:$target", "review-$grant")
+        val pair = picker.endpoints("guardian")
+        agents = pair
         pickerRoundTrip(picker)
-        check(restored.id == id)
+        check(restored.id == pair.id)
     }
 
     private fun pickerRoundTrip(picker: IsolatedDocumentPicker) {

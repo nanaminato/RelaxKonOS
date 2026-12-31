@@ -14302,7 +14302,7 @@ Ubuntu x64，三次独立的 [systemd-nspawn 启动](../../Tests/Deployment/linu
 <a id="guardian-picker-744"></a>
 ### 第 744 轮 Guardian 加密定义经系统文件选择器恢复
 
-测试和[复验步骤](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#guardian-加密定义与双-agent)见 `6d4aa65c7`。使用 [Windows 测试宿主](../../Tests/Server/RelaxKonOS.Server.Tests/GuardianDeviceRecoveryChecks.cs)、两个独立 Guardian Agent 和[测试驱动](../../Tests/Server/guardian_picker_review.py)。同机绑定相同宿主和主体，使用临时外部密钥。登录、初始任务列表、详情和 HTTP 身份验证使用测试夹具。实际导出、恢复、回读经过移动网关和 Guardian 端点。宿主只监听回环地址。未安装整套 Server，本项不计入 Windows 任一安装模式。
+测试和[复验步骤](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md#guardian-与订阅的加密定义交接)见 `6d4aa65c7`。使用 [Windows 测试宿主](../../Tests/Server/RelaxKonOS.Server.Tests/GuardianDeviceRecoveryChecks.cs)、两个独立 Guardian Agent 和[测试驱动](../../Tests/Server/encrypted_picker_review.py)。同机绑定相同宿主和主体，使用临时外部密钥。登录、初始任务列表、详情和 HTTP 身份验证使用测试夹具。实际导出、恢复、回读经过移动网关和 Guardian 端点。宿主只监听回环地址。未安装整套 Server，本项不计入 Windows 任一安装模式。
 
 - 914 在一次性 API 35 平板模拟器上完成真实密文往返。随后复跑合成文件用例，模型就绪时按钮尚未启用，断言失败。
 - 915 改为同时等待模型允许交接和界面按钮启用。在另一台空白模拟器复验，真实密文和合成文件用例均通过。两次真实往返均用 DocumentsUI 保存、重选、取消、再次重选并确认。核对文件逐字节一致，源端只导出一次，接收端只恢复一次。目标 Agent 读回的完整定义与原件相同，期望与实际状态均为停止，无进程、未启用自启动、重启次数为零。
