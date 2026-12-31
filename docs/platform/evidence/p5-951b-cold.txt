@@ -1,0 +1,25 @@
+PASS prepared new isolated guest with verified server archive and private disk
+Mode LinuxUser archive 96c24f33485fdb741379d2885760ab341bf44f77990fd49c1449e166aecbee5c
+PASS cold boot 1
+offline disk verified
+begin LinuxUser initial
+PASS LinuxUser linked lock, empty-store rekey and five mismatched maintenance actions refused, verified repair healthy
+PASS LinuxUser orphan WAL refused, missing audit key not regenerated, changed installation root refused
+PASS LinuxUser launcher journal and retain receipt, changed identity refused, original keys and three markers verified on reinstall
+PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall
+PASS LinuxUser healthy, captured identity and seeded three databases
+SHUTDOWN database
+PASS guest shutdown 1
+PASS cold boot 2
+offline disk verified
+begin LinuxUser database
+PASS LinuxUser new boot, original keys and three SQLite markers recovered, quick_check passed
+SHUTDOWN record
+PASS guest shutdown 2
+PASS cold boot 3
+offline disk verified
+begin LinuxUser record
+PASS LinuxUser incomplete identity refused on cold boot, record unchanged
+DONE
+PASS guest shutdown 3
+PASS verified both orderly restarts across three distinct boots; fixture stopped
