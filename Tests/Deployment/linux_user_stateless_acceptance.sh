@@ -465,6 +465,50 @@ PY
             [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
             database_probe recovered
             echo 'PASS LinuxUser original installation and keys, three database markers and quick_check verified after reinstall'
+            "$engine" stop
+            cat > "$work/probes/python3" <<'SH'
+#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == purge ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, sys
+publish = os.link
+def inject(src, dst, **kwargs):
+    publish(src, dst, **kwargs)
+    if dst == ".purge-sqlite":
+        with open(sys.argv[3] + "/server/event-alerts.db-journal", "xb") as stream:
+            stream.write(b"late journal")
+os.link = inject
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+SH
+            status=0
+            PATH="$work/probes:$PATH" "$engine" uninstall --delete-data --confirm-delete-data > failed 2> reason || status=$?
+            [[ $status == 66 && ! -e $data/server && ! -e $data/bin && -d $state/server ]]
+            grep -Fq 'Data removal stopped' reason
+            late="$state/server/event-alerts.db-journal"
+            printf 'late journal' | cmp - "$late"
+            python3 -I - <<'PY'
+import json, pathlib
+receipt, = [json.loads(line.split(' ',1)[1]) for line in pathlib.Path('failed').read_text().splitlines() if line.startswith('uninstall-execution ')]
+failure, = receipt['failed']
+assert not receipt['succeeded'] and not receipt['recoveryMaterialPreserved']
+assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.user_data_failed'
+print('PASS LinuxUser late event journal stopped purge before database directory removal', receipt['planId'])
+PY
+            files=("$state/install-state.json" "$state/.purge-sqlite" "$late" "$db" "$state/server/"{event-alerts,security-audit}.db)
+            retained=$(sha256sum "${files[@]}")
+            status=0
+            "$engine" install --bundle "$bundle" --port "$port" --guardian-enabled false > refused 2>&1 || status=$?
+            [[ $status == 64 && ! -e $data/server && ! -e $data/bin && $(sha256sum "${files[@]}") == "$retained" ]]
+            grep -Fq 'database files changed after interrupted purge' refused
+            rm -- "$late"
+            install_candidate
+            [[ $(installation_id) == "$before" && $(identity_digest) == "$keys" && ! -e $state/.purge-sqlite ]]
+            database_probe recovered
+            echo 'PASS LinuxUser conflict refused with both copies intact, original keys and three markers recovered after resolution'
             "$engine" uninstall --delete-data --confirm-delete-data > purged
             [[ ! -e $state && ! -e $data/server && ! -e $XDG_CONFIG_HOME/relaxkonos && $(cat "$work/business.txt") == keep ]]
             echo 'PASS LinuxUser subsequent confirmed purge completed with independent file intact'

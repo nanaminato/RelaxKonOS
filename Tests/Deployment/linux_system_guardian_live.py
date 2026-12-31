@@ -1963,6 +1963,43 @@ exec /usr/bin/python3 "$@"
     assert install() == identity and not (data/'.purge-sqlite').exists()
     service_sql(recovered)
     print('PASS LinuxSystem second reinstall recovered three database files, verified event and audit rows and service startup')
+    # Publish a new nonempty side file after the snapshot has been registered.
+    probe.write_text("""#!/bin/bash
+if [[ $# == 4 && $1 == -I && $2 == - && $3 == /var/lib/relaxkonos/install-state.json && $4 == stage ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, pwd, sys
+publish = os.replace
+def inject(src, dst, **kwargs):
+    publish(src, dst, **kwargs)
+    if dst == sys.argv[1]:
+        user = pwd.getpwnam("relaxkonos-server")
+        with open("/var/lib/relaxkonos/server/event-alerts.db-journal", "xb") as stream:
+            os.fchown(stream.fileno(), user.pw_uid, user.pw_gid)
+            stream.write(b"late journal")
+os.replace = inject
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<stage>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""")
+    receipt = interrupted_purge()
+    late = directory/'event-alerts.db-journal'
+    snapshot = data/'.purge-sqlite'
+    registration = data/'install-state.json'
+    record = json.loads(registration.read_bytes())
+    assert not record['installed'] and record['installationId'] == identity and not program.exists()
+    parts = record['purgeDatabase']['files']
+    assert late.name not in parts and late.read_bytes() == b'late journal'
+    assert all(parts[file.name][1] == digest(file) for file in (main, audit, alerts))
+    before = {file: digest(file) for file in (main, audit, alerts, snapshot, registration, late, data/'deployment/server.env')}
+    assert 'Interrupted database purge.' in install(expect=65)
+    assert not program.exists() and all(digest(file) == value for file, value in before.items())
+    print('PASS LinuxSystem late event journal stopped purge and reinstall with original databases and snapshot intact', receipt['planId'])
+    late.unlink()
+    assert install() == identity and not snapshot.exists()
+    service_sql(recovered)
+    print('PASS LinuxSystem third reinstall retained identity, committed event and 180 audit rows after resolving conflict')
     remove('--remove-data')
     assert not program.exists() and not data.exists()
     print('PASS LinuxSystem journal recovery and fresh purge')
