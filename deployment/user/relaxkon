@@ -170,18 +170,6 @@ EOF
 }
 
 # --- installation identity ---------------------------------------------------------------------
-# The installation id is assigned at first install and never derived from an address or port.
-# A reinstall over retained data must reuse it so that managed tunnels keep their login identity.
-new_installation_id() { printf 'rki-%s\n' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; }
-recorded_installation_id() {
-  [[ -r $state_root/install-state.json ]] || return 1
-  local id
-  id=$(sed -nE 's/.*"installationId"[[:space:]]*:[[:space:]]*"(rki-[0-9a-f]{32})".*/\1/p' "$state_root/install-state.json" | head -n1)
-  [[ -n $id ]] || return 1
-  printf '%s\n' "$id"
-}
-installation_id() { recorded_installation_id 2>/dev/null || new_installation_id; }
-
 read_state_field() {
   local key=$1
   [[ -r $state_root/install-state.json ]] || return 0
@@ -232,6 +220,47 @@ members = tuple(name + suffix for name in databases for suffix in ("", "-wal", "
 server = state + "/server"
 recovery = state + "/.purge-sqlite"
 dirflags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+def unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError()
+    return result
+
+def installation(path):
+    document = json.loads(read(path), object_pairs_hook=unique)
+    if (type(document["schemaVersion"]) is not int or document["schemaVersion"] != 1 or
+            document["mode"] != "user" or not re.fullmatch("rki-[0-9a-f]{32}", document["installationId"]) or
+            not re.fullmatch("[0-9A-Za-z][0-9A-Za-z._-]{0,63}", document["version"])):
+        raise ValueError()
+    return document
+
+def checked_installation():
+    saved = installation(record)
+    recorded = installation(manifest)
+    roots = dict(installRoot=data, dataRoot=data, configRoot=config, stateRoot=state, cacheRoot=cache)
+    expected = dict(programRoot=data+"/server", configurationRoot=config, databaseRoot=server,
+                    secretsRoot=directory, logsRoot=state+"/logs", cacheRoot=cache, stateRoot=state)
+    if (any(saved[k] != v for k, v in roots.items()) or any(recorded[k] != v for k, v in expected.items()) or
+            saved["installationId"] != recorded["installationId"] or saved["version"] != recorded["version"] or
+            type(saved["installed"]) is not bool or
+            (saved["installed"] and ("retainedIdentitySha256" in saved or "purgeDatabaseSha256" in saved))):
+        raise ValueError()
+    return saved, recorded
+
+def require_empty_store():
+    # A missing primary database does not make the remaining business data,
+    # audit records or SQLite side files safe to bind to a new identity.
+    try:
+        root = os.open(server, dirflags)
+    except FileNotFoundError:
+        return
+    try:
+        with os.scandir(root) as entries:
+            if os.fstat(root).st_uid != os.getuid() or next(entries, None) is not None:
+                raise ValueError()
+    finally:
+        os.close(root)
 
 def transfer(source, count, output=None):
     part = hashlib.sha256()
@@ -388,9 +417,7 @@ def same_mount(left, right):
 def restore(saved, recorded):
     # Never replace an extant member, even a truncated one. Validate the
     # entire set before publishing a single missing name.
-    if (saved["stateRoot"] != state or saved["configRoot"] + "/secrets" != directory or
-            recorded["databaseRoot"] != server or recorded["stateRoot"] != state or
-            not os.path.samestat(os.fstat(9), os.lstat(state + "/run/launcher.lock"))):
+    if not os.path.samestat(os.fstat(9), os.lstat(state + "/run/launcher.lock")):
         raise ValueError()
     fd = os.open(recovery, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
@@ -433,7 +460,7 @@ def restore(saved, recorded):
         finally:
             os.close(root)
         if (database_digest(files()) != saved["purgeDatabaseSha256"] or
-                json.loads(read(record)) != saved or json.loads(read(manifest)) != recorded):
+                checked_installation() != (saved, recorded)):
             raise ValueError()
         discard(info)
 
@@ -465,7 +492,9 @@ def purge(identity_hash):
         if not shutil.rmtree.avoids_symlink_attacks or not os.path.samestat(
                 os.fstat(9), os.lstat(state + "/run/launcher.lock")):
             sys.exit(66)
-        saved = json.loads(read(record))
+        saved, _ = checked_installation()
+        if not saved["installed"]:
+            raise ValueError()
         database_hash = database_digest(files())
         saved.update(installed=False, previousVersion=None, retainedIdentitySha256=identity_hash,
                         purgeDatabaseSha256=database_hash)
@@ -504,7 +533,17 @@ try:
         # FD 3 carries the document, stdin carries this Python program.
         with os.fdopen(3, "rb") as stream:
             document = json.load(stream)
+        if action == "publish-state" and document["installed"] and not os.path.lexists(record):
+            if os.path.lexists(manifest):
+                raise ValueError()
+            require_empty_store()
+            document["installationId"] = "rki-" + os.urandom(16).hex()
+        else:
+            document["installationId"] = installation(record)["installationId"]
         publish("install-state.json" if action == "publish-state" else "install-manifest.json", document)
+        sys.exit(0)
+    if action == "initialize":
+        require_empty_store()
         sys.exit(0)
     pending = os.path.lexists(recovery)
     if pending and (action != "reinstall" or not os.path.lexists(record)):
@@ -512,6 +551,7 @@ try:
     if action == "reinstall" and not os.path.lexists(record):
         if os.path.lexists(manifest) or any(os.path.lexists(directory + "/" + name) for name in names):
             raise ValueError()
+        require_empty_store()
         sys.exit(0)
     folder = os.lstat(directory)
     if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != os.getuid() or folder.st_mode & 0o077:
@@ -527,13 +567,8 @@ try:
     elif action == "capture":
         print(result.hexdigest())
     else:
-        saved = json.loads(read(record))
-        recorded = json.loads(read(manifest))
-        if (saved["mode"] != "user" or recorded["mode"] != "user" or
-                not re.fullmatch("rki-[0-9a-f]{32}", saved["installationId"]) or
-                saved["installationId"] != recorded["installationId"] or
-                type(saved["installed"]) is not bool or
-                (not saved["installed"] and saved["retainedIdentitySha256"] != result.hexdigest())):
+        saved, recorded = checked_installation()
+        if not saved["installed"] and saved["retainedIdentitySha256"] != result.hexdigest():
             raise ValueError()
         if not saved["installed"] and saved["purgeDatabaseSha256"] is not None:
             try:
@@ -553,27 +588,25 @@ PY
 write_install_state() {
   load_listen_host
   load_guardian_choice
-  local version=$1 previous_version=$2 installed=$3 id binding= digest
+  local version=$1 previous_version=$2 installed=$3 binding= digest
   if [[ $installed == false ]]; then
     digest=$(user_identity capture) || return 1
     printf -v binding ',"retainedIdentitySha256":"%s","purgeDatabaseSha256":null' "$digest"
   fi
-  id=$(installation_id)
   ensure_private_dir "$state_root"
   umask 077
-  printf '{"schemaVersion":1,"installed":%s,"mode":"user","installationId":"%s","version":"%s","previousVersion":%s,"installRoot":"%s","dataRoot":"%s","configRoot":"%s","stateRoot":"%s","cacheRoot":"%s","listenUrl":"http://%s:%s","installedAtUtc":"%s","guardianEnabled":%s%s}\n' \
-    "$installed" "$id" "$version" "$(json_string_or_null "$previous_version")" "$data_root" "$data_root" "$config_root" "$state_root" "$cache_root" "$listen_host" "$port" "$(date -u +%FT%TZ)" "$guardian_enabled" "$binding" |
+  printf '{"schemaVersion":1,"installed":%s,"mode":"user","version":"%s","previousVersion":%s,"installRoot":"%s","dataRoot":"%s","configRoot":"%s","stateRoot":"%s","cacheRoot":"%s","listenUrl":"http://%s:%s","installedAtUtc":"%s","guardianEnabled":%s%s}\n' \
+    "$installed" "$version" "$(json_string_or_null "$previous_version")" "$data_root" "$data_root" "$config_root" "$state_root" "$cache_root" "$listen_host" "$port" "$(date -u +%FT%TZ)" "$guardian_enabled" "$binding" |
     user_identity publish-state 3<&0
 }
 # The install manifest is the only authority for what an uninstall may remove. The engine
 # re-derives it from its own roots rather than accepting any path from the caller.
 write_install_manifest() {
-  local version=$1 id
-  id=$(installation_id)
+  local version=$1
   ensure_private_dir "$state_root"
   umask 077
-  printf '{"schemaVersion":1,"mode":"user","installationId":"%s","version":"%s","programRoot":"%s/server","configurationRoot":"%s","databaseRoot":"%s/server","secretsRoot":"%s/secrets","logsRoot":"%s/logs","cacheRoot":"%s","stateRoot":"%s"}\n' \
-    "$id" "$version" "$data_root" "$config_root" "$state_root" "$config_root" "$state_root" "$cache_root" "$state_root" |
+  printf '{"schemaVersion":1,"mode":"user","version":"%s","programRoot":"%s/server","configurationRoot":"%s","databaseRoot":"%s/server","secretsRoot":"%s/secrets","logsRoot":"%s/logs","cacheRoot":"%s","stateRoot":"%s"}\n' \
+    "$version" "$data_root" "$config_root" "$state_root" "$config_root" "$state_root" "$cache_root" "$state_root" |
     user_identity publish-manifest 3<&0
 }
 # Every managed root recorded in the manifest must be inside the roots this invocation uses,
@@ -879,7 +912,7 @@ start() {
     [[ ! -L $secrets/$name && ( ! -e $secrets/$name || ( -f $secrets/$name && -r $secrets/$name ) ) ]] ||
       fail "unsafe or unreadable identity file: $name"
     if [[ ! -e $secrets/$name ]]; then
-      [[ ! -e $state_root/server/relaxkonos.db ]] || fail "missing identity file: $name"
+      user_identity initialize || fail "missing identity file: $name"
       case "$name" in
         observability.instance-id) cat /proc/sys/kernel/random/uuid > "$secrets/$name";;
         jwt.secret|observability-audit-hmac.key) head -c 48 /dev/urandom | base64 > "$secrets/$name";;

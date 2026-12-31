@@ -531,7 +531,65 @@ exec /usr/bin/python3 "$@"
         self.assertEqual(snapshot.stat().st_nlink, 1)
         return snapshot
 
-    def check_reinstall(self, restored=False, env=None):
+    def test_reinstall_rejects_orphan_data_before_staging(self):
+        self.server.unlink()
+        (self.home / "data/server/current").unlink()
+        self.record.unlink()
+        self.manifest.unlink()
+        for secret in (self.home / "config/secrets").iterdir():
+            secret.unlink()
+        root = self.home / "state/server"
+        root.mkdir(mode=0o700)
+        for name in ("security-audit.db", "event-alerts.db-wal", "relaxkonos.db-journal", "application-state"):
+            with self.subTest(name=name):
+                item = root / name
+                item.write_bytes(b"retained")
+                self.check_reinstall(identity_error=True)
+                self.assertEqual(item.read_bytes(), b"retained")
+                self.assertFalse(self.record.exists() or self.manifest.exists())
+                item.unlink()
+        self.check_reinstall(restored=True)
+
+    def test_reinstall_rejects_ambiguous_or_misdirected_records(self):
+        self.server.unlink()
+        (self.home / "data/server/current").unlink()
+        self.assertEqual(self.write_records('write_install_state 1 "" false').returncode, 0)
+        for path, key, replacement in (
+                (self.record, "configRoot", "/different"), (self.record, "schemaVersion", True),
+                (self.record, "installed", True), (self.manifest, "databaseRoot", "/different"),
+                (self.manifest, "programRoot", "/different"), (self.manifest, "version", "2"),
+                (self.manifest, "stateRoot", None), (self.record, "installationId", None)):
+            with self.subTest(document=path.name, key=key):
+                original = path.read_bytes()
+                if replacement is None:
+                    changed = b'{"' + key.encode() + b'":"duplicate",' + original[1:]
+                else:
+                    changed = json.dumps(dict(json.loads(original), **{key: replacement})).encode()
+                path.write_bytes(changed)
+                try:
+                    self.check_reinstall(identity_error=True)
+                    self.assertEqual(path.read_bytes(), changed)
+                finally:
+                    path.write_bytes(original)
+        self.check_reinstall(restored=True)
+
+    def test_reinstall_checks_manifest_before_restoring_missing_member(self):
+        root = self.home / "state/server"
+        root.mkdir(mode=0o700)
+        main = root / "relaxkonos.db"
+        main.write_bytes(b"original")
+        snapshot = self.interrupt_server_removal()
+        main.unlink()
+        original = self.manifest.read_bytes()
+        self.manifest.write_text(json.dumps(dict(json.loads(original), secretsRoot="/unrelated")))
+        self.check_reinstall(identity_error=True)
+        self.assertTrue(snapshot.exists())
+        self.assertFalse(main.exists())
+        self.manifest.write_bytes(original)
+        self.check_reinstall(restored=True)
+        self.assertEqual(main.read_bytes(), b"original")
+
+    def check_reinstall(self, restored=False, env=None, *, identity_error=False):
         # The test bundle cannot run. A version collision stops staging after
         # the identity checks. Published-package tests also exercise startup.
         bundle = self.home / "fixture-bundle"
@@ -546,7 +604,8 @@ exec /usr/bin/python3 "$@"
         result = subprocess.run(["bash", ENGINE, "install", "--bundle", bundle, "--skip-file-checks"],
                                 capture_output=True, env=env or self.env, timeout=10)
         self.assertEqual(result.returncode, 64, result.stderr)
-        self.assertIn(b"version already installed" if restored else b"database files changed", result.stderr)
+        expected = b"version already installed" if restored else b"database files changed"
+        self.assertIn(b"missing or changed retained installation identity" if identity_error else expected, result.stderr)
         self.assertFalse(self.server.exists())
 
     def test_recover_stopped_database_and_uncheckpointed_wal(self):
