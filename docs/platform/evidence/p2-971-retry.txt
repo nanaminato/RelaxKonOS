@@ -1,0 +1,1 @@
+PASS WindowsSystem 971 purge by installation ID, last target platform.data, services, program, data and native fixture absent

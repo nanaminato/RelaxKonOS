@@ -1,0 +1,43 @@
+PASS empty WindowsSystem inventory, no-store, path rejection and three retired routes.
+PASS two unregistered sites, included name changed on disk before traffic, stable master and redacted reads after reload.
+PASS mismatched PID denied, out-of-root include partial without revision, restored original view and traffic.
+PASS second unmatched master from same binary blocked full coverage, existing sites retained without revision.
+PASS online=True privateIPv4 selected, opposite or missing ListenAddress read-only
+PASS privateIPv4 conflict 409 replayed after release, configuration and workers unchanged
+PASS privateIPv4 opposite-family listener on alternate port blocked online edits, six routes unchanged, grant restored
+PASS TLS wrong pin, excessive key access and mismatched key denied, identical key replacement invalidated review
+PASS no-policy read-only, stale config conflict and changed binary pin denied
+PASS online=True joint consent revoked, single offers retained, stale preview 409 and apply 403 replayed after consent restored
+PASS peer initial, six direct private TLS routes, pinned leaves and bodies
+PASS private TLS initial, two exact listeners, peer=True
+PASS online worker replacement and HTTP response drift both invalidated review
+PASS live rollback 20e6c2c0-4dd8-465b-99d7-bb4e186b228e kind=serverName+listenPort master=7524 worker=6648/639343067896339874->6400/639343067996486945 candidate probe false, original bytes, ACL and all routes restored, replay unchanged
+PASS online serverName 3e80c28a-9123-4c7d-9500-74270039cee9 master=7524 worker=6400/639343067996486945->8968/639343068048790705 six routes, replay, ACL and exact configuration
+PASS online listenPort 0bea969f-7c4e-4f6d-9a94-e4dd0356b1ed master=7524 worker=8968/639343068048790705->7560/639343068098140560 six routes, replay, ACL and exact configuration
+PASS online serverName+listenPort ea663c06-13d1-4c5f-b274-3a8da2fbe9e0 master=7524 worker=7560/639343068098140560->9388/639343068149150663 six routes, replay, ACL and exact configuration
+PASS online serverName+listenPort 81932c81-c280-46f6-9b99-1af90cdf8663 master=7524 worker=9388/639343068149150663->1788/639343068188803804 six routes, replay, ACL and exact configuration
+PASS peer moved, six direct private TLS routes, pinned leaves and bodies
+PASS private TLS moved, two exact listeners, peer=True
+PASS joint name and port changes both directions in one review per publication
+PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit
+PASS absent grant, duplicate pin, wrong slot, field, path and swapped inactive key denied without reload
+PASS online certificate 03a3e30f-5c26-47b5-a808-677c4c994418 master=7524 worker=1788/639343068188803804->2644/639343068260794407 six routes, replay, ACL and exact configuration
+PASS peer alternate, six direct private TLS routes, pinned leaves and bodies
+PASS private TLS alternate, two exact listeners, peer=True
+PASS online certificate 9896eeee-3a3b-4fa1-b4ef-f49e947adf49 master=7524 worker=2644/639343068260794407->9692/639343068305244917 six routes, replay, ACL and exact configuration
+PASS peer restored, six direct private TLS routes, pinned leaves and bodies
+PASS private TLS restored, two exact listeners, peer=True
+PASS primary to alternate to primary, six pinned SNI handshakes after each switch
+PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.
+PASS online=False privateIPv4 selected, opposite or missing ListenAddress read-only
+PASS no-policy read-only, stale config conflict and changed binary pin denied
+PASS online=False joint consent revoked, single offers retained, stale preview 409 and apply 403 replayed after consent restored
+PASS Windows diskVerified serverName 5f02cd1d-9851-495f-b4e1-50d456a3179d replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort b0ef08cc-825b-4931-9567-0dd1c7caf0d2 replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName+listenPort 08e19b8f-f202-406c-b593-8c077284d933 replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName+listenPort 17a1c5a4-c849-4a21-a682-2fdffe9e9627 replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort 061b33fb-009f-4ac6-a697-f7fe14e63ed5 replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName edaf0a4d-068a-471a-bede-0ac8f54a914e replay, readback, exact bytes, ACL and stopped service
+PASS independent test Nginx stopped and removed, inventory empty again.
+PASS removed temporary Windows account and profile
+PASS WindowsSystem native private Nginx acceptance

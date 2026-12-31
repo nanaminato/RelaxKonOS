@@ -1327,3 +1327,6 @@ p2-970-checks.txt -text whitespace=cr-at-eol
 p2-970-private.txt -text whitespace=cr-at-eol
 p2-970-ula.txt -text whitespace=cr-at-eol
 p2-970-fault-ula.txt -text whitespace=cr-at-eol
+p2-971-peer.txt -text whitespace=cr-at-eol
+p2-971-ipv6.txt -text whitespace=cr-at-eol
+p2-971-retry.txt -text whitespace=cr-at-eol
