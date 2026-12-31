@@ -13,11 +13,12 @@ using RelaxKonOS.Server.UserExecution;
 
 namespace RelaxKonOS.Server.Startup;
 
-// Linux system standby. Only the configured status read and event projection are registered.
+// System standby. Only the configured status read and event projection are registered.
 internal static class TunnelWatchHost
 {
     internal static async Task<int> RunAsync()
     {
+        if (OperatingSystem.IsWindows()) return await WindowsTunnelWatchService.RunAsync();
         if (!OperatingSystem.IsLinux()) return 64;
         var builder = Host.CreateApplicationBuilder();
         var config = builder.Configuration;
@@ -42,6 +43,12 @@ internal static class TunnelWatchHost
         var reader = new PinnedDirectoryReader([directory]);
         reader.VerifySharedFile(path, owner.SafeFileHandle, reader.IdentifySharedFile(path));
 
+        return await RunHostAsync(builder, options, mode, storage, helper, id);
+    }
+
+    internal static async Task<int> RunHostAsync(HostApplicationBuilder builder, EventAlertsOptions options,
+        ServerModeResolver mode, StorageOptions storage, PrivilegedHelperOptions helper, Guid id)
+    {
         // Login observations contain only catalog values. Keep audit credentials out of this host.
         builder.Services.AddSingleton<Observability.IObservabilitySanitizer>(
             new Observability.ObservabilitySanitizer(new() { InstanceId = id.ToString() }));
@@ -61,7 +68,10 @@ internal static class TunnelWatchHost
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<FrpcAccessStore>();
             builder.Services.AddSingleton(helper);
-            builder.Services.AddSingleton<IPrivilegedOperationTransport, UnixSocketPrivilegedOperationTransport>();
+            if (OperatingSystem.IsWindows())
+                builder.Services.AddSingleton<IPrivilegedOperationTransport, WindowsNamedPipePrivilegedOperationTransport>();
+            else
+                builder.Services.AddSingleton<IPrivilegedOperationTransport, UnixSocketPrivilegedOperationTransport>();
             builder.Services.AddSingleton<ManagedRuntimeOperations>();
             builder.Services.AddSingleton<Ownership>();
             builder.Services.AddHostedService<TunnelAvailabilityMonitor>();
@@ -86,7 +96,7 @@ internal static class TunnelWatchHost
                     lease.Dispose();
                     return null;
                 }
-                stamp = generations.Observe(root);
+                stamp = OperatingSystem.IsWindows() ? generations.ObserveWindows(root, lease) : generations.Observe(root);
                 return lease;
             }
             catch

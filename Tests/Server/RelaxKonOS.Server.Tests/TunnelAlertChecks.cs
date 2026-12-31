@@ -23,8 +23,55 @@ internal static class TunnelAlertChecks
         }
     }
 
+    private static void CheckWindowsSettings(string root)
+    {
+        var data = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Server:Mode"] = "system",
+            ["PrivilegedHelper:UserExecutionBackend"] = "disabled",
+            ["Observability:InstanceId"] = Guid.NewGuid().ToString(),
+            ["Storage:Provider"] = "sqlite",
+            ["Storage:DatabasePath"] = Path.Combine(data, "relaxkonos.db")
+        }).Build();
+        bool Valid() => WindowsTunnelWatchService.ValidConfiguration(root, config);
+        TestAssert.Assert(Valid(), "Unconfigured standby should be idle.");
+        config["EventAlerts:TunnelServiceId"] = Guid.NewGuid().ToString();
+        TestAssert.Assert(!Valid(), "Missing definition allowed.");
+        config["EventAlerts:TunnelDefinitionId"] = Guid.NewGuid().ToString();
+        TestAssert.Assert(!Valid(), "Missing private channel allowed.");
+        config["PrivilegedHelper:SharedSecret"] = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
+        config["PrivilegedHelper:PipeName"] = "relaxkonos-privileged-helper-tunnel-watch";
+        TestAssert.Assert(Valid(), "Configured standby rejected.");
+        foreach (var (key, value) in new Dictionary<string, string>
+        {
+            ["PrivilegedHelper:PipeName"] = "relaxkonos-privileged-helper",
+            ["PrivilegedHelper:SharedSecret"] = "AA==",
+            ["PrivilegedHelper:UserExecutionBackend"] = "helper",
+            ["Server:Mode"] = "user",
+            ["EventAlerts:TunnelSampleSeconds"] = "4",
+            ["EventAlerts:TunnelServiceId"] = Guid.Empty.ToString(),
+            ["EventAlerts:DatabasePath"] = "data/other.db",
+            ["Storage:DatabasePath"] = Path.Combine(root, "other.db"),
+            ["Jwt:Secret"] = "unnecessary"
+        })
+        {
+            var previous = config[key];
+            config[key] = value;
+            TestAssert.Assert(!Valid(), "Unsafe Windows standby setting admitted: " + key);
+            config[key] = previous;
+        }
+        Console.WriteLine("PASS Windows tunnel standby rejects interactive startup, foreign storage and elevated channels.");
+    }
+
     internal static async Task RunAsync(string root, ObservabilitySanitizer sanitizer)
     {
+        if (OperatingSystem.IsWindows())
+        {
+            TestAssert.Assert(await TunnelWatchHost.RunAsync() == 64,
+                "Interactive caller became the tunnel service.");
+            CheckWindowsSettings(Directory.CreateDirectory(Path.Combine(root, "windows-watch")).FullName);
+        }
         var id = Guid.NewGuid();
         var profile = new TunnelServerProfile { Id = Guid.NewGuid(), UserId = "private-owner", Name = "private-name",
             RuntimeMode = TunnelRuntimeMode.Managed, Revision = 1, AuthKind = TunnelAuthKind.Token };
@@ -93,7 +140,7 @@ internal static class TunnelAlertChecks
         await Sample(down with { StartedAt = up.StartedAt!.Value.AddSeconds(1) }, 2);
         await Check(0);
 
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
         {
             // The last failure is in flight when a new Core takes ownership.
             // Launch real module stores at identical revisions while the Helper is pending.
@@ -116,9 +163,10 @@ internal static class TunnelAlertChecks
             transport.DuringRead = () =>
             {
                 using (var first = new ModuleManagementStore(config, host)) { }
-                TestAssert.Assert(Directory.EnumerateFiles("/proc/self/fd").Any(path =>
-                    new FileInfo(path).LinkTarget == state + " (deleted)"),
-                    "The replaced module state could be recycled during the status request.");
+                if (OperatingSystem.IsLinux())
+                    TestAssert.Assert(Directory.EnumerateFiles("/proc/self/fd").Any(path =>
+                        new FileInfo(path).LinkTarget == state + " (deleted)"),
+                        "The replaced module state could be recycled during the status request.");
                 using var second = new ModuleManagementStore(config, host);
                 switched = true;
                 return Task.CompletedTask;

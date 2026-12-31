@@ -9,6 +9,18 @@ internal sealed class OfflineGeneration : IDisposable
 {
     private IDisposable? _pin;
     private string? _stamp;
+    private object? _windowsToken;
+
+    internal object ObserveWindows(string root, ModuleManagementStore.OfflineOwnership lease)
+    {
+        var data = ModuleManagementStore.DataDirectory(root);
+        var reader = new PinnedDirectoryReader([data]);
+        var stamp = lease.WindowsGeneration().ToString("N") +
+            reader.IdentifySharedFile(Path.Combine(data, "module-management", "state.json"));
+        if (_windowsToken != null && stamp == _stamp) return _windowsToken;
+        _stamp = stamp;
+        return _windowsToken = new object();
+    }
 
     internal object Observe(string root)
     {

@@ -74,6 +74,16 @@ internal sealed partial class ModuleManagementStore
         internal Document State { get; } = state;
         internal string Contents { get; } = contents;
 
+        internal Guid WindowsGeneration()
+        {
+            if (!OperatingSystem.IsWindows() || stream.Length != 16) throw new InvalidDataException();
+            Span<byte> bytes = stackalloc byte[16];
+            stream.Position = 0;
+            stream.ReadExactly(bytes);
+            var id = new Guid(bytes);
+            return id != Guid.Empty ? id : throw new InvalidDataException();
+        }
+
         internal bool AllowsExecution(IConfiguration configuration, string moduleId)
         {
             ObjectDisposedException.ThrowIf(!stream.CanRead, this);

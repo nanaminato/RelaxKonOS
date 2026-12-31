@@ -60,7 +60,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
     internal ModuleManagementStore(IConfiguration configuration, string contentRoot,
         IReadOnlyList<IServerModule>? installedModules = null) : this(configuration, contentRoot, true, installedModules: installedModules) { }
 
-    // The standby relinquishes ownership between samples. Let Linux Core ride
+    // The standby relinquishes ownership between samples. Let Core ride
     // through a bounded sample without changing maintenance commands to waiters.
     private static FileStream OpenHostLock(string path, bool starting)
     {
@@ -68,8 +68,9 @@ internal sealed partial class ModuleManagementStore : IDisposable
         while (true)
         {
             try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException e) when (starting && OperatingSystem.IsLinux() && e.HResult == 11 &&
-                                        Environment.TickCount64 < deadline)
+            catch (IOException e) when (starting && Environment.TickCount64 < deadline &&
+                (OperatingSystem.IsLinux() && e.HResult == 11 ||
+                 OperatingSystem.IsWindows() && (e.HResult & 0xffff) == 32))
             {
                 Thread.Sleep(50);
             }
@@ -124,9 +125,22 @@ internal sealed partial class ModuleManagementStore : IDisposable
             if (initializePermissions) File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
         _path = Path.Combine(directory, "state.json");
-        _hostLock = OpenHostLock(Path.Combine(directory, "host.lock"), recoverPackages);
+        var hostLock = OpenHostLock(Path.Combine(directory, "host.lock"), recoverPackages);
+        _hostLock = hostLock;
         try
         {
+            if (OperatingSystem.IsWindows() && initializePermissions)
+            {
+                // Windows cannot replace state.json while a standby pins it. Instead
+                // publish a fresh process generation under the exclusive host lock.
+                var data = DataDirectory(contentRoot);
+                var path = Path.Combine(data, "module-management", "host.lock");
+                var reader = new Files.PinnedDirectoryReader([data]);
+                reader.VerifySharedFile(path, hostLock.SafeFileHandle, reader.IdentifySharedFile(path));
+                hostLock.Write(Guid.ParseExact(ProcessGeneration, "N").ToByteArray());
+                hostLock.SetLength(16);
+                hostLock.Flush(true);
+            }
             if (recoverPackages)
             {
                 ModulePackageStartupGuard.Begin(contentRoot, configuration, ProcessGeneration);
