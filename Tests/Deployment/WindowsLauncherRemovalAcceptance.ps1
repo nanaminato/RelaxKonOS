@@ -98,4 +98,27 @@ foreach ($policyName in 'retain','delete') {
     } elseif ($report.installationId -or $report.result.installationId -or (Test-Path -LiteralPath $data) -or
               (Test-Path -LiteralPath $components)) { throw 'Incomplete cleanup.' }
     "PASS WindowsSystem $policyName installed engine removal, terminal event and independent journal query matched disk"
+    # The installed engine has already been removed. Reuse this ID across
+    # invalid, conflicting and byte-identical submissions by independent hosts.
+    $requestFile = Join-Path $work 'request.json'
+    $originalRequest = [IO.File]::ReadAllText($requestFile)
+    $receipt = & $executable @run -QueryOperationId $operation
+    if ($LASTEXITCODE -or !$receipt) { throw 'Missing original receipt.' }
+    $opposite = if ($policyName -eq 'retain') { 'delete' } else { 'retain' }
+    foreach ($change in 'bogus',$opposite) {
+        $request.options.retention = $change
+        [IO.File]::WriteAllText($requestFile, ($request | ConvertTo-Json -Depth 5 -Compress))
+        $expected = if ($change -eq 'bogus') { 'invalid_request' } else { 'idempotency_conflict' }
+        $rejected = & $executable @run | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 2 -or $rejected.operationId -cne $operation -or
+            $rejected.problemCode -cne "server-deployment.$expected") { throw "Expected $expected." }
+    }
+    [IO.File]::WriteAllText($requestFile, $originalRequest)
+    $replay = @(& $executable @run)
+    if ($LASTEXITCODE -or $replay.Count -ne 1 -or $replay[0] -cne $receipt) { throw 'Replay changed the receipt.' }
+    $after = & $executable @run -QueryOperationId $operation
+    if ($LASTEXITCODE -or $after -cne $receipt -or (Test-Path -LiteralPath $stateFile) -ne ($policyName -eq 'retain')) {
+        throw 'Policy change or replay modified the original removal outcome.'
+    }
+    "PASS WindowsSystem $policyName invalid and opposite policies rejected, identical replay and independent query"
 }
