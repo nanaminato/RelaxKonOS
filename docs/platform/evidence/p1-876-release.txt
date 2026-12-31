@@ -1,0 +1,22 @@
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+PASS Guardian subscription reply did not replace a push received during subscription.
+PASS Guardian switch during token acquisition stopped the old stream before token completion.
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+PASS Guardian subscription reply did not replace a push received during subscription.
+PASS Guardian switch during token acquisition stopped the old stream before token completion.
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+PASS Guardian subscription reply did not replace a push received during subscription.
+PASS Guardian switch during token acquisition stopped the old stream before token completion.
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+PASS Guardian subscription reply did not replace a push received during subscription.
+PASS Guardian switch during token acquisition stopped the old stream before token completion.
+Guardian application workspace and editor checks passed.
+PASS Guardian administrator approval dismissed after switching away and back.
+PASS Guardian workspace and log windows closed and late picker result discarded after account switch.
+Guardian host interaction access checks passed.
+PASS Guardian account switch discarded a late restore receipt and server switch cancelled backup and log streaming.
+Guardian SDK permission and lifetime checks passed.
