@@ -440,6 +440,54 @@ with sqlite3.connect('file:/opt/server/data/identity.db?mode=rw', uri=True) as d
             expect(0, 2)
             check('expired FRPC binding suppressed offline connection failures across four sample periods')
             replace_test_expiry(expired, expiry)
+            if tablet_tls is None:
+                import fcntl
+                # Hold the event writer until this exact worker is projecting a real
+                # disconnect. Keep the identity database independently writable.
+                def blocked_transition(expire_during_write):
+                    writer = sqlite3.connect((server/'data/event-alerts.db').as_uri() + '?mode=rw', uri=True)
+                    try:
+                        writer.execute('BEGIN IMMEDIATE')
+                        with (server/'data/module-management/host.lock').open('r+b') as lease:
+                            inode = os.fstat(lease.fileno())
+                            key = f'{os.major(inode.st_dev):02x}:{os.minor(inode.st_dev):02x}:{inode.st_ino}'
+                            deadline = time.monotonic() + 35
+                            started = None
+                            released = False
+                            while True:
+                                now = time.monotonic()
+                                assert now < deadline, 'no blocked FRPC projection'
+                                held = any(row.split()[1:6] == ['FLOCK', 'ADVISORY', 'WRITE', str(first), key]
+                                           for row in Path('/proc/locks').read_text().splitlines())
+                                if held:
+                                    if started is None:
+                                        started = now
+                                    assert now - started < 2, 'FRPC standby held ownership past deadline'
+                                    if expire_during_write and not released and now - started > .3:
+                                        replace_test_expiry(expiry, expired)
+                                        writer.rollback()
+                                        released = True
+                                        assert time.monotonic() - started < .85
+                                elif started is not None:
+                                    if released or now - started > .65:
+                                        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                                        elapsed = time.monotonic() - started
+                                        assert elapsed < 2 and released == expire_during_write
+                                        assert writer.in_transaction != released
+                                        assert processes[0].poll() is not None and int(state(watch, 'MainPID')) == first
+                                        expect(0, 2)
+                                        return elapsed
+                                    started = None
+                                time.sleep(.025)
+                    finally:
+                        writer.rollback()
+                        writer.close()
+
+                duration = blocked_transition(False)
+                check(f'FRPC standby released host lock after {duration:.3f}s with event writer still active, no alert')
+                duration = blocked_transition(True)
+                check(f'FRPC grant expired during event writer wait, standby returned after {duration:.3f}s without alert')
+                replace_test_expiry(expired, expiry)
         expect(1)
         if offline:
             assert processes[0].poll() is not None and processes[1].poll() is None
