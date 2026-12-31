@@ -668,7 +668,7 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 ### 订阅、Guardian 与部署定义的密文跨端恢复
 
-在可信测试局域网使用两套临时 ASP.NET Core 服务。先从仓库根目录执行 `dotnet build Tests/Server/RelaxKonOS.Server.Tests`，再从 Android 项目使用 PowerShell 7 执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind subscription -Device <序列号> -ServerAddress <开发机私网IPv4>`。设备须已安装上述独立 APK、解锁并通过 wlan0 获得唯一的私网 IPv4。ADB 仅启动测试并读取设备地址，文件导出和恢复直接访问开发机的两个临时 HTTP 端口。脚本不修改防火墙。
+在可信测试局域网使用两套临时 ASP.NET Core 服务。应用和测试 APK 构建时同时启用 `-PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true`。测试驱动通过标准输入把本轮授权、应用 ID 和两个端口写入隔离包的私有目录，传给测试运行器的只有随机文件名。用例读后立即删除，驱动在退出时再次清理该文件。先从仓库根目录执行 `dotnet build Tests/Server/RelaxKonOS.Server.Tests`，再从 Android 项目使用 PowerShell 7 执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind subscription -Device <序列号> -ServerAddress <开发机私网IPv4>`。设备须已安装上述独立 APK、解锁并通过 wlan0 获得唯一的私网 IPv4。ADB 负责核对设备、交接临时测试参数和启动用例。文件导出和恢复直接访问开发机的两个临时 HTTP 端口。脚本不修改防火墙。
 
 两套实例共用一次性业务恢复密钥、宿主和主体标识。订阅使用独立数据库与 Data Protection 密钥环。服务只接受目标平板 IP 和本次测试标识。登录与列表使用模拟数据，导出和恢复走实际客户端 HTTP 调用、服务端处理器和业务状态加密。只用合成数据和测试身份，不要提供真实凭据或订阅地址。
 

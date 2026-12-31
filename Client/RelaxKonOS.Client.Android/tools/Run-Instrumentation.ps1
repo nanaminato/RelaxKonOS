@@ -27,6 +27,7 @@ function Invoke-CheckedAdb {
 }
 
 $originalIme = $null
+$recoveryInput = $null
 try {
     if ($ShowSoftwareKeyboard) {
         $originalIme = Invoke-CheckedAdb -Arguments @('shell', 'settings', 'get', 'secure', 'show_ime_with_hard_keyboard')
@@ -51,7 +52,13 @@ try {
         )) {
             throw 'Recovery endpoints require an isolated recovery picker test.'
         }
-        $extras = @('-e', 'recoveryReview', $RecoveryReview)
+        # Keep the one-use test grant out of adb and instrumentation command lines.
+        $name = 'review-' + [Guid]::NewGuid().ToString('N')
+        $null = Invoke-CheckedAdb -Arguments @('shell', 'run-as', $package, 'mkdir', '-p', 'no_backup')
+        $recoveryInput = "no_backup/$name"
+        $RecoveryReview | & $AdbPath -s $Device shell -T run-as $package "sh -c 'umask 077; cat > $recoveryInput'"
+        if ($LASTEXITCODE) { throw 'Could not stage isolated recovery input.' }
+        $extras = @('-e', 'recoveryInput', $name)
     }
     & $AdbPath -s $Device shell am instrument -w -r -e class $Classes @extras `
         "$package.test/$Runner" 2>&1 | ForEach-Object {
@@ -72,6 +79,9 @@ try {
     }
 }
 finally {
+    if ($null -ne $recoveryInput) {
+        $null = Invoke-CheckedAdb -Arguments @('shell', 'run-as', $package, 'rm', '-f', $recoveryInput)
+    }
     if ($null -ne $originalIme -and $originalIme -in @('0', '1', 'null')) {
         if ($originalIme -eq 'null') {
             $null = Invoke-CheckedAdb -Arguments @('shell', 'settings', 'delete', 'secure', 'show_ime_with_hard_keyboard')

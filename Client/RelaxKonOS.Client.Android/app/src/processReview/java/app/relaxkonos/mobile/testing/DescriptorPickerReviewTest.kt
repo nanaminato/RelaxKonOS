@@ -180,8 +180,13 @@ class DescriptorPickerReviewTest {
         ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
         AuthTokens("test-access", "test-refresh", null, null), controller = controller, workspaceId = UUID.randomUUID().toString()))
 
-    private fun reviewRoute() =
-        InstrumentationRegistry.getArguments().getString("recoveryReview")?.split(',')?.also {
+    private fun reviewRoute(): List<String>? {
+        val name = InstrumentationRegistry.getArguments().getString("recoveryInput") ?: return null
+        require(name.matches(Regex("review-[a-f0-9]{32}")))
+        require(instrumentation.targetContext.packageName == "app.relaxkonos.mobile.statelesscheck")
+        val input = java.io.File(instrumentation.targetContext.noBackupFilesDir, name)
+        val route = try { input.readText().trim() } finally { check(input.delete()) }
+        return route.split(',').also {
             require(it.size == 5 && UUID.fromString(it[0]).toString() == it[0])
             require(it[1].toInt() in 1024..65535 && it[2].toInt() in 1024..65535 && it[1] != it[2])
             require(it[3].matches(Regex("[0-9a-f]{32}")))
@@ -190,6 +195,7 @@ class DescriptorPickerReviewTest {
             require(octets[0] == 10 || octets[0] == 172 && octets[1] in 16..31 ||
                 octets[0] == 192 && octets[1] == 168)
         }
+    }
 
     @Test fun guardianRequiresSelectionAndStoppedReadback() {
         val restores = AtomicInteger()
