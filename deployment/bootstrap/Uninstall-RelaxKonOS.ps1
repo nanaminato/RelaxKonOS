@@ -1209,14 +1209,22 @@ function Remove-PlatformData {
 }
 
 function Read-PlanLine($Process,
-    [ValidateSet('plan','action','component-approval','removal-approval','receipt')][string] $Phase,
+    [ValidateSet('plan','action','component-approval','removal-approval','receipt','end')][string] $Phase,
     [int] $Timeout = 30000) {
     # Never include response text or target IDs in an error. A line can carry a retry grant.
     try {
-        $read = $Process.StandardOutput.ReadLineAsync()
+        if ($Phase -eq 'end') {
+            # A descendant can inherit the output pipe after the coordinator exits.
+            # Read only one character to reject trailing data without waiting for an unbounded drain.
+            $read = $Process.StandardOutput.ReadAsync([char[]]::new(1), 0, 1)
+        } else { $read = $Process.StandardOutput.ReadLineAsync() }
         $ready = $read.Wait($Timeout)
     } catch { throw "Uninstall coordinator read failed ($Phase)." }
     if (-not $ready) { throw "Uninstall coordinator timed out ($Phase)." }
+    if ($Phase -eq 'end') {
+        if ($read.Result -ne 0) { throw 'Unexpected output after uninstall receipt.' }
+        return
+    }
     $line = $read.Result
     if ($null -eq $line) { throw "Uninstall coordinator closed output ($Phase)." }
     if (-not $line.Length) { throw "Uninstall coordinator returned an empty line ($Phase)." }
@@ -1358,6 +1366,7 @@ function Invoke-RemovalPlan($Process) {
         }
         if ($line -cne $step) { throw 'Unexpected uninstall action.' }
         $reply = "$step ok"
+        $awaitingApproval = $false
         try {
             switch ($step) {
                 'freeze' {
@@ -1376,8 +1385,12 @@ function Invoke-RemovalPlan($Process) {
                 'components' {
                     Assert-MaintenanceScope
                     if ($RemoveData) {
+                        $awaitingApproval = $true
                         $Process.StandardInput.WriteLine("$step ready")
-                        if ((Read-PlanLine $Process 'component-approval') -cne "$step approved") { throw 'Platform purge safety changed.' }
+                        $decision = Read-PlanLine $Process 'component-approval'
+                        if ($decision -cnotin "$step approved","$step denied") { throw 'Unexpected uninstall decision.' }
+                        $awaitingApproval = $false
+                        if ($decision -ceq "$step denied") { throw 'Platform purge safety changed.' }
                         Assert-MaintenanceScope
                     }
                     $confirmation = Invoke-ManagedComponentCleanup
@@ -1386,8 +1399,12 @@ function Invoke-RemovalPlan($Process) {
                 default {
                     Assert-RemovalScope $step
                     if ($RemoveData) {
+                        $awaitingApproval = $true
                         $Process.StandardInput.WriteLine("$step ready")
-                        if ((Read-PlanLine $Process 'removal-approval') -cne "$step approved") { throw 'Platform purge safety changed.' }
+                        $decision = Read-PlanLine $Process 'removal-approval'
+                        if ($decision -cnotin "$step approved","$step denied") { throw 'Unexpected uninstall decision.' }
+                        $awaitingApproval = $false
+                        if ($decision -ceq "$step denied") { throw 'Platform purge safety changed.' }
                         # A subsequent failure cannot undo the approval already received.
                         if ($step -ceq 'data') { $dataApproved = $true }
                         Assert-RemovalScope $step
@@ -1403,6 +1420,9 @@ function Invoke-RemovalPlan($Process) {
                 }
             }
         } catch {
+            # A lost decision leaves the pipe out of sync. Never send a reply or
+            # issue a second read while the first one may still be outstanding.
+            if ($awaitingApproval) { throw }
             $failure = $_
             $reply = "$step failed"
         }
@@ -1414,7 +1434,8 @@ function Invoke-RemovalPlan($Process) {
     $Process.StandardInput.Close()
     $expectedCode = if ($failure) { 66 } else { 0 }
     if (-not $line.StartsWith('receipt ') -or -not $Process.WaitForExit(30000) -or
-        $Process.ExitCode -ne $expectedCode -or $Process.StandardOutput.ReadToEnd().Length) { throw 'Missing final uninstall receipt.' }
+        $Process.ExitCode -ne $expectedCode) { throw 'Missing final uninstall receipt.' }
+    Read-PlanLine $Process 'end'
     $receipt = $line.Substring(8) | ConvertFrom-Json
     Assert-PlanReceipt $receipt $plan $steps $completed -DataApproved:$dataApproved -Resumed:([bool]$ResumePlan -and $componentBatch -cne 'none')
     $firstProgram = if ($choice -eq 'remove') { 'guardian' } else { 'programs' }

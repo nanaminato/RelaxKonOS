@@ -31,3 +31,69 @@ try {
     if ((Read-PlanLine @{StandardOutput=$reader} receipt) -cne $line) { throw 'Boundary line lost.' }
 } finally { $reader.Dispose() }
 Write-Output "PASS PowerShell $($PSVersionTable.PSVersion) coordinator timeout, fault, EOF, blank, long and limit"
+
+# Require real EOF. Simulate an inherited writer with a task that never completes.
+$writer = [Threading.Tasks.TaskCompletionSource[int]]::new()
+$pending = [pscustomobject]@{ ReadTask=$writer.Task }
+$pending | Add-Member ScriptMethod ReadAsync { return $this.ReadTask }
+try { Read-PlanLine @{StandardOutput=$pending} end 5; throw 'Accepted an open writer.' }
+catch { if ($_.Exception.Message -cne 'Uninstall coordinator timed out (end).') { throw } }
+$writer.SetResult(0)
+Read-PlanLine @{StandardOutput=$pending} end 5
+foreach ($extra in @("x", [Environment]::NewLine)) {
+    $reader = [IO.StringReader]::new($extra)
+    try { Read-PlanLine @{StandardOutput=$reader} end 100; throw 'Accepted trailing output.' }
+    catch { if ($_.Exception.Message -cne 'Unexpected output after uninstall receipt.') { throw } }
+    finally { $reader.Dispose() }
+}
+Write-Output 'PASS open output timed out, EOF accepted, trailing text and blank lines rejected'
+
+# Run the production driver against in-memory pipes. No platform mutation is allowed.
+$invoke = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $node.Name -eq 'Invoke-RemovalPlan'}, $false)
+. ([scriptblock]::Create($invoke.Extent.Text))
+function Clear-RetryGrant {}
+function Stop-PlatformWrites {}
+function Get-RemovalRevision { return $revision }
+function Assert-IndependentRemoval {}
+function Assert-RemovalScope {}
+function Assert-MaintenanceScope {}
+function Remove-PlatformPrograms { throw 'Unexpected program removal.' }
+function Invoke-ManagedComponentCleanup { throw 'Unexpected component cleanup.' }
+function Save-RetryGrant { throw 'Unexpected retry grant.' }
+$revision = 'b' * 64
+$choice = 'absent'
+$Mode = 'windowsSystem'
+$retention = 'delete'
+$RemoveData = $retryEligible = $true
+$businessTargets = @()
+foreach ($case in @('components','programs')) {
+    $componentBatch = if ($case -eq 'components') { 'mihomo' } else { 'none' }
+    $phase = if ($case -eq 'components') { 'component-approval' } else { 'removal-approval' }
+    $plan = @{planId='uplan-' + ('a' * 32); revision=$revision; retention=$retention
+        guardian=$choice; components=$componentBatch; businessTargets=@()} | ConvertTo-Json -Compress
+    foreach ($decision in 'closed','wrong','denied') {
+        $lines = @("plan $plan",'freeze','revision','independence',$case)
+        if ($decision -eq 'wrong') { $lines += 'data approved' }
+        if ($decision -eq 'denied') { $lines += "$case denied" }
+        $reader = [IO.StringReader]::new(($lines -join [Environment]::NewLine))
+        $sink = [IO.StringWriter]::new()
+        try {
+            $message = ''
+            try { Invoke-RemovalPlan @{StandardOutput=$reader; StandardInput=$sink} }
+            catch { $message = $_.Exception.Message }
+            $expected = @('freeze ok',"revision $revision",'independence ok',"$case ready")
+            $reason = "Uninstall coordinator closed output ($phase)."
+            if ($decision -eq 'wrong') { $reason = 'Unexpected uninstall decision.' }
+            if ($decision -eq 'denied') {
+                # A real refusal is acknowledged and the engine waits for its failure receipt.
+                $expected += "$case failed"
+                $reason = 'Uninstall coordinator closed output (receipt).'
+            }
+            if ($message -cne $reason -or $sink.ToString().TrimEnd() -cne ($expected -join [Environment]::NewLine)) {
+                throw "Wrong state after $case decision $decision."
+            }
+        } finally { $reader.Dispose(); $sink.Dispose() }
+    }
+    Write-Output "PASS $case stops on lost or mismatched approval, explicit denial alone acknowledged"
+}
