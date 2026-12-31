@@ -1291,3 +1291,6 @@ p5-951-scope.txt -text whitespace=cr-at-eol
 p5-952-scope.txt -text whitespace=cr-at-eol
 p5-951b-cold.txt -text whitespace=cr-at-eol
 p5-952-cold.txt -text whitespace=cr-at-eol
+p5-951-launchers.txt -text whitespace=cr-at-eol
+p5-953-inventory.txt -text whitespace=cr-at-eol
+p5-953-system.txt -text whitespace=cr-at-eol

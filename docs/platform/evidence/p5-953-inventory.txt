@@ -1,0 +1,6 @@
+PASS Windows and Linux release inventory checks
+.............
+----------------------------------------------------------------------
+Ran 13 tests in 4.416s
+
+OK
