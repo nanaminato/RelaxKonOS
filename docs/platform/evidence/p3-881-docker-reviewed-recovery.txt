@@ -1,0 +1,4 @@
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.

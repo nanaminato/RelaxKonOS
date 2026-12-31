@@ -1,0 +1,22 @@
+PASS: accepted background work protects its exact module generation after the request lease ends
+PASS: an old module instance cannot acquire work protection for a replacement generation
+PASS: host stop cancels background work and waits for its cleanup without disposing its runtime underneath it
+PASS: runtime teardown follows completed background cleanup
+PASS: Git command cancellation waits for the real child process to exit before returning
+PASS: the actual Git runtime refuses memory release when its build ledger cannot be read
+PASS: Git reopens queued/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/True in two new processes without replay or changing its original receipt
+PASS: Git reopens running/unknown in two new processes without replay or changing its original receipt
+PASS: Git credential review binds owner, workspace, device, session, target, expiry and original ledger
+PASS: Git credential removal rechecks control after staging without publishing a receipt on revocation
+PASS: Git revalidates ledger bytes after the final authority check
+PASS: Git credential removal refuses external ledger changes without overwriting them
+PASS: Git blocks deletion of a credential held by an active ref lookup
+PASS: Git deletes exactly one credential, returns the original receipt on retry and isolates other owners
+PASS: Git atomic removal receipt survives later writes and module release without deleting a replacement
+PASS: Git history removal binds owner, record, data category and ledger and refuses staged revocation
+PASS: Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS: Git history receipt survives module release
+PASS: Git rejects retired build keys before preflight without dispatching again
+PASS: Git rejects duplicate retired build keys
