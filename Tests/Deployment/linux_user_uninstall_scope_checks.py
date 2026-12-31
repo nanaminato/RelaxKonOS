@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+from linux_purge_sqlite_probe import seed
+
 ENGINE = Path(__file__).resolve().parents[2] / "deployment/user/relaxkon"
 
 
@@ -187,15 +189,23 @@ exec /usr/bin/python3 "$@"
     def test_read_process_start_with_no_tools_or_simple_name_assumptions(self):
         # The kernel can include ')' and whitespace in comm. Exercise the exact shipped
         # function with an empty PATH and compare it with an independent proc read.
-        import shutil
-        executable = self.home / "wait )\n ) test"
-        shutil.copy('/bin/sleep', executable)
+        name = "wait )\n ) test"
         source = ENGINE.read_text()
         parser = source[source.index("process_start_time() {"):source.index("record_process() {")]
-        with subprocess.Popen([executable, "15"]) as process:
+        # A renamed system utility may exit before the observation. Set comm
+        # explicitly, then hold the process on a pipe until the read finishes.
+        worker = """
+import ctypes, os, sys
+assert ctypes.CDLL(None).prctl(15, os.fsencode(sys.argv[1]), 0, 0, 0) == 0  # PR_SET_NAME
+print("ready", flush=True)
+sys.stdin.buffer.read(1)
+"""
+        with subprocess.Popen([sys.executable, "-I", "-c", worker, name],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as process:
             try:
+                self.assertEqual(process.stdout.readline(), b"ready\n")
                 info = Path(f"/proc/{process.pid}/stat").read_bytes()
-                self.assertIn(executable.name.encode(), info)
+                self.assertIn(name.encode(), info)
                 expected = info.rsplit(b') ', 1)[1].split()[19]
                 result = subprocess.run(['/bin/bash', '-eu', '-c', parser + 'process_start_time "$1"',
                                          'check', str(process.pid)], env={'PATH': str(self.home / 'empty')},
@@ -443,6 +453,60 @@ exec /usr/bin/python3 "$@"
         self.assertEqual(main.read_bytes(), b"original")
         self.assertEqual((server / "event-alerts.db").read_bytes(), b"events")
         return server, self.record.with_name(".purge-sqlite")
+
+    def test_active_sqlite_writer_refuses_purge(self):
+        folder = self.home / "state/server"
+        seed(folder)
+        db = sqlite3.connect(folder / "security-audit.db")
+        try:
+            db.execute("INSERT INTO witness VALUES(17)")
+            result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                    capture_output=True, env=self.env, timeout=20)
+            self.assertEqual(result.returncode, 66, result.stderr)
+            self.assertTrue((folder / "relaxkonos.db").exists())
+            self.assertFalse(self.record.with_name(".purge-sqlite").exists())
+            saved = json.loads(self.record.read_bytes())
+            self.assertFalse(saved["installed"])
+            self.assertIsNone(saved["purgeDatabaseSha256"])
+            db.commit()
+        finally:
+            db.close()
+        with sqlite3.connect(folder / "security-audit.db") as check:
+            self.assertEqual(check.execute("SELECT * FROM witness").fetchall(), [(17,)])
+        self.check_reinstall(restored=True)
+
+    def test_late_sqlite_writer_blocked_until_removal(self):
+        seed(self.home / "state/server")
+        writer = self.home / "writer.py"
+        writer.write_bytes(Path(__file__).with_name("linux_purge_sqlite_probe.py").read_bytes())
+        wrapper = self.home / "python3"
+        wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == purge ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, shutil, subprocess, sys
+original = shutil.rmtree
+def intercept(path):
+    home = os.environ["HOME"]
+    if path == home + "/state/server":
+        subprocess.run([sys.executable, "-I", home + "/writer.py", path, home + "/blocked"], timeout=10)
+        raise OSError()
+    original(path)
+intercept.avoids_symlink_attacks = original.avoids_symlink_attacks
+shutil.rmtree = intercept
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""")
+        wrapper.chmod(0o755)
+        env = dict(self.env, PATH=str(self.home) + ":" + self.env["PATH"])
+        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                capture_output=True, env=env, timeout=20)
+        self.assertEqual(result.returncode, 66, result.stderr)
+        self.assertTrue((self.home / "blocked").exists(), "SQLite writers were not excluded at rmtree")
+        self.assertTrue(self.record.with_name(".purge-sqlite").exists())
+        self.check_reinstall(restored=True)
 
     def test_purge_registration_same_bytes_new_record_refused(self):
         _, snapshot = self.interrupt_snapshot("""

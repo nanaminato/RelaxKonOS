@@ -6,11 +6,14 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 import uuid
+
+from linux_purge_sqlite_probe import seed
 
 REPO = Path(__file__).resolve().parents[2]
 SYSTEMCTL = r"""#!/bin/bash
@@ -873,6 +876,41 @@ exec /bin/python3 "$@"
     def test_sync_data_directory_removal_cannot_report_success(self):
         self.fail_purge_sync("/case", 1)
         self.assertFalse(self.data.exists())
+
+    def test_active_sqlite_writer_refuses_purge(self):
+        seed(self.database.parent)
+        db = sqlite3.connect(self.database.with_name("event-alerts.db"))
+        try:
+            db.execute("INSERT INTO witness VALUES(17)")
+            receipt = self.uninstall("--remove-data", expected=70)
+            self.assertEqual(receipt["failed"][0]["stage"], "CleanPlatformData")
+            self.assertTrue(self.database.exists())
+            self.assertIsNone(json.loads(self.record.read_bytes())["purgeDatabase"])
+            self.assertFalse((self.data / ".purge-sqlite").exists())
+            db.commit()
+        finally:
+            db.close()
+        with sqlite3.connect(self.database.with_name("event-alerts.db")) as check:
+            self.assertEqual(check.execute("SELECT * FROM witness").fetchall(), [(17,)])
+
+    def test_late_sqlite_writer_blocked_until_removal(self):
+        seed(self.database.parent)
+        shutil.copyfile(Path(__file__).with_name("linux_purge_sqlite_probe.py"), self.root / "writer.py")
+        block = self.root / "rm"
+        block.write_text("""#!/bin/bash
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /case/data/server ]]; then
+    /bin/python3 -I /case/writer.py "$3" /case/blocked
+    exit 1
+fi
+exec /bin/rm "$@"
+""")
+        block.chmod(0o755)
+        self.command[-4:-4] = ["--ro-bind", block, "/usr/bin/rm"]
+        self.uninstall("--remove-data", expected=70)
+        self.assertTrue((self.root / "blocked").exists(), "SQLite writers were not excluded at rm")
+        self.assertTrue((self.data / ".purge-sqlite").exists())
+        result = self.bootstrap_probe("install")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_data_failure_keeps_identity(self):
         block = self.root / "rm"

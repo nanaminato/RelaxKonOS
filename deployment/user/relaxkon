@@ -293,6 +293,31 @@ def transfer(source, count, output=None):
         count -= len(block)
     return part.digest()
 
+# The purge process must keep its POSIX locks across every pass over
+# the databases. Even closing a second fd for that inode releases them.
+locked_databases = {}
+
+def lock_database(root, name):
+    import fcntl
+    if name not in locked_databases:
+        handle = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=root)
+        try:
+            info = os.fstat(handle)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
+                raise ValueError()
+            try:
+                fd = os.open("/proc/self/fd/%d" % handle, os.O_RDWR)
+            except FileNotFoundError as error:
+                # An inaccessible procfs is not a missing database.
+                raise ValueError() from error
+        finally:
+            os.close(handle)
+        fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        locked_databases[name] = fd
+    fd = locked_databases[name]
+    os.lseek(fd, 0, os.SEEK_SET)
+    return fd
+
 def files(output=None):
     parts = {}
     try:
@@ -303,13 +328,15 @@ def files(output=None):
         if os.fstat(root).st_uid != os.getuid():
             raise ValueError()
         for name in members:
+            lock = action == "purge" and name in databases
             try:
-                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
+                fd = lock_database(root, name) if lock else os.open(
+                    name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=root)
             except FileNotFoundError:
                 if output is not None:
                     output.write(bytes(8))
                 continue
-            with os.fdopen(fd, "rb") as stream:
+            with os.fdopen(fd, "rb", closefd=not lock) as stream:
                 info = os.fstat(fd)
                 if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
                     raise ValueError()
@@ -530,7 +557,16 @@ def purge(identity_hash):
         saved, recorded = checked_installation()
         if not saved["installed"]:
             raise ValueError()
-        database_hash = database_digest(files())
+        try:
+            database_hash = database_digest(files())
+        except BlockingIOError:
+            # Programs have already gone, but an active transaction makes
+            # any snapshot claim premature. Leave a retained installation.
+            if checked_installation() == (saved, recorded) and identity_digest() == identity_hash:
+                saved.update(installed=False, previousVersion=None, retainedIdentitySha256=identity_hash,
+                             purgeDatabaseSha256=None)
+                publish("install-state.json", saved)
+            raise
         saved.update(installed=False, previousVersion=None, retainedIdentitySha256=identity_hash,
                         purgeDatabaseSha256=database_hash)
         written, encoded = publish("install-state.json", saved)

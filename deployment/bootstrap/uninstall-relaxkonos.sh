@@ -1293,6 +1293,7 @@ mark_uninstalled() {
 import hashlib, json, os, pwd, stat, sys, tempfile
 path, action = sys.argv[1:]
 def stage(root, state):
+    import fcntl
     # Store one ordered stream in a root-owned directory. No path in the
     # input or in the resulting receipt can extend this list of members.
     account = pwd.getpwnam("relaxkonos-server")
@@ -1352,6 +1353,20 @@ def stage(root, state):
             files[name] = [meta[2], part.hexdigest()]
         output.flush()
         os.fsync(fd)
+        # A POSIX byte-range lock conflicts with SQLite's shared database
+        # lock in both rollback and WAL mode. Acquire after all reads:
+        # closing any descriptor for the same inode drops process locks.
+        for name, meta in entries.items():
+            if meta is None or not name.endswith(".db"):
+                continue
+            handle = os.open(name, os.O_PATH | os.O_NOFOLLOW, dir_fd=server)
+            info = os.fstat(handle)
+            check(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_dev == folder.st_dev
+                  and mount(handle) == mount(server) and (info.st_ino, info.st_ctime_ns, info.st_size) == meta)
+            locked = os.open("/proc/self/fd/%d" % handle, os.O_RDWR)
+            os.close(handle)
+            fcntl.lockf(locked, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.set_inheritable(locked, True)
         verify_sources()
         # Reinstall can verify intact originals against a durable claim even
         # without a snapshot. It must never find a snapshot without a claim.
@@ -1404,6 +1419,8 @@ try:
         if state["installed"] is not False or state["retainedIdentitySha256"] != digest or state["purgeDatabase"] is not None:
             sys.exit(70)
         stage(root, state)
+        # Keep the same PID and inherited locks until removal finishes.
+        os.execvp("rm", ["rm", "-rf", "--", os.path.join(root, "server")])
     else:
         state.update(installed=False, previousVersion=None, retainedIdentitySha256=digest, purgeDatabase=None)
         publish(state)
@@ -1455,7 +1472,6 @@ remove_system_data() {
     rm -rf -- "$entry" || exit 70
   done
   mark_uninstalled stage || exit 70
-  rm -rf -- "$DATA_ROOT/server" || exit 70
   [[ ! -e $DATA_ROOT/server && ! -L $DATA_ROOT/server ]] || exit 70
   if [[ $KEEP_GUARDIAN == true ]]; then
     [[ -f "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" ]] &&
