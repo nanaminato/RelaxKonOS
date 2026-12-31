@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Get-IndexLength','Test-ReadSharingViolation','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Assert-DetachedDeployment','Get-IndexLength','Test-ReadSharingViolation','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -164,6 +164,37 @@ try {
     Assert-PersonalRecordRemoval $receipt $false $leaves
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $leaves[1,0] } $errorText
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $sources } $errorText
+    & {
+        $folder = $root.CreateSubdirectory('detached')
+        $splitRoot = $folder.CreateSubdirectory('private-inputs')
+        $expected = @{}
+        $files = @()
+        try {
+            foreach ($leaf in 'catalog.json','operations.json','secrets.json') {
+                $path = Join-Path $folder.FullName $leaf
+                $files += $path
+                [IO.File]::WriteAllText($path,$leaf)
+                $expected[$leaf] = (Get-FileHash -LiteralPath $path).Hash
+            }
+            $splitFile = Join-Path $splitRoot.FullName 'secrets.json'
+            $files += $splitFile
+            [IO.File]::WriteAllText($splitFile,'secrets.json')
+            foreach ($split in $false,$true) {
+                Assert-DetachedDeployment $folder.FullName $split $expected
+                foreach ($leaf in $expected.Keys) {
+                    $path = if ($split -and $leaf -eq 'secrets.json') { $splitFile } else { Join-Path $folder.FullName $leaf }
+                    [IO.File]::WriteAllText($path,'replacement')
+                    Assert-Refused { Assert-DetachedDeployment $folder.FullName $split $expected } "Detached deployment changed $leaf."
+                    [IO.File]::WriteAllText($path,$leaf)
+                }
+            }
+            Write-Output 'PASS colocated and separate deployment layouts refused catalog, operation and ciphertext changes even with an identical alternate input'
+        } finally {
+            foreach ($file in $files) { [IO.File]::Delete($file) }
+            $splitRoot.Delete()
+            $folder.Delete()
+        }
+    }
     & {
         $names = 'DOCKER_HOST','Path','ApplicationDeployments__RootDirectory','ApplicationDeployments__SecretDirectory'
         $originalEnv = @{}

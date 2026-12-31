@@ -3406,6 +3406,24 @@ function Start-PersonalDeploymentFixture([switch]$UseInventory) {
         $env:DOCKER_HOST = $previousHost
     }
 }
+function Assert-DetachedDeployment([string]$Directory, [bool]$Split, [hashtable]$Expected) {
+    $inputs = if ($Split) { Join-Path $Directory 'private-inputs' } else { $Directory }
+    foreach ($folder in @($Directory,$inputs)) {
+        $item = Get-Item -LiteralPath $folder -Force -ErrorAction Stop
+        if (!$item.PSIsContainer -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unexpected detached deployment directory.'
+        }
+    }
+    foreach ($leaf in 'catalog.json','operations.json','secrets.json') {
+        $parent = if ($leaf -eq 'secrets.json') { $inputs } else { $Directory }
+        $file = Join-Path $parent $leaf
+        $entry = Get-Item -LiteralPath $file -Force -ErrorAction Stop
+        if ($entry.PSIsContainer -or $entry.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            $Expected[$leaf] -cne (Get-FileHash -LiteralPath $file -ErrorAction Stop).Hash) {
+            throw "Detached deployment changed $leaf."
+        }
+    }
+}
 function Test-RetainedDeploymentUninstall {
     # These three test ledgers come from --export-retained-deployment. Only the
     # Linux catalog service can perform the original template installation.
@@ -3683,6 +3701,11 @@ function Test-RetainedDeploymentUninstall {
             $after.revisions.Count -ne 2 -or ($after.revisions | Where-Object applicationId -NE $other.id) -or
             $operations -cne (Get-FileHash "$root\operations.json").Hash -or $secrets.Count -ne 1 -or
             $sibling -cne ($secrets[0] | ConvertTo-Json -Compress)) { throw 'Unexpected sibling or operation change.' }
+        $retainedHashes = @{
+            'catalog.json' = (Get-FileHash -LiteralPath "$root\catalog.json").Hash
+            'operations.json' = $operations
+            'secrets.json' = (Get-FileHash -LiteralPath $inputFile).Hash
+        }
         Write-Output "PASS $modeLabel stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations"
     } finally {
         $pipe.State.Stop = $true
@@ -3720,7 +3743,6 @@ function Test-RetainedDeploymentUninstall {
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} $purgeBlocker
     if ($separateInputs) {
         if (Test-Path -LiteralPath "$root\secrets.json") { throw 'Unexpected colocated secrets.' }
-        $remaining = (Get-FileHash -LiteralPath $inputFile).Hash
         Write-Output "PASS $modeLabel restored both registered roots and the original scoped removal receipt"
     }
     if ($customCatalog) {
@@ -3740,10 +3762,10 @@ function Test-RetainedDeploymentUninstall {
     Install-Candidate
     $purged = Invoke-Removal @{RemoveData=$true;ConfirmRemoveData=$true}
     if ($personalDeployment) { Assert-PersonalRecordRemoval $purged $true @() }
-    if ((Test-Path $data) -or $operations -cne (Get-FileHash "$saved\operations.json").Hash) { throw 'Unexpected final purge.' }
-    if ($separateInputs -and $remaining -cne (Get-FileHash -LiteralPath "$saved\private-inputs\secrets.json").Hash) {
-        throw 'Detached sibling secret changed.'
-    }
+    if (Test-Path -LiteralPath $data) { throw 'Unexpected final purge.' }
+    Assert-DetachedDeployment $saved $separateInputs $retainedHashes
+    $layout = if ($separateInputs) { 'separate' } else { 'colocated' }
+    Write-Output "PASS $modeLabel $layout deployment catalog, operations and sibling ciphertext unchanged across reinstall and purge"
     Remove-Item -LiteralPath $outside
     Write-Output "PASS $modeLabel detached sibling retained through final test purge"
 }
