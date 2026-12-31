@@ -1,3 +1,5 @@
+using RelaxKonOS.Server.Docker;
+
 namespace RelaxKonOS.Server.EventAlerts;
 
 /// <summary>Bounded local storage policy for the Event & Alert Center.</summary>
@@ -17,11 +19,17 @@ public sealed class EventAlertsOptions
     public bool DockerPingProbeEnabled { get; set; }
     public bool DockerVersionProbeEnabled { get; set; }
     public bool DockerNetworkInspectProbeEnabled { get; set; }
+    public string? DockerContainerInspectId { get; set; }
+    public string? DockerContainerStatsId { get; set; }
+    public string? DockerVolumeInspectName { get; set; }
     public int DockerSampleSeconds { get; set; } = 15;
     public int DockerStoppedSamples { get; set; } = 3;
 
     public void Validate()
     {
+        _ = DockerResourceProbe.ContainerInspect(DockerContainerInspectId);
+        _ = DockerResourceProbe.ContainerStats(DockerContainerStatsId);
+        _ = DockerResourceProbe.VolumeInspect(DockerVolumeInspectName);
         if (DockerSampleSeconds is < 5 or > 60 || DockerStoppedSamples is < 2 or > 10
             || string.IsNullOrWhiteSpace(DatabasePath) || Path.IsPathFullyQualified(DatabasePath)
             || EventRetentionDays < 90 || ResolvedAlertRetentionDays < 365 || MaximumPageSize is < 1 or > 200

@@ -12,6 +12,9 @@
     <string name="alert_docker_inventory_timeout">Docker resource list request timed out</string>
     <string name="alert_docker_version_timeout">Docker Engine version request timed out</string>
     <string name="alert_docker_ping_timeout">Docker ping timed out</string>
+    <string name="alert_docker_container_inspect_timeout">Docker container inspection timed out</string>
+    <string name="alert_docker_container_stats_timeout">Docker container statistics timed out</string>
+    <string name="alert_docker_volume_inspect_timeout">Docker volume inspection timed out</string>
     <string name="alert_docker_network_inspect_timeout">Docker network inspection timed out</string>
     <string name="alert_guardian_restart_failed">Guardian server restart failed</string>
     <string name="alert_guardian_unavailable">Guardian agent unavailable</string>

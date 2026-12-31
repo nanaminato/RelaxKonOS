@@ -35,6 +35,27 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     internal Probe NetworkInspect { get; } = new("docker-network-inspect.lock",
         () => options.DockerNetworkInspectProbeEnabled, api.NetworkInspect);
 
+    internal IReadOnlyList<(Probe Probe, DockerResourceProbe Target)> Resources { get; } = CreateResources(api, options);
+
+    private static IReadOnlyList<(Probe, DockerResourceProbe)> CreateResources(DockerApiHealth api, EventAlertsOptions options)
+    {
+        var probes = new List<(Probe, DockerResourceProbe)>();
+        Add(DockerResourceProbe.ContainerInspect(options.DockerContainerInspectId),
+            EventAlertCatalog.DockerContainerInspectTimeout, "docker.container_inspect_recovered");
+        Add(DockerResourceProbe.ContainerStats(options.DockerContainerStatsId),
+            EventAlertCatalog.DockerContainerStatsTimeout, "docker.container_stats_recovered");
+        Add(DockerResourceProbe.VolumeInspect(options.DockerVolumeInspectName),
+            EventAlertCatalog.DockerVolumeInspectTimeout, "docker.volume_inspect_recovered");
+        return probes;
+
+        void Add(DockerResourceProbe? target, EventAlertCatalog.Definition definition, string recovery)
+        {
+            if (target == null) return;
+            var observation = api.Targeted(definition, recovery, target.Path);
+            probes.Add((new Probe(definition.ResourceType + ".lock", static () => true, observation), target));
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!OperatingSystem.IsLinux() || !Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
@@ -68,7 +89,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         }
     }
 
-    internal Task DrainAsync() => Task.WhenAll(Info.Pending, Inventory.Pending, Ping.Pending, Version.Pending, NetworkInspect.Pending);
+    internal Task DrainAsync() => Task.WhenAll([Info.Pending, Inventory.Pending, Ping.Pending,
+        Version.Pending, NetworkInspect.Pending, .. Resources.Select(item => item.Probe.Pending)]);
 
     // Confirm and record only under the same host generation that started the read.
     internal delegate Task OwnershipGuard(Func<CancellationToken, Task> commit, CancellationToken ct);
@@ -79,6 +101,9 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         _ = ScheduleProbe(Ping, sample, LocalDockerInventoryReader.ProbeLocalPingAsync, SampleAsync, ct, guard);
         _ = ScheduleProbe(Version, sample, LocalDockerInventoryReader.ProbeLocalVersionAsync, SampleAsync, ct, guard);
         _ = ScheduleProbe(NetworkInspect, sample, LocalDockerInventoryReader.ProbeLocalNetworkInspectAsync, SampleAsync, ct, guard);
+        foreach (var (probe, target) in Resources)
+            _ = ScheduleProbe(probe, sample, token => LocalDockerInventoryReader.ProbeResourceAsync(target, token),
+                SampleAsync, ct, guard);
         _ = ScheduleProbe(Inventory, sample, token => LocalDockerInventoryReader.ProbeLocalInventoryAsync(token,
             StillOwnerAsync), SampleAsync, ct, guard);
 

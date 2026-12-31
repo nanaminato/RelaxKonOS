@@ -726,6 +726,41 @@ internal static class EventAlertChecks
         TestAssert.Assert(await NetworkEvents() == 2, "New execution owner did not resolve inspection.");
         Console.WriteLine("PASS Network inspection opt-in, baseline, separate lease, generation guard and handoff.");
 
+        TestAssert.Assert(docker.Resources.Count == 0, "Target reads must be opt-in.");
+        dockerOptions.DockerContainerInspectId = new string('e', 64);
+        dockerOptions.DockerContainerStatsId = new string('e', 64);
+        dockerOptions.DockerVolumeInspectName = "private-target-one";
+        var selected = DockerMonitor();
+        TestAssert.Assert(selected.Resources.Count == 3, "Not all targeted sources were registered.");
+        async Task ReportTargets(DockerAvailabilityMonitor owner, bool? ok)
+        {
+            await owner.ObserveAsync(resourceId, activeSample, default);
+            await owner.ObserveAsync(resourceId, activeSample, default);
+            foreach (var (source, _) in owner.Resources)
+                await owner.ScheduleProbe(source, activeSample, _ => Task.FromResult(ok), Confirm, default);
+        }
+        await ReportTargets(selected, false);
+        await ReportTargets(selected, true);
+        await ReportTargets(selected, false);
+        await ReportTargets(selected, null);
+        dockerOptions.DockerContainerInspectId = new string('f', 64);
+        dockerOptions.DockerContainerStatsId = new string('f', 64);
+        dockerOptions.DockerVolumeInspectName = "private-target-two";
+        var changedTarget = DockerMonitor();
+        await ReportTargets(changedTarget, false);
+        await ReportTargets(changedTarget, true);
+        foreach (var type in new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.volume_inspect_timeout" })
+        {
+            var history = (await HeartbeatStore().ListEventsAsync(10, null, type, null, null, default)).Items;
+            TestAssert.Assert(history.Count == 1 && !JsonSerializer.Serialize(history).Contains("private-target"),
+                "Another target changed an incident or exposed the configured path.");
+        }
+        await ReportTargets(selected, true);
+        foreach (var type in new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.volume_inspect_timeout" })
+            TestAssert.Assert((await HeartbeatStore().ListEventsAsync(10, null, type, null, null, default)).Items.Count == 2,
+                "The original target did not recover.");
+        Console.WriteLine("PASS Docker target isolation, default off, separate baselines and original target recovery.");
+
         async Task<int> VersionEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
             "docker.version_timeout", null, null, default)).Items.Count;
         var versionCalls = 0;

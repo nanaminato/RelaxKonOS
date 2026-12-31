@@ -17,9 +17,12 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
     internal Observation NetworkInspect { get; } = new(store, instance, logger,
         EventAlertCatalog.DockerNetworkInspectTimeout, "docker.network_inspect_recovered");
 
+    internal Observation Targeted(EventAlertCatalog.Definition definition, string recovery, string path) =>
+        new(store, instance, logger, definition, recovery, path);
+
     // Each endpoint owns its incident. An unrelated success cannot close it.
     internal sealed class Observation(EventAlertStore store, ObservabilityOptions instance, ILogger<DockerApiHealth> logger,
-        EventAlertCatalog.Definition definition, string recovery)
+        EventAlertCatalog.Definition definition, string recovery, string? target = null)
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
         private long _started;
@@ -31,6 +34,13 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
         internal async Task ReportAsync(long attempt, bool responsive, CancellationToken ct = default)
         {
             if (!Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
+            // A changed target needs its own successful baseline. Do not put a
+            // container ID, volume name or request path in a shared alert.
+            if (target != null)
+            {
+                var key = System.Text.Encoding.UTF8.GetBytes($"{id:N}:{definition.ResourceType}:{target}");
+                id = new Guid(System.Security.Cryptography.SHA256.HashData(key).AsSpan(0, 16));
+            }
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(2));
             try

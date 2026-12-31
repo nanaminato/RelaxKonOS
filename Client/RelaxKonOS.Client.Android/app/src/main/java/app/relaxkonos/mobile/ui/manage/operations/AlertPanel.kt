@@ -392,6 +392,9 @@ private fun alertTitle(type: String): String {
         "docker.inventory_timeout" -> R.string.alert_docker_inventory_timeout
         "docker.version_timeout" -> R.string.alert_docker_version_timeout
         "docker.ping_timeout" -> R.string.alert_docker_ping_timeout
+        "docker.container_inspect_timeout" -> R.string.alert_docker_container_inspect_timeout
+        "docker.container_stats_timeout" -> R.string.alert_docker_container_stats_timeout
+        "docker.volume_inspect_timeout" -> R.string.alert_docker_volume_inspect_timeout
         "docker.network_inspect_timeout" -> R.string.alert_docker_network_inspect_timeout
         "docker.operation_failed" -> R.string.alert_docker_operation_failed
         "tunnel.disconnected" -> R.string.alert_tunnel_disconnected

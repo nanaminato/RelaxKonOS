@@ -44,10 +44,20 @@ internal static class AlertListChecks
             var inventory = new ServerAlert(Guid.NewGuid(), "Error", "docker.inventory_timeout", "docker.inventory_timeout", "Open", 1, last);
             var version = new ServerAlert(Guid.NewGuid(), "Error", "docker.version_timeout", "docker.version_timeout", "Open", 1, last);
             var ping = new ServerAlert(Guid.NewGuid(), "Error", "docker.ping_timeout", "docker.ping_timeout", "Open", 1, last);
+            var resources = new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.volume_inspect_timeout" };
             var network = new ServerAlert(Guid.NewGuid(), "Error", "docker.network_inspect_timeout", "docker.network_inspect_timeout", "Open", 1, last);
             var stopped = new ServerAlert(Guid.NewGuid(), "Error", "docker.engine_unavailable", "docker.engine_unavailable", "Open", 1, last);
             view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded,
-                new ServerAlertsSnapshot(6, 0, 0, [timeout, inventory, network, version, ping, stopped])), strings);
+                new ServerAlertsSnapshot(9, 0, 0, [timeout, inventory, network, version, ping, stopped,
+                    .. resources.Select(type => new ServerAlert(Guid.NewGuid(), "Error", type, type, "Open", 1, last))])), strings);
+            foreach (var type in resources)
+            {
+                var label = strings["alert." + type];
+                view.Filter.Text = label;
+                Pump();
+                if (view.Rows.ItemCount != 1 || !view.Rows.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == label))
+                    throw new Exception($"Missing {type} label in {locale}.");
+            }
             var versionLabel = strings["alert.docker.version_timeout"];
             view.Filter.Text = versionLabel;
             Pump();

@@ -33,6 +33,23 @@ internal static class DockerInventoryWireChecks
             TestAssert.Assert(LocalDockerInventoryReader.IsNullNetwork(JsonSerializer.SerializeToElement(network)) ==
                 (network == none), "The network inspection baseline accepted an unexpected identity.");
 
+        var targetId = new string('e', 64);
+        var targeted = new[]
+        {
+            DockerResourceProbe.ContainerInspect(targetId)!,
+            DockerResourceProbe.ContainerStats(targetId)!,
+            DockerResourceProbe.VolumeInspect("probe-vol")!
+        };
+        foreach (var invalid in new[] { "a", "x/y", "/abc", "ab#c", "a%2fb", "a?b", ".hidden", "ab\n", new string('a', 256) })
+        {
+            try { DockerResourceProbe.VolumeInspect(invalid); throw new Exception("Unsafe probe volume."); }
+            catch (InvalidOperationException) { }
+        }
+        foreach (var invalid in new[] { "short", targetId.ToUpperInvariant(), targetId + "/", " " })
+        {
+            try { DockerResourceProbe.ContainerStats(invalid); throw new Exception("Unsafe probe ID."); }
+            catch (InvalidOperationException) { }
+        }
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
@@ -64,6 +81,24 @@ internal static class DockerInventoryWireChecks
         {
             var path = context.Request.Path + context.Request.QueryString;
             calls.Add(context.Request.Method + " " + path);
+            if (path.StartsWith("/v1.47/containers/" + targetId) || path == "/v1.47/volumes/probe-vol")
+            {
+                if (mode == "denied") { context.Response.StatusCode = 403; return; }
+                if (mode == "missing") { context.Response.StatusCode = 404; return; }
+                if (mode == "stall")
+                {
+                    await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                    return;
+                }
+                var id = mode == "wrong" ? new string('a', 64) : targetId;
+                await context.Response.WriteAsync(mode == "empty" ? "{}" :
+                    path == $"/v1.47/containers/{targetId}/json" ?
+                        JsonSerializer.Serialize(new { Id = id, State = new { Status = "running" } }) :
+                    path == $"/v1.47/containers/{targetId}/stats?stream=false&one-shot=true" ?
+                        JsonSerializer.Serialize(new { id, read = DateTimeOffset.UtcNow, cpu_stats = new { }, memory_stats = new { } }) :
+                        JsonSerializer.Serialize(new { Name = mode == "wrong" ? "other" : "probe-vol", Driver = "local", Scope = "local" }));
+                return;
+            }
             if (path == "/_ping")
             {
                 if (mode == "moved") context.Response.Redirect("/unexpected");
@@ -179,6 +214,29 @@ internal static class DockerInventoryWireChecks
             catch (OperationCanceledException) { }
         }
         Console.WriteLine("PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.");
+        foreach (var scenario in new[] { "ok", "wrong", "empty", "denied", "missing" })
+        {
+            mode = scenario;
+            foreach (var resource in targeted)
+            {
+                calls.Clear();
+                using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+                bool? healthy;
+                try { healthy = await reader.CheckResourceAsync(resource, default); }
+                catch (DockerReadException) when (scenario is "denied" or "missing") { healthy = null; }
+                TestAssert.Assert(healthy == (scenario == "ok" ? true : (bool?)null) &&
+                    calls.SequenceEqual(["GET /v1.47/" + resource.Path]), "Unverified targeted result or extra read.");
+            }
+        }
+        mode = "stall";
+        foreach (var resource in targeted)
+        {
+            using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(120));
+            try { await reader.CheckResourceAsync(resource, stop.Token); throw new Exception("Cancellation swallowed."); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+        Console.WriteLine("PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.");
         var before = connections;
         TestAssert.Assert((await Read("disconnect")) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 } &&
             connections == before + 1 && calls.Count == 1, "Connection replaced during inventory");

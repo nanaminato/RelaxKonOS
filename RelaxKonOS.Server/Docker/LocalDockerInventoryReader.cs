@@ -106,6 +106,12 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         Text(row, "Name") == "none" && Text(row, "Driver") == "null" && Text(row, "Scope") == "local" &&
         Text(row, "Id") is { Length: 64 } id && id.All(char.IsAsciiHexDigitLower);
 
+    internal static Task<bool?> ProbeResourceAsync(DockerResourceProbe probe, CancellationToken ct) =>
+        ProbeLocalAsync((reader, token) => reader.CheckResourceAsync(probe, token), ct);
+
+    internal Task<bool?> CheckResourceAsync(DockerResourceProbe probe, CancellationToken ct) =>
+        CheckEndpointAsync(probe.Path, probe.Accepts, ct);
+
     internal static Task<bool?> ProbeLocalPingAsync(CancellationToken ct) =>
         ProbeLocalAsync(static (reader, token) => reader.CheckPingAsync(token), ct);
 
