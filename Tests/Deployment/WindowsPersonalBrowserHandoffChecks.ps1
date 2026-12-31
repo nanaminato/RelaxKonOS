@@ -103,7 +103,7 @@ function Test-Handoff([bool]$RemoveData, [switch]$FailedExit, [switch]$WindowsPo
     $checks = [Collections.Generic.List[string]]::new()
     $outcome = if ($FailedExit) { 'failure' } elseif ($Backups) { 'backups' } else { 'success' }
     $core = New-TestProcess $exe @('--personal-browser-stop-fixture',$outcome)
-    $line = Read-PlanLine $core
+    $line = Read-PlanLine $core 'plan'
     try { $fixture = $line | ConvertFrom-Json } catch { throw 'Unexpected fixture response.' }
     $data = $fixture.root
     if ([IO.Path]::GetDirectoryName($data) -cne $root.FullName -or

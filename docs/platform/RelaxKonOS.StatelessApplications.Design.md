@@ -209,6 +209,8 @@ Git 的两种移除均需在对应的构建目录处于启用状态时单独评�
 
 模块停用和平台清空在各自 SQLite 只读事务内读取主库表清单，要求迁移记录及所需的 Docker、防火墙操作台账、防火墙规则责任表（存在记录时按 `firewall.responsibilities` 保留）和 `bookmarks` 表均为名称与定义一致的普通表。平台清空同时两次核对平台数据树内的代理状态目录、操作文件身份与摘要，独立保留入站授权、Mihomo 发布与配置、代理配置/发布选择（`proxy.profiles`）、订阅（`proxy.subscriptions`）以及非空的默认或已登记自定义部署/备份目录（`application-deployments.state`，宿主启动时经迁移 39 登记自定义部署与备份目录，配置切换不移除旧登记）。启动失败留下的模块启动标记也会阻止清空。
 
+[第 773 轮](RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-private-773)首次清理时，Windows 卸载器无法区分协调进程超时与响应无效。现已按计划、动作、组件批准、平台移除批准和回执阶段报告读失败、超时、输出关闭、空行或超长响应。诊断不包含响应原文和目标标识，保留原有授权期限及等待上限。可用 [WindowsCoordinatorResponseChecks.ps1](../../Tests/Deployment/WindowsCoordinatorResponseChecks.ps1) 在 Windows PowerShell 5.1 和 PowerShell 7 复验。该改动没有查明当次失败原因。
+
 Windows 安装与卸载脚本在提权完成后、读取安装记录前创建命名互斥对象（系统版按整机、个人版按用户 SID 隔离，跨会话共享），对象已存在时拒绝继续。Windows 两种模式在互斥锁内将当前发行版 Server 复制到随机临时目录启动独立卸载协调进程，避免锁定待删版本目录；引擎核对目录卷号与文件编号、版本链接、安装记录与主程序摘要（系统版另绑定服务命令、账户与启动类型），分步确认 Guardian 交接/删除与平台程序移除，退出后回收临时目录。
 
 Tailscale 模块停用与平台清空复用同一台账检查：未结案、缺库或缺待处理标记时阻止禁用启动或平台清空，现有目录与库摘要参与清空修订，卸载器不更改节点登录状态（见[Tailscale 设计](../applications/RelaxKonOS.Tailscale.Design.md#平台清空与未决回执)）。平台清空同时只读复核[任务编排](RelaxKonOS.TaskOrchestration.Design.md#to-03-未结案任务与平台清空2026-12-28)的独立 SQLite 库，未结案运行、未知格式、缺表或异常日志均阻止清空，卸载器不取消任务也不解密台账。

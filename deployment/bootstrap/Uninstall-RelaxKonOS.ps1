@@ -1208,12 +1208,20 @@ function Remove-PlatformData {
     Assert-Continuity
 }
 
-function Read-PlanLine($Process, [int] $Timeout = 30000) {
-    $read = $Process.StandardOutput.ReadLineAsync()
-    if (-not $read.Wait($Timeout) -or -not $read.Result -or $read.Result.Length -gt 16384) {
-        throw 'Uninstall coordinator timeout or invalid response.'
-    }
-    return $read.Result
+function Read-PlanLine($Process,
+    [ValidateSet('plan','action','component-approval','removal-approval','receipt')][string] $Phase,
+    [int] $Timeout = 30000) {
+    # Never include response text or target IDs in an error. A line can carry a retry grant.
+    try {
+        $read = $Process.StandardOutput.ReadLineAsync()
+        $ready = $read.Wait($Timeout)
+    } catch { throw "Uninstall coordinator read failed ($Phase)." }
+    if (-not $ready) { throw "Uninstall coordinator timed out ($Phase)." }
+    $line = $read.Result
+    if ($null -eq $line) { throw "Uninstall coordinator closed output ($Phase)." }
+    if (-not $line.Length) { throw "Uninstall coordinator returned an empty line ($Phase)." }
+    if ($line.Length -gt 16384) { throw "Uninstall coordinator response too long ($Phase)." }
+    return $line
 }
 # Keep the single-use grant in the verified program tree, outside immutable
 # releases. Bind it to the Windows principal and the exact installation revision.
@@ -1310,7 +1318,7 @@ function Invoke-RemovalPlan($Process) {
         $Process.StandardInput.WriteLine($prior.receipt)
         $confirmation = $prior.proof
     }
-    $line = Read-PlanLine $Process
+    $line = Read-PlanLine $Process 'plan'
     if (-not $line.StartsWith('plan ')) { throw 'Missing uninstall plan.' }
     $plan = $line.Substring(5) | ConvertFrom-Json
     if ($plan.planId -cnotmatch '^uplan-[a-f0-9]{32}$' -or $plan.revision -cne $revision -or
@@ -1336,7 +1344,7 @@ function Invoke-RemovalPlan($Process) {
         # The worker and coordinator still enforce the original authorization deadline.
         $waitForOwner = $Mode -eq 'windowsUser' -and $NginxRetentionAuthorization -and
             $completed -gt 0 -and $steps[$completed-1] -ceq ('webserver.nginx-retained.' + $NginxRetentionAuthorization.Substring(4,32))
-        $line = if ($waitForOwner) { Read-PlanLine $Process 330000 } else { Read-PlanLine $Process }
+        $line = if ($waitForOwner) { Read-PlanLine $Process 'action' 330000 } else { Read-PlanLine $Process 'action' }
         if ($line.StartsWith('receipt ') -and $step -eq 'independence' -and ($RemoveData -or $approvalIds.Count)) {
             # The stopped ledger was unreadable or had pending work.
             $completed--
@@ -1369,7 +1377,7 @@ function Invoke-RemovalPlan($Process) {
                     Assert-MaintenanceScope
                     if ($RemoveData) {
                         $Process.StandardInput.WriteLine("$step ready")
-                        if ((Read-PlanLine $Process) -cne "$step approved") { throw 'Platform purge safety changed.' }
+                        if ((Read-PlanLine $Process 'component-approval') -cne "$step approved") { throw 'Platform purge safety changed.' }
                         Assert-MaintenanceScope
                     }
                     $confirmation = Invoke-ManagedComponentCleanup
@@ -1379,7 +1387,7 @@ function Invoke-RemovalPlan($Process) {
                     Assert-RemovalScope $step
                     if ($RemoveData) {
                         $Process.StandardInput.WriteLine("$step ready")
-                        if ((Read-PlanLine $Process) -cne "$step approved") { throw 'Platform purge safety changed.' }
+                        if ((Read-PlanLine $Process 'removal-approval') -cne "$step approved") { throw 'Platform purge safety changed.' }
                         # A subsequent failure cannot undo the approval already received.
                         if ($step -ceq 'data') { $dataApproved = $true }
                         Assert-RemovalScope $step
@@ -1402,7 +1410,7 @@ function Invoke-RemovalPlan($Process) {
         if ($failure) { break }
         $completed++
     }
-    if (-not $line.StartsWith('receipt ')) { $line = Read-PlanLine $Process }
+    if (-not $line.StartsWith('receipt ')) { $line = Read-PlanLine $Process 'receipt' }
     $Process.StandardInput.Close()
     $expectedCode = if ($failure) { 66 } else { 0 }
     if (-not $line.StartsWith('receipt ') -or -not $Process.WaitForExit(30000) -or
