@@ -20,17 +20,7 @@ internal sealed class GitBuildCommandRunner(string? nativeWriteDirectory) : IGit
         if (writing)
         {
             if (nativeWriteDirectory is null) throw new GitBuildProblem("git-build.tool-unavailable", 503);
-            // Keep the shared lock across exec, including after a Core crash. The
-            // trailing /. requires an existing directory. No command text comes
-            // from the request. Do not launch Docker on EOF before admission.
-            var start = process.StartInfo;
-            start.FileName = "/usr/bin/flock";
-            start.RedirectStandardInput = true;
-            start.Environment.Remove("BASH_ENV");
-            start.Environment.Remove("ENV");
-            foreach (var part in new[] { "--shared", "--nonblock", "--no-fork", nativeWriteDirectory + "/.",
-                "/bin/sh", "-c", """printf R && IFS= read -r go && [ "$go" = go ] && exec docker "$@" """, "git-build" })
-                start.ArgumentList.Add(part);
+            LinuxDockerCommand.Configure(process.StartInfo, nativeWriteDirectory);
         }
         foreach (var arg in args) process.StartInfo.ArgumentList.Add(arg);
         if (file == "docker")
@@ -76,17 +66,8 @@ internal sealed class GitBuildCommandRunner(string? nativeWriteDirectory) : IGit
         }
         try
         {
-            if (writing)
-            {
-                // Wait until the lock is held before sending permission. If
-                // Core dies before this point the child only sees a closed pipe.
-                var ready = new char[1];
-                if (await process.StandardOutput.ReadAsync(ready.AsMemory(), limit.Token) != 1 || ready[0] != 'R')
-                    throw new GitBuildProblem("git-build.tool-unavailable", 503);
-                limit.Token.ThrowIfCancellationRequested();
-                await process.StandardInput.WriteLineAsync("go");
-                process.StandardInput.Close();
-            }
+            if (writing && !await LinuxDockerCommand.AdmitAsync(process, limit.Token))
+                throw new GitBuildProblem("git-build.tool-unavailable", 503);
             await Task.WhenAll(Drain(process.StandardOutput), Drain(process.StandardError), process.WaitForExitAsync(limit.Token));
             if (pending.Count != 0) onOutput?.Invoke([.. pending]);
         }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using RelaxKonOS.Server.Storage;
 using System.Runtime.Loader;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
@@ -43,7 +44,8 @@ internal sealed class DockerComposeExecution
 
     internal WeakReference? CurrentCode { get { lock (_gate) return _current?.Code; } }
 
-    internal Lease<IDockerComposeService> Acquire(string dataDirectory) => Acquire<IDockerComposeService>(EntryType, dataDirectory);
+    internal Lease<IDockerComposeService> Acquire(string dataDirectory) => Acquire<IDockerComposeService>(EntryType,
+        new DockerComposeExecutionContext(dataDirectory, OperatingSystem.IsLinux() ? LinuxEngineLease.NativeDirectory : null));
 
     internal Lease<T> Acquire<T>(string entryType, object? argument = null) where T : class
     {
@@ -99,7 +101,7 @@ internal sealed class DockerComposeExecution
     {
         using var stream = File.OpenRead(path);
         var assembly = context.LoadFromStream(stream);
-        RequireEntry<IDockerComposeService>(EntryType, typeof(string));
+        RequireEntry<IDockerComposeService>(EntryType, typeof(DockerComposeExecutionContext));
         RequireEntry<IDockerEngineControlService>(EngineControlEntryType, typeof(IDockerEngineControlHost));
         RequireEntry<IDockerImageMirrorExecution>(ImageMirrorEntryType);
         RequireEntry<IDockerProxyProjection>(ProxyProjectionEntryType);

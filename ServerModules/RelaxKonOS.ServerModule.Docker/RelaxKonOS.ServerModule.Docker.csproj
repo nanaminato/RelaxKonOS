@@ -6,6 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../../Shared/RelaxKonOS.ServerModule.Docker.Contracts/RelaxKonOS.ServerModule.Docker.Contracts.csproj" /></ItemGroup>
+  <ItemGroup>
+    <Compile Include="../Shared/LinuxDockerCommand.cs" Link="LinuxDockerCommand.cs" />
+  </ItemGroup>
   <Target Name="ValidateDockerComposeExecutionBoundary" BeforeTargets="PrepareForBuild">
     <PropertyGroup><DockerComposeContractProjectPath>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/../../Shared/RelaxKonOS.ServerModule.Docker.Contracts/RelaxKonOS.ServerModule.Docker.Contracts.csproj'))</DockerComposeContractProjectPath></PropertyGroup>
     <ItemGroup>

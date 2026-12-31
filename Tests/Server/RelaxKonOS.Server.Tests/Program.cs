@@ -334,6 +334,11 @@ if (args.Contains("--docker-compose-code-only"))
     await DockerComposeExecutionChecks.RunAsync();
     return;
 }
+if (args is ["--compose-write-worker", var phase, var projectName, var composeData])
+{
+    await DockerComposeExecutionChecks.VerifyWriteAsync(phase, projectName, composeData);
+    return;
+}
 if (args is ["--docker-draft-live", var draftProject, var draftDirectory])
 {
     await DockerComposeExecutionChecks.VerifyDraftAsync(draftProject, draftDirectory);

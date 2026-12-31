@@ -7,8 +7,9 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 namespace RelaxKonOS.ServerModule.Docker;
 
 /// <summary>Runs only a small allow-list of Docker Compose operations from server-owned files.</summary>
-public sealed partial class DockerComposeExecutor(string dataDirectory) : IDockerComposeService
+public sealed partial class DockerComposeExecutor(DockerComposeExecutionContext context) : IDockerComposeService
 {
+    private readonly string dataDirectory = context.DataDirectory;
     private const int MaximumComposeBytes = 1024 * 1024;
     private const string ResolvedFile = "compose.resolved.yaml";
     private const string SourceFile = "compose.source.yaml";
@@ -47,7 +48,7 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
             using (var resolved = JsonDocument.Parse(config.Output))
                 plan.RequireResolvedTopology(resolved.RootElement, environment);
             await RequireManagedResourcesAsync(plan, cancellationToken);
-            var result = await RunManagedAsync([.. prefix, "up", "--detach", "--no-build", "--pull", "never"], cancellationToken, variables);
+            var result = await RunManagedAsync([.. prefix, "up", "--detach", "--no-build", "--pull", "never"], cancellationToken, variables, writing: true);
             await RequireManagedResourcesAsync(plan, cancellationToken);
             return new(result.Success, result.Success ? string.Empty : DockerStackProblem.ComposeFailed, []);
         }
@@ -247,7 +248,7 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
             try { File.Delete(pending); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw new DockerComposeCleanupException(); }
         }
-        var result = await RunAsync(["compose", "--project-name", definition.Name, "--file", composePath, "up", "--detach", "--no-build"], cancellationToken);
+        var result = await RunAsync(["compose", "--project-name", definition.Name, "--file", composePath, "up", "--detach", "--no-build"], cancellationToken, writing: true);
         // Compose errors can echo substituted environment values. Clients receive only a stable problem
         // code plus the bounded progress lines; raw daemon diagnostics stay on the host.
         return new DockerStackMutationResult(result.Success, result.Success ? string.Empty : ToProblemCode(result.Error), ToLines(result.Output));
@@ -288,7 +289,7 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
         if (action == DockerStackOperationKind.Delete)
         {
             var composePath = Path.Combine(dataDirectory, name, ResolvedFile);
-            var down = await RunAsync(["compose", "--project-name", name, "--file", composePath, "down"], cancellationToken);
+            var down = await RunAsync(["compose", "--project-name", name, "--file", composePath, "down"], cancellationToken, writing: true);
             return new DockerStackMutationResult(down.Success, down.Success ? string.Empty : ToProblemCode(down.Error), ToLines(down.Output));
         }
 
@@ -306,7 +307,7 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
 
         var arguments = new List<string> { verb };
         arguments.AddRange(ids);
-        var result = await RunAsync(arguments, cancellationToken);
+        var result = await RunAsync(arguments, cancellationToken, writing: true);
         return new DockerStackMutationResult(result.Success, result.Success ? string.Empty : ToProblemCode(result.Error), ToLines(result.Output));
     }
 
@@ -370,17 +371,17 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
     }
 
     private Task<CommandResult> RunManagedAsync(IReadOnlyList<string> arguments, CancellationToken ct,
-        IReadOnlyDictionary<string, string>? variables = null)
+        IReadOnlyDictionary<string, string>? variables = null, bool writing = false)
     {
         var host = Environment.GetEnvironmentVariable("DOCKER_HOST");
         if (string.IsNullOrEmpty(host)) host = "unix:///var/run/docker.sock";
         if (!host.StartsWith("unix:///", StringComparison.Ordinal) || host.Length == "unix:///".Length)
             throw new DockerStackException(DockerStackProblem.EngineUnavailable, 503);
-        return RunAsync(["--host", host, .. arguments], ct, managed: true, variables);
+        return RunAsync(["--host", host, .. arguments], ct, managed: true, variables, writing);
     }
 
     private async Task<CommandResult> RunAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken,
-        bool managed = false, IReadOnlyDictionary<string, string>? variables = null)
+        bool managed = false, IReadOnlyDictionary<string, string>? variables = null, bool writing = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         try
@@ -393,7 +394,6 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
             // to be built through the Manager's image build first, or declare its own build.args in
             // the Compose file.
             // See docs/applications/RelaxKonOS.DockerManager.md §3.5.
-            foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
             if (managed)
             {
                 var environment = process.StartInfo.Environment;
@@ -403,17 +403,28 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
                 if (variables is not null)
                     foreach (var variable in variables) environment[variable.Key] = variable.Value;
             }
+            var guarded = writing && OperatingSystem.IsLinux();
+            if (guarded)
+            {
+                if (context.NativeWriteDirectory is null) return new CommandResult(false, string.Empty, "start_failed");
+                LinuxDockerCommand.Configure(process.StartInfo, context.NativeWriteDirectory);
+            }
+            foreach (var argument in arguments) process.StartInfo.ArgumentList.Add(argument);
             if (!process.Start()) return new CommandResult(false, string.Empty, "start_failed");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken); timeout.CancelAfter(TimeSpan.FromMinutes(2));
-            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var exit = process.WaitForExitAsync();
             var errorTask = process.StandardError.ReadToEndAsync();
-            var completion = Task.WhenAll(process.WaitForExitAsync(), outputTask, errorTask);
+            Task completion = Task.WhenAll(exit, errorTask);
             try
             {
+                if (guarded && !await LinuxDockerCommand.AdmitAsync(process, timeout.Token))
+                    throw new IOException("Docker command admission failed.");
+                var outputTask = process.StandardOutput.ReadToEndAsync();
+                completion = Task.WhenAll(completion, outputTask);
                 await completion.WaitAsync(timeout.Token);
                 return new CommandResult(process.ExitCode == 0, await outputTask, await errorTask);
             }
-            catch (OperationCanceledException)
+            catch (Exception failure) when (failure is OperationCanceledException or IOException)
             {
                 try
                 {
@@ -425,7 +436,7 @@ public sealed partial class DockerComposeExecutor(string dataDirectory) : IDocke
                     throw new DockerComposeCleanupException();
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                return new CommandResult(false, string.Empty, "timeout");
+                return new CommandResult(false, string.Empty, failure is IOException ? "start_failed" : "timeout");
             }
         }
         catch (Exception exception) when (exception is Win32Exception or FileNotFoundException) { return new CommandResult(false, string.Empty, "not_found"); }

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
@@ -33,7 +34,7 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
 
     public Task<DockerStackMutationResult> DeployManagedAsync(ManagedComposePlan plan,
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> environment, CancellationToken cancellationToken = default) =>
-        InvokeAsync(executor => executor.DeployManagedAsync(plan, environment, cancellationToken), cancellationToken);
+        WriteAsync(executor => executor.DeployManagedAsync(plan, environment, cancellationToken), cancellationToken);
 
     public Task<DockerStackDefinitionDto?> GetDefinitionAsync(string name, CancellationToken cancellationToken = default) =>
         InvokeAsync(executor => executor.GetDefinitionAsync(name, cancellationToken), cancellationToken);
@@ -42,7 +43,7 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
         InvokeAsync(executor => executor.ListServicesAsync(name, cancellationToken), cancellationToken);
 
     public Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken cancellationToken = default) =>
-        InvokeAsync(executor => executor.DeployAsync(request, cancellationToken), cancellationToken);
+        WriteAsync(executor => executor.DeployAsync(request, cancellationToken), cancellationToken);
 
     public Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken cancellationToken = default) =>
         InvokeAsync(executor => executor.InspectActionAsync(name, cancellationToken), cancellationToken);
@@ -60,10 +61,18 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
     public async Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision, CancellationToken cancellationToken = default)
     {
         if (action != DockerStackOperationKind.Discard)
-            return await InvokeAsync(executor => executor.ApplyActionAsync(name, action, expectedRevision, cancellationToken), cancellationToken);
+            return await WriteAsync(executor => executor.ApplyActionAsync(name, action, expectedRevision, cancellationToken), cancellationToken);
         if (!DockerStackValidation.IsValidReference(expectedRevision)) throw new DockerStackException(DockerStackProblem.DefinitionChanged);
         await InspectSourceAsync(name, expectedRevision, cancellationToken);
         return new(true, string.Empty, []);
+    }
+
+    private async Task<DockerStackMutationResult> WriteAsync(Func<IDockerComposeService, Task<DockerStackMutationResult>> execute, CancellationToken ct)
+    {
+        // Also cover direct invocations without a queued operation. A queued
+        // operation keeps its outer permit through reconciliation.
+        using var admission = LocalEngineWrites.TryChange() ?? throw new DockerStackException(DockerStackProblem.OperationConflict);
+        return await InvokeAsync(execute, ct);
     }
 
     private async Task<T> InvokeAsync<T>(Func<IDockerComposeService, Task<T>> execute, CancellationToken ct)

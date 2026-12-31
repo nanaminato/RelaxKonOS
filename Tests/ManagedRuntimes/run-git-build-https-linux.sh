@@ -181,6 +181,17 @@ fi
 if [[ $command_pair == 'image rm' || $command_pair == 'buildx build' ]]; then
     /usr/bin/flock -n -E 74 -x /dev/shm/RelaxKonOS.LocalEngineWrites.0.native true && exit 1 || [[ $? == 74 ]]
 fi
+if [[ -e $MB03_ROOT/compose-arm ]]; then
+    case "$command_pair" in
+        'compose --project-name')
+            if [[ ${6:-} == up || ${6:-} == down ]]; then
+                /usr/bin/flock -n -E 74 -x /dev/shm/RelaxKonOS.LocalEngineWrites.0.native true && exit 1 || [[ $? == 74 ]]
+                echo "$6" >> "$MB03_ROOT/compose-writes"
+            fi ;;
+        'stop '*)
+            echo "$$" > "$MB03_ROOT/stopping-cli" ;;
+    esac
+fi
 case "$command_pair" in
     'buildx build') printf '%s\n' "$$" >> "$MB03_ROOT/dispatches" ;;
     'image rm')
@@ -219,6 +230,16 @@ exec "$MB03_DOCKER" "$@"
 CLI
     chmod 0700 "$root/bin/docker"
     export PATH="$root/bin:$PATH"
+    stop_real_cli() {
+        [[ $cli_pid =~ ^[1-9][0-9]*$ && /proc/$cli_pid/exe -ef "$MB03_DOCKER" ]]
+        [[ $(awk '/^PPid:/ {print $2}' "/proc/$cli_pid/status") == "$worker_pid" ]]
+        kill -STOP "$cli_pid"
+        for attempt in $(seq 1 100); do
+            if grep -q '^State:.*T (stopped)' "/proc/$cli_pid/status"; then break; fi
+            sleep .02
+        done
+        grep -q '^State:.*T (stopped)' "/proc/$cli_pid/status"
+    }
     worker=(dotnet "$tests" --git-build-native-worker)
     "${worker[@]}" success "$root" main "$expected"
     success_image=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["builds"][0]["operation"]["imageReference"])' "$root/builds/builds.json")
@@ -252,6 +273,37 @@ CLI
         [[ /var/run/docker.sock -ef "$root/docker.sock" ]]
         dotnet "$pam_fixture" --engine-write-process-only
         python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture"
+        project=rkcli$(python3 -c 'import uuid;print(uuid.uuid4().hex)')
+        target=("$project" "$root/compose-data")
+        compose_worker=(dotnet "$pam_fixture" --compose-write-worker)
+        "$MB03_DOCKER" tag "$image" mb03-compose-probe:live
+        touch "$root/compose-arm"
+        "${compose_worker[@]}" deploy "${target[@]}"
+        probe=$("$MB03_DOCKER" ps -q --filter "label=com.docker.compose.project=$project")
+        [[ $probe =~ ^[0-9a-f]{12}$ ]]
+        "$MB03_DOCKER" logs "$probe" | grep -qx ready
+        "${compose_worker[@]}" stop "${target[@]}" &
+        worker_pid=$!
+        for attempt in $(seq 1 160); do
+            if [[ -s $root/stopping-cli ]] && "$MB03_DOCKER" logs "$probe" | grep -qx stopping; then break; fi
+            kill -0 "$worker_pid"
+            sleep .05
+        done
+        "$MB03_DOCKER" logs "$probe" | grep -qx stopping
+        cli_pid=$(cat "$root/stopping-cli")
+        stop_real_cli
+        kill -KILL "$worker_pid"
+        wait "$worker_pid" || [[ $? == 137 ]]
+        worker_pid=
+        python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture" "$cli_pid"
+        [[ $("$MB03_DOCKER" inspect -f '{{.State.Status}}' "$probe") == exited ]]
+        "${compose_worker[@]}" down "${target[@]}"
+        [[ $(cat "$root/compose-writes") == $'up\ndown' ]]
+        [[ -z $("$MB03_DOCKER" ps -aq --filter "label=com.docker.compose.project=$project") ]]
+        [[ -z $("$MB03_DOCKER" network ls -q --filter "label=com.docker.compose.project=$project") ]]
+        rm "$root/compose-arm"
+        "$MB03_DOCKER" image rm mb03-compose-probe:live >/dev/null
+        printf 'PASS real Compose up, stop after SIGTERM and Core SIGKILL, held CLI exclusion, down removed project and network\n'
         RELAXKONOS_TEST_PAM_SERVICE=sshd MB03_TEST_IMAGE="$image" python3 "$(dirname "$0")/run-authenticated-git-build-live.py" \
             "$root" "$server" "$pam_fixture" "$authenticated_commit"
         umount /run/docker.sock
@@ -270,14 +322,7 @@ CLI
         # Stop only the actual CLI launched for this build, after BuildKit
         # began fetching. Its parent's relay will disappear on SIGKILL.
         cli_pid=$(tail -n 1 "$root/dispatches")
-        [[ $cli_pid =~ ^[1-9][0-9]*$ && /proc/$cli_pid/exe -ef "$MB03_DOCKER" ]]
-        [[ $(awk '/^PPid:/ {print $2}' "/proc/$cli_pid/status") == "$worker_pid" ]]
-        kill -STOP "$cli_pid"
-        for attempt in $(seq 1 100); do
-            if grep -q '^State:.*T (stopped)' "/proc/$cli_pid/status"; then break; fi
-            sleep .02
-        done
-        grep -q '^State:.*T (stopped)' "/proc/$cli_pid/status"
+        stop_real_cli
     fi
     kill -KILL "$worker_pid"
     wait "$worker_pid" || [[ $? == 137 ]]

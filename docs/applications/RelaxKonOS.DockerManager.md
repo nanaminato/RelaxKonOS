@@ -6,6 +6,10 @@
 
 项目任务从排队前一直持有执行权到异步执行作用域释放，后续只读轮询不阻塞 Git。同一 Core 中的多个 Docker 写入共享执行权，仍受项目和资源约束。最后一个写入退出前，其他 Core 的新写入均返回冲突。该限制也适用于指向不同套接字的 Core，因为路径不能证明引擎不同。Windows 用全局命名互斥体。Linux 要求同时取得网络命名空间内的抽象 Unix 套接字和共享的 `/dev/shm` 目录锁。两个 Core 只要处于同一网络命名空间，或能看到同一个 `/dev/shm`，就会互相排斥。网络和共享内存挂载都隔离时，不能据此保证互斥。Linux 的 [Git 构建和镜像清理命令](RelaxKonOS.GitClient.md)在 Core 异常退出后仍可通过共享的 `.native` 目录锁阻止新写入，直到持锁描述符关闭。外部 CLI 不参与，进程退出释放执行权也不证明原生命令已完成。[应用保留卷的独立移除](RelaxKonOS.ApplicationDeployment.Design.md#7-发布事务)同样参与互斥，并校验容器列表、详情和卷清单。
 
+[Compose 执行入口](../../RelaxKonOS.Server/Docker/DockerComposeExecution.cs)的构造参数是 `DockerComposeExecutionContext`，由 Core 提供项目数据目录及 Linux 子命令锁目录。队列外直接调用部署或项目操作时，[服务](../../RelaxKonOS.Server/Docker/DockerComposeService.cs)同样先申请写入权。队列仍持有外层执行权直到对账结束。预览、查询和单独移除源文件不会启动写引擎的命令。
+
+Linux 上，普通和受管项目的 `compose up`、普通项目的 `compose down` 和按项目容器 ID 执行的 `start`、`stop`、`restart` 与 Git 共用[子进程握手](../../ServerModules/Shared/LinuxDockerCommand.cs)。需要 `/usr/bin/flock` 支持 `--no-fork` 并有 `/bin/sh`。子命令取得共享锁且收到 Core 放行后再执行，缺少依赖或取锁失败时中止。Core 消失后，共享同一 `/dev/shm` 的其他 Core 仍需等待持锁的文件描述符关闭。该机制不能判断已脱离 CLI 的插件或引擎后台任务是否结束。
+
 桌面 Docker 能力在调用前固定所需授权的修订，返回前再次核对连接、会话、授权和修订。只读调用只需要读取权，变更和管理回执需要读取与管理两项授权，Compose 选源、评审与发布另需文件读取权。期间撤权再授权也会拒绝把旧结果交给应用。已经派发的变更可能仍在服务端完成，应查询原回执或重新读取当前状态，不能据此重发。
 
 Docker 管理模块启用时，`GET /api/v1.0/docker/inventory` 使用当前主机 Docker CLI 选定的本机端点。Linux 支持 `unix:///var/run/docker.sock`，Windows 支持 `npipe:////./pipe/docker_engine`。远程上下文、未知引擎和主机权限不足时拒绝提供清单。每次读取在同一连接上核对引擎 ID，返回前再核对会话与端点。资源或项目覆盖不全时保留可信子集，禁止推断其余资源已删除。

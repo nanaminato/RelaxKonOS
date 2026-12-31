@@ -2,6 +2,8 @@ using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.ServerModule.Docker.Contracts;
 
+public sealed record DockerComposeExecutionContext(string DataDirectory, string? NativeWriteDirectory);
+
 /// <summary>Controlled Compose executor. Callers supply structured definitions, never shell command strings.</summary>
 public interface IDockerComposeService
 {

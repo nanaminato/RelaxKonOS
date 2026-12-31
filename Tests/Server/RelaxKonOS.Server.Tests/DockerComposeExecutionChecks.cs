@@ -6,6 +6,49 @@ using System.Text.Json;
 
 internal static class DockerComposeExecutionChecks
 {
+    internal static async Task VerifyWriteAsync(string phase, string project, string data)
+    {
+        var root = Environment.GetEnvironmentVariable("MB03_ROOT");
+        if (!OperatingSystem.IsLinux() || root is null || !File.Exists(Path.Combine(root, "private-engine"))
+            || data != Path.Combine(root, "compose-data") || Environment.GetEnvironmentVariable("DOCKER_HOST") != "unix://" + root + "/docker.sock"
+            || !System.Text.RegularExpressions.Regex.IsMatch(project, "^rkcli[a-f0-9]{32}$")) throw new ArgumentException();
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        using var compose = new DockerComposeService(data, new DockerComposeExecution(TimeSpan.FromSeconds(5)));
+        var ct = budget.Token;
+        if (phase == "deploy")
+        {
+            if (Directory.Exists(data)) throw new ArgumentException();
+            var definition = new DockerStackDefinitionDto(project, """
+                services:
+                  probe:
+                    image: mb03-compose-probe:live
+                    pull_policy: never
+                    entrypoint: ["/bin/sh", "-c"]
+                    command: ["trap 'echo stopping; sleep 4; exit 0' TERM; echo ready; while true; do sleep 0.1; done"]
+                """);
+            var preview = await compose.PreviewAsync(definition, ct);
+            var request = new DockerStackDeployRequest(definition, preview.DefinitionVersion);
+            using (RelaxKonOS.Server.Storage.LocalEngineWrites.TryBuild() ?? throw new Exception("Build lease unavailable"))
+            {
+                try { await compose.DeployAsync(request, ct); throw new Exception("Direct write bypassed Git"); }
+                catch (DockerStackException error) when (error.ProblemCode == DockerStackProblem.OperationConflict) { }
+            }
+            TestAssert.Assert((await compose.DeployAsync(request, ct)).Success, "Compose up failed");
+            Console.WriteLine("PASS direct Compose deploy rejected during Git lease, original preview applied after release");
+            return;
+        }
+        var action = phase switch
+        {
+            "stop" => DockerStackOperationKind.Stop,
+            "down" => DockerStackOperationKind.Delete,
+            _ => throw new ArgumentException()
+        };
+        var impact = await compose.InspectActionAsync(project, ct);
+        var result = await compose.ApplyActionAsync(project, action, impact.Revision, ct);
+        TestAssert.Assert(result.Success, "Compose lifecycle action failed");
+        Console.WriteLine("PASS Compose " + phase + " with refreshed project review");
+    }
+
     internal static async Task VerifyDraftAsync(string project, string data)
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(project, "^rkdraft[a-f0-9]{32}$") ||
