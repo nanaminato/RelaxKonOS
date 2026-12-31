@@ -1217,3 +1217,6 @@ p5-900-system.txt -text whitespace=cr-at-eol
 p5-902-catalog-update.txt -text whitespace=cr-at-eol
 p5-904-system.txt -text whitespace=cr-at-eol
 p5-905-system.txt -text whitespace=cr-at-eol
+p5-906-system.txt -text whitespace=cr-at-eol
+p5-907-system.txt -text whitespace=cr-at-eol
+p5-908-system.txt -text whitespace=cr-at-eol

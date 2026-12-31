@@ -1,0 +1,25 @@
+test.tar: OK
+PASS extracted isolated systemd runner
+PASS installed managed services retained the unpublished database and HTTP marker after the preview was disabled
+PASS production bootstrap rejected purge and duplicate deployment approvals before stop
+PASS separate secret registration loss, directory mode change and identical ciphertext replacement blocked before stop
+PASS missing registration blocked before stop and left both identical catalogs untouched
+PASS bookmark and history commits preceded interrupted template, program removal withheld
+PASS restricted secret write interrupted stage six after decision, before program removal
+PASS both original browser receipts available with empty collections while template recovery blocked
+PASS replacement operation ledger withheld receipt and volume list with HTTP 503 and preserved original ciphertext
+PASS recovered database marker, volume ownership and retirement receipt without a volume deletion attempt
+PASS original operation ledger restored same receipt and protected the named volume, replay refused
+PASS system uninstall uplan-9c430f3c79c345ed93647096d322344c steps 5 keep False purge False
+PASS stage six retired selected ciphertext in the registered separate secret store
+PASS custom deployment root retired only the selected instance and preserved default ledgers
+PASS identical managed receipt and volume record after reinstall, original operation inode and bytes intact
+PASS combined stage six order and three scoped receipts for bookmarks, history and retained deployment after reinstall
+PASS receipt recovered using original separate secret store and deployment root after reinstall
+PASS managed database marker survived full LinuxSystem removal and original identity reinstall
+PASS all three grants individually refused replay before shutdown
+PASS restored original installation identity, scoped removal receipt, retained volume and refused replay
+PASS LinuxSystem retained deployment uninstall and reinstall
+PASS host service states and PIDs unchanged
+PASS removed private Linux boot runner
+PASS removed uploaded temporary test archive
