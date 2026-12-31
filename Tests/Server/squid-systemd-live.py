@@ -97,11 +97,13 @@ def check(message):
         print('PASS', message, file=out)
 
 
-def api(path, payload=None, expected=200, method=None):
+def api(path, payload=None, expected=200, method=None, *, key=None):
     client = (http.client.HTTPSConnection('127.0.0.1', 15514, timeout=40, context=tablet_tls) if tablet_tls
               else http.client.HTTPConnection('127.0.0.1', 15514, timeout=40))
     try:
         headers = {'Content-Type': 'application/json'}
+        if key:
+            headers['Idempotency-Key'] = key
         if token:
             headers['Authorization'] = 'Bearer ' + token
         client.request(method or ('POST' if payload is not None else 'GET'), '/api/v1.0/' + path,
@@ -123,7 +125,7 @@ def api(path, payload=None, expected=200, method=None):
         if expected == 403 and path.startswith('webservers/native/') and payload and 'operationId' in payload:
             result = json.load(response)
             assert result['operationId'] == payload['operationId'] and result['outcome'] == 'rejected'
-        if expected in (200,201):
+        if expected in (200,201) or (expected == 202 and key):
             if (path.startswith('tunnels/removals/') or path.startswith('proxy/profiles/') and '/removal/' in path or
                     path.startswith(route) and not samba and not subscription and not transfer):
                 assert 'no-store' in response.getheader('Cache-Control', '').lower()
@@ -1821,6 +1823,12 @@ with open('/opt/private.log', 'xb') as log:
     os.fchmod(log.fileno(), 0o600)
     processes = start()
     check('private system boot, non-root Core, PAM and Helper socket')
+    expiry = Path('/opt/certificate-expiry-systemd-live.py')
+    if expiry.is_file():
+        exec(compile(expiry.read_bytes(), expiry.name, 'exec'))
+        stop()
+        check('systemd expiry acceptance')
+        raise SystemExit(0)
     if terminal_alert:
         exec(compile(Path('/opt/terminal-alert-systemd-live.py').read_bytes(), 'terminal-alert-systemd-live.py', 'exec'))
         stop()

@@ -21,7 +21,7 @@ if [[ $fixture == docker && ${4:-} == watch-tablet ]]; then
     tablet_alert=1
     set -- "$1" "$2" "$3" watch-api "$5"
 fi
-[[ $fixture == docker || $fixture == terminal || $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels || $fixture == tunnel-removal ]]
+[[ $fixture == expiry || $fixture == docker || $fixture == terminal || $fixture == identity || $fixture == squid || $fixture == nginx || $fixture == samba || $fixture == ufw || $fixture == subscription || $fixture == frp || $fixture == transfer || $fixture == tunnels || $fixture == tunnel-removal ]]
 test -x "$nspawn"
 test -x "$release/server/RelaxKonOS.Server"
 test -x "$release/privileged-helper/RelaxKonOS.PrivilegedHelper"
@@ -46,8 +46,13 @@ printf 'root:x:0:0:root:/root:/bin/bash\nproxy:x:13:13:proxy:/var/spool/squid:/u
 printf 'root:x:0:\nproxy:x:13:\nsudo:x:27:rktest\nnogroup:x:65534:\nrktest:x:1100:\nrkserver:x:1101:\n' >"$root/etc/group"
 chown 13:13 "$root"/var/{log/squid,spool/squid}
 cp "$(dirname "$0")/squid-systemd-live.py" "$root/opt/"
-if [[ $fixture == identity ]]; then
+if [[ $fixture == identity || $fixture == expiry ]]; then
     install -d -o 1101 -g 1101 -m 0700 "$root"/{etc/relaxkonos/proxy,var/lib/relaxkonos/proxy,var/log/relaxkonos/proxy}
+fi
+if [[ $fixture == expiry ]]; then
+    cp "$(dirname "$0")/certificate-expiry-systemd-live.py" "$root/opt/"
+fi
+if [[ $fixture == identity ]]; then
     cp "$(dirname "$0")/identity-systemd-live.py" "$root/opt/"
 fi
 if [[ $fixture == terminal ]]; then
@@ -151,7 +156,7 @@ CONF
 mkdir -p "$root/etc/systemd/system/squid.service.d"
 printf '[Unit]\nDefaultDependencies=no\n' >"$root/etc/systemd/system/squid.service.d/private.conf"
 clients=
-if [[ $fixture == nginx || $fixture == samba || $fixture == frp || $fixture == ufw ]]; then
+if [[ $fixture == expiry || $fixture == nginx || $fixture == samba || $fixture == frp || $fixture == ufw ]]; then
     if test -L /usr/bin/sudo; then ln -s "$(readlink -f /usr/bin/sudo)" "$root/etc/alternatives/sudo"; fi
     printf 'rktest ALL=(root) /opt/privileged-helper/RelaxKonOS.PrivilegedHelper\n' >"$root/etc/sudoers"
     chmod 0440 "$root/etc/sudoers"
