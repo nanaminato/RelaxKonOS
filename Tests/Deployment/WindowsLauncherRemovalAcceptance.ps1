@@ -1,0 +1,87 @@
+#Requires -Version 7.5
+#Requires -RunAsAdministrator
+# Install only on an empty disposable Windows VM. No existing installation
+# may be supplied or used as a target.
+[CmdletBinding()]
+param([Parameter(Mandatory)][string] $Bundle, [Parameter(Mandatory)][string] $Launcher,
+    [switch] $ConfirmMachineChanges)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$program = Join-Path $env:ProgramFiles 'RelaxKonOS'
+$data = Join-Path $env:ProgramData 'RelaxKonOS'
+$components = Join-Path $env:ProgramData 'RelaxKonOS-Components'
+if (!$ConfirmMachineChanges -or (Get-Service 'RelaxKonOS*' -ErrorAction SilentlyContinue) -or
+    (Get-Process 'RelaxKonOS*' -ErrorAction SilentlyContinue)) { throw 'Requires a clean disposable VM.' }
+foreach ($dir in $program,$data,$components) {
+    if (Test-Path -LiteralPath $dir) { throw 'Unexpected existing installation.' }
+}
+$engine = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
+$work = Join-Path $PSScriptRoot ('launch-' + [guid]::NewGuid().ToString('N'))
+# Match the system broker's private staging ACL and invoking-account owner.
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetOwner([Security.Principal.WindowsIdentity]::GetCurrent().User)
+foreach ($sid in 'S-1-5-32-544','S-1-5-18') {
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+}
+[IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($work), $acl)
+$entry = Join-Path $work 'RelaxKonOS-Deploy.ps1'
+Copy-Item -LiteralPath $Launcher -Destination $entry
+$roots = @((Join-Path $work 'Shared Files'),(Join-Path $work ('Shared ' + [char]0x6587 + [char]0x4ef6)))
+foreach ($root in $roots) { [void][IO.Directory]::CreateDirectory($root) }
+$policy = Join-Path $work 'file-roots.json'
+[IO.File]::WriteAllText($policy,(ConvertTo-Json -InputObject $roots -Compress))
+$stateFile = Join-Path $data 'install-state.json'
+$settings = Join-Path $data 'privileged-helper\helper.json'
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+$listener.Start()
+$port = $listener.LocalEndpoint.Port
+$listener.Stop()
+$original = $null
+foreach ($policyName in 'retain','delete') {
+    & $engine -NonInteractive -Mode windowsSystem -InstallRoot $program -DataRoot $data -BundlePath $Bundle -Language en-US -NetworkProfile local -CertificateMode none -ServerPort $port -GuardianEnabled false -FileAccess whitelist -FileRootsFile $policy | Out-Null
+    $active = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+    $actual = ([IO.File]::ReadAllText($settings) | ConvertFrom-Json).fileAllowedRoots
+    if (!$active.installed -or $active.mode -cne 'windowsSystem' -or $active.installationId -cnotmatch '\Arki-[a-f0-9]{32}\z' -or
+        $active.installRoot -ine $program -or $active.dataRoot -ine $data -or $active.fileAccess -cne 'whitelist' -or
+        $actual.Count -ne 2 -or $actual[0] -cne $roots[0] -or $actual[1] -cne $roots[1]) { throw 'Unexpected installation or policy.' }
+    $config = Join-Path $program ('versions\' + $active.version + '\server\appsettings.host.json')
+    $hostSettings = [IO.File]::ReadAllText($config) | ConvertFrom-Json
+    $current = @($active.installationId,$hostSettings.Jwt.Secret,$hostSettings.Observability.InstanceId,$hostSettings.Observability.AuditHmacKey)
+    if (!$original) { $original = $current }
+    foreach ($i in 0..3) { if (!$current[$i] -or $current[$i] -cne $original[$i]) { throw 'Installation identity changed.' } }
+    if ((Invoke-RestMethod "http://127.0.0.1:$port/healthz" -TimeoutSec 5).status -ne 'healthy') { throw 'Unhealthy service.' }
+    "PASS WindowsSystem $policyName healthy original identity, two exact Helper roots including Unicode"
+    $operation = [guid]::NewGuid().ToString('D')
+    $request = @{schemaVersion=1; operationId=$operation; kind='uninstall'; options=@{
+        source='officialStable'; network='loopback'; mode='windowsSystem'; language='en-US'; retention=$policyName
+        installRoot=$program; dataRoot=$data; expectedInstallationId=$original[0]; confirmed=$true
+    }}
+    [IO.File]::WriteAllText((Join-Path $work 'request.json'),($request | ConvertTo-Json -Depth 5 -Compress))
+    $run = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$entry)
+    $events = @(& pwsh.exe @run 2> (Join-Path $work "$policyName.stderr"))
+    $exitCode = $LASTEXITCODE
+    $report = & pwsh.exe @run -QueryOperationId $operation | ConvertFrom-Json
+    if ($exitCode -or $LASTEXITCODE -or !$events.Count -or $report.state -cne 'succeeded' -or
+        $report.operationId -cne $operation -or $report.result.mode -cne 'windowsSystem' -or
+        $report.result.dataRetained -isnot [bool] -or $report.result.dataRetained -ne ($policyName -eq 'retain') -or
+        $report.result.healthy -ne $false -or $report.result.serviceNames.Count) {
+        throw "Unexpected $policyName launcher result $exitCode $($report.problemCode)"
+    }
+    $last = $events[-1] | ConvertFrom-Json
+    if ($last.state -cne 'succeeded' -or $last.phase -cne 'completed' -or $last.operationId -cne $operation -or
+        (Test-Path -LiteralPath $program) -or (Get-Service 'RelaxKonOS*' -ErrorAction SilentlyContinue)) {
+        throw 'Unverified completion or service removal.'
+    }
+    if ($policyName -eq 'retain') {
+        $saved = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+        if ($saved.installed -or $saved.installationId -cne $original[0] -or $report.installationId -cne $original[0] -or
+            $report.result.installationId -cne $original[0] -or $saved.version -cne $active.version -or
+            (Get-FileHash -LiteralPath (Join-Path $data 'deployment\appsettings.host.json')).Hash -cne $saved.retainedIdentitySha256) {
+            throw 'Unexpected retention result.'
+        }
+    } elseif ($report.installationId -or $report.result.installationId -or (Test-Path -LiteralPath $data) -or
+              (Test-Path -LiteralPath $components)) { throw 'Incomplete cleanup.' }
+    "PASS WindowsSystem $policyName installed engine removal, terminal event and independent journal query matched disk"
+}
