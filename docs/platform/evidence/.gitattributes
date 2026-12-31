@@ -1277,3 +1277,7 @@ p5-944-scope.txt -text whitespace=cr-at-eol
 p5-945-scope.txt -text whitespace=cr-at-eol
 p5-945-cold.txt -text whitespace=cr-at-eol
 p5-946-block.txt -text whitespace=cr-at-eol
+p5-947-scope.txt -text whitespace=cr-at-eol
+p5-948-scope.txt -text whitespace=cr-at-eol
+p5-947-cold.txt -text whitespace=cr-at-eol
+p5-948-block.txt -text whitespace=cr-at-eol

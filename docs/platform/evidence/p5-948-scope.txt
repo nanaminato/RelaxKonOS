@@ -1,0 +1,3 @@
+PASS LinuxSystem bootstrap_snapshot only, including retained identity and size limit
+Ran 6 tests in 1.367s
+OK

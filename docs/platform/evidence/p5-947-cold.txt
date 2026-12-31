@@ -1,0 +1,23 @@
+PASS prepared new isolated guest with verified server archive and private disk
+Mode LinuxSystem archive 0fe63574bfcb82b76130bfbe4f0bb25cac0c7542fb5388c9b56ff370889feab7
+PASS cold boot 1
+offline disk verified
+begin installed LinuxSystem release
+PASS LinuxSystem bootstrap and services installer refused orphan WAL without publishing identity
+PASS LinuxSystem healthy, installation identity captured
+PASS LinuxSystem duplicate record refused for four actions without restart, same identity repaired and healthy
+PASS LinuxSystem changed root refused, three databases unchanged, retained identity and custom Git root recovered
+SHUTDOWN database
+PASS guest shutdown 1
+PASS cold boot 2
+offline disk verified
+PASS new boot after database removal, original identity and staged copy present
+PASS healthy reinstall recovered original installation, signing identity and registered custom root with SQLite quick_check
+SHUTDOWN record
+PASS guest shutdown 2
+PASS cold boot 3
+offline disk verified
+PASS new boot with only installation record, reinstall refused and record unchanged
+DONE
+PASS guest shutdown 3
+PASS verified both orderly restarts across three distinct boots; fixture stopped
