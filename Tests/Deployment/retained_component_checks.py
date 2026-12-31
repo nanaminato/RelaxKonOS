@@ -172,7 +172,9 @@ class RetainedComponentChecks(unittest.TestCase):
         self.record = self.data / "install-state.json"
         self.record.write_text(json.dumps(dict(schemaVersion=2, mode="linuxSystem", installed=True,
             installRoot="/case/program", dataRoot="/case/data", installationId=self.installation,
-            guardianEnabled=True, autoStart=True, version="1")))
+            guardianEnabled=True, autoStart=True, version="1", previousVersion=None, networkProfile="local",
+            listenUrl="http://127.0.0.1:5000", fileAccess="restricted", administratorFileAccess="restricted",
+            rootFileAccess="restricted", certificateMode="none", dockerAccess=False)))
         for folder in (self.program, self.program / "versions", self.data):
             folder.chmod(0o755)
         self.record.chmod(0o600)
@@ -238,6 +240,93 @@ echo guardian-uninstall-ok
             "--bind", root, "/case", "--bind", root / "etc", "/etc", "--bind", root / "var", "/var",
             "--bind", local, "/usr/local", "--ro-bind", root / "systemctl", "/usr/bin/systemctl",
             "--chdir", "/case", "--", "/bin/bash"]
+
+    def bootstrap_probe(self, action="upgrade", extra=""):
+        source = (REPO / "deployment/bootstrap/install-relaxkonos.sh").read_text()
+        script = r"""set -euo pipefail
+DATA_ROOT=/case/data
+INSTALL_ROOT=/case/program
+ACTION=$1
+EXPECTED_INSTALLATION_ID=
+GUARDIAN_ENABLED_SET=false
+AUTO_START_SET=false
+NETWORK_PROFILE_SET=false
+FILE_ACCESS_SET=false
+ADMINISTRATOR_FILE_ACCESS_SET=false
+ROOT_FILE_ACCESS_SET=false
+CERTIFICATE_MODE_SET=false
+SERVER_PORT_SET=false
+DOCKER_ACCESS_SET=false
+"""
+        script += source[source.index("declare -A recorded"):source.index("write_install_state()")]
+        script += source[source.index("installation_snapshot()"):source.index("# Invoked after release")]
+        script += source[source.index('snapshot="$(installation_snapshot)'):source.index('case "$NETWORK_PROFILE" in local|lan)')]
+        script += extra + "\n"
+        start = source.index('checked_snapshot="$(installation_snapshot)')
+        script += source[start:source.index('case "$ACTION" in', start)]
+        script += 'echo "$RECORDED_VERSION/$GUARDIAN_ENABLED/$SERVER_PORT/$DOCKER_ACCESS/$FILE_ACCESS"\n'
+        (self.root / "probe").write_text(script)
+        return subprocess.run([*self.command, "/case/probe", action], capture_output=True, text=True, timeout=8)
+
+    def test_bootstrap_snapshot_reads_top_level_settings_and_rejects_duplicates(self):
+        state = json.loads(self.record.read_bytes())
+        state["extra"] = dict(version="2", guardianEnabled=False, listenUrl="http://0.0.0.0:8080",
+                              dockerAccess=True, fileAccess="full")
+        self.record.write_text(json.dumps(state).replace('"version"', '"ver\\u0073ion"', 1))
+        result = self.bootstrap_probe()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "1/true/5000/false/restricted")
+        self.record.write_text('{"version":"1",' + self.record.read_text()[1:])
+        self.assertEqual(self.bootstrap_probe().returncode, 65)
+
+    def test_bootstrap_snapshot_rejects_invalid_active_records(self):
+        state = json.loads(self.record.read_bytes())
+        for key, value in (("version", "../1"), ("previousVersion", "1/../2"), ("mode", "user"),
+                           ("schemaVersion", 2.0), ("installed", 1), ("guardianEnabled", "true"),
+                           ("autoStart", None), ("dockerAccess", 0), ("fileAccess", 1),
+                           ("listenUrl", "http://0.0.0.0:5000"), ("listenUrl", "http://127.0.0.1:65536"),
+                           ("installationId", "changed"), ("purgeDatabase", None), ("dataRoot", "/case/else")):
+            with self.subTest(key=key, value=value):
+                self.record.write_text(json.dumps({**state, key: value}))
+                self.assertEqual(self.bootstrap_probe().returncode, 65)
+
+    def test_bootstrap_snapshot_rechecks_before_activation(self):
+        for command in ("echo >> data/install-state.json", "echo >> /etc/relaxkonos/server.env"):
+            with self.subTest(command=command):
+                result = self.bootstrap_probe(extra=command)
+                self.assertEqual(result.returncode, 65, result.stderr)
+                self.assertIn("changed during release verification", result.stderr)
+
+    def test_bootstrap_snapshot_protects_record_and_active_identity(self):
+        for path in (self.record, self.root / "etc/relaxkonos/server.env"):
+            with self.subTest(path=path):
+                saved = path.with_suffix(".saved")
+                path.chmod(0o644)
+                self.assertEqual(self.bootstrap_probe().returncode, 65)
+                path.chmod(0o600)
+                path.rename(saved)
+                os.link(saved, path)
+                self.assertEqual(self.bootstrap_probe().returncode, 65)
+                path.unlink()
+                path.symlink_to(saved.name)
+                self.assertEqual(self.bootstrap_probe().returncode, 65)
+                path.unlink()
+                os.mkfifo(path)
+                self.assertEqual(self.bootstrap_probe().returncode, 65)
+                path.unlink()
+                path.write_bytes(b"x" * 65537)
+                path.chmod(0o600)
+                self.assertEqual(self.bootstrap_probe().returncode, 65)
+                saved.replace(path)
+
+    def test_bootstrap_snapshot_only_repair_can_recreate_a_missing_link(self):
+        link = self.program / "current"
+        link.unlink()
+        for action in ("upgrade", "rollback", "configure"):
+            self.assertEqual(self.bootstrap_probe(action).returncode, 65)
+        self.assertEqual(self.bootstrap_probe("repair").returncode, 0)
+        link.symlink_to("versions/2")
+        self.assertEqual(self.bootstrap_probe("repair").returncode, 65)
 
     def test_bind_alias_of_data_is_blocked_before_service_stop(self):
         self.command[1:1] = ["--ro-bind", self.data / "server", "/published"]

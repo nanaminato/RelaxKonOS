@@ -203,17 +203,9 @@ DATA_ROOT="$(realpath -m -- "$DATA_ROOT")"
 # the data root, so a client's managed tunnel keeps the same login identity across upgrades,
 # repairs, rollbacks and a reinstall over retained data.
 new_installation_id() { printf 'rki-%s\n' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"; }
-state_file() { printf '%s/install-state.json' "$DATA_ROOT"; }
-state_field() { # key
-  local file; file="$(state_file)"
-  [[ -r $file ]] || return 0
-  sed -nE "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p" "$file" | head -n1
-}
-state_flag() { # key
-  local file; file="$(state_file)"
-  [[ -r $file ]] || return 0
-  sed -nE "s/.*\"$1\"[[:space:]]*:[[:space:]]*(true|false).*/\1/p" "$file" | head -n1
-}
+declare -A recorded=()
+state_field() { printf '%s' "${recorded[$1]-}"; }
+state_flag() { printf '%s' "${recorded[$1]-}"; }
 write_install_state() { # version previousVersion
   install -d -o root -g root -m 0755 "$DATA_ROOT"
   umask 077
@@ -302,21 +294,27 @@ publish_payload() { # bundle version
 
 # Refuse an interrupted final purge before copying programs or issuing a new
 # installation ID. A retained record and its exact private key file travel together.
-verify_reinstall_identity() {
-  python3 -I - "$DATA_ROOT" "$INSTALL_ROOT" <<'PY'
-import hashlib, json, os, re, stat, sys
-root, program = sys.argv[1:]
+# Read one bounded record under the deployment lock. Emit only fixed keys and
+# single-line values. Never evaluate document contents as shell syntax.
+installation_snapshot() {
+  python3 -I - "$DATA_ROOT" "$INSTALL_ROOT" "$ACTION" <<'PY'
+import base64, hashlib, json, os, re, stat, sys, uuid
+root, program, action = sys.argv[1:]
 record = os.path.join(root, "install-state.json")
 directory = os.path.join(root, "deployment")
 retained = os.path.join(directory, "server.env")
 active = "/etc/relaxkonos/server.env"
+recovery = os.path.join(root, ".purge-sqlite")
 
 def read(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
         info = os.fstat(stream.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077:
+        if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600:
             raise ValueError()
-        return stream.read()
+        data = stream.read(65537)
+        if len(data) > 65536 or not os.path.samestat(info, os.lstat(path)):
+            raise ValueError()
+        return data
 
 def unique(pairs):
     result = dict(pairs)
@@ -324,9 +322,45 @@ def unique(pairs):
         raise ValueError()
     return result
 
+def check_folder(path):
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid or info.st_mode & 0o022:
+        raise ValueError()
+
+def check_identity(data):
+    keys = unique([line.split("=", 1) for line in data.decode().splitlines() if "=" in line])
+    if not uuid.UUID(keys["Observability__InstanceId"]).int:
+        raise ValueError()
+    for name in ("Jwt__Secret", "Observability__AuditHmacKey"):
+        if len(base64.b64decode(keys[name], validate=True)) < 32:
+            raise ValueError()
+
+def check_settings(state):
+    for key in ("installed", "guardianEnabled", "autoStart", "dockerAccess"):
+        if type(state[key]) is not bool:
+            raise ValueError()
+    for key in ("fileAccess", "administratorFileAccess", "rootFileAccess"):
+        if state[key] not in ("restricted", "full", "whitelist"):
+            raise ValueError()
+    host = {"local": "127.0.0.1", "lan": "0.0.0.0"}[state["networkProfile"]]
+    scheme = {"none": "http", "custom": "https", "self-signed": "https"}[state["certificateMode"]]
+    if not isinstance(state["listenUrl"], str):
+        raise ValueError()
+    address, _, port = state["listenUrl"].rpartition(":")
+    if address != scheme + "://" + host or not re.fullmatch("[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        raise ValueError()
+    version = r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}"
+    if not re.fullmatch(version, state["version"]) or (
+            state["previousVersion"] is not None and not re.fullmatch(version, state["previousVersion"])):
+        raise ValueError()
+
 try:
+    if os.path.lexists(root):
+        check_folder(root)
     if not os.path.lexists(record):
-        if any(os.path.lexists(path) for path in (active, retained, root + "/.purge-sqlite")):
+        if action != "install":
+            sys.exit(0)
+        if any(os.path.lexists(path) for path in (active, retained, recovery)):
             raise ValueError()
         try:
             store = os.open(root + "/server", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -339,29 +373,56 @@ try:
         finally:
             os.close(store)
         sys.exit(0)
-    folder = os.lstat(directory)
-    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid or folder.st_mode & 0o022:
-        raise ValueError()
-    state = json.loads(read(record), object_pairs_hook=unique)
+    raw = read(record)
+    state = json.loads(raw, object_pairs_hook=unique)
     if (type(state["schemaVersion"]) is not int or state["schemaVersion"] != 2 or
-            state["installed"] is not False or state["mode"] != "linuxSystem" or
-            state["dataRoot"] != root or state["installRoot"] != program or
+            state["mode"] != "linuxSystem" or state["dataRoot"] != root or state["installRoot"] != program or
             not re.fullmatch(r"rki-[0-9a-f]{32}", state["installationId"])):
         raise ValueError()
-    if state["purgeDatabase"] is None and os.path.lexists(root + "/.purge-sqlite"):
-        raise ValueError()
-    identity = read(retained)
-    if hashlib.sha256(identity).hexdigest() != state["retainedIdentitySha256"]:
-        raise ValueError()
-    # A failed program removal can leave the service configuration in place.
-    if os.path.lexists(active):
-        prefixes = (b"Jwt__Secret=", b"Observability__InstanceId=", b"Observability__AuditHmacKey=")
-        if [line for line in read(active).splitlines() if line.startswith(prefixes)] != identity.splitlines():
+    check_settings(state)
+    if state["installed"]:
+        if os.path.lexists(recovery) or "purgeDatabase" in state or "retainedIdentitySha256" in state:
             raise ValueError()
-    print(state["installationId"])
+        check_folder(program)
+        check_folder(program + "/versions")
+        check_folder(program + "/versions/" + state["version"])
+        link = program + "/current"
+        if action != "repair" or os.path.lexists(link):
+            if os.readlink(link) != "versions/" + state["version"]:
+                raise ValueError()
+        if action == "rollback" and state["previousVersion"] is not None:
+            check_folder(program + "/versions/" + state["previousVersion"])
+        identity = read(active)
+    else:
+        check_folder(directory)
+        if state["purgeDatabase"] is None and os.path.lexists(recovery):
+            raise ValueError()
+        identity = read(retained)
+        if hashlib.sha256(identity).hexdigest() != state["retainedIdentitySha256"]:
+            raise ValueError()
+        # A failed program removal can leave the service configuration in place.
+        if os.path.lexists(active):
+            prefixes = (b"Jwt__Secret=", b"Observability__InstanceId=", b"Observability__AuditHmacKey=")
+            if [line for line in read(active).splitlines() if line.startswith(prefixes)] != identity.splitlines():
+                raise ValueError()
+    check_identity(identity)
+    print("recordHash=" + hashlib.sha256(raw).hexdigest())
+    print("identityHash=" + hashlib.sha256(identity).hexdigest())
+    for key in ("installationId", "installed", "installRoot", "dataRoot", "version", "previousVersion",
+                "guardianEnabled", "autoStart", "networkProfile", "fileAccess", "administratorFileAccess",
+                "rootFileAccess", "certificateMode", "listenUrl", "dockerAccess"):
+        value = state[key]
+        if value is None:
+            continue
+        if type(value) is bool:
+            value = json.dumps(value)
+        if not isinstance(value, str) or any(ord(c) < 32 for c in value):
+            raise ValueError()
+        print(key + "=" + value)
 except (OSError, ValueError, TypeError, KeyError, RecursionError):
-    print("Missing or changed retained identity. Restore the matching installation record and server.env.", file=sys.stderr)
-    sys.exit(65)
+    message = ("Missing or changed retained identity." if action == "install" else
+               "Invalid installation record or active identity.")
+    sys.exit(message + " Restore the matching installation record and server.env.")
 PY
 }
 
@@ -513,11 +574,15 @@ PY
 }
 
 # --- action eligibility --------------------------------------------------------------------------
+snapshot="$(installation_snapshot)" || exit 65
+while IFS= read -r entry; do
+  [[ -z "$entry" ]] || recorded[${entry%%=*}]=${entry#*=}
+done <<< "$snapshot"
 RECORDED_VERSION="$(state_field version)"
 RECORDED_PREVIOUS_VERSION="$(state_field previousVersion)"
 if [[ "$ACTION" == install ]]; then
   [[ "$(state_flag installed)" != true ]] || { echo 'RelaxKonOS is already installed on this host; use --action upgrade or --action repair.' >&2; exit 65; }
-  retained_id="$(verify_reinstall_identity)" || exit 65
+  retained_id="$(state_field installationId)"
 else
   [[ "$(state_flag installed)" == true ]] || { echo "RelaxKonOS is not installed on this host; --action $ACTION is not available." >&2; exit 65; }
   [[ "$(state_field installRoot)" == "$INSTALL_ROOT" && "$(state_field dataRoot)" == "$DATA_ROOT" ]] || {
@@ -530,12 +595,12 @@ else
     [[ "$recorded_id" == "$EXPECTED_INSTALLATION_ID" ]] || { echo 'The host installation id does not match the request.' >&2; exit 65; }
   fi
 fi
-if [[ "$GUARDIAN_ENABLED_SET" != true && -f "$(state_file)" ]]; then
+if [[ "$GUARDIAN_ENABLED_SET" != true && -n "$snapshot" ]]; then
   GUARDIAN_ENABLED="$(state_flag guardianEnabled)"
   [[ -n "$GUARDIAN_ENABLED" ]] || { echo "Installation record lacks Guardian selection; upgrade the deployment record." >&2; exit 65; }
 fi
 case "$GUARDIAN_ENABLED" in true|false) ;; *) echo "Invalid Guardian selection." >&2; exit 64 ;; esac
-if [[ "$AUTO_START_SET" != true && -f "$(state_file)" ]]; then AUTO_START="$(state_flag autoStart)"; fi
+if [[ "$AUTO_START_SET" != true && -n "$snapshot" ]]; then AUTO_START="$(state_flag autoStart)"; fi
 case "$AUTO_START" in true|false) ;; *) echo "Installation record lacks automatic startup selection." >&2; exit 65 ;; esac
 # Settings the caller did not explicitly pass are inherited from the recorded installation instead
 # of silently reset to defaults, so repair and rollback keep the verified configuration.
@@ -856,11 +921,11 @@ if [[ -e /etc/relaxkonos/guardian.detached || -L /etc/relaxkonos/guardian.detach
   reattach=true
 fi
 
+checked_snapshot="$(installation_snapshot)" || exit 65
+[[ "$checked_snapshot" == "$snapshot" ]] || { echo 'Installation identity changed during release verification.' >&2; exit 65; }
 case "$ACTION" in
   install)
-    checked_id="$(verify_reinstall_identity)" || exit 65
-    [[ "$checked_id" == "$retained_id" ]] || { echo 'Installation identity changed during release verification.' >&2; exit 65; }
-    if [[ -n "$checked_id" ]]; then
+    if [[ -n "$retained_id" ]]; then
       restore_purge_databases || {
         echo 'Interrupted database purge. Verify the stopped databases and private recovery file before reinstalling.' >&2
         exit 65
