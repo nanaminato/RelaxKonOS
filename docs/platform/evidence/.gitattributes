@@ -1433,3 +1433,7 @@ p4-1000-docker.txt -text whitespace=cr-at-eol
 p23-1000-native.txt -text whitespace=cr-at-eol
 p1-1000-offline.txt -text whitespace=cr-at-eol
 p1-1000-recheck.txt -text whitespace=cr-at-eol
+p5-1001-linux.txt -text whitespace=cr-at-eol
+p5-1001-preview.txt -text whitespace=cr-at-eol
+p5-1001-personal.txt -text whitespace=cr-at-eol
+p5-1001-system.txt -text whitespace=cr-at-eol

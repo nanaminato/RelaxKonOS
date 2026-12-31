@@ -1,0 +1,15 @@
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser fsync EIO after real database directory removal, snapshot and identity intact, purge failure receipt uplan-c15577ef5cc149c0b167aed554a30ed9
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser original installation and keys, three database markers and quick_check verified after reinstall
+PASS LinuxUser late event journal stopped purge before database directory removal uplan-882bafe3d5e14838a9fb74d1c8c3ee0f
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser conflict refused with both copies intact, original keys and three markers recovered after resolution
+PASS LinuxUser same-content registration replacement stopped purge with all three original markers intact uplan-afe41a04b3b644bc849e25cf7c697bd5
+Anonymous native/status HTTP 401
+Anonymous native/configuration HTTP 401
+PASS LinuxUser registration revalidated on reinstall, original identity and all three databases recovered
+PASS LinuxUser subsequent confirmed purge completed with independent file intact
