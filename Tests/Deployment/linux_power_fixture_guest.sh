@@ -137,6 +137,41 @@ assert len(lines)==3 and all(len(s.split(b'=',1)[1])>0 for s in lines)
 print(state['installationId'], hashlib.sha256(b'\n'.join(lines)).hexdigest())
 PY
 }
+check_orphan_store() {
+    local payload=/opt/bundle/payload/linux
+    mkdir -p "$store/server"
+    printf retained > "$store/server/event-alerts.db-wal"
+    if bash "$base/install-relaxkonos.sh" --non-interactive --mode system --bundle /opt/bundle \
+        --network local --guardian-enabled false >/run/refused 2>&1; then exit 96; else [[ $? == 65 ]]; fi
+    grep -Fq 'Missing or changed retained identity.' /run/refused
+    if bash /opt/bundle/deployment/linux/install-relaxkonos-services.sh "$program" \
+        "$payload/server/RelaxKonOS.Server" "$payload/guardian/RelaxKonOS.Guardian.Agent" \
+        "$payload/privileged-helper/RelaxKonOS.PrivilegedHelper" 5000 http://127.0.0.1:5000 \
+        --guardian-enabled false >/run/refused 2>&1; then exit 96; else [[ $? == 65 ]]; fi
+    grep -Fq 'Existing platform identity is missing or invalid.' /run/refused
+    [[ ! -e $program && ! -e $state && ! -e $envfile && $(cat "$store/server/event-alerts.db-wal") == retained ]]
+    rm -- "$store/server/event-alerts.db-wal"
+    rmdir "$store/server" "$store"
+    report 'PASS LinuxSystem bootstrap and services installer refused orphan WAL without publishing identity'
+}
+check_retained_store() {
+    bash "$base/uninstall-relaxkonos.sh" --non-interactive --expected-installation-id "$id" >/run/retained 2>&1
+    [[ ! -e $program && ! -e $envfile && $(identity "$store/deployment/server.env") == "$(cat "$original")" ]]
+    sha256sum "$state" "$store/deployment/server.env" "$store"/server/{relaxkonos,event-alerts,security-audit}.db > retained.sha
+    if bash "$base/install-relaxkonos.sh" --non-interactive --mode system --bundle /opt/bundle \
+        --network local --install-root /opt/other --guardian-enabled false >/run/refused 2>&1; then
+        exit 96
+    else
+        [[ $? == 65 ]]
+    fi
+    grep -Fq 'Missing or changed retained identity.' /run/refused
+    [[ ! -e /opt/other && ! -e $program && ! -e $envfile ]]
+    sha256sum -c retained.sha
+    install_candidate
+    [[ $(identity "$envfile") == "$(cat "$original")" ]]
+    verify_record
+    report 'PASS LinuxSystem changed root refused, three databases unchanged, retained identity and custom Git root recovered'
+}
 remove_at() {
     local stage=$1 id=$2 path=$base/uninstall-relaxkonos.sh
     # Interpose only on the selected rm invocation in the stock uninstaller.
@@ -188,6 +223,7 @@ fi
 if [[ ! -e phase ]]; then
     [[ ! -e $program && ! -e $store && ! -e $original ]]
     report 'begin installed LinuxSystem release'
+    if [[ ! -e /mnt/cut.id ]]; then check_orphan_store; fi
     override=/run/systemd/system/relaxkonos-server.service.d
     mkdir -p "$override"
     printf '[Service]\nEnvironment=GitBuilds__RootDirectory=data/custom/git\n' > "$override/power.conf"
@@ -198,6 +234,7 @@ if [[ ! -e phase ]]; then
     identity "$envfile" > "$original"
     read -r id _ < "$original"
     report 'PASS LinuxSystem healthy, installation identity captured'
+    if [[ ! -e /mnt/cut.id ]]; then check_retained_store; fi
     remove_at database "$id"
 fi
 [[ $(cat previous) != "$(cat /proc/sys/kernel/random/boot_id)" && ! -e $program && ! -e $store/server ]]

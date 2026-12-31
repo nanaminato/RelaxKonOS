@@ -210,6 +210,19 @@ def main():
                 if target in rows:
                     if len(boots) != phase:
                         raise RuntimeError("Boot identity mismatch")
+                    if not args.user and not args.block_error and not cut_id:
+                        checks = [
+                            ["begin installed LinuxSystem release",
+                             "PASS LinuxSystem bootstrap and services installer refused orphan WAL without publishing identity",
+                             "PASS LinuxSystem healthy, installation identity captured",
+                             "PASS LinuxSystem changed root refused, three databases unchanged, retained identity and custom Git root recovered"],
+                            ["PASS new boot after database removal, original identity and staged copy present",
+                             "PASS healthy reinstall recovered original installation, signing identity and registered custom root with SQLite quick_check"],
+                            ["PASS new boot with only installation record, reinstall refused and record unchanged"],
+                        ]
+                        expected = ["offline disk verified", *checks[phase - 1], target]
+                        if [row for row in rows if row in expected] != expected:
+                            raise RuntimeError("Missing LinuxSystem recovery checkpoints")
                     if args.user and not args.block_error:
                         checkpoints = [
                             ("initial", "PASS LinuxUser healthy, captured identity and seeded three databases"),
