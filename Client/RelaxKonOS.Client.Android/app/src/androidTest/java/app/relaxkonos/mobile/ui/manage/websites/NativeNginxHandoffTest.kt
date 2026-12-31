@@ -82,14 +82,25 @@ class NativeNginxHandoffTest {
             return
         }
         val certificateOperation = lines[2]
+        val listener = when (args.getString("nginxBinding")) {
+            "ula" -> "[fd87:3::1]"
+            "private" -> "10.87.3.1"
+            "loopback" -> "127.0.0.1"
+            else -> error("Unknown test listener")
+        }
+        val joint = listener != "127.0.0.1"
+        val originalName = "original.example.test"
+        val movedName = "changed.example.test"
         fun observe(expected: String, slot: String) = runBlocking {
             val services = container.webServers.nativeNginx(owner)
             check(services is ApiResult.Success) { "Instance observation failed" }
             val nginx = services.value.rows.single()
             val sites = container.webServers.nativeSites(owner, nginx.ref)
             check(sites is ApiResult.Success) { "Site observation failed" }
-            val site = sites.value.rows.single { "original.example.test" in it.names }
-            check(site.explicitTls && site.listeners.single() == "127.0.0.1:$expected")
+            val name = if (joint && expected == "18085") movedName else originalName
+            val site = sites.value.rows.single { it.names.singleOrNull() == name }
+            check(site.explicitTls && site.listeners.single() == "$listener:$expected")
+            if (joint) check(site.allowNamePort && site.targets.single { it.kind == NginxField.ServerName }.before == name)
             check(site.targets.any { it.kind == NginxField.ListenPort })
             check(site.targets.single { it.kind == NginxField.Certificate }.before == slot)
             check(container.nativeNginx.pending(owner) == null)
@@ -104,6 +115,15 @@ class NativeNginxHandoffTest {
                     "Same workspace could not verify the desktop receipt"
                 }
             }
+        }
+        if (joint) {
+            // Hold the exact reviewed configuration until the desktop proves it lost write access.
+            val released = File(app.filesDir, "nginx-revoked")
+            check(!released.exists())
+            File(app.filesDir, "nginx-takeover").writeText(operation)
+            rule.waitUntil(40_000) { released.exists() && released.length() == 36L }
+            check(released.readText() == operation && released.delete())
+            observe("18085", "alternate")
         }
         rule.setContent {
             MaterialTheme {
@@ -134,11 +154,21 @@ class NativeNginxHandoffTest {
         observe("18085", "primary")
         val edit = hasSetTextAction() and hasText(app.getString(R.string.nginx_native_port))
         rule.waitUntil(20_000) { rule.onAllNodes(edit).fetchSemanticsNodes().size == 1 }
-        rule.onNode(edit).performScrollTo().performTextReplacement("18084")
+        if (joint) {
+            val singlePort = rule.onNode(edit).fetchSemanticsNode().id
+            val name = hasSetTextAction() and hasText(app.getString(R.string.nginx_native_name))
+            rule.onNode(name).performScrollTo().performTextReplacement(originalName)
+            click(R.string.nginx_native_name_port)
+            val combined = edit and SemanticsMatcher("port of combined edit") { it.id != singlePort }
+            rule.onNode(combined).performScrollTo().performTextReplacement("18084")
+        } else {
+            rule.onNode(edit).performScrollTo().performTextReplacement("18084")
+        }
         click(R.string.nginx_native_review)
         // The control site's own listener list contains both addresses too.
-        val diff = hasAnyAncestor(isDialog()) and hasText("127.0.0.1:18085", substring = true) and
-            hasText("127.0.0.1:18084", substring = true)
+        val before = if (joint) "$movedName · $listener:18085" else "$listener:18085"
+        val after = if (joint) "$originalName · $listener:18084" else "$listener:18084"
+        val diff = hasAnyAncestor(isDialog()) and hasText(before, substring = true) and hasText(after, substring = true)
         rule.waitUntil(20_000) {
             check(rule.onAllNodesWithText(app.getString(R.string.nginx_native_failed)).fetchSemanticsNodes().isEmpty()) {
                 "Remote review rejected"

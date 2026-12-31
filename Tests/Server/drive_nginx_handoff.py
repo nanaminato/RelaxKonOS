@@ -141,7 +141,9 @@ def _desktop_check(ssh, root, desktop_dll, *, git):
             relay.shutdown()
 
 
-def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, docker_alert=False, docker_probe='network_inspect'):
+def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, docker_alert=False, docker_probe='network_inspect', nginx_binding='loopback'):
+    if nginx_binding not in ('loopback', 'private', 'ula'):
+        raise ValueError('Unknown native site binding')
     scenarios = {'ping': '--docker-ping-handoff', 'network_inspect': '--docker-alert-handoff',
                  'container_inspect': '--docker-container-handoff', 'image_inspect': '--docker-image-handoff',
                  'volume_inspect': '--docker-volume-handoff'}
@@ -153,7 +155,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
         raise ValueError("UFW defaults require a firewall scenario and direction")
     if smb_removal and not smb:
         raise ValueError("Samba removal requires the Samba scenario")
-    if sum((publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery, deployment_recovery, docker_alert)) > 1:
+    if sum((nginx_binding != 'loopback', publication, tunnels, proxy, squid, subscription, docker, firewall, smb, database, subscription_recovery, profile, guardian_recovery, deployment_recovery, docker_alert)) > 1:
         raise ValueError("Select one handoff scenario")
     if not re.fullmatch(r'/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+', root):
         raise ValueError('Invalid private fixture directory')
@@ -367,6 +369,9 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                 return
             scenario = '--smb-removal-live-handoff' if smb_removal else '--profile-live-handoff' if profile else '--smb-live-handoff' if smb else '--firewall-live-handoff' if firewall else '--docker-live-resolution' if docker else '--subscription-live-handoff' if subscription else '--squid-live-handoff' if squid else '--proxy-live-handoff' if proxy else '--tunnels-live-handoff' if tunnels else (
                 '--nginx-live-publication' if publication else '--nginx-live-handoff')
+            joint = nginx_binding != 'loopback'
+            if joint:
+                scenario = '--nginx-' + nginx_binding + '-handoff'
             if firewall_defaults:
                 scenario = '--firewall-' + firewall_defaults + '-live-handoff'
             with subprocess.Popen([str(desktop), scenario, 'http://127.0.0.1:' + port + '/'],
@@ -382,7 +387,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                     ids = [str(uuid.UUID(value.decode())).encode() for value in line.split()[1:]]
                     assert len(ids) == len(set(ids)) == (1 if profile or publication or tunnels or proxy or squid or subscription or docker or firewall or smb else 2)
                     verify('desktop')
-                    print('PASS desktop verified ' + ('profile review' if profile else 'Samba removal' if smb_removal else 'Samba access change' if smb else 'UFW ' + firewall_defaults + ' defaults' if firewall_defaults else 'UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'port and certificate'),
+                    print('PASS desktop verified ' + ('profile review' if profile else 'Samba removal' if smb_removal else 'Samba access change' if smb else 'UFW ' + firewall_defaults + ' defaults' if firewall_defaults else 'UFW rule creation' if firewall else 'Docker rename and resolution' if docker else 'subscription review' if subscription else 'Squid listener' if squid else 'proxy restart' if proxy else 'tunnel draft' if tunnels else 'publication' if publication else 'host, port and certificate' if joint else 'port and certificate'),
                           *(i.decode() for i in ids), flush=True)
                     # Do not hold a tablet mapping while the desktop is still applying its change.
                     android_port, instrument_options = android_endpoint()
@@ -403,10 +408,35 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                             'squid.SquidHandoffTest -e squidHandoffPort ' if squid else
                             'proxyserver.ProxyServerHandoffTest -e proxyHandoffPort ' if proxy else
                             'tunnels.TunnelHandoffTest -e tunnelHandoffPort ' if tunnels else
-                            'websites.NativeNginxHandoffTest -e nginxPublication ' + str(publication).lower() + ' -e nginxHandoffPort ')
+                            'websites.NativeNginxHandoffTest -e nginxPublication ' + str(publication).lower() + ' -e nginxBinding ' + nginx_binding + ' -e nginxHandoffPort ')
                     instrument = ('am instrument -w -e class app.relaxkonos.mobile.ui.manage.' + test + android_port + instrument_options +
                                   ' ' + package + '.test/androidx.test.runner.AndroidJUnitRunner')
-                    if firewall and not firewall_defaults:
+                    if joint:
+                        prefix = "run-as " + package
+                        marker = "files/nginx-takeover"
+                        clear = prefix + " rm -f " + marker + " files/nginx-revoked files/nginx-handoff"
+                        cleanup.callback(shell, clear)
+                        shell(prefix + " rm -f " + marker + " files/nginx-revoked")
+                        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                            pending = pool.submit(shell, instrument)
+                            while not pending.done():
+                                raw = shell(prefix + " sh -c 'if [ -s " + marker + " ]; then cat " + marker + "; fi'")
+                                if raw == ids[0]:
+                                    proc.stdin.write(b'takeover\n')
+                                    proc.stdin.flush()
+                                    try:
+                                        answer = pool.submit(proc.stdout.readline).result(timeout=30)
+                                    except concurrent.futures.TimeoutError:
+                                        proc.kill()
+                                        raise
+                                    if answer.strip() != b'revoked':
+                                        raise RuntimeError('Desktop revocation failed, exit ' + str(proc.poll()))
+                                    print('PASS both desktop approvals denied before Android altered the configuration', flush=True)
+                                    shell(prefix + " sh -c 'umask 077; cat > files/nginx-revoked'", raw)
+                                    break
+                                time.sleep(.2)
+                            result = pending.result()
+                    elif firewall and not firewall_defaults:
                         # The operator checks the live rule before approving a second, independent removal.
                         prefix = "run-as " + package
                         marker = "files/firewall-handoff-updated"
@@ -497,7 +527,8 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                         print('PASS Android PAM, desktop receipt and managed withdrawal', withdrawal.decode(), flush=True)
                         response = withdrawal
                     else:
-                        print('PASS Android PAM, both desktop receipts, Compose certificate and port changes and TLS checks', flush=True)
+                        print('PASS Android PAM, both desktop receipts, Compose certificate and joint name and port restore' if joint else
+                              'PASS Android PAM, both desktop receipts, Compose certificate and port changes and TLS checks', flush=True)
                         response = b'handoff'
                     output, error = proc.communicate(response + b'\n', timeout=45)
                     if proc.returncode or not output.startswith(b'PASS desktop observed'):

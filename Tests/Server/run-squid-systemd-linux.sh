@@ -12,7 +12,7 @@
 # Append removal after the Samba client directory to exercise two explicitly authorized removals.
 # For Samba, pass samba, the extracted packages root and an optional private handoff directory.
 # For a transfer handoff, pass transfer, the transfer JSON and the private handoff directory.
-# For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, ipv6, private, ula, publication, publication-state, clients or publication-clients).
+# For fixture nginx, use a fresh boot per interruption transport (fourth argument http, https, certificate, ipv6, private, ula, publication, publication-state, clients, private-clients, ula-clients or publication-clients).
 set -euo pipefail
 test "$(id -u)" = 0
 nspawn=$(realpath -- "$1")
@@ -218,7 +218,12 @@ if [[ $fixture == nginx || $fixture == samba ]]; then
             publication) touch "$root/opt/nginx-publication-interrupt" ;;
             certificate) touch "$root/opt/nginx-https-interrupt" "$root/opt/nginx-certificate-interrupt" ;;
             https) touch "$root/opt/nginx-https-interrupt" ;;
-            clients|publication-clients)
+            clients|private-clients|ula-clients|publication-clients)
+                if [[ $4 == private-clients || $4 == ula-clients ]]; then
+                    readlink /proc/self/ns/net >"$root/opt/host-network"
+                    touch "$root/opt/nginx-private"
+                    if [[ $4 == ula-clients ]]; then touch "$root/opt/nginx-ipv6"; fi
+                fi
                 if [[ $4 == publication-clients ]]; then touch "$root/opt/nginx-publication-clients"; fi
                 clients=$(realpath -e -- "$5")
                 [[ $clients =~ ^/var/tmp/rk-nginx-clients\.[a-zA-Z0-9]+$ ]]

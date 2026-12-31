@@ -135,7 +135,7 @@ JVM 证书握手回调夹具须保留真实 DER/签名验证，允许 PKIX 用 n
 
 `NativeNginxHttpTest` 通过回环 HTTP 验证域名及监听端口的字段引用、数值类型、完整差异、提交和回执核对。`NativeNginxPortFlowTest` 使用独立应用及隔离网关，核对仅授权端口时不显示域名编辑、端口未变时不能评审、确认前不提权和不发送变更。提交响应及首次查询丢失后，检查加密待查文件、重建界面后的只读状态、使用原编号查询且仅提交一次。HTTPS 场景须显示显式 TLS 标识。分别返回候选配置与原配置的核对回执，核对提示应与实际结果相符，不能显示原重载成功。终态回查后应移除原待查文件和查询按钮，并重新观察站点、恢复编辑。`NativeNginxRecoveryTest` 使用 Android Keystore 和独立测试目录核对换账号、服务或工作区后的隔离，撤权后拒绝读取，旧会话不得代查。恢复同一身份后应可查询原操作并解除锁定。上述仪器测试不连接外部 Nginx 服务。
 
-`NativeNginxHandoffTest` 使用 LinuxSystem 隔离实例和应用内真实网关。只在 `-PrelaxkonIsolatedReview=true` 的独立包、专用模拟器和显式传入 `nginxHandoffPort` 时运行。驱动程序通过模拟器宿主地址 10.0.2.2 接入本机回环转发，临时 PAM 口令与桌面操作编号通过标准输入写入应用专属文件，测试读取后删除。不得将口令放入 instrument 参数。须核对 Android 登录后读到桌面提交的 HTTPS 端口，按同一工作区原编号查到 verified，经 Compose 评审确认改回端口，收到成功提示且重新观察吻合，待查编号已解除。以服务端独立 TLS 请求和桌面旧控制者权限检查为准。结束后移除独立测试包并关闭只读模拟器。
+`NativeNginxHandoffTest` 使用 LinuxSystem 隔离实例和应用内真实网关。只在 `-PrelaxkonIsolatedReview=true` 的独立包、专用模拟器和显式传入 `nginxHandoffPort` 时运行。驱动程序通过模拟器宿主地址 10.0.2.2 接入本机回环转发，临时 PAM 口令与桌面操作编号通过标准输入写入应用专属文件，测试读取后删除。不得将口令放入 instrument 参数。驱动 `drive_nginx_handoff.py` 的 `exercise` 传入 `nginx_binding`，对应测试参数 `nginxBinding`。取值 `loopback` 对应 `nginx clients`，`private` 对应 `nginx private-clients`，`ula` 对应 `nginx ula-clients`。须核对 Android 登录后读到桌面提交的 HTTPS 监听和备用证书，按原编号查到两份 verified 回执，经 Compose 评审恢复主证书和原端口。两种私网场景还须在修改前等待旧控制者的两份未过期评审均被拒绝，再在域名编辑区勾选同时修改端口，确认对话框同时列出新旧域名及完整监听地址。提交后须看到成功提示、重新观察吻合且待查编号已解除。以服务端独立 TLS 请求和桌面旧控制者权限检查为准。结束后移除独立测试包并关闭只读模拟器。
 
 `NginxViewModelTest` 检查安装任务替换、关闭后重开、重复提交、相同地址新登录、读取失败撤销资格，以及计时器结束时复核前台资格与读取代次。并列任务中一个读取成功不得清除另一个读取错误。`NginxTaskFlowTest` 使用完整生产页面，检查旧确认随任务替换撤下、实际确认按钮只发送新 ID 一次、冻结 Compose 帧时后台撤销两类任务确认、无确认框时后台停止查询并在前台恢复，以及读取失败后显式恢复原任务。窄屏大字体确认须可读且按钮可达；隔离网关不能证明真实 Nginx 安装或维护任务已取消。
 

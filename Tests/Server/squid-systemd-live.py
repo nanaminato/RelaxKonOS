@@ -1252,7 +1252,7 @@ server {
             assert service('show','-p','ActiveState','--value') == 'inactive'
             check(f"joint stopped diskVerified {response['operationId']}, exact bytes, mode, replay, no reload or probe")
 
-    def peer_routes(port, name):
+    def peer_routes(port, name, active_pair="Site"):
         if not private_network:
             return
         # Use a separate client stack for every combination, including the two partial moves.
@@ -1261,7 +1261,7 @@ server {
         for listener in (18084, 18085):
             for host in (policy['First'], policy['Second'], policy['DefaultHost']):
                 active = listener == port and host == name
-                leaf = policy['Tls']['Site' if active else 'Control'] if secure else None
+                leaf = policy['Tls'][active_pair if active else 'Control'] if secure else None
                 routes.append((host, listener, policy['SiteSha256' if active else 'ControlSha256'], leaf))
         subprocess.run([*enter, 'python3', '-I', '-c', """
 import socket, ssl, json, sys, hashlib, http.client
@@ -1578,12 +1578,14 @@ with open('/opt/reload-phases', 'a') as f:
             expected = original.replace(f'{listen_host}:18084'.encode(), f'{listen_host}:{port}'.encode())
             if port == 18085:
                 expected = expected.replace(b'/tls/site.', b'/tls/alternate.')
+            name = policy['Second'] if private_network and port == 18085 else policy['First']
+            expected = expected.replace(policy['First'].encode(), name.encode())
             assert target.read_bytes() == expected
             for listener in (18084, 18085):
-                https(policy['First'], site if port == listener else control, listener)
-                https(policy['Second'], control, listener)
-                https(policy['DefaultHost'], control, listener)
-            check(f'client handoff: exact bytes, stable master and six TLS routes, target port {port}')
+                for host in (policy['First'], policy['Second'], policy['DefaultHost']):
+                    https(host, site if port == listener and host == name else control, listener)
+            peer_routes(port, name, selected_pair)
+            check(f'client handoff: exact bytes, stable master and six TLS routes, {name} on {listen_host}:{port}')
         runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients'](password, verify_client)
         return
     # Exercise both interrupted publication and interrupted compensation on the selected transport.
