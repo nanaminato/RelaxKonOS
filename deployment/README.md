@@ -374,7 +374,7 @@ Windows 系统版选择 `-KeepGuardian` 时，先检查 `guardian\handoff.json` 
 
 可在空白隔离虚拟机运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压根目录> -ExerciseGuardianHandoff -ConfirmMachineChanges`。测试会创建本机回环任务，检查登记占用后重试、保留与清空两种交接、任务连续输出和脚本回执，最后删除测试任务及平台安装。
 
-可在本地用 `Tests/Deployment/WindowsPurgeStorageChecks.ps1` 检查登记占用与重试。在隔离 Windows 虚拟机的管理员 PowerShell 中，用 `Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1 -ConfirmDisposableVolume` 为两种模式分别创建 160 MiB 测试 VHDX。脚本只在新盘上限制容量，核对 NTFS 空间不足、重新挂载和重试，结束后卸载并删除测试盘。两种模式使用合成数据和卸载器的生产登记函数，执行到删除入口即停止。此检查不安装服务，不验证桌面 UAC。
+可在本地用 `Tests/Deployment/WindowsPurgeStorageChecks.ps1` 检查登记占用与重试。在隔离 Windows 虚拟机的管理员 PowerShell 中，用 `Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1 -ConfirmDisposableVolume` 为两种模式分别创建 160 MiB 测试 VHDX。脚本只在新盘上限制容量，核对 NTFS 空间不足、重新挂载和重试，结束后卸载并删除测试盘。它也检查保留身份已预写而第二份安装登记写入失败时，两个原件不变、两处临时文件均已清理。两种模式使用合成数据和卸载器的生产登记函数，执行到删除入口即停止。此检查不安装服务，不验证桌面 UAC。
 
 在同一隔离环境下，另行运行 `Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1 -ConfirmDisposableVolume -ExerciseBackingStore` 可检查动态虚拟盘扩容失败。每种模式分别在新建的 512 MiB 外层测试卷上创建 768 MiB 内层 VHDX。仅限制外层卷的可用空间，让内层在有余量时分别中断副本和 WAL 写入。脚本要求系统事件日志中出现本次测试盘的磁盘错误，释放空间并重挂后验证原件、已登记副本与还原文件，再重试并核对摘要。验证范围限于虚拟存储故障，实体介质损坏和物理断电仍需单独验收。
 

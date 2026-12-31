@@ -146,6 +146,16 @@ try {
         Assert-Unpublished
         "PASS $Mode NTFS error 112 staging snapshot, original database and WAL retained"
         $oversized = @{ fixture = 'x' * 5MB }
+        # The first replacement is already flushed when the second one exhausts the volume.
+        Invoke-LowSpace {
+            $identity = Write-InstallationFile $identityPath @{ fixture = 'prepared' } $Mode -Stage
+            try {
+                $unexpected = Write-InstallationFile $statePath $oversized $Mode -Stage -PriorDigest $previous
+                $unexpected.Dispose()
+            } finally { $identity.Dispose() }
+        }
+        Assert-Unpublished
+        "PASS $Mode NTFS error 112 preparing second record, identity stage discarded and originals retained"
         Invoke-LowSpace { Write-InstallationFile $statePath $oversized $Mode }
         Assert-Unpublished
         "PASS $Mode NTFS error 112 writing record, no partial temp, previous record retained"
