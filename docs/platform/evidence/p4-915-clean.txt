@@ -1,0 +1,1 @@
+PASS disposable rk915tablet test packages, emulator and virtual disk removed
