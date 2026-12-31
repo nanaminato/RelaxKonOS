@@ -3505,6 +3505,20 @@ function Start-PersonalDeploymentFixture([switch]$UseInventory) {
         $env:DOCKER_HOST = $previousHost
     }
 }
+function Assert-DeploymentSibling($Original, $Target, $Remaining) {
+    # A count and the owner alone also match a duplicated or rewritten revision.
+    $prior = @($Original.revisions | Where-Object applicationId -CEQ $Target.id | Sort-Object id)
+    $current = @($Remaining.revisions | Sort-Object id)
+    if (!$Target.id -or $prior.Count -ne 2 -or !$prior[0].id -or !$prior[1].id -or
+        $prior[0].id -eq $prior[1].id -or $Remaining.applications.Count -ne 1 -or
+        $current.Count -ne 2 -or
+        (ConvertTo-Json -InputObject $Target -Depth 100 -Compress -WarningAction Stop) -cne
+        (ConvertTo-Json -InputObject $Remaining.applications[0] -Depth 100 -Compress -WarningAction Stop) -or
+        (ConvertTo-Json -InputObject $prior -Depth 100 -Compress -WarningAction Stop) -cne
+        (ConvertTo-Json -InputObject $current -Depth 100 -Compress -WarningAction Stop)) {
+        throw 'Unselected deployment or its revisions changed.'
+    }
+}
 function Assert-DetachedDeployment([string]$Directory, [bool]$Split, [hashtable]$Expected) {
     $inputs = if ($Split) { Join-Path $Directory 'private-inputs' } else { $Directory }
     foreach ($folder in @($Directory,$inputs)) {
@@ -3603,7 +3617,7 @@ function Test-RetainedDeploymentUninstall {
         $hex = $id.ToString('N')
         $operations = (Get-FileHash "$root\operations.json").Hash
         $protected = ([IO.File]::ReadAllText($inputFile) | ConvertFrom-Json).entries
-        $sibling = ($protected | Where-Object applicationId -EQ $other.id | ConvertTo-Json -Compress)
+        $sibling = ($protected | Where-Object applicationId -EQ $other.id | ConvertTo-Json -Depth 100 -Compress -WarningAction Stop)
         if ($protected.Count -ne 2 -or !$sibling) { throw 'Expected two test secrets.' }
         $variables = @('DOCKER_HOST=npipe:////./pipe/docker_engine',("Path=$cli;" + [Environment]::GetEnvironmentVariable('Path','Machine')))
         Start-DeploymentFixture $variables
@@ -3816,10 +3830,9 @@ function Test-RetainedDeploymentUninstall {
         }
         $after = [IO.File]::ReadAllText("$root\catalog.json") | ConvertFrom-Json -DateKind String
         $secrets = ([IO.File]::ReadAllText($inputFile) | ConvertFrom-Json).entries
-        if ($after.applications.Count -ne 1 -or $after.applications[0].id -ne $other.id -or
-            $after.revisions.Count -ne 2 -or ($after.revisions | Where-Object applicationId -NE $other.id) -or
-            $operations -cne (Get-FileHash "$root\operations.json").Hash -or $secrets.Count -ne 1 -or
-            $sibling -cne ($secrets[0] | ConvertTo-Json -Compress)) { throw 'Unexpected sibling or operation change.' }
+        Assert-DeploymentSibling $records $other $after
+        if ($operations -cne (Get-FileHash "$root\operations.json").Hash -or $secrets.Count -ne 1 -or
+            $sibling -cne ($secrets[0] | ConvertTo-Json -Depth 100 -Compress -WarningAction Stop)) { throw 'Unexpected sibling or operation change.' }
         $retainedHashes = @{
             'catalog.json' = (Get-FileHash -LiteralPath "$root\catalog.json").Hash
             'operations.json' = $operations

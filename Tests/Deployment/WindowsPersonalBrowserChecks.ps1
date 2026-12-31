@@ -5,7 +5,7 @@ $path = Join-Path $PSScriptRoot 'WindowsStatelessAcceptance.ps1'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
 if ($errors.Count) { throw 'Invalid Windows acceptance script.' }
-foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Assert-DetachedDeployment','Get-IndexLength','Test-ReadSharingViolation','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
+foreach ($name in 'Get-PersonalRecordProcess','Assert-TestListener','Assert-Blocked','Assert-PersonalBusinessStop','Start-PersonalDeploymentFixture','Assert-DeploymentSibling','Assert-DetachedDeployment','Get-IndexLength','Test-ReadSharingViolation','Assert-EmptyPersonalNginxStorage','Assert-PersonalRecordRemoval') {
     $definition = $ast.Find({param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
         $node.Name -eq $name},$true)
     if (!$definition) { throw "Missing $name." }
@@ -164,6 +164,24 @@ try {
     Assert-PersonalRecordRemoval $receipt $false $leaves
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $leaves[1,0] } $errorText
     Assert-Refused { Assert-PersonalRecordRemoval $receipt $false $sources } $errorText
+    & {
+        $before = '{"applications":[{"id":"keep","name":"original"}],"revisions":[{"applicationId":"keep","id":"old","limits":{"cpu":1}},{"applicationId":"keep","id":"new"},{"applicationId":"remove","id":"other"}]}' | ConvertFrom-Json
+        $json = '{"applications":[{"id":"keep","name":"original"}],"revisions":[{"applicationId":"keep","id":"new"},{"applicationId":"keep","id":"old","limits":{"cpu":1}}]}'
+        $target = $before.applications[0]
+        Assert-DeploymentSibling $before $target ($json | ConvertFrom-Json)
+        foreach ($change in 'duplicate','content','instance','missing','foreign') {
+            $after = $json | ConvertFrom-Json
+            switch ($change) {
+                duplicate { $after.revisions[0] = $after.revisions[1] }
+                content { $after.revisions[1].limits.cpu = 2 }
+                instance { $after.applications[0].name = 'changed' }
+                missing { $after.revisions = @($after.revisions[0]) }
+                foreign { $after.revisions[1].applicationId = 'remove' }
+            }
+            Assert-Refused { Assert-DeploymentSibling $before $target $after } 'Unselected deployment or its revisions changed.'
+        }
+        'PASS unselected deployment and revisions matched regardless of order, refused duplicates, changes and omissions'
+    }
     & {
         $folder = $root.CreateSubdirectory('detached')
         $splitRoot = $folder.CreateSubdirectory('private-inputs')
