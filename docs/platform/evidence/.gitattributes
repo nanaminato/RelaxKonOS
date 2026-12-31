@@ -1319,3 +1319,6 @@ p5-965-clients.txt -text whitespace=cr-at-eol
 p4-967-checks.txt -text whitespace=cr-at-eol
 p4-967-guest.txt -text whitespace=cr-at-eol
 p4-967-image.txt -text whitespace=cr-at-eol
+p2-968-checks.txt -text whitespace=cr-at-eol
+p2-968-ula.txt -text whitespace=cr-at-eol
+p2-968-private.txt -text whitespace=cr-at-eol

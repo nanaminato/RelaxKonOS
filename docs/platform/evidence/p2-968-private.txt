@@ -1,0 +1,56 @@
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS stopped and running discovery, two unregistered sites, real virtual host routing
+PASS link escape refused, partial coverage, external edits seen before runtime reload
+PASS external systemd reload, same master, new login rejects previous reference and discovers sites
+PASS managed publication review, ACL tamper rejection, retired routes, HTTP probe and replay refusal
+PASS external edit retained, no writable revision on drift, updated publication withdrawn without removing site data
+PASS private veth pair and separate client network, no host interface
+PASS missing, wildcard, mapped and mismatched listener policies refused
+PASS unassigned private address rejected even with matching stopped configuration
+PASS no host policy and stale reviewed revision both refuse writes
+PASS stopped atomic publication, mode 0640, exact diff, idempotent replay
+PASS failed control evidence prevents exchange, live reboot-free reload verifies three Host routes
+PASS port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy
+PASS peer HTTP original.example.test:18084, six independent routes and payload digests
+PASS live address loss denied, same operation still denied after address restored
+PASS extra loopback listener and replay rejected for 10.87.3.1
+PASS peer HTTP changed.example.test:18085, six independent routes and payload digests
+PASS peer HTTP original.example.test:18084, six independent routes and payload digests
+PASS joint name and port opt-in, both directions, six routes and exact configuration
+PASS live listener changed and returned, exact bytes, stable master, six routes and replay checked
+PASS PAM relogin, Core and Helper restart, encrypted receipt replay and unchanged master
+PASS missing key reports unconfirmed without silently creating a replacement
+PASS peer HTTP original.example.test:18084, six independent routes and payload digests
+PASS HTTP joint response failure restored both fields, six routes and exact replay
+PASS incorrect response after live port change caused exact restoration, verified traffic and no duplicate reload
+PASS joint stopped diskVerified 2bd747dd-4532-4a82-96b3-eee7c4b2d621, exact bytes, mode, replay, no reload or probe
+PASS joint stopped diskVerified 7d3edfd3-7aa8-445a-8ab3-c1be99999582, exact bytes, mode, replay, no reload or probe
+PASS TLS requires explicit policy, matching SAN, leaf, protected key and original file identity
+PASS joint stopped diskVerified b1c15eda-db0c-469e-a7da-8e987e1a5bdb, exact bytes, mode, replay, no reload or probe
+PASS joint stopped diskVerified 5c9cb7c5-d08f-4637-9c49-8c45313f859e, exact bytes, mode, replay, no reload or probe
+PASS TLS stopped and running rename, same-body wrong live certificate blocked before exchange
+PASS peer HTTPS original.example.test:18084, six independent routes and payload digests
+PASS HTTPS joint response failure restored both fields, six SNI routes and exact replay
+PASS TLS response mismatch after reload restored the original listener and six SNI routes
+PASS peer HTTPS changed.example.test:18085, six independent routes and payload digests
+PASS HTTPS joint 9f822a78-98ba-4c52-8812-07e59ee47eb1, six SNI fingerprints and bodies, exact bytes and replay
+PASS peer HTTPS original.example.test:18084, six independent routes and payload digests
+PASS HTTPS joint 8ca77771-2481-41b9-9428-7bb4255b4d47, six SNI fingerprints and bodies, exact bytes and replay
+PASS HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay
+PASS TLS replacement refused unapproved pairs and stale inactive key before exchange
+PASS TLS certificate alternate and six SNI routes verified, receipt 184356ad-ba8f-4cf1-aeb2-cbc1e5027fcf
+PASS TLS certificate primary and six SNI routes verified, receipt a1e72ef2-9474-4363-90b7-b57dd8c6d6f7
+PASS TLS replacement preserved all key and chain files, fresh handshakes only
+PASS HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked
+PASS TLS certificate primary and six SNI routes verified, receipt 851160ae-5945-4a63-975d-7ac5c283e138
+PASS candidate confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed, operation c7152c4a-4b3d-4182-bbe0-e2032bac93c9
+PASS blocked operation retained its separate conflict receipt across reconciliation and fresh publication
+PASS HTTPS Helper SIGKILL: pending encrypted, six SNI routes and key files intact, new change blocked
+PASS TLS certificate alternate and six SNI routes verified, receipt 91ad1bfb-c561-4b84-9a01-dc09419651b4
+PASS TLS certificate primary and six SNI routes verified, receipt 94f5765f-c95e-4862-a5b3-7dc17399a658
+PASS original confirmed only with durable evidence and matching routes, no redispatch, fresh publication allowed, operation 783161e4-ffd8-4a46-b059-462eb13565a0
+PASS blocked operation retained its separate conflict receipt across reconciliation and fresh publication
+PASS stopped certificate reconciled and primary restored without reload, pending operation f5cdf401-9f6f-4c62-af28-59723ff20b52
+PASS stopped exchange confirmed from disk, no traffic or reload claim, subsequent edit allowed
+PASS byte-identical target replacement retained pending evidence and blocked reconciliation
+PASS systemd nginx acceptance

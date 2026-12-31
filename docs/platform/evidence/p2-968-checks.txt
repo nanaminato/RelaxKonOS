@@ -1,0 +1,16 @@
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS Windows Nginx TLS reload pins nested includes, content and identity, blocks writers and unapproved paths.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+PASS desktop IPv4 and IPv6 joint site review, reordered differences and stale draft refused.
+PASS restricted loopback and private IPv4 port previews, address substitution and malformed listener rejection.
+Nginx read-only client states and late results passed.
+PASS Android NativeNginxHttpTest 8 tests, no skips or failures
+app-debug.apk SHA256 d18d7a0af812c5c6b87a8214e8ebc14d0cba68594d1feeb6df2c4342a4485e8c
+app-debug-androidTest.apk SHA256 5a5b3e2a066f6808939448162c9e40de6e96190862127cdb9b2c198eee3b47bb
+RelaxKonOS-0.3.0-dev.stateless968-linux-x64-server.zip SHA256 d4a3811b1a50c28f5a5b737dd48301110d175f512a291ba5e772c97d12eabb29
