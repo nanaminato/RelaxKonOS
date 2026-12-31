@@ -12,6 +12,7 @@ param(
     [switch] $ExerciseIdentityScopeOnly,
     [switch] $ExercisePartialDatabaseOnly,
     [switch] $ExerciseLateJournalOnly,
+    [switch] $JournalAtRemoval,
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
@@ -160,8 +161,9 @@ if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalRecords) -o
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
     }).Count -ne 1)) { throw 'Run one supported account removal case on an isolated VM with pwsh.' }
+if ($JournalAtRemoval -and !$ExerciseLateJournalOnly) { throw 'JournalAtRemoval requires the late journal test.' }
 if ($ExerciseLateJournalOnly -and @($PSBoundParameters.Keys | Where-Object {
-    $_ -notin 'Mode','Bundle','ConfirmMachineChanges','ExerciseLateJournalOnly'
+    $_ -notin 'Mode','Bundle','ConfirmMachineChanges','ExerciseLateJournalOnly','JournalAtRemoval'
 }).Count) { throw 'Run the late journal test separately.' }
 if ($ExercisePartialDatabaseOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialDatabaseOnly' -or $_ -like '*Sha256'
@@ -6653,17 +6655,25 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         foreach ($name in $databases) { Test-AcceptanceDatabase $name -Seed }
         Write-Output "PASS $Mode distinct SQLite markers and quick_check in main, audit and event databases before stop"
         if ($ExerciseLateJournalOnly) {
-            # Stop at the registration readback in the unmodified release engine.
-            $anchor = '$saved = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode'
+            # Inject either during registration or after Stage has closed the
+            # snapshot, immediately before the ordinary removal path runs.
+            $anchor = if ($JournalAtRemoval) {
+                'if ($KeepGuardian) { Remove-PlatformChildren $DataRoot'
+            } else { '$saved = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode' }
             $locations = @(Select-String -LiteralPath $partialEngine -SimpleMatch $anchor)
             if ($locations.Count -ne 1 -or (Test-Path variable:global:rkLateJournal)) { throw 'Unexpected injection scope.' }
-            $late = @{ Root=$data; Id=$original[0]; Path=(Join-Path $data 'server\event-alerts.db-journal')
+            $late = @{ Root=$data; Id=$original[0]; AtRemoval=[bool]$JournalAtRemoval; Path=(Join-Path $data 'server\event-alerts.db-journal')
                 Value=[guid]::NewGuid().ToString('N'); Created=$false }
             $global:rkLateJournal = $late
             $breakpoint = Set-PSBreakpoint -Script $partialEngine -Line $locations[0].LineNumber -Action {
                 $fixture = $global:rkLateJournal
                 if ($DataRoot -cne $fixture.Root -or $record.installationId -cne $fixture.Id -or
-                    $record.installed -or $Digest -cnotmatch '^[0-9A-F]{64}$' -or $fixture.Created) { return }
+                    $record.installed -or $fixture.Created) { return }
+                if ($fixture.AtRemoval) {
+                    if ($registration.Hash -cnotmatch '^[0-9A-F]{64}$' -or
+                        (Get-FileHash -LiteralPath $statePath).Hash -cne $registration.Hash -or
+                        (Get-FileHash -LiteralPath (Join-Path $DataRoot 'deployment\.purge-sqlite')).Hash -cne $record.purgeDatabaseSha256) { return }
+                } elseif ($Digest -cnotmatch '^[0-9A-F]{64}$') { return }
                 $journal = [IO.File]::Open($fixture.Path,'CreateNew','Write','None')
                 try {
                     $bytes = [Text.Encoding]::ASCII.GetBytes($fixture.Value)
@@ -6742,7 +6752,8 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
                 (Get-FileHash -LiteralPath $copy).Hash -cne $record.purgeDatabaseSha256 -or
                 [IO.File]::ReadAllText($late.Path) -cne $late.Value) { throw 'Recovery conflict was not preserved.' }
             [IO.File]::Delete($late.Path)
-            Write-Output "PASS $Mode new event journal during snapshot registration stopped purge and reinstall, record and copy unchanged"
+            $point = if ($JournalAtRemoval) { 'after snapshot verification' } else { 'during snapshot registration' }
+            Write-Output "PASS $Mode new event journal $point stopped purge and reinstall, record and copy unchanged"
         } elseif ($ExercisePartialDatabaseOnly) {
             Test-AcceptanceDatabase 'relaxkonos.db'
             Write-Output "PASS $Mode database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact $($failed.planId)"
