@@ -77,8 +77,21 @@ internal static class LocalEngineWriteChecks
         }
         await ProbeAsync("build", false);
         await ProbeAsync("change", false);
-        using var afterCrash = LocalEngineWrites.TryBuild();
+        // StopWorkerAsync verified process exit. On Windows the process can
+        // signal before the owner thread's mutex becomes abandoned. Keep
+        // production nonblocking and allow only this post-exit probe to retry.
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        var takeover = LocalEngineWrites.TryBuild();
+        var retries = 0;
+        while (OperatingSystem.IsWindows() && takeover is null && elapsed.Elapsed < TimeSpan.FromSeconds(2))
+        {
+            await Task.Delay(10);
+            ++retries;
+            takeover = LocalEngineWrites.TryBuild();
+        }
+        using var afterCrash = takeover;
         TestAssert.Assert(afterCrash != null, "Dead worker retained ownership");
+        Console.WriteLine($"PASS post-exit build admission after {retries} retries, {elapsed.ElapsedMilliseconds} ms");
         await ProbeAsync("change", true);
         Console.WriteLine("PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership");
     }
