@@ -1,0 +1,8 @@
+PASS interrupted uninstaller at BeforeDetach in a separate process, code 76
+PASS WindowsSystem BeforeDetach coordinator workspace removed after bootstrap process exit
+PASS WindowsSystem BeforeDetach current and data junction states matched the checkpoint
+PASS WindowsSystem BeforeDetach private single-link records, no unpublished files
+PASS WindowsSystem BeforeDetach no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem BeforeDetach interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS no additional coordinator directories after interruption and final purge
