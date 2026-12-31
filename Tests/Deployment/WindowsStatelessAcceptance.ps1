@@ -1125,7 +1125,57 @@ function Test-LiveGuardianHandoff {
         $record = Join-Path $guardianRoot 'handoff.json'
         $authorization = Join-Path $guardianRoot 'server-monitor.enabled'
         $id = (Read-Record).installationId
-        & $uninstall @options -ExpectedInstallationId $id -KeepGuardian -RemoveData:$Purge -ConfirmRemoveData:$Purge
+        $agentStart = (Get-Process -Id $before.ProcessId).StartTime
+        $retry = $ExerciseGuardianHandoff -and !$Purge
+        if ($retry) {
+            $registration = (Get-FileHash -LiteralPath $stateFile).Hash
+            $receipts = [Collections.Generic.List[string]]::new()
+            $lock = [IO.File]::Open($stateFile,'Open','Read','Read')
+            try {
+                & $uninstall @options -ExpectedInstallationId $id -KeepGuardian -RemoveData -ConfirmRemoveData | ForEach-Object {
+                    if ("$_".StartsWith('uninstall-execution ')) { $receipts.Add("$_") }
+                }
+                throw 'Unexpected handoff with locked installation record.'
+            } catch {
+                $cause = $_.Exception.GetBaseException()
+                if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 32) { throw }
+            } finally { $lock.Dispose() }
+            if ($receipts.Count -ne 1) { throw 'Expected one failed handoff receipt.' }
+            $failed = $receipts[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+            if (!$failed.planId -or $failed.succeeded -ne $false -or $failed.failed.Count -ne 1 -or
+                $failed.failed[0].targetId -cne 'platform.binaries' -or $failed.notExecuted.Count -ne 1 -or
+                $failed.notExecuted[0].targetId -cne 'platform.data') { throw 'Wrong handoff failure stage.' }
+            $handoff = (Get-FileHash -LiteralPath $record).Hash
+            $database = Join-Path $data 'server\relaxkonos.db'
+            $stopped = (Get-FileHash -LiteralPath $database).Hash
+            foreach ($action in 'repair','remove') {
+                try {
+                    if ($action -eq 'repair') { & $install @options -ExpectedInstallationId $id -Action repair }
+                    else { & $uninstall @options -ExpectedInstallationId $id }
+                    throw 'Unexpected change during pending handoff.'
+                } catch {
+                    if ($_.Exception.Message -notlike 'Finish the pending Guardian handoff before *') { throw }
+                }
+            }
+            if ((Get-Service -Name 'RelaxKonOS*' | Where-Object Name -ne 'RelaxKonOSGuardian') -or
+                (Test-Path -LiteralPath $authorization) -or (Get-FileHash -LiteralPath $record).Hash -cne $handoff -or
+                (Get-FileHash -LiteralPath $stateFile).Hash -cne $registration) { throw 'Pending handoff changed.' }
+            Assert-ContinuousOutput
+            Write-Output 'PASS WindowsSystem Guardian record lock failed at platform.binaries, data skipped, pending repair and ordinary removal refused, task still producing output'
+        }
+        $result = @(& $uninstall @options -ExpectedInstallationId $id -KeepGuardian -RemoveData:$Purge -ConfirmRemoveData:$Purge |
+            Where-Object { "$_".StartsWith('uninstall-execution ') } |
+            ForEach-Object { $_.Substring('uninstall-execution '.Length) | ConvertFrom-Json })
+        if ($result.Count -ne 1 -or !$result[0].succeeded) { throw 'Missing successful handoff receipt.' }
+        if ($retry) {
+            $retained = Read-Record
+            if (!$result[0].planId -or $result[0].planId -ceq $failed.planId -or
+                $result[0].completed[-1].targetId -cne 'platform.binaries' -or
+                $retained.installed -ne $false -or $retained.installationId -cne $id -or
+                (Get-FileHash -LiteralPath $record).Hash -cne $handoff -or
+                (Get-FileHash -LiteralPath $database).Hash -cne $stopped) { throw 'Invalid retention after handoff retry.' }
+            Write-Output 'PASS WindowsSystem fresh keep plan retained pending handoff, original installation ID and stopped main database'
+        }
         if (-not (Test-Path -LiteralPath $record -PathType Leaf) -or (Test-Path -LiteralPath $authorization) -or
             (Test-Path -LiteralPath (Join-Path $program 'versions')) -or (Test-Path -LiteralPath (Join-Path $program 'deployment')) -or
             (Test-Path -LiteralPath (Join-Path $data 'server')) -eq $Purge -or (Test-Path -LiteralPath $stateFile) -eq $Purge) {
@@ -1139,11 +1189,19 @@ function Test-LiveGuardianHandoff {
         foreach ($stage in @('detached','attached')) {
             if ($stage -eq 'attached') {
                 Install-Candidate
+                if ($retry) {
+                    $attached = Read-Identity
+                    for ($i=0; $i -lt $original.Count; $i++) {
+                        if ($attached[$i] -cne $original[$i]) { throw 'Identity changed during handoff retry.' }
+                    }
+                    Write-Output 'PASS WindowsSystem reattached healthy Server with original instance, JWT and audit keys'
+                }
                 if ((Test-Path -LiteralPath $record) -or -not (Test-Path -LiteralPath $authorization) -or
                     ((Read-Record).installationId -eq $id) -eq $Purge) { throw 'Unexpected reattachment state.' }
             }
             $after = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
             if ($after.ProcessId -ne $before.ProcessId -or $after.State -ne 'Running' -or $after.PathName -ne $before.PathName -or
+                (Get-Process -Id $after.ProcessId).StartTime -ne $agentStart -or
                 (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash -ne $savedHash) {
                 throw 'Guardian continuity lost.'
             }

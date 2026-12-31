@@ -342,6 +342,10 @@ Windows 安装器和卸载器共用安装登记写入逻辑，卸载器还用它
 
 单独使用 `-ExerciseRegistrationLock` 代替 `-InterruptAt` 可验证安装登记被占用的情况。测试在安装后锁住登记，核对卸载回执中程序移除失败、数据清理未执行，检查服务已注销而原登记、当前版本与数据链接仍在。释放占用后以原安装 ID 执行 `-Action repair`，检查版本、监听地址、身份及回环健康，再用新计划清空。这项检查也只限空白隔离虚拟机。
 
+Windows 系统版选择 `-KeepGuardian` 时，先检查 `guardian\handoff.json` 是否已产生。若回执显示 `platform.binaries` 因登记文件共享冲突失败、`platform.data` 未执行，且原登记仍为已安装、程序与数据链接完好，请先解除占用。交接期间普通卸载和 `-Action repair` 均会被拒绝。核对原安装 ID、版本、路径及监听地址，用该 ID 作为 `-ExpectedInstallationId`，重新执行带 `-KeepGuardian` 的卸载，省略 `-RemoveData`，以新计划保留平台数据。确认成功后用同版包、原路径和监听配置重新安装，保持 Guardian 和自动启动开启。不要手动删除交接文件。此流程只适用于上述失败阶段。
+
+可在空白隔离虚拟机运行 `Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压根目录> -ExerciseGuardianHandoff -ConfirmMachineChanges`。测试会创建本机回环任务，检查登记占用后重试、保留与清空两种交接、任务连续输出和脚本回执，最后删除测试任务及平台安装。
+
 可在本地用 `Tests/Deployment/WindowsPurgeStorageChecks.ps1` 检查登记占用与重试。在隔离 Windows 虚拟机的管理员 PowerShell 中，用 `Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1 -ConfirmDisposableVolume` 为两种模式分别创建 160 MiB 测试 VHDX。脚本只在新盘上限制容量，核对 NTFS 空间不足、重新挂载和重试，结束后卸载并删除测试盘。两种模式使用合成数据和卸载器的生产登记函数，执行到删除入口即停止。此检查不安装服务，不验证桌面 UAC、底层设备故障或物理断电。
 
 清空中断后解除占用，使用同模式与原目录重装。安装器在发布程序前检查整组文件，已有文件必须匹配，只补齐缺失成员。每个成员先在同目录独占写入，回读摘要后通过同一句柄改名，禁止覆盖。改名成功后才取消关闭时删除，写入或改名过程中退出可从副本重试。核对完整数据库组后才移除副本。已登记摘要但副本缺失时，先核对原库和日志仍完整且匹配。若原件缺失或不符，须先从可信备份恢复完全匹配的数据库组。遇到副本损坏、授权范围扩大或内容冲突时请保留现场，禁止删除登记来绕过检查。此机制不恢复其他数据，也不保证最后移除副本、身份和登记时断电可恢复。
