@@ -44,7 +44,10 @@ internal class CertificateModule : IServerModule, IServerModuleDeactivationGuard
         // Only Core owns the alert database. The listener-free renewal host
         // records the same attempts without needing any event-center secrets.
         if (builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true }))
+        {
             builder.Services.AddHostedService<CertificateRenewalAlertCollector>();
+            builder.Services.AddHostedService<CertificateExpiryAlertCollector>();
+        }
     }
 
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context) =>

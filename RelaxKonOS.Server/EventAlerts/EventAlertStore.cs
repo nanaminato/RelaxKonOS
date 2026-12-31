@@ -269,7 +269,10 @@ public sealed class EventAlertStore
         else
         {
             var status = alert.Status == OperationalAlertStatus.Resolved ? OperationalAlertStatus.Open : alert.Status;
-            var updated = alert with { Severity = Max(alert.Severity, request.Severity), Status = status, LastOccurredAt = request.OccurredAt,
+            // The current certificate can have a later expiry than the one that triggered the previous alarm.
+            var severity = request.Definition == EventAlertCatalog.CertificateExpiringSoon
+                ? request.Severity : Max(alert.Severity, request.Severity);
+            var updated = alert with { Severity = severity, Status = status, LastOccurredAt = request.OccurredAt,
                 OccurrenceCount = checked(alert.OccurrenceCount + 1), LastEventId = eventId, ProblemCode = request.ProblemCode,
                 ResolutionReason = null, Version = alert.Version + 1 };
             changed = await UpdateAlertAsync(connection, transaction, updated, ct);
@@ -291,6 +294,22 @@ public sealed class EventAlertStore
         await using var reader = await command.ExecuteReaderAsync(ct);
         while (await reader.ReadAsync(ct)) items.Add(ReadEvent(reader));
         return Page(items, pageSize, item => (item.OccurredAt.UtcDateTime.ToString("O"), item.EventId.ToString("D")));
+    }
+
+    internal async Task<Dictionary<Guid, (EventAlertSeverity Severity, DateTimeOffset Since)>> ActiveExpiriesAsync(CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT * FROM operational_alerts WHERE type=$type AND status<>$resolved;";
+        Bind(command, ("$type", EventAlertCatalog.CertificateExpiringSoon.Type), ("$resolved", (int)OperationalAlertStatus.Resolved));
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var active = new Dictionary<Guid, (EventAlertSeverity, DateTimeOffset)>();
+        while (await reader.ReadAsync(ct))
+        {
+            var row = ReadAlert(reader);
+            active.Add(row.TargetResourceId, (row.Severity, row.LastOccurredAt));
+        }
+        return active;
     }
 
     public async Task<EventAlertPageDto<OperationalAlertDto>> ListAlertsAsync(int pageSize, string? cursor, OperationalAlertStatus? status, EventAlertSeverity? severity, CancellationToken ct)

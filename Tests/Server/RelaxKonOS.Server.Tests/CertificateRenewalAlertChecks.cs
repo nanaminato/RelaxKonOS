@@ -106,5 +106,6 @@ internal static class CertificateRenewalAlertChecks
             (await store.ListEventsAsync(10, null, null, null, null, default)).Items.Count == 7,
             "A lower retry budget must not retroactively exhaust historical attempts.");
         Console.WriteLine("PASS certificate renewal alert paging, partial retry, restart, policy change and resolution.");
+        await CertificateExpiryAlertChecks.RunAsync(root, settings, db, sanitizer);
     }
 }

@@ -294,6 +294,22 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         finally { _gate.Release(); }
     }
 
+    // Coalesced hint only. Startup and periodic reads always use the current store.
+    private readonly SemaphoreSlim _certificateChanges = new(0, 1);
+    internal Task WaitForCertificateChangeAsync(TimeSpan delay, CancellationToken ct) => _certificateChanges.WaitAsync(delay, ct);
+
+    internal async Task<bool> ConfirmedRemovalAsync(Guid certificateId, DateTimeOffset since, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            RequireReady();
+            return _operations.Values.Any(item => item.CertificateId == certificateId && item.Kind == "delete" &&
+                item.State == CertificateOperationState.Succeeded && item.CompletedAt >= since);
+        }
+        finally { _gate.Release(); }
+    }
+
     internal async Task<bool> ScanOperationsSettledAsync(string requestKey, IReadOnlyList<Guid> attached, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
@@ -554,6 +570,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
             try
             {
                 await SaveAsync(ct);
+                if (state == CertificateOperationState.Succeeded && _certificateChanges.CurrentCount == 0) _certificateChanges.Release();
                 if (completed.NginxRenewal is not null && _nginxRenewalsChanged.CurrentCount == 0) _nginxRenewalsChanged.Release();
                 _logger.LogInformation("Certificate operation completed. OperationId={OperationId} CertificateId={CertificateId} Kind={Kind} State={State} ProblemCode={ProblemCode}",
                     id, completed.CertificateId, completed.Kind, state, problemCode);
