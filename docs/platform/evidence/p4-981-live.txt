@@ -1,0 +1,11 @@
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS PAM exact elevation, expiry, one of two FRPC instances visible, idempotent grant and redacted proxies
+PASS stale bind rejected, no publish right, unbind and revoke preserve drafts, service PIDs and traffic, replay refused
+PASS FRPC missing policy and forged review refused, invalid signed origin response triggers verified rollback
+PASS Core killed during target probe, Helper independently verified and persisted, restarted Core reconciled without replay
+PASS HTTP FRPC review and two switches, distinct signed traffic proofs, original bytes, stable siblings and receipt replay
+PASS bound FRPC login baseline after publication, Core restart and protected profile match
+PASS FRPS stopped, FRPC login failure persisted across Core restart
+PASS single FRPC incident resolved after two good samples, one failure and one recovery
+PASS same FRPC processes reconnected, one alert and recovery, two live flows and no private details
+PASS systemd frp acceptance
