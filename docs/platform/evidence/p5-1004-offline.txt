@@ -1,0 +1,63 @@
+PASS pwsh.exe WindowsPurgeStorageChecks (6 status lines)
+PASS windowsUser held WAL blocked all removals, identity, record and copy rechecked before handle deletion
+PASS windowsUser same-length late change rejected at recursive removal without deleting any member
+PASS pwsh.exe WindowsDatabaseRecoveryChecks (5 status lines)
+PASS pwsh.exe RetainedWindowsComponentChecks (9 status lines)
+PASS Windows recursive cleanup refused a newly appearing database.
+PASS pwsh.exe WindowsGuardianHandoffChecks (1 status lines)
+PASS powershell.exe WindowsPurgeStorageChecks (6 status lines)
+PASS windowsUser held WAL blocked all removals, identity, record and copy rechecked before handle deletion
+PASS windowsUser same-length late change rejected at recursive removal without deleting any member
+PASS powershell.exe WindowsDatabaseRecoveryChecks (5 status lines)
+PASS powershell.exe RetainedWindowsComponentChecks (9 status lines)
+PASS Windows recursive cleanup refused a newly appearing database.
+PASS powershell.exe WindowsGuardianHandoffChecks (1 status lines)
+PASS powershell.exe busy final SQLite member blocked all deletes, subsequent WAL commit and snapshot retained
+PASS powershell.exe real SQLite WAL commit and 180-row hot journal rollback, conflict, hashes and quick_check
+PASS pwsh.exe busy final SQLite member blocked all deletes, subsequent WAL commit and snapshot retained
+PASS pwsh.exe real SQLite WAL commit and 180-row hot journal rollback, conflict, hashes and quick_check
+PASS powershell.exe exit before digest registration, no orphan snapshot, original set intact
+PASS powershell.exe exit after digest registration, no orphan snapshot, original set intact
+PASS powershell.exe changed WAL refused and matching originals verified without snapshot
+PASS powershell.exe child exited immediately after create and during snapshot write, no remnants
+PASS powershell.exe missing copy after successful registration blocked purge
+PASS powershell.exe snapshot publication sync failure blocked purge and retained a verifiable copy
+PASS powershell.exe restore publication sync failure and exit after sync retained member, copy and record
+PASS powershell.exe interrupted restore write and rename, late conflict preserved, clean retry
+PASS pwsh.exe exit before digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe exit after digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe changed WAL refused and matching originals verified without snapshot
+PASS pwsh.exe child exited immediately after create and during snapshot write, no remnants
+PASS pwsh.exe missing copy after successful registration blocked purge
+PASS pwsh.exe snapshot publication sync failure blocked purge and retained a verifiable copy
+PASS pwsh.exe restore publication sync failure and exit after sync retained member, copy and record
+PASS pwsh.exe interrupted restore write and rename, late conflict preserved, clean retry
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS isolated Windows apphost refused ambient, omitted, empty, malformed and repeated selections
+PASS component preflight refused aliased lock, policy, package ledger and duplicate fields
+PASS mixed selection refused before dispatch, FRP-only inspection unchanged
+PASS Windows component-only preflight preserved unresolved transactions before shutdown
+PASS module state checked without initialization, startup recovery, state writes or cleanup receipt
+PASS Windows PowerShell tailscale.operations missing and pending blocked purge only, settled approved
+PASS Windows PowerShell tailscale.login missing and pending blocked purge only, settled approved
+PASS retained history blocked Windows data purge and allowed program removal with retention
+PASS retained bookmark blocked Windows data purge and allowed program removal with retention
+PASS FRPC definitions, credentials, unresolved publication, component guard and recovery on Windows
+PASS settled subscriptions and deployment state each required retention on Windows
+PASS Windows custom managed and preview sources retained and corrupt stack ledger refused
+PASS Windows custom Nginx storage protected, empty or transferred root allowed
+PASS retained custom certificate material blocked purge with empty certificate metadata
+PASS custom deployment catalog blocked data purge only, absence rechecked
+PASS orphan draft and substituted SMB ledger refused before purge
+PASS personal pre-approval purge refusal and retry, no grant after cancellation or program removal
+PASS personal retry across processes, one-use grant, changed proof, revision, plan and protected bytes rejected
+PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal
+PASS published purge check refused database, module state and lock aliases
+PASS system and personal Compose projects, corrupt or linked ledgers refused before purge
+PASS managed certificate storage and all three retained certificate ledgers block purge
+PASS published Windows purge checks preserved six runtime paths with Mihomo selected
+PASS platform purge uses recorded module ledger and preserves startup evidence
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS both retained database locations rejected purge and retained their original bytes
+PASS firewall responsibility retained independently of pending operations
+PASS Docker and firewall require ordinary tables for purge, retention unaffected

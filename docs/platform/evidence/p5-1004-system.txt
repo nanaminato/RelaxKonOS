@@ -1,0 +1,19 @@
+PASS windowsSystem distinct SQLite markers and quick_check in main, audit and event databases before stop
+PASS windowsSystem database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact
+PASS windowsSystem same identity after reinstall, original main, audit and event markers and quick_check verified, copy retired
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data
+PASS WindowsSystem PartialDatabase test cleaned
+PASS windowsSystem bootstrap and service installer refused orphan alert WAL before identity or program creation
+PASS windowsSystem distinct SQLite markers and quick_check in main, audit and event databases before stop
+PASS windowsSystem real sharing violation after database deletion, recovery unconfirmed
+PASS windowsSystem changed program root refused before snapshot recovery, record and copy unchanged
+PASS windowsSystem missing or substituted retained identity blocked before any new service, program, database or record update
+PASS windowsSystem missing and truncated database copy blocked before publication, no empty database or record update
+PASS windowsSystem same identity after reinstall, original main, audit and event markers and quick_check verified, copy retired
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data
+PASS WindowsSystem PartialData test cleaned
+PASS windowsSystem distinct SQLite markers and quick_check in main, audit and event databases before stop
+PASS windowsSystem new event journal during snapshot registration stopped purge and reinstall, record and copy unchanged
+PASS windowsSystem same identity after reinstall, original main, audit and event markers and quick_check verified, copy retired
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data
+PASS WindowsSystem LateJournal test cleaned
