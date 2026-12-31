@@ -97,6 +97,7 @@ touch "$state_root/install-state.json"
 guardian_enabled=true; port=5500; configure_network=lan; calls=0
 canonicalize_roots() { :; }
 acquire_lifecycle_lock() { :; }
+require_active_installation() { :; }
 read_state_flag() { printf false; }
 read_state_field() { case $1 in listenUrl) printf 'http://127.0.0.1:5000';; version) printf '1.0.0';; previousVersion) printf '0.9.0';; esac; }
 load_listen_host() { listen_host=127.0.0.1; }

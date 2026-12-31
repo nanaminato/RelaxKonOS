@@ -784,6 +784,57 @@ exec /usr/bin/python3 "$@"
             self.assertEqual(lock.stat().st_ctime_ns, before.st_ctime_ns)
         self.purge(0)
 
+    def test_active_lifecycle_rejects_inconsistent_installation_before_writes(self):
+        original = self.record.read_bytes()
+        saved = json.loads(original)
+        manifest = self.manifest.read_bytes()
+        config = self.home / "config/appsettings.user.json"
+        linked = self.home / "data/server/current"
+        other = self.home / "data/server/versions/2"
+        other.mkdir()
+        for label, changes in (("retained", dict(installed=False)), ("root", dict(configRoot="/other")),
+                               ("version", dict(version="2")), ("previous", dict(previousVersion="../other")),
+                               ("guardian", dict(guardianEnabled="false")), ("manifest", {}), ("pending", {})):
+            self.record.write_text(json.dumps(dict(saved, **changes)))
+            self.manifest.write_bytes(manifest)
+            if label == "manifest":
+                self.manifest.write_text(json.dumps(dict(json.loads(manifest), stateRoot="/other")))
+            if label == "pending":
+                (self.home / "state/.purge-sqlite").touch()
+            for args in (["start"], ["repair"], ["configure", "--network", "lan"],
+                         ["rollback"], ["upgrade", "--bundle", str(self.home / "absent")]):
+                with self.subTest(label=label, action=args[0]):
+                    config.write_bytes(b"original")
+                    before = (self.record.read_bytes(), self.manifest.read_bytes())
+                    result = subprocess.run(["bash", ENGINE, *args], env=self.env, capture_output=True, timeout=5)
+                    self.assertEqual(result.returncode, 64, result.stderr)
+                    self.assertIn(b"invalid active installation", result.stderr)
+                    self.assertEqual(before, (self.record.read_bytes(), self.manifest.read_bytes()))
+                    self.assertEqual(os.readlink(linked), "versions/1")
+                    self.assertEqual(config.read_bytes(), b"original")
+                    self.assertFalse((self.home / "config/listen-host").exists())
+
+    def test_missing_key_on_empty_store_is_not_regenerated_by_start(self):
+        key = self.home / "config/secrets/observability-audit-hmac.key"
+        key.unlink()
+        result = subprocess.run(["bash", ENGINE, "start"], env=self.env, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 64, result.stderr)
+        self.assertFalse(key.exists())
+        self.assertFalse((self.home / "config/appsettings.user.json").exists())
+
+    def test_state_fields_are_read_from_top_level_json_only(self):
+        saved = json.loads(self.record.read_bytes())
+        saved.update(previousVersion="2", listenUrl="http://127.0.0.1:5000",
+                     extra=dict(guardianEnabled=True, version="3", previousVersion="4",
+                                listenUrl="http://0.0.0.0:9000"))
+        self.record.write_text(json.dumps(saved).replace('"version": "1"', '"vers\\u0069on": "1"'))
+        result = self.write_records("read_state_field version; read_state_field previousVersion; "
+                                    "read_state_flag guardianEnabled; read_state_field listenUrl")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [b"1", b"2", b"false", b"http://127.0.0.1:5000"])
+        self.record.write_text('{"version":"3",' + self.record.read_text()[1:])
+        self.assertNotEqual(self.write_records("read_state_field version").returncode, 0)
+
     def test_clean_private_installation(self):
         self.purge(0)
         self.assertTrue((self.home / "called").exists())

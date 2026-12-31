@@ -191,16 +191,9 @@ EOF
 }
 
 # --- installation identity ---------------------------------------------------------------------
-read_state_field() {
-  local key=$1
-  [[ -r $state_root/install-state.json ]] || return 0
-  sed -nE "s/.*\"$key\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p" "$state_root/install-state.json" | head -n1
-}
-read_state_flag() {
-  local key=$1
-  [[ -r $state_root/install-state.json ]] || return 0
-  sed -nE "s/.*\"$key\"[[:space:]]*:[[:space:]]*(true|false).*/\1/p" "$state_root/install-state.json" | head -n1
-}
+read_state_field() { user_identity "field:$1" || fail "invalid installation record"; }
+read_state_flag() { user_identity "flag:$1" || fail "invalid installation record"; }
+require_active_installation() { user_identity "${1:-active}" || fail "invalid active installation"; }
 json_string_or_null() { [[ -n ${1:-} ]] && printf '"%s"' "$1" || printf 'null'; }
 
 load_guardian_choice() {
@@ -553,7 +546,7 @@ try:
     if action in ("publish-state", "publish-manifest"):
         # FD 3 carries the document, stdin carries this Python program.
         with os.fdopen(3, "rb") as stream:
-            document = json.load(stream)
+            document = json.load(stream, object_pairs_hook=unique)
         if action == "publish-state" and document["installed"] and not os.path.lexists(record):
             if os.path.lexists(manifest):
                 raise ValueError()
@@ -563,8 +556,44 @@ try:
             document["installationId"] = installation(record)["installationId"]
         publish("install-state.json" if action == "publish-state" else "install-manifest.json", document)
         sys.exit(0)
+    if action.startswith(("field:", "flag:")):
+        if not os.path.lexists(record):
+            sys.exit(0)
+        kind, key = action.split(":", 1)
+        value = installation(record).get(key)
+        if key == "listenUrl" and value is not None:
+            address = re.fullmatch(r"http://(?:127[.]0[.]0[.]1|0[.]0[.]0[.]0):([0-9]{1,5})", value)
+            if not address or not 1 <= int(address[1]) <= 65535:
+                raise ValueError()
+        if value is not None:
+            if kind == "flag" and type(value) is bool:
+                print(json.dumps(value))
+            elif kind == "field" and isinstance(value, str) and not any(ord(c) < 32 for c in value):
+                print(value)
+            else:
+                raise ValueError()
+        sys.exit(0)
     if action == "initialize":
+        # Only a new installation can create a host identity. A missing key
+        # under an existing installation ID is never a first start.
+        import base64, uuid
+        if any(os.path.lexists(path) for path in (record, manifest, recovery)):
+            raise ValueError()
         require_empty_store()
+        parent = os.open(directory, dirflags)
+        if os.fstat(parent).st_uid != os.getuid() or os.fstat(parent).st_mode & 0o077:
+            raise ValueError()
+        if any(os.path.lexists(directory + "/" + name) for name in names):
+            raise ValueError()
+        for name in names:
+            value = (str(uuid.uuid4()).encode("ascii") if name == "observability.instance-id"
+                     else base64.b64encode(os.urandom(48)))
+            fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(value + b"\n")
+                stream.flush()
+                os.fsync(fd)
+        os.fsync(parent)
         sys.exit(0)
     pending = os.path.lexists(recovery)
     if pending and (action != "reinstall" or not os.path.lexists(record)):
@@ -574,6 +603,22 @@ try:
             raise ValueError()
         require_empty_store()
         sys.exit(0)
+    if action in ("active", "repair"):
+        saved, _ = checked_installation()
+        previous = saved.get("previousVersion")
+        if (not saved["installed"] or type(saved["guardianEnabled"]) is not bool or
+                (previous is not None and not re.fullmatch("[0-9A-Za-z][0-9A-Za-z._-]{0,63}", previous))):
+            raise ValueError()
+        link = data + "/server/current"
+        version = data + "/server/versions/" + saved["version"]
+        if os.path.realpath(version) != version or not os.path.isdir(version):
+            raise ValueError()
+        if action != "repair" or os.path.lexists(link):
+            if os.readlink(link) != "versions/" + saved["version"]:
+                raise ValueError()
+        for name in names:
+            if not os.path.lexists(directory + "/" + name):
+                sys.exit("missing identity file: " + name)
     folder = os.lstat(directory)
     if not stat.S_ISDIR(folder.st_mode) or folder.st_uid != os.getuid() or folder.st_mode & 0o077:
         raise ValueError()
@@ -585,6 +630,8 @@ try:
         result.update(hashlib.sha256(value).digest())
     if action == "purge":
         purge(result.hexdigest())
+    elif action in ("active", "repair"):
+        sys.exit(0)
     elif action == "capture":
         print(result.hexdigest())
     else:
@@ -899,6 +946,7 @@ download_bundle() {
 start() {
   local foreground=${1:-false} pid binary guardian observability_instance_id observability_key observability_key_length
   acquire_lifecycle_lock
+  require_active_installation
   if pid=$(read_pid); then echo "RelaxKonOS is already running (pid $pid)."; return
   else [[ $? == 1 ]] || fail "Server identity is uncertain"; fi
   load_guardian_choice
@@ -930,15 +978,8 @@ start() {
   export RELAXKONOS_GUARDIAN_MODE=user RELAXKONOS_GUARDIAN_DATA_DIR="$independent/state" RELAXKONOS_GUARDIAN_PIPE="relaxkonos-guardian-$UID-${scope_hash:0:24}"
   local secrets=$config_root/secrets name
   for name in jwt.secret observability.instance-id observability-audit-hmac.key; do
-    [[ ! -L $secrets/$name && ( ! -e $secrets/$name || ( -f $secrets/$name && -r $secrets/$name ) ) ]] ||
+    [[ -f $secrets/$name && -r $secrets/$name && ! -L $secrets/$name ]] ||
       fail "unsafe or unreadable identity file: $name"
-    if [[ ! -e $secrets/$name ]]; then
-      user_identity initialize || fail "missing identity file: $name"
-      case "$name" in
-        observability.instance-id) cat /proc/sys/kernel/random/uuid > "$secrets/$name";;
-        jwt.secret|observability-audit-hmac.key) head -c 48 /dev/urandom | base64 > "$secrets/$name";;
-      esac
-    fi
   done
   Jwt__Secret=$(<"$secrets/jwt.secret")
   export Jwt__Secret
@@ -1053,11 +1094,12 @@ install_or_upgrade() {
   [[ -n $bundle && -z $uri || -z $bundle && -n $uri ]] || fail "specify exactly one of --bundle or --release-uri"
   [[ -n $bundle ]] || bundle=$(download_bundle "$uri" "$sha")
   acquire_lifecycle_lock
-  local already_installed=false
+  local already_installed=false fresh=false
   [[ -L $data_root/server/current ]] && already_installed=true
   [[ ! -e $state_root/guardian && ! -L $state_root/guardian ]] || fail "hand off dependent Guardian state before installation"
   if [[ $mode == install ]]; then
     [[ $already_installed == false ]] || fail "use upgrade for an installed Server"
+    if [[ ! -e $state_root/install-state.json && ! -L $state_root/install-state.json ]]; then fresh=true; fi
     if guardian_pid_if_live >/dev/null; then
       load_guardian_choice
       [[ $guardian_enabled == true ]] || fail "a retained Guardian is still active"
@@ -1070,6 +1112,7 @@ install_or_upgrade() {
   fi
   if [[ $mode == upgrade ]]; then
     [[ $already_installed == true ]] || fail "cannot upgrade without an active User Mode installation"
+    require_active_installation
     previous_version=$(readlink "$data_root/server/current"); previous_version=${previous_version#versions/}
     [[ $previous_version =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ ]] || fail "current version link is invalid"
     stop >/dev/null
@@ -1077,6 +1120,9 @@ install_or_upgrade() {
   version=$(install_bundle "$bundle" "$mode")
   activate_version "$version"
   write_config
+  if [[ $fresh == true ]]; then
+    user_identity initialize || fail "cannot initialize new installation identity"
+  fi
   write_install_state "$version" "$previous_version" true
   write_install_manifest "$version"
   if start_and_verify; then
@@ -1106,6 +1152,7 @@ repair() {
   canonicalize_roots
   acquire_lifecycle_lock
   [[ -f $state_root/install-state.json ]] || fail "cannot repair without an installation"
+  require_active_installation repair
   version=$(read_state_field version)
   [[ $version =~ ^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$ && -d $data_root/server/versions/$version ]] || fail "the active version payload is missing"
   previous_version=$(read_state_field previousVersion)
@@ -1168,10 +1215,12 @@ rollback() {
   canonicalize_roots
   acquire_lifecycle_lock
   [[ -f $state_root/install-state.json ]] || fail "cannot roll back without an installation"
+  require_active_installation
   current=$(read_state_field version)
   previous_version=$(read_state_field previousVersion)
   [[ -n $previous_version ]] || fail "no previous version is recorded"
-  [[ -d $data_root/server/versions/$previous_version ]] || fail "the previous version payload is missing"
+  [[ -d $data_root/server/versions/$previous_version && ! -L $data_root/server/versions/$previous_version ]] ||
+    fail "the previous version payload is missing or unsafe"
   stop >/dev/null || true
   activate_version "$previous_version"
   write_install_state "$previous_version" "$current" true
@@ -1471,6 +1520,7 @@ configure() {
   canonicalize_roots
   acquire_lifecycle_lock
   [[ -f $state_root/install-state.json ]] || fail "cannot configure without an installation"
+  require_active_installation
   local old_guardian old_port old_host version previous
   old_guardian=$(read_state_flag guardianEnabled)
   old_port=$(read_state_field listenUrl); old_port=${old_port##*:}
@@ -1491,7 +1541,7 @@ configure() {
   fail "configuration failed; previous settings restored"
 }
 subcommand=${1:-}; shift || true
-if [[ -z ${RELAXKONOS_PORT:-} && $subcommand != install && $subcommand != configure ]]; then
+if [[ -z ${RELAXKONOS_PORT:-} && $subcommand =~ ^(start|status|repair|rollback|upgrade|uninstall)$ ]]; then
   recorded_port=$(read_state_field listenUrl); recorded_port=${recorded_port##*:}
   [[ -z $recorded_port ]] || port=$recorded_port
 fi
