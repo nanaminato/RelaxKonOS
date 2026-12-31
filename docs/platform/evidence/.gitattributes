@@ -1169,3 +1169,4 @@ p3-882-catalog-update.txt -text whitespace=cr-at-eol
 p3-882-docker-resources.txt -text whitespace=cr-at-eol
 p3-882-docker-reviewed-recovery.txt -text whitespace=cr-at-eol
 p3-882-docker-compose-code.txt -text whitespace=cr-at-eol
+p3-883-buildkit.txt -text whitespace=cr-at-eol
