@@ -681,9 +681,9 @@ write_install_manifest() {
 # so a tampered manifest can never redirect deletion outside the XDG tree.
 assert_manifest_scope() {
   local observed phase=${2:-installed}
-  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" "$remaining_revision" "$phase" "$business_selection" <<'PY'
+  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" "$remaining_revision" "$phase" "$business_selection" "${expected_installation_id:-}" <<'PY'
 import hashlib, json, os, re, stat, subprocess, sys
-data, config, state, cache, retention, keep, version, previous, remaining, phase, authorization = sys.argv[1:]
+data, config, state, cache, retention, keep, version, previous, remaining, phase, authorization, expected_id = sys.argv[1:]
 def require(ok):
     if not ok:
         sys.exit("Unsafe uninstall scope, unresolved transaction or retained dependency.")
@@ -735,6 +735,7 @@ else:
     require(not os.path.lexists(data+"/bin") and not os.path.lexists(data+"/server"))
 manifest = read("install-manifest.json")
 require(re.fullmatch("rki-[0-9a-f]{32}", record["installationId"]))
+require(not expected_id or record["installationId"] == expected_id)
 require(record["installationId"] == manifest["installationId"] and record["version"] == manifest["version"])
 require([record[k] for k in ("installRoot","dataRoot","configRoot","stateRoot","cacheRoot")] == [data,data,config,state,cache])
 expected = dict(programRoot=data+"/server", configurationRoot=config, databaseRoot=state+"/server",
@@ -1565,9 +1566,12 @@ case "$subcommand" in
   repair) bundle=; if [[ $# == 2 && $1 == --bundle ]]; then bundle=$2; elif [[ $# != 0 ]]; then fail "repair accepts only --bundle"; fi; repair "$bundle";;
   rollback) [[ $# == 0 ]] || fail "rollback accepts no options"; rollback;;
   uninstall)
-    retention= confirmed=false keep_guardian=false bookmark_authorization=none history_authorization=none git_authorizations= resume_plan=
+    retention= confirmed=false keep_guardian=false expected_installation_id= bookmark_authorization=none history_authorization=none git_authorizations= resume_plan=
     while [[ $# -gt 0 ]]; do
       case "$1" in
+        --expected-installation-id)
+          [[ -z $expected_installation_id && ${2:-} =~ ^rki-[0-9a-f]{32}$ ]] || fail "invalid expected installation id"
+          expected_installation_id="$2"; shift ;;
         --resume-plan)
           [[ -z $resume_plan && ${2:-} =~ ^uplan-[a-f0-9]{32}$ ]] || fail "invalid retry plan"
           resume_plan="$2"; shift ;;

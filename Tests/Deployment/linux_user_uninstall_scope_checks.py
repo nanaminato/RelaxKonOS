@@ -835,6 +835,20 @@ exec /usr/bin/python3 "$@"
         self.record.write_text('{"version":"3",' + self.record.read_text()[1:])
         self.assertNotEqual(self.write_records("read_state_field version").returncode, 0)
 
+    def test_uninstall_checks_expected_identity_before_coordinator(self):
+        for choice in (["--retain-data"], ["--delete-data", "--confirm-delete-data"]):
+            for args in (["rki-" + "b"*32], ["invalid"],
+                         ["rki-" + "a"*32, "--expected-installation-id", "rki-" + "a"*32]):
+                before = self.record.read_bytes()
+                result = subprocess.run(["bash", ENGINE, "uninstall", *choice, "--expected-installation-id", *args],
+                                        capture_output=True, env=self.env, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.record.read_bytes(), before)
+                self.assertFalse((self.home / "called").exists())
+                self.assertNotIn(b"uninstall-execution ", result.stdout)
+        self.purge(0, "--expected-installation-id", "rki-" + "a"*32)
+        self.assertTrue((self.home / "called").exists())
+
     def test_clean_private_installation(self):
         self.purge(0)
         self.assertTrue((self.home / "called").exists())
