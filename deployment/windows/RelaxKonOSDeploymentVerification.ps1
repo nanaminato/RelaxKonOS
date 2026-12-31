@@ -51,7 +51,7 @@ function Assert-WindowsServicePayload([string] $Name, [string] $ExpectedExecutab
 }
 
 function Assert-WindowsPersonalPayload([string] $DataRoot, [string] $ExpectedExecutable) {
-    $runtime = Get-Content -LiteralPath (Join-Path $DataRoot 'runtime.json') -Raw -ErrorAction Stop | ConvertFrom-Json
+    $runtime = Get-Content -LiteralPath (Join-Path $DataRoot 'runtime.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json
     $runtimeProcessId = 0
     if (-not [int]::TryParse([string]$runtime.pid, [ref]$runtimeProcessId) -or $runtimeProcessId -le 0) { throw 'Invalid personal runtime process id.' }
     Assert-DeploymentExecutablePath ([string]$runtime.executable) $ExpectedExecutable 'Personal runtime record'

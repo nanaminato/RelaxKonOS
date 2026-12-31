@@ -626,7 +626,7 @@ if ($KeepGuardian) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($verification))).Replace('-','') }
     finally { $sha.Dispose() }
-    if ($hash -cne 'B57B2F25578EE7059A46E7B0CCE8AB34FAF8A5F8D0D0582F747AB4A7E09382E9') { throw 'Guardian verifier mismatch.' }
+    if ($hash -cne 'C1809E89993DC1EB2D52509FA6ADAC150EB9C4E3C7A6E622A39CB3D9C3753D40') { throw 'Guardian verifier mismatch.' }
     . ([scriptblock]::Create($verification))
     $listen = [Uri]$state.listenUrl
     $healthUrl = $listen.Scheme + '://127.0.0.1:' + $listen.Port + '/healthz'

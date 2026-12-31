@@ -326,6 +326,27 @@ Reject { Assert-WindowsPersonalPayload 'C:\Data' $server } 'Reused personal PID 
 $script:personalProcess.StartTime = $script:started
 Remove-Item Function:\Get-Content
 
+# The runtime producer writes BOM-less UTF-8 even on Windows PowerShell.
+$testData = Join-Path ([IO.Path]::GetTempPath()) ('rk-runtime-' + [guid]::NewGuid().ToString('N'))
+$recordFile = Join-Path $testData 'runtime.json'
+$null = New-Item -ItemType Directory -Path $testData
+try {
+    $unicodeRoot = 'C:\Users\' + [char]0x7528 + [char]0x6237 + '\versions\test'
+    $unicodeExe = Join-Path $unicodeRoot 'server\RelaxKonOS.Server.exe'
+    $script:personalProcess.Path = $unicodeExe
+    $script:runtime.executable = $unicodeExe
+    [IO.File]::WriteAllText($recordFile, ($script:runtime | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+    Assert-WindowsDeploymentPayload $unicodeRoot windowsUser $testData $false
+    Check $true 'Personal runtime must match the UTF-8 executable path.'
+    Reject { Assert-WindowsPersonalPayload $testData $server } 'Changed personal executable path must still fail.'
+    'PASS personal runtime verified a Unicode executable path and rejected a different path'
+} finally {
+    $script:personalProcess.Path = $server
+    $script:runtime.executable = $server
+    [IO.File]::Delete($recordFile)
+    [IO.Directory]::Delete($testData)
+}
+
 $tokens = $null; $errors = $null
 $bootstrap = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/bootstrap/Install-RelaxKonOS.ps1'), [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Bootstrap parses.'
