@@ -1414,3 +1414,6 @@ p4-997-frpc-state.txt -text whitespace=cr-at-eol
 p4-997-pipe.txt -text whitespace=cr-at-eol
 p4-997-frp.txt -text whitespace=cr-at-eol
 p4-997-expiry.txt -text whitespace=cr-at-eol
+p5-998-personal.txt -text whitespace=cr-at-eol
+p5-998-sqlite.txt -text whitespace=cr-at-eol
+p5-998-system.txt -text whitespace=cr-at-eol

@@ -1,0 +1,15 @@
+PASS windowsUser distinct SQLite markers and quick_check in main, audit and event databases before stop
+PASS windowsUser database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact
+PASS windowsUser same identity after reinstall, original main, audit and event markers and quick_check verified, copy retired
+PASS windowsUser healthy same-host reinstall, new confirmed purge removed platform data
+PASS WindowsUser Database test cleaned
+PASS windowsUser bootstrap and service installer refused orphan alert WAL before identity or program creation
+PASS windowsUser distinct SQLite markers and quick_check in main, audit and event databases before stop
+PASS windowsUser real sharing violation after database deletion, recovery unconfirmed
+PASS windowsUser changed program root refused before snapshot recovery, record and copy unchanged
+PASS windowsUser missing or substituted retained identity blocked before any new service, program, database or record update
+PASS windowsUser missing and truncated database copy blocked before publication, no empty database or record update
+PASS windowsUser same identity after reinstall, original main, audit and event markers and quick_check verified, copy retired
+PASS windowsUser healthy same-host reinstall, new confirmed purge removed platform data
+PASS WindowsUser Data test cleaned
+PASS personal SQLite recovery finished
