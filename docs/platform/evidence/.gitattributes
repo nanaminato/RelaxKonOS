@@ -1452,3 +1452,7 @@ p1-1005-unit.txt -text whitespace=cr-at-eol
 p4-1006-windows.txt -text whitespace=cr-at-eol
 p4-1006-linux.txt -text whitespace=cr-at-eol
 p4-1006-docker.txt -text whitespace=cr-at-eol
+p4-1006-guardian.txt -text whitespace=cr-at-eol
+p4-1007-windows.txt -text whitespace=cr-at-eol
+p4-1007-linux.txt -text whitespace=cr-at-eol
+p4-1007-expiry.txt -text whitespace=cr-at-eol
