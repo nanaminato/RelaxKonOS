@@ -1,0 +1,19 @@
+PASS nanami no installed program, data, components or services. Private staging created.
+PASS nanami stateless867 archive and test hashes verified, unpacked in private directory
+PASS WindowsSystem BeforeDetach exit 76 and checkpoint
+PASS WindowsSystem BeforeDetach current and data junction states matched the checkpoint
+PASS WindowsSystem BeforeDetach private single-link records, no unpublished files
+PASS WindowsSystem BeforeDetach no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem BeforeDetach interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem BeforeDetach new process verified and removed checkpoint
+PASS WindowsSystem AfterDataDetach exit 76 and checkpoint
+PASS WindowsSystem AfterDataDetach current and data junction states matched the checkpoint
+PASS WindowsSystem AfterDataDetach private single-link records, no unpublished files
+PASS WindowsSystem AfterDataDetach no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem AfterDataDetach interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem AfterDataDetach new process verified and removed checkpoint
+PASS WindowsSystem locked record failed at platform.binaries, data skipped, original record and both junctions retained
+PASS WindowsSystem repair restored health with original installation ID, version, endpoint and keys
+PASS WindowsSystem fresh purge after repair cleared services, programs and data

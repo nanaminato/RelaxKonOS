@@ -1,0 +1,2 @@
+PASS reproduced on b7f829f4a powershell.exe registration failure detached the current release or data
+PASS reproduced on b7f829f4a pwsh.exe registration failure detached the current release or data

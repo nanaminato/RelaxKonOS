@@ -1,0 +1,2 @@
+PASS powershell.exe real SQLite WAL commit and 180-row hot journal rollback, conflict, hashes and quick_check
+PASS pwsh.exe real SQLite WAL commit and 180-row hot journal rollback, conflict, hashes and quick_check
