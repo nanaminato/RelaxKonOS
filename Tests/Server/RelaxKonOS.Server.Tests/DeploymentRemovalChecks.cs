@@ -346,11 +346,14 @@ internal static class DeploymentRemovalChecks
                 var mounts = Directory.CreateDirectory(Path.Combine(roots.Secrets, "mounts", id.ToString("N")));
                 var marker = Path.Combine(mounts.FullName, "unknown");
                 File.WriteAllText(marker, "unverified");
-                try { Commit(true); throw new InvalidOperationException("Unexpected mount accepted."); }
-                catch (InvalidDataException) { Check(!started && File.ReadAllText(marker) == "unverified"); }
+                Check(!Commit(true) && !started && File.ReadAllText(marker) == "unverified");
                 File.Delete(marker);
                 Check(Bind() && !File.Exists(Path.Combine(roots.Catalog, "secrets.json")));
             }
+            File.Move(operations, operations + ".hidden");
+            var exposed = false;
+            Check(!selection.Bind(db, server, _ => exposed = true) && !exposed);
+            File.Move(operations + ".hidden", operations);
             File.AppendAllText(operations, " ");
             Check(!Commit(true) && !started);
             File.WriteAllBytes(operations, bytes);
@@ -457,9 +460,13 @@ internal static class DeploymentRemovalChecks
                 File.Copy(Path.Combine(prior, "catalog.json"), catalogFile);
                 RefusePending();
                 File.Move(operations, Path.Combine(prior, "operations.json"));
-                File.Delete(catalogFile);
-                Directory.Delete(root);
+                // Move the substitute aside first. A pending Windows directory
+                // deletion can prevent the original from reclaiming its name.
+                var substitute = root + "-substitute";
+                Directory.Move(root, substitute);
                 Directory.Move(prior, root);
+                File.Delete(Path.Combine(substitute, "catalog.json"));
+                Directory.Delete(substitute);
             }
             var reopened = new ApplicationDeploymentCatalogStore(home, options);
             var store = new ApplicationDeploymentSecretStore(home, options, keys, reopened);

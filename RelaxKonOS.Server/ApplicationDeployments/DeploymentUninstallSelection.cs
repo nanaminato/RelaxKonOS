@@ -97,11 +97,20 @@ internal sealed record DeploymentUninstallSelection(string PlanId, Guid Applicat
             DeploymentStorageRoots.ResolveForUninstall(server, db, null, SecretRootDigest);
         if (secrets == null) return false;
         var roots = new DeploymentUninstallRoots(root, secrets);
-        var pinned = new PinnedDirectoryReader([server]);
-        var catalogStamp = pinned.IdentifyDirectory(root);
-        var secretStamp = pinned.IdentifyDirectory(secrets);
-        if (!MatchesRoots(roots) || pinned.IdentifyDirectory(root) != catalogStamp ||
-            pinned.IdentifyDirectory(secrets) != secretStamp) return false;
+        try
+        {
+            var pinned = new PinnedDirectoryReader([server]);
+            var catalogStamp = pinned.IdentifyDirectory(root);
+            var secretStamp = pinned.IdentifyDirectory(secrets);
+            if (!MatchesRoots(roots) || pinned.IdentifyDirectory(root) != catalogStamp ||
+                pinned.IdentifyDirectory(secrets) != secretStamp) return false;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // A registered path can become a mount, a link, or disappear after review.
+            // Never pass an unverified pair to the offline executor.
+            return false;
+        }
         bind?.Invoke(roots);
         return true;
     }
