@@ -96,7 +96,8 @@ internal sealed record NginxSiteProjection(ObservationOutcome Outcome, IReadOnly
                         var listener = d.Arguments[0].Value;
                         var colon = listener.LastIndexOf(':');
                         if (!NginxListener.TryListenPort(listener, out _) ||
-                            colon >= 0 && listener[..colon] is not ("127.0.0.1" or "[::1]") && listener[..colon] != authorizedAddress)
+                            colon >= 0 && listener[..colon] is not ("127.0.0.1" or "[::1]") &&
+                            (authorizedAddress == null || listener[..colon] != NginxListener.Host(authorizedAddress)))
                             reasons.Add("nginx.complex_listen");
                         break;
                     case "location" when field.Children != null:

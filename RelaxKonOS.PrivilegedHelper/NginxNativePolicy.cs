@@ -88,7 +88,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         }
         // A fixed first vhost owns the fallback on every approved socket, even while
         // the target moves. A change cannot create a listener or displace another app.
-        var listenerHost = policy.ListenAddress == "::1" ? "[::1]" : policy.ListenAddress;
+        var listenerHost = NginxListener.Host(policy.ListenAddress);
         var reference = projection.Sites[0];
         var selected = projection.Sites[1];
         Require(Name(reference, control) == policy.DefaultHost && reference.Listeners.Count == ports.Length

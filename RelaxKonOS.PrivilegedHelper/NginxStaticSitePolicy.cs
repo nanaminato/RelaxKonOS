@@ -128,7 +128,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             !Simple(events.Name) || !Simple(http.Name))
             throw new InvalidDataException();
 
-        string Socket(int port) => (ListenAddress == "::1" ? "[::1]:" : ListenAddress + ":") +
+        string Socket(int port) => NginxListener.Host(ListenAddress) + ":" +
             port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         string? current = null;
         (string Name, string[] Listeners, string Root) Site(NginxDirective site, string slot)

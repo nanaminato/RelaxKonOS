@@ -130,10 +130,12 @@ class NativeNginxHttpTest {
     }
 
     @Test fun localListenerSyntax() {
-        for (host in listOf("10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.255.1"))
+        for (host in listOf("10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.255.1", "[fd87:3::1]", "[fd00:0:1:2:3:4:5:6]"))
             assertTrue(NginxFieldTarget.validListener("$host:18084"))
         for (host in listOf("10.1", "10.02.0.1", "10.256.0.1", "10.+1.0.1", "172.15.0.1",
-            "172.32.0.1", "192.169.1.1", "169.254.1.1", "203.0.113.1", "::1", "[::ffff:10.0.0.1]"))
+            "172.32.0.1", "192.169.1.1", "169.254.1.1", "203.0.113.1", "::1", "[::ffff:10.0.0.1]",
+            "[fd87:3::1%0]", "[fd87:3:::1]", "[fd87:03::1]", "[FD87:3::1]", "fd87:3::1", "[fc00::1]",
+            "[fe80::1]", "[2001:db8::1]", "[fd87:3:0:0:0:0:0:1]"))
             assertFalse(NginxFieldTarget.validListener("$host:18084"))
     }
 
@@ -141,7 +143,7 @@ class NativeNginxHttpTest {
         val actions = org.json.JSONArray(read)
         for (action in listOf("previewName", "previewPort", "previewNamePort"))
             actions.put(JSONObject().put("action", action).put("availability", "allowed").put("reasonCode", JSONObject.NULL))
-        for (address in listOf("127.0.0.1", "[::1]", "10.90.0.2", "172.31.8.7", "192.168.2.7")) {
+        for (address in listOf("127.0.0.1", "[::1]", "10.90.0.2", "172.31.8.7", "192.168.2.7", "[fd87:3::1]")) {
             val payload = sites.replace(read, actions.toString()).replace("[::]:443", "$address:18084")
                 .replace(""""names":[]""", """"names":[{"fieldRef":"nf_${"b".repeat(64)}","value":"one.test","isIncluded":false,"isInherited":false}]""")
             val site = NativeNginxWire.sites(payload).rows.single()

@@ -10,7 +10,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal static class NginxValidatorNetwork
 {
     // nginx -t actually binds each socket. A blank bwrap network has no private
-    // address, so provide the exact /32 on lo in a fresh, disconnected network.
+    // address, so provide the exact /32 or /128 on lo in a fresh, disconnected network.
     // The launcher thread must never be reused for other Helper work.
     internal static Process Start(ProcessStartInfo start, string address)
     {
@@ -19,7 +19,8 @@ internal static class NginxValidatorNetwork
             start.ArgumentList.Insert(0, "--unshare-net");
             return Process.Start(start) ?? throw new IOException();
         }
-        if (!NativeNginxAddress.IsPrivateIPv4(address)) throw new UnauthorizedAccessException();
+        if (!NativeNginxAddress.IsPrivateIPv4(address) && !NativeNginxAddress.IsLocalUla(address))
+            throw new UnauthorizedAccessException();
         var bytes = IPAddress.Parse(address).GetAddressBytes();
         Process? process = null;
         ExceptionDispatchInfo? failure = null;
@@ -65,13 +66,35 @@ internal static class NginxValidatorNetwork
                 ip?.CopyTo(data, 20);
                 if (ioctl(fd, request, data) != 0) throw new IOException("Cannot configure the private validator network.");
             }
-            Set(SetAddress, Inet, address);
-            Set(SetNetmask, Inet, [255, 255, 255, 255]);
+            if (address.Length == 4)
+            {
+                Set(SetAddress, Inet, address);
+                Set(SetNetmask, Inet, [255, 255, 255, 255]);
+            }
+            else
+            {
+                // Linux SIOCSIFADDR on AF_INET6 uses in6_ifreq, not ifreq.
+                var index = if_nametoindex("lo");
+                if (index == 0 || address.Length != 16) throw new IOException();
+                var request = new byte[24];
+                address.CopyTo(request, 0);
+                BitConverter.TryWriteBytes(request.AsSpan(16), 128u);
+                BitConverter.TryWriteBytes(request.AsSpan(20), index);
+                const int Inet6 = 10;
+                var six = socket(Inet6, Datagram | CloseOnExec, 0);
+                if (six < 0) throw new IOException();
+                try
+                {
+                    if (ioctl(six, SetAddress, request) != 0) throw new IOException("Cannot bind validator ULA.");
+                }
+                finally { close(six); }
+            }
             Set(SetFlags, Up);
         }
         finally { close(fd); }
     }
 
+    [DllImport("libc")] private static extern uint if_nametoindex([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
     [DllImport("libc")] private static extern int unshare(int flags);
     [DllImport("libc")] private static extern int socket(int domain, int type, int protocol);
     [DllImport("libc")] private static extern int ioctl(int fd, nuint request, byte[] data);

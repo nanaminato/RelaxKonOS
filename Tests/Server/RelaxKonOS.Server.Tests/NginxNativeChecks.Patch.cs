@@ -38,7 +38,7 @@ internal static partial class NginxNativeChecks
         Reject(() => NginxDocumentPatch.Upstream("https://name:secret@example.test"));
         Reject(() => NginxDocumentPatch.Port(65536));
         Reject(() => NginxDocumentPatch.Domain("bad$host"));
-        foreach (var host in new[] { "127.0.0.1", "[::1]", "10.87.3.1", "172.31.5.2", "192.168.2.3" })
+        foreach (var host in new[] { "127.0.0.1", "[::1]", "10.87.3.1", "172.31.5.2", "192.168.2.3", "[fd87:3::1]" })
         {
             var text = $"http {{ server {{ listen {host}:8080; }} }}";
             source.Files["nginx.conf"] = text;
@@ -50,7 +50,7 @@ internal static partial class NginxNativeChecks
                     TestAssert.Assert(NginxSiteProjection.From(local, default, authorizedAddress: wrong)
                         .Sites.Single().ReadOnlyReasons.Contains("nginx.complex_listen"), "Unapproved private listener editable.");
             }
-            var selected = NginxSiteProjection.From(local, default, authorizedAddress: host).Sites.Single();
+            var selected = NginxSiteProjection.From(local, default, authorizedAddress: host.Trim('[', ']')).Sites.Single();
             TestAssert.Assert(selected.ReadOnlyReasons.Count == 0, "Authorized listener remained read-only.");
             var address = selected.Listeners.Single().Directive.Arguments.Single();
             var changed = NginxDocumentPatch.Update(selected, [NginxDocumentPatch.ChangePort(address, 8090)], default);

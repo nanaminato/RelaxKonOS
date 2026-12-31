@@ -26,26 +26,29 @@ internal static partial class NginxNativeChecks
                 server { listen 127.0.0.1:8123; server_name one.test; root site; }
             }
             """;
-        foreach (var address in new[] { "10.0.0.1", "172.16.1.1", "172.31.254.1", "192.168.1.1" })
+        foreach (var address in new[] { "10.0.0.1", "172.16.1.1", "172.31.254.1", "192.168.1.1", "fd87:3::1", "fd00::", "fd00:0:1:2:3:4:5:6" })
         {
             var lan = NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { ListenAddress = address }));
-            var approved = config.Replace("127.0.0.1", address);
+            var host = address.Contains(':') ? $"[{address}]" : address;
+            var approved = config.Replace("127.0.0.1", host);
             var selectedLan = lan.Inspect(Encoding.UTF8.GetBytes(approved), default);
             var markers = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64), null);
             var routes = markers.Checks(lan with { AllowNamePort = true }, selectedLan, NginxStaticEdit.NameAndPort);
             TestAssert.Assert(routes.Length == 6 && routes.All(route => route.Address == address), "Private probe escaped.");
-            try { lan.Inspect(Encoding.UTF8.GetBytes(approved.Replace(address + ":8124", "10.0.0.2:8124")), default); }
+            try { lan.Inspect(Encoding.UTF8.GetBytes(approved.Replace(host + ":8124", "10.0.0.2:8124")), default); }
             catch (InvalidDataException) { continue; }
             throw new Exception("Private listener mixed across ports.");
         }
         foreach (var invalid in new[] { "172.15.0.1", "172.32.0.1", "192.169.1.1", "169.254.1.1", "203.0.113.1",
-            "10.1", "10.00.0.1", "10.0.0.256", "10.0.0.1 ", "0x0a000001", "::ffff:10.0.0.1", "10.0.0.1%2" })
+            "10.1", "10.00.0.1", "10.0.0.256", "10.0.0.1 ", "0x0a000001", "::ffff:10.0.0.1", "10.0.0.1%2",
+            "fd87:3::1%0", "fd87:3::1%lo", "[fd87:3::1]", "fd87:03::1", "FD87:3::1", "fd87:3:0:0:0:0:0:1",
+            "fd87:::1", "fc00::1", "fe80::1", "ff00::1", "2001:db8::1" })
         {
             try { NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { ListenAddress = invalid })); }
             catch (InvalidDataException) { continue; }
             throw new Exception("Private address syntax bypass.");
         }
-        Console.WriteLine("PASS Windows policy and six probes preserve exact private IPv4, mixed or noncanonical addresses rejected.");
+        Console.WriteLine("PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.");
         var v6 = NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { ListenAddress = "::1" }));
         var config6 = config.Replace("127.0.0.1", "[::1]");
         var selected6 = v6.Inspect(Encoding.UTF8.GetBytes(config6), default);

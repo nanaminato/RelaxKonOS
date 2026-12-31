@@ -20,6 +20,14 @@ data class NginxFieldTarget(val revision: String, val site: String, val field: S
             if (!validPort(value.substringAfterLast(':'))) return false
             val host = value.substringBeforeLast(':')
             if (host == "127.0.0.1" || host == "[::1]") return true
+            if (host.startsWith("[fd") && host.endsWith(']') && host.length in 8..41) {
+                val literal = host.substring(1, host.lastIndex)
+                if (':' !in literal || literal.any { it !in "0123456789abcdef:" }) return false
+                // OkHttp parses and canonicalizes an IPv6 literal without resolving names.
+                return try {
+                    okhttp3.HttpUrl.Builder().scheme("http").host(literal).build().host == literal
+                } catch (_: IllegalArgumentException) { false }
+            }
             if (host.length !in 8..15) return false
             val parts = host.split('.')
             if (parts.size != 4 || parts.any {
