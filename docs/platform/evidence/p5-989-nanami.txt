@@ -1,0 +1,10 @@
+PASS WindowsSystem isolated service read without write access
+PASS windowsSystem private host switch, exclusive ACL, locked target, missing source, hard links and rollback
+PASS install 0.3.0-dev.stateless988 active SCM payload, Core health, original identity, private ACLs, watch enabled=False
+PASS upgrade 0.3.0-dev.stateless989 active SCM payload, Core health, original identity, private ACLs, watch enabled=True
+PASS reconfigure 0.3.0-dev.stateless989 active SCM payload, Core health, original identity, private ACLs, watch enabled=True
+PASS rollback 0.3.0-dev.stateless988 active SCM payload, Core health, original identity, private ACLs, watch enabled=True
+PASS return 0.3.0-dev.stateless989 active SCM payload, Core health, original identity, private ACLs, watch enabled=True
+PASS four different watch keys and current selection on both active versions
+PASS disable 0.3.0-dev.stateless989 active SCM payload, Core health, original identity, private ACLs, watch enabled=False
+PASS WindowsSystem purge removed both versions, settings, services and data

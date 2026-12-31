@@ -1,0 +1,6 @@
+PASS install 0.3.0-dev.stateless988 active SCM payload, Core health, original identity, private ACLs, watch enabled=False
+PASS upgrade 0.3.0-dev.stateless989 active SCM payload, Core health, original identity, private ACLs, watch enabled=True
+PASS recovered 0.3.0-dev.stateless989 active SCM payload, Core health, original identity, private ACLs, watch enabled=True
+PASS locked monitor refused after expiry publication, unchanged record and monitor, no temporary file
+PASS retry 0.3.0-dev.stateless988 active SCM payload, Core health, original identity, private ACLs, watch enabled=True
+PASS WindowsSystem purge removed both versions, settings, services and data

@@ -1365,3 +1365,7 @@ p5-987-nanami.txt -text whitespace=cr-at-eol
 p5-988-nanami.txt -text whitespace=cr-at-eol
 p5-988-checks.txt -text whitespace=cr-at-eol
 p5-988-preview.txt -text whitespace=cr-at-eol
+p5-989-local.txt -text whitespace=cr-at-eol
+p5-989-nanami.txt -text whitespace=cr-at-eol
+p5-989-recovery.txt -text whitespace=cr-at-eol
+p5-989-purge.txt -text whitespace=cr-at-eol
