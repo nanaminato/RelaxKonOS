@@ -1292,7 +1292,7 @@ mark_uninstalled() {
   python3 -I - "$state_file" "${1:-mark}" <<'PY'
 import hashlib, json, os, pwd, stat, sys, tempfile
 path, action = sys.argv[1:]
-def snapshot(root, state):
+def stage(root, state):
     # Store one ordered stream in a root-owned directory. No path in the
     # input or in the resulting receipt can extend this list of members.
     account = pwd.getpwnam("relaxkonos-server")
@@ -1353,48 +1353,62 @@ def snapshot(root, state):
         output.flush()
         os.fsync(fd)
         verify_sources()
+        # Reinstall can verify intact originals against a durable claim even
+        # without a snapshot. It must never find a snapshot without a claim.
+        state["purgeDatabase"] = dict(owner=owner, files=files)
+        registration = publish(state)
         os.link("/proc/self/fd/%d" % fd, ".purge-sqlite", dst_dir_fd=parent)
         linked = os.fstat(fd)
         os.fsync(parent)
-    def verify_registered():
         current = os.stat(".purge-sqlite", dir_fd=parent, follow_symlinks=False)
         check(os.path.samestat(linked, current) and current.st_nlink == 1 and
               current.st_ctime_ns == linked.st_ctime_ns and current.st_size == linked.st_size)
+        verify_registration(*registration)
         verify_sources()
-    return dict(owner=owner, files=files), verify_registered
 
-with open(path, encoding="utf-8") as source:
-    state = json.load(source)
-identity = os.path.join(os.path.dirname(path), "deployment", "server.env")
-with os.fdopen(os.open(identity, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as env:
-    info = os.fstat(env.fileno())
-    if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077:
-        sys.exit(66)
-    digest = hashlib.sha256(env.read()).hexdigest()
+def private(name, expected=None):
+    with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_nlink != 1 or info.st_mode & 0o077 or
+                (expected is not None and not os.path.samestat(info, expected))):
+            raise ValueError()
+        raw = stream.read(65537)
+        if len(raw) > 65536 or not os.path.samestat(info, os.lstat(name)):
+            raise ValueError()
+        return raw
+
+def verify_registration(written, encoded):
+    if private(path, written) != encoded or hashlib.sha256(private(identity)).hexdigest() != digest:
+        raise ValueError()
+
+def publish(document):
+    encoded = (json.dumps(document, separators=(",", ":")) + "\n").encode("ascii")
+    if len(encoded) > 65536:
+        raise ValueError()
+    with tempfile.NamedTemporaryFile(dir=root, delete=False) as out:
+        out.write(encoded)
+        out.flush()
+        os.fsync(out.fileno())
+        written = os.fstat(out.fileno())
+    os.replace(out.name, path)
+    os.fsync(os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW))
+    verify_registration(written, encoded)
+    return written, encoded
+
 root = os.path.dirname(path)
-if action == "stage":
-    if state["installed"] is not False or state["retainedIdentitySha256"] != digest or state["purgeDatabase"] is not None:
-        sys.exit(70)
-    try:
-        state["purgeDatabase"], verify_registered = snapshot(root, state)
-    except (KeyError, ValueError, OSError):
-        sys.exit("Stopped database files could not be secured. Database removal refused.")
-else:
-    state.update(installed=False, previousVersion=None, retainedIdentitySha256=digest, purgeDatabase=None)
-with tempfile.NamedTemporaryFile(mode="w", dir=os.path.dirname(path), delete=False) as out:
-    json.dump(state, out, separators=(",", ":"))
-    out.write("\n")
-    out.flush()
-    os.fsync(out.fileno())
-os.replace(out.name, path)
-os.fsync(os.open(root, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW))
-if action == "stage":
-    # Publication can block. Do not return permission to remove the server
-    # directory if a writer changed any member while the record was synced.
-    try:
-        verify_registered()
-    except (ValueError, OSError):
-        sys.exit("Stopped database files changed during registration. Database removal refused.")
+identity = os.path.join(root, "deployment", "server.env")
+try:
+    state = json.loads(private(path))
+    digest = hashlib.sha256(private(identity)).hexdigest()
+    if action == "stage":
+        if state["installed"] is not False or state["retainedIdentitySha256"] != digest or state["purgeDatabase"] is not None:
+            sys.exit(70)
+        stage(root, state)
+    else:
+        state.update(installed=False, previousVersion=None, retainedIdentitySha256=digest, purgeDatabase=None)
+        publish(state)
+except (KeyError, ValueError, TypeError, RecursionError, OSError):
+    sys.exit("Stopped database files or registration could not be secured. Database removal refused.")
 PY
 }
 

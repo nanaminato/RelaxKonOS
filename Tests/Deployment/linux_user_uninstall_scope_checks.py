@@ -409,7 +409,7 @@ exec /usr/bin/python3 "$@"
         self.assertFalse((self.home / "state/.purge-sqlite").exists())
         self.check_reinstall(restored=True)
 
-    def test_late_journal_after_snapshot_registration_preserves_both_sets(self):
+    def interrupt_snapshot(self, hook):
         server = self.home / "state/server"
         server.mkdir(mode=0o700)
         main = server / "relaxkonos.db"
@@ -424,15 +424,15 @@ publish = os.link
 def inject(src, dst, **kwargs):
     publish(src, dst, **kwargs)
     if dst == ".purge-sqlite":
-        with open(os.environ["HOME"] + "/state/server/event-alerts.db-journal", "xb") as stream:
-            stream.write(b"late journal")
+        state = os.environ["HOME"] + "/state"
+%s
 os.link = inject
 sys.argv[0] = "-"
 exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
 ' "${@:3}"
 fi
 exec /usr/bin/python3 "$@"
-""")
+""" % hook)
         wrapper.chmod(0o755)
         env = dict(self.env, PATH=str(self.home) + ":" + self.env["PATH"])
         result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
@@ -440,15 +440,56 @@ exec /usr/bin/python3 "$@"
         self.assertEqual(result.returncode, 66, result.stderr)
         self.assertIn(b"Data removal stopped", result.stderr)
         self.assertNotIn(b"uninstall-execution ", result.stdout)
-        self.check_reinstall()
         self.assertEqual(main.read_bytes(), b"original")
         self.assertEqual((server / "event-alerts.db").read_bytes(), b"events")
+        return server, self.record.with_name(".purge-sqlite")
+
+    def test_purge_registration_same_bytes_new_record_refused(self):
+        _, snapshot = self.interrupt_snapshot("""
+        record = state + "/install-state.json"
+        with open(record, "rb") as original, open(record + ".new", "xb") as copy:
+            copy.write(original.read())
+        os.chmod(record + ".new", 0o600)
+        os.replace(record + ".new", record)
+""")
+        self.assertIn(b"events", snapshot.read_bytes())
+        self.check_reinstall(restored=True)
+
+    def test_purge_registration_identity_changed_after_publication(self):
+        secret = self.home / "config/secrets/jwt.secret"
+        original = secret.read_bytes()
+        _, snapshot = self.interrupt_snapshot("""
+        with open(os.environ["HOME"] + "/config/secrets/jwt.secret", "ab") as out:
+            out.write(b"changed")
+""")
+        self.assertEqual(secret.read_bytes(), original + b"changed")
+        self.assertIn(b"events", snapshot.read_bytes())
+        self.check_reinstall(identity_error=True)
+        secret.write_bytes(original)
+        self.check_reinstall(restored=True)
+
+    def test_purge_registration_changed_after_publication(self):
+        server, snapshot = self.interrupt_snapshot("""
+        with open(state + "/install-state.json", "wb") as out:
+            out.write(b"{}")
+""")
+        self.assertEqual(self.record.read_bytes(), b"{}")
+        self.check_reinstall(identity_error=True)
+        self.assertTrue((server / "relaxkonos.db").is_file())
+        self.assertIn(b"events", snapshot.read_bytes())
+
+    def test_late_journal_after_snapshot_registration_preserves_both_sets(self):
+        server, snapshot = self.interrupt_snapshot("""
+        with open(state + "/server/event-alerts.db-journal", "xb") as stream:
+            stream.write(b"late journal")
+""")
+        self.check_reinstall()
+        main = server / "relaxkonos.db"
         journal = server / "event-alerts.db-journal"
         self.assertEqual(journal.read_bytes(), b"late journal")
         saved = json.loads(self.record.read_bytes())
         self.assertFalse(saved["installed"])
         self.assertIsNotNone(saved["purgeDatabaseSha256"])
-        snapshot = self.record.with_name(".purge-sqlite")
         self.assertIn(b"events", snapshot.read_bytes())
         journal.unlink()
         self.check_reinstall(restored=True)

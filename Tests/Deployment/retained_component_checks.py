@@ -733,27 +733,21 @@ exec /bin/rm "$@"
         self.program_failure(expected=66)
         self.assertTrue(json.loads(self.record.read_text())["installed"])
 
-    def test_late_journal_after_snapshot_registration_preserves_both_sets(self):
-        server = self.data / "server"
-        (server / "event-alerts.db").write_bytes(b"events")
+    def interrupt_snapshot(self, hook):
         wrapper = self.root / "python3"
         wrapper.write_text("""#!/bin/bash
 if [[ $1 == -I && $2 == - && $4 == stage ]]; then
     exec /bin/python3 -I -c '
-import os, sys
-publish = os.replace
-def inject(src, dst, **kwargs):
-    publish(src, dst, **kwargs)
-    if dst == "/case/data/install-state.json":
-        with open("/case/data/server/event-alerts.db-journal", "xb") as stream:
-            stream.write(b"late journal")
-os.replace = inject
+import os, sys, json
+from pathlib import Path
+record = Path("/case/data/install-state.json")
+%s
 sys.argv[0] = "-"
 exec(compile(sys.stdin.read(), "<purge>", "exec"), {})
 ' "${@:3}"
 fi
 exec /bin/python3 "$@"
-""")
+""" % hook)
         wrapper.chmod(0o755)
         self.command[-4:-4] = ["--ro-bind", wrapper, "/usr/bin/python3"]
         receipt = self.uninstall("--remove-data", expected=70)
@@ -761,6 +755,63 @@ exec /bin/python3 "$@"
         self.assertFalse(receipt["recoveryMaterialPreserved"])
         self.assertEqual((self.data / "deployment/server.env").read_text(), self.identity)
         self.assertEqual(self.database.read_bytes(), b"ownership")
+
+    def test_purge_registration_interrupted_before_replace_can_reinstall(self):
+        self.interrupt_snapshot("""
+def stop(src, dst, **kwargs):
+    if dst == str(record):
+        Path("/case/before-replace").touch()
+        os._exit(92)
+    raise AssertionError()
+os.replace = stop
+""")
+        self.assertTrue((self.root / "before-replace").exists())
+        self.assertIsNone(json.loads(self.record.read_bytes())["purgeDatabase"])
+        self.assertFalse((self.data / ".purge-sqlite").exists())
+        result = self.bootstrap_probe("install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_purge_registration_interrupted_before_link_keeps_originals(self):
+        self.interrupt_snapshot("""
+def stop(src, dst, **kwargs):
+    if dst == ".purge-sqlite":
+        Path("/case/before-link").touch()
+        os._exit(92)
+    raise AssertionError()
+os.link = stop
+""")
+        self.assertTrue((self.root / "before-link").exists())
+        claim = json.loads(self.record.read_bytes())["purgeDatabase"]
+        self.assertEqual(claim["files"]["relaxkonos.db"][1], hashlib.sha256(b"ownership").hexdigest())
+        self.assertFalse((self.data / ".purge-sqlite").exists())
+        result = self.bootstrap_probe("install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_purge_registration_changed_after_publication(self):
+        self.interrupt_snapshot("""
+sync = os.fsync
+def corrupt(fd):
+    sync(fd)
+    if record.with_name(".purge-sqlite").exists() and json.loads(record.read_bytes()).get("purgeDatabase"):
+        record.write_bytes(b"{}")
+os.fsync = corrupt
+""")
+        self.assertEqual(self.record.read_bytes(), b"{}")
+        self.assertTrue((self.data / ".purge-sqlite").read_bytes().endswith(b"ownership"))
+        self.assertEqual(self.bootstrap_probe("install").returncode, 65)
+
+    def test_late_journal_after_snapshot_registration_preserves_both_sets(self):
+        server = self.data / "server"
+        (server / "event-alerts.db").write_bytes(b"events")
+        self.interrupt_snapshot("""
+publish = os.replace
+def inject(src, dst, **kwargs):
+    publish(src, dst, **kwargs)
+    if dst == str(record):
+        with open("/case/data/server/event-alerts.db-journal", "xb") as stream:
+            stream.write(b"late journal")
+os.replace = inject
+""")
         self.assertEqual((server / "event-alerts.db").read_bytes(), b"events")
         journal = server / "event-alerts.db-journal"
         self.assertEqual(journal.read_bytes(), b"late journal")
