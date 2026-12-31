@@ -1,0 +1,8 @@
+PASS LinuxSystem independent Guardian watch pinned executable, non-root role, singleton and healthy Core baseline
+PASS stopped Core and Agent, exactly one Guardian incident persisted while both were down
+PASS standby restart deduplicated outage, real Agent recovery committed while Core stayed offline
+PASS Core reacquired heartbeat without duplicate alert or recovery
+PASS system uninstall uplan-31eede30f6bf4a1496c5ce3be1f2f639 steps 4 keep True purge False
+PASS retained Agent PID, removed watch, reattached identical installation and preserved resolved incident
+PASS system uninstall uplan-dbb6ce5c52ae4277b4161867032907b9 steps 6 keep False purge True
+PASS LinuxSystem Guardian heartbeat handoff and cleanup
