@@ -3,7 +3,7 @@
 # Empty Windows test VM only. No FRP binary, network peer, or real tunnel is required.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$PreviousBundle,
-    [Parameter(Mandatory)][string]$Bundle, [switch]$ConfirmMachineChanges)
+    [Parameter(Mandatory)][string]$Bundle, [switch]$ConfirmMachineChanges, [switch]$ExerciseFailedActivation)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
@@ -112,18 +112,48 @@ Set-FixtureSelection $old 6
 & "$Bundle/deployment/bootstrap/Install-RelaxKonOS.ps1" @options -Action upgrade -BundlePath $Bundle | Out-Null
 Test-ActiveRelease 'upgrade' $new $old
 $installed = Join-Path $program 'deployment/bootstrap/Install-RelaxKonOS.ps1'
-Set-FixtureSelection $new 9
-& $installed @options -Action configure | Out-Null
-Test-ActiveRelease 'reconfigure' $new $old
-& $installed @options -Action rollback | Out-Null
-Test-ActiveRelease 'rollback' $old $new
-& $installed @options -Action rollback | Out-Null
-Test-ActiveRelease 'return' $new $old
-if ($keys.Count -ne 4) { throw 'Unexpected number of independent watch keys.' }
-'PASS four different watch keys and current selection on both active versions'
-Set-FixtureSelection $new 0
-& $installed @options -Action configure | Out-Null
-Test-ActiveRelease 'disable' $new $old
+if ($ExerciseFailedActivation) {
+    $folder = Join-Path $program "versions\$old\server"
+    $victim = Join-Path $folder 'appsettings.tunnel-watch.json'
+    $expiry = Join-Path $folder 'appsettings.proxy-expiry.json'
+    $state = Join-Path $data 'install-state.json'
+    $recordHash = (Get-FileHash -LiteralPath $state).Hash
+    $watchHash = (Get-FileHash -LiteralPath $victim).Hash
+    $expiryHash = (Get-FileHash -LiteralPath $expiry).Hash
+    $refused = $false
+    $held = [IO.File]::OpenRead($victim)
+    try {
+        try { & $installed @options -Action rollback | Out-Null }
+        catch {
+            $expected = "Activation of $old failed. Version $new passed recovery checks."
+            if (!$_.Exception.Message.StartsWith($expected,[StringComparison]::Ordinal) -or
+                !$_.Exception.Message.Contains('PublishRecord')) { throw }
+            $refused = $true
+        }
+    } finally { $held.Dispose() }
+    # Expiry is published before the monitor. Distinguish failed activation from a preflight refusal.
+    if (!$refused -or (Get-FileHash -LiteralPath $state).Hash -cne $recordHash -or
+        (Get-FileHash -LiteralPath $victim).Hash -cne $watchHash -or
+        (Get-FileHash -LiteralPath $expiry).Hash -ceq $expiryHash -or
+        (Get-ChildItem -LiteralPath $folder -Filter '*.tmp' -Force)) { throw 'Unverified failure boundary.' }
+    Test-ActiveRelease 'recovered' $new $old
+    'PASS locked monitor refused after expiry publication, unchanged record and monitor, no temporary file'
+    & $installed @options -Action rollback | Out-Null
+    Test-ActiveRelease 'retry' $old $new
+} else {
+    Set-FixtureSelection $new 9
+    & $installed @options -Action configure | Out-Null
+    Test-ActiveRelease 'reconfigure' $new $old
+    & $installed @options -Action rollback | Out-Null
+    Test-ActiveRelease 'rollback' $old $new
+    & $installed @options -Action rollback | Out-Null
+    Test-ActiveRelease 'return' $new $old
+    if ($keys.Count -ne 4) { throw 'Unexpected number of independent watch keys.' }
+    'PASS four different watch keys and current selection on both active versions'
+    Set-FixtureSelection $new 0
+    & $installed @options -Action configure | Out-Null
+    Test-ActiveRelease 'disable' $new $old
+}
 & "$Bundle/deployment/bootstrap/Uninstall-RelaxKonOS.ps1" @options -RemoveData -ConfirmRemoveData -Confirm:$false | Out-Null
 if ((Get-Service 'RelaxKonOS*' -ErrorAction SilentlyContinue) -or (Get-Process 'RelaxKonOS*' -ErrorAction SilentlyContinue)) {
     throw 'Test services or processes remain.'

@@ -688,7 +688,7 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 
 Windows 个人版与系统版切换版本时，安装器锁定来源和父目录并核验活动主机身份，缺失或无效时中止切换。两种模式的主机配置、系统版的 Helper 配置及续期、订阅、代理到期和隧道监测配置均在本地 NTFS 同目录创建带受保护访问控制列表的临时文件，写入后原子替换。SYSTEM 与当前个人版用户或系统版管理员组有完全控制权。系统版仅为对应服务 SID 额外授予所需配置的读取权，`helper.json` 不添加服务读者。
 
-在 Windows 上用 `Tests/Deployment/WindowsConfigurationPublicationChecks.ps1` 验证临时目录的配置保护和占用处理。跨版本实机验收仅在空白 Windows 测试机上用管理员 PowerShell 7.5 以上执行 `Tests/Deployment/WindowsTunnelWatchActivation.ps1 -PreviousBundle <旧包解压目录> -Bundle <新包解压目录> -ConfirmMachineChanges`。两个版本都须包含独立监测服务。测试真实安装和移除系统版并清空本次测试数据，使用本机回环与合成目标，不连接 FRP 对端。
+在 Windows 上用 `Tests/Deployment/WindowsConfigurationPublicationChecks.ps1` 验证临时目录的配置保护和占用处理。跨版本实机验收仅在空白 Windows 测试机上用管理员 PowerShell 7.5 以上执行 `Tests/Deployment/WindowsTunnelWatchActivation.ps1 -PreviousBundle <旧包解压目录> -Bundle <新包解压目录> -ConfirmMachineChanges`。两个版本都须包含独立监测服务。测试真实安装和移除系统版并清空本次测试数据，使用本机回环与合成目标，不连接 FRP 对端。在另一轮空白环境中加上 `-ExerciseFailedActivation`，将改测升级后回滚时监测配置被占用，检查服务自动恢复、安装记录不变、解除占用后重试成功和完整卸载。
 
 Windows 系统版安装 `RelaxKonOSTunnelWatch`，使用 LocalService、独立服务 SID 和 `appsettings.tunnel-watch.json`。未配置目标时服务待命，Helper 不开通监测管道。要启用离线监测，在当前版本受保护的 `server\appsettings.host.json` 的 `EventAlerts` 节设置 `TunnelDefinitionId` 和 `TunnelServiceId`，可将 `TunnelSampleSeconds` 设为 5 至 60 之间的整数。两个 ID 分别取自受管定义和它绑定的实际服务。用当前完整包的安装器对同一安装执行 `-Action configure`，核对服务和 Core 的健康状态。删除两项 ID 后重新执行配置即可停用。单独设置 Core 进程环境变量不会授权离线服务。需要默认事件库 `data/event-alerts.db`。
 
