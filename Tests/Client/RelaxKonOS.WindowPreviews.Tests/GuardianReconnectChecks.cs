@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.App.ProcessGuardian;
 using RelaxKonOS.Client.Apps.ProcessGuardian;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
@@ -25,6 +26,13 @@ internal static class GuardianReconnectChecks
         var probe = new Probe();
         builder.Services.AddSingleton(probe);
         await using var app = builder.Build();
+        app.Use(async (context, next) =>
+        {
+            var status = probe.NegotiationError;
+            if (status != 0 && context.Request.Path.Value?.EndsWith("/negotiate", StringComparison.Ordinal) == true)
+                context.Response.StatusCode = status;
+            else await next();
+        });
         app.MapHub<LogHub>(RelaxKonOsEndpoints.GuardianLogsHubPath);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
         await app.StartAsync(timeout.Token);
@@ -106,6 +114,44 @@ internal static class GuardianReconnectChecks
         }
         if (probe.Subscriptions != 5) throw new InvalidOperationException("Unexpected Guardian subscription.");
         Console.WriteLine("PASS Guardian switch during token acquisition stopped the old stream before token completion.");
+
+        session.PendingToken = null;
+        foreach (var (denial, automatic) in new[] { (401, false), (403, false), (401, true), (403, true) })
+        {
+            probe.NegotiationError = 0;
+            await using var model = new GuardianLogWindowViewModel(Open(),
+                new("history", "History", "Running", "Running", 1, 0), key => key);
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            model.PropertyChanged += (_, _) =>
+            {
+                if (model.StatusText == "guardian.logs.live") ready.TrySetResult();
+            };
+            var reading = model.StartAsync();
+            await ready.Task.WaitAsync(timeout.Token);
+            model.TogglePause();
+            if (automatic)
+            {
+                probe.NegotiationError = denial;
+                probe.Drop!();
+                await reading.WaitAsync(timeout.Token);
+            }
+            else
+            {
+                probe.Close!();
+                await reading.WaitAsync(timeout.Token);
+                probe.NegotiationError = 503;
+                await model.StartAsync().WaitAsync(timeout.Token);
+                if (!model.Paused || model.Lines.Count != 1 || model.StatusText != "guardian.logs.failed")
+                    throw new InvalidOperationException("Transient failure discarded the paused log.");
+                Console.WriteLine("PASS Guardian kept paused logs on HTTP 503.");
+                probe.NegotiationError = denial;
+                await model.StartAsync().WaitAsync(timeout.Token);
+            }
+            model.Filter("");
+            if (model.Lines.Count != 0 || model.Paused || model.CanTogglePause || model.StatusText != "guardian.logs.denied")
+                throw new InvalidOperationException($"Guardian HTTP {denial} left previously authorized logs in the window.");
+            Console.WriteLine($"PASS Guardian cleared paused logs on HTTP {denial} negotiation denial, automatic={automatic}.");
+        }
     }
 
     private static GuardianLogEntryDto[] Snapshot(string message) => [new(DateTimeOffset.UtcNow, "stdout", message)];
@@ -127,6 +173,8 @@ internal static class GuardianReconnectChecks
     public sealed class Probe
     {
         public int Subscriptions;
+        public volatile int NegotiationError;
+        public volatile Action? Close;
         public volatile string? Connection;
         public volatile Action? Drop;
         public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -139,6 +187,12 @@ internal static class GuardianReconnectChecks
         public async Task<IReadOnlyList<GuardianLogEntryDto>> Subscribe(string workloadId)
         {
             var number = Interlocked.Increment(ref probe.Subscriptions);
+            if (number > 5 && workloadId == "history")
+            {
+                probe.Close = Context.Abort;
+                probe.Drop = Context.GetHttpContext()!.Abort;
+                return Snapshot("private history");
+            }
             if (number == 5 && workloadId == "race")
             {
                 await Clients.Caller.OnLogSnapshot(Snapshot("new push"));

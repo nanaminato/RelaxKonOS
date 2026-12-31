@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.App.ProcessGuardian;
 using RelaxKonOS.Client.Apps.ProcessGuardian;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
@@ -65,6 +66,19 @@ internal static class GuardianLiveChecks
         if (other.CurrentSession?.Id == session.CurrentSession?.Id) throw new InvalidOperationException("Same session.");
         await using var second = Open(other).WatchLogsAsync(Worker, ct).GetAsyncEnumerator();
         await ExpectAsync(second, "after-reconnect");
+        await using var window = new GuardianLogWindowViewModel(guardian,
+            new(Worker, "Network probe", "Running", "Running", 1, 0), key => key);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        window.PropertyChanged += (_, _) =>
+        {
+            if (window.StatusText == "guardian.logs.live") ready.TrySetResult();
+        };
+        var reading = window.StartAsync();
+        await ready.Task.WaitAsync(ct);
+        window.TogglePause();
+        if (!window.Paused || !window.Lines.Any(line => line.Contains("after-reconnect", StringComparison.Ordinal)))
+            throw new InvalidOperationException("Missing logs before revocation.");
+
         // Revoke on the server without notifying the first client's local scope.
         // An established socket must no longer be a broadcast recipient.
         var tokens = session.Tokens!;
@@ -98,10 +112,17 @@ internal static class GuardianLiveChecks
             await expired.MoveNextAsync();
             throw new InvalidOperationException("Revoked session negotiated a new stream.");
         }
-        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        catch (UnauthorizedAccessException e) when (e.InnerException is HttpRequestException
+               { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } response)
         {
-            Console.WriteLine($"PASS Guardian SignalR refused revoked login with HTTP {(int)e.StatusCode}");
+            Console.WriteLine($"PASS Guardian SignalR refused revoked login with HTTP {(int)response.StatusCode.Value}");
         }
+        await reading.WaitAsync(ct);
+        await window.StartAsync().WaitAsync(ct);
+        window.Filter("");
+        if (window.StatusText != "guardian.logs.denied" || window.Paused || window.CanTogglePause || window.Lines.Count != 0)
+            throw new InvalidOperationException("Stale Guardian logs after denial.");
+        Console.WriteLine("PASS Guardian log window cleared paused history on refused resubscription");
         await other.LogoutAsync(ct);
     }
 }

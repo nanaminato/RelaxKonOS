@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -10,6 +12,34 @@ namespace RelaxKonOS.Client.Apps.ProcessGuardian;
 
 internal static class GuardianLogStream
 {
+    private static bool IsDenied([NotNullWhen(true)] Exception? error) =>
+        error is HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
+
+    private static UnauthorizedAccessException Denied(Exception error) =>
+        new("Guardian log access was denied.", error);
+
+    private sealed class ReconnectPolicy(Action<Exception> denied) : IRetryPolicy
+    {
+        public TimeSpan? NextRetryDelay(RetryContext context)
+        {
+            // SignalR otherwise reports exhausted retries as cancellation, losing
+            // the HTTP denial needed to clear a previously authorized window.
+            if (IsDenied(context.RetryReason))
+            {
+                denied(context.RetryReason);
+                return null;
+            }
+            return context.PreviousRetryCount switch
+            {
+                0 => TimeSpan.Zero,
+                1 => TimeSpan.FromSeconds(2),
+                2 => TimeSpan.FromSeconds(10),
+                3 => TimeSpan.FromSeconds(30),
+                _ => null,
+            };
+        }
+    }
+
     public static async IAsyncEnumerable<IReadOnlyList<GuardianLogEntryDto>> WatchAsync(
         IAuthSession session, string id, Func<bool> isCurrent,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -40,7 +70,7 @@ internal static class GuardianLogStream
                     return CanReceive() ? token : null;
                 };
             })
-            .WithAutomaticReconnect()
+            .WithAutomaticReconnect(new ReconnectPolicy(error => snapshots.Writer.TryComplete(Denied(error))))
             .Build();
 
         // A push may arrive after the Hub registered us but before the
@@ -92,8 +122,15 @@ internal static class GuardianLogStream
         try
         {
             if (!CanReceive()) yield break;
-            await connection.StartAsync(cancellationToken);
-            await SubscribeAsync();
+            try
+            {
+                await connection.StartAsync(cancellationToken);
+                await SubscribeAsync();
+            }
+            catch (HttpRequestException error) when (IsDenied(error))
+            {
+                throw Denied(error);
+            }
             await foreach (var snapshot in snapshots.Reader.ReadAllAsync(cancellationToken))
             {
                 if (!CanReceive()) yield break;
