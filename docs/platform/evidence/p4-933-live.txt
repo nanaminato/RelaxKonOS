@@ -1,0 +1,10 @@
+Server SHA-256 040cd018cfd9547ac9fc0399c648040be5503650525c7fb5b36fa4147a228db7
+Fixture SHA-256 85480eefa2751e485a88a3b9917442bb8f75d9f1ab42003485ad60c53476aa32
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS seven-day self-signed leaf issued via PAM and Core, one live expiry warning, no domain or evidence
+PASS Core restart deduplicated and 1-day threshold cleared the alert
+PASS Core stopped, listener-free renewal pass without JWT or audit keys recorded only expiry time, class and leaf ID
+PASS offline warning and current recovery replayed in order, matched scan ID and no duplicates on second restart
+PASS reviewed leaf deletion cleared the warning online, six events after restart, one stable alert
+PASS systemd expiry acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged
