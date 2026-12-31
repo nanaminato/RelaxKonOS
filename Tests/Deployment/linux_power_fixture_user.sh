@@ -46,6 +46,38 @@ for name in ('relaxkonos.db', 'event-alerts.db', 'security-audit.db'):
     db.close()
 PY
 }
+reject_orphan_store() {
+    # A second, never-installed XDG tree with a lone SQLite log must remain unclaimed.
+    local orphan=$HOME/orphan
+    mkdir -p "$orphan/state/relaxkonos/server"
+    printf retained > "$orphan/state/relaxkonos/server/event-alerts.db-wal"
+    if XDG_STATE_HOME="$orphan/state" "$engine" install --bundle /opt/bundle --port 5000 --guardian-enabled false >orphan.log 2>&1; then
+        exit 94
+    else
+        [[ $? == 64 ]]
+    fi
+    grep -Fq 'missing or changed retained installation identity' orphan.log
+    [[ ! -e $data/server && ! -e $config/secrets && ! -e $orphan/state/relaxkonos/install-state.json &&
+        ! -e $orphan/state/relaxkonos/install-manifest.json &&
+        $(cat "$orphan/state/relaxkonos/server/event-alerts.db-wal") == retained ]]
+}
+reject_auxiliary_rekey() {
+    local key=$config/secrets/observability-audit-hmac.key
+    sha256sum "$state"/server/{event-alerts,security-audit}.db >auxiliary.sha
+    mv "$state/server/relaxkonos.db" original-main
+    mv "$key" original-hmac
+    if "$engine" start >auxiliary.log 2>&1; then
+        exit 94
+    else
+        [[ $? == 64 ]]
+    fi
+    grep -Fq 'missing identity file: observability-audit-hmac.key' auxiliary.log
+    [[ ! -e $key && ! -e $state/server/relaxkonos.db && ! -e $state/run/server.pid ]]
+    sha256sum -c auxiliary.sha
+    mv original-main "$state/server/relaxkonos.db"
+    mv original-hmac "$key"
+    probe check
+}
 retain_and_reinstall() {
     "$engine" uninstall >retained
     [[ ! -e $data/server && ! -e $data/bin && ! -e $state/.purge-sqlite ]]
@@ -70,6 +102,15 @@ for name in ("install-state.json", "install-manifest.json"):
 PY
     probe check
     sha256sum "$state"/install-{state,manifest}.json "$state"/server/{relaxkonos,event-alerts,security-audit}.db > retained.sha
+    # The ID and secrets are intact. A different data root must still be refused.
+    if "$engine" install --bundle /opt/bundle --port 5000 --guardian-enabled false --data-root "$HOME/other" >scope.log 2>&1; then
+        exit 94
+    else
+        [[ $? == 64 ]]
+    fi
+    grep -Fq 'missing or changed retained installation identity' scope.log
+    [[ ! -e $HOME/other/server && ! -e $data/server && ! -e $state/run/server.pid ]]
+    sha256sum -c retained.sha
     # Replace just one private file in this disposable user's stopped installation.
     local key=$config/secrets/observability.instance-id
     mv "$key" original-id
@@ -210,11 +251,13 @@ PY
 case $1 in
     initial)
         [[ ! -e $state && ! -e $data ]]
+        if [[ -z ${RK_BLOCK_ERROR:-} && ! -e /mnt/cut.id ]]; then reject_orphan_store; fi
         install_candidate
         identity >original
         "$engine" stop
         probe seed
         if [[ -z ${RK_BLOCK_ERROR:-} && ! -e /mnt/cut.id ]]; then
+            reject_auxiliary_rekey
             retain_and_reinstall
             interrupt writer
             probe check
