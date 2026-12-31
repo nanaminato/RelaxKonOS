@@ -1,0 +1,8 @@
+Server SHA-256 f52418a110743e70620b394f2aa355b6fb4a0a17b2239fb7c3cb8cf48c99173e
+Fixture SHA-256 7495cebd8c98407be60d04a055f699ade80c2834ebace8141a528ee7bf80f3ac
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS seven-day self-signed leaf issued via PAM and Core, one live expiry warning, no domain or evidence
+PASS Core restart deduplicated, 1-day threshold cleared, 30-day threshold reopened the same alert
+PASS reviewed leaf deletion cleared the warning online, four events after restart, one stable alert
+PASS systemd expiry acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged
