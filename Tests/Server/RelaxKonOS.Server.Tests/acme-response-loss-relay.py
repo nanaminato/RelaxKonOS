@@ -137,6 +137,8 @@ class Relay(BaseHTTPRequestHandler):
                 body = body[:len(body) // 2]
             if self.command != "HEAD":
                 self.wfile.write(body)
+                if selected == "hold-ari" and ari_window:
+                    (root / "ari-response-sent").write_text(self.path, encoding="ascii")
         finally:
             upstream.close()
 

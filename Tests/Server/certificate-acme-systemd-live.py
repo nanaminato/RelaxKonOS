@@ -6,6 +6,7 @@ import ssl
 
 assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
 assert {item[1] for item in socket.if_nameindex()} == {'lo'}
+race = Path('/opt/ari-race').is_file()
 domain = 'expiry.mb05.test'
 work = Path('/opt/expiry-ca')
 work.mkdir(mode=0o700)
@@ -23,7 +24,7 @@ tls = work/'https.pem'
     listenAddress='127.0.0.2:14000', managementListenAddress='127.0.0.1:15000',
     certificate=str(tls), privateKey=str(work/'https.key'), httpPort=5002, tlsPort=5001,
     retryAfter=dict(authz=1, order=1), profiles=dict(default=dict(
-        description='Cross the one-day threshold with Core stopped', validityPeriod=86520))))))
+        description='Test renewal timing', validityPeriod=604800 if race else 86520))))))
 (work/'nginx.conf').write_text(f"""
 daemon off;
 user rkserver;
@@ -83,27 +84,50 @@ def current_leaf():
     return digest, expiry
 
 
-with ExitStack() as stack:
-    challenge_server = launch(['nginx', '-p', str(work) + '/', '-c', work/'nginx.conf'])
-    dns = launch(['/opt/pebble-challtestsrv', '-dnsserver', '127.0.0.1:8053', '-defaultIPv4', '127.0.0.1',
-                  '-defaultIPv6', '', '-http01', '', '-https01', '', '-tlsalpn01', '', '-doh', '',
-                  '-management', '127.0.0.1:8055'])
-    ca = launch(['/opt/pebble', '-config', work/'pebble.json', '-dnsserver', '127.0.0.1:8053', '-strict=false'],
-                PEBBLE_VA_NOSLEEP='1', PEBBLE_WFE_NONCEREJECT='0', PEBBLE_AUTHZREUSE='0')
-    ready(ca, 'dir', 14000, '127.0.0.2')
-    (work/'issuer.pem').write_bytes(ready(ca, 'roots/0', 15000))
-    # The existing schedule relay omits ARI so the same one-day threshold governs both passes.
-    relay = launch(['python3', '-I', '/opt/acme-response-loss-relay.py', work, 'schedule'])
-    assert 'renewalInfo' not in json.loads(ready(relay, 'dir', 14000))
-    assert dns.poll() is None and challenge_server.poll() is None
-    processes = start()
-    assert api('privileged/elevation', dict(capability='CertificateIssue',
-               target='certificates/issue', password=password))['elevated']
-    identifier = finish(api('certificates', dict(domains=[domain], challengeType='webRootHttp01',
-                            contactEmail='fixture@example.test', acceptedTerms=True,
-                            publicReachabilityConfirmed=True), 202, key=uuid.uuid4().hex))
-    before, expiry_at = current_leaf()
-    assert not api('event-alerts/events?type=' + kind)['items']
+def verify_late_advice():
+    # The background worker schedules the first lookup one minute after Core starts.
+    held = work/'ari-response-held'
+    until = time.monotonic() + 85
+    while not held.exists():
+        assert time.monotonic() < until, 'No ARI response held'
+        time.sleep(.05)
+    schedule = data/'certificate-renewal-runs.json'
+    try:
+        response = json.loads(held.read_bytes())
+        advised = datetime.fromisoformat(response['window']['start'].replace('Z', '+00:00'))
+        assert advised > datetime.now(timezone.utc) and advised != expiry_at - timedelta(days=1)
+        scan, = json.loads(schedule.read_bytes())
+        assert scan['Scheduled'] and not scan['CompletedAt'] and not scan['Operations']
+        target = 'certificates/' + identifier + '/renew'
+        assert api('privileged/elevation', dict(capability='CertificateRenew',
+                   target=target, password=password))['elevated']
+        operation = api(target, {}, 202, key=uuid.uuid4().hex)
+        assert finish(operation) == identifier
+        replaced = current_leaf()
+        assert replaced[0] != before and replaced[1] > expiry_at
+        assert json.loads(schedule.read_bytes()) == [scan]
+        assert advised != replaced[1] - timedelta(days=1)
+    finally:
+        (work/'release-ari-response').touch()
+    until = time.monotonic() + 15
+    while True:
+        done, = json.loads(schedule.read_bytes())
+        if done['CompletedAt']:
+            break
+        assert time.monotonic() < until, 'ARI scan did not finish'
+        time.sleep(.1)
+    assert done['Id'] == scan['Id'] and done['Operations'] == [] and not done['RejectedCertificates']
+    assert (work/'ari-response-sent').read_text() == response['path']
+    assert current_leaf() == replaced and not any(challenge.iterdir())
+    check(f'held ARI during manual renewal {operation["operationId"]}, scan {scan["Id"]} completed without automatic orders')
+    restart(1)
+    assert current_leaf() == replaced and json.loads(schedule.read_bytes()) == [done]
+    assert not api('event-alerts/events?type=certificate.renewal_failed')['items']
+    check('late CA response did not replace the new leaf window in detail or inventory, including after restart')
+
+
+def verify_offline_expiry():
+    global processes
     stop()
     schedule = data/'certificate-renewal-runs.json'
     assert not schedule.exists()
@@ -147,3 +171,31 @@ with ExitStack() as stack:
     assert schedule.read_bytes() == receipt and current_leaf() == (after, new_expiry)
     check('list and detail returned the one-day renewal window before and after rotation and after restart')
     check(f'one-day threshold unchanged, matched scan {scan["Id"]} and renewal {operation}, one warning and recovery after restart')
+
+
+with ExitStack() as stack:
+    challenge_server = launch(['nginx', '-p', str(work) + '/', '-c', work/'nginx.conf'])
+    dns = launch(['/opt/pebble-challtestsrv', '-dnsserver', '127.0.0.1:8053', '-defaultIPv4', '127.0.0.1',
+                  '-defaultIPv6', '', '-http01', '', '-https01', '', '-tlsalpn01', '', '-doh', '',
+                  '-management', '127.0.0.1:8055'])
+    ca = launch(['/opt/pebble', '-config', work/'pebble.json', '-dnsserver', '127.0.0.1:8053', '-strict=false'],
+                PEBBLE_VA_NOSLEEP='1', PEBBLE_WFE_NONCEREJECT='0', PEBBLE_AUTHZREUSE='0')
+    ready(ca, 'dir', 14000, '127.0.0.2')
+    (work/'issuer.pem').write_bytes(ready(ca, 'roots/0', 15000))
+    if race:
+        (work/'response-fault').write_text('hold-ari')
+    relay = launch(['python3', '-I', '/opt/acme-response-loss-relay.py', work, 'full-server' if race else 'schedule'])
+    assert ('renewalInfo' in json.loads(ready(relay, 'dir', 14000))) == race
+    assert dns.poll() is None and challenge_server.poll() is None
+    processes = start()
+    assert api('privileged/elevation', dict(capability='CertificateIssue',
+               target='certificates/issue', password=password))['elevated']
+    identifier = finish(api('certificates', dict(domains=[domain], challengeType='webRootHttp01',
+                            contactEmail='fixture@example.test', acceptedTerms=True,
+                            publicReachabilityConfirmed=True), 202, key=uuid.uuid4().hex))
+    before, expiry_at = current_leaf()
+    assert not api('event-alerts/events?type=' + kind)['items']
+    if race:
+        verify_late_advice()
+    else:
+        verify_offline_expiry()
