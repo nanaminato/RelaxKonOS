@@ -26,7 +26,7 @@ $DataRoot = 'C:\fixture'
 $fixturePfx = Join-Path $DataRoot 'server\certificates\bootstrap.pfx'
 function Get-VersionRoot([string]$Version) { "C:\fixture\versions\$Version" }
 function Get-Content {
-    [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw)
+    [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw, [string] $Encoding)
     if ($LiteralPath -ne 'C:\fixture\versions\old\server\appsettings.host.json') { throw 'Unexpected file.' }
     @{ Kestrel = @{ Certificates = @{ Default = @{ Path = $fixturePfx; Password = 'fixture' } } } } | ConvertTo-Json -Depth 6
 }

@@ -311,7 +311,7 @@ Check $true 'Path case does not change identity.'
 $script:started = [datetime]::Parse('2026-10-24T01:00:00Z').ToUniversalTime()
 $script:runtime = [pscustomobject]@{ pid = 201; executable = $server; startedAtUtc = $script:started.ToString('O') }
 $script:personalProcess = [pscustomobject]@{ Path = $server; StartTime = $script:started }
-function Get-Content { [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw) $script:runtime | ConvertTo-Json }
+function Get-Content { [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw, [string] $Encoding) $script:runtime | ConvertTo-Json }
 function Get-Process { [CmdletBinding()] param([int] $Id) $script:personalProcess }
 Assert-WindowsDeploymentPayload $root windowsUser 'C:\Data' $false
 Check $true 'Current personal runtime passes.'
@@ -338,7 +338,7 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
     $existingState = [pscustomobject]@{ version = 'active' }
     function Get-VersionRoot([string] $v) { "C:\versions\$v" }
     function Get-Content {
-        [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw)
+        [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw, [string] $Encoding)
         $value = switch ($LiteralPath) {
             'C:\candidate\RelaxKonOS.Server.runtimeconfig.json' { $targetMarker }
             'C:\versions\active\server\RelaxKonOS.Server.runtimeconfig.json' { $activeMarker }
@@ -400,7 +400,7 @@ $runtimeAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $rep
 $start = $runtimeAst.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Start-PersonalServer' }, $true)
 $reuse = $start.Find({ param($node) $node -is [Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.StartsWith('if (Test-Path -LiteralPath $record)') }, $true)
 function Test-Path { param([string] $LiteralPath) $true }
-function Get-Content { [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw) $script:runtime | ConvertTo-Json }
+function Get-Content { [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw, [string] $Encoding) $script:runtime | ConvertTo-Json }
 $record = 'C:\Data\runtime.json'; $executable = $server
 . ([scriptblock]::Create($reuse.Extent.Text))
 Check $true 'Personal startup may reuse the current verified release.'

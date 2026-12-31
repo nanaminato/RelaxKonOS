@@ -218,7 +218,7 @@ function Set-CurrentVersion([string] $Version) {
 
 function Assert-OfflineWorkerPayload([string] $ServerDirectory) {
     $runtimeFile = Join-Path $ServerDirectory 'RelaxKonOS.Server.runtimeconfig.json'
-    $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $runtime = Get-Content -LiteralPath $runtimeFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService'
     if ($support -isnot [bool] -or -not $support) {
         throw 'This Windows system payload cannot run the dedicated renewal service.'
@@ -447,7 +447,7 @@ function Get-ActivationRecovery($State, [string] $OriginalRootsFile) {
     }
     if ($tls -ne 'none') {
         $config = Join-Path (Get-VersionRoot $version) 'server\appsettings.host.json'
-        $current = (Get-Content -LiteralPath $config -Raw -ErrorAction Stop | ConvertFrom-Json).Kestrel.Certificates.Default
+        $current = (Get-Content -LiteralPath $config -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).Kestrel.Certificates.Default
         $result.Pfx = Join-Path $DataRoot 'server\certificates\bootstrap.pfx'
         if ($current.Path -ne $result.Pfx -or -not (Test-UsablePfxCertificate $result.Pfx $current.Password)) {
             throw 'Cannot verify the installed TLS identity for recovery.'
@@ -692,7 +692,7 @@ if ($Action -ne 'install' -and $CertificateMode -ne 'none' -and -not $PSBoundPar
         $activeHostConfig = Join-Path (Get-VersionRoot $activeVersion) 'server\appsettings.host.json'
         if (Test-Path -LiteralPath $activeHostConfig -PathType Leaf) {
             try {
-                $activeSettings = Get-Content -LiteralPath $activeHostConfig -Raw | ConvertFrom-Json
+                $activeSettings = Get-Content -LiteralPath $activeHostConfig -Raw -Encoding UTF8 | ConvertFrom-Json
                 $recordedCertificatePassword = $activeSettings.Kestrel.Certificates.Default.Password
             } catch { $recordedCertificatePassword = $null }
         }
@@ -716,7 +716,7 @@ try {
             $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $ownerSid + '\helper.json')
         } else { Join-Path $DataRoot 'privileged-helper\helper.json' }
-        $policy = Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json
+        $policy = Get-Content -LiteralPath $policyPath -Raw -Encoding UTF8 | ConvertFrom-Json
         if (-not $policy.fileAllowedRoots -or $policy.fileAllowedRoots.Count -eq 0) { throw 'The installed whitelist is missing; repair it before configuring.' }
         $maintenancePolicyDirectory = Join-Path $DataRoot ('maintenance-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $maintenancePolicyDirectory | Out-Null
@@ -871,7 +871,7 @@ try {
             $ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
             Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $ownerSid + '\helper.json')
         } else { Join-Path $DataRoot 'privileged-helper\helper.json' }
-        $originalRoots = @((Get-Content -LiteralPath $originalPolicyPath -Raw | ConvertFrom-Json).fileAllowedRoots)
+        $originalRoots = @((Get-Content -LiteralPath $originalPolicyPath -Raw -Encoding UTF8 | ConvertFrom-Json).fileAllowedRoots)
         try {
             Stop-RelaxKonOSServices
             Invoke-ServicesInstaller $targetVersion $effectiveListenUrl

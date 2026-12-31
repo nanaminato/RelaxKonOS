@@ -5,7 +5,11 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'RelaxKonOSDatabaseRecovery.ps1')
 if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Administrator authorization is required.' }
 if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions').ProductType -ne 'WinNT') { throw 'Personal mode is workstation-only.' }
-$request = Get-Content -LiteralPath $RequestPath -Raw | ConvertFrom-Json
+# The non-elevated process writes BOM-less UTF-8. The Windows PowerShell
+# elevation host otherwise decodes path names using the system ANSI code page.
+$inputFile = [RelaxKonOS.StoppedDatabases]::OpenDocument($RequestPath)
+if (!$inputFile) { throw 'Missing personal privilege request.' }
+try { $request = Read-InstallationDocument $inputFile } finally { $inputFile.Dispose() }
 $sid = [string]$request.ownerSid
 if ($sid -notmatch '^S-1-5-21-\d+-\d+-\d+-\d+$' -or $request.action -notin @('install', 'uninstall', 'firewall')) { throw 'Invalid personal privilege request.' }
 $identity = [Security.Principal.SecurityIdentifier]::new($sid)

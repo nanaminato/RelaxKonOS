@@ -2,7 +2,7 @@
 function Stop-PersonalServer([string] $InstallRoot, [string] $DataRoot, [switch] $Drain) {
     $record = Join-Path $DataRoot 'runtime.json'
     if (-not (Test-Path -LiteralPath $record)) { return }
-    $runtime = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
+    $runtime = Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json
     $recordedStart = if ($runtime.startedAtUtc -is [datetime]) { $runtime.startedAtUtc.ToUniversalTime().ToString('O') } else { [string]$runtime.startedAtUtc }
     $process = Get-Process -Id $runtime.pid -ErrorAction SilentlyContinue
     if ($process) {
@@ -53,7 +53,7 @@ function Start-PersonalServer([string] $InstallRoot, [string] $DataRoot, [string
     $executable = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
     $record = Join-Path $DataRoot 'runtime.json'
     if (Test-Path -LiteralPath $record) {
-        $runtime = Get-Content -LiteralPath $record -Raw | ConvertFrom-Json
+        $runtime = Get-Content -LiteralPath $record -Raw -Encoding UTF8 | ConvertFrom-Json
         $recordedStart = if ($runtime.startedAtUtc -is [datetime]) { $runtime.startedAtUtc.ToUniversalTime().ToString('O') } else { [string]$runtime.startedAtUtc }
         $running = Get-Process -Id $runtime.pid -ErrorAction SilentlyContinue
         if ($running) {

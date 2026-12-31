@@ -1,18 +1,29 @@
 #Requires -Version 5.1
-#Requires -RunAsAdministrator
-# Install only on an empty disposable Windows VM. No existing installation
-# may be supplied or used as a target.
+# Use an empty disposable VM. Resume only a retained personal test by its exact ID.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string] $Bundle, [Parameter(Mandatory)][string] $Launcher,
-    [switch] $ConfirmMachineChanges, [switch] $ExerciseTunnelWatch)
+    [switch] $ConfirmMachineChanges, [switch] $ExerciseTunnelWatch,
+    [ValidateSet('windowsSystem','windowsUser')][string] $Mode='windowsSystem',
+    [ValidatePattern('\Arki-[0-9a-f]{32}\z')][string] $RetainedTestId)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$program = Join-Path $env:ProgramFiles 'RelaxKonOS'
-$data = Join-Path $env:ProgramData 'RelaxKonOS'
-$components = Join-Path $env:ProgramData 'RelaxKonOS-Components'
+$personal = $Mode -eq 'windowsUser'
+$account = [Security.Principal.WindowsIdentity]::GetCurrent()
+$admin = [Security.Principal.WindowsPrincipal]::new($account).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($admin -eq $personal -or ($personal -and $ExerciseTunnelWatch)) { throw 'Unexpected token or service scope.' }
+$program = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\program' } else { Join-Path $env:ProgramFiles 'RelaxKonOS' }
+$data = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\data' } else { Join-Path $env:ProgramData 'RelaxKonOS' }
+$components = if ($personal) { Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $account.User.Value) } else { Join-Path $env:ProgramData 'RelaxKonOS-Components' }
+$startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+if ($personal -and (Get-ItemProperty -LiteralPath $startup -Name RelaxKonOSPersonal -ErrorAction SilentlyContinue)) {
+    throw 'Existing startup registration.'
+}
+$parent = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramFiles }
+$priorWorkspaces = @([IO.Directory]::GetDirectories($parent,'RelaxKonOS-Uninstall-*'))
 if (!$ConfirmMachineChanges -or (Get-Service 'RelaxKonOS*' -ErrorAction SilentlyContinue) -or
     (Get-Process 'RelaxKonOS*' -ErrorAction SilentlyContinue)) { throw 'Requires a clean disposable VM.' }
 foreach ($dir in $program,$data,$components) {
+    if ($dir -eq $data -and $RetainedTestId -and $personal) { continue }
     if (Test-Path -LiteralPath $dir) { throw 'Unexpected existing installation.' }
 }
 $engine = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
@@ -21,7 +32,9 @@ $work = Join-Path $PSScriptRoot ('launch-' + [guid]::NewGuid().ToString('N'))
 $acl = [Security.AccessControl.DirectorySecurity]::new()
 $acl.SetAccessRuleProtection($true, $false)
 $acl.SetOwner([Security.Principal.WindowsIdentity]::GetCurrent().User)
-foreach ($sid in 'S-1-5-32-544','S-1-5-18') {
+$principals = @('S-1-5-32-544','S-1-5-18')
+if ($personal) { $principals += $account.User.Value }
+foreach ($sid in $principals) {
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
         [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
 }
@@ -32,7 +45,7 @@ if ($PSVersionTable.PSEdition -eq 'Desktop') {
     [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($work), $acl)
     $executable = Join-Path $PSHOME 'pwsh.exe'
 }
-"PASS WindowsSystem acceptance host $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)"
+"PASS $Mode acceptance host $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)"
 $entry = Join-Path $work 'RelaxKonOS-Deploy.ps1'
 Copy-Item -LiteralPath $Launcher -Destination $entry
 $roots = @((Join-Path $work 'Shared Files'),(Join-Path $work ('Shared ' + [char]0x6587 + [char]0x4ef6)))
@@ -40,12 +53,24 @@ foreach ($root in $roots) { [void][IO.Directory]::CreateDirectory($root) }
 $policy = Join-Path $work 'file-roots.json'
 [IO.File]::WriteAllText($policy,(ConvertTo-Json -InputObject $roots -Compress))
 $stateFile = Join-Path $data 'install-state.json'
-$settings = Join-Path $data 'privileged-helper\helper.json'
+$settings = if ($personal) { Join-Path $components 'helper.json' } else { Join-Path $data 'privileged-helper\helper.json' }
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
 $listener.Start()
 $port = $listener.LocalEndpoint.Port
 $listener.Stop()
 $original = $null
+if ($RetainedTestId) {
+    if (!$personal) { throw 'Only a personal test may be resumed.' }
+    $prior = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+    $savedPath = Join-Path $data 'deployment\appsettings.host.json'
+    if ($prior.installed -ne $false -or $prior.installationId -cne $RetainedTestId -or
+        $prior.mode -cne $Mode -or $prior.installRoot -ine $program -or $prior.dataRoot -ine $data -or
+        $prior.purgeDatabaseSha256 -or (Get-FileHash $savedPath).Hash -cne $prior.retainedIdentitySha256) {
+        throw 'Not the expected retained test.'
+    }
+    $keys = [IO.File]::ReadAllText($savedPath) | ConvertFrom-Json
+    $original = @($RetainedTestId,$keys.Jwt.Secret,$keys.Observability.InstanceId,$keys.Observability.AuditHmacKey)
+}
 if ($ExerciseTunnelWatch) {
     $selection = [pscustomobject]@{
         TunnelDefinitionId = [guid]::NewGuid().ToString('D')
@@ -54,10 +79,10 @@ if ($ExerciseTunnelWatch) {
     }
 }
 foreach ($policyName in 'retain','delete') {
-    & $engine -NonInteractive -Mode windowsSystem -InstallRoot $program -DataRoot $data -BundlePath $Bundle -Language en-US -NetworkProfile local -CertificateMode none -ServerPort $port -GuardianEnabled false -FileAccess whitelist -FileRootsFile $policy | Out-Null
+    & $engine -NonInteractive -Mode $Mode -InstallRoot $program -DataRoot $data -BundlePath $Bundle -Language en-US -NetworkProfile local -CertificateMode none -ServerPort $port -GuardianEnabled false -FileAccess whitelist -FileRootsFile $policy | Out-Null
     $active = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
     $actual = ([IO.File]::ReadAllText($settings) | ConvertFrom-Json).fileAllowedRoots
-    if (!$active.installed -or $active.mode -cne 'windowsSystem' -or $active.installationId -cnotmatch '\Arki-[a-f0-9]{32}\z' -or
+    if (!$active.installed -or $active.mode -cne $Mode -or $active.installationId -cnotmatch '\Arki-[a-f0-9]{32}\z' -or
         $active.installRoot -ine $program -or $active.dataRoot -ine $data -or $active.fileAccess -cne 'whitelist' -or
         $actual.Count -ne 2 -or $actual[0] -cne $roots[0] -or $actual[1] -cne $roots[1]) { throw 'Unexpected installation or policy.' }
     $config = Join-Path $program ('versions\' + $active.version + '\server\appsettings.host.json')
@@ -66,7 +91,7 @@ foreach ($policyName in 'retain','delete') {
     if (!$original) { $original = $current }
     foreach ($i in 0..3) { if (!$current[$i] -or $current[$i] -cne $original[$i]) { throw 'Installation identity changed.' } }
     if ((Invoke-RestMethod "http://127.0.0.1:$port/healthz" -TimeoutSec 5).status -ne 'healthy') { throw 'Unhealthy service.' }
-    "PASS WindowsSystem $policyName healthy original identity, two exact Helper roots including Unicode"
+    "PASS $Mode $policyName healthy original identity, two exact Helper roots including Unicode"
     if ($ExerciseTunnelWatch) {
         $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'"
         $serverDir = Split-Path -Parent $config
@@ -125,9 +150,19 @@ foreach ($policyName in 'retain','delete') {
             'PASS WindowsSystem retained target, separate pipe key, absent definition, stable worker through Core restart'
         }
     }
+    if ($personal) {
+        $runtime = [IO.File]::ReadAllText((Join-Path $data 'runtime.json')) | ConvertFrom-Json
+        $running = Get-Process -Id $runtime.pid -ErrorAction Stop
+        $helperName = 'RelaxKonOSPersonalHelper-' + $account.User.Value
+        if ($running.Path -ine (Join-Path (Split-Path -Parent $config) 'RelaxKonOS.Server.exe') -or
+            (Get-Service $helperName).Status -ne 'Running' -or
+            !(Get-ItemProperty -LiteralPath $startup -Name RelaxKonOSPersonal -ErrorAction SilentlyContinue)) {
+            throw 'Personal runtime or startup missing.'
+        }
+    }
     $operation = [guid]::NewGuid().ToString('D')
     $request = @{schemaVersion=1; operationId=$operation; kind='uninstall'; options=@{
-        source='officialStable'; network='loopback'; mode='windowsSystem'; language='en-US'; retention=$policyName
+        source='officialStable'; network='loopback'; mode=$Mode; language='en-US'; retention=$policyName
         installRoot=$program; dataRoot=$data; expectedInstallationId=$original[0]; confirmed=$true
     }}
     [IO.File]::WriteAllText((Join-Path $work 'request.json'),($request | ConvertTo-Json -Depth 5 -Compress))
@@ -137,13 +172,14 @@ foreach ($policyName in 'retain','delete') {
     $outFile = Join-Path $work "$policyName.events"
     $launchArgs = $run.Clone()
     $launchArgs[-1] = '"' + $entry + '"'
+    if ($personal) { $run += '-Personal'; $launchArgs += '-Personal' }
     $process = Start-Process -FilePath $executable -ArgumentList $launchArgs -WindowStyle Hidden -Wait -PassThru `
         -RedirectStandardOutput $outFile -RedirectStandardError (Join-Path $work "$policyName.stderr")
     $events = @([IO.File]::ReadAllLines($outFile))
     $exitCode = $process.ExitCode
     $report = & $executable @run -QueryOperationId $operation | ConvertFrom-Json
     if ($exitCode -or $LASTEXITCODE -or !$events.Count -or $report.state -cne 'succeeded' -or
-        $report.operationId -cne $operation -or $report.result.mode -cne 'windowsSystem' -or
+        $report.operationId -cne $operation -or $report.result.mode -cne $Mode -or
         $report.result.dataRetained -isnot [bool] -or $report.result.dataRetained -ne ($policyName -eq 'retain') -or
         $report.result.healthy -ne $false -or $report.result.serviceNames.Count) {
         throw "Unexpected $policyName launcher result $exitCode $($report.problemCode)"
@@ -152,6 +188,16 @@ foreach ($policyName in 'retain','delete') {
     if ($last.state -cne 'succeeded' -or $last.phase -cne 'completed' -or $last.operationId -cne $operation -or
         (Test-Path -LiteralPath $program) -or (Get-Service 'RelaxKonOS*' -ErrorAction SilentlyContinue)) {
         throw 'Unverified completion or service removal.'
+    }
+    if (@([IO.Directory]::GetDirectories($parent,'RelaxKonOS-Uninstall-*') | Where-Object { $_ -notin $priorWorkspaces }).Count) {
+        throw 'New coordinator workspace survived removal.'
+    }
+    if ($personal) {
+        if (!$running.HasExited -or (Test-Path $settings) -or (Test-Path (Join-Path $data 'runtime.json')) -or
+            (Get-ItemProperty -LiteralPath $startup -Name RelaxKonOSPersonal -ErrorAction SilentlyContinue)) {
+            throw 'Personal runtime, Helper configuration or startup survived.'
+        }
+        "PASS windowsUser $policyName removed runtime, Helper, startup and coordinator workspace"
     }
     if ($policyName -eq 'retain') {
         $saved = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
@@ -175,9 +221,9 @@ foreach ($policyName in 'retain','delete') {
             (Get-Process -Id $service.ProcessId -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $file)) {
             throw 'Tunnel watch cleanup incomplete.'
         }
-        "PASS WindowsSystem $policyName removed watch registration, process and settings"
+        "PASS $Mode $policyName removed watch registration, process and settings"
     }
-    "PASS WindowsSystem $policyName installed engine removal, terminal event and independent journal query matched disk"
+    "PASS $Mode $policyName installed engine removal, terminal event and independent journal query matched disk"
     # The installed engine has already been removed. Reuse this ID across
     # invalid, conflicting and byte-identical submissions by independent hosts.
     $requestFile = Join-Path $work 'request.json'
@@ -200,5 +246,5 @@ foreach ($policyName in 'retain','delete') {
     if ($LASTEXITCODE -or $after -cne $receipt -or (Test-Path -LiteralPath $stateFile) -ne ($policyName -eq 'retain')) {
         throw 'Policy change or replay modified the original removal outcome.'
     }
-    "PASS WindowsSystem $policyName invalid and opposite policies rejected, identical replay and independent query"
+    "PASS $Mode $policyName invalid and opposite policies rejected, identical replay and independent query"
 }

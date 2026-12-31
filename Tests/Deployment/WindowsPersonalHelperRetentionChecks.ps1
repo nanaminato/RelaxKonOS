@@ -44,6 +44,32 @@ function Assert-PayloadRemoved {
     }
 }
 try {
+    # Run only the same request decoder used inside the UAC host.
+    $start = $ast.Extent.Text.IndexOf('$inputFile = ')
+    $end = $ast.Extent.Text.IndexOf('$sid = [string]$request.ownerSid')
+    if ($start -lt 0 -or $end -le $start) { throw 'Missing UAC request decoder.' }
+    $decode = [scriptblock]::Create($ast.Extent.Text.Substring($start,$end-$start))
+    $RequestPath = Join-Path $fixture 'request.json'
+    $unicode = 'C:\' + [char]0x6587 + [char]0x4ef6
+    $json = '{"fileRoots":["C:\\ascii","C:\\' + [char]0x6587 + [char]0x4ef6 + '"]}'
+    [IO.File]::WriteAllText($RequestPath,$json,[Text.UTF8Encoding]::new($false))
+    . $decode
+    if ($request.fileRoots.Count -ne 2 -or $request.fileRoots[0] -cne 'C:\ascii' -or
+        $request.fileRoots[1] -cne $unicode) { throw 'UAC file roots changed.' }
+    foreach ($invalid in 'duplicate','invalidUtf8') {
+        if ($invalid -eq 'duplicate') {
+            [IO.File]::WriteAllText($RequestPath,'{"action":"install","\u0061ction":"uninstall"}')
+        } else {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($json)
+            $bytes[16] = 0xff
+            [IO.File]::WriteAllBytes($RequestPath,$bytes)
+        }
+        $refused = $false
+        try { . $decode } catch { $refused = $true }
+        if (!$refused) { throw "Accepted $invalid UAC request." }
+    }
+    [IO.File]::Delete($RequestPath)
+    'PASS personal Helper preserved BOM-less UTF-8 roots and refused duplicate fields and malformed UTF-8'
     New-HelperSample
     $held = [IO.File]::OpenRead($configPath)
     try {

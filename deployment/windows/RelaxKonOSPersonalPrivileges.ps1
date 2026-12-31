@@ -29,6 +29,6 @@ function Set-PersonalPrivileges([string] $InstallRoot, [string] $DataRoot, [stri
         if ($process.ExitCode -ne 0) { throw 'Personal Helper installation failed or administrator authorization was cancelled.' }
     } finally { Remove-Item -LiteralPath $requestPath -Force -ErrorAction SilentlyContinue }
     if ($Action -eq 'install') {
-        return (Get-Content -LiteralPath (Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $sid + '\helper.json')) -Raw | ConvertFrom-Json)
+        return (Get-Content -LiteralPath (Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $sid + '\helper.json')) -Raw -Encoding UTF8 | ConvertFrom-Json)
     }
 }
