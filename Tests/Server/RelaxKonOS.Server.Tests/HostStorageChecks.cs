@@ -21,6 +21,7 @@ internal static async Task VerifyPurgeCliAsync()
         SeedModuleState(root);
         await VerifyGitBuildRetentionAsync(root, connection.ToString());
         VerifyNginxRetention(root);
+        if (OperatingSystem.IsWindows()) VerifyPersonalNginxJournal(temporary);
         await FrpcRetentionChecks.RunAsync(root, connection.ToString(), allowed => CheckPurgeCli(root, allowed));
         using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString()))
         {
@@ -604,6 +605,38 @@ private static async Task VerifyGitBuildRetentionAsync(string root, string conne
     Directory.Delete(custom);
     CheckPurgeCli(root, true);
     Console.WriteLine("PASS Git build preflight, pending dispatch, cleanup, retained credentials and history, custom root and byte revisions.");
+}
+
+private static void VerifyPersonalNginxJournal(DirectoryInfo fixture)
+{
+    var programs = fixture.CreateSubdirectory("programs");
+    var relative = Path.Combine("RelaxKonOS-Personal", "test-owner", "webserver");
+    string? Inspect() => UninstallPlanCoordinator.InspectNginxJournal(programs.FullName, relative);
+    TestAssert.Assert(Inspect() == null, "Missing Helper should not prevent a clean personal uninstall.");
+    var storage = programs.CreateSubdirectory(relative);
+    var stamp = Inspect();
+    TestAssert.Assert(stamp != null, "Missing personal web storage identity.");
+    var independent = storage.CreateSubdirectory("nginx-retained-" + Guid.NewGuid().ToString("N"));
+    TestAssert.Assert(Inspect() == stamp, "Independent files outside platform data should survive without becoming purge targets.");
+    foreach (var name in new[] { "nginx-removing-" + Guid.NewGuid().ToString("N") + ".json",
+                                 "NGINX-REMOVING-malformed", ".removing-incomplete" })
+    {
+        var file = Path.Combine(storage.FullName, name);
+        using (File.Open(file, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+        {
+            try { Inspect(); throw new InvalidOperationException("Pending Nginx removal was ignored."); }
+            catch (InvalidDataException) { }
+        }
+        File.Delete(file);
+    }
+    independent.Delete();
+    storage.MoveTo(Path.Combine(storage.Parent!.FullName, "previous"));
+    var replacement = programs.CreateSubdirectory(relative);
+    TestAssert.Assert(Inspect() is { } changed && stamp != changed, "A replacement directory reused the original review.");
+    replacement.Delete();
+    storage.Delete();
+    TestAssert.Assert(Inspect() == null, "Removed directory should no longer have a stamp.");
+    Console.WriteLine("PASS personal Nginx external journal, pending publication and directory replacement.");
 }
 
 private static void VerifyNginxRetention(string root)

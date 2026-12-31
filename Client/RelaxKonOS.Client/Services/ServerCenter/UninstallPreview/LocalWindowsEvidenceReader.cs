@@ -247,6 +247,17 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             }
             return false;
         }
+        bool PendingPersonalNginxRemoval()
+        {
+            if (!personal) return false;
+            var path = Path.Combine(identity.Programs, "RelaxKonOS-Personal", identity.Sid, "webserver");
+            var attributes = Attributes(path, allowLeafLink: true);
+            if (attributes == null) return false;
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory) return true;
+            return Directory.EnumerateFileSystemEntries(path).Any(entry =>
+                Path.GetFileName(entry).StartsWith("nginx-removing-", StringComparison.OrdinalIgnoreCase) ||
+                Path.GetFileName(entry).StartsWith(".removing-", StringComparison.OrdinalIgnoreCase));
+        }
         bool RetainedDirectory(string relative)
         {
             var path = Path.Combine(data, relative);
@@ -312,7 +323,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             return archive != seal;
         }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
-            RetainedDirectory(@"server\managed-certificates") || RetainedDirectory("webserver") ||
+            RetainedDirectory(@"server\managed-certificates") || RetainedDirectory("webserver") || PendingPersonalNginxRemoval() ||
             RetainedDirectory(@"server\application-deployments") || RetainedDirectory(@"server\backup-recovery") ||
             RetainedDirectory(@"server\tunnels\frp") || RetainedDirectory(@"server\tunnels\recovery") ||
             RetainedDirectory(@"server\runtimes\frp\frps") || RetainedDirectory(@"privileged-runtimes\frp") ||

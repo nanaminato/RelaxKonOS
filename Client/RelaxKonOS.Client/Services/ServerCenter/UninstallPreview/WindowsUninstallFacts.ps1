@@ -129,6 +129,19 @@ function Test-InvalidLedgerPath {
     return $false
 }
 
+function Test-PersonalNginxRemoval {
+    if (!$personal) { return $false }
+    $path = "$env:ProgramFiles\RelaxKonOS-Personal\$sid\webserver"
+    $kind = Get-Entry $path $true
+    if ($null -eq $kind) { return $false }
+    if ($kind -ne 'directory') { return $true }
+    foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($path)) {
+        $name = [IO.Path]::GetFileName($entry)
+        if ($name.StartsWith('nginx-removing-', [StringComparison]::OrdinalIgnoreCase) -or
+            $name.StartsWith('.removing-', [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
 function Test-RetainedDirectory([string] $path) {
     $kind = Get-Entry $path $true
     return $null -ne $kind -and ($kind -ne 'directory' -or
@@ -253,7 +266,7 @@ function Get-Blockers {
     $scriptsBusy = Get-GuardianBusy 'scripts.json'
     try {
         $blocked = (Test-RetainedDirectory "$data\server\managed-certificates") -or
-            (Test-RetainedDirectory "$data\webserver") -or
+            (Test-RetainedDirectory "$data\webserver") -or (Test-PersonalNginxRemoval) -or
             (Test-RetainedDirectory "$data\server\application-deployments") -or
             (Test-RetainedDirectory "$data\server\backup-recovery") -or
             (Test-RetainedDirectory "$data\server\tunnels\frp") -or

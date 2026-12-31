@@ -51,11 +51,18 @@ internal static class WindowsPreviewChannelChecks
             };
             info.Environment["ProgramData"] = root;
             info.Environment["ProgramFiles"] = root;
+            info.Environment["LOCALAPPDATA"] = root;
+            info.Environment["RK_TEST_PROGRAMS"] = root;
             using var child = Process.Start(info)!;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             var output = SshNetServerCenterTransport.ReadPreviewOutputAsync(
                 child.StandardOutput.BaseStream, child.StandardError.BaseStream, timeout);
-            await child.StandardInput.BaseStream.WriteAsync(SshNetServerCenterTransport.WindowsPreviewInput(target), timeout.Token);
+            var input = SshNetServerCenterTransport.WindowsPreviewInput(target);
+            if (target.Mode == ServerInstallMode.WindowsUser)
+                input = System.Text.Encoding.ASCII.GetBytes(System.Text.Encoding.ASCII.GetString(input).Replace(
+                    "[Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify')", "$env:LOCALAPPDATA")
+                    .Replace("$env:ProgramFiles", "$env:RK_TEST_PROGRAMS"));
+            await child.StandardInput.BaseStream.WriteAsync(input, timeout.Token);
             child.StandardInput.Close();
             await child.WaitForExitAsync(timeout.Token);
             var bytes = await output;
@@ -65,6 +72,37 @@ internal static class WindowsPreviewChannelChecks
                 return null;
             }
             return SshNetServerCenterTransport.ParsePreview(bytes, target, "fixture");
+        }
+        // Isolate both special folders. Windows PowerShell can reset the
+        // inherited ProgramFiles environment variable during startup.
+        using (var processIdentity = System.Security.Principal.WindowsIdentity.GetCurrent())
+        {
+            if (!new System.Security.Principal.WindowsPrincipal(processIdentity).IsInRole(
+                    System.Security.Principal.WindowsBuiltInRole.Administrator))
+            {
+                var owner = binding with { Mode = ServerInstallMode.WindowsUser };
+                var userRoot = Directory.CreateDirectory(Path.Combine(root, "RelaxKonOS-Personal"));
+                var userProgram = userRoot.CreateSubdirectory("program").FullName;
+                var userData = userRoot.CreateSubdirectory("data").FullName;
+                var userStorage = Directory.CreateDirectory(Path.Combine(userData, "server"));
+                File.WriteAllText(Path.Combine(userStorage.FullName, "relaxkonos.db"), "fixture");
+                File.WriteAllText(Path.Combine(userData, "install-state.json"), JsonSerializer.Serialize(new
+                {
+                    schemaVersion = 1, mode = "windowsUser", installed = true, installationId = id,
+                    version = owner.Version, installRoot = userProgram, dataRoot = userData
+                }));
+                var web = userRoot.CreateSubdirectory(processIdentity.User!.Value).CreateSubdirectory("webserver");
+                web.CreateSubdirectory("nginx-retained-" + Guid.NewGuid().ToString("N"));
+                Check((await Probe(owner))?.DataBlocked == Finding.Absent);
+                foreach (var name in new[] { "NGINX-REMOVING-review.json", ".removing-stage" })
+                {
+                    var journal = Path.Combine(web.FullName, name);
+                    using (File.Open(journal, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                        Check((await Probe(owner))?.DataBlocked == Finding.Present);
+                    File.Delete(journal);
+                }
+                Console.WriteLine("PASS personal Windows SSH preview detected external Nginx journal and staging without reading contents.");
+            }
         }
         Check((await Probe(binding))?.CleanupProgram == Finding.Absent);
         var recovery = Path.Combine(Directory.CreateDirectory(Path.Combine(dataRoot, "deployment")).FullName, ".purge-sqlite");

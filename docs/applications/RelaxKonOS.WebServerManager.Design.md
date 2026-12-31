@@ -2036,6 +2036,8 @@ Linux 受管安装仍由包管理器移除程序。安装时[核对归属标记]
 
 桌面端在 Web Server 实例页展开“Nginx 保留目录”。使用 HTTPS 连接，由有管理权限的控制端读取目录，按编号选择后核对修订、数量、原计划号与恢复范围。授权默认隐藏，交接期间保持窗口打开，在 Windows 管理员终端把授权传给 `-NginxRetentionAuthorization`。关闭时尝试撤销未使用的授权。失联或撤销结果不明时按原计划号查询回执。受支持的服务端安装模式由 Core 最终校验。[第 524 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-desktop-524)已验同机桌面窗口交接与重装后查询。
 
+Windows 个人版处置计划绑定原账号和默认平台数据库。专属 Helper 的 `webserver` 目录在平台数据根之外。清空预检和桌面本机、SSH 预览检查该用户 SID 目录下的 `nginx-removing-*` 与 `.removing-*`。前者记录正式移除决定，后者可能是尚未发布的暂存文件。存在任一种时请保留数据，先核对原计划和回执。主机清空预检返回 `unresolved=webserver.nginx`。清空检查不读取站点内容或删除外部文件。普通保留目录本身不构成平台数据根的删除目标。
+
 个人版使用当前非提权所有者的数据库、专属 Helper 与固定 SID 目录。Helper 的认证管道只复核文件树，不回传文件名或内容。实际处置时需在本机额外确认一次 UAC。提权进程固定为已核验的专属 Helper，双方核对连接进程，提权端另核对调用者 SID。未批准、失联、过期或复核失败时停止。数据库回执提交成功后才清理受保护的恢复记录。[第 662 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-nginx-lock-662)与[第 663 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-nginx-resume-663)已分段验证个人版在线卸载、独立目录授权、UAC、重装回执和清空。
 
 要求没有现用实例或安装暂存、未决 Web Server 操作、已登记站点、证书部署及重叠的部署、证书或 Compose 根目录。Windows 系统版由卸载器、个人版由专属 Helper 在停服前重新读取内容。首次移除和中断恢复都按正式移除所需的读取、删除权限和只共享读的方式逐个打开现存文件（含见证文件），随即关闭。允许读取却不共享删除的占用会阻止停服。预检不设置删除标志，不创建移除日志，也不保留句柄。目录占用及预检后新出现的占用仍须在实际移除时处理。[第 664 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-sharing-664)已验系统版整机与个人版专属 Helper 的共享拒绝和原清单重试。第 6 阶段在同一数据库事务中登记回执并消费授权，逐项核对受保护目录、单链接文件、流和摘要并取得全部文件的删除句柄，然后按句柄删除文件，最后只移除身份一致的空目录。单独选择一个目录不会递归清理同级内容。[第 522 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-retention-522)已验 Windows 系统版真实站点、保留目录文件变化和锁定、按授权移除及重装回执。

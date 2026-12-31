@@ -132,6 +132,7 @@ public sealed class UninstallPlanCoordinator
         var deployments = new List<DeploymentStorageRoots.Snapshot>();
         var tunnels = new List<DeploymentStorageRoots.Snapshot>();
         var nginx = new List<DeploymentStorageRoots.Snapshot>();
+        string? personalNginx = null;
         var gitBuilds = new List<GitBuildInspection>();
         ProxyPurgeEvidence? proxy = null;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -272,6 +273,7 @@ public sealed class UninstallPlanCoordinator
             // empty nginx directory at install time and only grants traversal of
             // its parent. Never treat a platform purge as component removal.
             inspecting = "webserver.nginx";
+            personalNginx = PersonalNginxStamp(platformRoot);
             nginx.Add(DeploymentStorageRoots.Inspect(parent, platformRoot,
                 OperatingSystem.IsWindows() ? "webserver" : Path.Combine("webserver", "nginx")));
             if (database.NginxRoots is { Length: > 0 } registeredNginx)
@@ -349,7 +351,8 @@ public sealed class UninstallPlanCoordinator
             if (tunnels.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
             inspecting = "webserver.nginx";
-            if (nginx.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
+            if (personalNginx != PersonalNginxStamp(platformRoot) ||
+                nginx.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
                 unresolved.Add(inspecting);
             inspecting = "application-deployments.state";
             if (deployments.Any(d => d != DeploymentStorageRoots.Inspect(parent, platformRoot, d.RelativePath)))
@@ -377,13 +380,13 @@ public sealed class UninstallPlanCoordinator
             {
                 dataDirectory, rootStamp, files = files.Where(p => !Sidecar(p.Key)),
                 contents = contents.Where(p => p.Key != main && !Sidecar(p.Key)), tailscale, compose, customCompose,
-                materials, deployments, tunnels, nginx, gitBuilds, proxy, unresolved,
+                materials, deployments, tunnels, nginx, personalNginx, gitBuilds, proxy, unresolved,
                 retained = retained.Select(r => r.DataId).Where(key => key is not ("browser.bookmarks" or "browser.history" or "proxy.profiles" or "proxy.subscriptions" or "tunnels.definitions"))
             })));
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
             dataDirectory, rootStamp, files, contents, tailscale, compose, customCompose, materials,
-            deployments, tunnels, nginx, gitBuilds, proxy, unresolved, retained = retained.Select(r => r.DataId)
+            deployments, tunnels, nginx, personalNginx, gitBuilds, proxy, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
@@ -401,6 +404,37 @@ public sealed class UninstallPlanCoordinator
         // This inspection grants no authority to destroy the discovered item.
         void Retain(string id, string path, string owner = "relaxkonos.certificates") =>
             retained.Add(new(id, path, owner, "", "", false, false, []));
+    }
+
+    // A personal Helper stores the removal intent outside the platform data tree.
+    // Losing the original database would break both the owner binding and receipt.
+    // The Helper itself can disappear between reviews, so a missing webserver
+    // directory has no stamp. Never bind the removable service payload instead.
+    private static string? PersonalNginxStamp(string platformRoot)
+    {
+        if (!OperatingSystem.IsWindows() ||
+            !string.Equals(platformRoot, PersonalNginxRetention.DataRoot, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        return InspectNginxJournal(programs, Path.GetRelativePath(programs, PersonalNginxRetention.Parent));
+    }
+
+    internal static string? InspectNginxJournal(string programs, string relative)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var reader = new PinnedDirectoryReader([programs]);
+        var snapshot = DeploymentStorageRoots.Inspect(reader, programs, relative);
+        var directory = Path.Combine(programs, relative);
+        if (snapshot.LastDirectory != directory) return null;
+        foreach (var path in Directory.EnumerateFileSystemEntries(directory))
+        {
+            var name = Path.GetFileName(path);
+            if (name.StartsWith(NginxRetainedTree.JournalPrefix, StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith(".removing-", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Unresolved personal Nginx removal.");
+        }
+        if (reader.IdentifyDirectory(directory) != snapshot.Stamp) throw new IOException();
+        return snapshot.Stamp;
     }
 
     private sealed record LedgerContent(string Hash, long Limit, bool AllowWriters);

@@ -98,6 +98,18 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             nested.Delete();
         }
+        var external = Directory.CreateDirectory(Path.Combine(root, "RelaxKonOS-Personal", identity.Sid, "webserver"));
+        var siteRoot = external.CreateSubdirectory("nginx-retained-" + Guid.NewGuid().ToString("N"));
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
+        foreach (var name in new[] { "nginx-removing-review.json", ".removing-stage" })
+        {
+            var intent = Path.Combine(external.FullName, name);
+            using (File.Open(intent, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+                Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+            File.Delete(intent);
+        }
+        siteRoot.Delete();
+        external.Delete();
         var webRoot = Path.Combine(data, "webserver");
         Directory.CreateDirectory(webRoot);
         Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
