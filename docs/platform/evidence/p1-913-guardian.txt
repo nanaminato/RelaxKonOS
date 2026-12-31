@@ -1,0 +1,15 @@
+PASS app.relaxkonos.mobile.ui.manage.guardian.GuardianDraftTest tests=5 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.ui.manage.guardian.GuardianLogObserverTest tests=12 skipped=0 failures=0 errors=0
+PASS a repeated unauthorized response stops after a single authentication retry
+PASS target and owner switches reject late snapshots and dispose old subscriptions
+PASS retry budget ends with visible failure and an explicit retry can reconnect
+PASS disconnect reconnects only the original subscription and replaces its initial snapshot
+PASS closed resubscription cannot replace the last valid snapshot with its initial response
+PASS close during subscription rejects late pushes and the late initial response
+PASS snapshots replace output and stopping disconnects without workload mutations
+PASS expired negotiate refreshes authentication without accepting old connection callbacks
+PASS bounded snapshots retain recent entries and never split a surrogate pair
+PASS closed transport never subscribes after a late connect result
+PASS leaving during connect cancels pending work and closes the partial connection
+PASS snapshot while subscribing wins over a delayed initial response
+PASS app.relaxkonos.mobile.ui.manage.guardian.GuardianViewModelTest tests=26 skipped=0 failures=0 errors=0

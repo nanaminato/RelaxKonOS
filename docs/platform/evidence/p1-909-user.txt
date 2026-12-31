@@ -1,0 +1,19 @@
+test.tar: OK
+PASS extracted isolated systemd runner
+PASS LinuxUser launcher, LAN configuration and both original processes owned by UID 1100
+INFO RelaxKonOS.Client.dll 9eede4c33c606029a10fa5fa42b7968d936cab4dc58065b9e522468045579443
+INFO RelaxKonOS.WindowPreviews.Tests.dll cdb0aa946edf783241063b0d679c09644e912436b09c57cac2d6ce2139622e2f
+PASS private veth pair 10.87.7.1 and 10.87.7.2, separate namespaces without default routes
+PASS Agent captured the new marker while the peer link was still down
+PASS peer link down for 36s, new TCP connection after link up [34170, 34178, 34194] [34170, 48856, 48864]
+PASS desktop Guardian received outage logs and subsequent push with original PAM session
+PASS Guardian REST rejected revoked session with HTTP 401
+PASS second PAM session received the next push for the same workload
+PASS server terminated first stream without client cancellation or delivery of the new marker
+PASS Guardian SignalR refused revoked login with HTTP 401
+PASS Guardian log window cleared paused history on refused resubscription
+PASS original Core and Guardian PIDs survived link loss and session revocation
+PASS isolated LinuxUser Guardian stream and final purge
+PASS host service states and PIDs unchanged
+PASS removed private Linux boot runner
+PASS removed uploaded temporary test archive
