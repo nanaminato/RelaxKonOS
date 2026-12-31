@@ -1369,3 +1369,7 @@ p5-989-local.txt -text whitespace=cr-at-eol
 p5-989-nanami.txt -text whitespace=cr-at-eol
 p5-989-recovery.txt -text whitespace=cr-at-eol
 p5-989-purge.txt -text whitespace=cr-at-eol
+p5-990-local.txt -text whitespace=cr-at-eol
+p5-990-identity.txt -text whitespace=cr-at-eol
+p5-990-nanami.txt -text whitespace=cr-at-eol
+p5-990-purge.txt -text whitespace=cr-at-eol

@@ -1,0 +1,18 @@
+PASS windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
