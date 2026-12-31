@@ -1,0 +1,10 @@
+RelaxKonOS-0.3.0-dev.stateless872-win-x64-server.zip SHA-256 D85B68178F995CB14915AB92D9861C2D85BEC0494324A679ACA6C7C1583BD8AD
+nginx-1.30.6.zip SHA-256 C6EE35EDB0A861063323F709192AE50D1EEFAF2EA7D00678BD2B22D8542DC61E
+WindowsNativeNginxAcceptance.ps1 SHA-256 39C8F285BB8C9340C357854593047ADB19A5CE07F57F4873E553A14B0895825D
+WindowsSmbServiceAcceptance.ps1 SHA-256 BB96684EC741C8864A2E56587D55B3E0B0D80DED92D9960E64A15582D68FFA5D
+Prior WindowsNativeNginxAcceptance.ps1 (single worker and two interrupted attempts) SHA-256 C35C508941DF9B1137AC047F09076C1977CF3D46EC52C2F23E5D91BB835BEF37
+PASS nanami no installed program, data, components or services. Private staging created.
+PASS nanami WindowsSystem 0.3.0-dev.stateless872 rki-f35c1f6a7fbaa25448a841a6adc9bace loopback
+PASS nanami verified 1435 extracted files against the exact archive
+PASS WindowsSystem 0.3.0-dev.stateless872 rki-f35c1f6a7fbaa25448a841a6adc9bace 5 steps through platform.data
+PASS nanami services, program, data, components, temporary account, Nginx fixture and staging absent

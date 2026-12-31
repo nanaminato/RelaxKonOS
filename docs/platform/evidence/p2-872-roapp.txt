@@ -1,0 +1,2 @@
+PASS WebServers 1.2.1 Release manifest, minimum version and entry assembly match, package SHA256 5EBD30A51A99793F50B74766703B67F14CDB35168043B1E85A8AE07104F8A8C2
+relaxkonos.webservers: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.

@@ -1,0 +1,33 @@
+PASS empty WindowsSystem inventory, no-store, path rejection and three retired routes.
+PASS two unregistered sites, included name changed on disk before traffic, stable master and redacted reads after reload.
+PASS mismatched PID denied, out-of-root include partial without revision, restored original view and traffic.
+PASS second unmatched master from same binary blocked full coverage, existing sites retained without revision.
+PASS online=True [::1] selected, opposite or missing Loopback read-only
+PASS [::1] conflict 409 replayed after release, configuration and workers unchanged
+PASS [::1] opposite-family listener on alternate port blocked online edits, six routes unchanged, grant restored
+PASS TLS wrong pin, excessive key access and mismatched key denied, identical key replacement invalidated review
+PASS no-policy read-only, stale config conflict and changed binary pin denied
+PASS online=True joint consent revoked, single offers retained, stale preview 409 and apply 403 replayed after consent restored
+PASS online worker replacement and HTTP response drift both invalidated review
+PASS online serverName 42cc9b20-5461-439e-86f6-d0f46f3cd674 master=5216 worker=8928/639342742234960285->1964/639342742268734490 six routes, replay, ACL and exact configuration
+PASS online listenPort 55d0ef19-b2e6-4a05-a445-8e40fbf3320c master=5216 worker=1964/639342742268734490->5580/639342742296563697 six routes, replay, ACL and exact configuration
+PASS online serverName+listenPort 16d4a45f-3aae-4bc6-a20b-3664513aeee9 master=5216 worker=5580/639342742296563697->2648/639342742330142331 six routes, replay, ACL and exact configuration
+PASS online serverName+listenPort e43c68ee-5c4f-41e2-a24b-fa0309b769e2 master=5216 worker=2648/639342742330142331->1908/639342742360625330 six routes, replay, ACL and exact configuration
+PASS joint name and port changes both directions in one review per publication
+PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit
+PASS absent grant, duplicate pin, wrong slot, field, path and swapped inactive key denied without reload
+PASS online certificate 42c684cb-8b72-4ecf-bc20-45848539eda5 master=5216 worker=1908/639342742360625330->2924/639342742403539702 six routes, replay, ACL and exact configuration
+PASS online certificate 98745f68-d30d-43ef-afda-ed38f0aab7aa master=5216 worker=2924/639342742403539702->8432/639342742439873872 six routes, replay, ACL and exact configuration
+PASS primary to alternate to primary, six pinned SNI handshakes after each switch
+PASS absent launch evidence unavailable, stopped SCM definition verified, stale running reference refused.
+PASS online=False [::1] selected, opposite or missing Loopback read-only
+PASS no-policy read-only, stale config conflict and changed binary pin denied
+PASS online=False joint consent revoked, single offers retained, stale preview 409 and apply 403 replayed after consent restored
+PASS Windows diskVerified serverName 502fc3a1-7fc1-4ac1-9b34-09b87da501eb replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort 5995500c-38fa-4699-b46e-19d92bb6d1fe replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName+listenPort 17b99998-abca-420b-991b-8495cbdd1e8e replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName+listenPort 7177b08f-e5e8-4bfe-a68c-149344b45b90 replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified listenPort 0cbf61e6-e455-4797-a79a-e0777feb6bfe replay, readback, exact bytes, ACL and stopped service
+PASS Windows diskVerified serverName 14e9a2ad-613a-4ab5-bc11-05c3ecbf0497 replay, readback, exact bytes, ACL and stopped service
+PASS independent test Nginx stopped and removed, inventory empty again.
+PASS removed temporary Windows account and profile
