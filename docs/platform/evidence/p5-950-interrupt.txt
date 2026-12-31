@@ -1,0 +1,6 @@
+PASS WindowsSystem exit 76 after snapshot registration with retained keys write-locked
+PASS WindowsSystem AfterSnapshotRecord private single-link records, no unpublished files
+PASS WindowsSystem AfterSnapshotRecord no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem AfterSnapshotRecord interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS WindowsSystem no remaining platform service, program or data directory

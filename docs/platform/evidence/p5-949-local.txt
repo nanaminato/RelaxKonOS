@@ -1,0 +1,50 @@
+pwsh.exe WindowsIdentityScopeChecks
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+pwsh.exe WindowsPurgeStorageChecks
+PASS windowsUser changed installation and substituted retained identity refused before snapshot
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+pwsh.exe RetainedWindowsComponentChecks
+PASS foreign data junction on another version stopped all detachments
+PASS changed retained identity refused before registration and junction removal
+PASS locked installation record kept both junctions and the original registration
+PASS Windows recovery material rejected on repeated retain and purge checks.
+PASS Windows payload lock leaves a detached, uninstalled record.
+PASS: Windows payload removal preserves junction data and reinstall identity.
+PASS Windows missing, malformed and unbound database metadata refused.
+PASS Windows final record locked after key deletion, reinstall refused. Changed or malformed identity refused.
+PASS: partial Windows purge preserves the record and identity until ordinary files are removed.
+pwsh.exe PersonalServerStartChecks
+PASS: the personal server starts without inheriting deployment handles and keeps a verifiable runtime record.
+powershell.exe WindowsIdentityScopeChecks
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+powershell.exe WindowsPurgeStorageChecks
+PASS windowsUser changed installation and substituted retained identity refused before snapshot
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+powershell.exe RetainedWindowsComponentChecks
+PASS foreign data junction on another version stopped all detachments
+PASS changed retained identity refused before registration and junction removal
+PASS locked installation record kept both junctions and the original registration
+PASS Windows recovery material rejected on repeated retain and purge checks.
+PASS Windows payload lock leaves a detached, uninstalled record.
+PASS: Windows payload removal preserves junction data and reinstall identity.
+PASS Windows missing, malformed and unbound database metadata refused.
+PASS Windows final record locked after key deletion, reinstall refused. Changed or malformed identity refused.
+PASS: partial Windows purge preserves the record and identity until ordinary files are removed.
+powershell.exe PersonalServerStartChecks
+PASS: the personal server starts without inheriting deployment handles and keeps a verifiable runtime record.

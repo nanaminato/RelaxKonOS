@@ -344,6 +344,8 @@ Windows 安装器和卸载器共用安装登记写入逻辑，卸载器还用它
 
 本路径要求支持同目录的 NTFS 硬链接发布。写入或发布受阻时停止，不会先删除旧登记或改用原位覆盖。进程在发布前退出时保留旧文件，发布成功后退出则留下完整的新文件。可在临时目录运行 `python Tests/Deployment/windows_registration_exit_checks.py` 检查两种 PowerShell 宿主。此保证限于单个文件的进程退出，不能保证突然断电或多个文件同时提交。空间不足时先在同卷腾出空间，保留安装登记、身份文件、数据库及已登记副本。
 
+在空白、隔离的 Windows 虚拟机上，用管理员 PowerShell 7 运行 `Tests/Deployment/WindowsPurgeRetryAcceptance.ps1 -Bundle <解压目录> -ConfirmMachineChanges -ExerciseIdentityPreflight`。脚本在首次安装后依次加入重复字段、错误类型和临时主机配置硬链接，分别请求保留和清空，检查原服务进程号、健康和登记内容。随后占用数据文件，检查清理失败、重装及新计划清空。使用 `-InterruptAt AfterSnapshotRecord` 时，在快照摘要登记后、回读前核对保留身份仍不可写并退出。收到退出码 76 后以相同参数加 `-VerifyInterruption` 复验原库与重装。两种测试应分开启动。
+
 在空白 Windows 测试虚拟机上可用 `Tests/Deployment/WindowsPurgeRetryAcceptance.ps1 -Bundle <解压目录> -ConfirmMachineChanges -InterruptAt BeforeDetach` 验证登记发布后、首条链接移除前的进程退出。返回码 76 表示到达断点。另起管理员 pwsh 进程用相同参数加 `-VerifyInterruption`，核对登记、身份、停机库和链接后重装并清空。用 `AfterDataDetach` 可检查仅数据链接已移除的中断点。两个断点都不涉及虚拟机断电。
 
 单独使用 `-ExerciseRegistrationLock` 代替 `-InterruptAt` 可验证安装登记被占用的情况。测试在安装后锁住登记，核对卸载回执中程序移除失败、数据清理未执行，检查服务已注销而原登记、当前版本与数据链接仍在。释放占用后以原安装 ID 执行 `-Action repair`，检查版本、监听地址、身份及回环健康，再用新计划清空。这项检查也只限空白隔离虚拟机。

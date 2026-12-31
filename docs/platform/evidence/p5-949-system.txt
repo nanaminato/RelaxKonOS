@@ -1,0 +1,8 @@
+PASS WindowsSystem archive and four test scripts verified
+PASS WindowsSystem duplicate retain and purge refused with original Server PID, health and record unchanged
+PASS WindowsSystem flag retain and purge refused with original Server PID, health and record unchanged
+PASS WindowsSystem linkedHost retain and purge refused with original Server PID, health and record unchanged
+PASS partial purge uplan[plan] failed at platform.data with sharing violation, retained identity intact
+PASS reinstalled [id] with the same instance, JWT and audit identity, healthy
+PASS fresh purge plan uplan[plan] completed all five steps, service registrations and roots absent
+PASS no remaining platform service, program or data directory
