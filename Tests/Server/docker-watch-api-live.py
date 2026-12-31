@@ -110,6 +110,41 @@ assert all((data/'module-management'/name).is_file() for name in locks)
 expect_offline(None, None, None)
 assert checkpoint('docker-version') is None and not version_entered.is_set()
 check('Core down, no Docker socket permission, enabled probes inconclusive')
+if not mobile:
+    # Block only the private Helper child while the standby tries to sample.
+    # Prove the ownership lease is released before making the Helper available.
+    child = processes[1]
+    assert child.poll() is None and Path(f'/proc/{child.pid}/exe').samefile(helper)
+    child.send_signal(signal.SIGSTOP)
+    try:
+        deadline = time.monotonic() + 14
+        lease = data/'module-management/host.lock'
+        started = None
+        with lease.open('r+b') as lock:
+            while True:
+                now = time.monotonic()
+                assert now < deadline, 'no bounded passive Docker sample during Helper pause'
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if started is None:
+                        started = now
+                    elif now - started > .3:
+                        os.chmod('/run/docker.sock', 0o660)
+                else:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    if started is not None and now - started > .3:
+                        assert 1.4 < now - started < 3.5, now - started
+                        break
+                    started = None
+                time.sleep(.04)
+        assert child.poll() is None and standby() == worker
+        expect_offline(None, None, None)
+        assert checkpoint('docker-version') is None
+        assert not any(event.is_set() for event in (entered, list_entered, inspect_entered, version_entered))
+        check('paused Helper released offline lease at sample deadline, no Engine reads or baselines')
+    finally:
+        child.send_signal(signal.SIGCONT)
 os.chmod('/run/docker.sock', 0o660)
 if mobile:
     expect_offline(None, None, 0)
