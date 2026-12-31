@@ -1449,3 +1449,6 @@ p5-1004-offline.txt -text whitespace=cr-at-eol
 p5-1004-system.txt -text whitespace=cr-at-eol
 p5-1004-verified.txt -text whitespace=cr-at-eol
 p1-1005-unit.txt -text whitespace=cr-at-eol
+p4-1006-windows.txt -text whitespace=cr-at-eol
+p4-1006-linux.txt -text whitespace=cr-at-eol
+p4-1006-docker.txt -text whitespace=cr-at-eol
