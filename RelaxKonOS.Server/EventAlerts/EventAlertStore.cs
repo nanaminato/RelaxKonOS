@@ -79,6 +79,7 @@ public sealed class EventAlertStore
         {
             await using var connection = await OpenAsync(ct);
             var heartbeat = request.Definition == EventAlertCatalog.GuardianAgentUnavailable ? "guardian-heartbeat"
+                : request.Definition == EventAlertCatalog.TunnelDisconnected ? "tunnel"
                 : request.Definition == EventAlertCatalog.DockerEngineUnavailable ? "docker-heartbeat"
                 : request.Definition == EventAlertCatalog.DockerApiTimeout ? "docker-api"
                 : request.Definition == EventAlertCatalog.DockerInventoryTimeout ? "docker-inventory"
@@ -90,9 +91,9 @@ public sealed class EventAlertStore
                   request.Definition == EventAlertCatalog.DockerImageInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerTargetNetworkInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerVolumeInspectTimeout ? request.Definition.ResourceType : null;
-            // Steady Docker API samples need only a read. Every potential
+            // Steady API and tunnel samples need only a read. Every potential
             // transition is checked again inside the projection transaction.
-            if (heartbeat != null && request.Definition.Source == OperationalEventSource.Docker &&
+            if (heartbeat != null && request.Definition.Source is OperationalEventSource.Docker or OperationalEventSource.Tunnel &&
                 request.Definition != EventAlertCatalog.DockerEngineUnavailable)
             {
                 await using var current = connection.CreateCommand();

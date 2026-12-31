@@ -222,6 +222,7 @@ internal static class EventAlertChecks
         var options = new EventAlertsOptions { DatabasePath = "event-alerts-test.db" };
         options.Validate();
         var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) });
+        await TunnelAlertChecks.RunAsync(root, sanitizer);
         var store = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
         var publisher = new OperationalEventPublisher(store, sanitizer);
         var resourceId = Guid.NewGuid();

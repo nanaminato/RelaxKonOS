@@ -14,6 +14,10 @@ public sealed class EventAlertsOptions
     public int MaximumEvidenceLength { get; set; } = 512;
     public int MaximumSuppressionHours { get; set; } = 168;
 
+    public Guid? TunnelServiceId { get; set; }
+    public Guid? TunnelDefinitionId { get; set; }
+    public int TunnelSampleSeconds { get; set; } = 15;
+
     public bool DockerApiProbeEnabled { get; set; }
     public bool DockerInventoryProbeEnabled { get; set; }
     public bool DockerPingProbeEnabled { get; set; }
@@ -34,7 +38,9 @@ public sealed class EventAlertsOptions
         _ = DockerResourceProbe.ImageInspect(DockerImageInspectId);
         _ = DockerResourceProbe.TargetNetworkInspect(DockerTargetNetworkInspectId);
         _ = DockerResourceProbe.VolumeInspect(DockerVolumeInspectName);
-        if (DockerSampleSeconds is < 5 or > 60 || DockerStoppedSamples is < 2 or > 10
+        if (TunnelDefinitionId.HasValue != TunnelServiceId.HasValue || TunnelServiceId == Guid.Empty ||
+            TunnelDefinitionId == Guid.Empty || TunnelSampleSeconds is < 5 or > 60
+            || DockerSampleSeconds is < 5 or > 60 || DockerStoppedSamples is < 2 or > 10
             || string.IsNullOrWhiteSpace(DatabasePath) || Path.IsPathFullyQualified(DatabasePath)
             || EventRetentionDays < 90 || ResolvedAlertRetentionDays < 365 || MaximumPageSize is < 1 or > 200
             || MaximumEvidenceLength is < 1 or > 1024 || MaximumSuppressionHours is < 1 or > 720)

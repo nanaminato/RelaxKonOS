@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Tunnels;
@@ -60,6 +61,12 @@ internal class TunnelsModule : IServerModule, IServerModuleDeactivationGuard
         builder.Services.AddSingleton<IFrpcPublicationHost>(_ =>
             new HostFrpcPublicationHost(Path.Combine(context.Environment.ContentRootPath, "data")));
         builder.Services.AddScoped<FrpcPublicationTransaction>();
+        if (context.StorageProvider == "sqlite" && (OperatingSystem.IsWindows() || OperatingSystem.IsLinux()) &&
+            builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true, TunnelDefinitionId: not null, TunnelServiceId: not null }) &&
+            builder.Services.Any(d => d.ImplementationInstance is IServerModeResolver mode &&
+                mode.Mode == ServerMode.System && mode.Supports(ServerHostFeature.Tunnels) &&
+                mode.Supports(ServerHostFeature.PrivilegedOperations)))
+            builder.Services.AddHostedService<TunnelAvailabilityMonitor>();
     }
 
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context)

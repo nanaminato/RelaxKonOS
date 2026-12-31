@@ -1,0 +1,145 @@
+using Microsoft.AspNetCore.Builder;
+using RelaxKonOS.Protocol.EventAlerts;
+using RelaxKonOS.Server.EventAlerts;
+using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Startup.Modules;
+
+internal static class TunnelAlertChecks
+{
+    private sealed class Status(Guid profile) : IPrivilegedOperationTransport
+    {
+        internal ManagedProcessSnapshot? Snapshot;
+        internal Func<Task>? DuringRead;
+        internal int Calls;
+
+        public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken ct = default)
+        {
+            TestAssert.Assert(request.ManagedRuntime == new ManagedRuntimeRequest(ManagedRuntime.Frpc,
+                ManagedRuntimeAction.Status, ProfileId: profile), "Tunnel monitoring can only query one profile.");
+            Calls++;
+            if (DuringRead != null) await DuringRead();
+            return new(Snapshot != null, ComponentProcess: Snapshot);
+        }
+    }
+
+    internal static async Task RunAsync(string root, ObservabilitySanitizer sanitizer)
+    {
+        var id = Guid.NewGuid();
+        var profile = new TunnelServerProfile { Id = Guid.NewGuid(), UserId = "private-owner", Name = "private-name",
+            RuntimeMode = TunnelRuntimeMode.Managed, Revision = 1, AuthKind = TunnelAuthKind.Token };
+        var tunnel = new TunnelDefinition { Id = id, UserId = profile.UserId, Name = "private-tunnel",
+            ServerProfileId = profile.Id, Enabled = true, Revision = 1 };
+        var token = new TunnelSecret { Id = Guid.NewGuid(), ServerProfileId = profile.Id, ProtectedValue = "private-value" };
+        var options = new EventAlertsOptions { DatabasePath = "tunnel-alerts.db" };
+        bool Registered(string storage)
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.Services.AddSingleton(options);
+            builder.Services.AddSingleton<IServerModeResolver>(new FrpcIpcChecks());
+            new TunnelsModule().ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration,
+                builder.Environment, storage));
+            return builder.Services.Any(d => d.ImplementationType == typeof(TunnelAvailabilityMonitor));
+        }
+        TestAssert.Assert(!Registered("sqlite"), "Unconfigured tunnel monitor was enabled.");
+        options.TunnelDefinitionId = id;
+        try { options.Validate(); throw new Exception("Missing service accepted."); }
+        catch (InvalidOperationException) { }
+        options.TunnelServiceId = profile.Id;
+        options.Validate();
+        TestAssert.Assert(Registered("sqlite") && !Registered("memory"), "Incorrect tunnel monitoring registration.");
+        options.Enabled = false;
+        TestAssert.Assert(!Registered("sqlite"), "Disabled event center still sampled tunnels.");
+        options.Enabled = true;
+        var store = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
+        await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var services = new ServiceCollection().AddSingleton(TimeProvider.System)
+            .AddScoped<FrpcAccessStore>().AddDbContext<RelaxKonOsDbContext>(
+            o => o.UseSqlite(connection)).BuildServiceProvider();
+        using var scope = services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
+        await db.Database.EnsureCreatedAsync();
+        db.AddRange(profile, tunnel, token);
+        await db.SaveChangesAsync();
+        var transport = new Status(profile.Id);
+        TunnelAvailabilityMonitor Monitor() => new(options, store, services.GetRequiredService<IServiceScopeFactory>(),
+            new ManagedRuntimeOperations(transport), NullLogger<TunnelAvailabilityMonitor>.Instance);
+        var monitor = Monitor();
+        var up = new ManagedProcessSnapshot(true, FrpcLoginState.Connected, DateTimeOffset.UtcNow, [],
+            FrpcAppliedState.Fingerprint(profile, [tunnel], token.ProtectedValue));
+        var down = up with { Login = FrpcLoginState.ConnectionFailed };
+        async Task Sample(ManagedProcessSnapshot? snapshot, int count)
+        {
+            transport.Snapshot = snapshot;
+            for (var i = 0; i < count; i++) await monitor.SampleAsync(default);
+        }
+        async Task Check(int events)
+        {
+            var history = (await store.ListEventsAsync(10, null, "tunnel.disconnected", null, null, default)).Items;
+            var rows = (await store.ListAlertsAsync(10, null, null, null, default)).Items;
+            var json = System.Text.Json.JsonSerializer.Serialize(new { history, rows });
+            TestAssert.Assert(history.Count == events && !json.Contains("private-") &&
+                !json.Contains(up.AppliedIdentity!) && (events == 0 ? rows.Count == 0 :
+                    rows.Single().OccurrenceCount == 1 && rows.Single().Status ==
+                        (events == 1 ? OperationalAlertStatus.Open : OperationalAlertStatus.Resolved)),
+                "Unexpected tunnel projection or leaked metadata.");
+        }
+        await Sample(down, 4);
+        await Sample(up, 2);
+        await Sample(down, 2);
+        await Sample(null, 1);
+        await Sample(down, 2);
+        await Sample(down with { StartedAt = up.StartedAt!.Value.AddSeconds(1) }, 2);
+        await Check(0);
+        await Sample(down with { Login = FrpcLoginState.AuthenticationFailed }, 4);
+        await Check(1);
+        monitor = Monitor();
+        await Sample(down, 3);
+        await Sample(up with { Running = false }, 3);
+        await Sample(up with { Login = FrpcLoginState.Unknown }, 2);
+        await Sample(up with { AppliedIdentity = "wrong" }, 2);
+        await Sample(up, 1);
+        transport.DuringRead = async () => { token.ProtectedValue = "private-replaced"; await db.SaveChangesAsync(); };
+        await Sample(up, 1);
+        transport.DuringRead = null;
+        await Sample(up, 2);
+        await Check(1);
+        var calls = transport.Calls;
+        tunnel.Enabled = false;
+        await db.SaveChangesAsync();
+        await Sample(up, 3);
+        TestAssert.Assert(transport.Calls == calls, "Disabled definition queried the Helper.");
+        tunnel.Enabled = true;
+        tunnel.Revision++;
+        await db.SaveChangesAsync();
+        var reapplied = up with { AppliedIdentity = FrpcAppliedState.Fingerprint(profile, [tunnel], token.ProtectedValue) };
+        await Sample(reapplied, 1);
+        await Check(1);
+        await Sample(reapplied, 2);
+        await Check(2);
+        var access = scope.ServiceProvider.GetRequiredService<FrpcAccessStore>();
+        await access.ProvisionAsync(default);
+        var native = Guid.NewGuid();
+        var grant = Guid.NewGuid();
+        var owner = OperatingSystem.IsLinux() ? FrpcOwner.LinuxSystemd : FrpcOwner.WindowsComponent;
+        var expires = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO frpc_grants VALUES ({grant},'fixture',{(int)owner},{native.ToString("N")},1,{expires})
+            """);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO frpc_bindings VALUES ({Guid.NewGuid()},{grant},'fixture',{profile.Id},{profile.Revision})
+            """);
+        options.TunnelServiceId = native;
+        transport = new Status(native);
+        monitor = Monitor();
+        await Sample(reapplied, 2);
+        transport.DuringRead = async () =>
+            await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM frpc_grants WHERE Generation={grant}");
+        await Sample(down with { AppliedIdentity = reapplied.AppliedIdentity }, 3);
+        TestAssert.Assert(transport.Calls == 3, "Revoked binding continued polling a native service.");
+        await Check(2);
+        Console.WriteLine("PASS bound native FRPC service ID and revocation during status read.");
+        Console.WriteLine("PASS opt-in FRPC login alerts, grace, applied identity, rotation, planned stop and restart recovery.");
+    }
+}

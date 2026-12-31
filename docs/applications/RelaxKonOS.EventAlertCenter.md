@@ -26,7 +26,7 @@
 
 ### 尚未实现或未验收
 
-- 操作台账被裁剪后的故障重建、两次扫描之间发生且已消失的证书过期状态重建、Docker 引擎信息、版本、资源清单、存活检查、内置网络详情和五个指定资源检查以外的独立请求卡死和隧道断开恢复监测。
+- 操作台账被裁剪后的故障重建、两次扫描之间发生且已消失的证书过期状态重建、Docker 引擎信息、版本、资源清单、存活检查、内置网络详情和五个指定资源检查以外的独立请求卡死和 Core 停机期间的隧道断开恢复监测。
 - 受保护 Server 实际服务的停启故障演练。
 - 按目标领域的二次资源授权、Critical 独立权限角色以及跳转请求审计。
 - 详情抽屉、处理操作界面、SignalR 客户端订阅、壳状态徽章/toast、固定激活处理器和各领域深链。
@@ -132,7 +132,7 @@ Suppressed ── rule expires or is removed + signal remains ──> Open
 | `docker.image_inspect_timeout` | 已有成功基线的指定镜像详情读取超时 | Error | 同一完整镜像 ID 的详情读取成功或人工关闭 | Docker 概览 |
 | `docker.volume_inspect_timeout` | 指定本地卷详情已有成功基线，后续读取超时 | Error | 同名本地卷读取成功或人工关闭 | Docker 概览 |
 | `docker.operation_failed` | 用户请求或部署调用的 Docker 操作失败 | Error | 关联操作成功/人工关闭 | Docker 资源或部署操作 |
-| `tunnel.disconnected` | 受管隧道 `Connected` 变为 `Disconnected`/`RuntimeUnavailable` 且超过宽限期 | Warning / Error | 同隧道恢复 `Connected` | 隧道定义/运行时 |
+| `tunnel.disconnected` | 指定的受管隧道已建立基线，连续三次采样均显示连接或认证失败 | Warning | 同一定义连续两次成功，记录 `tunnel.reconnected` | 隧道定义 |
 | `event-center.source_degraded` | 某采集器、存储或投影循环不能安全工作 | Critical | 自检成功 | 中心诊断页 |
 
 运行时不存在的 Docker、FRP 或 Guardian，由 capability/安装状态决定是否启用相应采集器；未安装不创建 `*_unavailable` 告警。计划维护造成的短暂状态只能在显式维护窗口内被抑制，不能通过检查“当前用户是否发起操作”来猜测。
@@ -263,7 +263,11 @@ Compose 台账的 `Failed` 与 `PartialFailed` 都计为失败，`Succeeded` 表
 
 ### 8.5 隧道
 
-`TunnelService` 的受管状态转换是首选来源；状态仅靠刷新得到时，`TunnelAvailabilityMonitor` 对已启用的受管定义轮询。`Starting`、短暂重连和用户明确停止处于可配置宽限期，不产生断开告警。`Connected` 连续稳定一段时间后才发布恢复，避免网络抖动造成开关风暴。关联隧道 ID 留在中心，服务器地址、token、TOML 及日志正文不留存。
+Linux 和 Windows 系统版的 Core 在隧道模块、事件中心及 Helper 能力可用时，可监测单个受管 frpc 定义。管理员在服务环境中同时指定 `EventAlerts__TunnelDefinitionId` 和 `EventAlerts__TunnelServiceId` 后重启 Core。两项均为非空 GUID，默认不设置。服务 ID 是直接应用时的档案 ID，或独立服务的实例 ID。服务和档案不同时，只有唯一绑定及其有效的读取授权仍存在时才采样，撤销或过期会中断连续计数。不会从列表自动选择目标。
+
+`EventAlerts__TunnelSampleSeconds` 为每轮结束到下轮开始的间隔，默认 15 秒，范围为 5 至 60 秒。每轮只读取一次 Helper 状态，读取前后核对定义已启用、所属账号、同一档案下的定义集合、修订和受保护令牌的摘要与实际应用身份。不会为采样解密令牌。连续样本必须来自同一启动时间和配置。连续两次采样显示登录成功才建立基线或解除，连续三次采样显示连接或认证失败才记录断开。同一条明确的登录结果可以供多轮采样使用。事件库按定义 ID 保存可用性检查点，重启 Core 后重新计数，持续故障不会重复上报。未连接过的新定义不会因首次失败产生断开事件。
+
+关停、启动中、Helper 不可用、登录结果未知、身份不符或无登录证据时中断计数，保留已有告警。事件中包含定义 ID，不写入服务器地址、令牌、TOML 或日志正文。此项只反映登录结果，不覆盖 Core 停机期间的短暂故障、外部进程、无失败日志的断网或代理端口失效。
 
 ## 9. API、权限与实时更新
 
