@@ -1,7 +1,25 @@
+using RelaxKonOS.PrivilegedHelper;
+
 internal static class FrpcAppliedStateChecks
 {
     internal static async Task RunAsync()
     {
+        var login = new FrpcLogin();
+        TestAssert.Assert(login.Observe("private payload") == "FRP runtime activity." &&
+            login.State == FrpcLoginState.Unknown, "Activity alone must not prove login.");
+        TestAssert.Assert(login.Observe("LOGIN TO SERVER SUCCESS id=private") == "FRP connected." &&
+            login.State == FrpcLoginState.Connected, "Login not observed.");
+        TestAssert.Assert(login.Observe("login to server failed: private") == "FRP authentication failed." &&
+            login.Observe("retry") == "FRP runtime activity." && login.State == FrpcLoginState.Failed,
+            "Failure must supersede a prior login without exposing details.");
+        login.Observe("login to server success");
+        login.Observe("unrelated");
+        TestAssert.Assert(login.State == FrpcLoginState.Connected, "Old authentication failure masked reconnect.");
+        login.Observe("authentication failed");
+        TestAssert.Assert(login.State == FrpcLoginState.Failed && new FrpcLogin().State == FrpcLoginState.Unknown,
+            "Login state leaked across process generations.");
+        Console.WriteLine("PASS managed FRPC login, failure, reconnect, redaction and process isolation.");
+
         FrpcInstanceChecks.Run();
         FrpcSystemdChecks.Run();
         FrpcWindowsChecks.Run();

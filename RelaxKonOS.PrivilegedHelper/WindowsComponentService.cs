@@ -29,7 +29,7 @@ internal sealed partial class WindowsComponentService : ServiceBase
     private Microsoft.Win32.SafeHandles.SafeFileHandle? _job;
     private readonly object _stateGate = new();
     private readonly Queue<TunnelLogEntryDto> _logs = new();
-    private bool _connected, _authenticationFailed;
+    private FrpcLogin _login = new();
     private static readonly JsonSerializerOptions ProcessStateJson = new()
     { RespectRequiredConstructorParameters = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
 
@@ -396,14 +396,16 @@ internal sealed partial class WindowsComponentService : ServiceBase
             };
             foreach (var argument in arguments) info.ArgumentList.Add(argument);
             using var process = new Process { StartInfo = info };
-            process.OutputDataReceived += (_, value) => Record(value.Data);
-            process.ErrorDataReceived += (_, value) => Record(value.Data);
+            process.OutputDataReceived += (_, value) => Record(process, value.Data);
+            process.ErrorDataReceived += (_, value) => Record(process, value.Data);
             lock (_stateGate)
             {
                 if (_stopping.IsCancellationRequested) return;
                 if (!process.Start()) throw new IOException("Component failed to start.");
                 WindowsComponentJob.Attach(_job!, process);
-                _connected = _authenticationFailed = false; _child = process;
+                _login = new();
+                _logs.Clear();
+                _child = process;
             }
             process.BeginOutputReadLine(); process.BeginErrorReadLine(); Persist();
             await process.WaitForExitAsync();
@@ -424,14 +426,14 @@ internal sealed partial class WindowsComponentService : ServiceBase
             || !Convert.ToHexString(await SHA256.HashDataAsync(config, ct)).Equals(configuration.AppliedIdentity, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Component configuration identity failed.");
     }
-    private void Record(string? raw)
+    private void Record(Process source, string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return;
         lock (_stateGate)
         {
-            if (raw.Contains("login to server success", StringComparison.OrdinalIgnoreCase)) _connected = true;
-            if (raw.Contains("login to server failed", StringComparison.OrdinalIgnoreCase) || raw.Contains("authentication failed", StringComparison.OrdinalIgnoreCase)) { _authenticationFailed = true; _connected = false; }
-            _logs.Enqueue(new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information", _authenticationFailed ? "Component authentication failed." : _connected ? "FRP connected." : "Component runtime activity."));
+            if (!ReferenceEquals(source, _child)) return;
+            _logs.Enqueue(new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information",
+                _configuration.Kind == ComponentKind.Frpc ? _login.Observe(raw) : "Component runtime activity."));
             while (_logs.Count > 200) _logs.Dequeue();
             Persist();
         }
@@ -441,7 +443,8 @@ internal sealed partial class WindowsComponentService : ServiceBase
         lock (_stateGate)
         {
             if (_child is not { HasExited: false } child) return;
-            var state = new ComponentProcessState(child.Id, child.StartTime.ToUniversalTime(), _connected, _authenticationFailed, _logs.ToArray(), _configuration.AppliedIdentity);
+            var state = new ComponentProcessState(child.Id, child.StartTime.ToUniversalTime(), _login.State == FrpcLoginState.Connected,
+                _login.State == FrpcLoginState.Failed, _logs.ToArray(), _configuration.AppliedIdentity);
             File.WriteAllText(_statePath + ".new", JsonSerializer.Serialize(state, ProcessStateJson)); File.Move(_statePath + ".new", _statePath, true);
         }
     }

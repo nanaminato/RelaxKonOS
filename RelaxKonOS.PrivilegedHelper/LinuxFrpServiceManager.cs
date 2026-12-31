@@ -243,7 +243,7 @@ internal static partial class LinuxFrpServiceManager
     }
     private static async Task<ManagedProcessSnapshot> SnapshotAsync(string key, Instance instance)
     {
-        var state = await RunAsync("/usr/bin/systemctl", ["show", Unit(key), "--property=ActiveState,MainPID,ActiveEnterTimestamp"]);
+        var state = await RunAsync("/usr/bin/systemctl", ["show", Unit(key), "--property=ActiveState,MainPID,InvocationID"]);
         var fields = state.Split('\n').Where(line => line.Contains('=')).ToDictionary(line => line[..line.IndexOf('=')], line => line[(line.IndexOf('=') + 1)..]);
         int.TryParse(fields.GetValueOrDefault("MainPID"), out var pid);
         var running = fields.GetValueOrDefault("ActiveState") == "active" && pid > 0;
@@ -258,11 +258,33 @@ internal static partial class LinuxFrpServiceManager
             }
             catch (ArgumentException) { running = false; }
         }
-        var log = await RunAsync("/usr/bin/journalctl", ["--unit", Unit(key), "--lines=200", "--output=cat", "--no-pager", "--since", started?.ToUniversalTime().ToString("yyyy-MM-dd HH:mm:ss 'UTC'") ?? "now"], requireSuccess: false);
-        var connected = log.Contains("login to server success", StringComparison.OrdinalIgnoreCase);
-        var failed = log.Contains("login to server failed", StringComparison.OrdinalIgnoreCase) || log.Contains("authentication failed", StringComparison.OrdinalIgnoreCase);
-        return new ManagedProcessSnapshot(running, running && connected && !failed, failed, started,
-            log.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(_ => new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information", failed ? "FRP authentication failed." : connected ? "FRP connected." : "FRP runtime activity.")).ToArray(), running ? instance.AppliedIdentity : null);
+        if (!running) return new ManagedProcessSnapshot(false, false, false, null, []);
+
+        var log = "";
+        if (Guid.TryParseExact(fields.GetValueOrDefault("InvocationID"), "N", out var invocation) && invocation != Guid.Empty)
+        {
+            log = await RunAsync("/usr/bin/journalctl", ["--boot", "--lines=200", "--output=cat", "--no-pager",
+                "_SYSTEMD_UNIT=" + Unit(key), "_SYSTEMD_INVOCATION_ID=" + invocation.ToString("N"), "_PID=" + pid],
+                requireSuccess: false);
+        }
+        // The unit may have restarted while journalctl was reading.
+        try
+        {
+            using var current = Process.GetProcessById(pid);
+            if (current.HasExited || current.StartTime.ToUniversalTime() != started ||
+                new FileInfo($"/proc/{pid}/exe").ResolveLinkTarget(true)?.FullName != Executable(instance.Version, key == "frps"))
+                throw new IOException("FRP process changed during observation.");
+        }
+        catch (ArgumentException ex) { throw new IOException("FRP process disappeared during observation.", ex); }
+        var login = new FrpcLogin();
+        var entries = new List<TunnelLogEntryDto>();
+        foreach (var line in log.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var message = key == "frps" ? "FRP runtime activity." : login.Observe(line);
+            entries.Add(new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information", message));
+        }
+        return new ManagedProcessSnapshot(true, login.State == FrpcLoginState.Connected, login.State == FrpcLoginState.Failed,
+            started, entries.ToArray(), instance.AppliedIdentity);
     }
     private static async Task WritePrivateAsync(string path, string content)
     {
@@ -286,6 +308,7 @@ internal static partial class LinuxFrpServiceManager
         catch (OperationCanceledException) { process.Kill(true); throw new IOException("FRP service operation timed out."); }
         await error;
         if (requireSuccess && process.ExitCode != 0) throw new IOException("FRP service operation failed.");
-        return await output;
+        var text = await output;
+        return process.ExitCode == 0 ? text : "";
     }
 }
