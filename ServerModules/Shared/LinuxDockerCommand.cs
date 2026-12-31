@@ -14,12 +14,20 @@ internal static class LinuxDockerCommand
         var executable = start.FileName;
         if (string.IsNullOrWhiteSpace(executable) || executable[0] == '-' || start.ArgumentList.Count != 0)
             throw new ArgumentException("Expected a command path before its arguments.", nameof(start));
-        start.FileName = "/usr/bin/flock";
-        start.RedirectStandardInput = true;
         start.Environment.Remove("BASH_ENV");
         start.Environment.Remove("ENV");
-        foreach (var part in new[] { "--shared", "--nonblock", "--no-fork", nativeWriteDirectory + "/.",
-            "/bin/sh", "-c", """printf R && IFS= read -r go && [ "$go" = go ] && exec "$@" """, "engine-write", executable })
+        start.FileName = "/bin/sh";
+        PrependLock(start, nativeWriteDirectory);
+        foreach (var part in new[] { "-c", """printf R && IFS= read -r go && [ "$go" = go ] && exec "$@" """, "engine-write", executable })
+            start.ArgumentList.Add(part);
+    }
+
+    internal static void PrependLock(ProcessStartInfo start, string nativeWriteDirectory)
+    {
+        var command = start.FileName;
+        start.FileName = "/usr/bin/flock";
+        start.RedirectStandardInput = true;
+        foreach (var part in new[] { "--shared", "--nonblock", "--no-fork", nativeWriteDirectory + "/.", command })
             start.ArgumentList.Add(part);
     }
 

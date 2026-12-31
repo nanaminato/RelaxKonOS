@@ -372,12 +372,28 @@ child, = [p for p in Path("/proc").glob("[0-9]*")
           and f"PPid:\t{worker}\n" in p.joinpath("status").read_text()]
 keys = {v.partition(b"=")[0] for v in (child / "environ").read_bytes().split(b"\0") if v}
 assert keys == set(b"HOME USERPROFILE DOCKER_CONFIG TEMP TMP TMPDIR DOCKER_HOST COMPOSE_DISABLE_ENV_FILE".split())
-assert b"up" in (child / "cmdline").read_bytes().split(b"\0")
+import fcntl, os
+args = (child / "cmdline").read_bytes().split(b"\0")
+assert b"up" in args
+objects = set()
+for option in (b"--file", b"--env-file"):
+    arg = Path(os.fsdecode(args[args.index(option) + 1]))
+    assert arg.parent == child / "fd" and arg.name.isdecimal()
+    assert os.readlink(arg) == "/memfd:rk-compose-input (deleted)"
+    with arg.open("rb") as handle:
+        sealed = fcntl.fcntl(handle, fcntl.F_GET_SEALS)
+        assert sealed & 15 == 15
+        metadata = os.fstat(handle.fileno())
+        assert metadata.st_nlink == 0 and metadata.st_mode & 0o777 == 0o400
+        objects.add(metadata.st_ino)
+assert len(objects) == 2
 print(child.name)
 PY
                 )
                 /usr/bin/flock -n -E 74 -x /dev/shm/RelaxKonOS.LocalEngineWrites.0.native true && exit 1 || [[ $? == 74 ]]
                 [[ $("$MB03_DOCKER" exec "$member" printenv SOURCE LEVEL) == $'selected\nexplicit' ]]
+                [[ -z $(find "$root/publish-tmp" -path '*/rk-compose-*/*' -print -quit) ]]
+                printf 'PASS pinned Compose up has two distinct 0400 sealed anonymous inputs, no staged directory entries\n'
                 if [[ $phase == crash ]]; then
                     MB03_DOCKER="$MB03_PUBLISH_COMPOSE" stop_real_cli
                     kill -KILL "$worker_pid"
@@ -392,8 +408,8 @@ PY
                 else
                     MB03_DOCKER="$MB03_PUBLISH_COMPOSE" python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture" "$cli_pid"
                     [[ ! -e $root/$isolated.id ]]
-                    [[ $(find "$root/publish-tmp" -path '*/rk-compose-*/input-*' -type f | wc -l) == 2 ]]
-                    printf 'PASS interrupted standalone up left two unconfirmed staged inputs in isolated tmp, no success receipt\n'
+                    [[ -z $(find "$root/publish-tmp" -path '*/rk-compose-*/*' -print -quit) ]]
+                    printf 'PASS interrupted standalone up left no staged inputs, no success receipt\n'
                 fi
                 [[ $("$MB03_DOCKER" inspect -f '{{.State.Health.Status}}' "$member") == healthy ]]
                 "$MB03_DOCKER" rm -fv "$member" >/dev/null

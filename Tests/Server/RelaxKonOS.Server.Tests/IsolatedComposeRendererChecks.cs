@@ -39,7 +39,13 @@ internal static class IsolatedComposeRendererChecks
         VerifiedComposeCandidate candidate;
         using (RelaxKonOS.Server.Storage.LocalEngineWrites.TryBuild() ?? throw new Exception("Git slot unavailable"))
         {
+            var overlays = Enumerable.Range(0, 30).Select(i => new ComposeSourceInput($"layer{i}.yaml",
+                false, "services: {web: {image: 'mb03-isolated:live'}}"u8.ToArray()));
+            var many = await renderer.RenderAsync(project, [inputs[0], .. overlays, inputs[1]], [], ct);
             var preview = await renderer.RenderAsync(project, inputs, [], ct);
+            TestAssert.Assert(!many.HasWarnings && many.Json.Span.SequenceEqual(preview.Json.Span),
+                "32 sealed inputs changed the resolved configuration");
+            Console.WriteLine("PASS 32 anonymous Compose inputs match the two-file preview");
             using var parsed = JsonDocument.Parse(preview.Json);
             var services = parsed.RootElement.GetProperty("services");
             var env = services.GetProperty("web").GetProperty("environment");

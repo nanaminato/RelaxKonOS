@@ -43,7 +43,11 @@ GET 对已结束操作直接返回存档。对未决操作，若派发者仍持�
 
 隔离执行器 LocalReviewedComposeHost 使用评审时固定的 Compose 二进制摘要、按序文件字节、显式环境文件及 profile。仅允许本机 Docker 默认管道或 Unix 套接字。暂存后再次读取完整清单，核对受连接代次约束的资源修订摘要，再核验权限与到期时间。日志从 Prepared 转为 Dispatching 后才允许启动进程。暂存或授权失败记为 NotDispatched，已进入派发但缺少可靠结果时保留未核实状态。
 
-Linux 上执行独立程序的 `up` 也需先取得引擎写入权，再由子命令持有共享锁。握手完成后通过 `/usr/bin/env -i` 只传入隔离工作目录、Docker 端点和禁用隐式环境文件所需的固定变量。独立 Compose 仍按已核对的绝对路径执行。预览和 `ps` 保持独立只读调用。Core 异常退出后，其他共享同一 `/dev/shm` 的 Core 会拒绝新写入，直至持锁描述符关闭。强制结束 Core 会跳过暂存清理，已实测私有目录中残留输入文件。
+Linux 上执行独立程序的 `up` 也需先取得引擎写入权，再由子命令持有共享锁。握手完成后通过 `/usr/bin/env -i` 只传入隔离工作目录、Docker 端点和禁用隐式环境文件所需的固定变量。独立 Compose 仍按已核对的绝对路径执行。预览和 `ps` 保持独立只读调用。Core 异常退出后，其他共享同一 `/dev/shm` 的 Core 会拒绝新写入，直至持锁描述符关闭。
+
+Linux 上的 [Compose 输入](../../RelaxKonOS.Server/Docker/LinuxComposeInputs.cs)通过 `memfd_create` 创建。每份 YAML 和环境文件各占一个无目录项的内存文件，权限 0400。写入后禁止改写、扩大、缩小和修改封印。预览、发布和发布后的成员查询均使用固定的 `/bin/bash` 脚本，先从 Core 的 `/proc` 文件描述符取得各自的只读句柄，再通知 Core。得到放行后，独立 Compose 从自己的描述符读取输入。文件内容不出现在命令行中。最后一个句柄关闭后内核回收文件。需要支持密封内存文件、可访问父进程描述符的 procfs 及 Bash 的动态文件描述符。无法封印或交接时停止执行。
+
+强制结束 Core 可能留下空的私有工作目录。内存文件不保证禁止操作系统换页，也不保护 Compose 交给引擎的业务参数。Windows 继续使用仅当前用户可访问的私有目录，异常退出后的文件清理需独立验证。
 
 执行参数固定为 `up --detach --no-build --pull never --wait --wait-timeout 120`，要求镜像已在本地，不请求删除孤立容器、卷或网络。成功后在同一工作目录运行 `ps --all --quiet --no-trunc --orphans=true`。只接受完整且不重复的容器 ID，必须与执行端独立读取的项目成员完全一致。保留的孤立成员须与执行前的 ID 和成员摘要一致。操作日志另行读回验证。外部程序仍可能在最后一次观察后修改资源，Engine 端没有跨命令事务。Ubuntu 系统版已在独立项目执行受审发布，并在 Core 重启后查询原回执。外部卷保护和中断后残留清理仍需实测，见[验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 

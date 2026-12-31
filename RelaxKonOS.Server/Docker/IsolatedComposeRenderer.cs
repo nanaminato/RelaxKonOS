@@ -76,6 +76,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         if (!string.Equals(digest, expectedSha256, StringComparison.OrdinalIgnoreCase)) throw Invalid();
 
         var directory = CreateWorkspace();
+        using var anonymous = OperatingSystem.IsLinux() ? new LinuxComposeInputs() : null;
         var staged = new List<(string Path, string Stamp)>();
         var reader = new PinnedDirectoryReader([directory]);
         try
@@ -106,6 +107,11 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
             foreach (var input in frozen)
             {
                 ct.ThrowIfCancellationRequested();
+                if (anonymous != null)
+                {
+                    Option(input.Environment ? "--env-file" : "--file", anonymous.Stage(input.Bytes.Span));
+                    continue;
+                }
                 var path = Path.Combine(directory, $"input-{staged.Count}" + (input.Environment ? ".env" : ".yaml"));
                 var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
                 try
@@ -155,32 +161,11 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         return path;
     }
 
-    private static ProcessStartInfo GuardPublish(ProcessStartInfo staged)
-    {
-        // Keep the original start information intact for the independent ps.
-        // The handshake shell can add PWD, SHLVL and other implicit inputs.
-        // Recreate only the fixed, non-secret render environment after it.
-        var launch = new ProcessStartInfo("/usr/bin/env")
-        {
-            WorkingDirectory = staged.WorkingDirectory, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true
-        };
-        launch.Environment.Clear();
-        LinuxDockerCommand.Configure(launch, LinuxEngineLease.NativeDirectory);
-        launch.ArgumentList.Add("-i");
-        foreach (var key in new[] { "HOME", "USERPROFILE", "DOCKER_CONFIG", "TEMP", "TMP", "TMPDIR",
-            "DOCKER_HOST", "COMPOSE_DISABLE_ENV_FILE" })
-            launch.ArgumentList.Add(key + "=" + staged.Environment[key]);
-        launch.ArgumentList.Add(staged.FileName);
-        foreach (var argument in staged.ArgumentList) launch.ArgumentList.Add(argument);
-        return launch;
-    }
-
     private async Task<ComposeRenderResult> ExecuteAsync(ProcessStartInfo start, string digest, CancellationToken ct, bool up = false)
     {
         ct.ThrowIfCancellationRequested();
-        var guarded = up && OperatingSystem.IsLinux();
-        using var process = new Process { StartInfo = guarded ? GuardPublish(start) : start };
+        var guarded = OperatingSystem.IsLinux();
+        using var process = new Process { StartInfo = guarded ? LinuxComposeInputs.Launch(start, up) : start };
         try { if (!process.Start()) throw Invalid(); }
         catch (Win32Exception) { throw Invalid(); }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
