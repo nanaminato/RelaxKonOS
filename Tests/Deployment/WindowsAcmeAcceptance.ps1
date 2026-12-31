@@ -10,6 +10,7 @@ param(
     [guid]$TransferTarget,
     [pscredential]$RevocationCredential,
     [pscredential]$AlertCredential,
+    [pscredential]$ExpiryCredential,
     [switch]$InterruptAttempt,
     [switch]$ConfirmMachineChanges
 )
@@ -22,7 +23,8 @@ $module = "$data\server\module-management\state.json"
 $policyPath = 'HKLM:\SOFTWARE\Policies\RelaxKonOS'
 $dbFile = "$data\server\relaxkonos.db"
 $transferring = $PSBoundParameters.ContainsKey("TransferTarget")
-if (($InterruptAttempt -and !$AlertCredential) -or
+if (($ExpiryCredential -and ($transferring -or $VerifyNginx -or $AlertCredential -or !$record.listenUrl.StartsWith('https://'))) -or
+    ($InterruptAttempt -and !$AlertCredential) -or
     ($AlertCredential -and ($transferring -or $VerifyNginx -or !$record.listenUrl.StartsWith('https://'))) -or
     ($RevocationCredential -and (!$transferring -or !$record.listenUrl.StartsWith('https://'))) -or
     ($transferring -and ($VerifyNginx -or ![Console]::IsInputRedirected -or $TransferTarget -eq [guid]::Empty)) -or
@@ -121,6 +123,42 @@ function Wait-RenewalAlerts([string]$RecoveredBy) {
         $snapshot[$type] = $alert[0]
     }
     return $snapshot
+}
+
+function Assert-ExpiryProjection($Leaf, [int]$Round) {
+    . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
+    $http = [CertificateFixtureClient]::Open("$($record.listenUrl)/api/v1.0/", $Leaf.fingerprintSha256.Replace(':',''))
+    try {
+        $refreshToken = Connect-CertificateFixture $ExpiryCredential
+        try {
+            $until = [datetime]::UtcNow.AddSeconds(20)
+            do {
+                $events = @((Invoke-CertificateFixtureRequest GET 'event-alerts/events?type=certificate.expiring_soon').items)
+                $alerts = @((Invoke-CertificateFixtureRequest GET 'event-alerts/alerts').items | Where-Object type -eq 'certificate.expiring_soon')
+                if (!$Round -or ($events.Count -ge 2 -and $alerts.Count)) { break }
+                if ([datetime]::UtcNow -ge $until) { throw 'Missing expiry projection.' }
+                Start-Sleep -Milliseconds 300
+            } while ($true)
+            if ([datetimeoffset]$Leaf.notAfter -le [datetimeoffset]::UtcNow.AddDays(1)) { throw 'Leaf already within warning window.' }
+            if (!$Round) {
+                if ($events.Count -or $alerts.Count) { throw 'Premature expiry warning.' }
+                return
+            }
+            Wait-CertificateFixtureOperation $certificate $entry.operationId
+            if ($events.Count -ne 2 -or $events[1].problemCode -cne 'certificate.expiring_soon' -or
+                [guid]$events[1].correlationId -ne [guid]$scans[0].Id -or $events[0].problemCode -cne 'certificate.expiry_cleared' -or
+                $alerts.Count -ne 1 -or $alerts[0].status -cne 'resolved' -or $alerts[0].occurrenceCount -ne 1 -or
+                $alerts[0].remediationTarget.resourceId -ne $certificate -or
+                (($events + $alerts | ConvertTo-Json -Depth 16) -match 'renewal\.mb05\.test|BEGIN PRIVATE KEY') -or
+                $original.HasExited -or (Get-FileHash $schedule).Hash -cne $before -or
+                (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -ne 1) {
+                throw 'Unexpected expiry replay, extra attempt or changed offline owner.'
+            }
+            $ids = @($events[0].eventId, $events[1].eventId, $alerts[0].alertId)
+            if ($ids -contains $null -or ($ids | Select-Object -Unique).Count -ne 3) { throw 'Missing event identity.' }
+            return ($ids -join ',')
+        } finally { Invoke-CertificateFixtureRequest POST 'auth/logout' @{refreshToken=$refreshToken} 204 }
+    } finally { $http.Dispose() }
 }
 
 function Invoke-RenewalAlertCheck {
@@ -332,6 +370,11 @@ try {
         retryAfter = @{authz=1; order=1}
         profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($transferring) { 360 } elseif ($VerifyNginx) { 190 } elseif ($InterruptAttempt) { 174 } elseif ($https) { 160 } else { 110 })}}
     }}
+    if ($ExpiryCredential) {
+        $settings.pebble.listenAddress = '127.0.0.1:14002'
+        $settings.pebble.profiles.default.validityPeriod = 86580
+        New-Item -ItemType File -Path "$run\expiry-without-ari" | Out-Null
+    }
     $settings | ConvertTo-Json -Depth 6 | Set-Content "$run\pebble.json"
     $processes += Start-Process "$run\pebble-challtestsrv-windows-amd64\windows\amd64\pebble-challtestsrv.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\dns.err" -RedirectStandardOutput "$run\dns.out" -ArgumentList '-dnsserver 127.0.0.1:8053 -defaultIPv4 127.0.0.1 -defaultIPv6= -http01= -https01= -tlsalpn01= -doh= -management 127.0.0.1:8055'
     $processes += Start-Process "$run\pebble-windows-amd64\windows\amd64\pebble.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\ca.err" -RedirectStandardOutput "$run\ca.out" -ArgumentList '-config pebble.json -dnsserver 127.0.0.1:8053 -strict=false' -Environment @{PEBBLE_VA_NOSLEEP='1';PEBBLE_WFE_NONCEREJECT='0';PEBBLE_AUTHZREUSE='0'}
@@ -341,6 +384,7 @@ try {
     $path = "$server\appsettings.host.json"
     $config = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable
     $config.Certificate = @{StorageRoot=$storage; DirectoryUrl=$uri; DirectoryRootDer=$anchor; ChallengeRoot=$challenge}
+    if ($ExpiryCredential) { $config.Certificate.RenewalFallbackDays = 1 }
     if ($AlertCredential) { $config.Certificate.RenewalRetryMaxAttempts = 1 }
     [IO.File]::WriteAllText($path, ($config | ConvertTo-Json -Depth 32))
     $versionRoot = Split-Path -Parent $server
@@ -367,6 +411,7 @@ try {
     foreach ($file in @($path, "$server\appsettings.renewal.json")) {
         $policy = (Get-Content -Raw $file | ConvertFrom-Json).Certificate
         if ($policy.DirectoryUrl -cne $uri -or $policy.DirectoryRootDer -cne $anchor -or
+            ($ExpiryCredential -and $policy.RenewalFallbackDays -ne 1) -or
             ($AlertCredential -and $policy.RenewalRetryMaxAttempts -ne 1) -or
             $policy.StorageRoot -ne $storage -or $policy.ChallengeRoot -ne $challenge) { throw 'CA policy changed.' }
     }
@@ -394,6 +439,10 @@ try {
         Start-Service $core
         Wait-CoreReady
         Assert-ManagedListener
+        if ($ExpiryCredential) {
+            $initial = Get-Content -Raw -LiteralPath "$storage\$certificate\current.json" | ConvertFrom-Json
+            Assert-ExpiryProjection $initial 0
+        }
         Stop-Service $core
         if (Test-Path $schedule) { throw 'Core already scanned.' }
     }
@@ -409,6 +458,18 @@ BEGIN
     SELECT RAISE(IGNORE);
 END;
 '@
+    }
+    if ($ExpiryCredential) {
+        $boundary = ([datetimeoffset]$initial.notAfter).AddDays(-1)
+        $seconds = ($boundary - [datetimeoffset]::UtcNow).TotalSeconds
+        if ($seconds -le 0 -or $seconds -gt 185) { throw 'Unexpected warning boundary.' }
+        Write-Output "PASS first managed HTTPS leaf outside warning window, Core stopped $([int]$seconds) seconds before threshold"
+        # The SCM service waits two minutes for Core at startup. Allow its
+        # first pass to fall just after the original leaf enters the window.
+        while ([datetimeoffset]::UtcNow -lt $boundary.AddSeconds(-110)) {
+            if ((Get-Service $core).Status -ne 'Stopped') { throw 'Core resumed early.' }
+            Start-Sleep -Seconds 1
+        }
     }
     Start-Service $worker
     $service = Get-CimInstance Win32_Service -Filter "Name='$worker'"
@@ -511,6 +572,19 @@ END;
         } finally { [Array]::Clear($encryptionKey) }
         return
     }
+    if ($ExpiryCredential) {
+        $sample = $scans[0].OfflineExpiry
+        $replacement = Get-Content -Raw -LiteralPath "$storage\$certificate\current.json" | ConvertFrom-Json
+        if ($scans[0].ExecutorId -cne 'certificate.offline' -or $sample.Warning.Count -ne 1 -or
+            $sample.Warning[0] -ne $certificate -or $sample.Expired.Count -or
+            [datetimeoffset]$sample.At -lt $boundary -or [datetimeoffset]$sample.At -ge [datetimeoffset]$initial.notAfter -or
+            $replacement.version -ceq $initial.version -or $replacement.fingerprintSha256 -ceq $initial.fingerprintSha256 -or
+            [datetimeoffset]$replacement.notAfter -le [datetimeoffset]::UtcNow.AddDays(1) -or
+            !(Select-String -Quiet -Path "$run\fixture.out" -Pattern '^DIRECTORY no ARI$')) {
+            throw 'Unexpected offline sample or replacement.'
+        }
+        Write-Output 'PASS LocalService crossed the one-day threshold, one warning and successful HTTP-01 replacement during Core outage'
+    }
     $before = (Get-FileHash $schedule).Hash
     Start-Service $core,RelaxKonOSSubscriptionRefresh
     Start-Sleep -Seconds 75
@@ -520,6 +594,15 @@ END;
         throw 'Failed handback.'
     }
     if ($https) { Assert-ManagedListener }
+    if ($ExpiryCredential) {
+        $firstProjection = Assert-ExpiryProjection $replacement 1
+        Write-Output 'PASS renewed HTTPS leaf, scan-linked warning and recovery after Core handback'
+        Restart-Service $core
+        Wait-CoreReady
+        Assert-ManagedListener
+        if ((Assert-ExpiryProjection $replacement 2) -cne $firstProjection) { throw 'Expiry event identity changed.' }
+        Write-Output 'PASS same two events and resolved alert after second startup, no duplicate renewal'
+    }
     if ($VerifyNginx) {
         Assert-NginxListener $replacement
         $reload = Sql "SELECT d.webserver_operation_id FROM certificate_deployment_records d JOIN nginx_certificate_bindings b ON b.certificate_id=d.certificate_id AND b.instance_id=d.target_name WHERE d.target_type='nginx' AND d.certificate_id='$certificate' AND d.current_version='$($replacement.version)' AND d.last_successful_version=d.current_version AND d.problem_code IS NULL AND d.renewal_operation_id='$($entry.operationId)'"

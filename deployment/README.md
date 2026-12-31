@@ -706,6 +706,10 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 
 自签 HTTPS 模式使用 localhost 和 127.0.0.1 作为引导身份。首次签发有效期 160 秒，验收工具通过生产仓库预置 Kestrel 默认绑定。临时启动 Core 并用域名 SNI 和直接 IP 分别验证首次叶证书，再次停服，等独立服务换发。Core 接回后两类新连接都须出示新版本的 SHA-256 指纹并通过 /healthz。回环就绪轮询允许自签证书，独立握手核验仍检查实际叶证书的指纹、有效期和 SNI 名称。
 
+停服换证与到期补报使用独立的一次 HTTPS 安装。给 `WindowsAcmeAcceptance.ps1` 增加 `-ExpiryCredential`，传入仅本机使用的临时测试管理员 PSCredential。不要和手动重试、转移、撤销或 Nginx 选项组合。还需空闲回环端口 14002。目录转发程序固定连接本轮 Pebble 叶证书，只移除目录中的可选 `renewalInfo`，保留 ACME 原始请求地址、User-Agent、订单和 HTTP-01 验证。
+
+本组两张证书的有效期都设为 86,580 秒，Core 和独立服务用相同的一天提醒期。首次绑定后用 HTTPS 检查尚无告警，停 Core 等待 LocalService 首次扫描。扫描必须先记录旧证书进入提醒期，再由同一服务完成换证。恢复 Core 后检查默认监听和 SNI 证书、续期操作、关联扫描编号的提醒和恢复事件。再次重启 Core 后复查事件、告警编号及扫描记录不变。不要调整系统时钟。
+
 在 HTTP 模式的同一隔离安装继续运行 [WindowsAcmeRetention.ps1](../Tests/Deployment/WindowsAcmeRetention.ps1)。传入相同的 -Bundle、-ExpectedInstallationId、-ConfirmMachineChanges，并用 -CertificateId 指定首次签发输出的测试证书 ID。此脚本会实际调用清空卸载并预期拒绝，然后执行保留卸载和原包重装。仅在专用、可清空的测试机上执行。核对两个版本、账户、日计划和操作回执的文件摘要，以及 Core 和独立服务的 CA 配置。测试程序已退出，重装后不提供持续可用的 CA 或 WebRoot 服务。
 
 必须从新的 PowerShell 进程启动保留重装验收。签发脚本加载了安装目录中的 SQLite 原生库，同一进程继续卸载会占用 DLL。
