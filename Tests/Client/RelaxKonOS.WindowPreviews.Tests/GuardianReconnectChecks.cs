@@ -72,14 +72,56 @@ internal static class GuardianReconnectChecks
         if (!await replacement.MoveNextAsync() || replacement.Current.Single().Message != "snapshot-4" || probe.Subscriptions != 4)
             throw new InvalidOperationException("Replacement Guardian subscription failed.");
         Console.WriteLine("PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.");
+
+        await using (var racing = Open().WatchLogsAsync("race", timeout.Token).GetAsyncEnumerator())
+        {
+            if (!await racing.MoveNextAsync() || racing.Current.Single().Message != "new push")
+                throw new InvalidOperationException("Late Guardian subscription reply replaced a newer push.");
+            Console.WriteLine("PASS Guardian subscription reply did not replace a push received during subscription.");
+        }
+
+        var pendingToken = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.PendingToken = pendingToken.Task;
+        await using var waiting = Open().WatchLogsAsync("waiting", timeout.Token).GetAsyncEnumerator();
+        var firstRead = waiting.MoveNextAsync().AsTask();
+        await session.Requested.Task.WaitAsync(timeout.Token);
+        session.UserId = Guid.NewGuid();
+        session.NotifyStateChanged();
+        try
+        {
+            if (await firstRead.WaitAsync(TimeSpan.FromSeconds(3), timeout.Token))
+                throw new InvalidOperationException("Old Guardian stream started after account change.");
+        }
+        catch (OperationCanceledException) when (!timeout.IsCancellationRequested) { }
+        finally
+        {
+            pendingToken.TrySetResult(null);
+            // Finish a pending MoveNext before DisposeAsync, preserving any
+            // timeout from the check above instead of masking it on disposal.
+            if (!firstRead.IsCompleted)
+            {
+                try { await firstRead.WaitAsync(timeout.Token); }
+                catch (OperationCanceledException) when (!timeout.IsCancellationRequested) { }
+            }
+        }
+        if (probe.Subscriptions != 5) throw new InvalidOperationException("Unexpected Guardian subscription.");
+        Console.WriteLine("PASS Guardian switch during token acquisition stopped the old stream before token completion.");
     }
 
     private static GuardianLogEntryDto[] Snapshot(string message) => [new(DateTimeOffset.UtcNow, "stdout", message)];
 
     public class LoopbackAuth : EventAlertsAuthFixture
     {
-        protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-            method?.Name == nameof(IAuthSession.GetAccessTokenAsync) ? Task.FromResult<string?>(null) : base.Invoke(method, args);
+        internal Task<string?>? PendingToken;
+        internal readonly TaskCompletionSource Requested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method?.Name != nameof(IAuthSession.GetAccessTokenAsync)) return base.Invoke(method, args);
+            if (PendingToken is null) return Task.FromResult<string?>(null);
+            Requested.TrySetResult();
+            return PendingToken;
+        }
     }
 
     public sealed class Probe
@@ -97,6 +139,11 @@ internal static class GuardianReconnectChecks
         public async Task<IReadOnlyList<GuardianLogEntryDto>> Subscribe(string workloadId)
         {
             var number = Interlocked.Increment(ref probe.Subscriptions);
+            if (number == 5 && workloadId == "race")
+            {
+                await Clients.Caller.OnLogSnapshot(Snapshot("new push"));
+                return Snapshot("old reply");
+            }
             if (workloadId != (number == 4 ? "new-worker" : "worker")) throw new HubException("Wrong workload.");
             probe.Connection = Context.ConnectionId;
             probe.Drop = Context.GetHttpContext()!.Abort;

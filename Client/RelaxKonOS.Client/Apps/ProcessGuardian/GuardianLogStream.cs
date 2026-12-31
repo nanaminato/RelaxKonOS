@@ -33,23 +33,42 @@ internal static class GuardianLogStream
                 options.AccessTokenProvider = async () =>
                 {
                     if (!CanReceive()) return null;
-                    var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1));
+                    // Stop waiting for this stream without interrupting a shared
+                    // session refresh that may already have rotated its token.
+                    var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1))
+                        .WaitAsync(cancellationToken);
                     return CanReceive() ? token : null;
                 };
             })
             .WithAutomaticReconnect()
             .Build();
 
+        // A push may arrive after the Hub registered us but before the
+        // earlier Subscribe result. Serialize the comparison and publication.
+        var publication = new object();
+        long pushes = 0;
         void Publish(IReadOnlyList<GuardianLogEntryDto> snapshot)
         {
-            if (CanReceive()) snapshots.Writer.TryWrite(snapshot);
+            if (!CanReceive()) return;
+            lock (publication)
+            {
+                pushes++;
+                snapshots.Writer.TryWrite(snapshot);
+            }
         }
 
         async Task SubscribeAsync()
         {
             if (!CanReceive()) return;
-            Publish(await connection.InvokeAsync<IReadOnlyList<GuardianLogEntryDto>>(
-                GuardianLogsHubMethods.Subscribe, id, cancellationToken));
+            long observed;
+            lock (publication) observed = pushes;
+            var initial = await connection.InvokeAsync<IReadOnlyList<GuardianLogEntryDto>>(
+                GuardianLogsHubMethods.Subscribe, id, cancellationToken);
+            if (!CanReceive()) return;
+            lock (publication)
+            {
+                if (observed == pushes) snapshots.Writer.TryWrite(initial);
+            }
         }
 
         using var subscription = connection.On<IReadOnlyList<GuardianLogEntryDto>>(GuardianLogsHubEvents.OnLogSnapshot, Publish);
