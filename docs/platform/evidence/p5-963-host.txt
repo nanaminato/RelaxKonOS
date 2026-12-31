@@ -1,0 +1,11 @@
+PASS windowsUser PowerShell 7.7.0 invalid policy and conflicting retention preserved original receipt
+PASS original replay, lost digest and cleared receipt kept separate
+PASS five launcher processes, one removal attempt, no engine execution
+PASS windowsUser PowerShell 5.1.26100.10248 invalid policy and conflicting retention preserved original receipt
+PASS original replay, lost digest and cleared receipt kept separate
+PASS five launcher processes, one removal attempt, no engine execution
+PASS Windows removal journal: busy and missing lock, four abandoned phases, stable replay and five unaffected states
+PASS: PowerShell 5.1 executable resolution, terminal failure receipt, UTF-8 output and directory policy arrays.
+PASS windowsUser launcher matched original installation and retention across 12 simulated engine outcomes
+PASS windowsSystem launcher matched original installation and retention across 12 simulated engine outcomes
+PASS: launcher freshness, generator parity, LF/UTF-8, syntax, stale rejection and SDK regeneration.

@@ -1,0 +1,13 @@
+PASS windowsUser PowerShell 5.1.26100.10248 invalid policy and conflicting retention preserved original receipt
+PASS original replay, lost digest and cleared receipt kept separate
+PASS five launcher processes, one removal attempt, no engine execution
+PASS windowsSystem PowerShell 5.1.26100.10248 invalid policy and conflicting retention preserved original receipt
+PASS original replay, lost digest and cleared receipt kept separate
+PASS five launcher processes, one removal attempt, no engine execution
+PASS windowsUser PowerShell 7.6.11 invalid policy and conflicting retention preserved original receipt
+PASS original replay, lost digest and cleared receipt kept separate
+PASS five launcher processes, one removal attempt, no engine execution
+PASS windowsSystem PowerShell 7.6.11 invalid policy and conflicting retention preserved original receipt
+PASS original replay, lost digest and cleared receipt kept separate
+PASS five launcher processes, one removal attempt, no engine execution
+PASS nanami private journals checked, no product processes or services
