@@ -325,26 +325,17 @@ $initialData = Get-DataStamp
 
 # The install-state file is the only authority for what this engine may remove. It must record this
 # exact install root and, when the caller supplied one, the same managed installation id.
-$state = $null
-if (Test-Path -LiteralPath $statePath -PathType Leaf) {
-    try { $state = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json } catch { $state = $null }
-    if ((Get-DataStamp) -cne $initialData) { throw 'Installation changed while reading state.' }
-    if ($state) {
-        $recordedRoot = [string]$state.installRoot
-        if ([string]::IsNullOrWhiteSpace($recordedRoot) -or [IO.Path]::GetFullPath($recordedRoot) -ne $InstallRoot) {
-            throw "$($Text.foreign) $DataRoot"
-        }
-        if ($ExpectedInstallationId) {
-            if ([string]$state.installationId -ne $ExpectedInstallationId) { throw $Text.idMismatch }
-        }
+function Read-ActiveRemovalRecord {
+    try { $record = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode }
+    catch { $record = $null }
+    if (!$record -or !$record.installed) {
+        throw 'Refusing to remove an installation without a matching active record.'
     }
+    if ($ExpectedInstallationId -and $record.installationId -cne $ExpectedInstallationId) { throw $Text.idMismatch }
+    return $record
 }
-if (-not $state -or $state.schemaVersion -ne 1 -or $state.installed -ne $true -or
-    $state.mode -ne $Mode -or $state.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or
-    $state.version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$' -or
-    -not $state.dataRoot -or [IO.Path]::GetFullPath([string]$state.dataRoot) -ne $DataRoot) {
-    throw 'Refusing to remove an installation without a matching active record.'
-}
+$state = Read-ActiveRemovalRecord
+if ((Get-DataStamp) -cne $initialData) { throw 'Installation changed while reading state.' }
 $activePayload = Join-Path $InstallRoot ('versions\' + $state.version)
 if (-not (Test-Path -LiteralPath (Join-Path $activePayload 'server\RelaxKonOS.Server.exe') -PathType Leaf)) {
     throw 'Active Server payload cannot be verified.'
@@ -359,12 +350,43 @@ function Assert-CurrentRelease {
         throw 'Foreign current release junction.'
     }
 }
+function New-RetainedHostIdentity($Settings, [string] $InstallMode) {
+    $identity = @{ Jwt = @{ Secret = $Settings.Jwt.Secret }
+        Observability = @{ InstanceId = $Settings.Observability.InstanceId; AuditHmacKey = $Settings.Observability.AuditHmacKey } }
+    if ($InstallMode -eq 'windowsSystem' -and $null -ne $Settings.Certificate) {
+        $policy = $Settings.Certificate
+        if ($policy -isnot [pscustomobject]) { throw 'Cannot retain an ambiguous certificate policy.' }
+        $identity.Certificate = @{}
+        foreach ($key in @('DirectoryUrl','DirectoryRootDer','ChallengeRoot','RenewalFallbackDays',
+                'RenewalRetryMaxAttempts','RenewalRetryBaseDelayMinutes','VersionRetentionCount')) {
+            if ($policy.PSObject.Properties[$key]) {
+                $value = $policy.$key
+                if ($value -isnot [string] -and $value -isnot [int] -and $value -isnot [long]) {
+                    throw 'Cannot retain an ambiguous certificate setting.'
+                }
+                $identity.Certificate[$key] = $value
+            }
+        }
+    }
+    return $identity
+}
+
+function Read-RemovalHostIdentity {
+    $file = [RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord(
+        (Join-Path $activePayload 'server\appsettings.host.json'), $initialHostDigest)
+    try {
+        return New-RetainedHostIdentity (Read-HostIdentityDocument $file) $Mode
+    } finally { $file.Dispose() }
+}
 function Get-InstallationStamp {
     Assert-CurrentRelease
+    $null = Read-RemovalHostIdentity
     return Get-RemovalHash @($Mode, $InstallRoot, $DataRoot, (Get-DataStamp), (Get-PhysicalDirectory $InstallRoot),
         (Get-PhysicalDirectory $serverRoot), (Get-FileStamp $activeServer), (Get-FileStamp (Join-Path $serverRoot 'RelaxKonOS.Server.dll')),
-        (Get-FileStamp (Join-Path $serverRoot 'appsettings.host.json')))
+        $initialHostDigest)
 }
+$initialHostDigest = Get-FileStamp (Join-Path $serverRoot 'appsettings.host.json')
+# Reject ambiguous or incomplete keys before the coordinator can stop services.
 $initialInstallation = Get-InstallationStamp
 function Get-ServiceStamp($Service, [string] $StartMode = $Service.StartMode) {
     return Get-RemovalHash @($Service.Name, $Service.PathName, $Service.StartName, $StartMode)
@@ -769,27 +791,6 @@ function Assert-PurgePaths {
 }
 # Keep only settings needed to reopen the same installation and renew its certificates.
 # The installer reconstructs owned storage paths and validates the CA before starting SCM.
-function New-RetainedHostIdentity($Settings, [string] $InstallMode) {
-    $identity = @{ Jwt = @{ Secret = $Settings.Jwt.Secret }
-        Observability = @{ InstanceId = $Settings.Observability.InstanceId; AuditHmacKey = $Settings.Observability.AuditHmacKey } }
-    if ($InstallMode -eq 'windowsSystem' -and $null -ne $Settings.Certificate) {
-        $policy = $Settings.Certificate
-        if ($policy -isnot [pscustomobject]) { throw 'Cannot retain an ambiguous certificate policy.' }
-        $identity.Certificate = @{}
-        foreach ($key in @('DirectoryUrl','DirectoryRootDer','ChallengeRoot','RenewalFallbackDays',
-                'RenewalRetryMaxAttempts','RenewalRetryBaseDelayMinutes','VersionRetentionCount')) {
-            if ($policy.PSObject.Properties[$key]) {
-                $value = $policy.$key
-                if ($value -isnot [string] -and $value -isnot [int] -and $value -isnot [long]) {
-                    throw 'Cannot retain an ambiguous certificate setting.'
-                }
-                $identity.Certificate[$key] = $value
-            }
-        }
-    }
-    return $identity
-}
-
 function Assert-PurgeSafety {
     if (-not ($RemoveData -or $approvalIds.Count)) { return }
     if ($RemoveData) { Assert-PurgePaths }
@@ -1096,8 +1097,7 @@ function Save-RetainedIdentity {
     $owner = if ($Mode -eq 'windowsUser') { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } else { 'S-1-5-32-544' }
     & icacls $retainedDeployment /inheritance:r /grant:r ("*$owner" + ':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'Could not protect retained deployment settings.' }
-    $settings = [IO.File]::ReadAllText((Join-Path $activePayload 'server\appsettings.host.json')) | ConvertFrom-Json
-    $identity = New-RetainedHostIdentity $settings $Mode
+    $identity = Read-RemovalHostIdentity
     $identityFile = Join-Path $retainedDeployment 'appsettings.host.json'
     Write-InstallationFile $identityFile $identity $Mode -PassThruDigest
 }
@@ -1165,7 +1165,7 @@ function Remove-PlatformPrograms {
         installed       = $false
         retainedIdentitySha256 = $retainedDigest
         purgeDatabaseSha256 = $null
-        mode            = if ($state.mode) { [string]$state.mode } else { 'windowsSystem' }
+        mode            = $state.mode
         installationId  = [string]$state.installationId
         version         = [string]$state.version
         previousVersion = $null
@@ -1176,24 +1176,33 @@ function Remove-PlatformPrograms {
         listenUrl       = $state.listenUrl
         certificateMode = $state.certificateMode
         fileAccess      = $state.fileAccess
-        guardianEnabled = if ($null -ne $state.guardianEnabled) { [bool]$state.guardianEnabled } else { $Mode -ne 'windowsUser' }
-        autoStart       = if ($null -ne $state.autoStart) { [bool]$state.autoStart } else { $true }
+        guardianEnabled = $state.guardianEnabled
+        autoStart       = $state.autoStart
     }
     Remove-ProgramTree $retained
     $evidence.Data = Get-DataStamp
     Assert-Continuity
 }
 function Remove-PlatformData {
-    $record = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
-    Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -CommitSnapshot {
-        param([string] $Digest)
-        $record.purgeDatabaseSha256 = $Digest
-        Write-InstallationFile $statePath $record $Mode
-        $saved = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json
-        return $saved.purgeDatabaseSha256 -ceq $Digest -and $saved.installationId -ceq $record.installationId -and
-            $saved.retainedIdentitySha256 -ceq $record.retainedIdentitySha256 -and $saved.mode -ceq $Mode -and
-            $saved.installed -is [bool] -and !$saved.installed
-    }
+    $record = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode
+    if (!$record -or $record.installed -or $record.installationId -cne $state.installationId -or
+        $record.version -cne $state.version -or !$record.PSObject.Properties['purgeDatabaseSha256'] -or
+        $null -ne $record.purgeDatabaseSha256 -or $record.retainedIdentitySha256 -isnot [string] -or
+        $record.retainedIdentitySha256 -cnotmatch '\A[0-9A-F]{64}\z') { throw 'Invalid retained installation before purge.' }
+    $keys = [RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord(
+        (Join-Path $DataRoot 'deployment\appsettings.host.json'), $record.retainedIdentitySha256)
+    try {
+        Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -CommitSnapshot {
+            param([string] $Digest)
+            $record.purgeDatabaseSha256 = $Digest
+            Write-InstallationFile $statePath $record $Mode
+            $saved = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode
+            return $saved -and !$saved.installed -and $saved.installationId -ceq $record.installationId -and
+                $saved.version -ceq $record.version -and $saved.purgeDatabaseSha256 -is [string] -and
+                $saved.purgeDatabaseSha256 -ceq $Digest -and $saved.retainedIdentitySha256 -is [string] -and
+                $saved.retainedIdentitySha256 -ceq $record.retainedIdentitySha256
+        }
+    } finally { $keys.Dispose() }
     if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
     else { Remove-PlatformChildren $DataRoot ''; [IO.Directory]::Delete($DataRoot, $false) }
     Assert-Continuity

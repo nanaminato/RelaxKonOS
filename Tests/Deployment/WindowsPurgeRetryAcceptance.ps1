@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string] $Bundle,
     [ValidateSet('Database','Record','BeforeSnapshotRecord','AfterSnapshotRecord','BeforeDetach','AfterDataDetach')][string] $InterruptAt,
     [switch] $ExerciseRegistrationLock,
+    [switch] $ExerciseIdentityPreflight,
     [switch] $VerifyInterruption,
     [switch] $WaitForPowerCut,
     [switch] $ConfirmMachineChanges
@@ -211,9 +212,52 @@ if ($VerifyInterruption) {
     return
 }
 
+function Assert-RemovalIdentityPreflight {
+    $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+    if (!$service.ProcessId -or $service.State -ne 'Running') { throw 'Missing live Server.' }
+    $bytes = [IO.File]::ReadAllBytes($stateFile)
+    $text = [IO.File]::ReadAllText($stateFile)
+    $prior = (Get-FileHash -LiteralPath $stateFile).Hash
+    $aliasPath = Join-Path (Split-Path -Parent $settings) ('identity-test-' + [guid]::NewGuid().ToString('N'))
+    foreach ($kind in 'duplicate','flag','linkedHost') {
+        try {
+            if ($kind -eq 'linkedHost') {
+                New-Item -ItemType HardLink -Path $aliasPath -Target $settings -ErrorAction Stop | Out-Null
+            } else {
+                $bad = if ($kind -eq 'duplicate') { '{"insta\u006cled":false,' + $text.TrimStart().Substring(1) }
+                       else { $text -creplace '"autoStart"\s*:\s*(true|false)', '"autoStart":"true"' }
+                if ($bad -ceq $text) { throw 'Failed to seed invalid record.' }
+                [IO.File]::WriteAllText($stateFile, $bad)
+            }
+            $expected = (Get-FileHash -LiteralPath $stateFile).Hash
+            foreach ($purge in $false,$true) {
+                try {
+                    & $uninstall @options -ExpectedInstallationId $first.installationId -RemoveData:$purge -ConfirmRemoveData:$purge | Out-Null
+                    throw 'Accepted an ambiguous installation.'
+                } catch {
+                    if ($kind -eq 'linkedHost') {
+                        if ($_.Exception.GetBaseException().Message -cne 'Unsafe stopped database path.') { throw }
+                    } elseif ($_.Exception.Message -cne 'Refusing to remove an installation without a matching active record.') { throw }
+                }
+                $current = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'"
+                if ($current.ProcessId -ne $service.ProcessId -or $current.State -ne 'Running' -or
+                    (Get-FileHash -LiteralPath $stateFile).Hash -cne $expected) { throw 'Unexpected change on refusal.' }
+                Assert-CoreHealth
+            }
+        } finally {
+            if ($kind -eq 'linkedHost') { [IO.File]::Delete($aliasPath) }
+            else { [IO.File]::WriteAllBytes($stateFile,$bytes) }
+        }
+        if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $prior) { throw 'Lost original installation.' }
+        Assert-PrivateRecord $stateFile
+        Assert-SameIdentity $settings
+        Write-Output "PASS WindowsSystem $kind retain and purge refused with original Server PID, health and record unchanged"
+    }
+}
 $first = Install-TestRelease
 $settings = Join-Path $program ('versions\' + $first.version + '\server\appsettings.host.json')
 $identity = Read-HostIdentity $settings
+if ($ExerciseIdentityPreflight) { Assert-RemovalIdentityPreflight }
 if ($ExerciseRegistrationLock) {
     $prior = (Get-FileHash -LiteralPath $stateFile).Hash
     $handle = [IO.File]::Open($stateFile,'Open','Read','Read')
@@ -271,7 +315,7 @@ if ($InterruptAt) {
     } elseif ($InterruptAt -eq 'BeforeSnapshotRecord') {
         'Write-InstallationFile $statePath $record'
     } elseif ($InterruptAt -eq 'AfterSnapshotRecord') {
-        '$saved = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json'
+        '$saved = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode'
     } elseif ($InterruptAt -eq 'Database') {
         'if ($deployment) { Remove-PlatformEntry $deployment $exact -DeferHostIdentity }'
     } else {
@@ -309,6 +353,15 @@ if ($InterruptAt) {
             if ($snapshot) {
                 if ($DataRoot -ne $global:purgeTestRoot -or $Digest -cnotmatch '^[0-9A-F]{64}$') {
                     throw 'Unexpected snapshot scope.'
+                }
+                # A writable identity here could invalidate the only recovery
+                # material before the registry readback completes.
+                $keysPath = Join-Path $DataRoot 'deployment\appsettings.host.json'
+                try {
+                    [IO.File]::Open($keysPath,'Open','Write','ReadWrite').Dispose()
+                    throw 'Retained keys were writable during snapshot registration.'
+                } catch [IO.IOException] {
+                    if (($_.Exception.GetBaseException().HResult -band 65535) -ne 32) { throw }
                 }
                 $global:purgeTestPoint.databases = Get-StoppedDigests $global:purgeTestRoot
             }

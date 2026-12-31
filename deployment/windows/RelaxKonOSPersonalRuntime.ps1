@@ -39,8 +39,13 @@ function Start-PersonalServer([string] $InstallRoot, [string] $DataRoot, [string
     $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Personal Server must run without elevation.' }
     if (-not $Version) {
-        $state = Get-Content -LiteralPath (Join-Path $DataRoot 'install-state.json') -Raw | ConvertFrom-Json
-        if ($state.mode -ne 'windowsUser' -or -not $state.installed) { throw 'No personal installation.' }
+        . (Join-Path $PSScriptRoot 'RelaxKonOSDatabaseRecovery.ps1')
+        $state = Read-BoundInstallationRecord $DataRoot $InstallRoot 'windowsUser'
+        if (!$state -or !$state.installed) { throw 'No personal installation.' }
+        $config = Join-Path $InstallRoot ('versions\' + $state.version + '\server\appsettings.host.json')
+        $stream = [RelaxKonOS.StoppedDatabases]::OpenDocument($config)
+        if (!$stream) { throw 'Missing personal host identity.' }
+        try { $null = Read-HostIdentityDocument $stream } finally { $stream.Dispose() }
         $Version = $state.version; $ListenUrl = $state.listenUrl
     }
     if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$') { throw 'Invalid personal version.' }

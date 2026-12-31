@@ -35,16 +35,18 @@ try {
     }, $true)
     . ([scriptblock]::Create($native.Extent.Text))
     foreach ($name in @('Assert-CurrentRelease','Get-DataStamp','Get-RemovalHash','Get-PhysicalDirectory','Get-FileStamp','New-RetainedHostIdentity',
-        'Save-RetainedIdentity','Get-ServerDataJunctions','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
+        'Read-RemovalHostIdentity','Save-RetainedIdentity','Get-ServerDataJunctions','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
         $def = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)
         . ([scriptblock]::Create($def.Extent.Text))
     }
+    $initialHostDigest = Get-FileStamp (Join-Path $serverRoot 'appsettings.host.json')
     $digest = Save-RetainedIdentity
     $statePath = Join-Path $DataRoot 'install-state.json'
     $retained = [ordered]@{ schemaVersion=1; installRoot=$InstallRoot; dataRoot=$DataRoot; installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest; purgeDatabaseSha256=$null
-        installationId='rki-0123456789abcdef0123456789abcdef' }
+        networkProfile='local'; listenUrl='http://127.0.0.1:5000'; certificateMode='none'; fileAccess='restricted'
+        previousVersion=$null; autoStart=$true; guardianEnabled=$false; installationId='rki-0123456789abcdef0123456789abcdef' }
     $recovery = Join-Path $DataRoot 'deployment\.purge-sqlite'
     [IO.File]::WriteAllText($statePath,'fixture')
     $before = Get-DataStamp

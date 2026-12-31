@@ -57,13 +57,20 @@ $statePath = Join-Path $DataRoot 'install-state.json'
 $snapshot = Join-Path $deployment '.purge-sqlite'
 $db = Join-Path $server 'relaxkonos.db'
 $wal = "$db-wal"
-$initial = [ordered]@{ mode=$Mode; installationId='fixture'; installed=$false
-    retainedIdentitySha256=('C'*64); purgeDatabaseSha256=$null }
+$InstallRoot = Join-Path $parent 'fixture-program'
+$identityPath = Join-Path $deployment 'appsettings.host.json'
+$state = @{ installationId=('rki-' + [guid]::NewGuid().ToString('N')); version='1.0' }
+$initial = [ordered]@{ mode=$Mode; installationId=$state.installationId; installed=$false
+    installRoot=$InstallRoot; dataRoot=$DataRoot; schemaVersion=1; version=$state.version
+    networkProfile='local'; listenUrl='http://127.0.0.1:5000'; certificateMode='none'; fileAccess='restricted'
+    previousVersion=$null; guardianEnabled=$false; autoStart=$true
+    retainedIdentitySha256=$null; purgeDatabaseSha256=$null }
 function Assert-Unpublished {
     if ($BackingImage) {
         "INFO $Mode purge gate=$($gate.reached) deploymentEntries=$([IO.Directory]::GetFileSystemEntries($deployment).Length) dbOK=$((Get-FileStamp $db) -ceq $mainHash) walOK=$((Get-FileStamp $wal) -ceq $walHash) recordOK=$((Get-FileStamp $statePath) -ceq $previous)"
     }
-    if ($gate.reached -or [IO.Directory]::GetFileSystemEntries($deployment).Length -or
+    if ($gate.reached -or [IO.Directory]::GetFileSystemEntries($deployment).Length -ne 1 -or
+        (Get-FileStamp $identityPath) -cne $initial.retainedIdentitySha256 -or
         (Get-FileStamp $statePath) -cne $previous -or (Get-FileStamp $db) -cne $mainHash -or
         (Get-FileStamp $wal) -cne $walHash) { throw 'Originals or record changed on failure.' }
     if ([IO.Directory]::GetFiles($DataRoot,'*.tmp').Length) { throw 'Unpublished installation record left behind.' }
@@ -108,10 +115,23 @@ try {
             $output.Flush($true)
         } finally { $output.Dispose() }
     } else { [IO.File]::WriteAllText($wal, 'journal' * 1048576) }
+    [IO.File]::WriteAllText($identityPath, 'retained fixture')
+    $initial.retainedIdentitySha256 = Get-FileStamp $identityPath
     Write-InstallationFile $statePath $initial $Mode
     $previous = Get-FileStamp $statePath
     $mainHash = Get-FileStamp $db
     $walHash = Get-FileStamp $wal
+    $state.installationId = 'rki-' + [guid]::NewGuid().ToString('N')
+    try { Remove-PlatformData; throw 'Foreign record accepted.' }
+    catch { if ($_.Exception.Message -cne 'Invalid retained installation before purge.') { throw } }
+    $state.installationId = $initial.installationId
+    Assert-Unpublished
+    [IO.File]::WriteAllText($identityPath, 'different')
+    try { Remove-PlatformData; throw 'Foreign identity accepted.' }
+    catch { if ($_.Exception.Message -notlike '*Changed installation file*') { throw } }
+    [IO.File]::WriteAllText($identityPath, 'retained fixture')
+    Assert-Unpublished
+    "PASS $Mode changed installation and substituted retained identity refused before snapshot"
     $lock = [IO.File]::Open($statePath,'Open','Read','Read')
     try { Assert-StorageError { Remove-PlatformData } 32 } finally { $lock.Dispose() }
     Assert-Unpublished
@@ -184,7 +204,7 @@ try {
         foreach ($tmp in [IO.Directory]::GetFiles($DataRoot,'*.tmp')) {
             if ([IO.Path]::GetFileName($tmp) -cmatch '^[a-f0-9]{32}\.tmp$') { [IO.File]::Delete($tmp) }
         }
-        foreach ($file in @($statePath,$snapshot,$db,$wal)) { [IO.File]::Delete($file) }
+        foreach ($file in @($statePath,$identityPath,$snapshot,$db,$wal)) { [IO.File]::Delete($file) }
         foreach ($dir in @($server,$deployment,$DataRoot)) {
             if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir,$false) }
         }

@@ -356,17 +356,32 @@ function Read-BoundInstallationRecord([string]$DataRoot, [string]$InstallRoot, [
     try {
         $file = [RelaxKonOS.StoppedDatabases]::OpenDocument($path)
         if (!$file) { return $null }
+        if ($file.Length -gt 64KB) { throw [IO.InvalidDataException]::new() }
         $state = Read-InstallationDocument $file
         if (($state.schemaVersion -isnot [int] -and $state.schemaVersion -isnot [long]) -or $state.schemaVersion -ne 1 -or
             $state.installed -isnot [bool] -or $state.installationId -isnot [string] -or
             $state.installationId -cnotmatch '\Arki-[0-9a-f]{32}\z' -or
             $state.version -isnot [string] -or $state.version -cnotmatch '\A[0-9A-Za-z][0-9A-Za-z._-]{0,63}\z' -or
+            $state.guardianEnabled -isnot [bool] -or $state.autoStart -isnot [bool] -or
+            ($Mode -eq 'windowsUser' -and $state.guardianEnabled) -or
+            $state.networkProfile -isnot [string] -or $state.networkProfile -notin 'local','lan' -or
+            $state.fileAccess -isnot [string] -or $state.fileAccess -notin 'restricted','full','whitelist' -or
+            $state.certificateMode -isnot [string] -or $state.certificateMode -notin 'none','custom','self-signed' -or
+            !$state.PSObject.Properties['previousVersion'] -or
+            ($null -ne $state.previousVersion -and ($state.previousVersion -isnot [string] -or
+                $state.previousVersion -cnotmatch '\A[0-9A-Za-z][0-9A-Za-z._-]{0,63}\z')) -or
             $state.mode -isnot [string] -or $state.mode -cne $Mode -or
             $state.dataRoot -isnot [string] -or $state.installRoot -isnot [string] -or
             ![string]::Equals($state.installRoot,$InstallRoot,[StringComparison]::OrdinalIgnoreCase) -or
             ![string]::Equals($state.dataRoot,$DataRoot,[StringComparison]::OrdinalIgnoreCase) -or
             ($state.installed -and ($state.PSObject.Properties['retainedIdentitySha256'] -or
                 $state.PSObject.Properties['purgeDatabaseSha256']))) { throw [IO.InvalidDataException]::new() }
+        $scheme = if ($state.certificateMode -eq 'none') { 'http' } else { 'https' }
+        $address = if ($state.networkProfile -eq 'lan') { '0.0.0.0' } else { '127.0.0.1' }
+        if ($state.listenUrl -isnot [string] -or $state.listenUrl -cnotmatch ':([1-9][0-9]{0,4})\z' -or
+            [int]$Matches[1] -gt 65535 -or $state.listenUrl -cne ($scheme + '://' + $address + ':' + $Matches[1])) {
+            throw [IO.InvalidDataException]::new()
+        }
         return $state
     } catch { throw 'Invalid installation record. Inspect retained data before reinstalling.' }
     finally { if ($file) { $file.Dispose() } }
