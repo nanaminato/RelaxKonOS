@@ -39,6 +39,22 @@ function Get-FileHash {
     @{ Hash = $script:digest }
 }
 $trace = [Collections.Generic.List[string]]::new()
+function Get-InstallStatePath { 'fixture' }
+function Open-ActivationRecord([string] $Digest) {
+    if ($fault -eq 'record-changed' -or $Digest -cne ('A' * 64)) { throw 'Changed record.' }
+    $script:held = [IO.MemoryStream]::new()
+    return $script:held
+}
+function Write-InstallationFile($Path,$State,$Mode,$PriorDigest) {
+    Check ($State.version -ceq 'new' -and $State.previousVersion -ceq 'old' -and
+        $State.listenUrl -ceq $newUrl -and $PriorDigest -ceq ('A' * 64)) 'Incorrect pending record.'
+    $trace.Add('commit')
+    if ($fault -in 'locked','record-changed') { throw 'Unable to publish.' }
+}
+function Set-PersonalStartup($State) {
+    $trace.Add('startup')
+    if ($fault -eq 'registry') { throw 'Cannot register startup.' }
+}
 function Stop-RelaxKonOSServices { $trace.Add('stop') }
 function Set-CurrentVersion([string] $Version) {
     $trace.Add("link-$Version")
@@ -48,6 +64,7 @@ function Invoke-ServicesInstaller([string] $Version,[string] $ListenUrl) {
     $trace.Add("install-$Version")
     if ($fault -eq "install-$Version") { throw 'Activation failure.' }
     if ($Version -eq 'old') {
+        Check ($script:held.CanRead) 'Recovery did not hold the previous record.'
         Check ($ListenUrl -eq $original.listenUrl -and $ServerPort -eq 5000) 'Old listener not restored.'
         Check ($GuardianSelected -eq $original.guardianEnabled -and $AutoStartSelected -eq $original.autoStart) 'Wrong service selection.'
         Check ($FileAccess -eq 'whitelist' -and $FileRootsFile -eq 'prior.json') 'Wrong recovered access policy.'
@@ -65,7 +82,7 @@ function Test-LoopbackHealth([string] $ListenUrl,[string] $Version) {
         Check ($ListenUrl -eq $original.listenUrl) 'Probed the new endpoint during recovery.'
         return $fault -ne 'unhealthy-old'
     }
-    return $fault -eq 'none'
+    return $fault -in 'none','locked','record-changed','registry'
 }
 
 $GuardianSelected = $true; $AutoStartSelected = $false; $ServerPort = 6200
@@ -80,11 +97,18 @@ foreach ($tls in @('none', 'self-signed')) {
     }
     Expect-Failure { Get-ActivationRecovery $original '' } '*Cannot verify*'
     $recovery = Get-ActivationRecovery $original 'prior.json'
-    foreach ($fault in @('none','link-new','install-new','unhealthy-new','unhealthy-old','install-old','link-old','new-pfx')) {
+    $recovery.RecordDigest = 'A' * 64
+    foreach ($fault in @('none','locked','record-changed','registry','link-new','install-new','unhealthy-new','unhealthy-old','install-old','link-old','new-pfx')) {
         $trace.Clear()
         if ($fault -eq 'none') {
             Switch-InstalledVersion new $newUrl $recovery
-            Check (($trace -join ',') -eq 'stop,link-new,install-new,probe-new') 'Healthy activation was retried.'
+            Check (($trace -join ',') -eq 'stop,link-new,install-new,probe-new,commit,startup') 'Healthy activation was retried.'
+            continue
+        }
+        if ($fault -in 'registry','record-changed') {
+            $reason = if ($fault -eq 'registry') { '*Cannot register startup*' } else { '*Cannot verify previous installation record*' }
+            Expect-Failure { Switch-InstalledVersion new $newUrl $recovery } $reason
+            Check ($trace.Contains('commit') -and !$trace.Contains('link-old')) 'Unsafe recovery after an uncertain or committed write.'
             continue
         }
         if ($fault -in @('unhealthy-old','install-old','link-old') -or ($fault -eq 'new-pfx' -and $tls -ne 'none')) {
@@ -94,6 +118,10 @@ foreach ($tls in @('none', 'self-signed')) {
             Expect-Failure { Switch-InstalledVersion new $newUrl $recovery } '*Version old passed recovery checks*'
             Check (($trace -join ',').EndsWith('stop,link-old,install-old,probe-old')) 'Recovery skipped a stop or probe.'
         }
+        if ($fault -eq 'locked') {
+            Check ($trace.Contains('commit') -and !$trace.Contains('startup')) 'Publication fault did not block startup.'
+        }
+        Check (!$script:held.CanRead) 'Installation record handle leaked.'
         Check ($FileAccess -eq 'full' -and $GuardianSelected -and $ServerPort -eq 6200) 'Recovery state escaped its scope.'
     }
 }

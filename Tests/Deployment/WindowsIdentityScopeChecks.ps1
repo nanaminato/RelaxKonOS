@@ -6,7 +6,7 @@ $tokens = $null; $errors = $null
 $source = [Management.Automation.Language.Parser]::ParseFile(
     (Join-Path $repo 'deployment/bootstrap/Install-RelaxKonOS.ps1'), [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw 'Invalid bootstrap syntax.' }
-foreach ($name in 'Get-InstallStatePath','Read-InstallState','Open-RetainedIdentity') {
+foreach ($name in 'Get-InstallStatePath','Read-InstallState','Open-ActivationRecord','Open-RetainedIdentity') {
     $def = $source.Find({param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $true)
@@ -61,7 +61,18 @@ foreach ($Mode in 'windowsSystem','windowsUser') {
             retainedIdentitySha256=(Get-FileHash -LiteralPath $keys).Hash; purgeDatabaseSha256=$null }
         $json = $record | ConvertTo-Json -Compress
         [IO.File]::WriteAllText($path,$json)
-        $handle = Open-RetainedIdentity (Read-InstallState)
+        $digest = $null
+        $loaded = Read-InstallState ([ref]$digest)
+        if (!$digest -or $digest -cne (Get-FileHash -LiteralPath $path).Hash) { throw 'Incorrect bound digest.' }
+        $prior = Open-ActivationRecord $digest
+        try {
+            Assert-Refused { [IO.File]::WriteAllText($path,$json + ' ') } '*'
+        } finally { $prior.Dispose() }
+        [IO.File]::WriteAllText($path,$json + ' ')
+        Assert-Refused { Open-ActivationRecord $digest } '*Changed installation file*'
+        [IO.File]::WriteAllText($path,$json)
+        "PASS $Mode bound installation bytes held through recovery, changed bytes refused"
+        $handle = Open-RetainedIdentity $loaded
         $handle.Dispose()
         foreach ($field in 'installRoot','dataRoot','schemaVersion','version','mode') {
             $bad = $json | ConvertFrom-Json

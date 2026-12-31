@@ -204,15 +204,19 @@ namespace RelaxKonOS {
                 throw new IOException(new Win32Exception(error).Message, unchecked((int)0x80070000) | error);
             }
         }
-        public static string PublishRecord(string target, byte[] bytes, byte[] descriptor) {
+        public static string PublishRecord(string target, byte[] bytes, byte[] descriptor, string priorDigest) {
             string directory = Path.GetDirectoryName(target);
             string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
             string expected;
             // Keep the existing record stable while staging its replacement.
             // NTFS requires the old handle to close before link replacement.
-            using (var prior = Open(target, false, true))
+            using (var existing = Open(target, false, true))
+            using (var prior = existing == null ? null : new FileStream(existing, FileAccess.Read))
             using (var handle = CreatePrivateFile(temporary, descriptor))
             using (var record = new FileStream(handle, FileAccess.ReadWrite)) {
+                if (!String.IsNullOrEmpty(priorDigest) &&
+                    (prior == null || prior.Length > 65536 || Digest(prior) != priorDigest))
+                    throw new InvalidDataException("Installation record changed before publication.");
                 using (var input = new MemoryStream(bytes, false))
                     expected = Copy(input, record, bytes.Length);
                 record.Flush(true);
@@ -382,13 +386,14 @@ function Read-HostIdentityDocument([IO.FileStream]$Stream) {
     } catch { throw 'Invalid host identity. Restore the original installation keys before restarting.' }
 }
 
-function Read-BoundInstallationRecord([string]$DataRoot, [string]$InstallRoot, [string]$Mode) {
+function Read-BoundInstallationRecord([string]$DataRoot, [string]$InstallRoot, [string]$Mode, [ref]$RecordDigest) {
     $path = Join-Path $DataRoot 'install-state.json'
     $file = $null
     try {
         $file = [RelaxKonOS.StoppedDatabases]::OpenDocument($path)
         if (!$file) { return $null }
         if ($file.Length -gt 64KB) { throw [IO.InvalidDataException]::new() }
+        if ($RecordDigest) { $RecordDigest.Value = (Get-FileHash -InputStream $file -Algorithm SHA256).Hash }
         $state = Read-InstallationDocument $file
         if (($state.schemaVersion -isnot [int] -and $state.schemaVersion -isnot [long]) -or $state.schemaVersion -ne 1 -or
             $state.installed -isnot [bool] -or $state.installationId -isnot [string] -or
@@ -445,14 +450,14 @@ function Read-ServerIdentity([string]$Root, [string]$Config, [string]$Program, [
     } finally { $stream.Dispose() }
 }
 
-function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$PassThruDigest) {
+function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$PassThruDigest, [string]$PriorDigest) {
     $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
     $target = [IO.Path]::GetFullPath($Path)
     if ($target -ne $Path -or $target -notmatch '^[A-Za-z]:\\[^\\]' -or
         [IO.Path]::GetFileName($target) -notin 'install-state.json','appsettings.host.json') {
         throw 'Unexpected installation file.'
     }
-    $digest = Publish-PrivateConfiguration $target $bytes $Mode
+    $digest = Publish-PrivateConfiguration $target $bytes $Mode -PriorDigest $PriorDigest
     if ($PassThruDigest) { return $digest }
 }
 
@@ -467,7 +472,7 @@ function Lock-ConfigurationParents([string] $Path, $Locks) {
 }
 
 # Apply the final DACL at creation, before the first byte, including during a version switch.
-function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] $Mode, [string] $ReaderSid) {
+function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] $Mode, [string] $ReaderSid, [string] $PriorDigest) {
     $name = [IO.Path]::GetFileName($Path)
     if ($name -notin 'install-state.json','appsettings.host.json','helper.json','appsettings.renewal.json',
         'appsettings.subscription.json','appsettings.proxy-expiry.json','appsettings.tunnel-watch.json') {
@@ -491,7 +496,7 @@ function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] 
     $locks = [Collections.Generic.Stack[IDisposable]]::new()
     try {
         Lock-ConfigurationParents $Path $locks
-        return [RelaxKonOS.StoppedDatabases]::PublishRecord($Path,$Bytes,$acl.GetSecurityDescriptorBinaryForm())
+        return [RelaxKonOS.StoppedDatabases]::PublishRecord($Path,$Bytes,$acl.GetSecurityDescriptorBinaryForm(),$PriorDigest)
     } finally {
         while ($locks.Count) { $locks.Pop().Dispose() }
     }

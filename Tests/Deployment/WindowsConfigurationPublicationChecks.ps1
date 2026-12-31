@@ -73,6 +73,20 @@ try {
         Assert-Readers $worker $reader
         'PASS WindowsSystem isolated service read without write access'
     }
+    $state = Join-Path $destDir 'install-state.json'
+    $record = @{ version='old' }
+    $pending = @{ version='new' }
+    Assert-Refusal { Write-InstallationFile $state $pending $Mode -PriorDigest ('F' * 64) }
+    if (Test-Path -LiteralPath $state) { throw 'Recreated missing record.' }
+    $expected = Write-InstallationFile $state $record $Mode -PassThruDigest
+    Assert-Refusal { Write-InstallationFile $state $pending $Mode -PriorDigest ('F' * 64) }
+    $held = [IO.File]::OpenRead($state)
+    try { Assert-Refusal { Write-InstallationFile $state $pending $Mode -PriorDigest $expected } }
+    finally { $held.Dispose() }
+    if ((Get-FileHash $state).Hash -cne $expected) { throw 'Overwrote previous installation record.' }
+    Write-InstallationFile $state $pending $Mode -PriorDigest $expected
+    if ((Get-Content $state -Raw | ConvertFrom-Json).version -cne 'new') { throw 'Missing activation.' }
+    "PASS $Mode refused missing, changed and locked installation record, matched digest retry succeeded"
     if (Get-ChildItem -LiteralPath $InstallRoot -Recurse -Force -Filter '*.tmp') { throw 'Staged identity left over.' }
     "PASS $Mode private host switch, exclusive ACL, locked target, missing source, hard links and rollback"
 } finally {

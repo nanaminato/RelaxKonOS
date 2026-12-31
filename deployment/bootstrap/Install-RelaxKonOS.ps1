@@ -130,8 +130,8 @@ function New-InstallationId {
 
 function Get-InstallStatePath { return (Join-Path $DataRoot 'install-state.json') }
 
-function Read-InstallState {
-    return Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode
+function Read-InstallState([ref]$RecordDigest) {
+    return Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode $RecordDigest
 }
 
 # The final data cleanup can stop between deletion of the protected identity
@@ -181,6 +181,10 @@ function Write-InstallState($State) {
     New-Item -ItemType Directory -Path $DataRoot -Force | Out-Null
     $path = Get-InstallStatePath
     Write-InstallationFile $path $State $Mode
+    Set-PersonalStartup $State
+}
+
+function Set-PersonalStartup($State) {
     if ($Mode -eq 'windowsUser') {
         # Register sign-in startup only after the runtime has passed health and state was committed.
         $startup = Join-Path $InstallRoot 'Start-PersonalServer.ps1'
@@ -479,7 +483,13 @@ function Restore-PreviousActivation($Recovery) {
     }
 }
 
+function Open-ActivationRecord([string] $Digest) {
+    return [RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord((Get-InstallStatePath),$Digest)
+}
+
 function Switch-InstalledVersion([string] $Candidate, [string] $ListenUrl, $Recovery) {
+    if ($Recovery.RecordDigest -cnotmatch '\A[0-9A-F]{64}\z') { throw 'Missing activation record digest.' }
+    $publishing = $false
     try {
         Stop-RelaxKonOSServices
         Set-CurrentVersion $Candidate
@@ -487,16 +497,31 @@ function Switch-InstalledVersion([string] $Candidate, [string] $ListenUrl, $Reco
         if (-not (Test-LoopbackHealth $ListenUrl $Candidate)) {
             throw 'Candidate service payload or listener failed verification.'
         }
+        $next = [ordered]@{
+            schemaVersion = 1; installed = $true; mode = $Mode; installationId = $installationId
+            version = $Candidate; previousVersion = $Recovery.Version; installedAtUtc = [DateTime]::UtcNow.ToString('O')
+            installRoot = $InstallRoot; dataRoot = $DataRoot; networkProfile = $NetworkProfile; listenUrl = $ListenUrl
+            certificateMode = $CertificateMode; fileAccess = $FileAccess; guardianEnabled = $GuardianSelected; autoStart = $AutoStartSelected
+        }
+        $publishing = $true
+        Write-InstallationFile (Get-InstallStatePath) $next $Mode -PriorDigest $Recovery.RecordDigest
     } catch {
         $failure = $_.Exception.Message
+        # The new record may already be visible if final read-back failed.
+        # Restore only while the exact previous record is still held open.
+        try { $originalFile = Open-ActivationRecord $Recovery.RecordDigest }
+        catch { throw "Activation of $Candidate failed. Cannot verify previous installation record. Inspect the active payload before retrying." }
+        if ($publishing) { $failure = 'Installation record publication failed.' }
         try {
             Stop-RelaxKonOSServices
             Restore-PreviousActivation $Recovery
         } catch {
             throw "Activation of $Candidate failed. Recovery of $($Recovery.Version) was not verified. $($_.Exception.Message)"
-        }
+        } finally { $originalFile.Dispose() }
         throw "Activation of $Candidate failed. Version $($Recovery.Version) passed recovery checks. $failure"
     }
+    # Registration follows a committed version. A registry failure must not revert the payload.
+    Set-PersonalStartup $next
 }
 
 if ($Mode -notin @('windowsSystem', 'windowsUser')) { throw 'Unsupported Windows installation mode.' }
@@ -557,7 +582,8 @@ if (-not $createdLease) { throw 'Another RelaxKonOS deployment is in progress.' 
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
-$existingState = Read-InstallState
+$activeDigest = $null
+$existingState = Read-InstallState ([ref]$activeDigest)
 if ($Mode -eq 'windowsSystem') {
     $renewal = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop
     if ($renewal) {
@@ -698,7 +724,10 @@ try {
         [IO.File]::WriteAllText($originalRootsFile, (ConvertTo-Json -InputObject @($policy.fileAllowedRoots)), [Text.UTF8Encoding]::new($false))
         if ($reuseRoots) { $FileRootsFile = $originalRootsFile }
     }
-    if ($switching) { $recovery = Get-ActivationRecovery $existingState $originalRootsFile }
+    if ($switching) {
+        $recovery = Get-ActivationRecovery $existingState $originalRootsFile
+        $recovery.RecordDigest = $activeDigest
+    }
     # --- resolve the release payload -----------------------------------------------------------------
     $manifest = $null
     $targetVersion = $null
@@ -833,12 +862,6 @@ try {
             # can regenerate them, which would invalidate every active client session.
             Copy-HostConfig $previousVersion $targetVersion
             Switch-InstalledVersion $targetVersion $effectiveListenUrl $recovery
-            Write-InstallState ([ordered]@{
-                schemaVersion = 1; installed = $true; mode = $Mode; installationId = $installationId
-                version = $targetVersion; previousVersion = $previousVersion; installedAtUtc = [DateTime]::UtcNow.ToString('O')
-                installRoot = $InstallRoot; dataRoot = $DataRoot; networkProfile = $NetworkProfile; listenUrl = $effectiveListenUrl
-                certificateMode = $CertificateMode; fileAccess = $FileAccess; guardianEnabled = $GuardianSelected; autoStart = $AutoStartSelected
-            })
             Write-Host "$($M.done) $effectiveListenUrl" -ForegroundColor Green
             exit 0
         }
@@ -906,12 +929,6 @@ try {
         # token key has to be overwritten with the live one to keep active sessions valid.
         Copy-HostConfig $fromVersion $targetVersion -Force
         Switch-InstalledVersion $targetVersion $effectiveListenUrl $recovery
-        Write-InstallState ([ordered]@{
-            schemaVersion = 1; installed = $true; mode = $Mode; installationId = $installationId
-            version = $targetVersion; previousVersion = $fromVersion; installedAtUtc = [DateTime]::UtcNow.ToString('O')
-            installRoot = $InstallRoot; dataRoot = $DataRoot; networkProfile = $NetworkProfile; listenUrl = $effectiveListenUrl
-            certificateMode = $CertificateMode; fileAccess = $FileAccess; guardianEnabled = $GuardianSelected; autoStart = $AutoStartSelected
-        })
         Write-Host "$($M.done) $effectiveListenUrl" -ForegroundColor Green
         exit 0
     }
