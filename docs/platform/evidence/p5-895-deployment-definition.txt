@@ -1,0 +1,9 @@
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+Deployment listing, snapshot and revision reads exclude secret values for readers and prohibit caching.
+PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.
+PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.
+PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.

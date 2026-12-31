@@ -1,0 +1,1 @@
+PASS current Windows release and retained deployment fixture extracted

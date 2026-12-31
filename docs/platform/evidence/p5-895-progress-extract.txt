@@ -1,0 +1,5 @@
+Excerpt of deployment-progress-only, exit 0
+PASS blank storage provider retains SQLite renewal and journal replay
+PASS blank storage provider uses SQLite for certificate registration, deployments and Nginx bindings
+Application deployment failure diagnostics passed: step output survives the ledger, credentials are redacted before write, a long log is bounded to its tail with truncation recorded, and the reopened ledger still validates. No Docker engine and no real deployment were involved.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.

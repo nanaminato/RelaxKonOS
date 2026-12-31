@@ -1,0 +1,5 @@
+Excerpt before fix: catalog-update-only exit 1, workspace path omitted
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+System.InvalidOperationException: Unverified deployment deletion accepted.
+   at DeploymentRemovalChecks.<>c__DisplayClass2_1.<OfflineDecision>g__RefusePending|3() in Tests/Server/RelaxKonOS.Server.Tests\DeploymentRemovalChecks.cs:line 402
+   at DeploymentRemovalChecks.OfflineDecision(IHostEnvironment original, ApplicationDeploymentOptions options, BusinessRemovalScope scope, CatalogRemovalReview review, Guid sibling) in Tests/Server/RelaxKonOS.Server.Tests\DeploymentRemovalChecks.cs:line 410

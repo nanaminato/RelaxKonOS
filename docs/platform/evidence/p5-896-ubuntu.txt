@@ -1,0 +1,40 @@
+payload.tar: OK
+RelaxKonOS.Server.dll: OK
+RelaxKonOS.Server.Tests.dll: OK
+PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused
+Deployment descriptor volume identity, mount permissions, ownership, sharing and driver checks passed.
+Deployment site deletion checked exact root, sibling routes, version and retained fallback.
+Deployment site switching checked exact roots, versions, rollback, withdrawal and foreign targets.
+Deployment credential batches checked both commit decisions, replay, drift and key loss.
+Deployment secret recovery checked retained versions, rotation, key loss, file drift and read-only bind evidence.
+Managed catalog topology rejects cycles and undeclared injection targets before installation.
+Docker Manager ownership checks passed for container mutations and resource ownership labels.
+Managed Compose handoff preserved parent b8d87691-c4ac-487d-a53e-d4d49c3a2c69 and child bae949e8-a368-44f2-8fbf-db59cdb64601; missing receipt kept fenced.
+Deployment site recovery checked active revision independently of draft and rejected detached or missing bindings.
+Deployment mount preparation rejected conflicting or incomplete inputs without overwriting existing files.
+Deployment revision mount cleanup refused unexpected entries and drift, preserved siblings, and rematerialized encrypted inputs.
+Deployment deletion verified mount ownership, receipt recovery, damaged proof, key loss and exact replay.
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+Deployment volumes checked original binding, changed daemon, same-name replacement, label drift and driver options.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+Managed catalog install activated and recovered original app cc1b9cc1-2241-4c2c-9dad-907a4971083f and Compose 26db09c6-4966-489b-abbf-b2e444715a24.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+PASS unprivileged Linux catalog checks and temporary ledger cleanup
+PASS removed isolated Linux test workspace
