@@ -124,6 +124,66 @@ echo purge-check-ok
         self.assertEqual(self.server.exists(), expected != 0)
         return result
 
+    def write_records(self, commands, *, fail_sync=None):
+        env = self.env.copy()
+        if fail_sync:
+            wrapper = self.home / "python3"
+            wrapper.write_text("""#!/bin/bash
+if [[ $1 == -I && $2 == - && $3 == publish-* ]]; then
+    exec /usr/bin/python3 -I -c '
+import errno, os, stat, sys
+flush = os.fsync
+def inject(fd):
+    kind = "directory" if stat.S_ISDIR(os.fstat(fd).st_mode) else "file"
+    if kind == os.environ["FAIL_SYNC"]:
+        open(os.environ["HOME"] + "/injected", "x").close()
+        raise OSError(errno.EIO, "sync failed")
+    flush(fd)
+os.fsync = inject
+exec(compile(sys.stdin.read(), "<user engine>", "exec"))
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""")
+            wrapper.chmod(0o700)
+            env.update(PATH=str(self.home) + ":" + env["PATH"], FAIL_SYNC=fail_sync)
+        functions = ENGINE.read_text().partition("subcommand=${1:-}")[0]
+        return subprocess.run(["bash", "-c", functions + "acquire_lifecycle_lock\n" + commands],
+                              capture_output=True, env=env, timeout=10)
+
+    def test_publish_records_ignores_existing_side_files(self):
+        other = self.home / "unrelated"
+        other.write_bytes(b"untouched")
+        other.chmod(0o640)
+        self.record.with_suffix(".json.new").symlink_to(other)
+        os.link(other, self.manifest.with_suffix(".json.new"))
+        result = self.write_records('write_install_state 2 1 true\nwrite_install_manifest 2\nwrite_install_state 2 "" false')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(other.read_bytes(), b"untouched")
+        self.assertEqual(other.stat().st_mode & 0o777, 0o640)
+        for document in (self.record, self.manifest):
+            saved = json.loads(document.read_bytes())
+            self.assertEqual(saved["installationId"], "rki-" + "a"*32)
+            self.assertEqual(saved["version"], "2")
+            self.assertEqual(document.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(document.stat().st_nlink, 1)
+        self.assertFalse(json.loads(self.record.read_bytes())["installed"])
+
+    def test_sync_failure_during_record_publication(self):
+        for document, command in ((self.record, 'write_install_state 2 "" false'),
+                                  (self.manifest, 'write_install_manifest 2')):
+            for kind in ("file", "directory"):
+                with self.subTest(document=document.name, kind=kind):
+                    before = document.read_bytes()
+                    result = self.write_records(command, fail_sync=kind)
+                    self.assertNotEqual(result.returncode, 0)
+                    (self.home / "injected").unlink()
+                    self.assertFalse(list(document.parent.glob("." + document.name + ".*")))
+                    if kind == "file":
+                        self.assertEqual(document.read_bytes(), before)
+                    else:
+                        self.assertEqual(json.loads(document.read_bytes())["version"], "2")
+
     def test_read_process_start_with_no_tools_or_simple_name_assumptions(self):
         # The kernel can include ')' and whitespace in comm. Exercise the exact shipped
         # function with an empty PATH and compare it with an independent proc read.

@@ -211,7 +211,7 @@ load_listen_host() {
 # some identity files. Never fill in the missing keys under its original ID.
 user_identity() {
   python3 -I - "$1" "$config_root" "$state_root" "$cache_root" "$data_root" "${choice:-}" <<'PY'
-import hashlib, json, os, re, shutil, stat, sys, tempfile
+import hashlib, json, os, re, shutil, stat, sys
 action, config, state, cache, data, guardian = sys.argv[1:]
 directory = config + "/secrets"
 names = ("jwt.secret", "observability.instance-id", "observability-audit-hmac.key")
@@ -291,6 +291,35 @@ def sync_directory(path):
         os.fsync(fd)
     finally:
         os.close(fd)
+
+def publish(name, document):
+    # Use a fresh file relative to the pinned directory. Never truncate an
+    # existing side file, or acknowledge a replacement before its name is durable.
+    parent = os.open(state, dirflags)
+    try:
+        folder = os.fstat(parent)
+        if folder.st_uid != os.getuid() or folder.st_mode & 0o077:
+            raise ValueError()
+        temporary = "." + name + "." + os.urandom(16).hex()
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as output:
+                json.dump(document, output, ensure_ascii=False, separators=(",", ":"))
+                output.write("\n")
+                output.flush()
+                os.fsync(fd)
+                written = os.fstat(fd)
+            entry = os.stat(temporary, dir_fd=parent, follow_symlinks=False)
+            if (not os.path.samestat(folder, os.lstat(state)) or
+                    not os.path.samestat(written, entry) or entry.st_nlink != 1):
+                raise ValueError()
+            os.replace(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+        except BaseException:
+            os.unlink(temporary, dir_fd=parent)
+            raise
+        os.fsync(parent)
+    finally:
+        os.close(parent)
 
 def header(saved):
     return b"RKSQL2" + saved["installationId"].encode("ascii") + bytes.fromhex(saved["retainedIdentitySha256"])
@@ -440,12 +469,7 @@ def purge(identity_hash):
         database_hash = database_digest(files())
         saved.update(installed=False, previousVersion=None, retainedIdentitySha256=identity_hash,
                         purgeDatabaseSha256=database_hash)
-        with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as f:
-            json.dump(saved, f, separators=(",", ":"))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(f.name, record)
-        sync_directory(state)
+        publish("install-state.json", saved)
         remove(cache)
         clear_except(config, {"secrets"})
         clear_except(state, {"run", "server", "install-state.json", "install-manifest.json", ".purge-sqlite"})
@@ -476,6 +500,12 @@ def purge(identity_hash):
         sys.exit("Data removal stopped. Inspect remaining data and identity before reinstalling.")
 
 try:
+    if action in ("publish-state", "publish-manifest"):
+        # FD 3 carries the document, stdin carries this Python program.
+        with os.fdopen(3, "rb") as stream:
+            document = json.load(stream)
+        publish("install-state.json" if action == "publish-state" else "install-manifest.json", document)
+        sys.exit(0)
     pending = os.path.lexists(recovery)
     if pending and (action != "reinstall" or not os.path.lexists(record)):
         raise ValueError()
@@ -523,30 +553,28 @@ PY
 write_install_state() {
   load_listen_host
   load_guardian_choice
-  local version=$1 previous_version=$2 installed=$3 id temporary binding= digest
+  local version=$1 previous_version=$2 installed=$3 id binding= digest
   if [[ $installed == false ]]; then
     digest=$(user_identity capture) || return 1
     printf -v binding ',"retainedIdentitySha256":"%s","purgeDatabaseSha256":null' "$digest"
   fi
   id=$(installation_id)
   ensure_private_dir "$state_root"
-  temporary="$state_root/install-state.json.new"
   umask 077
   printf '{"schemaVersion":1,"installed":%s,"mode":"user","installationId":"%s","version":"%s","previousVersion":%s,"installRoot":"%s","dataRoot":"%s","configRoot":"%s","stateRoot":"%s","cacheRoot":"%s","listenUrl":"http://%s:%s","installedAtUtc":"%s","guardianEnabled":%s%s}\n' \
-    "$installed" "$id" "$version" "$(json_string_or_null "$previous_version")" "$data_root" "$data_root" "$config_root" "$state_root" "$cache_root" "$listen_host" "$port" "$(date -u +%FT%TZ)" "$guardian_enabled" "$binding" > "$temporary"
-  chmod 600 "$temporary"; mv -f -- "$temporary" "$state_root/install-state.json"
+    "$installed" "$id" "$version" "$(json_string_or_null "$previous_version")" "$data_root" "$data_root" "$config_root" "$state_root" "$cache_root" "$listen_host" "$port" "$(date -u +%FT%TZ)" "$guardian_enabled" "$binding" |
+    user_identity publish-state 3<&0
 }
 # The install manifest is the only authority for what an uninstall may remove. The engine
 # re-derives it from its own roots rather than accepting any path from the caller.
 write_install_manifest() {
-  local version=$1 id temporary
+  local version=$1 id
   id=$(installation_id)
   ensure_private_dir "$state_root"
-  temporary="$state_root/install-manifest.json.new"
   umask 077
   printf '{"schemaVersion":1,"mode":"user","installationId":"%s","version":"%s","programRoot":"%s/server","configurationRoot":"%s","databaseRoot":"%s/server","secretsRoot":"%s/secrets","logsRoot":"%s/logs","cacheRoot":"%s","stateRoot":"%s"}\n' \
-    "$id" "$version" "$data_root" "$config_root" "$state_root" "$config_root" "$state_root" "$cache_root" "$state_root" > "$temporary"
-  chmod 600 "$temporary"; mv -f -- "$temporary" "$state_root/install-manifest.json"
+    "$id" "$version" "$data_root" "$config_root" "$state_root" "$config_root" "$state_root" "$cache_root" "$state_root" |
+    user_identity publish-manifest 3<&0
 }
 # Every managed root recorded in the manifest must be inside the roots this invocation uses,
 # so a tampered manifest can never redirect deletion outside the XDG tree.

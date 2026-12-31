@@ -92,6 +92,12 @@ Debian 13 实机发现 0.1.4 已发布、Helper 已更新，但 Server/Guardian 
 
 Windows Server 发布包必须携带共享核验脚本；打包缺失时拒绝生成发布物。bootstrap 保留 UTF-8 BOM，确保 PowerShell 5.1 正确解析多语言文本。28 项受控核验在 PowerShell 5.1 与 7 均通过，覆盖三个服务的新旧配置/进程、未选择 Guardian、PID 变化、个人实例复用、健康接口正常但版本错误和脚本缺失。原有个人启动、Guardian 选择/配置恢复及证书升级检查通过。没有对本机服务做安装或重启；真实 Windows 系统与个人模式的升级/修复/回滚仍需部署验收。后续重新打包才会包含这些检查，不改写已有发布归档。
 
+## Linux 个人版安装记录落盘
+
+`deployment/user/relaxkon` 在私有状态目录中分别发布 `install-state.json` 和 `install-manifest.json`。每次写入独占创建随机名称的 0600 文件，复核目录和文件身份，再在同一目录内原子替换。安装、保留数据卸载和清空数据前登记身份均使用这条路径。固定的 `.new` 文件不参与发布。
+
+文件同步失败时不会替换旧记录。替换后若目录同步失败，新记录可能已可见，命令仍返回失败。两份文件逐一提交，中间发生中断时，重装仍需核验安装身份、清单和保留密钥。清空数据前若安装记录未能同步，不继续删除数据库。普通 Linux 账户可运行 `python3 Tests/Deployment/linux_user_uninstall_scope_checks.py -v` 复核。
+
 ## Linux 个人版独立 Guardian
 
 选择启用 Guardian 后，个人版在数据根下建立 `guardian/`。运行文件放在 `program/`，业务状态与活动记录分别放在 `state/` 和 `run/`，私有 IPC 密钥存于 `ipc.secret`。目录与 UID 及四个规范化 XDG 根绑定，和 `server/`、`bin/` 分开。启动器单独设置工作目录和环境，任务不继承 Guardian 的 IPC 密钥。
