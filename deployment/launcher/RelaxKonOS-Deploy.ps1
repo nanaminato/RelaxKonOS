@@ -638,8 +638,43 @@ function Get-ModeServiceNames([string] $Mode) {
 }
 
 function Read-InstallState([string] $Path) {
-    if ([string]::IsNullOrWhiteSpace($Path) -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
-    try { return (Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json) } catch { return $null }
+    if ([string]::IsNullOrWhiteSpace($Path)) { return $null }
+    try {
+        try { $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop }
+        catch [Management.Automation.ItemNotFoundException] { return $null }
+        if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $item.LinkType -or $item.Length -gt 64KB) { throw 'Invalid registration file.' }
+        $file = [IO.File]::Open($Path,'Open','Read','Read')
+        try {
+            if ($file.Length -gt 64KB) { throw 'Oversized registration.' }
+            $reader = [IO.StreamReader]::new($file,[Text.UTF8Encoding]::new($false,$true))
+            try { $document = ConvertFrom-StrictJsonObject $reader.ReadToEnd() }
+            finally { $reader.Dispose() }
+        } finally { $file.Dispose() }
+        $state = [pscustomobject]$document
+        if ($state.schemaVersion -isnot [long] -or $state.schemaVersion -ne 1 -or
+            $state.installed -isnot [bool] -or $state.guardianEnabled -isnot [bool] -or $state.autoStart -isnot [bool] -or
+            $state.mode -isnot [string] -or $state.mode -cne $script:optionsMode -or
+            $state.installationId -isnot [string] -or $state.installationId -cnotmatch '\Arki-[0-9a-f]{32}\z' -or
+            $state.version -isnot [string] -or $state.version -cnotmatch '\A[0-9A-Za-z][0-9A-Za-z._-]{0,63}\z' -or
+            $state.installRoot -isnot [string] -or $state.dataRoot -isnot [string] -or
+            ![string]::Equals($state.installRoot,(Get-ModeInstallRoot $script:optionsMode),[StringComparison]::OrdinalIgnoreCase) -or
+            ![string]::Equals($state.dataRoot,(Get-ModeDataRoot $script:optionsMode),[StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Invalid installation scope.'
+        }
+        if ($state.installed) {
+            if ($document.Contains('retainedIdentitySha256') -or $document.Contains('purgeDatabaseSha256')) {
+                throw 'Unexpected retained fields.'
+            }
+        } elseif ($state.retainedIdentitySha256 -isnot [string] -or $state.retainedIdentitySha256 -cnotmatch '\A[0-9A-F]{64}\z' -or
+            !$document.Contains('purgeDatabaseSha256') -or ($null -ne $state.purgeDatabaseSha256 -and
+            ($state.purgeDatabaseSha256 -isnot [string] -or $state.purgeDatabaseSha256 -cnotmatch '\A[0-9A-F]{64}\z'))) {
+            throw 'Invalid retained identity.'
+        }
+        return $state
+    } catch {
+        Stop-Launcher 'server-deployment.failed' 'Cannot verify the installation record.'
+    }
 }
 
 function Get-StateField($State, [string] $Name) {
@@ -654,7 +689,7 @@ function Get-StateFlag($State, [string] $Name) {
     if ($null -eq $State) { return $false }
     $property = $State.PSObject.Properties[$Name]
     if ($null -eq $property) { return $false }
-    return ($property.Value -eq $true)
+    return ($property.Value -is [bool] -and $property.Value)
 }
 
 # The snapshot always carries the time it was verified; an offline cache must never be shown as
@@ -818,7 +853,6 @@ function Get-ProbeJson {
     $state = Get-ExistingInstallationState
     $installed = Get-StateFlag $state 'installed'
     $existingMode = Get-StateField $state 'mode'
-    if (-not $existingMode -and $null -ne $state) { $existingMode = 'windowsSystem' }
 
     $missing = @()
     if ($script:optionsMode -eq 'windowsSystem' -and -not $elevated) { $missing += 'elevatedAdministratorToken' }
@@ -1549,7 +1583,11 @@ function Invoke-UninstallAction {
     Enter-WriteLock
     Write-Event 'preflight' 'running' $null '' '正在执行权限与宿主预检'
     Invoke-Preflight
-    Assert-ExpectedInstallationId
+    $before = Read-InstallState (Get-ModeInstallState $script:optionsMode)
+    if (!$before -or !$before.installed) { Stop-Launcher 'server-deployment.not_installed' 'No active installation.' }
+    if ($script:optionsExpectedInstallationId -and $before.installationId -cne $script:optionsExpectedInstallationId) {
+        Stop-Launcher 'server-deployment.installation_id_mismatch' 'The installation changed before removal.'
+    }
     Write-Event 'snapshotting' 'running' $null '' '正在确认可保留的数据范围'
     Write-Event 'stopping' 'running' $null '' '正在停止服务'
 
@@ -1562,7 +1600,7 @@ function Invoke-UninstallAction {
     if ($script:optionsRetention -eq 'delete') {
         $arguments += @('-RemoveData', '-ConfirmRemoveData')
     }
-    if ($script:optionsExpectedInstallationId) { $arguments += @('-ExpectedInstallationId', $script:optionsExpectedInstallationId) }
+    $arguments += @('-ExpectedInstallationId', $before.installationId)
 
     $status = Invoke-Engine (Get-PowerShellHost) $arguments
     if ($status -ne 0) {
@@ -1572,10 +1610,13 @@ function Invoke-UninstallAction {
     }
 
     $state = Read-InstallState (Get-ModeInstallState $script:optionsMode)
-    if (Get-StateFlag $state 'installed') {
-        $script:record.completedAtUtc = Get-NowUtc
-        Write-Event 'failed' 'failed' $null 'server-deployment.uninstall_incomplete' '卸载后仍检测到受管安装'
-        exit 1
+    if ($script:optionsRetention -eq 'retain') {
+        if (!$state -or $state.installed -or $state.installationId -cne $before.installationId -or
+            $state.version -cne $before.version -or $null -ne $state.purgeDatabaseSha256) {
+            Stop-Launcher 'server-deployment.uninstall_incomplete' 'The retained installation record does not match the removed installation.'
+        }
+    } elseif ($null -ne $state) {
+        Stop-Launcher 'server-deployment.uninstall_incomplete' 'The installation record remains after data cleanup.'
     }
     # With retained data the receipt stays on the host so a reinstall can reuse the installation id.
     $script:record.installationId = Get-StateField $state 'installationId'

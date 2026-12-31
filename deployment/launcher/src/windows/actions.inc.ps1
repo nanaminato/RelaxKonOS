@@ -343,7 +343,11 @@ function Invoke-UninstallAction {
     Enter-WriteLock
     Write-Event 'preflight' 'running' $null '' '正在执行权限与宿主预检'
     Invoke-Preflight
-    Assert-ExpectedInstallationId
+    $before = Read-InstallState (Get-ModeInstallState $script:optionsMode)
+    if (!$before -or !$before.installed) { Stop-Launcher 'server-deployment.not_installed' 'No active installation.' }
+    if ($script:optionsExpectedInstallationId -and $before.installationId -cne $script:optionsExpectedInstallationId) {
+        Stop-Launcher 'server-deployment.installation_id_mismatch' 'The installation changed before removal.'
+    }
     Write-Event 'snapshotting' 'running' $null '' '正在确认可保留的数据范围'
     Write-Event 'stopping' 'running' $null '' '正在停止服务'
 
@@ -356,7 +360,7 @@ function Invoke-UninstallAction {
     if ($script:optionsRetention -eq 'delete') {
         $arguments += @('-RemoveData', '-ConfirmRemoveData')
     }
-    if ($script:optionsExpectedInstallationId) { $arguments += @('-ExpectedInstallationId', $script:optionsExpectedInstallationId) }
+    $arguments += @('-ExpectedInstallationId', $before.installationId)
 
     $status = Invoke-Engine (Get-PowerShellHost) $arguments
     if ($status -ne 0) {
@@ -366,10 +370,13 @@ function Invoke-UninstallAction {
     }
 
     $state = Read-InstallState (Get-ModeInstallState $script:optionsMode)
-    if (Get-StateFlag $state 'installed') {
-        $script:record.completedAtUtc = Get-NowUtc
-        Write-Event 'failed' 'failed' $null 'server-deployment.uninstall_incomplete' '卸载后仍检测到受管安装'
-        exit 1
+    if ($script:optionsRetention -eq 'retain') {
+        if (!$state -or $state.installed -or $state.installationId -cne $before.installationId -or
+            $state.version -cne $before.version -or $null -ne $state.purgeDatabaseSha256) {
+            Stop-Launcher 'server-deployment.uninstall_incomplete' 'The retained installation record does not match the removed installation.'
+        }
+    } elseif ($null -ne $state) {
+        Stop-Launcher 'server-deployment.uninstall_incomplete' 'The installation record remains after data cleanup.'
     }
     # With retained data the receipt stays on the host so a reinstall can reuse the installation id.
     $script:record.installationId = Get-StateField $state 'installationId'

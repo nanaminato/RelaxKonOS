@@ -43,6 +43,8 @@ Windows 10/11 个人电脑可同时运行 Server 与 Client，具体步骤见[�
 
 配置目录定位分别保存在 Windows `%ProgramData%\RelaxKonOS-Deployment\roots.json`、Linux System `/var/lib/relaxkonos-deployment-location/roots.json` 与 Linux User 默认 XDG 状态下的 `relaxkonos-deployment/user-roots.json`。后续探测、修复、更新、回滚和卸载读取这些定位及安装状态，不假定默认目录。定位由受管身份写入，保留数据卸载后也保留定位。部署锁与回执仍使用固定宿主目录，不随自定义数据根漂移。
 
+远程卸载会把已核对的原安装编号传给引擎。两个平台都在引擎退出成功后回查登记。保留数据须读到同安装编号、同版本、已卸载的登记，有身份摘要且没有待恢复的数据库摘要。清空数据须确认登记已移除。缺失、不可读、类型错误、含重复字段或作用域不匹配的保留登记都会导致操作失败。可使用原操作编号重新查询部署日志。引擎退出后的核对失败不会撤销已执行的移除步骤。
+
 Linux 系统维护在完成 sudo/su 认证后，以同一提权身份读取系统目录定位；定位目录仅 root 可进入时也能维护，不放宽目录权限。部署进程在受理后意外退出时写入失败终态，不能留下“正在执行部署动作”的运行中回执。2026-10-24 已通过路径提权选择、显式路径、异常退出及已有终态保留回归检查；Debian 13 普通 SSH 账号通过真实 su 认证读取 root 专属定位目录验证通过，未把此读取验证视为完整安装验收。
 
 发布制品分为 `client` 与 `server` 两种包。`server` 包包含 Server、Guardian Agent、权限助手和平台部署引擎；Linux 包同时包含用户 launcher。两种模式共用服务端包，由显式安装选项决定模式。用户模式仅部署 Server、同 UID Guardian 和用户 launcher，不安装权限助手、sudoers 或系统服务；`client` 包只包含桌面 Client。

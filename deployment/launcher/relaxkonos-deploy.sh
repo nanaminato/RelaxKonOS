@@ -687,6 +687,7 @@ state_flag() { # install-state file key
   read_state "$file" | python3 -c 'import json,sys; text=sys.stdin.read(); value=json.loads(text).get(sys.argv[1]) if text.strip() else None; print(json.dumps(value) if type(value) is bool else "",end="")' "$key"
 }
 read_state() {
+  if [[ -n ${removal_state_file:-} && $1 == "$removal_state_file" ]]; then printf '%s' "$removal_state_json"; return; fi
   if [[ -r $1 ]]; then cat -- "$1"
   elif [[ $sudo_requested == true && $1 == "$(system_data_root)/install-state.json" ]]; then
     run_privileged cat -- "$1" 2>/dev/null || true
@@ -1563,13 +1564,76 @@ action_install_like() {
   emit_event completed succeeded 100 "" "部署动作完成"
 }
 
+# Never infer successful retention from an absent or unreadable installation
+# record. Pass the exact verified identity down to the engine under its own lock.
+uninstall_snapshot() { # phase(active|retain|delete) expectedId version
+  local code
+  code=$(cat <<'PY'
+import json, os, re, stat, sys
+path, mode, root, data, phase, expected, version = sys.argv[1:]
+def require(ok):
+    if not ok:
+        raise ValueError()
+def unique(items):
+    fields = dict(items)
+    require(len(fields) == len(items))
+    return fields
+try:
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        if phase == "delete":
+            sys.exit(0)
+        raise
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        require(phase != "delete" and stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o600)
+        raw = stream.read(65537)
+        require(len(raw) <= 65536 and os.path.samestat(info, os.lstat(path)))
+    record = json.loads(raw, object_pairs_hook=unique)
+    personal = mode == "linuxUser"
+    require(type(record["schemaVersion"]) is int and record["schemaVersion"] == (1 if personal else 2))
+    require(record["mode"] == ("user" if personal else "linuxSystem"))
+    require(record["installed"] is (phase == "active"))
+    require(record["installRoot"] == os.path.realpath(root) and record["dataRoot"] == os.path.realpath(data))
+    if personal:
+        require(record["stateRoot"] == os.path.realpath(os.path.dirname(path)))
+    require(re.fullmatch("rki-[0-9a-f]{32}", record["installationId"]))
+    require(re.fullmatch("[0-9A-Za-z][0-9A-Za-z._-]{0,63}", record["version"]))
+    if phase == "retain":
+        require(record["installationId"] == expected and record["version"] == version)
+        require(re.fullmatch("[0-9a-f]{64}", record["retainedIdentitySha256"]))
+        require(record["purgeDatabaseSha256" if personal else "purgeDatabase"] is None)
+    else:
+        require("retainedIdentitySha256" not in record and "purgeDatabase" not in record
+                and "purgeDatabaseSha256" not in record)
+    print(json.dumps(record, separators=(",", ":")))
+except (OSError, ValueError, TypeError, KeyError, RecursionError):
+    sys.exit(65)
+PY
+  )
+  local -a command=(python3 -I -c "$code" "$removal_state_file" "$options_mode"
+    "$(mode_install_root "$options_mode")" "$(mode_data_root "$options_mode")" "$1" "$2" "$3")
+  if [[ $options_mode == linuxSystem && $sudo_requested == true && $EUID -ne 0 ]]; then
+    run_privileged "${command[@]}"
+  else
+    "${command[@]}"
+  fi
+}
 action_uninstall() {
   emit_event validatingRequest running 5 "" "正在校验请求"
   emit_event acquiringLock running "" "" "正在获取独占操作锁"
   acquire_write_lock
   emit_event preflight running "" "" "正在执行权限与宿主预检"
+  local removal_state_file removal_state_json original_id original_version
+  removal_state_file=$(mode_install_state "$options_mode")
+  removal_state_json=$(uninstall_snapshot active "" "") || launcher_fail uninstall_incomplete "无法确认当前安装记录"
   preflight_install
   require_expected_installation_id
+  original_id=$(state_field "$removal_state_file" installationId)
+  original_version=$(state_field "$removal_state_file" version)
+  [[ -n $original_id && -n $original_version ]] || launcher_fail uninstall_incomplete "缺少安装身份或版本"
   emit_event snapshotting running "" "" "正在确认可保留的数据范围"
   emit_event stopping running "" "" "正在停止服务"
 
@@ -1581,10 +1645,10 @@ action_uninstall() {
       local guardian_args=()
       if [[ $options_guardian_enabled == true ]]; then guardian_args=(--keep-guardian); fi
       if [[ $options_retention == delete ]]; then
-        run_engine "${user_env[@]}" bash "$engine" uninstall --delete-data --confirm-delete-data "${guardian_args[@]}" || status=$?
+        run_engine "${user_env[@]}" bash "$engine" uninstall --expected-installation-id "$original_id" --delete-data --confirm-delete-data "${guardian_args[@]}" || status=$?
         retained=false
       else
-        run_engine "${user_env[@]}" bash "$engine" uninstall --retain-data "${guardian_args[@]}" || status=$?
+        run_engine "${user_env[@]}" bash "$engine" uninstall --expected-installation-id "$original_id" --retain-data "${guardian_args[@]}" || status=$?
       fi
       ;;
     linuxSystem)
@@ -1593,10 +1657,10 @@ action_uninstall() {
       if [[ $options_guardian_enabled == true ]]; then component_args=(--keep-guardian); fi
       [[ -z $options_remove_components ]] || component_args=(--remove-components "$options_remove_components")
       if [[ $options_retention == delete ]]; then
-        run_engine bash "$engine" --install-root "$(system_install_root)" --data-root "$(system_data_root)" --non-interactive "${component_args[@]}" --remove-data || status=$?
+        run_engine bash "$engine" --install-root "$(system_install_root)" --data-root "$(system_data_root)" --non-interactive --expected-installation-id "$original_id" "${component_args[@]}" --remove-data || status=$?
         retained=false
       else
-        run_engine bash "$engine" --install-root "$(system_install_root)" --data-root "$(system_data_root)" --non-interactive "${component_args[@]}" || status=$?
+        run_engine bash "$engine" --install-root "$(system_install_root)" --data-root "$(system_data_root)" --non-interactive --expected-installation-id "$original_id" "${component_args[@]}" || status=$?
       fi
       ;;
   esac
@@ -1606,14 +1670,9 @@ action_uninstall() {
     exit 1
   fi
 
-  local file installed
-  file=$(mode_install_state "$options_mode")
-  installed=$(state_flag "$file" installed); [[ -n $installed ]] || installed=false
-  if [[ $installed == true ]]; then
-    completed_at=$(now_utc)
-    emit_event failed failed "" uninstall_incomplete "卸载后仍检测到受管安装"
-    exit 1
-  fi
+  local file=$removal_state_file
+  removal_state_json=$(uninstall_snapshot "$options_retention" "$original_id" "$original_version") ||
+    launcher_fail uninstall_incomplete "卸载后的安装记录与保留选择或原安装身份不符"
   # With retained data the receipt stays on the host so a reinstall can reuse the installation id.
   installation_id=$(state_field "$file" installationId)
   emit_event finalizing running "" "" "正在整理卸载结果"

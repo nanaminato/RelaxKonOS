@@ -60,6 +60,7 @@ state_flag() { # install-state file key
   read_state "$file" | python3 -c 'import json,sys; text=sys.stdin.read(); value=json.loads(text).get(sys.argv[1]) if text.strip() else None; print(json.dumps(value) if type(value) is bool else "",end="")' "$key"
 }
 read_state() {
+  if [[ -n ${removal_state_file:-} && $1 == "$removal_state_file" ]]; then printf '%s' "$removal_state_json"; return; fi
   if [[ -r $1 ]]; then cat -- "$1"
   elif [[ $sudo_requested == true && $1 == "$(system_data_root)/install-state.json" ]]; then
     run_privileged cat -- "$1" 2>/dev/null || true
