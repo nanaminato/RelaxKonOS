@@ -1,0 +1,6 @@
+Guardian application workspace and editor checks passed.
+PASS Guardian administrator approval dismissed after switching away and back.
+PASS Guardian workspace and log windows closed and late picker result discarded after account switch.
+Guardian host interaction access checks passed.
+PASS Guardian account switch discarded a late restore receipt and server switch cancelled backup and log streaming.
+Guardian SDK permission and lifetime checks passed.

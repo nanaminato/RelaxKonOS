@@ -1106,3 +1106,6 @@ p5-867-clean.txt -text whitespace=cr-at-eol
 p5-868-verifier.txt -text whitespace=cr-at-eol
 p5-868-live.txt -text whitespace=cr-at-eol
 p5-868-clean.txt -text whitespace=cr-at-eol
+p1-870-check.txt -text whitespace=cr-at-eol
+p1-870-release-check.txt -text whitespace=cr-at-eol
+p1-870-roapp.txt -text whitespace=cr-at-eol

@@ -1,0 +1,2 @@
+PASS Guardian 1.1.5 Release manifest, minimum version and entry assembly match, package SHA256 6A7EE0169AF6D028367F5F009451E7D43513CFCDE7BC5E43DDCCB12D381FC43F
+relaxkonos.processguardian: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
