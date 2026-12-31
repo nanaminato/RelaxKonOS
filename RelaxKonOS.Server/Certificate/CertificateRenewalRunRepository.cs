@@ -13,13 +13,41 @@ internal sealed partial class CertificateRenewalRunRepository(IHostEnvironment e
     private readonly string _path = Path.Combine(environment.ContentRootPath, "data", "certificate-renewal-runs.json");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private sealed record Run(Guid Id, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, Guid[] Operations, int Rejected,
-        bool Scheduled = false, Guid[]? RejectedCertificates = null, string? ExecutorId = null)
+        bool Scheduled = false, Guid[]? RejectedCertificates = null, string? ExecutorId = null,
+        ExpirySample? OfflineExpiry = null)
     {
         internal Slot ToSlot() => new(Id, Operations, RejectedCertificates ?? []);
     }
     internal sealed record Slot(Guid Id, IReadOnlyList<Guid> Operations, IReadOnlyList<Guid> RejectedCertificates)
     {
         internal string RequestKey => $"background-scan-{Id:N}";
+    }
+
+    // The offline executor has no access to the event store. Record only the affected
+    // certificate IDs, before any renewal can replace their current metadata.
+    internal sealed record ExpirySample(DateTimeOffset At, Guid[] Warning, Guid[] Expired);
+    internal async Task ObserveOfflineExpiryAsync(Guid id, IReadOnlyList<StoredCertificate> certificates,
+        DateTimeOffset at, DateTimeOffset threshold, CancellationToken ct)
+    {
+        if (_executor != Offline) return;
+        var groups = certificates.ToLookup(row => CertificateExpiryPolicy.Observe(row, at, threshold), row => row.Id);
+        var sample = new ExpirySample(at, groups[CertificateExpiry.Warning].ToArray(), groups[CertificateExpiry.Expired].ToArray());
+        if (sample.Warning.Length + sample.Expired.Length == 0) return;
+        await UpdateAsync(id, runs =>
+        {
+            if (runs[^1].OfflineExpiry == null) runs[^1] = runs[^1] with { OfflineExpiry = sample };
+        }, ct);
+    }
+
+    internal async Task<IReadOnlyList<(Guid RunId, ExpirySample Sample)>> OfflineExpiriesAsync(DateTimeOffset cutoff, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            return Read().Where(run => run.OfflineExpiry?.At >= cutoff)
+                .Select(run => (run.Id, run.OfflineExpiry!)).ToArray();
+        }
+        finally { _gate.Release(); }
     }
 
     internal async Task<DateTimeOffset?> NextScanAsync(CancellationToken ct)
@@ -115,6 +143,9 @@ internal sealed partial class CertificateRenewalRunRepository(IHostEnvironment e
                 run.StartedAt == default || run.Operations == null || !Unique(run.Operations) ||
                 run.Rejected < 0 || !Unique(run.RejectedCertificates ?? []))
                 throw new InvalidDataException("Ambiguous certificate scan history.");
+            if (run.OfflineExpiry is { } sample && (sample.At < run.StartedAt || sample.Warning == null ||
+                sample.Expired == null || !Unique([.. sample.Warning, .. sample.Expired])))
+                throw new InvalidDataException("Invalid offline certificate expiry observation.");
             attributed |= run.ExecutorId != null;
             pending = run.CompletedAt == null;
         }

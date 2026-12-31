@@ -60,6 +60,9 @@ internal sealed partial class CertificateRenewalRunRepository
             return current == _published && last is { CompletedAt: null } && last.Id == target.Id &&
                 last.ExecutorId == target.ExecutorId && last.StartedAt == target.StartedAt &&
                 last.Operations.SequenceEqual(target.Operations) && last.Rejected == target.Rejected &&
+                last.OfflineExpiry?.At == target.OfflineExpiry?.At &&
+                (last.OfflineExpiry?.Warning ?? []).SequenceEqual(target.OfflineExpiry?.Warning ?? []) &&
+                (last.OfflineExpiry?.Expired ?? []).SequenceEqual(target.OfflineExpiry?.Expired ?? []) &&
                 (last.RejectedCertificates ?? []).SequenceEqual(target.RejectedCertificates ?? []);
         }
 

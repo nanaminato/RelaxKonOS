@@ -67,8 +67,11 @@ internal sealed class CertificateRenewalScan(ICertificateStore certificates, ICe
         var missing = known.Select(operation => operation.OperationId).Except(slot.Operations).ToArray();
         if (missing.Length != 0) await runs.AttachAsync(slot.Id, missing, ct);
         var handled = known.Select(operation => operation.CertificateId.GetValueOrDefault()).Concat(slot.RejectedCertificates).ToHashSet();
-        var threshold = DateTimeOffset.UtcNow.AddDays(Math.Clamp(options.RenewalFallbackDays, 1, 90));
-        foreach (var certificate in await certificates.ListAsync(ct))
+        var inventory = await certificates.ListAsync(ct);
+        var observedAt = DateTimeOffset.UtcNow;
+        var threshold = observedAt.AddDays(Math.Clamp(options.RenewalFallbackDays, 1, 90));
+        await runs.ObserveOfflineExpiryAsync(slot.Id, inventory, observedAt, threshold, ct);
+        foreach (var certificate in inventory)
         {
             ct.ThrowIfCancellationRequested();
             if (handled.Contains(certificate.Id) || certificate.Kind != CertificateKind.Acme

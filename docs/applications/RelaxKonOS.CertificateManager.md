@@ -67,7 +67,7 @@ RelaxKonOS.Server certificate-transfer import-revocation <源实例> <目标实�
 
 开启证书模块和事件中心后，Core 在启动、证书操作成功时和每小时核对已登记的 ACME、自签与导入证书。提醒期沿用 `Certificate__RenewalFallbackDays`，默认 30 天。进入提醒期发出警告，过期升级为严重。重复检查同一状态不增加次数。换证后有效期超过提醒期、确认吊销或成功删除后自动解除。变更提醒期会影响下一次核对。
 
-[事件中心](RelaxKonOS.EventAlertCenter.md)只接收证书标识、级别和结果。扫描不读取私钥、不签发证书。停服期间由独立进程完成的换证在 Core 重启后按当前登记状态核对。
+[事件中心](RelaxKonOS.EventAlertCenter.md)只接收证书标识、级别和结果。扫描不读取私钥、不签发证书。系统版独立进程在每日扫描开始处理续期之前，按同一规则检查证书库。仅在检测到临近过期或已过期时，将扫描时间和两组证书标识写入 `certificate-renewal-runs.json` 的 `OfflineExpiry`。同一次扫描中断后继续时保留首次记录，交接时核对两组标识。Core 重启后先补报保留期内的风险，再按当前登记状态核对是否恢复。独立进程无需事件库权限。未被扫描采集的变化无法回放。
 
 ## 续期所需的独立材料
 

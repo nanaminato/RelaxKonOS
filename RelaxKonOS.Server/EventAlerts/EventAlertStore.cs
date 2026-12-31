@@ -296,20 +296,21 @@ public sealed class EventAlertStore
         return Page(items, pageSize, item => (item.OccurredAt.UtcDateTime.ToString("O"), item.EventId.ToString("D")));
     }
 
-    internal async Task<Dictionary<Guid, (EventAlertSeverity Severity, DateTimeOffset Since)>> ActiveExpiriesAsync(CancellationToken ct)
+    internal sealed record ExpiryState(EventAlertSeverity Severity, DateTimeOffset Since, bool Open);
+    internal async Task<Dictionary<Guid, ExpiryState>> ExpiryStatesAsync(CancellationToken ct)
     {
         await using var connection = await OpenAsync(ct);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT * FROM operational_alerts WHERE type=$type AND status<>$resolved;";
-        Bind(command, ("$type", EventAlertCatalog.CertificateExpiringSoon.Type), ("$resolved", (int)OperationalAlertStatus.Resolved));
+        command.CommandText = "SELECT * FROM operational_alerts WHERE type=$type;";
+        Bind(command, ("$type", EventAlertCatalog.CertificateExpiringSoon.Type));
         await using var reader = await command.ExecuteReaderAsync(ct);
-        var active = new Dictionary<Guid, (EventAlertSeverity, DateTimeOffset)>();
+        var states = new Dictionary<Guid, ExpiryState>();
         while (await reader.ReadAsync(ct))
         {
             var row = ReadAlert(reader);
-            active.Add(row.TargetResourceId, (row.Severity, row.LastOccurredAt));
+            states.Add(row.TargetResourceId, new(row.Severity, row.LastOccurredAt, row.Status != OperationalAlertStatus.Resolved));
         }
-        return active;
+        return states;
     }
 
     public async Task<EventAlertPageDto<OperationalAlertDto>> ListAlertsAsync(int pageSize, string? cursor, OperationalAlertStatus? status, EventAlertSeverity? severity, CancellationToken ct)

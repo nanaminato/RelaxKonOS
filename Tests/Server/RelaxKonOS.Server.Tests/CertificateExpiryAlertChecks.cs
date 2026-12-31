@@ -33,7 +33,8 @@ internal static class CertificateExpiryAlertChecks
         {
             // No in-memory checkpoint across passes.
             alerts = new EventAlertStore(env, alertOptions, sanitizer);
-            using var reader = new CertificateExpiryAlertCollector(certificates, ledger, options, alerts,
+            using var reader = new CertificateExpiryAlertCollector(certificates, ledger, options,
+                new CertificateRenewalRunRepository(env), alertOptions, alerts,
                 new OperationalEventPublisher(alerts, sanitizer), leases, NullLogger<CertificateExpiryAlertCollector>.Instance);
             await reader.CollectAsync(DateTimeOffset.UtcNow, default);
             var events = (await alerts.ListEventsAsync(20, null, null, null, null, default)).Items;
@@ -74,6 +75,40 @@ internal static class CertificateExpiryAlertChecks
             await Task.Delay(10);
         await Check(7, resolved: true);
         await Check(7, resolved: true);
+        // While Core is stopped a short-lived leaf is observed and then replaced.
+        await Save(2);
+        var offline = new CertificateRenewalRunRepository(env, offline: true);
+        var scan = (await offline.BeginDueAsync(DateTimeOffset.UtcNow, ledger, default))!;
+        var observed = DateTimeOffset.UtcNow;
+        await offline.ObserveOfflineExpiryAsync(scan.Id, await certificates.ListAsync(default), observed, observed.AddDays(30), default);
+        // Resuming the same pass must not overwrite the first observation with a later one.
+        await Save(-1);
+        await offline.ObserveOfflineExpiryAsync(scan.Id, await certificates.ListAsync(default), DateTimeOffset.UtcNow, observed.AddDays(30), default);
+        var owner = new CertificateRenewalRunRepository(env);
+        TestAssert.Assert((await owner.BeginDueAsync(DateTimeOffset.UtcNow, ledger, default))?.Id == scan.Id,
+            "Core did not take over the same interrupted expiry scan.");
+        var sample = (await owner.OfflineExpiriesAsync(now, default)).Single().Sample;
+        TestAssert.Assert(sample.Warning.SequenceEqual([id]) && sample.Expired.Length == 0 && sample.At == observed,
+            "Restart or handoff changed evidence already recorded by the offline worker.");
+        await Save(91);
+        await owner.EndAsync(scan.Id, DateTimeOffset.UtcNow, default);
+        await Check(9, resolved: true);
+        await Check(9, resolved: true);
+        var replay = (await alerts.ListEventsAsync(10, null, null, null, null, default)).Items;
+        TestAssert.Assert(replay[1].CorrelationId == scan.Id && replay[1].OccurredAt == observed &&
+            replay[0].ProblemCode == "certificate.expiry_cleared", "Offline expiry evidence was lost.");
+        var path = Path.Combine(env.ContentRootPath, "data", "certificate-renewal-runs.json");
+        var original = await File.ReadAllTextAsync(path);
+        var malformed = System.Text.Json.Nodes.JsonNode.Parse(original)!;
+        malformed[0]!["OfflineExpiry"]!["Expired"] = new System.Text.Json.Nodes.JsonArray(id.ToString("D"));
+        try
+        {
+            await File.WriteAllTextAsync(path, malformed.ToJsonString());
+            try { await owner.OfflineExpiriesAsync(now, default); throw new Exception("Ambiguous offline expiry accepted."); }
+            catch (InvalidDataException) { }
+        }
+        finally { await File.WriteAllTextAsync(path, original); }
+        Console.WriteLine("PASS offline pre-renewal expiry survived handoff, replayed once, cleared on replacement and rejected conflicting classes.");
         await ledger.StopAsync(default);
         TestAssert.Assert(leases.Active == 0, "Certificate observation kept a work lease.");
         Console.WriteLine("PASS certificate expiry threshold, restart deduplication, escalation, replacement, revocation and confirmed deletion.");
