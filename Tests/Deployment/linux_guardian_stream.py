@@ -1,5 +1,6 @@
 """Two private network namespaces, a published Core/Agent and the production desktop stream."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import secrets
@@ -11,6 +12,51 @@ import time
 
 def run(*args):
     return subprocess.check_output(args, timeout=10, text=True)
+
+
+def install_personal(bundle):
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    home = Path('/home/rktest')
+    state = home / 'state/relaxkonos'
+    data = home / 'data/relaxkonos'
+    guardian = data / 'guardian'
+    assert home.stat().st_uid == 1100 and not state.exists() and not data.exists()
+    env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', USER='rktest', LOGNAME='rktest', HOME=str(home),
+               XDG_CONFIG_HOME=str(home / 'config'), XDG_STATE_HOME=str(home / 'state'),
+               XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'))
+
+    def engine(*args):
+        result = subprocess.run([bundle / 'deployment/user/relaxkon', *args], env=env, cwd=home,
+                                user=1100, group=1100, extra_groups=[], capture_output=True, timeout=100)
+        assert result.returncode == 0, ('LinuxUser', args[0], result.returncode)
+
+    def pid(name):
+        directory, binary = {
+            'server': (state, data / 'server/current/server/RelaxKonOS.Server'),
+            'guardian': (guardian, guardian / 'program/RelaxKonOS.Guardian.Agent')
+        }[name]
+        process = int((directory / 'run' / (name + '.pid')).read_text())
+        proc = Path(f'/proc/{process}')
+        assert process > 1 and proc.stat().st_uid == 1100 and (proc/'exe').samefile(binary)
+        stamp = (directory / 'run' / (name + '.starttime')).read_bytes().strip()
+        assert stamp == (proc/'stat').read_bytes().rsplit(b') ', 1)[1].split()[19]
+        return process
+
+    engine('install', '--bundle', str(bundle), '--port', '5000', '--guardian-enabled', 'true')
+    engine('configure', '--network', 'lan')
+    record = json.loads((state/'install-state.json').read_bytes())
+    assert record['mode'] == 'user' and record['guardianEnabled'] and record['listenUrl'] == 'http://0.0.0.0:5000'
+    core, agent = pid('server'), pid('guardian')
+    print('PASS LinuxUser launcher, LAN configuration and both original processes owned by UID 1100')
+
+    def purge():
+        assert pid('server') == core and pid('guardian') == agent
+        engine('uninstall', '--delete-data', '--confirm-delete-data')
+        assert not state.exists() and not guardian.exists() and not (data/'server').exists()
+        assert all(not Path(f'/proc/{p}/exe').exists() for p in (core, agent))
+
+    scope = hashlib.sha256(os.fsencode(state)).hexdigest()[:24]
+    return pid, 'relaxkonos-guardian-1100-' + scope, (guardian/'ipc.secret').read_text().strip(), purge
 
 
 def exercise(request, pid):

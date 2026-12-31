@@ -309,7 +309,7 @@ sudo systemd-run --quiet --wait --pipe --collect --property=Delegate=yes \
   bash Tests/Deployment/linux_system_guardian_boot.sh "$nspawn" "$bundle" "$sha256" --guardian-stream "$peer"
 ```
 
-脚本安装系统版 Server 和独立 Guardian，生成一次性 PAM 账号口令，经标准输入交给普通用户运行的桌面客户端。HTTP 仅用于无默认路由的两端测试网络，测试网卡为 `rkcore` 与 `rkpeer`。检查断线前后连接、任务日志、两次独立登录与单一会话撤销，核对失效会话的窗口重新订阅被拒绝后清空暂停日志，随后删除任务并核对清空卸载回执。脚本清理临时系统，客户端归档由调用方保管。
+默认示例用 `--guardian-stream` 安装系统版 Server 和独立 Guardian。将该选项替换为 `--guardian-stream-user` 可复验个人版。个人版由 UID 1100 的普通用户安装，通过 `configure --network lan` 在隔离网络内开启监听，核对 Core 和 Agent 的属主、可执行文件、启动时间及 Agent 管道的对端身份。两个模式均生成一次性 PAM 账号口令，经标准输入交给普通用户运行的桌面客户端。HTTP 仅用于无默认路由的两端测试网络，测试网卡为 `rkcore` 与 `rkpeer`。检查断线前后连接、任务日志、两次独立登录与单一会话撤销，核对失效会话的窗口重新订阅被拒绝后清空暂停日志，随后删除任务并清空卸载。系统版核对阶段回执，个人版核对启动器退出结果、两个进程及安装和状态目录均已移除。脚本清理临时系统，客户端归档由调用方保管。
 
 桌面端按 Ctrl+F 查找任务，空格分隔的关键词可分别匹配任务名、ID、PID、运行账户、程序路径和工作目录。按 ↓ 进入首个匹配项，Esc 清空筛选。刷新沿用当前关键词。
 

@@ -159,19 +159,19 @@ def remove(*options, expect=0, installation=None):
           "purge", "--remove-data" in options)
 
 
-def request(command, expected=None, **fields):
+def request(command, expected=None, *, pipe='relaxkonos-guardian', agent_uid=0, **fields):
     with socket.socket(socket.AF_UNIX) as channel:
         channel.settimeout(8)
         # A SIGKILL can leave the old socket path present until the new listener binds.
         # Only retry connect before sending any bytes. Still verify the exact Agent PID.
         for attempt in range(80):
             try:
-                channel.connect('/tmp/CoreFxPipe_relaxkonos-guardian')
+                channel.connect('/tmp/CoreFxPipe_' + pipe)
                 break
             except (FileNotFoundError, ConnectionRefusedError):
                 if attempt == 79: raise
                 time.sleep(.1)
-        assert struct.unpack('3i', channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[:2] == (agent, 0)
+        assert struct.unpack('3i', channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[:2] == (agent, agent_uid)
         message = dict(sharedSecret=secret, command=command, correlation=dict(correlationId=str(uuid.uuid4())), **fields)
         channel.sendall(json.dumps(message).encode() + b'\n')
         response = json.loads(channel.makefile('rb').readline(1048576))
@@ -603,11 +603,20 @@ if deployment_fixture.is_file():
     subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
 if Path('/opt/linux_guardian_stream.py').is_file():
     import runpy
+    stream = runpy.run_path('/opt/linux_guardian_stream.py')
+    if Path('/opt/test-guardian-stream-user').is_file():
+        from functools import partial
+        user_pid, pipe, secret, purge = stream['install_personal'](bundle)
+        agent = user_pid('guardian')
+        stream['exercise'](partial(request, pipe=pipe, agent_uid=1100), user_pid)
+        purge()
+        print('PASS isolated LinuxUser Guardian stream and final purge')
+        sys.exit(0)
     identity = install(network='lan')
     agent = pid('guardian')
     secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env').read_text().splitlines())[
         'RELAXKONOS_GUARDIAN_SHARED_SECRET']
-    runpy.run_path('/opt/linux_guardian_stream.py')['exercise'](request, pid)
+    stream['exercise'](request, pid)
     remove('--remove-data')
     assert not program.exists() and not data.exists()
     print('PASS isolated LinuxSystem Guardian stream and final purge')
