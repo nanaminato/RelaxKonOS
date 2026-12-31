@@ -15,6 +15,7 @@
     <string name="nginx_native_unavailable">Cannot verify the configuration. Check the connection and permissions.</string>
     <string name="nginx_native_name">New host name</string>
     <string name="nginx_native_port">New listening port</string>
+    <string name="nginx_native_name_port">Also change the listening port</string>
     <string name="nginx_native_review">Review change</string>
     <string name="nginx_native_confirm">Apply site change</string>
     <string name="nginx_native_review_reload">Change %1$s to %2$s on lines %3$d–%4$d, reload Nginx and verify traffic. Expires %5$s.</string>

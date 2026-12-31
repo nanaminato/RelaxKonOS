@@ -65,7 +65,9 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
         AlertDialog(onDismissRequest = { review = null },
             title = { Text(stringResource(R.string.nginx_native_confirm)) },
             text = { Text(stringResource(if (plan.reload) R.string.nginx_native_review_reload else R.string.nginx_native_review_disk,
-                fieldValue(plan.intent.target.kind, plan.intent.target.before), fieldValue(plan.intent.target.kind, plan.intent.after), plan.first, plan.last, plan.expires.toString())) },
+                fieldValue(plan.intent.target.kind, plan.intent.target.before) + (plan.intent.portEdit?.let { " · " + it.target.before } ?: ""),
+                fieldValue(plan.intent.target.kind, plan.intent.after) + (plan.intent.portEdit?.let { " · " + it.after } ?: ""),
+                plan.first, plan.last, plan.expires.toString())) },
             dismissButton = { TextButton(onClick = { review = null }) { Text(stringResource(R.string.common_cancel)) } },
             confirmButton = {
                 Button(onClick = {
@@ -122,8 +124,19 @@ internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServer
                                         label = { Text(stringResource(if (target.kind == NginxField.ServerName)
                                             R.string.nginx_native_name else R.string.nginx_native_port)) })
                                 }
-                                Button(enabled = !busy && target.valid(value), onClick = {
-                                    val intent = NginxFieldIntent(selected, target, value)
+                                val listener = if (target.kind == NginxField.ServerName && row.allowNamePort)
+                                    row.targets.single { it.kind == NginxField.ListenPort } else null
+                                var joint by remember(target, listener) { mutableStateOf(false) }
+                                var port by remember(target, listener) { mutableStateOf("") }
+                                if (listener != null) {
+                                    FilterChip(joint, { joint = !joint }, enabled = !busy,
+                                        label = { Text(stringResource(R.string.nginx_native_name_port)) })
+                                    if (joint) OutlinedTextField(port, { port = it.trim() }, singleLine = true, enabled = !busy,
+                                        label = { Text(stringResource(R.string.nginx_native_port)) })
+                                }
+                                Button(enabled = !busy && target.valid(value) && (!joint || listener?.valid(port) == true), onClick = {
+                                    val intent = NginxFieldIntent(selected, target, value,
+                                        if (joint) NginxPortEdit(requireNotNull(listener), port) else null)
                                     perform {
                                         review = (changes.preview(owner, intent) as? ApiResult.Success)?.value
                                         if (review == null) message = R.string.nginx_native_failed

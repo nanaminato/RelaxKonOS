@@ -15,6 +15,7 @@
     <string name="nginx_native_unavailable">設定を確認できません。接続と権限を確認してください。</string>
     <string name="nginx_native_name">新しいホスト名</string>
     <string name="nginx_native_port">新しい待ち受けポート</string>
+    <string name="nginx_native_name_port">待受ポートも変更</string>
     <string name="nginx_native_review">変更を確認</string>
     <string name="nginx_native_confirm">サイトの変更を適用</string>
     <string name="nginx_native_review_reload">%3$d～%4$d 行の %1$s を %2$s に変更し、Nginx を再読み込みして通信を確認します。期限 %5$s。</string>

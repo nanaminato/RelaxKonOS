@@ -6,12 +6,27 @@ using RelaxKonOS.Protocol.WebServers;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
+internal enum NginxStaticEdit { ListenPort = 1, ServerName = 2, Certificate = 5, NameAndPort = 6 }
+
 // Only a closed, standalone HTTP or pinned HTTPS configuration may be passed to the elevated validator.
 // The first server owns the fallback on both loopback sockets. Only the second is editable.
 internal sealed record NginxStaticSitePolicy(string First, string Second, string DefaultHost, string Loopback,
     int Port, int? AlternatePort,
-    string ExecutableSha256)
+    string ExecutableSha256, bool AllowNamePort)
 {
+    internal static NginxStaticEdit EditFor(SiteChangeIntent intent)
+    {
+        if (!intent.IsStaticUpdate()) throw new UnauthorizedAccessException();
+        return intent.Changes switch
+        {
+            [{ Kind: SiteFieldKind.ServerName }] => NginxStaticEdit.ServerName,
+            [{ Kind: SiteFieldKind.ListenPort }] => NginxStaticEdit.ListenPort,
+            [{ Kind: SiteFieldKind.Certificate }] => NginxStaticEdit.Certificate,
+            [{ Kind: SiteFieldKind.ServerName }, { Kind: SiteFieldKind.ListenPort }] => NginxStaticEdit.NameAndPort,
+            _ => throw new UnauthorizedAccessException()
+        };
+    }
+
     internal sealed record Selection(string Name, int Port, string NextName, int? NextPort, string ControlRoot,
         string SiteRoot, int WorkerCount, string? Slot, string? NextSlot)
     {
@@ -39,7 +54,7 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
             names.Any(n => string.IsNullOrEmpty(n) || !NginxFieldValidation.IsValidServerName(n)
                 || n.EndsWith('.') || !n.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-')) ||
             policy.Port is < 1024 or > 65535 || policy.AlternatePort is < 1024 or > 65535 ||
-            policy.Port == policy.AlternatePort || policy.ExecutableSha256 is not { Length: 64 } hash ||
+            policy.AllowNamePort && policy.AlternatePort == null || policy.Port == policy.AlternatePort || policy.ExecutableSha256 is not { Length: 64 } hash ||
             !hash.All(char.IsAsciiHexDigitLower))
             throw new InvalidDataException();
         return policy;
@@ -49,16 +64,19 @@ internal sealed record NginxStaticSitePolicy(string First, string Second, string
     internal sealed record Leaves(string ControlSha256, string SiteSha256, string? AlternateSha256);
     internal sealed record Probes(string ControlSha256, string SiteSha256, Leaves? Tls)
     {
-        internal NginxRouteCheck[] Checks(NginxStaticSitePolicy policy, Selection current, SiteFieldKind kind)
+        internal NginxRouteCheck[] Checks(NginxStaticSitePolicy policy, Selection current, NginxStaticEdit kind)
         {
             var nextName = current.Name;
             var nextPort = current.Port;
             var nextSlot = current.Slot;
             switch (kind)
             {
-                case SiteFieldKind.ListenPort: nextPort = current.NextPort ?? throw new InvalidDataException(); break;
-                case SiteFieldKind.ServerName: nextName = current.NextName; break;
-                case SiteFieldKind.Certificate when Tls?.AlternateSha256 != null && current.NextSlot != null:
+                case NginxStaticEdit.NameAndPort when policy.AllowNamePort:
+                    nextName = current.NextName;
+                    goto case NginxStaticEdit.ListenPort;
+                case NginxStaticEdit.ListenPort: nextPort = current.NextPort ?? throw new InvalidDataException(); break;
+                case NginxStaticEdit.ServerName: nextName = current.NextName; break;
+                case NginxStaticEdit.Certificate when Tls?.AlternateSha256 != null && current.NextSlot != null:
                     nextSlot = current.NextSlot;
                     break;
                 default: throw new InvalidDataException();

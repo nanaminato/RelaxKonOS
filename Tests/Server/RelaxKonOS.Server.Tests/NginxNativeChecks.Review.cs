@@ -88,6 +88,27 @@ internal static partial class NginxNativeChecks
             grant = grant with { VerifiedTlsRevision = secure.Revision, Checks = [route],
                 Coverage = NginxFileCoverage.Build(inventory, new Dictionary<string,NginxGraph> { [instance.Stamp] = secure }, instance, default)! };
             await Reject(change);
+            var hostPatch = new SiteFieldPatch(tls.Names.Single().FieldRef, SiteFieldKind.ServerName, Name: "next.example");
+            var portPatch = new SiteFieldPatch(tls.Listeners.Single().FieldRef, SiteFieldKind.ListenPort, Port: 18444);
+            var combined = change with { Changes = [hostPatch, portPatch] };
+            TestAssert.Assert(combined.IsStaticUpdate() && !(combined with { Changes = [portPatch, hostPatch] }).IsStaticUpdate()
+                && !(combined with { Changes = [hostPatch, certificate] }).IsStaticUpdate()
+                && !(combined with { Changes = [hostPatch, portPatch, certificate] }).IsStaticUpdate(),
+                "Only ordered name and port pairs are reviewable together.");
+            var certGrant = grant;
+            var oldRoute = route with { CertificateOnly = false, After = route.After with { BodyHash = new string('9', 64) } };
+            grant = grant with { Checks = [oldRoute, oldRoute with { Host = "next.example", Port = 18444,
+                Before = oldRoute.After, After = oldRoute.Before }] };
+            var pair = await Plan(combined);
+            TestAssert.Assert(pair.Preview.Differences is [{ Field: "ServerName", After: "next.example" },
+                { Field: "ListenPort", After: "127.0.0.1:18444" }] &&
+                Encoding.UTF8.GetString(pair.Patch.Candidate.Span) == tlsFile.Replace("one.example", "next.example").Replace("18443", "18444"),
+                "Joint TLS review changed unrelated bytes.");
+            await Reject(combined with { Changes = [hostPatch] }, pair.Preview.ReviewId);
+            await Reject(combined with { Changes = [hostPatch, portPatch with { Port = 18445 }] }, pair.Preview.ReviewId);
+            await Reject(combined with { Changes = [portPatch, hostPatch] });
+            Console.WriteLine("PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.");
+            grant = certGrant;
             grant = grant with { Certificate = new(tls.SiteRef, "primary", "alternate",
                 "/tls/primary.pem", "/tls/primary.key", "/tls/alternate.pem", "/tls/alternate.key") };
             var reviewed = await Plan(change);

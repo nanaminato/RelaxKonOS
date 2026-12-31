@@ -93,7 +93,7 @@ internal static partial class NginxWindowsPublication
             var actions = items[1].Actions.ToList();
             if (grant.Probes is { } probes)
             {
-                using var live = new Live(grant, probes.Checks(grant.Policy, grant.Offer, SiteFieldKind.ServerName), ct);
+                using var live = new Live(grant, probes.Checks(grant.Policy, grant.Offer, NginxStaticEdit.ServerName), ct);
                 if (grant.Offer.NextSlot != null)
                 {
                     var field = writer.CertificateRef(items[1].SiteRef, grant.Stamp + live.Generation);
@@ -103,6 +103,7 @@ internal static partial class NginxWindowsPublication
             }
             actions.Add(new("previewName", ActionAvailability.Allowed, null));
             if (grant.Offer.NextPort != null) actions.Add(new("previewPort", ActionAvailability.Allowed, null));
+            if (grant.Policy.AllowNamePort) actions.Add(new("previewNamePort", ActionAvailability.Allowed, null));
             items[1] = items[1] with { Actions = actions };
             return view with { Items = items };
         }
@@ -129,8 +130,9 @@ internal static partial class NginxWindowsPublication
         if (grant.Master != null && !NginxWindowsWorker.CanReload(grant.Offer.WorkerCount))
             throw new UnauthorizedAccessException();
         var target = writer.Project(instance, graph, ct).Items[1];
-        if (intent.Kind != SiteChangeKind.Update || intent.SiteRef != target.SiteRef || intent.Changes is not [var edit] ||
-            !(edit.Kind switch
+        var kind = NginxStaticSitePolicy.EditFor(intent);
+        if (intent.SiteRef != target.SiteRef || kind == NginxStaticEdit.NameAndPort && !grant.Policy.AllowNamePort ||
+            !intent.Changes!.All(edit => edit.Kind switch
             {
                 SiteFieldKind.ServerName => edit.FieldRef == target.Names.Single().FieldRef && edit.Name == grant.Offer.NextName,
                 SiteFieldKind.Certificate => grant.Offer.NextSlot != null && edit.CertificateSlot == grant.Offer.NextSlot,
@@ -140,7 +142,7 @@ internal static partial class NginxWindowsPublication
         var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]);
         var coverage = NginxFileCoverage.Build(new(summary, [instance]), new Dictionary<string, NginxGraph>
             { [instance.Stamp] = graph }, instance, ct) ?? throw new InvalidOperationException();
-        var checks = grant.Probes?.Checks(grant.Policy, grant.Offer, edit.Kind) ?? [];
+        var checks = grant.Probes?.Checks(grant.Policy, grant.Offer, kind) ?? [];
         using var live = grant.Master == null ? null : new Live(grant, checks, ct);
         var generation = live?.Generation;
         if (live != null && !await live.VerifyAsync(true, ct)) throw new InvalidOperationException();
@@ -148,7 +150,7 @@ internal static partial class NginxWindowsPublication
             new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false)
         {
             VerifiedTlsRevision = grant.TlsStamp != null ? graph.Revision : null,
-            Certificate = edit.Kind == SiteFieldKind.Certificate
+            Certificate = kind == NginxStaticEdit.Certificate
                 ? grant.Offer.Switch(target.SiteRef, grant.TlsDirectory!) : null
         };
         var plan = await new NginxPlanBuilder(writer, TimeProvider.System,
@@ -156,7 +158,9 @@ internal static partial class NginxWindowsPublication
             .PlanAsync(instance, configs, permission, intent, command.ReviewId, ct);
         var candidate = grant.Policy.Inspect(plan.Patch.Candidate, ct, grant.TlsDirectory, grant.Offer.NextSlot != null);
         if (candidate.WorkerCount != grant.Offer.WorkerCount ||
-            candidate.Slot != (edit.Kind == SiteFieldKind.Certificate ? grant.Offer.NextSlot : grant.Offer.Slot))
+            candidate.Name != (kind is NginxStaticEdit.ServerName or NginxStaticEdit.NameAndPort ? grant.Offer.NextName : grant.Offer.Name) ||
+            candidate.Port != (kind is NginxStaticEdit.ListenPort or NginxStaticEdit.NameAndPort ? grant.Offer.NextPort : grant.Offer.Port) ||
+            candidate.Slot != (kind == NginxStaticEdit.Certificate ? grant.Offer.NextSlot : grant.Offer.Slot))
             throw new InvalidOperationException();
         return new(grant, plan, configs, generation);
     }

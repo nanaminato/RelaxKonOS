@@ -22,7 +22,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
     private SiteChangeIntent? _draft;
     private ApplySiteChangeRequest? _submitted;
     private int _dispatches, _queries, _loads;
-    private bool _loseResponse, _offline;
+    private bool _loseResponse, _offline, _swapDiff;
     private string _listener = "127.0.0.1:18084";
     private SiteChangeOutcome? _reconciled;
     private TaskCompletionSource<SiteChangePreview>? _delayed;
@@ -39,6 +39,11 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         if (instanceRef == "rename-only")
             snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
                 { Actions = [new("previewName", ActionAvailability.Allowed, null)] }] };
+        if (instanceRef == "joint")
+            snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
+                { Listeners = [new("nf_" + new string('b', 64), _listener, false, false)],
+                  Actions = [new("previewName", ActionAvailability.Allowed, null), new("previewPort", ActionAvailability.Allowed, null),
+                      new("previewNamePort", ActionAvailability.Allowed, null)] }] };
         if (instanceRef is "port-only" or "tls-port-only")
             snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
                 { ExplicitTls = instanceRef == "tls-port-only",
@@ -66,6 +71,12 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
     public Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct)
     {
         _draft = intent;
+        if (intent.Changes is [{ Kind: SiteFieldKind.ServerName }, { Kind: SiteFieldKind.ListenPort }])
+        {
+            var name = new SiteChangeDifference("ServerName", "demo.example", "new.example", false);
+            var portDiff = new SiteChangeDifference("ListenPort", _listener, _listener.Replace(":18084", ":18085"), false);
+            return Task.FromResult(Preview() with { Differences = _swapDiff ? [portDiff, name] : [name, portDiff] });
+        }
         if (intent.Changes is [{ Kind: SiteFieldKind.Certificate, CertificateSlot: "alternate" }])
             return Task.FromResult(Preview() with { Differences = [new("Certificate", "primary", "alternate", false)] });
         if (intent.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085 or 18087 } port])
@@ -141,6 +152,33 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
                     Port: null, Upstream: null, RootRef: null } change] && change.FieldRef == "nf_" + new string('f', 64),
                 "Certificate review exposed file input or submitted an unrelated value.");
         }
+        foreach (var address in new[] { "127.0.0.1:18084", "[::1]:18084" })
+        {
+            var joint = new NativeSiteEditorChecks { _listener = address, _swapDiff = true };
+            using var combined = new NativeSitesViewModel(language, () => true, () => allowed, joint, _clock);
+            combined.SelectAsync("joint").GetAwaiter().GetResult();
+            var draft = combined.Editor!;
+            draft.Selected = draft.Options.Single(o => o.PortRef != null);
+            Assert(draft.ShowValue && draft.ShowPort && !draft.ShowDirectory, "Expected only the domain and port inputs.");
+            draft.Value = "new.example";
+            draft.Port = "18085";
+            draft.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(!draft.HasReview, "Reordered joint differences accepted.");
+            joint._swapDiff = false;
+            draft.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(draft.HasReview && draft.Summary.Contains("new.example") && draft.Summary.Contains(address.Replace("18084","18085")),
+                "Joint review omitted a change.");
+            draft.Port = "18086";
+            draft.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(joint._dispatches == 0, "Edited port reused a joint review.");
+            draft.Port = "18085";
+            draft.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            draft.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(joint._dispatches == 1 && joint._submitted?.Intent.Changes is
+                [{ Kind: SiteFieldKind.ServerName, Name: "new.example" }, { Kind: SiteFieldKind.ListenPort, Port: 18085 }],
+                "Joint site edits must share one request.");
+        }
+        Console.WriteLine("PASS desktop IPv4 and IPv6 joint site review, reordered differences and stale draft refused.");
         foreach (var invalid in new[] { "18084", "[::]:18084", "[::1]:18084:18084", "[::1]:08084", "127.0.0.1:80" })
         {
             restricted._listener = invalid;

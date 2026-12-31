@@ -33,6 +33,11 @@ public sealed record SiteChangeIntent(
     string? ExpectedRevision, string? SiteRef = null, string? CreateTargetRef = null,
     NewStaticSite? NewSite = null, IReadOnlyList<SiteFieldPatch>? Changes = null)
 {
+    // A two-field static move always reviews the host first, then its listener.
+    public bool IsStaticUpdate() => IsValid() && Kind == SiteChangeKind.Update && Changes is
+        [{ Kind: SiteFieldKind.ServerName or SiteFieldKind.ListenPort or SiteFieldKind.Certificate }]
+        or [{ Kind: SiteFieldKind.ServerName }, { Kind: SiteFieldKind.ListenPort }];
+
     public bool IsValid() => ExpectedRevision is { Length: 64 } && ExpectedRevision.All(char.IsAsciiHexDigitLower)
         && Kind switch
         {

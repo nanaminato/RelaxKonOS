@@ -72,7 +72,7 @@ internal static partial class NginxWindowsPublication
             if (!await ValidateAsync(grant, grant.Original.Bytes, timeout.Token)) return 78;
             // Hold both process handles through the last identity and document check.
             using var live = grant.Probes is { } probes
-                ? new Live(grant, probes.Checks(grant.Policy, grant.Offer, SiteFieldKind.ServerName), timeout.Token) : null;
+                ? new Live(grant, probes.Checks(grant.Policy, grant.Offer, NginxStaticEdit.ServerName), timeout.Token) : null;
             if (live != null && !await live.VerifyAsync(true, timeout.Token)) return 78;
             await CurrentAsync(runtimes, pending, original, timeout.Token, replacement);
             if (live != null && !live.SameWorkers(timeout.Token)) return 78;

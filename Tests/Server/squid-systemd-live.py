@@ -1046,7 +1046,7 @@ server {
     target.write_bytes(original)
     target.chmod(0o640)
     rules = root/'relaxkonos-publish.json'
-    policy = dict(Target='site.conf', Control='default.conf', Loopback=loopback, Port=18084, AlternatePort=None, Tls=None,
+    policy = dict(Target='site.conf', Control='default.conf', Loopback=loopback, Port=18084, AlternatePort=None, AllowNamePort=False, Tls=None,
                   First='original.example.test', Second='changed.example.test', DefaultHost='control.example.test',
                   Path='/probe', SiteSha256=hashlib.sha256(site).hexdigest(), ControlSha256=hashlib.sha256(control).hexdigest())
     def review(state, name, enabled=True):
@@ -1164,22 +1164,39 @@ server {
     assert target.read_bytes() == original
     rules.write_text(json.dumps(policy))
     check('port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy')
-    def switch_port(port, fetch=fetch):
+    def switch_port(port, fetch=fetch, joint=None):
         url, request = port_review('running', port)
+        name = joint or policy['First']
+        if joint:
+            row = api(url)['items'][1]
+            change = request['intent']
+            assert change['siteRef'] == row['siteRef']
+            change['changes'].insert(0, dict(kind='serverName', fieldRef=row['names'][0]['fieldRef'], name=joint))
+            if not policy['AllowNamePort']:
+                api(url + '/preview', change, 409)
+                assert target.read_bytes() == original
+                return
+            assert any(a['action'] == 'previewNamePort' and a['availability'] == 'allowed' for a in row['actions'])
+            review = api(url + '/preview', change)
+            host_diff, port_diff = review['differences']
+            assert host_diff['field'] == 'ServerName' and host_diff['after'] == name
+            assert port_diff['field'] == 'ListenPort' and port_diff['after'] == f'{listen_host}:{port}'
+            request['reviewId'] = review['reviewId']
         children = Path(f'/proc/{pid}/task/{pid}/children')
         before = set(children.read_text().split())
         assert len(before) == 2
         response = api(url, request)
         assert response['outcome'] == 'verified', response
-        assert target.read_bytes() == original.replace(f'{listen_host}:18084'.encode(), f'{listen_host}:{port}'.encode())
+        expected = original.replace(f'{listen_host}:18084'.encode(), f'{listen_host}:{port}'.encode())
+        assert target.read_bytes() == expected.replace(policy['First'].encode(), name.encode())
         assert target.stat().st_mode & 0o777 == 0o640
         assert service('show','-p','MainPID','--value') == pid
         after = set(children.read_text().split())
         assert len(after) == 2 and before.isdisjoint(after), (before, after)
         for _ in range(3):
             for listener in (18084,18085):
-                fetch(policy['First'], site if port == listener else control, listener)
-                fetch(policy['Second'], control, listener)
+                for host in (policy['First'], policy['Second']):
+                    fetch(host, site if port == listener and host == name else control, listener)
                 fetch(policy['DefaultHost'], control, listener)
         inode = target.stat().st_ino
         assert api(url, request) == response and target.stat().st_ino == inode
@@ -1198,10 +1215,16 @@ server {
         check('IPv6 rejected extra IPv4 listener, replay after its removal still rejected')
     moved = switch_port(18085)
     restored = switch_port(18084)
+    switch_port(18085, joint=policy['Second'])
+    policy['AllowNamePort'] = True
+    rules.write_text(json.dumps(policy))
+    combined = switch_port(18085, joint=policy['Second'])
+    returned = switch_port(18084, joint=policy['First'])
+    check('joint name and port opt-in, both directions, six routes and exact configuration')
     check('live listener changed and returned, exact bytes, stable master, six routes and replay checked')
     stop()
     processes = start()
-    for response in (first,second,moved,restored):
+    for response in (first,second,moved,restored,combined,returned):
         assert api(route + '/operations/' + response['operationId']) == response
     assert service('show','-p','MainPID','--value') == pid
     ledger = Path('/var/lib/relaxkonos-nginx-recovery')

@@ -76,7 +76,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
                 : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (sites && !await CanManageAsync(principal))
             graph = graph with { Items = graph.Items.Select(row => row with
-                { Certificate = null, Actions = row.Actions.Where(a => a.Action is not ("previewName" or "previewPort" or "previewCertificate")).ToArray() }).ToArray() };
+                { Certificate = null, Actions = row.Actions.Where(a => a.Action is not ("previewName" or "previewPort" or "previewNamePort" or "previewCertificate")).ToArray() }).ToArray() };
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
         return sites ? Results.Ok(graph) : Results.Ok(new Observation<WebServerInstanceItem>(
             sample.Instances.Summary, sample.Instances.Items.Where(i => i.InstanceRef == id).ToArray()));

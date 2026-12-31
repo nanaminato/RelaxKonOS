@@ -12,7 +12,7 @@ internal sealed partial class NginxNativePublication
 {
     private sealed record Pending(Guid Id, string Actor, string RequestHash, string Target,
         NginxFileImage Original, string CandidateHash, string Revision, string InstanceStamp,
-        SiteFieldKind Kind, string InitialGrant);
+        NginxStaticEdit Kind, string InitialGrant);
     private sealed record Final(string Actor, string RequestHash, SiteChangeResult Result);
     private const string Marker = "pending";
     private static string Receipt(Guid id) => id.ToString("N") + ".receipt";

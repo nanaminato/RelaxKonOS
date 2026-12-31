@@ -129,13 +129,35 @@ class NativeNginxHttpTest {
         }
     }
 
+    @Test fun jointReviewAndReceipt() = runTest {
+        val actions = org.json.JSONArray(read)
+        for (action in listOf("previewName", "previewPort", "previewNamePort"))
+            actions.put(JSONObject().put("action", action).put("availability", "allowed").put("reasonCode", JSONObject.NULL))
+        for (address in listOf("127.0.0.1", "[::1]")) {
+            val payload = sites.replace(read, actions.toString()).replace("[::]:443", "$address:18084")
+                .replace(""""names":[]""", """"names":[{"fieldRef":"nf_${"b".repeat(64)}","value":"one.test","isIncluded":false,"isInherited":false}]""")
+            val site = NativeNginxWire.sites(payload).rows.single()
+            assertTrue(site.allowNamePort)
+            assertFalse(NativeNginxWire.sites(payload.replace("previewNamePort", "none")).rows.single().allowNamePort)
+            val port = NginxPortEdit(site.targets.last(), "18085")
+            val intent = NginxFieldIntent("ni_$id", site.targets.first(), "two.test", port)
+            assertThrows(IllegalArgumentException::class.java) {
+                intent.copy(portEdit = port.copy(target = port.target.copy(site = "ns_other"))).body()
+            }
+            roundTrip(intent, "serverName", "ServerName")
+        }
+    }
+
     private suspend fun roundTrip(intent: NginxFieldIntent, kind: String, label: String) {
         val operation = "12345678-1234-1234-1234-123456789abc"
         val expires = java.time.Instant.parse("2030-10-29T12:00:00Z")
         val review = "nr_" + expires.epochSecond.toString(16).padStart(16,'0') + id
+        val extra = intent.portEdit?.let {
+            """,{"field":"ListenPort","redacted":false,"before":"${it.target.before}","after":"${it.after}"}"""
+        } ?: ""
         val diff = """{"reviewId":"$review","expectedRevision":"$id","expiresAtUtc":"$expires","firstLine":2,"lastLine":2,
             "requiresReload":true,"differences":[{"field":"$label","redacted":false,
-            "before":"${intent.target.before}","after":"${intent.after}"}]}"""
+            "before":"${intent.target.before}","after":"${intent.after}"}$extra]}"""
         val receipt = """{"operationId":"$operation","outcome":"verified","stage":"Verified","switched":true,
             "validationPassed":true,"reloadConfirmed":true,"probePassed":true,"refreshRequired":true}"""
         val requests = mutableListOf<Pair<String,String>>()
@@ -163,6 +185,17 @@ class NativeNginxHttpTest {
             assertEquals(review, applied.getString("reviewId"))
             assertEquals(JSONObject(requests[0].second).toString(), applied.getJSONObject("intent").toString())
             val field = applied.getJSONObject("intent").getJSONArray("changes").getJSONObject(0)
+            intent.portEdit?.let { port ->
+                val changes = applied.getJSONObject("intent").getJSONArray("changes")
+                assertEquals(2, changes.length())
+                assertEquals("listenPort", changes.getJSONObject(1).getString("kind"))
+                assertEquals(port.target.field, changes.getJSONObject(1).getString("fieldRef"))
+                assertEquals(18085, changes.getJSONObject(1).getInt("port"))
+                for (invalid in listOf(diff.replace(extra, ""), diff.replace(port.after, "127.0.0.1:9999"),
+                    diff.replace("ListenPort", "ServerName"))) {
+                    assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.review(intent, invalid) }
+                }
+            }
             assertEquals(kind, field.getString("kind"))
             assertEquals(intent.target.field, field.getString("fieldRef"))
             if (kind == "certificate") {

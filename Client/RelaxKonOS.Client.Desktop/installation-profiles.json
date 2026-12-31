@@ -25,7 +25,7 @@
       { "appId": "relaxkonos.tailscale", "minimumVersion": "0.2.0", "installPolicy": "interactive" },
       { "appId": "relaxkonos.proxy-server", "minimumVersion": "1.0.9", "installPolicy": "interactive" },
       { "appId": "relaxkonos.git", "minimumVersion": "0.3.1", "installPolicy": "interactive" },
-      { "appId": "relaxkonos.webservers", "minimumVersion": "1.2.0", "installPolicy": "interactive" },
+      { "appId": "relaxkonos.webservers", "minimumVersion": "1.2.1", "installPolicy": "interactive" },
       { "appId": "relaxkonos.certificates", "minimumVersion": "1.0.4", "installPolicy": "interactive" },
       { "appId": "relaxkonos.codeeditor", "minimumVersion": "1.0.3", "installPolicy": "interactive" },
       { "appId": "relaxkonos.docker", "minimumVersion": "0.3.6", "installPolicy": "interactive" },

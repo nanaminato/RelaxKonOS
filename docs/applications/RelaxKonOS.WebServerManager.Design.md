@@ -34,6 +34,7 @@ Core 与登录用户身份不同时，Core 通过专属管道让 Helper 读取�
   "Loopback": "127.0.0.1",
   "Port": 18280,
   "AlternatePort": 18281,
+  "AllowNamePort": false,
   "ExecutableSha256": "fb41500aa2508f3d9f791e0888c75cacdbf21cd904826ae42a577e762e5858f5"
 }
 ```
@@ -53,7 +54,7 @@ http {
 
 本机管理员另行创建 `%ProgramData%\RelaxKonOS-NginxNative`，禁用权限继承，仅允许 SYSTEM 和 Administrators 完全控制。此目录独立于平台安装与数据目录，保存受 ACL 保护的本地密钥、加密的待处理快照和按操作号索引的加密回执。保留整个目录才能回查，不要单独删除密钥或未结案记录。日志目录也必须支持 NTFS 事务：首次创建密钥、保存待核对快照和写入最终回执时，先写入并刷盘，经目录复核后再提交事务；每项单独提交，已有文件不得覆盖。配置变更和回执写入之间中断时仍需本机核对。只读查询在空目录中不会初始化新密钥，未知操作返回 404，目录有历史但缺失密钥时返回 503。
 
-通过现有原生站点预览、提交及操作回执接口每次改一个字段。提交要求当前控制权、文件写权限和针对实例的 `NginxConfigurationWrite` 提权。Helper 在私有临时前缀内使用经摘要核验的程序对候选和实际写入的配置副本运行 `nginx -t`。提交前重新评审，使用 NTFS 事务复查文件身份、安全描述符和原始内容。事务能力不可用时拒绝写入。磁盘验证通过仅返回 `DiskVerified`，不会启动服务或声称已验证流量。若写入后校验明确失败，在身份和内容仍一致时按原字节回滚。无法确定结果时保留证据，阻止后续写入。
+通过现有原生站点评审、提交及回执接口变更配置。策略必填布尔值 `AllowNamePort`。为 `false` 时一次只改一个字段。为 `true` 时必须指定不同的备用端口，并允许将目标站的域名和端口合并为一次变更。缺少该字段或策略无效时只读。提交要求当前控制权、文件写权限和针对实例的 `NginxConfigurationWrite` 提权。Helper 在私有临时前缀内使用经摘要核验的程序对候选和实际写入的配置副本运行 `nginx -t`。提交前重新评审，使用 NTFS 事务复查文件身份、安全描述符和原始内容。事务能力不可用时拒绝写入。磁盘验证通过仅返回 `DiskVerified`，不会启动服务或声称已验证流量。若写入后校验明确失败，在身份和内容仍一致时按原字节回滚。无法确定结果时保留证据，阻止后续写入。
 
 在本机提升权限后用已安装的 Helper 运行 `--nginx-reconcile pending` 查询待核对操作号。现场确认当前文件应为原内容或候选内容后，运行 `--nginx-reconcile <操作号> original` 或 `--nginx-reconcile <操作号> candidate`。此命令核对本机安装配置、程序、服务状态、策略及文件内容，再验证磁盘副本，只登记核查结果，不写入 Nginx 配置或重载服务。
 
@@ -80,7 +81,7 @@ http {
 
 ## Linux 系统版域名、端口和证书切换
 
-管理员可为独占的静态站点配置本地策略。默认只读。每次只允许切换同一站点的域名、监听端口或证书中的一项。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个回环监听，对照站点必须在每个授权端口上各有一个同地址监听。在线发布时，Helper 同时检查 IPv4 与 IPv6 监听表。每个端口只能有一个与策略一致且由该主进程持有的监听套接字。同端口存在另一地址族的监听也拒绝交换。首次归属核对时已明确拒绝的操作在移除竞争监听后也不能重放，须重新评审。链接只用于观察。对照站点文件名须按序排在目标之前。
+管理员可为独占的静态站点配置本地策略。默认只读。域名、监听端口和证书均可单独切换。只有明确授权时才可在同一操作中更改域名和端口。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个回环监听，对照站点必须在每个授权端口上各有一个同地址监听。在线发布时，Helper 同时检查 IPv4 与 IPv6 监听表。每个端口只能有一个与策略一致且由该主进程持有的监听套接字。同端口存在另一地址族的监听也拒绝交换。首次归属核对时已明确拒绝的操作在移除竞争监听后也不能重放，须重新评审。链接只用于观察。对照站点文件名须按序排在目标之前。
 
 `/etc/nginx/relaxkonos-publish.json` 由 root 持有，权限 0600，最多 8192 字节。JSON 对象严格区分大小写，不允许重复或额外字段。
 
@@ -91,6 +92,7 @@ http {
 | First、Second、DefaultHost | 两个可互换名称及固定对照域名，三者互异 |
 | Port、AlternatePort | 两个键均必填。Port 为 1024 到 65535 的整数。AlternatePort 为 null 时关闭端口变更，填写同一范围内不同的整数时可切换端口。缺少键或策略与实际监听不符时只读。 |
 | Path | 静态 HTTP 或 HTTPS 探测路径，例如 /probe |
+| AllowNamePort | 必填布尔值。为 true 时必须已配置 AlternatePort，允许同一次评审变更域名和端口。为 false 时保留单项变更。 |
 | SiteSha256、ControlSha256 | 两个站点各自返回 200 时验证的正文 SHA-256，使用不同的 64 位小写十六进制字符串 |
 | Tls | 必填。纯 HTTP 使用 `null`。HTTPS 对象必须同时包含 `Site`（主证书）、`Control`（对照证书）和 `Alternate`（备用证书）。不开放证书切换时写明 `"Alternate": null`。缺键时只读。 |
 
@@ -102,7 +104,9 @@ HTTPS 要求两个站点的所有监听都显式使用匹配策略的 `listen 12
 
 Helper 将文件身份纳入评审，隔离检查只读挂载获准的文件。运行中按 Host 发送 SNI，每个端口、每次探测都要求全新握手，核对叶证书指纹、域名、有效期和正文。指纹由本机管理员指定，允许私有证书。此核验不证明公共 CA 信任链有效。更换材料后须重新评审。
 
-官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。站点投影必含 `certificate`，未授权时为 `null`。仅当 `previewCertificate` 允许且证书字段可直接编辑时，以 `kind=certificate`、该字段的 `fieldRef` 和另一项 `certificateSlot`（`primary` 或 `alternate`）提交。评审只显示 `Certificate` 的前后选择。文件路径、密钥和指纹不进入客户端协议。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面确认前核对唯一差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
+两种系统版的目标站点在授权联合变更时返回 `previewNamePort`，同时保留 `previewName` 和 `previewPort`。当前控制者选中同一站点后，按顺序提交两个 `changes`，第一项为 `serverName` 和目标 `name`，第二项为 `listenPort` 和整数 `port`。两项各自附带本次观察的 `fieldRef`。必须同时切换到另外的授权域名和端口，不允许调换顺序、改变地址或附加证书。整个操作只有一份评审、一个操作号、一次配置交换。在线核验覆盖两个端口上的三个域名。新组合应命中目标，原组合应回到默认站点，仅改域名或仅改端口的两个组合应始终命中默认站点。HTTPS 仍核对对应的叶证书和响应正文。
+
+官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。站点投影必含 `certificate`，未授权时为 `null`。仅当 `previewCertificate` 允许且证书字段可直接编辑时，以 `kind=certificate`、该字段的 `fieldRef` 和另一项 `certificateSlot`（`primary` 或 `alternate`）提交。评审只显示 `Certificate` 的前后选择。文件路径、密钥和指纹不进入客户端协议。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面 1.2.1 确认前按顺序核对每项域名、监听或证书差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
 
 Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需核对所有授权端口均由同一主进程独占监听。重载前记录工作进程 PID 和启动时刻，重载后要求新旧工作进程集合不交叠。对每个授权端口分别探测三个 Host 的响应，探测前后工作进程集合须保持一致。域名或端口切换仅允许目标路由发生预期变化。证书切换只允许目标路由的叶证书指纹变化。回滚重载同样核对工作进程和原有路由。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。Helper 通过 `O_TMPFILE` 在同目录创建匿名文件，刷盘并复核目录身份后以 `linkat` 发布，随后同步目录，要求文件系统支持匿名临时文件并允许通过 `/proc/self/fd` 建立链接。无法确认发布时保留现场并核对原操作，不会用半份文件覆盖既有证据。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
 

@@ -44,7 +44,7 @@ function Test-NativeNginxEdits([string]$Instance, [bool]$Online, [int]$Capacity 
     $ip = if ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::IPv6Loopback } else { [Net.IPAddress]::Loopback }
     $hostLiteral = if ($ExerciseNativeNginxIPv6) { '[::1]' } else { '127.0.0.1' }
     $rules = @{ Loopback=$ip.ToString(); First='first.example.test'; Second='second.example.test'; DefaultHost='fallback.example.test'
-        Port=18280; AlternatePort=18281; ExecutableSha256=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() }
+        Port=18280; AlternatePort=18281; AllowNamePort=$true; ExecutableSha256=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() }
     $original = @'
 worker_processes 1;
 events {}
@@ -127,10 +127,19 @@ public static class NginxTlsFixture
     }
     function New-Review([string]$Name, [int]$Port) {
         $row = Read-Offer $true
-        $patch = if ($Name) { @{kind='serverName';fieldRef=$row.names[0].fieldRef;name=$Name} }
-                 else { @{kind='listenPort';fieldRef=$row.listeners[0].fieldRef;port=$Port} }
-        $intent = @{kind='update';siteRef=$row.siteRef;expectedRevision=$row.revision;changes=@($patch)}
+        $patch = @()
+        if ($Name) { $patch += @{kind='serverName';fieldRef=$row.names[0].fieldRef;name=$Name} }
+        if ($Port) { $patch += @{kind='listenPort';fieldRef=$row.listeners[0].fieldRef;port=$Port} }
+        $intent = @{kind='update';siteRef=$row.siteRef;expectedRevision=$row.revision;changes=$patch}
         $preview = Invoke-FixtureRequest "$endpoint/preview" $intent
+        if ($Name -and $Port) {
+            $expected = $row.listeners[0].value -replace ':[0-9]+$',":$Port"
+            if (!($row.actions | Where-Object { $_.action -eq 'previewNamePort' -and $_.availability -eq 'allowed' }) -or
+                $preview.differences.Count -ne 2 -or $preview.differences[0].field -cne 'ServerName' -or
+                $preview.differences[0].before -cne $row.names[0].value -or $preview.differences[0].after -cne $Name -or
+                $preview.differences[1].field -cne 'ListenPort' -or $preview.differences[1].before -cne $row.listeners[0].value -or
+                $preview.differences[1].after -cne $expected) { throw 'Unexpected joint preview.' }
+        }
         if ($preview.requiresReload -ne $Online -or !$preview.reviewId -or $preview.expectedRevision -cne $row.revision) { throw 'Unexpected review.' }
         return @{intent=$intent;reviewId=$preview.reviewId;operationId=[guid]::NewGuid().ToString('D')}
     }
@@ -267,7 +276,7 @@ public static class NginxTlsFixture
         if ($old -eq $next -or (Get-WorkerGeneration) -ne $next -or ($result | ConvertTo-Json) -cne ($again | ConvertTo-Json) -or
             ($result | ConvertTo-Json) -cne ($read | ConvertTo-Json) -or (Get-Acl -LiteralPath $config).Sddl -cne $rights -or
             [IO.File]::ReadAllText($config) -cne $Expected) { throw 'Online receipt or worker changed.' }
-        Write-Output "PASS online $($Request.intent.changes[0].kind) $($Request.operationId) master=$($running.Id) worker=$old->$next six routes, replay, ACL and exact configuration"
+        Write-Output "PASS online $($Request.intent.changes.kind -join '+') $($Request.operationId) master=$($running.Id) worker=$old->$next six routes, replay, ACL and exact configuration"
     }
     function Test-LiveRollback([switch]$Certificate) {
         $request = if ($Certificate) { New-CertificateReview 'alternate' } else { New-Review $rules.Second }
@@ -331,7 +340,7 @@ public static class NginxTlsFixture
             ![Linq.Enumerable]::SequenceEqual([IO.File]::ReadAllBytes($config),[Text.Encoding]::UTF8.GetBytes($Expected)) -or
             (Get-Acl -LiteralPath $config).Sddl -cne $rights -or (Get-Service nginx).Status -ne 'Stopped' -or
             (Get-Process nginx -ErrorAction SilentlyContinue)) { throw 'Receipt, config, ACL or service drift.' }
-        Write-Output "PASS Windows diskVerified $($Request.intent.changes[0].kind) $($Request.operationId) replay, readback, exact bytes, ACL and stopped service"
+        Write-Output "PASS Windows diskVerified $($Request.intent.changes.kind -join '+') $($Request.operationId) replay, readback, exact bytes, ACL and stopped service"
     }
     function Test-PendingReinstall([string]$Operation, [string]$Verifier, [string]$Expected, [switch]$Certificate) {
         $activeHost = if ($Certificate) { $rules.First } else { $rules.Second }
@@ -889,6 +898,21 @@ public static class RecycledNginxFixture
         $rules.ExecutableSha256 = (Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
         Write-Output 'PASS no-policy read-only, stale config conflict and changed binary pin denied'
+        $jointReview = New-Review $rules.Second $rules.AlternatePort
+        $rules.AllowNamePort = $false
+        try {
+            [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+            $singleOnly = Read-Offer $true
+            if ($singleOnly.actions.action -contains 'previewNamePort') { throw 'Joint change offered without consent.' }
+            Invoke-FixtureRequest "$endpoint/preview" $jointReview.intent 409
+            Invoke-FixtureRequest $endpoint $jointReview 403
+        } finally {
+            $rules.AllowNamePort = $true
+            [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+        }
+        Invoke-FixtureRequest $endpoint $jointReview 403
+        if ([IO.File]::ReadAllText($config) -cne $original) { throw 'Rejected joint edit changed configuration.' }
+        Write-Output "PASS online=$Online joint consent revoked, single offers retained, stale preview 409 and apply 403 replayed after consent restored"
         if ($Online) {
             $option = if ($tlsMode) { ' ssl' } else { '' }
             $move = $renamed.Replace("18280$option; server_name $($rules.Second)", "18281$option; server_name $($rules.Second)")
@@ -930,6 +954,9 @@ public static class RecycledNginxFixture
             }
             Confirm-LiveEdit (New-Review $rules.Second) $renamed $rules.Second $rules.Port
             Confirm-LiveEdit (New-Review '' 18281) $move $rules.Second $rules.AlternatePort
+            Confirm-LiveEdit (New-Review $rules.First $rules.Port) $original $rules.First $rules.Port
+            Confirm-LiveEdit (New-Review $rules.Second $rules.AlternatePort) $move $rules.Second $rules.AlternatePort
+            Write-Output 'PASS joint name and port changes both directions in one review per publication'
             if ($tlsMode) {
                 Write-Output 'PASS TLS name and port edits, six SNI leaf fingerprints and bodies verified after each edit'
                 $inactive = "$tlsDir\alternate.key"
@@ -959,6 +986,8 @@ public static class RecycledNginxFixture
         Confirm-Edit (New-Review $rules.Second) $renamed
         $moved = $renamed.Replace("18280; server_name $($rules.Second)", "18281; server_name $($rules.Second)")
         Confirm-Edit (New-Review '' 18281) $moved
+        Confirm-Edit (New-Review $rules.First $rules.Port) $original
+        Confirm-Edit (New-Review $rules.Second $rules.AlternatePort) $moved
         Confirm-Edit (New-Review '' 18280) $renamed
         Confirm-Edit (New-Review $rules.First) $original
         if ($ExerciseNativeNginxRecovery) {

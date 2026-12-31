@@ -15,6 +15,7 @@
     <string name="nginx_native_unavailable">无法核实配置，请检查连接与权限。</string>
     <string name="nginx_native_name">新域名</string>
     <string name="nginx_native_port">新监听端口</string>
+    <string name="nginx_native_name_port">同时更改监听端口</string>
     <string name="nginx_native_review">评审变更</string>
     <string name="nginx_native_confirm">确认修改站点</string>
     <string name="nginx_native_review_reload">将第 %3$d–%4$d 行的 %1$s 修改为 %2$s，重载 Nginx 并核对流量。评审有效至 %5$s。</string>

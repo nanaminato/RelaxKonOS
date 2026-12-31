@@ -24,13 +24,13 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
     };
 
     private sealed record Policy(string Target, string Control, string Loopback, int Port, int? AlternatePort, string First, string Second,
-        string DefaultHost, string Path, string SiteSha256, string ControlSha256, TlsPolicy? Tls);
+        string DefaultHost, string Path, string SiteSha256, string ControlSha256, TlsPolicy? Tls, bool AllowNamePort);
     private sealed record Binding(string Host, int Port, string? Slot)
     {
         internal bool Matches(string host, int port) => Host == host && Port == port;
         internal TlsPair? Pair(Policy policy) => Slot == "alternate" ? policy.Tls!.Alternate : policy.Tls?.Site;
     }
-    private sealed record Grant(Policy Policy, string PolicyStamp, string Stamp, SiteFieldKind Kind, Binding Current, Binding Next, NginxRouteCheck[] Checks,
+    private sealed record Grant(Policy Policy, string PolicyStamp, string Stamp, NginxStaticEdit Kind, Binding Current, Binding Next, NginxRouteCheck[] Checks,
         Dictionary<string, string> Inputs);
 
     private static string Hash(ReadOnlySpan<byte> data) => Convert.ToHexStringLower(SHA256.HashData(data));
@@ -49,7 +49,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
 
     // A local administrator selects a dedicated pair of static, loopback-only virtual hosts.
     // Neither an HTTP field nor an include can introduce a file, network destination or probe.
-    private static Grant Authorize(NginxInstance instance, NginxGraph graph, SiteFieldKind kind, CancellationToken ct)
+    private static Grant Authorize(NginxInstance instance, NginxGraph graph, NginxStaticEdit kind, CancellationToken ct)
     {
         Require(instance.Entry == Entry && instance.Prefix == "/usr/share/nginx"
             && !instance.Diverged && instance.ProcessState != WebServerProcessState.Unknown
@@ -67,6 +67,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             && string.CompareOrdinal(policy.Control, policy.Target) < 0
             && policy.Loopback is "127.0.0.1" or "::1"
             && policy.Port is >= 1024 and <= 65535 && policy.Path != null
+            && (!policy.AllowNamePort || policy.AlternatePort != null)
             && (policy.AlternatePort == null || policy.AlternatePort is >= 1024 and <= 65535 && policy.AlternatePort != policy.Port)
             && policy.First != null && policy.Second != null && policy.DefaultHost != null
             && new[] { policy.First, policy.Second, policy.DefaultHost }.Distinct().Count() == 3
@@ -127,9 +128,11 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         var current = new Binding(host, port, slot);
         var next = kind switch
         {
-            SiteFieldKind.ServerName => current with { Host = host == policy.First ? policy.Second : policy.First },
-            SiteFieldKind.ListenPort when ports.Length == 2 => current with { Port = ports.Single(p => p != port) },
-            SiteFieldKind.Certificate when policy.Tls?.Alternate != null =>
+            NginxStaticEdit.NameAndPort when policy.AllowNamePort && ports.Length == 2 => current with
+                { Host = host == policy.First ? policy.Second : policy.First, Port = ports.Single(p => p != port) },
+            NginxStaticEdit.ServerName => current with { Host = host == policy.First ? policy.Second : policy.First },
+            NginxStaticEdit.ListenPort when ports.Length == 2 => current with { Port = ports.Single(p => p != port) },
+            NginxStaticEdit.Certificate when policy.Tls?.Alternate != null =>
                 current with { Slot = slot == "primary" ? "alternate" : "primary" },
             _ => throw new UnauthorizedAccessException()
         };
@@ -151,12 +154,14 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
     {
         try
         {
-            var grant = Authorize(instance, graph, SiteFieldKind.ServerName, ct);
+            var grant = Authorize(instance, graph, NginxStaticEdit.ServerName, ct);
             var rows = observation.Items.ToArray();
             if (rows.Length != 2) return observation;
             rows[1] = rows[1] with { Actions = [.. rows[1].Actions, new("previewName", ActionAvailability.Allowed, null)] };
             if (grant.Policy.AlternatePort != null)
                 rows[1] = rows[1] with { Actions = [.. rows[1].Actions, new("previewPort", ActionAvailability.Allowed, null)] };
+            if (grant.Policy.AllowNamePort)
+                rows[1] = rows[1] with { Actions = [.. rows[1].Actions, new("previewNamePort", ActionAvailability.Allowed, null)] };
             if (grant.Policy.Tls?.Alternate != null)
                 rows[1] = rows[1] with
                 {
@@ -188,10 +193,10 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         var intent = command.Intent!;
         if (graph.Revision == null || writer.Revision(instance, graph.Revision) != intent.ExpectedRevision)
             throw new InvalidOperationException();
-        if (intent.Kind != SiteChangeKind.Update || intent.Changes is not [var patch]) throw new UnauthorizedAccessException();
-        var grant = Authorize(instance, graph, patch.Kind, ct);
+        var kind = NginxStaticSitePolicy.EditFor(intent);
+        var grant = Authorize(instance, graph, kind, ct);
         var row = writer.Project(instance, graph, ct).Items[1];
-        Require(intent.SiteRef == row.SiteRef && (patch.Kind switch
+        Require(intent.SiteRef == row.SiteRef && intent.Changes!.All(patch => patch.Kind switch
         {
             SiteFieldKind.ServerName => patch.FieldRef == row.Names.Single().FieldRef && patch.Name == grant.Next.Host,
             SiteFieldKind.Certificate => patch.FieldRef == writer.CertificateRef(row.SiteRef, grant.Stamp)
@@ -207,7 +212,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false)
         {
             VerifiedTlsRevision = grant.Policy.Tls != null ? graph.Revision : null,
-            Certificate = patch.Kind == SiteFieldKind.Certificate &&
+            Certificate = kind == NginxStaticEdit.Certificate &&
                 grant.Current.Pair(grant.Policy) is { } before && grant.Next.Pair(grant.Policy) is { } after
                 ? new(row.SiteRef, grant.Current.Slot!, grant.Next.Slot!, TlsDirectory + before.Chain,
                     TlsDirectory + before.Key, TlsDirectory + after.Chain, TlsDirectory + after.Key) : null

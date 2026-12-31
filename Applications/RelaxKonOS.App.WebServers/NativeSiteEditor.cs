@@ -9,7 +9,7 @@ using RelaxKonOS.Protocol.WebServers;
 namespace RelaxKonOS.App.WebServers;
 
 public sealed record NativeSiteOption(string Label, SiteChangeKind Kind, string? SiteRef,
-    SiteFieldKind? Field, string? FieldRef, string? CertificateSlot = null);
+    SiteFieldKind? Field, string? FieldRef, string? CertificateSlot = null, string? PortRef = null);
 
 public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWebSites api, string instance,
     Func<bool> canManage, TimeProvider clock,
@@ -54,8 +54,8 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
     public bool HasReview => _review != null;
     public bool ShowValue => Selected is { Kind: SiteChangeKind.Create }
         or { Kind: SiteChangeKind.Update, Field: not (SiteFieldKind.Root or SiteFieldKind.Certificate) };
-    public bool ShowPort => Selected?.Kind == SiteChangeKind.Create;
-    public bool ShowDirectory => ShowPort || Selected?.Field == SiteFieldKind.Root;
+    public bool ShowPort => Selected?.Kind == SiteChangeKind.Create || Selected?.PortRef != null;
+    public bool ShowDirectory => Selected?.Kind == SiteChangeKind.Create || Selected?.Field == SiteFieldKind.Root;
     public string DirectoryLabel => Text(_directory == null ? "choose" : "chosen");
 
     private string Text(string key) => WebServerLocalization.Resolve(language, "webservers.native." + key);
@@ -106,7 +106,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             {
                 number++;
                 bool Allowed(string action) => item.Actions.Any(a => a.Action == action && a.Availability == ActionAvailability.Allowed);
-                var full = Allowed("preview") && !item.Actions.Any(a => a.Action is "previewName" or "previewPort" or "previewCertificate");
+                var full = Allowed("preview") && !item.Actions.Any(a => a.Action is "previewName" or "previewPort" or "previewNamePort" or "previewCertificate");
                 var label = $"#{number} {item.Names.FirstOrDefault()?.Value ?? Text("unnamed")}";
                 void Fields(IEnumerable<WebServerSiteField> fields, SiteFieldKind kind)
                 {
@@ -123,6 +123,12 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
                 }
                 if (full || Allowed("previewName")) Fields(item.Names, SiteFieldKind.ServerName);
                 if (full || Allowed("previewPort")) Fields(item.Listeners, SiteFieldKind.ListenPort);
+                if (Allowed("previewNamePort") && Allowed("previewName") && Allowed("previewPort")
+                    && item.Names is [{ Value: not null, IsIncluded: false, IsInherited: false } name]
+                    && item.Listeners is [{ Value: not null, IsIncluded: false, IsInherited: false } listener]
+                    && EditableListener(listener.Value, false))
+                    options.Add(new($"{label} · {Text("ServerName")} + {Text("ListenPort")} · {listener.Value}",
+                        SiteChangeKind.Update, item.SiteRef, SiteFieldKind.ServerName, name.FieldRef, PortRef: listener.FieldRef));
                 if (Allowed("previewCertificate") && item.ExplicitTls &&
                     item.Certificate is { Value: "primary" or "alternate", IsIncluded: false, IsInherited: false } cert)
                 {
@@ -156,6 +162,10 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             return new(option.Kind, revision, CreateTargetRef: _snapshot.CreateTargetRef,
                 NewSite: new(Value, Parse(Port), _directory?.RootRef ?? ""));
         if (option.Kind == SiteChangeKind.Delete) return new(option.Kind, revision, option.SiteRef);
+        if (option.PortRef != null)
+            return new(option.Kind, revision, option.SiteRef, Changes:
+                [new(option.FieldRef!, SiteFieldKind.ServerName, Name: Value),
+                 new(option.PortRef, SiteFieldKind.ListenPort, Port: Parse(Port))]);
         var field = option.Field!.Value;
         return new(option.Kind, revision, option.SiteRef, Changes: [new(option.FieldRef!, field,
             Port: field == SiteFieldKind.ListenPort ? Parse(Value) : null,
@@ -198,10 +208,18 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
 
     private bool MatchesField(SiteChangeIntent intent, SiteChangePreview preview)
     {
-        if (intent.Changes is not [{ Kind: SiteFieldKind.ListenPort or SiteFieldKind.ServerName or SiteFieldKind.Certificate } change]) return true;
+        if (!intent.IsStaticUpdate()) return true;
         var site = _snapshot?.Items.SingleOrDefault(row => row.SiteRef == intent.SiteRef);
-        if (site == null || preview.Differences is not [{ Redacted: false } diff]
-            || diff.Field != change.Kind.ToString()) return false;
+        var changes = intent.Changes!;
+        if (site == null || preview.Differences.Count != changes.Count) return false;
+        for (var index = 0; index < changes.Count; index++)
+            if (!MatchesChange(site, changes[index], preview.Differences[index])) return false;
+        return true;
+    }
+
+    private static bool MatchesChange(WebServerSiteItem site, SiteFieldPatch change, SiteChangeDifference diff)
+    {
+        if (diff.Redacted || diff.Field != change.Kind.ToString()) return false;
         if (change.Kind == SiteFieldKind.Certificate)
             return site.Certificate is { } cert && cert.FieldRef == change.FieldRef && cert.Value == diff.Before &&
                 diff.After == change.CertificateSlot && diff.After != diff.Before;

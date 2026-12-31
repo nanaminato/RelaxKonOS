@@ -6,7 +6,7 @@ import org.json.JSONObject
 data class NginxObservation<T>(val coverage: String, val rows: List<T>)
 data class NginxInstance(val ref: String, val processState: String)
 data class NginxSite(val names: List<String?>, val listeners: List<String?>, val explicitTls: Boolean,
-    val targets: List<NginxFieldTarget> = emptyList())
+    val targets: List<NginxFieldTarget> = emptyList(), val allowNamePort: Boolean = false)
 enum class NginxField { ServerName, ListenPort, Certificate }
 data class NginxFieldTarget(val revision: String, val site: String, val field: String, val kind: NginxField, val before: String) {
     fun valid(value: String): Boolean = when (kind) {
@@ -23,7 +23,11 @@ data class NginxFieldTarget(val revision: String, val site: String, val field: S
             value.all { it in '0'..'9' } && value.toInt() in 1024..65535
     }
 }
-data class NginxFieldIntent(val instance: String, val target: NginxFieldTarget, val value: String) {
+data class NginxPortEdit(val target: NginxFieldTarget, val port: String) {
+    val after get() = target.before.substringBeforeLast(':') + ":" + port
+}
+data class NginxFieldIntent(val instance: String, val target: NginxFieldTarget, val value: String,
+    val portEdit: NginxPortEdit? = null) {
     val after get() = when (target.kind) {
         NginxField.ServerName, NginxField.Certificate -> value
         NginxField.ListenPort -> target.before.substringBeforeLast(':') + ":" + value
@@ -36,8 +40,15 @@ data class NginxFieldIntent(val instance: String, val target: NginxFieldTarget, 
             NginxField.Certificate -> change.put("kind", "certificate").put("certificateSlot", value)
             NginxField.ListenPort -> change.put("kind", "listenPort").put("port", value.toInt())
         }
+        val changes = org.json.JSONArray().put(change)
+        portEdit?.let { edit ->
+            require(target.kind == NginxField.ServerName && edit.target.kind == NginxField.ListenPort &&
+                edit.target.revision == target.revision && edit.target.site == target.site &&
+                edit.target.field != target.field && edit.target.valid(edit.port))
+            changes.put(JSONObject().put("fieldRef", edit.target.field).put("kind", "listenPort").put("port", edit.port.toInt()))
+        }
         return JsonBody().string("kind", "update").string("expectedRevision", target.revision)
-            .string("siteRef", target.site).raw("changes", org.json.JSONArray().put(change).toString())
+            .string("siteRef", target.site).raw("changes", changes.toString())
     }
     override fun toString() = "NginxFieldIntent"
 }
@@ -92,7 +103,14 @@ internal object NativeNginxWire {
         val id = (json.get("reviewId") as String).also { require(it.matches(Regex("nr_[a-f0-9]{80}"))) }
         val expiry = Instant.parse(json.get("expiresAtUtc") as String)
         require(expiry.epochSecond == id.substring(3, 19).toLong(16))
-        val change = json.rows("differences").single()
+        val differences = json.rows("differences")
+        require(differences.size == if (intent.portEdit == null) 1 else 2)
+        intent.portEdit?.let { edit ->
+            val listener = differences[1]
+            require(listener.get("field") == "ListenPort" && listener.get("redacted") == false &&
+                listener.get("before") == edit.target.before && listener.get("after") == edit.after)
+        }
+        val change = differences.first()
         require(change.get("field") == intent.target.kind.name && change.get("redacted") == false
             && change.get("before") == intent.target.before && change.get("after") == intent.after
             && json.get("expectedRevision") == intent.target.revision)
@@ -172,6 +190,10 @@ internal object NativeNginxWire {
             }
             offer("previewName", "names", NginxField.ServerName, names)
             offer("previewPort", "listeners", NginxField.ListenPort, listeners)
+            val joint = row.rows("actions").any {
+                it.get("action") == "previewNamePort" && it.get("availability") == "allowed"
+            }
+            require(!joint || targets.size == 2)
             val certificate = row.get("certificate")
             val offered = row.rows("actions").any {
                 it.get("action") == "previewCertificate" && it.get("availability") == "allowed"
@@ -185,7 +207,7 @@ internal object NativeNginxWire {
                 require(slot == "primary" || slot == "alternate")
                 targets += NginxFieldTarget(requireNotNull(revision), row.ref("siteRef", "ns_"), ref, NginxField.Certificate, slot)
             }
-            NginxSite(names, listeners, tls, targets)
+            NginxSite(names, listeners, tls, targets, joint)
         }
         require(rows.isEmpty() || coverage in setOf("complete", "partial"))
         return NginxObservation(coverage, rows)

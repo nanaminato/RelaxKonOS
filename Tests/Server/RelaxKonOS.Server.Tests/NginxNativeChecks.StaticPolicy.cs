@@ -7,7 +7,14 @@ internal static partial class NginxNativeChecks
 {
     internal static void StaticPolicy()
     {
-        var policy = new NginxStaticSitePolicy("one.test", "two.test", "fallback.test", "127.0.0.1", 8123, 8124, new string('a', 64));
+        var policy = new NginxStaticSitePolicy("one.test", "two.test", "fallback.test", "127.0.0.1", 8123, 8124, new string('a', 64), false);
+        try
+        {
+            NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(new { policy.First, policy.Second,
+                policy.DefaultHost, policy.Loopback, policy.Port, policy.AlternatePort, policy.ExecutableSha256 }));
+            throw new Exception("Missing joint publication consent accepted.");
+        }
+        catch (JsonException) { }
         var bytes = JsonSerializer.SerializeToUtf8Bytes(policy);
         var parsed = NginxStaticSitePolicy.Read(bytes);
         const string config = """
@@ -25,7 +32,7 @@ internal static partial class NginxNativeChecks
         try
         {
             NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(new { policy.First, policy.Second,
-                policy.DefaultHost, policy.Port, policy.AlternatePort, policy.ExecutableSha256 }));
+                policy.DefaultHost, policy.Port, policy.AlternatePort, policy.ExecutableSha256, policy.AllowNamePort }));
             throw new Exception("Missing loopback grant accepted.");
         }
         catch (JsonException) { }
@@ -64,7 +71,7 @@ internal static partial class NginxNativeChecks
         foreach (var invalid in new[]
         {
             policy with { Loopback = "[::1]" }, policy with { Loopback = "::" }, policy with { Loopback = "127.0.0.2" },
-            policy with { First = "TWO.TEST" }, policy with { Port = 80 }, policy with { AlternatePort = 8123 },
+            policy with { First = "TWO.TEST" }, policy with { AllowNamePort = true, AlternatePort = null }, policy with { Port = 80 }, policy with { AlternatePort = 8123 },
             policy with { ExecutableSha256 = "" }, policy with { DefaultHost = "fallback.test." }
         })
         {
@@ -74,12 +81,25 @@ internal static partial class NginxNativeChecks
         }
         var probes = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64), null);
         var grant = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes));
-        foreach (var kind in new[] { SiteFieldKind.ListenPort, SiteFieldKind.ServerName })
+        foreach (var kind in new[] { NginxStaticEdit.ListenPort, NginxStaticEdit.ServerName })
             TestAssert.Assert(grant.Checks(v6, selected6, kind).All(c => c.IPv6), "Unexpected IPv4 probe.");
         Console.WriteLine("PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.");
+        try { grant.Checks(parsed, selected, NginxStaticEdit.NameAndPort); throw new Exception("Joint change without consent."); }
+        catch (InvalidDataException) { }
+        foreach (var (rules, activeSite) in new[] { (parsed, selected), (v6, selected6) })
+        {
+            var matrix = grant.Checks(rules with { AllowNamePort = true }, activeSite, NginxStaticEdit.NameAndPort);
+            TestAssert.Assert(matrix.Length == 6 && matrix.Count(c => c.Control) == 4
+                && matrix.All(c => c.IPv6 == (rules.Loopback == "::1"))
+                && matrix.Single(c => c.Before.BodyHash == probes.SiteSha256) is { Host: "one.test", Port: 8123 }
+                && matrix.Single(c => c.After.BodyHash == probes.SiteSha256) is { Host: "two.test", Port: 8124 }
+                && matrix.Where(c => c.Control).All(c => c.Before.BodyHash == probes.ControlSha256 && c.After == c.Before),
+                "A joint publication must not expose the intermediate host or port.");
+        }
+        Console.WriteLine("PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.");
         foreach (var movePort in new[] { true, false })
         {
-            var checks = grant.Checks(parsed, selected, movePort ? SiteFieldKind.ListenPort : SiteFieldKind.ServerName);
+            var checks = grant.Checks(parsed, selected, movePort ? NginxStaticEdit.ListenPort : NginxStaticEdit.ServerName);
             var next = checks.Single(c => c.After.BodyHash == probes.SiteSha256);
             TestAssert.Assert(checks.Length == 6 && checks.Count(c => c.Control) == 4 &&
                 checks.All(c => !c.IPv6 && c.Path == "/relaxkonos-probe" && c.Before.Status == 200 && c.After.Status == 200) &&
@@ -109,7 +129,7 @@ internal static partial class NginxNativeChecks
         var consent = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes with { Tls = leaves }));
         foreach (var move in new[] { true, false })
         {
-            var checks = consent.Checks(policy, secured, move ? SiteFieldKind.ListenPort : SiteFieldKind.ServerName);
+            var checks = consent.Checks(policy, secured, move ? NginxStaticEdit.ListenPort : NginxStaticEdit.ServerName);
             TestAssert.Assert(checks.Length == 6 && checks.All(c =>
                 c.Before.CertificateHash == (c.Before.BodyHash == probes.SiteSha256 ? leaves.SiteSha256 : leaves.ControlSha256) &&
                 c.After.CertificateHash == (c.After.BodyHash == probes.SiteSha256 ? leaves.SiteSha256 : leaves.ControlSha256)),
@@ -126,16 +146,16 @@ internal static partial class NginxNativeChecks
                 pair.After == (primary ? "alternate" : "primary") &&
                 source.Replace(pair.OriginalChain, pair.ReplacementChain).Replace(pair.OriginalKey, pair.ReplacementKey)
                     == (primary ? alternate : tls), "Wrong chain/key pair selected.");
-            var matrix = rotation.Checks(policy, active, SiteFieldKind.Certificate);
+            var matrix = rotation.Checks(policy, active, NginxStaticEdit.Certificate);
             var target = matrix.Single(c => c.CertificateOnly);
             TestAssert.Assert(matrix.Length == 6 && matrix.Count(c => c.Control && c.Before == c.After) == 5 &&
                 target.Host == "one.test" && target.Port == 8123 && target.Before.BodyHash == target.After.BodyHash &&
                 target.Before.CertificateHash == (primary ? leaves.SiteSha256 : rotation.Tls.AlternateSha256) &&
                 target.After.CertificateHash == (primary ? rotation.Tls.AlternateSha256 : leaves.SiteSha256) &&
-                rotation.Checks(policy, active, SiteFieldKind.ListenPort).Single(c => c.After.BodyHash == probes.SiteSha256)
+                rotation.Checks(policy, active, NginxStaticEdit.ListenPort).Single(c => c.After.BodyHash == probes.SiteSha256)
                     .After == target.Before, "Wrong leaf during switch or subsequent port move.");
         }
-        try { consent.Checks(policy, secured, SiteFieldKind.Certificate); throw new Exception("Missing alternate accepted."); }
+        try { consent.Checks(policy, secured, NginxStaticEdit.Certificate); throw new Exception("Missing alternate accepted."); }
         catch (InvalidDataException) { }
         foreach (var mixed in new[] { alternate.Replace("alternate.key", "site.key"), tls.Replace("site.key", "alternate.key"),
             alternate.Replace("fallback.", "alternate.") })

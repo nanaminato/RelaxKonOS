@@ -45,8 +45,7 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
             presenter.Revision(instance, graph.Revision) != intent.ExpectedRevision)
             throw new InvalidOperationException("nginx.changed");
         var tls = grant.VerifiedTlsRevision != null;
-        if (tls && (grant.VerifiedTlsRevision != graph.Revision || intent.Kind != SiteChangeKind.Update ||
-            intent.Changes is not [{ Kind: SiteFieldKind.ServerName or SiteFieldKind.ListenPort or SiteFieldKind.Certificate }]))
+        if (tls && (grant.VerifiedTlsRevision != graph.Revision || !intent.IsStaticUpdate()))
             throw new UnauthorizedAccessException();
         var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: tls);
         if (projection.Outcome != ObservationOutcome.Complete) throw new InvalidOperationException("nginx.incomplete");
