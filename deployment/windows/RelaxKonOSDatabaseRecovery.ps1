@@ -63,6 +63,26 @@ namespace RelaxKonOS {
             if (file == null) throw new InvalidDataException("Missing removal document.");
             return new FileStream(file, FileAccess.Read);
         }
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+        static extern bool CreateDirectoryW(string path, IntPtr security);
+        public static void CreateWorkspace(string path) {
+            if (!CreateDirectoryW(path, IntPtr.Zero)) throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+        public static string WorkspaceStamp(SafeFileHandle file, bool directory) {
+            var info = new uint[13];
+            if (file.IsInvalid || !GetFileInformationByHandle(file, info) ||
+                (info[0] & 0x410) != (directory ? 0x10 : 0) || (!directory && info[10] != 1))
+                throw new InvalidDataException("Unverified coordinator entry.");
+            return String.Format("{0:x8}:{1:x8}{2:x8}", info[7], info[11], info[12]);
+        }
+        public static void RemoveEmptyWorkspace(string path, string stamp) {
+            using (var folder = CreateFileW(path, 0x10080u, 3, IntPtr.Zero, 3, 0x02200000u, IntPtr.Zero)) {
+                if (WorkspaceStamp(folder, true) != stamp) throw new InvalidDataException("Changed coordinator directory.");
+                uint remove = 1;
+                if (!SetFileInformationByHandle(folder, 4, ref remove, 4))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+            }
+        }
         public static void DeleteOnClose(FileStream stream) {
             // FileDispositionInfo on the already validated, delete-capable handle.
             uint remove = 1;
@@ -103,7 +123,10 @@ namespace RelaxKonOS {
                 return BitConverter.ToString(sha.Hash).Replace("-", "");
             }
         }
-        static string Digest(Stream stream) {
+        public static string CopyWorkspaceFile(FileStream source, FileStream output) {
+            return Copy(source, output, source.Length);
+        }
+        public static string Digest(Stream stream) {
             stream.Position = 0;
             return Copy(stream, Stream.Null, stream.Length);
         }

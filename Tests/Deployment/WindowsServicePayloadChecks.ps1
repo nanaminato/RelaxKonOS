@@ -422,7 +422,7 @@ try { Complete-Package @{ Kind = 'server'; Directory = $missingPackage } @{} } c
 Check $missingCheck 'Packaging must reject a Windows bundle missing the runtime verifier.'
 
 foreach ($file in @('deployment/bootstrap/Uninstall-RelaxKonOS.ps1', 'Tests/Deployment/WindowsStatelessAcceptance.ps1', 'deployment/windows/RelaxKonOSDeploymentVerification.ps1', 'deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1',
-    'deployment/windows/Install-RelaxKonOSServices.ps1', 'deployment/windows/RelaxKonOSPersonalRuntime.ps1', 'deployment/packaging/New-RelaxKonOSRelease.ps1')) {
+    'deployment/windows/RelaxKonOSUninstallWorkspace.ps1', 'deployment/windows/Install-RelaxKonOSServices.ps1', 'deployment/windows/RelaxKonOSPersonalRuntime.ps1', 'deployment/packaging/New-RelaxKonOSRelease.ps1')) {
     $null = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository $file), [ref]$tokens, [ref]$errors)
     Check ($errors.Count -eq 0) "$file parses."
 }

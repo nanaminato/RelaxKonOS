@@ -1493,6 +1493,44 @@ function Invoke-RemovalPlan($Process) {
     if ($failure) { throw $failure }
 }
 
+function Close-CoordinatorWorkspace($Owner) {
+    try {
+        $Owner.StandardInput.Close()
+        if (!$Owner.WaitForExit(60000) -or $Owner.ExitCode -ne 0) {
+            throw 'Uninstall coordinator workspace cleanup was not confirmed.'
+        }
+    } finally { $Owner.Dispose() }
+}
+function Start-CoordinatorWorkspace([string]$Workspace,[string]$Source,[string]$Scope) {
+    $scriptPath = Join-Path $PSScriptRoot '..\windows\RelaxKonOSUninstallWorkspace.ps1'
+    $hostName = if ($PSVersionTable.PSEdition -eq 'Desktop') { 'powershell.exe' } else { 'pwsh.exe' }
+    $owner = [Diagnostics.Process]::new()
+    $start = $owner.StartInfo
+    $start.FileName = Join-Path $PSHOME $hostName
+    $start.WorkingDirectory = [IO.Path]::GetDirectoryName($Workspace)
+    $start.Arguments = @('-NoProfile','-NonInteractive','-File',(Quote-Argument $scriptPath),
+        '-Mode',$Scope,'-Name',[IO.Path]::GetFileName($Workspace),'-Source',(Quote-Argument $Source)) -join ' '
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $running = $false
+    try {
+        $running = $owner.Start()
+        if (!$running) { throw 'Uninstall workspace process unavailable.' }
+        $owner.BeginErrorReadLine()
+        $ready = $owner.StandardOutput.ReadLineAsync()
+        if (!$ready.Wait(90000) -or !$ready.Result -or $ready.Result -cne ('ready ' + (Get-PhysicalDirectory $Workspace))) {
+            throw 'Unverified uninstall workspace.'
+        }
+        return $owner
+    } catch {
+        if ($running) { Close-CoordinatorWorkspace $owner } else { $owner.Dispose() }
+        throw
+    }
+}
+
 # Windows locks the executable and loaded libraries until exit. Run only the
 # release runtime and assemblies outside both trees, without host configuration.
 $revision = Get-RemovalRevision
@@ -1510,15 +1548,8 @@ foreach ($root in @($InstallRoot,$DataRoot)) {
 }
 $driver = [Diagnostics.Process]::new()
 $started = $false
-New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
-$workStamp = Get-PhysicalDirectory $work
+$workspaceOwner = Start-CoordinatorWorkspace $work $serverRoot $Mode
 try {
-    foreach ($file in [IO.Directory]::GetFiles($serverRoot)) {
-        $leaf = [IO.Path]::GetFileName($file)
-        if ($leaf -notlike '*.dll' -and $leaf -notin @('RelaxKonOS.Server.exe','RelaxKonOS.Server.deps.json','RelaxKonOS.Server.runtimeconfig.json')) { continue }
-        if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked coordinator file.' }
-        [IO.File]::Copy($file, (Join-Path $work $leaf), $false)
-    }
     $start = $driver.StartInfo
     $start.WorkingDirectory = $work
     $start.FileName = Join-Path $work 'RelaxKonOS.Server.exe'
@@ -1537,14 +1568,15 @@ try {
         try { Close-RemovalPublication } finally { Restore-Registrations }
     }
 } finally {
-    if ($started -and -not $driver.HasExited) {
-        $driver.StandardInput.Close()
-        if (-not $driver.WaitForExit(5000)) { $driver.Kill(); $driver.WaitForExit() }
+    try {
+        if ($started -and -not $driver.HasExited) {
+            $driver.StandardInput.Close()
+            if (-not $driver.WaitForExit(5000)) { $driver.Kill(); $driver.WaitForExit() }
+        }
+    } finally {
+        $driver.Dispose()
+        Close-CoordinatorWorkspace $workspaceOwner
     }
-    $driver.Dispose()
-    if ([IO.Path]::GetDirectoryName($work) -ne $parent -or [IO.Path]::GetFileName($work) -cnotmatch '^RelaxKonOS-Uninstall-[a-f0-9]{32}$' -or
-        (Get-PhysicalDirectory $work) -cne $workStamp) { throw 'Coordinator location changed.' }
-    Remove-PlatformEntry $work $parent
 }
 if ($RemoveData) { Write-Host $Text.dataRemoved -ForegroundColor Green }
 else { Write-Host $Text.dataKept -ForegroundColor Yellow }

@@ -132,6 +132,7 @@ function Complete-Package($Package, [hashtable] $Payload) {
         $required += @('deployment/windows/RelaxKonOSDeploymentVerification.ps1',
             'deployment/windows/RelaxKonOSModuleHostRuntime.ps1',
             'deployment/windows/RelaxKonOSDatabaseRecovery.ps1',
+            'deployment/windows/RelaxKonOSUninstallWorkspace.ps1',
             'deployment/windows/RelaxKonOSFileRoots.ps1',
             'payload/windows/server/module-host/RelaxKonOS.ServerModuleHost.exe')
     }

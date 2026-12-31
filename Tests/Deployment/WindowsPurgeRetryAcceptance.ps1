@@ -174,6 +174,15 @@ if ($VerifyInterruption) {
         $point.installer -cne (Get-FileHash $install).Hash -or $point.uninstaller -cne (Get-FileHash $uninstall).Hash) {
         throw 'Checkpoint or boot mismatch.'
     }
+    if (!$WaitForPowerCut) {
+        if ($point.workspace -cnotmatch '\ARelaxKonOS-Uninstall-[a-f0-9]{32}\z') { throw 'No workspace evidence.' }
+        $limit = [DateTime]::UtcNow.AddSeconds(60)
+        while ([IO.Directory]::GetFileSystemEntries($env:ProgramFiles,$point.workspace).Length) {
+            if ([DateTime]::UtcNow -ge $limit) { throw 'Interrupted coordinator workspace remains.' }
+            Start-Sleep -Milliseconds 250
+        }
+        "PASS WindowsSystem $InterruptAt coordinator workspace removed after bootstrap process exit"
+    }
     Assert-Interruption $InterruptAt $point.id
     Write-Output "PASS WindowsSystem $InterruptAt private single-link records, no unpublished files"
     if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $point.record) { throw 'Uninstall record changed.' }
@@ -198,7 +207,16 @@ if ($VerifyInterruption) {
         } catch {
             if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw }
         }
-        Assert-Interruption $InterruptAt $point.id
+        if (!$WaitForPowerCut) {
+        if ($point.workspace -cnotmatch '\ARelaxKonOS-Uninstall-[a-f0-9]{32}\z') { throw 'No workspace evidence.' }
+        $limit = [DateTime]::UtcNow.AddSeconds(60)
+        while ([IO.Directory]::GetFileSystemEntries($env:ProgramFiles,$point.workspace).Length) {
+            if ([DateTime]::UtcNow -ge $limit) { throw 'Interrupted coordinator workspace remains.' }
+            Start-Sleep -Milliseconds 250
+        }
+        "PASS WindowsSystem $InterruptAt coordinator workspace removed after bootstrap process exit"
+    }
+    Assert-Interruption $InterruptAt $point.id
         if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $point.record) { throw 'Rejected reinstall changed the record.' }
         Write-Output "PASS WindowsSystem Record interruption bootChanged=$rebooted, incomplete identity refused before installation, sole record unchanged"
         # Only remove the sole verified record of this fresh, disposable fixture.
@@ -361,6 +379,13 @@ if ($InterruptAt) {
         $junction = $global:purgeTestPoint.stage -in @('BeforeDetach','AfterDataDetach')
         if (!$snapshot -and !$junction -and $exact -ne $global:purgeTestRoot) { return }
         try {
+            if (!$workspaceOwner -or $workspaceOwner.HasExited -or $driver.HasExited -or
+                [IO.Path]::GetDirectoryName($work) -ine $env:ProgramFiles -or
+                [IO.Path]::GetFileName($work) -cnotmatch '\ARelaxKonOS-Uninstall-[a-f0-9]{32}\z' -or
+                !(Test-Path -LiteralPath (Join-Path $work 'RelaxKonOS.Server.exe') -PathType Leaf)) {
+                throw 'Missing active coordinator workspace.'
+            }
+            $global:purgeTestPoint.workspace = [IO.Path]::GetFileName($work)
             if ($junction) {
                 $committed = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode
                 if ($DataRoot -ne $global:purgeTestRoot -or !$committed -or $committed.installed -or
