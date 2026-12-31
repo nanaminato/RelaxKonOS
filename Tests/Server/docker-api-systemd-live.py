@@ -59,14 +59,16 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 if route == '/v1.47/images/json':
                     images_requested.set()
             if info:
+                delay_info = stall.is_set()
                 entered.set()
-                if stall.is_set():
+                if delay_info:
                     time.sleep(18)
             resource = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
                         and request.get('RequestUri', '').partition('?')[0] == list_path)
             if resource:
+                delay_list = list_stall.is_set()
                 list_entered.set()
-                if list_stall.is_set():
+                if delay_list:
                     time.sleep(18)
             version = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
                        and request.get('RequestUri') == '/v1.47/version')
@@ -208,6 +210,12 @@ with Plugin(plugin_socket, Latency) as listener:
             pending = pool.submit(api, 'docker/inventory', expected=503)
             assert entered.wait(5)
             probe()
+            if attempt == 0:
+                stall.clear()
+                assert api('docker/inventory')['resources']['summary']['outcome'] == 'complete'
+                verify(0)
+                stall.set()
+                check('concurrent complete inventory before stalled info timeout, API sequence still 0')
             assert not pending.done()
             pending.result(timeout=30)
         elapsed = time.monotonic() - started
@@ -241,6 +249,13 @@ with Plugin(plugin_socket, Latency) as listener:
             pending = pool.submit(api, 'docker/inventory')
             assert list_entered.wait(5) and entered.is_set()
             probe()
+            if attempt == 0:
+                list_stall.clear()
+                assert api('docker/inventory')['resources']['summary']['outcome'] == 'complete'
+                verify(0, inventory=True)
+                list_stall.set()
+                assert not pending.done()
+                check('concurrent complete inventory before stalled network list timeout, inventory sequence still 0')
             result = pending.result(timeout=30)
         elapsed = time.monotonic() - started
         outcome = result['resources']['summary']['outcome']
