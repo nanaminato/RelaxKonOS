@@ -43,6 +43,31 @@ try {
             [IO.File]::ReadAllText($main) -cne ($files[0] * 20000)) { throw 'Record failure left an unsafe snapshot.' }
     }
     Write-Output 'PASS Windows record write exception and rejected readback both retained originals without a snapshot'
+    # A successful record publication is not permission to discard a newer database set.
+    foreach ($member in @('relaxkonos.db','security-audit.db-journal','event-alerts.db-wal')) {
+        $target = Join-Path $server $member
+        $existed = [IO.File]::Exists($target)
+        $prior = if ($existed) { [IO.File]::ReadAllText($target) } else { '' }
+        $replacement = if ($existed) { 'X' + $prior.Substring(1) } else { 'new transaction' }
+        $record.purgeDatabaseSha256 = $null
+        Assert-Blocked {
+            Invoke-StoppedDatabaseRecovery $root windowsUser $record -CommitSnapshot {
+                param($Digest)
+                $record.purgeDatabaseSha256 = $Digest
+                [IO.File]::WriteAllText($target, $replacement)
+                return $true
+            }
+        }
+        if ((Get-FileHash -LiteralPath $snapshot).Hash -cne $record.purgeDatabaseSha256 -or
+            [IO.File]::ReadAllText($target) -cne $replacement) { throw 'Lost committed snapshot or late change.' }
+        Assert-Blocked { Restore-Set }
+        if ([IO.File]::ReadAllText($target) -cne $replacement) { throw 'Restore overwrote newer database member.' }
+        if ($existed) { [IO.File]::WriteAllText($target,$prior) } else { [IO.File]::Delete($target) }
+        Restore-Set
+        if ([IO.File]::Exists($snapshot)) { throw 'Unexpected recovered snapshot.' }
+        $record.purgeDatabaseSha256 = $null
+    }
+    Write-Output 'PASS Windows snapshot registration refused same-length main and journal drift and new WAL, preserved both versions until reconciliation'
     $lock = [IO.File]::Open($main, 'Open', 'Read', 'ReadWrite')
     try { Save-Set } finally { $lock.Dispose() }
     $digest = $record.purgeDatabaseSha256

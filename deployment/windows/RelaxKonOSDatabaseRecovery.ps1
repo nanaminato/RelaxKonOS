@@ -332,8 +332,12 @@ namespace RelaxKonOS {
             }
             // Only allow the caller to delete originals after reopening the
             // committed file by name and verifying its contents after close.
-            using (var committed = Read(path))
+            using (var committed = Read(path)) {
                 Require(committed != null && Digest(committed) == expected);
+                // Registration and its readback can take place after the last source read.
+                // Preserve the registered copy and any newer originals if they diverge.
+                Verify(server, binding, expected);
+            }
         }
         public static void Restore(string server, string path, string binding, string expected) {
             using (var source = Read(path)) {
