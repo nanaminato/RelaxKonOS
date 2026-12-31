@@ -314,10 +314,33 @@ DOCKER_ACCESS_SET=false
                 os.mkfifo(path)
                 self.assertEqual(self.bootstrap_probe().returncode, 65)
                 path.unlink()
-                path.write_bytes(b"x" * 65537)
+                # Both JSON and server.env tolerate trailing whitespace. Only
+                # the explicit byte limit should reject the extra byte.
+                path.write_bytes(saved.read_bytes().ljust(65536, b"\n"))
                 path.chmod(0o600)
+                self.assertEqual(self.bootstrap_probe().returncode, 0)
+                with path.open("ab") as stream:
+                    stream.write(b"\n")
                 self.assertEqual(self.bootstrap_probe().returncode, 65)
                 saved.replace(path)
+
+    def test_bootstrap_snapshot_rechecks_retained_identity_and_settings(self):
+        state = json.loads(self.record.read_bytes())
+        retained = self.data / "deployment/server.env"
+        retained.parent.mkdir(exist_ok=True)
+        retained.write_text(self.identity)
+        retained.chmod(0o600)
+        state.update(installed=False, purgeDatabase=None,
+                     retainedIdentitySha256=hashlib.sha256(retained.read_bytes()).hexdigest())
+        self.record.write_text(json.dumps(state))
+        result = self.bootstrap_probe("install")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "1/true/5000/false/restricted")
+        for command in ("sed -i s/restricted/full/g data/install-state.json", "echo >> data/deployment/server.env"):
+            with self.subTest(command=command):
+                result = self.bootstrap_probe("install", extra=command)
+                self.assertEqual(result.returncode, 65)
+        self.assertIn("Missing or changed retained identity.", result.stderr)
 
     def test_bootstrap_snapshot_only_repair_can_recreate_a_missing_link(self):
         link = self.program / "current"
