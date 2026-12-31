@@ -76,6 +76,7 @@ param(
     [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $GuardianTreeSha256,
     [switch] $ExerciseGuardianPending,
     [switch] $ExerciseGuardianHandoff,
+    [switch] $ExerciseGuardianStream,
     [switch] $ExerciseLatePurgeRefusal,
     [switch] $ExerciseSqlitePurgeOnly,
     [switch] $ExerciseTailscaleDisable,
@@ -146,9 +147,12 @@ if ($useHttps) {
     if ($PSVersionTable.PSVersion -lt [version]'7.5') { throw 'HTTPS checks require PowerShell 7.5 or later.' }
     . "$PSScriptRoot\WindowsCertificateFixtureClient.ps1"
 }
-$exerciseRecords = $ExerciseGitStorageOnly -or $certificateExercise -or $exerciseDeployment -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
+if ($ExerciseGuardianStream -and ($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'Mode','Bundle','ExerciseGuardianStream','ConfirmMachineChanges'
+})) { throw 'Use the dedicated WindowsSystem Guardian stream fixture.' }
+$exerciseRecords = $ExerciseGuardianStream -or $ExerciseGitStorageOnly -or $certificateExercise -or $exerciseDeployment -or $exerciseCompose -or $ExerciseProxyAndroidOnly -or $ExerciseTunnelAndroid -or $exerciseBackup -or $exerciseNginx -or $ExerciseBookmarkUninstallOnly -or $ExerciseProxyUninstallOnly -or $desktopRecords -or $ExerciseTunnelUninstallOnly
 $desktopFixture = Join-Path $PSScriptRoot 'desktop\RelaxKonOS.WindowPreviews.Tests.exe'
-if ($desktopRecords -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
+if (($desktopRecords -or $ExerciseGuardianStream) -and !(Test-Path -LiteralPath $desktopFixture -PathType Leaf)) { throw 'Missing desktop fixture.' }
 if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalRecords) -or $PSVersionTable.PSVersion.Major -lt 7 -or
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
@@ -234,9 +238,10 @@ $options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data;
 $receiptBase = if ($personal) { $env:LOCALAPPDATA } else { $env:ProgramData }
 $receiptRoot = Join-Path $receiptBase 'RelaxKonOS-Deployment'
 $existingAudit = Test-Path -LiteralPath $receiptRoot
+# The stream test does not read or clear component receipts. Leave existing operation history alone.
 if (($ExerciseComponentBatchOnly -or $ExerciseComponentRetryOnly -or $exerciseRecords) -and $existingAudit -and (
     ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-    [IO.Directory]::GetFileSystemEntries($receiptRoot).Length)) { throw 'Expected an empty, physical receipt directory.' }
+    (!$ExerciseGuardianStream -and [IO.Directory]::GetFileSystemEntries($receiptRoot).Length))) { throw 'Unexpected receipt directory.' }
 if ($ExerciseCleanupRetry -and (Test-Path -LiteralPath $receiptRoot)) {
     throw 'The cleanup retry requires a clean VM without existing external receipts.'
 }
@@ -744,6 +749,76 @@ function Read-GuardianScalar([string]$Relative, [string]$Sql) {
         $query.CommandText = $Sql
         return $query.ExecuteScalar()
     } finally { $db.Dispose() }
+}
+
+function Test-GuardianStream {
+    Assert-TestListener
+    Initialize-GuardianAcceptancePipe
+    $coreId = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+    $agentId = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+    $key = [guid]::NewGuid().ToString('D')
+    $directory = Join-Path $data 'guardian'
+    $flag = Join-Path $directory "$key.txt"
+    if (!$coreId -or !$agentId -or (Test-Path -LiteralPath $flag)) { throw 'Unexpected Guardian fixture.' }
+    # The same fixed definition prints one known line per launch.
+    $job = @{id=$key; name='Session revocation'; runAs='SYSTEM'; runAsIdentity='S-1-5-18'
+        executablePath=(Join-Path ([Environment]::SystemDirectory) 'findstr.exe')
+        arguments=@('/L','revocation',"$key.txt"); workingDirectory=$directory
+        maxRestartAttempts=0; enabledOnBoot=$false}
+    $client = $null
+    $created = $false
+    [IO.File]::WriteAllText($flag,"before-revocation`r`n")
+    try {
+        $null = Invoke-GuardianCheck @{command='upsert';definition=$job}
+        $created = $true
+        $null = Invoke-GuardianCheck @{command='start';workloadId=$key}
+        for ($n=0;$n -lt 50;$n++) {
+            $logs = (Invoke-GuardianCheck @{command='logs';workloadId=$key}).logs
+            if ($logs.message -ccontains 'before-revocation') { break }
+            Start-Sleep -Milliseconds 200
+        }
+        if ($n -eq 50) { throw 'Missing initial Guardian log.' }
+        Write-Output 'PASS Guardian captured first workload marker'
+        $start = [Diagnostics.ProcessStartInfo]::new($desktopFixture)
+        $start.WorkingDirectory = Split-Path -Parent $desktopFixture
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $start.RedirectStandardInput = $start.RedirectStandardOutput = $true
+        foreach ($value in '--guardian-windows-live',"$port",$key,$accountName) { $start.ArgumentList.Add($value) }
+        Assert-TestListener
+        $client = [Diagnostics.Process]::Start($start)
+        $client.StandardInput.WriteLine($secret)
+        $client.StandardInput.Close()
+        $revoked = $false
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while ($true) {
+            $read = $client.StandardOutput.ReadLineAsync()
+            $remaining = 150000 - [int]$timer.ElapsedMilliseconds
+            if ($remaining -le 0 -or !$read.Wait($remaining)) { throw 'Guardian client timeout.' }
+            if ($null -eq $read.Result) { break }
+            if ($read.Result -ceq 'READY revoked' -and !$revoked) {
+                $revoked = $true
+                [IO.File]::WriteAllText($flag,"after-revocation`r`n")
+                $null = Invoke-GuardianCheck @{command='start';workloadId=$key}
+            } elseif ($read.Result -cmatch '^(PASS |STOP Guardian client )') {
+                Write-Output $read.Result
+            }
+        }
+        if (!$client.WaitForExit(5000) -or $client.ExitCode -ne 0 -or !$revoked) { throw 'Guardian desktop check failed.' }
+        Assert-TestListener
+        if ((Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId -ne $coreId -or
+            (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId -ne $agentId) {
+            throw 'Service restarted during revocation.'
+        }
+        Write-Output 'PASS WindowsSystem original Core and Guardian processes survived single-session logout'
+    } finally {
+        if ($client) {
+            if (!$client.HasExited) { $client.Kill(); $client.WaitForExit() }
+            $client.Dispose()
+        }
+        if ($created) { $null = Invoke-GuardianCheck @{command='delete';workloadId=$key} }
+        Remove-Item -LiteralPath $flag
+    }
 }
 
 function Assert-GuardianPendingRefusal {
@@ -5494,6 +5569,18 @@ if ($exerciseRecords) {
                 -Credential $credential -LoadUserProfile -WorkingDirectory $env:SystemRoot -WindowStyle Hidden -Wait -PassThru
             $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($account.SID.Value)'"
             if (!$profile -or $profile.Special -or $profile.LocalPath -ne $profilePath) { throw 'Test identity missing.' }
+        }
+        if ($ExerciseGuardianStream) {
+            try {
+                Test-GuardianStream
+            } finally {
+                & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData
+                Assert-Removed
+                if (Test-Path -LiteralPath $data) { throw 'Guardian test data remains.' }
+                Remove-Item -LiteralPath $outside
+                Write-Output 'PASS WindowsSystem Guardian stream fixture purged'
+            }
+            return
         }
         if ($ExerciseGitStorageOnly) {
             Test-GitBuildStorage

@@ -33,9 +33,13 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 using WindowState = RelaxKonOS.Core.Windows.WindowState;
 using WindowRect = RelaxKonOS.Core.Primitives.Rect;
 
-if (args is ["--guardian-linux-live"])
+if (args is ["--guardian-linux-live"] or ["--guardian-windows-live", _, _, _])
 {
-    try { await GuardianLiveChecks.RunAsync(); }
+    try
+    {
+        if (args.Length == 1) await GuardianLiveChecks.RunAsync();
+        else await GuardianLiveChecks.RunWindowsAsync(int.Parse(args[1]), args[2], args[3]);
+    }
     catch (Exception error)
     {
         Console.WriteLine("STOP Guardian client " + error.GetType().Name);
