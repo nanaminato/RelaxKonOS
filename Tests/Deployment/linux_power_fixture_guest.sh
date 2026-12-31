@@ -156,6 +156,34 @@ check_orphan_store() {
     rmdir "$store/server" "$store"
     report 'PASS LinuxSystem bootstrap and services installer refused orphan WAL without publishing identity'
 }
+check_active_store() {
+    local action pid
+    pid=$(systemctl show relaxkonos-server.service -p MainPID --value)
+    [[ $pid =~ ^[1-9][0-9]*$ ]]
+    cp -p "$state" /run/active.json
+    python3 -I - "$state" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+path.write_bytes(b'{"ver\\u0073ion":"wrong",' + path.read_bytes()[1:])
+PY
+    sha256sum "$state" "$envfile" > active.sha
+    for action in upgrade repair rollback configure; do
+        if bash "$base/install-relaxkonos.sh" --non-interactive --mode system --action "$action" \
+            --expected-installation-id "$id" >/run/refused 2>&1; then exit 96; else [[ $? == 65 ]]; fi
+        grep -Fq 'Invalid installation record or active identity.' /run/refused
+        sha256sum -c active.sha
+        [[ $(systemctl show relaxkonos-server.service -p MainPID --value) == "$pid" ]]
+        curl -fsS http://127.0.0.1:5000/healthz >/dev/null
+    done
+    cp -p /run/active.json "$state"
+    rm -- "$program/current"
+    bash "$base/install-relaxkonos.sh" --non-interactive --mode system --action repair \
+        --expected-installation-id "$id" >/run/repaired 2>&1
+    [[ -L $program/current && $(identity "$envfile") == "$(cat "$original")" ]]
+    curl -fsS http://127.0.0.1:5000/healthz >/dev/null
+    verify_record
+    report 'PASS LinuxSystem duplicate record refused for four actions without restart, same identity repaired and healthy'
+}
 check_retained_store() {
     bash "$base/uninstall-relaxkonos.sh" --non-interactive --expected-installation-id "$id" >/run/retained 2>&1
     [[ ! -e $program && ! -e $envfile && $(identity "$store/deployment/server.env") == "$(cat "$original")" ]]
@@ -236,7 +264,7 @@ if [[ ! -e phase ]]; then
     identity "$envfile" > "$original"
     read -r id _ < "$original"
     report 'PASS LinuxSystem healthy, installation identity captured'
-    if [[ ! -e /mnt/cut.id ]]; then check_retained_store; fi
+    if [[ ! -e /mnt/cut.id ]]; then check_active_store; check_retained_store; fi
     remove_at database "$id"
 fi
 [[ $(cat previous) != "$(cat /proc/sys/kernel/random/boot_id)" && ! -e $program && ! -e $store/server ]]

@@ -215,6 +215,7 @@ def main():
                             ["begin installed LinuxSystem release",
                              "PASS LinuxSystem bootstrap and services installer refused orphan WAL without publishing identity",
                              "PASS LinuxSystem healthy, installation identity captured",
+                             "PASS LinuxSystem duplicate record refused for four actions without restart, same identity repaired and healthy",
                              "PASS LinuxSystem changed root refused, three databases unchanged, retained identity and custom Git root recovered"],
                             ["PASS new boot after database removal, original identity and staged copy present",
                              "PASS healthy reinstall recovered original installation, signing identity and registered custom root with SQLite quick_check"],
