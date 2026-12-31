@@ -313,12 +313,20 @@ internal static class DeploymentRemovalChecks
             Check(bound == roots && !selection.MatchesRoots(new(server, server)));
             var started = false;
             var catalogFile = Path.Combine(root, "catalog.json");
+            var operations = Path.Combine(root, "operations.json");
+            var bytes = File.ReadAllBytes(operations);
+            var drifted = false;
             byte[]? publishedDecision = null;
             bool Commit(bool allowed) => Bind() && ApplicationDeploymentCatalogStore.CommitUninstall(bound!, selection, scope,
                 () => allowed, () => started = true, () =>
                 {
-                    if (interrupt) throw new OperationCanceledException();
                     publishedDecision = File.ReadAllBytes(catalogFile);
+                    if (interrupt && !custom) throw new OperationCanceledException();
+                    if (interrupt)
+                    {
+                        File.AppendAllText(operations, " ");
+                        drifted = true;
+                    }
                 });
             Check(!Commit(false) && !started);
             if (separate)
@@ -343,14 +351,21 @@ internal static class DeploymentRemovalChecks
                 File.Delete(marker);
                 Check(Bind() && !File.Exists(Path.Combine(roots.Catalog, "secrets.json")));
             }
-            var operations = Path.Combine(root, "operations.json");
-            var bytes = File.ReadAllBytes(operations);
             File.AppendAllText(operations, " ");
             Check(!Commit(true) && !started);
             File.WriteAllBytes(operations, bytes);
             Check(selection.MatchesRoots(roots));
+            var initialSecrets = File.ReadAllBytes(secretFile);
             try { Check(Commit(true) && !interrupt); }
-            catch (OperationCanceledException) when (interrupt)
+            catch (OperationCanceledException) when (interrupt && !custom) { }
+            catch (InvalidDataException) when (drifted)
+            {
+                Check(File.ReadAllBytes(catalogFile).SequenceEqual(publishedDecision!) &&
+                    File.ReadAllBytes(secretFile).SequenceEqual(initialSecrets));
+                File.WriteAllBytes(operations, bytes);
+            }
+            Check(drifted == (interrupt && custom));
+            if (interrupt)
             {
                 var blocked = new ApplicationDeploymentCatalogStore(home, options);
                 _ = new ApplicationDeploymentSecretStore(home, options, new EphemeralDataProtectionProvider(), blocked);
@@ -405,6 +420,17 @@ internal static class DeploymentRemovalChecks
                     && renamed.Identify(secretFile) == identity);
             }
 
+            // A catalog already loaded by Core must not authorize a later disk change.
+            var staleCatalog = new ApplicationDeploymentCatalogStore(home, options);
+            File.AppendAllText(catalogFile, " ");
+            var drift = File.ReadAllBytes(catalogFile);
+            _ = new ApplicationDeploymentSecretStore(home, options, keys, staleCatalog);
+            Reject(() => staleCatalog.RemovalReceipt(id, review.PlanId, scope));
+            Check(File.ReadAllBytes(catalogFile).SequenceEqual(drift)
+                && File.ReadAllBytes(secretFile).SequenceEqual(ciphertext)
+                && renamed.Identify(secretFile) == identity);
+            File.WriteAllBytes(catalogFile, pending);
+
             var originalOperations = operations + ".original";
             File.Move(operations, originalOperations);
             RefusePending();
@@ -444,6 +470,7 @@ internal static class DeploymentRemovalChecks
             if (interrupt) RetainedVolumeChecks.Retire(reopened, store,
                 reopened.RemovalReceipt(id, review.PlanId, scope)!, scope, () => new(home, options));
         }
+        Console.WriteLine("PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.");
         Console.WriteLine("PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.");
         Console.WriteLine("PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.");
         Console.WriteLine("PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.");
