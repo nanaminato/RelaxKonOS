@@ -1,0 +1,50 @@
+PASS desktop verified host, port and certificate 2d3d1e80-99c4-4dd3-a895-16a6dab1b24b 137c3240-4fd0-4ad6-a218-73f172174415
+PASS both desktop approvals denied before Android altered the configuration
+PASS Android PAM, both desktop receipts, Compose certificate and joint name and port restore
+PASS desktop observed 10.87.3.1, restored host and port, both receipts, unexpired joint and certificate reviews denied on unchanged revision, logout invalidated access
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS stopped and running discovery, two unregistered sites, real virtual host routing
+PASS link escape refused, partial coverage, external edits seen before runtime reload
+PASS external systemd reload, same master, new login rejects previous reference and discovers sites
+PASS managed publication review, ACL tamper rejection, retired routes, HTTP probe and replay refusal
+PASS external edit retained, no writable revision on drift, updated publication withdrawn without removing site data
+PASS private veth pair and separate client network, no host interface
+PASS missing, wildcard, mapped and mismatched listener policies refused
+PASS unassigned private address rejected even with matching stopped configuration
+PASS no host policy and stale reviewed revision both refuse writes
+PASS stopped atomic publication, mode 0640, exact diff, idempotent replay
+PASS failed control evidence prevents exchange, live reboot-free reload verifies three Host routes
+PASS port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy
+PASS peer HTTP original.example.test:18084, six independent routes and payload digests
+PASS live address loss denied, same operation still denied after address restored
+PASS extra loopback listener and replay rejected for 10.87.3.1
+PASS peer HTTP changed.example.test:18085, six independent routes and payload digests
+PASS peer HTTP original.example.test:18084, six independent routes and payload digests
+PASS joint name and port opt-in, both directions, six routes and exact configuration
+PASS live listener changed and returned, exact bytes, stable master, six routes and replay checked
+PASS PAM relogin, Core and Helper restart, encrypted receipt replay and unchanged master
+PASS missing key reports unconfirmed without silently creating a replacement
+PASS peer HTTP original.example.test:18084, six independent routes and payload digests
+PASS HTTP joint response failure restored both fields, six routes and exact replay
+PASS incorrect response after live port change caused exact restoration, verified traffic and no duplicate reload
+PASS joint stopped diskVerified 8f087b40-44f0-4070-bfc4-1d261d3ab78a, exact bytes, mode, replay, no reload or probe
+PASS joint stopped diskVerified f8ee3bff-58c5-43de-ba55-b5167e35c43e, exact bytes, mode, replay, no reload or probe
+PASS TLS requires explicit policy, matching SAN, leaf, protected key and original file identity
+PASS joint stopped diskVerified b74c9ca3-5be9-4b15-91bf-433c98700a29, exact bytes, mode, replay, no reload or probe
+PASS joint stopped diskVerified 57bebd2b-e762-4509-a1e3-622b4977fba6, exact bytes, mode, replay, no reload or probe
+PASS TLS stopped and running rename, same-body wrong live certificate blocked before exchange
+PASS peer HTTPS original.example.test:18084, six independent routes and payload digests
+PASS HTTPS joint response failure restored both fields, six SNI routes and exact replay
+PASS TLS response mismatch after reload restored the original listener and six SNI routes
+PASS peer HTTPS changed.example.test:18085, six independent routes and payload digests
+PASS HTTPS joint cb544573-df54-41e0-8fd1-0c6aaa25362a, six SNI fingerprints and bodies, exact bytes and replay
+PASS peer HTTPS original.example.test:18084, six independent routes and payload digests
+PASS HTTPS joint bbc61cb8-d6b1-4b56-8b56-3854a9b81936, six SNI fingerprints and bodies, exact bytes and replay
+PASS HTTPS both port changes preserved TLS directives, same master, six SNI leaf and body checks, replay
+PASS peer HTTPS changed.example.test:18085, six independent routes and payload digests
+PASS client handoff: exact bytes, stable master and six TLS routes, changed.example.test on 10.87.3.1:18085
+PASS peer HTTPS original.example.test:18084, six independent routes and payload digests
+PASS client handoff: exact bytes, stable master and six TLS routes, original.example.test on 10.87.3.1:18084
+PASS peer HTTPS original.example.test:18084, six independent routes and payload digests
+PASS client handoff: exact bytes, stable master and six TLS routes, original.example.test on 10.87.3.1:18084
+PASS systemd nginx acceptance
