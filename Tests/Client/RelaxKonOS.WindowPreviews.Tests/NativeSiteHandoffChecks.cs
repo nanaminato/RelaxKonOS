@@ -41,7 +41,8 @@ internal static class NativeSiteHandoffChecks
                 phase = "Windows firewall TLS handoff";
                 return await FirewallHandoffChecks.WindowsAsync(uri, guarded, ct);
             }
-            var pinnedAlert = scenario == "--docker-alert-handoff" && uri.Scheme == "https";
+            var dockerAlert = scenario is "--docker-alert-handoff" or "--docker-ping-handoff";
+            var pinnedAlert = dockerAlert && uri.Scheme == "https";
             if ((!pinnedAlert && uri.Scheme != "http") || uri.Host != "127.0.0.1" || uri.Port < 1024 ||
                 uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.PathAndQuery != "/"
                 || !Console.IsInputRedirected) return 64;
@@ -91,7 +92,7 @@ internal static class NativeSiteHandoffChecks
             phase = "login";
             var gitBuild = scenario == "--git-build-live";
             var database = scenario == "--database-live";
-            var docker = scenario is "--docker-live-resolution" or "--docker-alert-handoff";
+            var docker = dockerAlert || scenario == "--docker-live-resolution";
             var subscription = scenario is "--subscription-live-handoff" or "--profile-live-handoff";
             var smb = scenario is "--smb-live-handoff" or "--smb-removal-live-handoff";
             var firewall = scenario is "--firewall-live-handoff" or "--firewall-incoming-live-handoff" or "--firewall-outgoing-live-handoff" or "--firewall-incoming-reject-live-handoff" or "--firewall-outgoing-reject-live-handoff";
@@ -111,10 +112,12 @@ internal static class NativeSiteHandoffChecks
                 phase = "database observation";
                 return await DatabaseLiveChecks.RunAsync(http, session, language, ct);
             }
-            if (scenario == "--docker-alert-handoff")
+            if (dockerAlert)
             {
-                phase = "docker network alert";
-                const string type = "docker.network_inspect_timeout";
+                var ping = scenario == "--docker-ping-handoff";
+                phase = ping ? "docker ping alert" : "docker network alert";
+                var type = ping ? "docker.ping_timeout" : "docker.network_inspect_timeout";
+                var recovery = ping ? "docker.ping_recovered" : "docker.network_inspect_recovered";
                 var alertMemory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"alerts-{Guid.NewGuid():N}.json"));
                 var connection = alertMemory.Capture(session);
                 var alerts = new RemoteEventAlertClient(http, session);
@@ -129,7 +132,7 @@ internal static class NativeSiteHandoffChecks
                 var resolved = await Incident();
                 if (resolved.AlertId != open.AlertId || resolved.LastEventId == open.LastEventId ||
                     resolved.OccurrenceCount != 1 || resolved.Status != OperationalAlertStatus.Resolved ||
-                    resolved.AcknowledgedAt == null || resolved.ProblemCode != "docker.network_inspect_recovered" ||
+                    resolved.AcknowledgedAt == null || resolved.ProblemCode != recovery ||
                     (await alerts.SummaryAsync(connection, ct)) is not { OpenCount: 0, AcknowledgedCount: 0 }) return 83;
                 Console.WriteLine($"PASS desktop observed Android acknowledgement and Core recovery {open.AlertId:D}");
                 return 0;

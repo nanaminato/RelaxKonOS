@@ -162,6 +162,15 @@ class AlertRecoveryFlowTest {
         assertEquals(0, writes)
     }
 
+    @Test fun dockerPingTimeoutIsDistinctFromEngineInfo() {
+        current = current.copy(type = "docker.ping_timeout", problemCode = "docker.ping_timeout", targetKind = "dockerOverview")
+        show()
+        rule.onNodeWithText(text(R.string.alert_docker_api_timeout)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.alert_docker_ping_timeout)).performScrollTo().assertIsDisplayed().performClick()
+        rule.onNodeWithText(text(R.string.event_center_resolve)).performScrollTo().assertIsDisplayed().assertIsEnabled()
+        assertEquals(0, writes)
+    }
+
     @Test fun dockerNetworkInspectTimeoutIsDistinctFromListTimeout() {
         current = current.copy(type = "docker.network_inspect_timeout", problemCode = "docker.network_inspect_timeout", targetKind = "dockerOverview")
         show()

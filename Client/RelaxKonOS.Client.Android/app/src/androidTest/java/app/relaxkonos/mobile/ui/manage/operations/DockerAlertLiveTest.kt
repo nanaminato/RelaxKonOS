@@ -37,7 +37,9 @@ class DockerAlertLiveTest {
                 session.state.value as SessionState.Active
             }
         } finally { password.fill('\u0000') }
-        val type = "docker.network_inspect_timeout"
+        val ping = args.getString("dockerPing") == "true"
+        val type = if (ping) "docker.ping_timeout" else "docker.network_inspect_timeout"
+        val recovery = if (ping) "docker.ping_recovered" else "docker.network_inspect_recovered"
         runBlocking {
             try {
                 suspend fun history() = (alerts.events(owner, query = EventQuery(source = EventSourceFilter.Docker,
@@ -59,7 +61,7 @@ class DockerAlertLiveTest {
                             check(detail.alert.occurrenceCount == 1 && detail.alert.type == type)
                             check(detail.actions.count { it.kind == "acknowledged" } == 1)
                             check(detail.events.size == 2 && history().map { it.id }.toSet() == detail.events.map { it.id }.toSet())
-                            check(detail.events.single { it.id != timeout.id }.problemCode == "docker.network_inspect_recovered")
+                            check(detail.events.single { it.id != timeout.id }.problemCode == recovery)
                             break
                         }
                         check(detail.alert.status == "acknowledged")

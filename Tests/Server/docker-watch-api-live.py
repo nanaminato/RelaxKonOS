@@ -11,7 +11,6 @@ env.update(EventAlerts__DockerApiProbeEnabled='true', EventAlerts__DockerInvento
            EventAlerts__DockerVersionProbeEnabled='false' if mobile else 'true')
 ping_test = Path('/opt/docker-ping-systemd-live.py')
 if ping_test.is_file():
-    assert not mobile
     env.update(EventAlerts__DockerPingProbeEnabled='true', EventAlerts__DockerNetworkInspectProbeEnabled='false',
                EventAlerts__DockerVersionProbeEnabled='false')
 if mobile or ping_test.is_file():
@@ -46,6 +45,42 @@ def expect_offline(info, inventory, network=1):
         time.sleep(.4)
 
 
+def verify_mobile(source, event_type, blocked):
+    import runpy
+    verify_clients = runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients']
+
+    def read_incident():
+        with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
+            row, = db.execute("SELECT alert_id,occurrence_count,status FROM operational_alerts "
+                              "WHERE type=?", (event_type,))
+            actions = db.execute("SELECT kind FROM alert_actions WHERE alert_id=?", (row[0],)).fetchall()
+            return row, actions
+
+    (incident, count, state), actions = read_incident()
+    assert count == 1 and state == 0 and actions == []
+    def final_check(_):
+        assert read_incident() == ((incident, 1, 2), [('acknowledged',)])
+        assert checkpoint(source) == 2 and checkpoint() is None
+        assert not entered.is_set() and not list_entered.is_set()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        login = password + '\n' + tablet_pin if tablet_tls else password
+        pending = pool.submit(verify_clients, login, final_check, android_only=True)
+        until = time.monotonic() + 90
+        while read_incident()[0][2] == 0:
+            if pending.done():
+                pending.result()
+                raise AssertionError('missing Android acknowledgement')
+            assert time.monotonic() < until
+            time.sleep(.2)
+        assert read_incident() == ((incident, 1, 1), [('acknowledged',)])
+        assert checkpoint(source) == 1
+        check('Android acknowledgement committed once while the Engine request was denied')
+        blocked.clear()
+        pending.result(timeout=60)
+    check('one persisted Android acknowledgement and automatic Core recovery ' + incident)
+
+
 if ping_test.is_file():
     exec(compile(ping_test.read_bytes(), ping_test.name, 'exec'))
 
@@ -71,8 +106,6 @@ assert checkpoint('docker-version') is None and not version_entered.is_set()
 check('Core down, no Docker socket permission, enabled probes inconclusive')
 os.chmod('/run/docker.sock', 0o660)
 if mobile:
-    import runpy
-    verify_clients = runpy.run_path('/opt/nginx_client_handoff.py')['verify_clients']
     expect_offline(None, None, 0)
     inspect_stall.set()
     expect_offline(None, None, 1)
@@ -83,36 +116,7 @@ if mobile:
     stop()
     processes = start(login=False)
 
-    def read_incident():
-        with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
-            row, = db.execute("SELECT alert_id,occurrence_count,status FROM operational_alerts "
-                              "WHERE type='docker.network_inspect_timeout'")
-            actions = db.execute("SELECT kind FROM alert_actions WHERE alert_id=?", (row[0],)).fetchall()
-            return row, actions
-
-    (incident, count, state), actions = read_incident()
-    assert count == 1 and state == 0 and actions == []
-    def final_check(_):
-        assert read_incident() == ((incident, 1, 2), [('acknowledged',)])
-        assert checkpoint('docker-network-inspect') == 2 and checkpoint() is None
-        assert not entered.is_set() and not list_entered.is_set()
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        login = password + '\n' + tablet_pin if tablet_tls else password
-        pending = pool.submit(verify_clients, login, final_check, android_only=True)
-        until = time.monotonic() + 90
-        while read_incident()[0][2] == 0:
-            if pending.done():
-                pending.result()
-                raise AssertionError('missing Android acknowledgement')
-            assert time.monotonic() < until
-            time.sleep(.2)
-        assert read_incident() == ((incident, 1, 1), [('acknowledged',)])
-        assert checkpoint('docker-network-inspect') == 1
-        check('Android acknowledgement committed once while network inspection was denied')
-        inspect_error.clear()
-        pending.result(timeout=60)
-    check('one persisted Android acknowledgement and automatic Core recovery ' + incident)
+    verify_mobile('docker-network-inspect', 'docker.network_inspect_timeout', inspect_error)
     unit('stop')
     stop()
     check('systemd docker acceptance')
