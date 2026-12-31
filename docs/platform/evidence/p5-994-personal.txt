@@ -1,0 +1,10 @@
+PASS windowsUser acceptance host Core 7.6.11
+PASS windowsUser retain healthy original identity, two exact Helper roots including Unicode
+PASS windowsUser retain removed runtime, Helper, startup and coordinator workspace
+PASS windowsUser retain installed engine removal, terminal event and independent journal query matched disk
+PASS windowsUser retain invalid and opposite policies rejected, identical replay and independent query
+PASS windowsUser delete healthy original identity, two exact Helper roots including Unicode
+PASS windowsUser delete removed runtime, Helper, startup and coordinator workspace
+PASS windowsUser delete installed engine removal, terminal event and independent journal query matched disk
+PASS windowsUser delete invalid and opposite policies rejected, identical replay and independent query
+PASS personal launcher test finished

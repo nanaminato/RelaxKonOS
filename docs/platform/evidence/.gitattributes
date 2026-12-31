@@ -1388,3 +1388,7 @@ p5-993-purge.txt -text whitespace=cr-at-eol
 p5-993-local.txt -text whitespace=cr-at-eol
 p5-993-detach.txt -text whitespace=cr-at-eol
 p5-993-launcher.txt -text whitespace=cr-at-eol
+p5-994-local.txt -text whitespace=cr-at-eol
+p5-994-purge.txt -text whitespace=cr-at-eol
+p5-994-transition.txt -text whitespace=cr-at-eol
+p5-994-personal.txt -text whitespace=cr-at-eol
