@@ -131,15 +131,7 @@ function New-InstallationId {
 function Get-InstallStatePath { return (Join-Path $DataRoot 'install-state.json') }
 
 function Read-InstallState {
-    $path = Get-InstallStatePath
-    if (-not (Test-Path -LiteralPath $path)) { return $null }
-    try {
-        if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw [IO.InvalidDataException]::new() }
-        $state = [IO.File]::ReadAllText($path) | ConvertFrom-Json
-        if ($state.installed -isnot [bool] -or $state.installationId -isnot [string] -or
-            $state.installationId -cnotmatch '\Arki-[0-9a-f]{32}\z') { throw [IO.InvalidDataException]::new() }
-        return $state
-    } catch { throw 'Invalid installation record. Inspect retained data before reinstalling.' }
+    return Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode
 }
 
 # The final data cleanup can stop between deletion of the protected identity
@@ -151,6 +143,7 @@ function Open-RetainedIdentity($State) {
     if ($null -eq $State) {
         if (Test-Path -LiteralPath $copy -ErrorAction Stop) { throw 'Database copy has no installation record.' }
         if (Test-Path -LiteralPath $path) { throw 'Retained identity has no installation record.' }
+        Assert-NewServerStore $DataRoot
         return $null
     }
     $file = $null
@@ -165,13 +158,10 @@ function Open-RetainedIdentity($State) {
         foreach ($item in @($DataRoot, $directory, $path)) {
             if ([IO.File]::GetAttributes($item) -band [IO.FileAttributes]::ReparsePoint) { throw [IO.InvalidDataException]::new() }
         }
-        $file = [IO.File]::Open($path, 'Open', 'Read', 'Read')
+        $file = [RelaxKonOS.StoppedDatabases]::OpenDocument($path)
+        if (!$file) { throw [IO.InvalidDataException]::new() }
         if ((Get-FileHash -InputStream $file -Algorithm SHA256).Hash -cne $State.retainedIdentitySha256) { throw [IO.InvalidDataException]::new() }
-        $settings = [IO.File]::ReadAllText($path) | ConvertFrom-Json
-        if ($settings.Jwt.Secret -isnot [string] -or $settings.Jwt.Secret.Length -lt 32 -or
-            $settings.Observability.InstanceId -isnot [string] -or [guid]$settings.Observability.InstanceId -eq [guid]::Empty -or
-            $settings.Observability.AuditHmacKey -isnot [string] -or
-            [Convert]::FromBase64String($settings.Observability.AuditHmacKey).Length -lt 32) { throw [IO.InvalidDataException]::new() }
+        $null = Read-HostIdentityDocument $file
         return $file
     } catch {
         if ($file) { $file.Dispose() }
@@ -780,6 +770,12 @@ try {
             if ((Read-Host $M.confirm) -match '^(n|no)$') { return }
         }
         if ($Action -eq 'install') {
+            # Release verification and interactive prompts can outlive the original check.
+            $currentRecord = Read-InstallState
+            if (($currentRecord | ConvertTo-Json -Depth 8 -Compress) -cne ($existingState | ConvertTo-Json -Depth 8 -Compress)) {
+                throw 'Installation record changed during release verification.'
+            }
+            if (!$currentRecord) { Assert-NewServerStore $DataRoot }
             $reattach = $false
             if ($Mode -eq 'windowsSystem') {
                 $handoffFile = Join-Path $DataRoot 'guardian\handoff.json'

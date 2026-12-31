@@ -43,7 +43,7 @@ try {
     }
     $digest = Save-RetainedIdentity
     $statePath = Join-Path $DataRoot 'install-state.json'
-    $retained = [ordered]@{ installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest; purgeDatabaseSha256=$null
+    $retained = [ordered]@{ schemaVersion=1; installRoot=$InstallRoot; dataRoot=$DataRoot; installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest; purgeDatabaseSha256=$null
         installationId='rki-0123456789abcdef0123456789abcdef' }
     $recovery = Join-Path $DataRoot 'deployment\.purge-sqlite'
     [IO.File]::WriteAllText($statePath,'fixture')
@@ -116,12 +116,9 @@ try {
     if (Test-Path -LiteralPath $InstallRoot) { throw 'Program files survived uninstall.' }
     if ([IO.File]::ReadAllText((Join-Path $serverData 'relaxkonos.db')) -ne 'retained-database') { throw 'Uninstall traversed the persistent data junction.' }
     $serverHostConfig = Join-Path $fixtureRoot 'new-release/appsettings.host.json'
-    $source = [IO.File]::ReadAllText((Join-Path $repository 'deployment/windows/Install-RelaxKonOSServices.ps1')).Replace("`r`n", "`n")
-    $start = $source.IndexOf('$jwtSecret = $null')
-    $end = $source.IndexOf("`nif ([string]::IsNullOrWhiteSpace(`$jwtSecret))", $start)
-    if ($start -lt 0 -or $end -lt 0) { throw 'Install identity block was not found.' }
-    Invoke-Expression $source.Substring($start, $end - $start)
-    if ($jwtSecret -ne $secret -or $observabilityInstanceId -ne $instance -or $observabilityAuditHmacKey -ne $auditKey) {
+    $restored = Read-ServerIdentity $DataRoot $serverHostConfig $InstallRoot $Mode
+    if ($restored.Jwt.Secret -ne $secret -or $restored.Observability.InstanceId -ne $instance -or
+        $restored.Observability.AuditHmacKey -ne $auditKey) {
         throw 'Reinstall lost retained JWT/audit identity.'
     }
     Write-Output 'PASS: Windows payload removal preserves junction data and reinstall identity.'

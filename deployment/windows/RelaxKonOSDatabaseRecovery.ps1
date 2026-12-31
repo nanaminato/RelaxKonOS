@@ -29,12 +29,13 @@ namespace RelaxKonOS {
         }
         // OPEN_REPARSE_POINT, deny replacement and hold each directory handle
         // through publication. Never follow a final link or accept a hard link.
-        static SafeFileHandle Open(string path, bool directory, bool replacing = false) {
+        static SafeFileHandle Open(string path, bool directory, bool replacing = false, bool optional = false) {
             var handle = CreateFileW(path, directory ? 0x80u : (replacing ? 0x80010000u : 0x80000000u),
                 directory ? 3u : 1u, IntPtr.Zero, 3, directory ? 0x02200000u : 0x00200000u, IntPtr.Zero);
             if (handle.IsInvalid) {
                 int error = Marshal.GetLastWin32Error();
                 handle.Dispose();
+                if ((error == 2 || error == 3) && optional) return null;
                 if (error == 2 && !directory) return null;
                 throw new Win32Exception(error);
             }
@@ -52,6 +53,30 @@ namespace RelaxKonOS {
         static FileStream Read(string path) {
             var handle = Open(path, false);
             return handle == null ? null : new FileStream(handle, FileAccess.Read);
+        }
+        public static FileStream OpenDocument(string path) {
+            var file = Open(path, false, false, true);
+            return file == null ? null : new FileStream(file, FileAccess.Read);
+        }
+        public static void RequireEmptyStore(string root) {
+            using (var parent = Open(root, true, false, true)) {
+                if (parent == null) return;
+                using (var state = Read(Path.Combine(root, "install-state.json"))) Require(state == null);
+                string deployment = Path.Combine(root, "deployment");
+                using (var folder = Open(deployment, true, false, true)) {
+                    if (folder != null) {
+                        using (var keys = Read(Path.Combine(deployment, "appsettings.host.json"))) Require(keys == null);
+                        using (var snapshot = Read(Path.Combine(deployment, ".purge-sqlite"))) Require(snapshot == null);
+                    }
+                }
+                string server = Path.Combine(root, "server");
+                using (var folder = Open(server, true, false, true)) {
+                    if (folder != null) {
+                        using (var entries = Directory.EnumerateFileSystemEntries(server).GetEnumerator())
+                            Require(!entries.MoveNext());
+                    }
+                }
+            }
         }
         static string Copy(Stream source, Stream output, long size) {
             var buffer = new byte[131072];
@@ -276,6 +301,102 @@ namespace RelaxKonOS {
 '@
 }
 
+
+# Distinguish a new store from an installation whose record or private keys
+# disappeared. Do not create a new signing identity over auxiliary databases.
+function Assert-NewServerStore([string]$Root) {
+    try { [RelaxKonOS.StoppedDatabases]::RequireEmptyStore($Root) }
+    catch { throw 'Unclaimed server data. Restore the original installation record and identity before installing.' }
+}
+
+function Read-InstallationDocument([IO.FileStream]$Stream) {
+    # ConvertFrom-Json can collapse duplicate names. Check decoded keys before
+    # using any of them to select an identity, mode or directory.
+    $Stream.Position = 0
+    $reader = [IO.StreamReader]::new($Stream, [Text.UTF8Encoding]::new($false,$true), $true, 4096, $true)
+    try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Runtime.Serialization }
+    $xml = [Runtime.Serialization.Json.JsonReaderWriterFactory]::CreateJsonReader(
+        [Text.Encoding]::UTF8.GetBytes($json), [Xml.XmlDictionaryReaderQuotas]::Max)
+    try {
+        $objects = @{}
+        while ($xml.Read()) {
+            if ($xml.NodeType -ne [Xml.XmlNodeType]::Element) { continue }
+            $depth = $xml.Depth
+            $parent = $objects[($depth - 1)]
+            if ($null -ne $parent) {
+                $name = if ($xml.NamespaceURI -eq 'item') { $xml.GetAttribute('item') } else { $xml.LocalName }
+                if (!$parent.Add($name)) { throw 'Duplicate installation field.' }
+            }
+            if ($xml.GetAttribute('type') -eq 'object') {
+                $objects[$depth] = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            } else {
+                if (!$depth) { throw 'Expected an installation object.' }
+                $objects.Remove($depth)
+            }
+        }
+    } finally { $xml.Dispose() }
+    return ($json | ConvertFrom-Json -ErrorAction Stop)
+}
+
+function Read-HostIdentityDocument([IO.FileStream]$Stream) {
+    try {
+        $settings = Read-InstallationDocument $Stream
+        if ($settings.Jwt.Secret -isnot [string] -or $settings.Jwt.Secret.Trim().Length -lt 32 -or
+            $settings.Observability.InstanceId -isnot [string] -or [guid]$settings.Observability.InstanceId -eq [guid]::Empty -or
+            $settings.Observability.AuditHmacKey -isnot [string] -or
+            [Convert]::FromBase64String($settings.Observability.AuditHmacKey).Length -lt 32) { throw 'Invalid fields.' }
+        return $settings
+    } catch { throw 'Invalid host identity. Restore the original installation keys before restarting.' }
+}
+
+function Read-BoundInstallationRecord([string]$DataRoot, [string]$InstallRoot, [string]$Mode) {
+    $path = Join-Path $DataRoot 'install-state.json'
+    $file = $null
+    try {
+        $file = [RelaxKonOS.StoppedDatabases]::OpenDocument($path)
+        if (!$file) { return $null }
+        $state = Read-InstallationDocument $file
+        if (($state.schemaVersion -isnot [int] -and $state.schemaVersion -isnot [long]) -or $state.schemaVersion -ne 1 -or
+            $state.installed -isnot [bool] -or $state.installationId -isnot [string] -or
+            $state.installationId -cnotmatch '\Arki-[0-9a-f]{32}\z' -or
+            $state.version -isnot [string] -or $state.version -cnotmatch '\A[0-9A-Za-z][0-9A-Za-z._-]{0,63}\z' -or
+            $state.mode -isnot [string] -or $state.mode -cne $Mode -or
+            $state.dataRoot -isnot [string] -or $state.installRoot -isnot [string] -or
+            ![string]::Equals($state.installRoot,$InstallRoot,[StringComparison]::OrdinalIgnoreCase) -or
+            ![string]::Equals($state.dataRoot,$DataRoot,[StringComparison]::OrdinalIgnoreCase) -or
+            ($state.installed -and ($state.PSObject.Properties['retainedIdentitySha256'] -or
+                $state.PSObject.Properties['purgeDatabaseSha256']))) { throw [IO.InvalidDataException]::new() }
+        return $state
+    } catch { throw 'Invalid installation record. Inspect retained data before reinstalling.' }
+    finally { if ($file) { $file.Dispose() } }
+}
+
+function Read-ServerIdentity([string]$Root, [string]$Config, [string]$Program, [string]$InstallMode) {
+    $state = Read-BoundInstallationRecord $Root $Program $InstallMode
+    $stream = [RelaxKonOS.StoppedDatabases]::OpenDocument($Config)
+    if ($stream) {
+        try {
+            $settings = Read-HostIdentityDocument $stream
+            if ($state -and !$state.installed) { throw 'Unexpected active host identity during reinstall.' }
+            if (!$state) { Assert-NewServerStore $Root }
+            return $settings
+        } finally { $stream.Dispose() }
+    }
+    $retained = Join-Path $Root 'deployment\appsettings.host.json'
+    $stream = [RelaxKonOS.StoppedDatabases]::OpenDocument($retained)
+    if (!$stream) {
+        Assert-NewServerStore $Root
+        return $null
+    }
+    try {
+        if (!$state -or $state.installed -or $state.retainedIdentitySha256 -isnot [string] -or
+            (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -cne $state.retainedIdentitySha256) {
+            throw 'Invalid retained identity binding. Restore the matching installation record and identity.'
+        }
+        return Read-HostIdentityDocument $stream
+    } finally { $stream.Dispose() }
+}
 
 function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$PassThruDigest) {
     if ($Mode -eq 'windowsUser') { $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }

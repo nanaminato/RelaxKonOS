@@ -61,6 +61,10 @@ if (($CertificateMode -eq 'none' -and $serverListenUri.Scheme -ne 'http') -or ($
 }
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 
+. (Join-Path $PSScriptRoot 'RelaxKonOSDatabaseRecovery.ps1')
+$serverHostConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsettings.host.json'
+$existingServerSettings = Read-ServerIdentity $DataRoot $serverHostConfig $InstallRoot 'windowsSystem'
+
 $renewalName = 'RelaxKonOSCertificateRenewal'
 $renewalCommand = '"' + $ServerExecutable + '" certificate-renewal-worker'
 $subscriptionName = 'RelaxKonOSSubscriptionRefresh'
@@ -298,7 +302,6 @@ if ($reattach) {
         $ServerServiceName -cne 'RelaxKonOSServer') { throw 'Cannot replace a retained Guardian.' }
     $retainedAgent = Get-GuardianHandoff $InstallRoot $DataRoot $GuardianVersion $healthUrl -Reattach
 }
-$serverHostConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsettings.host.json'
 $privilegedData = Join-Path $DataRoot 'privileged-helper'
 $privilegedConfig = Join-Path $privilegedData 'helper.json'
 New-Item -ItemType Directory -Force -Path $guardianData | Out-Null
@@ -413,37 +416,9 @@ Fill-CryptographicRandomBytes $helperSecretBytes
 $helperSecret = [Convert]::ToBase64String($helperSecretBytes)
 # Keep a valid production token key over an in-place repair or upgrade. Replacing it would
 # immediately invalidate every active client session for no security benefit.
-$jwtSecret = $null
-$observabilityInstanceId = $null
-$observabilityAuditHmacKey = $null
-$parsedObservabilityInstanceId = [guid]::Empty
-$identityHostConfig = $serverHostConfig
-$existingServerSettings = $null
-if (-not (Test-Path -LiteralPath $identityHostConfig -PathType Leaf)) {
-    $identityHostConfig = Join-Path $DataRoot 'deployment\appsettings.host.json'
-}
-if (Test-Path -LiteralPath $identityHostConfig -PathType Leaf) {
-    try {
-        $existingServerSettings = Get-Content -LiteralPath $identityHostConfig -Raw | ConvertFrom-Json
-        if ($existingServerSettings.Jwt.Secret -is [string] -and $existingServerSettings.Jwt.Secret.Length -ge 32) {
-            $jwtSecret = $existingServerSettings.Jwt.Secret
-        }
-        if ($existingServerSettings.Observability.InstanceId -is [string] -and [guid]::TryParse($existingServerSettings.Observability.InstanceId, [ref]$parsedObservabilityInstanceId)) {
-            $observabilityInstanceId = $existingServerSettings.Observability.InstanceId
-        }
-        if ($existingServerSettings.Observability.AuditHmacKey -is [string]) {
-            try {
-                if ([Convert]::FromBase64String($existingServerSettings.Observability.AuditHmacKey).Length -ge 32) {
-                    $observabilityAuditHmacKey = $existingServerSettings.Observability.AuditHmacKey
-                }
-            } catch { }
-        }
-    } catch { throw 'Existing host configuration could not be read; refusing to replace installation policy.' }
-}
-if ((Test-Path -LiteralPath (Join-Path $DataRoot 'server\relaxkonos.db')) -and
-    (-not $jwtSecret -or -not $observabilityInstanceId -or -not $observabilityAuditHmacKey)) {
-    throw 'Missing retained system identity. Restore the installation keys before restarting.'
-}
+$jwtSecret = $existingServerSettings.Jwt.Secret
+$observabilityInstanceId = $existingServerSettings.Observability.InstanceId
+$observabilityAuditHmacKey = $existingServerSettings.Observability.AuditHmacKey
 if ([string]::IsNullOrWhiteSpace($jwtSecret)) {
     $jwtSecretBytes = New-Object byte[] 48
     Fill-CryptographicRandomBytes $jwtSecretBytes
