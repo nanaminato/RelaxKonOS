@@ -1,0 +1,10 @@
+PASS 995 ZIP and both test scripts verified
+PASS windowsSystem after bootstrap exit only two locked copies remained of 386
+PASS windowsSystem workspace removed after both locks released
+PASS WindowsSystem AfterDataDetach coordinator workspace removed after bootstrap process exit
+PASS WindowsSystem AfterDataDetach current and data junction states matched the checkpoint
+PASS WindowsSystem AfterDataDetach private single-link records, no unpublished files
+PASS WindowsSystem AfterDataDetach no snapshot, stopped database hashes and host identity unchanged
+PASS WindowsSystem AfterDataDetach interruption bootChanged=False, original installation and keys healthy after retained recovery
+PASS WindowsSystem interrupted fixture services, programs, data and checkpoint absent
+PASS no new workspace, host service, program, data or checkpoint after final purge

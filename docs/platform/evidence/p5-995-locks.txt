@@ -1,0 +1,22 @@
+PASS pwsh.exe personal coordinator workspace ready
+PASS pwsh.exe personal coordinator workspace held
+PASS pwsh.exe personal coordinator kept only two locked files and failed cleanup
+PASS pwsh.exe personal coordinator workspace sibling
+PASS pwsh.exe personal coordinator workspace existing
+PASS pwsh.exe personal coordinator workspace link
+PASS pwsh.exe personal coordinator workspace incomplete
+PASS pwsh.exe personal coordinator cleaned after parent exit, locks=False
+PASS windowsUser after bootstrap exit only two locked copies remained of 386
+PASS windowsUser workspace removed after both locks released
+PASS pwsh.exe personal coordinator cleaned after parent exit, locks=True
+PASS powershell.exe personal coordinator workspace ready
+PASS powershell.exe personal coordinator workspace held
+PASS powershell.exe personal coordinator kept only two locked files and failed cleanup
+PASS powershell.exe personal coordinator workspace sibling
+PASS powershell.exe personal coordinator workspace existing
+PASS powershell.exe personal coordinator workspace link
+PASS powershell.exe personal coordinator workspace incomplete
+PASS powershell.exe personal coordinator cleaned after parent exit, locks=False
+PASS windowsUser after bootstrap exit only two locked copies remained of 386
+PASS windowsUser workspace removed after both locks released
+PASS powershell.exe personal coordinator cleaned after parent exit, locks=True
