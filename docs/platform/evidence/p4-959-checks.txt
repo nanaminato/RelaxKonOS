@@ -1,0 +1,8 @@
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, eight Docker API sources, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.

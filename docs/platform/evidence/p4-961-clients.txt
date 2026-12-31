@@ -1,0 +1,11 @@
+PASS: zh-CN alert list reflow, filtering, keyboard and permission loss.
+PASS: en-US alert list reflow, filtering, keyboard and permission loss.
+PASS: ja-JP alert list reflow, filtering, keyboard and permission loss.
+PASS Android AlertNotificationRulesTest tests=6 skipped=0 failures=0 errors=0
+PASS Android EventAlertRepositoryTest tests=11 skipped=0 failures=0 errors=0
+Android API 37 read-only emulator, isolated review package
+app.relaxkonos.mobile.ui.manage.operations.AlertRecoveryFlowTest:...
+
+Time: 8.019
+
+OK (3 tests)

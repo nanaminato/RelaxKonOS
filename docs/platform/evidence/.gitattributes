@@ -1300,3 +1300,6 @@ p5-955-system.txt -text whitespace=cr-at-eol
 p4-958-live.txt -text whitespace=cr-at-eol
 p4-958-boundary.txt -text whitespace=cr-at-eol
 p4-958-local.txt -text whitespace=cr-at-eol
+p4-959-checks.txt -text whitespace=cr-at-eol
+p4-961-guest.txt -text whitespace=cr-at-eol
+p4-961-clients.txt -text whitespace=cr-at-eol
