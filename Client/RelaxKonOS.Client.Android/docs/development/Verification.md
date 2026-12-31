@@ -547,7 +547,7 @@ Compose 检查覆盖真实宿主、认证 HTTP 往返与 Android 设备交互。
 
 容器详情、容器统计和卷详情三类超时需分别检查三语文案、基础设施通知分类以及仅在告警未解除时开放处理。使用 `AlertNotificationRulesTest` 与 `EventAlertRepositoryTest` 验证分类和操作范围。
 
-[DockerAlertLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/DockerAlertLiveTest.kt) 使用 PAM 登录。在生产仓库查询 `status=open`、`source=docker` 和指定的事件类型。网络详情使用 `docker.network_inspect_timeout`，存活检查传入 `-e dockerPing true` 并使用 `docker.ping_timeout`。确认一次后重用旧状态须返回 409。服务端查到唯一确认记录后才恢复对应请求，检查原告警已解决、原始事件与相应恢复事件各一条、注销后旧会话失效。双端场景还要核对桌面原会话刷新后仍是同一告警。
+[DockerAlertLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/DockerAlertLiveTest.kt) 使用 PAM 登录。在生产仓库查询 `status=open`、`source=docker` 和指定的事件类型。用 `-e dockerProbe <探测名>` 指明 `network_inspect`、`ping`、`container_inspect` 或 `volume_inspect`，查询对应的 `docker.<探测名>_timeout`。驱动 `drive_nginx_handoff.py` 的 `exercise` 设置 `docker_alert=True` 和 `docker_probe=<探测名>`。容器和卷分别配合 `watch-container` 和 `watch-volume`，每次只启用一类检查。确认一次后重用旧状态须返回 409。服务端查到唯一确认记录后才恢复对应请求，检查原告警已解决、原始事件与相应恢复事件各一条、注销后旧会话失效。双端场景还要核对桌面原会话刷新后仍是同一告警。
 
 ### 功能与故障场景
 

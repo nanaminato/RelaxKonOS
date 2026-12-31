@@ -41,7 +41,7 @@ internal static class NativeSiteHandoffChecks
                 phase = "Windows firewall TLS handoff";
                 return await FirewallHandoffChecks.WindowsAsync(uri, guarded, ct);
             }
-            var dockerAlert = scenario is "--docker-alert-handoff" or "--docker-ping-handoff";
+            var dockerAlert = scenario is "--docker-alert-handoff" or "--docker-ping-handoff" or "--docker-container-handoff" or "--docker-volume-handoff";
             var pinnedAlert = dockerAlert && uri.Scheme == "https";
             if ((!pinnedAlert && uri.Scheme != "http") || uri.Host != "127.0.0.1" || uri.Port < 1024 ||
                 uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.PathAndQuery != "/"
@@ -114,10 +114,17 @@ internal static class NativeSiteHandoffChecks
             }
             if (dockerAlert)
             {
-                var ping = scenario == "--docker-ping-handoff";
-                phase = ping ? "docker ping alert" : "docker network alert";
-                var type = ping ? "docker.ping_timeout" : "docker.network_inspect_timeout";
-                var recovery = ping ? "docker.ping_recovered" : "docker.network_inspect_recovered";
+                var probe = scenario switch
+                {
+                    "--docker-ping-handoff" => "ping",
+                    "--docker-container-handoff" => "container_inspect",
+                    "--docker-volume-handoff" => "volume_inspect",
+                    "--docker-alert-handoff" => "network_inspect",
+                    _ => throw new ArgumentException(nameof(scenario))
+                };
+                phase = $"docker {probe} alert";
+                var type = $"docker.{probe}_timeout";
+                var recovery = $"docker.{probe}_recovered";
                 var alertMemory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"alerts-{Guid.NewGuid():N}.json"));
                 var connection = alertMemory.Capture(session);
                 var alerts = new RemoteEventAlertClient(http, session);

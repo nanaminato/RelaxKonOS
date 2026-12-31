@@ -44,6 +44,7 @@ plugin_socket = '/run/rk-latency.sock'
 target_fixture = Path('/opt/docker-target-systemd-live.py')
 seed_routes = set()
 target_requests = {}
+target_instances = {}
 
 
 class Latency(http.server.BaseHTTPRequestHandler):
@@ -193,8 +194,9 @@ def verify(step, incident=None, inventory=False, network=False, version=False, p
 
 def checkpoint(source='docker-api'):
     with sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=ro", uri=True) as db:
+        instance = target_instances.get(source, uuid.UUID(env['Observability__InstanceId']).hex)
         rows = dict(db.execute("SELECT source_name,sequence FROM event_source_checkpoints "
-                               "WHERE source_instance_id=?", (uuid.UUID(env['Observability__InstanceId']).hex,)))
+                               "WHERE source_instance_id=?", (instance,)))
         if env.get('EventAlerts__DockerInventoryProbeEnabled') != 'true':
             assert 'docker-inventory' not in rows and not list_entered.is_set()
         return rows.get(source)

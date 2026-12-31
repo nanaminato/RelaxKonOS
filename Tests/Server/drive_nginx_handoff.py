@@ -141,9 +141,11 @@ def _desktop_check(ssh, root, desktop_dll, *, git):
             relay.shutdown()
 
 
-def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, docker_alert=False, docker_ping=False):
-    if docker_ping and not docker_alert:
-        raise ValueError('Ping requires the Docker alert scenario')
+def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publication=False, tunnels=False, proxy=False, squid=False, subscription=False, docker=False, firewall=False, firewall_defaults=None, firewall_reject=False, smb=False, database=False, subscription_recovery=False, profile=False, smb_removal=False, guardian_recovery=False, deployment_recovery=False, docker_alert=False, docker_probe='network_inspect'):
+    scenarios = {'ping': '--docker-ping-handoff', 'network_inspect': '--docker-alert-handoff',
+                 'container_inspect': '--docker-container-handoff', 'volume_inspect': '--docker-volume-handoff'}
+    if docker_probe not in scenarios or (docker_probe != 'network_inspect' and not docker_alert):
+        raise ValueError('Select a supported Docker alert probe')
     if firewall_reject and (not firewall or firewall_defaults is not None):
         raise ValueError("UFW reject requires a single rule handoff")
     if firewall_defaults is not None and (not firewall or firewall_defaults not in ('incoming', 'outgoing', 'incoming-reject', 'outgoing-reject')):
@@ -222,7 +224,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                 scheme = 'https' if pinned_tablet else 'http'
                 if desktop is not None:
                     observer = cleanup.enter_context(subprocess.Popen(
-                        [str(desktop), '--docker-ping-handoff' if docker_ping else '--docker-alert-handoff', scheme + '://127.0.0.1:' + port + '/'],
+                        [str(desktop), scenarios[docker_probe], scheme + '://127.0.0.1:' + port + '/'],
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
                     cleanup.callback(observer.kill)
                     observer.stdin.write(secret + b'\n')
@@ -235,8 +237,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                 android_port, options = android_endpoint()
                 if pinned_tablet:
                     options = ' ' + ' '.join(extras)
-                if docker_ping:
-                    options += ' -e dockerPing true'
+                options += ' -e dockerProbe ' + docker_probe
                 prefix = "run-as " + package
                 try:
                     shell(prefix + " sh -c 'umask 077; mkdir -p files; cat > files/docker-alert'", secret)
@@ -254,7 +255,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
                             raise RuntimeError('Desktop failed to observe recovery, exit ' + str(observer.returncode))
                         print(expected, flush=True)
                     verify('android')
-                    print('PASS Android PAM, filtered ' + ('ping' if docker_ping else 'network') + ' timeout, acknowledgement, stale action rejected, '
+                    print('PASS Android PAM, filtered ' + docker_probe + ' timeout, acknowledgement, stale action rejected, '
                           'two events, automatic resolution and session invalidation', flush=True)
                     return
                 finally:
