@@ -59,8 +59,20 @@ try {
         $index = [array]::IndexOf($script:captured, $pair[0])
         if ($index -lt 0 -or $script:captured[$index + 1] -ne $pair[1]) { throw "Option did not reach engine: $($pair[0])" }
     }
-    $roots = @(Get-Content -LiteralPath (Join-Path $stagingRoot 'file-roots.json') -Raw | ConvertFrom-Json)
+    . (Join-Path $repository 'deployment/windows/RelaxKonOSFileRoots.ps1')
+    $path = Join-Path $stagingRoot 'file-roots.json'
+    $roots = @(Get-WhitelistedFileRoots $path)
     if ($roots.Count -ne 2 -or $roots[0] -ne 'D:\Shared Files') { throw 'Whitelist was altered.' }
+    $single = 'D:\Shared ' + [char]0x6587 + [char]0x4ef6
+    [IO.File]::WriteAllText($path,(ConvertTo-Json -InputObject @($single)),[Text.UTF8Encoding]::new($false))
+    $roots = @(Get-WhitelistedFileRoots $path)
+    if ($roots.Count -ne 1 -or $roots[0] -cne $single) { throw 'Lost the single Unicode root.' }
+    foreach ($bad in '[]','"D:\\Docs"','[["D:\\Docs"]]','["relative"]','["D:\\Docs",false]') {
+        [IO.File]::WriteAllText($path,$bad)
+        $rejected = $false
+        try { $null = Get-WhitelistedFileRoots $path } catch { $rejected = $true }
+        if (!$rejected) { throw 'Invalid file roots accepted.' }
+    }
     $request.options.fileRoots = @('relative-directory')
     $rejected = $false
     try { Parse-Request } catch { $rejected = $true }

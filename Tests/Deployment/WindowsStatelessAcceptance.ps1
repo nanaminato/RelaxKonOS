@@ -2022,8 +2022,8 @@ function Start-NginxPublication([string]$endpoint, [string]$directory, [string]$
     $draft = @{
         Id=$id; Revision=$prior.revision; Port=$bindingPort
         Stage="$directory\sites.$($id.ToString('N')).stage"
-        PriorConfig=if (!$first) { (Get-FileHash -LiteralPath $file).Hash }
-        PriorRecords=if (!$first) { (Get-FileHash -LiteralPath $metadata).Hash }
+        PriorConfig=$(if (!$first) { (Get-FileHash -LiteralPath $file).Hash })
+        PriorRecords=$(if (!$first) { (Get-FileHash -LiteralPath $metadata).Hash })
     }
     $handler = [Net.Http.HttpClientHandler]::new()
     $handler.AllowAutoRedirect = $false

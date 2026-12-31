@@ -317,6 +317,7 @@ class ReleaseInventoryChecks(unittest.TestCase):
         required = ('deployment/windows/RelaxKonOSDeploymentVerification.ps1',
                     'deployment/windows/RelaxKonOSModuleHostRuntime.ps1',
                     'deployment/windows/RelaxKonOSDatabaseRecovery.ps1',
+                    'deployment/windows/RelaxKonOSFileRoots.ps1',
                     'payload/windows/server/module-host/RelaxKonOS.ServerModuleHost.exe')
         source = ROOT / 'deployment/packaging/New-RelaxKonOSRelease.ps1'
         # Extract only the real function AST: do not publish binaries or execute packaging entry points.

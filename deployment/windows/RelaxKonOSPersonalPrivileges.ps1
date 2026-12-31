@@ -8,7 +8,10 @@ function Set-PersonalPrivileges([string] $InstallRoot, [string] $DataRoot, [stri
         ownerSid = $sid; action = $Action; helperSource = (Join-Path $InstallRoot ('versions\' + $Version + '\privileged-helper'))
         fileAccess = $FileAccess; fileRoots = @(); listenUrl = $ListenUrl; addFirewallRule = $AddFirewallRule; removeFirewallRules = $RemoveFirewallRules
     }
-    if ($FileAccess -eq 'whitelist' -and $FileRootsFile) { $request.fileRoots = @(Get-Content -LiteralPath $FileRootsFile -Raw | ConvertFrom-Json) }
+    if ($FileAccess -eq 'whitelist') {
+        . (Join-Path $PSScriptRoot 'RelaxKonOSFileRoots.ps1')
+        $request.fileRoots = @(Get-WhitelistedFileRoots $FileRootsFile)
+    }
     $requestPath = Join-Path $DataRoot ('privilege-request-' + [guid]::NewGuid().ToString('N') + '.json')
     [IO.File]::WriteAllText($requestPath, ($request | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     # A retained installation may have an owner-only inherited DACL. Another administrator must
