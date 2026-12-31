@@ -1,0 +1,11 @@
+PASS five Docker confirmations and passive sample serialized, cancelled waiter skipped.
+PASS Docker ping opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS two processes, five Docker API sources, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+PASS: zh-CN alert list reflow, filtering, keyboard and permission loss.
+PASS: en-US alert list reflow, filtering, keyboard and permission loss.
+PASS: ja-JP alert list reflow, filtering, keyboard and permission loss.
+Android AlertNotificationRulesTest tests=6 skipped=0 failures=0 errors=0
+Android EventAlertRepositoryTest tests=11 skipped=0 failures=0 errors=0

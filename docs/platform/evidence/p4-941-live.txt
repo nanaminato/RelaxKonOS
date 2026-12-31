@@ -1,0 +1,9 @@
+Server SHA-256 14a974d58d78216341bec5c2246101ccb558a84c8076424adec3429465d1262a
+Fixture SHA-256 6d46e073d91985497da07f7b02e0ece26c2c1249c3b31d0db97a9cf9441371c7
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core disabled by default, standby idle, socket denial did not establish a baseline
+PASS standby alone established HEAD /_ping baseline on real dockerd, no inventory or info requests
+PASS HEAD timeout persisted across independent service restart and Engine rejection
+PASS Core recovered the same ping alert 1c384984-1a7a-4ae0-a5a2-d906f35eecfa, one timeout and recovery after restart
+PASS systemd docker acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged
