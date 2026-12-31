@@ -9,7 +9,12 @@ mobile = Path('/opt/nginx-clients').is_dir()
 env.update(EventAlerts__DockerApiProbeEnabled='true', EventAlerts__DockerInventoryProbeEnabled='true',
            EventAlerts__DockerNetworkInspectProbeEnabled='true',
            EventAlerts__DockerVersionProbeEnabled='false' if mobile else 'true')
-if mobile:
+ping_test = Path('/opt/docker-ping-systemd-live.py')
+if ping_test.is_file():
+    assert not mobile
+    env.update(EventAlerts__DockerPingProbeEnabled='true', EventAlerts__DockerNetworkInspectProbeEnabled='false',
+               EventAlerts__DockerVersionProbeEnabled='false')
+if mobile or ping_test.is_file():
     env.update(EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='false')
 with Path('/etc/relaxkonos/server.env').open('x') as file:
     os.fchmod(file.fileno(), 0o600)
@@ -40,6 +45,9 @@ def expect_offline(info, inventory, network=1):
         assert time.monotonic() < until, (steps, info, inventory, entered.is_set(), list_entered.is_set())
         time.sleep(.4)
 
+
+if ping_test.is_file():
+    exec(compile(ping_test.read_bytes(), ping_test.name, 'exec'))
 
 unit('start')
 time.sleep(12)

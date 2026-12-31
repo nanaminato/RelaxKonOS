@@ -14,6 +14,10 @@ stall = threading.Event()
 info_error = threading.Event()
 info_denied = threading.Event()
 list_denied = threading.Event()
+ping_entered = threading.Event()
+ping_stall = threading.Event()
+ping_error = threading.Event()
+ping_denied = threading.Event()
 version_entered = threading.Event()
 version_stall = threading.Event()
 version_error = threading.Event()
@@ -70,6 +74,12 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 list_entered.set()
                 if delay_list:
                     time.sleep(18)
+            ping = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'HEAD'
+                    and request.get('RequestUri') == '/_ping')
+            if ping:
+                ping_entered.set()
+                if ping_stall.is_set():
+                    time.sleep(18)
             version = (self.path == '/AuthZPlugin.AuthZReq' and request.get('RequestMethod') == 'GET'
                        and request.get('RequestUri') == '/v1.47/version')
             if version:
@@ -83,6 +93,7 @@ class Latency(http.server.BaseHTTPRequestHandler):
                 if inspect_stall.is_set():
                     time.sleep(18)
             response = dict(Allow=request.get('RequestMethod') in ('GET', 'HEAD')
+                            and not (ping and ping_error.is_set())
                             and not (version and version_error.is_set())
                             and not (inspecting and inspect_error.is_set())
                             and not (info and info_error.is_set()) and not (resource and list_error.is_set()))
@@ -92,6 +103,8 @@ class Latency(http.server.BaseHTTPRequestHandler):
                     and request.get('RequestUri') == '/v1.47/version' and request.get('ResponseStatusCode') == 200):
                 version_ok.set()
             if not response['Allow']:
+                if ping:
+                    ping_denied.set()
                 if version:
                     version_denied.set()
                 if inspecting:
@@ -128,10 +141,13 @@ def daemon_pid():
     return int(subprocess.check_output(['systemctl', 'show', '-p', 'MainPID', '--value', 'docker.service']))
 
 
-def verify(step, incident=None, inventory=False, network=False, version=False):
+def verify(step, incident=None, inventory=False, network=False, version=False, ping=False):
     source = 'docker-inventory' if inventory else 'docker-api'
     event_type = 'docker.inventory_timeout' if inventory else 'docker.api_timeout'
     recovery = 'docker.inventory_recovered' if inventory else 'docker.api_recovered'
+    if ping:
+        assert not version and not inventory and not network
+        source, event_type, recovery = 'docker-ping', 'docker.ping_timeout', 'docker.ping_recovered'
     if version:
         assert not inventory and not network
         source, event_type, recovery = 'docker-version', 'docker.version_timeout', 'docker.version_recovered'
