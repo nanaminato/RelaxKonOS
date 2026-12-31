@@ -1,0 +1,33 @@
+PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused
+Deployment descriptor volume identity, mount permissions, ownership, sharing and driver checks passed.
+Deployment site deletion checked exact root, sibling routes, version and retained fallback.
+Deployment site switching checked exact roots, versions, rollback, withdrawal and foreign targets.
+Deployment credential batches checked both commit decisions, replay, drift and key loss.
+Deployment secret recovery checked retained versions, rotation, key loss, file drift and read-only bind evidence.
+Managed catalog topology rejects cycles and undeclared injection targets before installation.
+Docker Manager ownership checks passed for container mutations and resource ownership labels.
+Managed Compose handoff preserved parent 82d333f8-1d3f-4e71-a2c4-5df165407029 and child d34ade00-eda8-44a0-9054-e32093d0957b; missing receipt kept fenced.
+Deployment site recovery checked active revision independently of draft and rejected detached or missing bindings.
+Deployment mount preparation rejected conflicting or incomplete inputs without overwriting existing files.
+Deployment revision mount cleanup refused unexpected entries and drift, preserved siblings, and rematerialized encrypted inputs.
+Deployment deletion verified mount ownership, receipt recovery, damaged proof, key loss and exact replay.
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+Deployment volumes checked original binding, changed daemon, same-name replacement, label drift and driver options.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+Deployment volume receipts checked workspace, interrupted dispatch, refusal, stale approvals and terminal replay.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+Deployment retained removal checked scope, review drift, authority loss, residual mounts, receipts and sibling secrets.
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+Managed catalog install activated and recovered original app fbff831e-6f80-479b-b318-70b7474515bb and Compose 1823bcda-e911-4c52-bb8f-866e1609fd94.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
