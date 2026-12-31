@@ -23,7 +23,7 @@ import org.junit.Test
 
 /**
  * The elevation rules of `Shell.Design.md` §4.3 and §5.8.2: one grant, one retry, no
- * loop, grants bound to the access token, and a stored administrator password discarded on any server
+ * loop, replies bound to the access token, and a stored administrator password discarded on any server
  * rejection but never on a transport failure or a user cancellation.
  */
 class ElevationRepositoryTest {
@@ -232,29 +232,109 @@ class ElevationRepositoryTest {
     }
 
     @Test
-    fun `a grant is remembered for the exact capability and target`() = runTest {
+    fun `two protected targets always reach the server with their exact capability and target`() = runTest {
         signIn()
-        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(elevated = true, expiresAtMillis = null)) }
-
-        repository.elevateHost("read", "/etc/shadow", providerReturning("admin", "s3cret"))
-        val now = System.currentTimeMillis()
-
-        assertTrue(repository.hasGrant("read", "/etc/shadow", now))
-        assertFalse(repository.hasGrant("write", "/etc/shadow", now))
-        assertFalse(repository.hasGrant("read", "/etc/hosts", now))
+        val seen = mutableListOf<Pair<String, String>>()
+        gateway.onElevation = { _, _, capability, target, _, _ ->
+            seen += capability to target
+            ApiResult.Success(ElevationGrant(true, null))
+        }
+        val provider = providerReturning("admin", "test")
+        repository.elevateHost("read", "/a", provider)
+        repository.elevateHost("write", "/b", provider)
+        assertEquals(listOf("read" to "/a", "write" to "/b"), seen)
     }
 
     @Test
-    fun `refreshing the access token invalidates every remembered grant`() = runTest {
+    fun `grant endpoint can renew once and accept a reply to its new attempt`() = runTest {
         signIn()
-        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(elevated = true, expiresAtMillis = null)) }
-        repository.elevateHost("read", "/etc/shadow", providerReturning("admin", "s3cret"))
-        assertTrue(repository.hasGrant("read", "/etc/shadow", System.currentTimeMillis()))
-
         gateway.onRefresh = { _, _ -> ApiResult.Success(AuthTokens("access-2", "refresh-2", null, null)) }
-        session.renew()
+        gateway.onElevation = { _, token, _, _, _, _ ->
+            if (token == "access-2") ApiResult.Success(ElevationGrant(true, null))
+            else ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+        }
+        var calls = 0
+        val result = repository.withElevation("write", "host", providerReturning("admin", "test")) { _, token ->
+            calls++
+            if (calls == 1) ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null)
+            else ApiResult.Success(token == "access-2")
+        }
+        assertEquals(true, (result as ApiResult.Success).value)
+        assertEquals(2, gateway.elevationCount)
+        assertEquals(2, calls)
+    }
 
-        assertFalse(repository.hasGrant("read", "/etc/shadow", System.currentTimeMillis()))
+    @Test
+    fun `a 401 on the authorized retry cannot replay a write under a new token`() = runTest {
+        signIn()
+        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
+        gateway.onRefresh = { _, _ -> ApiResult.Success(AuthTokens("access-2", "refresh-2", null, null)) }
+        var calls = 0
+        val result = repository.withElevation<Unit>("write", "host", providerReturning("admin", "test")) { _, _ ->
+            when (++calls) {
+                1 -> ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null)
+                2 -> ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
+                else -> ApiResult.Success(Unit)
+            }
+        }
+        assertEquals(2, calls)
+        assertEquals(ProblemCodes.ELEVATION_REQUIRED, (result as ApiResult.Problem).code)
+        assertEquals(1, gateway.elevationCount)
+    }
+
+    private suspend fun rotate() {
+        gateway.onRefresh = { _, _ -> ApiResult.Success(AuthTokens("access-2", "refresh-2", null, null)) }
+        assertTrue(session.renew() is ApiResult.Success)
+    }
+
+    @Test
+    fun `late host grant cannot retry with a different token or change defaults`() = runTest {
+        signIn()
+        seedElevationCredential("admin", "saved")
+        val owner = session.state.value as SessionState.Active
+        val defaults = memory.capture(owner) { session.state.value as? SessionState.Active }
+        val original = defaults.administrator
+        gateway.onElevation = { _, _, _, _, _, _ ->
+            rotate()
+            ApiResult.Success(ElevationGrant(true, null))
+        }
+        var attempts = 0
+        val result = repository.withElevation<Unit>("write", "host", providerReturning("admin", "test")) { _, _ ->
+            attempts++
+            ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null)
+        }
+        assertEquals(1, attempts)
+        assertEquals(ProblemCodes.ELEVATION_REQUIRED, (result as ApiResult.Problem).code)
+        assertEquals(original, defaults.administrator)
+        assertNotNull(vault.record(VaultKind.Elevation, server, "admin"))
+    }
+
+    @Test
+    fun `late automatic grant is not carried to the refreshed login token`() = runTest {
+        signIn()
+        gateway.onElevation = { _, _, _, _, _, _ ->
+            rotate()
+            ApiResult.Success(ElevationGrant(true, null))
+        }
+        assertEquals(ElevationOutcome.Rejected(ProblemCodes.ELEVATION_REQUIRED, false),
+            repository.elevateHost("write", "host", ElevationAnswerProvider { _, _, _ -> error("Unexpected prompt") },
+                tryAutomatic = true))
+    }
+
+    @Test
+    fun `late file grant cannot retry with a different token`() = runTest {
+        signIn()
+        gateway.onFileElevation = { _, _, _, _, _, _, _, _ ->
+            rotate()
+            ApiResult.Success(app.relaxkonos.mobile.core.net.FileElevationGrant(true, true, null))
+        }
+        var attempts = 0
+        val result = repository.withPathElevation<Unit>("/a", "read", provider = providerReturning("admin", "test")) { _, _ ->
+            attempts++
+            ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null)
+        }
+        assertEquals(1, attempts)
+        assertEquals(ProblemCodes.ELEVATION_REQUIRED, (result as ApiResult.Problem).code)
     }
 
     @Test

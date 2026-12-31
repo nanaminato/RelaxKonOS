@@ -218,8 +218,8 @@ connect/login ─ 认证成功 ─ MobileShell
 文件 API → 403 elevation-required
         │
         ▼
-ElevationRepository：本 jti 下 (capability, target) 是否已有有效授权？
-        │ 否
+ElevationRepository 根据服务端挑战申请本次操作的授权
+        │
         ▼
 提权对话框（显示 capability + target + 账户名）
         │
@@ -234,6 +234,8 @@ ElevationRepository：本 jti 下 (capability, target) 是否已有有效授权�
                                              ▼
                               原操作单次重试 → 成功
 ```
+
+客户端不缓存授权。授权接口自身遇到 401 时可按认证规则刷新一次，以最后一次实际提交的令牌核对成功答复。其他请求若在此期间刷新令牌，迟到的成功答复按需要重新授权处理，不修改管理员账号记忆或删除保存的凭据。原操作获准后只在对应令牌下重试一次，该重试若收到 401，认证层仍可刷新登录，但不会再次发送操作。
 
 **必须写进实现的三个约束：**
 

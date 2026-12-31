@@ -148,10 +148,8 @@ internal class ElevationCoordinator(private val session: AuthSession, scope: Cor
 /**
  * Host elevation.
  *
- * Client-side grant bookkeeping is advisory only: the server binds every grant to the current access
- * token's `jti`, the capability and the exact target for five minutes. The cache here exists to avoid
- * pointless prompts, and it is dropped the moment the access token changes, because a refreshed token
- * makes all previous grants invalid (design §4.3).
+ * Only the server owns grants. An authorization reply applies to the login and access token
+ * which made the request. No authorization state is retained between operations.
  *
  * The repository never invents a password: [ElevationAnswerProvider] is the elevation dialog, so a
  * credential can only exist because the user answered.
@@ -162,26 +160,23 @@ class ElevationRepository(
     private val vault: CredentialVault,
     private val usageMemory: UsageMemoryStore,
 ) {
-    /**
-     * Cached grant expiry per `capability|target`. Advisory only — the server stays the authority —
-     * and bound to [grantsToken], because a refreshed access token carries a new `jti` and every
-     * grant issued under the previous one is void (design §4.3).
-     */
-    private val grants = mutableMapOf<String, Long>()
+    /** Local to a single operation. Never retain a token on the repository or in a UI result. */
+    private class GrantAttempt(val owner: SessionState.Active) {
+        var submittedToken: String? = null
+    }
 
-    /** The access token [grants] belong to. A token change drops every cached entry. */
-    private var grantsToken: String? = null
-
-    /** True when this client believes an unexpired grant exists for the exact capability and target. */
-    fun hasGrant(capability: String, target: String, nowEpochMillis: Long): Boolean {
-        val token = session.accessToken
-        if (token == null || token != grantsToken) {
-            grants.clear()
-            grantsToken = token
-            return false
+    /** A concurrent refresh invalidates a successful reply without rejecting the credential. */
+    private suspend fun <T> GrantAttempt.requestGrant(
+        call: suspend (String, String) -> ApiResult<T>,
+    ): ApiResult<T>? {
+        val result = session.authenticated { url, token ->
+            verifyOwner(owner)
+            // authenticated can refresh on 401. Only its final attempt owns the reply.
+            submittedToken = token
+            call(url, token)
         }
-        val expiresAt = grants["$capability|$target"] ?: return false
-        return expiresAt > nowEpochMillis
+        verifyOwner(owner)
+        return result.takeUnless { it is ApiResult.Success && submittedToken != session.accessToken }
     }
 
     /** Requests a non-file host capability for one exact target. */
@@ -193,16 +188,24 @@ class ElevationRepository(
     ): ElevationOutcome {
         val owner = session.state.value as? SessionState.Active
             ?: return ElevationOutcome.Rejected(ProblemCodes.UNAUTHORIZED, credentialDiscarded = false)
+        return elevateHost(GrantAttempt(owner), capability, target, provider, tryAutomatic)
+    }
+
+    private suspend fun elevateHost(
+        attempt: GrantAttempt,
+        capability: String,
+        target: String,
+        provider: ElevationAnswerProvider,
+        tryAutomatic: Boolean,
+    ): ElevationOutcome {
+        val owner = attempt.owner
         val memory = usageMemory.capture(owner) { session.state.value as? SessionState.Active }
         if (tryAutomatic) {
-            val automatic = session.authenticated { url, token ->
-                verifyOwner(owner)
+            val automatic = attempt.requestGrant { url, token ->
                 gateway.requestElevation(url, token, capability, target, null, null)
-            }
-            verifyOwner(owner)
+            } ?: return ElevationOutcome.Rejected(ProblemCodes.ELEVATION_REQUIRED, false)
             when (automatic) {
                 is ApiResult.Success -> return if (automatic.value.elevated) {
-                    rememberGrant(capability, target, automatic.value.expiresAtMillis ?: (System.currentTimeMillis() + DEFAULT_GRANT_MILLIS))
                     ElevationOutcome.Granted(automatic.value.expiresAtMillis)
                 } else ElevationOutcome.Rejected(ProblemCodes.ELEVATION_REQUIRED, false)
                 is ApiResult.Transport -> return ElevationOutcome.Transport(automatic.detail)
@@ -213,11 +216,9 @@ class ElevationRepository(
         verifyOwner(owner)
         val answer = provider.answer(owner, capability, target) ?: return ElevationOutcome.Cancelled
         val result = try {
-            verifyOwner(owner)
-            session.authenticated { serverUrl, accessToken ->
-                verifyOwner(owner)
+            attempt.requestGrant { serverUrl, accessToken ->
                 gateway.requestElevation(serverUrl, accessToken, capability, target, answer.password, answer.account)
-            }
+            } ?: return ElevationOutcome.Rejected(ProblemCodes.ELEVATION_REQUIRED, false)
         } finally {
             answer.password.fill('\u0000')
         }
@@ -225,8 +226,6 @@ class ElevationRepository(
         return when (result) {
             is ApiResult.Success -> if (result.value.elevated) {
                 memory.rememberAdministrator(answer.account)
-                val expiresAt = result.value.expiresAtMillis ?: (System.currentTimeMillis() + DEFAULT_GRANT_MILLIS)
-                rememberGrant(capability, target, expiresAt)
                 ElevationOutcome.Granted(result.value.expiresAtMillis)
             } else {
                 ElevationOutcome.Rejected(ProblemCodes.ELEVATION_REQUIRED, credentialDiscarded = false)
@@ -234,7 +233,7 @@ class ElevationRepository(
 
             is ApiResult.Problem -> ElevationOutcome.Rejected(
                 code = result.code,
-                credentialDiscarded = discardStoredCredential(answer.account),
+                credentialDiscarded = discardStoredCredential(owner.serviceId, answer.account),
             )
 
             is ApiResult.Transport -> ElevationOutcome.Transport(result.detail)
@@ -251,21 +250,34 @@ class ElevationRepository(
         target: String,
         provider: ElevationAnswerProvider,
         call: suspend (serverUrl: String, accessToken: String) -> ApiResult<T>,
+    ): ApiResult<T> = withGrant(call) { attempt ->
+        elevateHost(attempt, capability, target, provider, tryAutomatic = false)
+    }
+
+    private suspend fun <T> withGrant(
+        call: suspend (String, String) -> ApiResult<T>,
+        authorize: suspend (GrantAttempt) -> ElevationOutcome,
     ): ApiResult<T> {
         val owner = session.state.value as? SessionState.Active
             ?: return ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
-        val guardedCall: suspend (String, String) -> ApiResult<T> = { url, token ->
+        val first = session.authenticated { url, token ->
             verifyOwner(owner)
-            call(url, token)
+            call(url, token).also { verifyOwner(owner) }
         }
-        val first = session.authenticated(guardedCall)
         verifyOwner(owner)
-        if (first !is ApiResult.Problem || first.code != ProblemCodes.ELEVATION_REQUIRED) {
-            return first
-        }
+        if (first !is ApiResult.Problem || first.code != ProblemCodes.ELEVATION_REQUIRED) return first
 
-        return when (val outcome = elevateHost(capability, target, provider)) {
-            is ElevationOutcome.Granted -> session.authenticated(guardedCall).also { verifyOwner(owner) }
+        val attempt = GrantAttempt(owner)
+        val outcome = authorize(attempt)
+        verifyOwner(owner)
+        return when (outcome) {
+            is ElevationOutcome.Granted -> session.authenticated { url, token ->
+                verifyOwner(owner)
+                // A 401 may refresh the login, but it cannot replay this write on a fresh token.
+                if (token != attempt.submittedToken) return@authenticated first
+                attempt.submittedToken = null
+                call(url, token).also { verifyOwner(owner) }
+            }.also { verifyOwner(owner) }
             is ElevationOutcome.Rejected -> ApiResult.Problem(403, outcome.code, null)
             is ElevationOutcome.Transport -> ApiResult.Transport(outcome.detail)
             // Declining leaves the operation unfinished; the honest answer is the original refusal.
@@ -288,13 +300,23 @@ class ElevationRepository(
     ): ElevationOutcome {
         val owner = session.state.value as? SessionState.Active
             ?: return ElevationOutcome.Rejected(ProblemCodes.UNAUTHORIZED, credentialDiscarded = false)
+        return elevatePath(GrantAttempt(owner), path, capability, relatedPaths, includeDescendants, provider)
+    }
+
+    private suspend fun elevatePath(
+        attempt: GrantAttempt,
+        path: String,
+        capability: String,
+        relatedPaths: List<String>,
+        includeDescendants: Boolean,
+        provider: ElevationAnswerProvider,
+    ): ElevationOutcome {
+        val owner = attempt.owner
         val memory = usageMemory.capture(owner) { session.state.value as? SessionState.Active }
         verifyOwner(owner)
         val answer = provider.answer(owner, capability, path) ?: return ElevationOutcome.Cancelled
         val result = try {
-            verifyOwner(owner)
-            session.authenticated { serverUrl, accessToken ->
-                verifyOwner(owner)
+            attempt.requestGrant { serverUrl, accessToken ->
                 gateway.requestFileElevation(
                     serverUrl = serverUrl,
                     accessToken = accessToken,
@@ -305,7 +327,7 @@ class ElevationRepository(
                     includeDescendants = includeDescendants,
                     administratorUsername = answer.account,
                 )
-            }
+            } ?: return ElevationOutcome.Rejected(ProblemCodes.ELEVATION_REQUIRED, false)
         } finally {
             answer.password.fill('\u0000')
         }
@@ -313,7 +335,6 @@ class ElevationRepository(
         return when (result) {
             is ApiResult.Success -> if (result.value.elevated) {
                 memory.rememberAdministrator(answer.account)
-                rememberGrant(capability, path, result.value.expiresAtMillis ?: (System.currentTimeMillis() + DEFAULT_GRANT_MILLIS))
                 ElevationOutcome.Granted(result.value.expiresAtMillis)
             } else {
                 ElevationOutcome.Rejected(ProblemCodes.ELEVATION_REQUIRED, credentialDiscarded = false)
@@ -321,7 +342,7 @@ class ElevationRepository(
 
             is ApiResult.Problem -> ElevationOutcome.Rejected(
                 code = result.code,
-                credentialDiscarded = discardStoredCredential(answer.account),
+                credentialDiscarded = discardStoredCredential(owner.serviceId, answer.account),
             )
 
             is ApiResult.Transport -> ElevationOutcome.Transport(result.detail)
@@ -336,24 +357,8 @@ class ElevationRepository(
         includeDescendants: Boolean = false,
         provider: ElevationAnswerProvider,
         call: suspend (serverUrl: String, accessToken: String) -> ApiResult<T>,
-    ): ApiResult<T> {
-        val owner = session.state.value as? SessionState.Active
-            ?: return ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
-        val guardedCall: suspend (String, String) -> ApiResult<T> = { url, token ->
-            verifyOwner(owner)
-            call(url, token).also { verifyOwner(owner) }
-        }
-        val first = session.authenticated(guardedCall)
-        verifyOwner(owner)
-        if (first !is ApiResult.Problem || first.code != ProblemCodes.ELEVATION_REQUIRED) return first
-        val outcome = elevatePath(path, capability, relatedPaths, includeDescendants, provider)
-        verifyOwner(owner)
-        return when (outcome) {
-            is ElevationOutcome.Granted -> session.authenticated(guardedCall).also { verifyOwner(owner) }
-            is ElevationOutcome.Rejected -> ApiResult.Problem(403, outcome.code, null)
-            is ElevationOutcome.Transport -> ApiResult.Transport(outcome.detail)
-            ElevationOutcome.Cancelled -> first
-        }
+    ): ApiResult<T> = withGrant(call) { attempt ->
+        elevatePath(attempt, path, capability, relatedPaths, includeDescendants, provider)
     }
 
     /**
@@ -363,8 +368,7 @@ class ElevationRepository(
      * saved credential, without branching on the error code, so no rejection path can forget to clean
      * up (design §5.8.2). A transport failure or a user cancellation never reaches here.
      */
-    private fun discardStoredCredential(account: String): Boolean {
-        val serviceId = session.serviceId ?: return false
+    private fun discardStoredCredential(serviceId: String, account: String): Boolean {
         if (account.isBlank()) {
             return false
         }
@@ -373,19 +377,5 @@ class ElevationRepository(
         }
         vault.delete(VaultKind.Elevation, serviceId, account)
         return true
-    }
-
-    private fun rememberGrant(capability: String, target: String, expiresAtMillis: Long) {
-        val token = session.accessToken ?: return
-        if (token != grantsToken) {
-            grants.clear()
-            grantsToken = token
-        }
-        grants["$capability|$target"] = expiresAtMillis
-    }
-
-    private companion object {
-        /** Fallback lifetime when the server omits `expiresAt`; the real grant is still server-side. */
-        const val DEFAULT_GRANT_MILLIS = 5 * 60 * 1000L
     }
 }

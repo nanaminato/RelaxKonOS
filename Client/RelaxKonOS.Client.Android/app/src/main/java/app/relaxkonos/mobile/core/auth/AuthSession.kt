@@ -220,8 +220,8 @@ class AuthSession(
     /**
      * Runs [call] with the current access token, applying the single-retry rule.
      *
-     * The token is passed in so callers can invalidate their own cached elevation grants when the
-     * token actually changes (`jti` changes invalidate host grants: design §4.3).
+     * The token identifies the actual attempt, including after a refresh. A new `jti` invalidates
+     * host grants from the previous attempt (design §4.3).
      */
     suspend fun <T> authenticated(call: suspend (serverUrl: String, accessToken: String) -> ApiResult<T>): ApiResult<T> {
         val original = request() ?: return if (effectiveBaseUrl == null)
