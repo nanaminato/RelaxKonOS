@@ -1,0 +1,23 @@
+PASS prepared new isolated guest with verified server archive and private disk
+Mode LinuxUser archive e609f1a57eebcceebb98e5fda0e4f1f731a71c5453b7481d0e1c63cee98641ec
+PASS cold boot 1
+offline disk verified
+begin LinuxUser initial
+PASS isolated ext4 on guest tmpfs
+state directory fsync errno=5 dm-error dev=252,0
+PASS database block_bio_complete: 252,0 WSM 20584 + 8 [-5]
+PASS database CleanPlatformData uninstall.user_data_failed exit=66
+PASS database block write failed and uninstall stopped
+state directory fsync errno=5 dm-error dev=252,0
+PASS restore block_bio_complete: 252,0 WSM 184 + 8 [-5]
+PASS restore block write failed and reinstall stopped before publication
+PASS recovery snapshot and installation record unchanged after remount
+PASS recovered identity and three SQLite markers after remount
+state directory fsync errno=5 dm-error dev=252,0
+PASS record block_bio_complete: 252,0 WSM 22024 + 8 [-5]
+PASS record CleanPlatformData uninstall.user_data_failed exit=66
+PASS record block write failed and uninstall stopped
+PASS refused incomplete identity after remount, record unchanged
+DONE
+PASS guest shutdown 1
+PASS three block errors on guest RAM disk, orderly shutdown, fixture stopped
