@@ -1,0 +1,1 @@
+PASS FRPC status pipe, one pinned service, independent credentials, denied mixed requests and no logs.
