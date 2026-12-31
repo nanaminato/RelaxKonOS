@@ -170,6 +170,22 @@ if [[ -n $tests ]]; then
     cat > "$root/bin/docker" <<'CLI'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ -e $MB03_ROOT/managed-arm ]]; then
+    [[ $1 == --host && $2 == "unix://$MB03_ROOT/docker.sock" && -z ${DOCKER_HOST:-} ]]
+    if [[ $3 == compose ]]; then
+        [[ $4 == --env-file && $5 == /dev/null && $8 == --file && -n ${RK_MANAGED_0:-} ]]
+        [[ $9 == "$MB03_ROOT"/compose-data/managed/*/compose.json ]]
+        grep -q 'RK_MANAGED_0' "$9"
+        if grep -qF 'probe ' "$9"; then exit 1; fi
+        if [[ ${10} == up ]]; then
+            /usr/bin/flock -n -E 74 -x /dev/shm/RelaxKonOS.LocalEngineWrites.0.native true && exit 1 || [[ $? == 74 ]]
+            touch "$MB03_ROOT/managed-held"
+        fi
+    else
+        [[ -z ${RK_MANAGED_0:-} ]]
+    fi
+    exec "$MB03_DOCKER" "$@"
+fi
 if [[ $1 == --host ]]; then
     [[ $2 == unix:///proc/"$PPID"/fd/* && -S ${2#unix://} && ! ${2#unix://} -ef "$MB03_ROOT/docker.sock" ]]
     [[ $DOCKER_HOST == "$2" && -z ${DOCKER_CONTEXT:-} && -z ${BUILDKIT_HOST:-} ]]
@@ -304,6 +320,23 @@ CLI
         rm "$root/compose-arm"
         "$MB03_DOCKER" image rm mb03-compose-probe:live >/dev/null
         printf 'PASS real Compose up, stop after SIGTERM and Core SIGKILL, held CLI exclusion, down removed project and network\n'
+        # Derive a private, idle fixture from the cached image without
+        # contacting a registry or starting the builder's original entrypoint.
+        seed=$("$MB03_DOCKER" create --network none --entrypoint /bin/sh "$image" -c 'sleep 120')
+        "$MB03_DOCKER" commit "$seed" mb03-managed:live >/dev/null
+        "$MB03_DOCKER" rm -v "$seed" >/dev/null
+        touch "$root/managed-arm"
+        "${compose_worker[@]}" managed "${target[@]}"
+        [[ -f $root/managed-held ]]
+        rm "$root/managed-arm"
+        managed=relaxkonos-ca-${project#rkcli}
+        managed_web=$managed-web-1
+        [[ $("$MB03_DOCKER" inspect -f '{{.State.Status}}' "$managed_web") == running ]]
+        [[ $("$MB03_DOCKER" exec "$managed_web" printenv RK_PROBE) == 'probe "中文" $HOME $(id) & *' ]]
+        "$MB03_DOCKER" rm -fv "$managed_web" >/dev/null
+        "$MB03_DOCKER" network rm "${managed}_private" >/dev/null
+        "$MB03_DOCKER" image rm mb03-managed:live >/dev/null
+        printf 'PASS managed Compose up holds native lock, config uses placeholder, container received exact UTF-8 and shell metacharacters, test project removed\n'
         RELAXKONOS_TEST_PAM_SERVICE=sshd MB03_TEST_IMAGE="$image" python3 "$(dirname "$0")/run-authenticated-git-build-live.py" \
             "$root" "$server" "$pam_fixture" "$authenticated_commit"
         umount /run/docker.sock

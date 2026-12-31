@@ -15,6 +15,27 @@ internal static class DockerComposeExecutionChecks
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         using var compose = new DockerComposeService(data, new DockerComposeExecution(TimeSpan.FromSeconds(5)));
         var ct = budget.Token;
+        if (phase == "managed")
+        {
+            var plan = new ManagedComposePlan(Guid.ParseExact(project[5..], "N"), "web", 18087,
+                [new ManagedComposeService("web", "mb03-managed:live", 8080, [], [], ["RK_PROBE"])]);
+            var inputs = new Dictionary<string, IReadOnlyDictionary<string, string>>
+            {
+                ["web"] = new Dictionary<string, string> { ["RK_PROBE"] = """probe "中文" $HOME $(id) & *""" }
+            };
+            using (RelaxKonOS.Server.Storage.LocalEngineWrites.TryBuild() ?? throw new Exception("Build lease unavailable"))
+            {
+                try { await compose.DeployManagedAsync(plan, inputs, ct); throw new Exception("Managed write bypassed Git"); }
+                catch (DockerStackException error) when (error.ProblemCode == DockerStackProblem.OperationConflict) { }
+            }
+            var temporary = Path.Combine(data, "managed");
+            TestAssert.Assert(!Directory.Exists(temporary), "Rejected managed deploy created files");
+            var deployment = await compose.DeployManagedAsync(plan, inputs, ct);
+            TestAssert.Assert(deployment.Success && !Directory.EnumerateFileSystemEntries(temporary).Any(),
+                "Managed compose up failed or retained its temporary configuration");
+            Console.WriteLine("PASS managed Compose rejected during Git ownership, original inputs deployed and temporary configuration removed");
+            return;
+        }
         if (phase == "deploy")
         {
             if (Directory.Exists(data)) throw new ArgumentException();
