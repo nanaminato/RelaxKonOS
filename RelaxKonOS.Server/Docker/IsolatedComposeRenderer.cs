@@ -16,17 +16,17 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
 {
     public Task<ComposeRenderResult> RenderAsync(string project, IReadOnlyList<ComposeSourceInput> inputs,
         IReadOnlyList<string> profiles, CancellationToken ct) =>
-        StageAsync(project, inputs, profiles, (start, digest) =>
+        StageAsync(project, inputs, profiles, (start, digest, pipes) =>
         {
             start.ArgumentList.Add("config");
             start.ArgumentList.Add("--format");
             start.ArgumentList.Add("json");
-            return ExecuteAsync(start, digest, ct);
+            return ExecuteAsync(start, digest, pipes, ct);
         }, ct);
 
     public Task<IReadOnlyList<string>> PublishAsync(DockerReadGrant grant, VerifiedComposeCandidate candidate,
         Func<CancellationToken, Task> beforeLaunch, CancellationToken ct) =>
-        StageAsync(candidate.Project, candidate.Source.Inputs, candidate.Source.Profiles, async (start, digest) =>
+        StageAsync(candidate.Project, candidate.Source.Inputs, candidate.Source.Profiles, async (start, digest, pipes) =>
         {
             if (digest != candidate.ToolDigest) throw Invalid();
             // Same closed local endpoint policy as inventory. Opening a reader does not connect.
@@ -34,7 +34,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
             start.Environment["DOCKER_HOST"] = grant.Endpoint;
             using var admission = LocalEngineWrites.TryChange() ?? throw new DockerReadException("docker.engine_busy");
             return await UpAndListAsync(start, beforeLaunch,
-                async (info, up, token) => (await ExecuteAsync(info, digest, token, up)).Json, ct);
+                async (info, up, token) => (await ExecuteAsync(info, digest, pipes, token, up)).Json, ct);
         }, ct);
 
     internal static async Task<IReadOnlyList<string>> UpAndListAsync(ProcessStartInfo start,
@@ -59,7 +59,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
     }
 
     private async Task<T> StageAsync<T>(string project, IReadOnlyList<ComposeSourceInput> inputs,
-        IReadOnlyList<string> profiles, Func<ProcessStartInfo, string, Task<T>> execute, CancellationToken ct)
+        IReadOnlyList<string> profiles, Func<ProcessStartInfo, string, WindowsComposeInputs?, Task<T>> execute, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (string.IsNullOrWhiteSpace(executable) || expectedSha256 is not { Length: 64 } ||
@@ -77,7 +77,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
 
         var directory = CreateWorkspace();
         using var anonymous = OperatingSystem.IsLinux() ? new LinuxComposeInputs() : null;
-        var staged = new List<(string Path, string Stamp)>();
+        await using var pipes = OperatingSystem.IsWindows() ? new WindowsComposeInputs() : null;
         var reader = new PinnedDirectoryReader([directory]);
         try
         {
@@ -107,35 +107,16 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
             foreach (var input in frozen)
             {
                 ct.ThrowIfCancellationRequested();
-                if (anonymous != null)
-                {
-                    Option(input.Environment ? "--env-file" : "--file", anonymous.Stage(input.Bytes.Span));
-                    continue;
-                }
-                var path = Path.Combine(directory, $"input-{staged.Count}" + (input.Environment ? ".env" : ".yaml"));
-                var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
-                try
-                {
-                    await using (file) await file.WriteAsync(input.Bytes, ct);
-                }
-                finally
-                {
-                    // Include partially written files in cleanup even when the caller cancels.
-                    staged.Add((path, reader.Identify(path)));
-                }
+                var path = OperatingSystem.IsWindows() ? pipes!.Stage(input)
+                    : anonymous?.Stage(input.Bytes.Span) ?? throw Invalid();
                 Option(input.Environment ? "--env-file" : "--file", path);
             }
-            return await execute(start, digest);
+            return await execute(start, digest, pipes);
         }
         finally
         {
             try
             {
-                foreach (var (path, stamp) in staged)
-                {
-                    if (reader.Identify(path) != stamp) throw Invalid();
-                    File.Delete(path);
-                }
                 reader.IdentifyDirectory(directory);
                 Directory.Delete(directory, recursive: false);
             }
@@ -161,12 +142,12 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         return path;
     }
 
-    private async Task<ComposeRenderResult> ExecuteAsync(ProcessStartInfo start, string digest, CancellationToken ct, bool up = false)
+    private async Task<ComposeRenderResult> ExecuteAsync(ProcessStartInfo start, string digest, WindowsComposeInputs? pipes, CancellationToken ct, bool up = false)
     {
         ct.ThrowIfCancellationRequested();
         var guarded = OperatingSystem.IsLinux();
         using var process = new Process { StartInfo = guarded ? LinuxComposeInputs.Launch(start, up) : start };
-        try { if (!process.Start()) throw Invalid(); }
+        try { if (!(pipes?.Start(process) ?? process.Start())) throw Invalid(); }
         catch (Win32Exception) { throw Invalid(); }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(up ? TimeSpan.FromSeconds(150) : timeout ?? TimeSpan.FromSeconds(20));
@@ -193,6 +174,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Invalid(); }
         finally
         {
+            pipes?.Detach();
             if (!process.HasExited)
             {
                 try { process.Kill(entireProcessTree: true); }

@@ -1006,6 +1006,16 @@ if (args is ["--isolated-publish-worker", var publishProject, var publishBinary,
     await IsolatedComposeRendererChecks.PublishAsync(publishProject, publishBinary, publishPin);
     return;
 }
+if (OperatingSystem.IsWindows() && args is ["--windows-compose-stage-worker", var stageRoot, var stageBinary])
+{
+    await WindowsComposeInputChecks.StageWorkerAsync(stageRoot, stageBinary);
+    return;
+}
+if (OperatingSystem.IsWindows() && args is ["--windows-compose-read-worker", var pipeName])
+{
+    await WindowsComposeInputChecks.ReadWorkerAsync(pipeName);
+    return;
+}
 if (args is ["--docker-isolated-render-only", var composeBinary])
 {
     await IsolatedComposeRendererChecks.RunAsync(composeBinary);

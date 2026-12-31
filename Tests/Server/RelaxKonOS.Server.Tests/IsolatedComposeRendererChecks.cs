@@ -67,7 +67,9 @@ internal static class IsolatedComposeRendererChecks
 
     internal static async Task RunAsync(string executable)
     {
-        const string pin = "4c864dd7f879dd40366e087e68a8a02cbcf018be0128867b13369898e67e1532";
+        var pin = OperatingSystem.IsWindows()
+            ? WindowsComposeInputChecks.Pin
+            : "4c864dd7f879dd40366e087e68a8a02cbcf018be0128867b13369898e67e1532";
         executable = Path.GetFullPath(executable);
         var renderer = new IsolatedComposeRenderer(executable, pin);
         var definition = """
@@ -119,11 +121,12 @@ internal static class IsolatedComposeRendererChecks
                 throw new Exception("Cancelled render accepted");
             }
             catch (OperationCanceledException) { }
+            if (OperatingSystem.IsWindows()) await WindowsComposeInputChecks.RunAsync(executable, renderer, inputs);
             await DockerObservationChecks.RunAsync(renderer);
             await Reject(renderer, [new("bad", false, "services: {api: {image: app, volumes: [missing:/data]}}"u8.ToArray())]);
             TestAssert.Assert(!Directory.GetDirectories(Path.GetTempPath(), "rk-compose-*").Except(before).Any(),
                 "Renderer left temporary files");
-            Console.WriteLine("PASS real Compose v2.40.3 config, explicit env, overlays, profiles, rejected inputs and cleanup.");
+            Console.WriteLine($"PASS real Compose {pin} config, explicit env, overlays, profiles, rejected inputs and cleanup.");
         }
         finally { Environment.SetEnvironmentVariable("RK_FIXTURE", original); }
 
