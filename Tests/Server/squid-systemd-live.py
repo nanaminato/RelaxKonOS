@@ -1164,31 +1164,53 @@ server {
     assert target.read_bytes() == original
     rules.write_text(json.dumps(policy))
     check('port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy')
-    def switch_port(port, fetch=fetch, joint=None):
-        url, request = port_review('running', port)
-        name = joint or policy['First']
+    def reviewed_move(state, port, joint=None):
+        url, request = port_review(state, port)
         if joint:
             row = api(url)['items'][1]
             change = request['intent']
             assert change['siteRef'] == row['siteRef']
             change['changes'].insert(0, dict(kind='serverName', fieldRef=row['names'][0]['fieldRef'], name=joint))
-            if not policy['AllowNamePort']:
+            offered = any(a['action'] == 'previewNamePort' and a['availability'] == 'allowed' for a in row['actions'])
+            assert offered == policy['AllowNamePort']
+            if not offered:
                 api(url + '/preview', change, 409)
                 assert target.read_bytes() == original
                 return
-            assert any(a['action'] == 'previewNamePort' and a['availability'] == 'allowed' for a in row['actions'])
             review = api(url + '/preview', change)
+            assert review['requiresReload'] == (state == 'running')
             host_diff, port_diff = review['differences']
-            assert host_diff['field'] == 'ServerName' and host_diff['after'] == name
+            assert host_diff['field'] == 'ServerName' and host_diff['after'] == joint
             assert port_diff['field'] == 'ListenPort' and port_diff['after'] == f'{listen_host}:{port}'
             request['reviewId'] = review['reviewId']
+        return url, request
+
+    def expected_move(port, name):
+        expected = original.replace(f'{listen_host}:18084'.encode(), f'{listen_host}:{port}'.encode())
+        return expected.replace(policy['First'].encode(), name.encode())
+
+    def stopped_round_trip():
+        for port, name in [(18085, policy['Second']), (18084, policy['First'])]:
+            url, request = reviewed_move('stopped', port, name)
+            response = api(url, request)
+            assert response['outcome'] == 'diskVerified' and response['switched'] and response['validationPassed']
+            assert response['reloadConfirmed'] is None and response['probePassed'] is None
+            assert target.read_bytes() == expected_move(port, name) and target.stat().st_mode & 0o777 == 0o640
+            inode = target.stat().st_ino
+            assert api(url, request) == response and target.stat().st_ino == inode
+            assert api(route + '/operations/' + request['operationId']) == response
+            assert service('show','-p','ActiveState','--value') == 'inactive'
+            check(f"joint stopped diskVerified {response['operationId']}, exact bytes, mode, replay, no reload or probe")
+
+    def switch_port(port, fetch=fetch, joint=None):
+        url, request = reviewed_move('running', port, joint)
+        name = joint or policy['First']
         children = Path(f'/proc/{pid}/task/{pid}/children')
         before = set(children.read_text().split())
         assert len(before) == 2
         response = api(url, request)
         assert response['outcome'] == 'verified', response
-        expected = original.replace(f'{listen_host}:18084'.encode(), f'{listen_host}:{port}'.encode())
-        assert target.read_bytes() == expected.replace(policy['First'].encode(), name.encode())
+        assert target.read_bytes() == expected_move(port, name)
         assert target.stat().st_mode & 0o777 == 0o640
         assert service('show','-p','MainPID','--value') == pid
         after = set(children.read_text().split())
@@ -1215,7 +1237,7 @@ server {
         check('IPv6 rejected extra IPv4 listener, replay after its removal still rejected')
     moved = switch_port(18085)
     restored = switch_port(18084)
-    switch_port(18085, joint=policy['Second'])
+    assert reviewed_move('running', 18085, policy['Second']) is None
     policy['AllowNamePort'] = True
     rules.write_text(json.dumps(policy))
     combined = switch_port(18085, joint=policy['Second'])
@@ -1254,10 +1276,10 @@ with open('/opt/reload-phases', 'a') as f:
 """)
     drop.write_text('[Service]\nExecReload=/usr/bin/python3 -I /opt/response.py\n')
     subprocess.run(['systemctl','daemon-reload'], check=True)
-    def wrong_body_rollback(fetch):
+    def wrong_body_rollback(fetch, joint=None):
         phases = Path('/opt/reload-phases')
         phases.unlink(missing_ok=True)
-        url, rejected = port_review('running', 18085)
+        url, rejected = reviewed_move('running', 18085, joint)
         recovery = api(url, rejected)
         assert recovery['outcome'] == 'restored' and recovery['switched'] and recovery['reloadConfirmed']
         assert recovery['probePassed'] is False and recovery['validationPassed'] is True
@@ -1272,12 +1294,15 @@ with open('/opt/reload-phases', 'a') as f:
         assert phases.read_text().splitlines() == ['candidate','original']
         assert not (ledger/'pending').exists()
     wrong_body_rollback(fetch)
+    wrong_body_rollback(fetch, policy['Second'])
+    check('HTTP joint response failure restored both fields, six routes and exact replay')
     check('incorrect response after live port change caused exact restoration, verified traffic and no duplicate reload')
 
     # Same fixture with explicit TLS. The two different leaf certificates cover
     # all SNI names, so a valid handshake and the expected body alone are insufficient.
     import ssl
     service('stop')
+    stopped_round_trip()
     entry = root/'nginx.conf'
     initial = entry.read_bytes()
     entry.write_bytes(initial.replace(b'access_log off;',
@@ -1339,6 +1364,7 @@ with open('/opt/reload-phases', 'a') as f:
     api(endpoint, stale, 409)
     assert target.read_bytes() == original
     check('TLS requires explicit policy, matching SAN, leaf, protected key and original file identity')
+    stopped_round_trip()
     publish('stopped', policy['Second'])
     assert service('show','-p','ActiveState','--value') == 'inactive'
     service('start')
@@ -1360,12 +1386,18 @@ with open('/opt/reload-phases', 'a') as f:
     https(policy['Second'], control, 18084)
     check('TLS stopped and running rename, same-body wrong live certificate blocked before exchange')
     wrong_body_rollback(https)
+    wrong_body_rollback(https, policy['Second'])
+    check('HTTPS joint response failure restored both fields, six SNI routes and exact replay')
     check('TLS response mismatch after reload restored the original listener and six SNI routes')
     # Remove fault injection before verifying the successful round trip.
     drop.unlink()
     subprocess.run(['systemctl','daemon-reload'], check=True)
     switch_port(18085, https)
     switch_port(18084, https)
+    for port, name in [(18085, policy['Second']), (18084, policy['First'])]:
+        result = switch_port(port, https, name)
+        assert result['reloadConfirmed'] and result['probePassed']
+        check(f"HTTPS joint {result['operationId']}, six SNI fingerprints and bodies, exact bytes and replay")
     handshakes = Path('/var/log/nginx/probe.log').read_text().splitlines()
     assert len(handshakes) >= 36 and set(handshakes) == {'.'}, 'expected fresh TLS handshakes'
     assert not any(Path('/run').glob('nginx-check-*'))
