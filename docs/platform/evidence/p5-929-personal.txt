@@ -1,0 +1,3 @@
+PASS windowsUser bootstrap and service installer refused orphan alert WAL before identity or program creation
+PASS windowsUser preflight left no program, data, service or startup registration
+PASS non-elevated interactive Windows token, one-time test task removed

@@ -1,0 +1,36 @@
+PASS powershell.exe install-state.json exit after create, partial write and verification retained prior bytes
+PASS powershell.exe install-state.json prior record blocked competing writes during verification
+PASS powershell.exe install-state.json exit after replace and first publication kept complete single-link record
+PASS powershell.exe install-state.json late creation preserved, retry replaced record with protected DACL
+PASS powershell.exe appsettings.host.json exit after create, partial write and verification retained prior bytes
+PASS powershell.exe appsettings.host.json prior record blocked competing writes during verification
+PASS powershell.exe appsettings.host.json exit after replace and first publication kept complete single-link record
+PASS powershell.exe appsettings.host.json late creation preserved, retry replaced record with protected DACL
+PASS powershell.exe pre-existing hard-linked installation record refused without changes
+PASS pwsh.exe install-state.json exit after create, partial write and verification retained prior bytes
+PASS pwsh.exe install-state.json prior record blocked competing writes during verification
+PASS pwsh.exe install-state.json exit after replace and first publication kept complete single-link record
+PASS pwsh.exe install-state.json late creation preserved, retry replaced record with protected DACL
+PASS pwsh.exe appsettings.host.json exit after create, partial write and verification retained prior bytes
+PASS pwsh.exe appsettings.host.json prior record blocked competing writes during verification
+PASS pwsh.exe appsettings.host.json exit after replace and first publication kept complete single-link record
+PASS pwsh.exe appsettings.host.json late creation preserved, retry replaced record with protected DACL
+PASS pwsh.exe pre-existing hard-linked installation record refused without changes
+PASS powershell.exe real SQLite WAL commit and 180-row hot journal rollback, conflict, hashes and quick_check
+PASS pwsh.exe real SQLite WAL commit and 180-row hot journal rollback, conflict, hashes and quick_check
+PASS powershell.exe exit before digest registration, no orphan snapshot, original set intact
+PASS powershell.exe exit after digest registration, no orphan snapshot, original set intact
+PASS powershell.exe changed WAL refused and matching originals verified without snapshot
+PASS powershell.exe child exited immediately after create and during snapshot write, no remnants
+PASS powershell.exe missing copy after successful registration blocked purge
+PASS powershell.exe snapshot publication sync failure blocked purge and retained a verifiable copy
+PASS powershell.exe restore publication sync failure and exit after sync retained member, copy and record
+PASS powershell.exe interrupted restore write and rename, late conflict preserved, clean retry
+PASS pwsh.exe exit before digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe exit after digest registration, no orphan snapshot, original set intact
+PASS pwsh.exe changed WAL refused and matching originals verified without snapshot
+PASS pwsh.exe child exited immediately after create and during snapshot write, no remnants
+PASS pwsh.exe missing copy after successful registration blocked purge
+PASS pwsh.exe snapshot publication sync failure blocked purge and retained a verifiable copy
+PASS pwsh.exe restore publication sync failure and exit after sync retained member, copy and record
+PASS pwsh.exe interrupted restore write and rename, late conflict preserved, clean retry

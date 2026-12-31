@@ -1,0 +1,5 @@
+PASS windowsSystem installed engine refused retain and purge with locked recovery copy, health and state preserved
+PASS windowsSystem real sharing violation after release detachment, platform services absent, data cleanup skipped [plan]
+PASS windowsSystem same version replaced incomplete payload, original identity and marker retained
+PASS windowsSystem healthy same-host reinstall, new confirmed purge removed platform data [plan]
+PASS no remaining platform service, program or data directory

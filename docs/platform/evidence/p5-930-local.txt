@@ -1,0 +1,26 @@
+PowerShell 7
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+Windows PowerShell 5.1
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PowerShell 7
+PASS foreign data junction on another version stopped all detachments
+PASS changed retained identity refused before registration and junction removal
+PASS locked installation record kept both junctions and the original registration
+PASS Windows recovery material rejected on repeated retain and purge checks.
+PASS Windows payload lock leaves a detached, uninstalled record.
+PASS: Windows payload removal preserves junction data and reinstall identity.
+PASS Windows missing, malformed and unbound database metadata refused.
+PASS Windows final record locked after key deletion, reinstall refused. Changed or malformed identity refused.
+PASS: partial Windows purge preserves the record and identity until ordinary files are removed.
+PASS Windows record write exception and rejected readback both retained originals without a snapshot
+PASS Windows read lock, exclusive creation and conflict detected before first write
+PASS Windows changed installation, truncation, snapshot hard link and excess ACL refused
+PASS Windows three databases, WAL, journal, complete retry, missing member and linked source
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS: 117 Windows deployment payload checks. No live services changed.
