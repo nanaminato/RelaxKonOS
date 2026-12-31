@@ -43,9 +43,10 @@ def maintenance(expected):
     assert item['Component'] == 'frp' and item['Succeeded'] == receipt['Succeeded']
 
 
-def flow():
+def flow(timeout=6):
     for port in [19090, 19091]:
-        for _ in range(40):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             try:
                 with socket.create_connection(('127.0.0.1', port), 1) as stream:
                     token = secrets.token_bytes(24)
@@ -59,7 +60,7 @@ def flow():
             except OSError:
                 time.sleep(.15)
         else:
-            raise AssertionError('tunnel unavailable')
+            raise AssertionError(('tunnel unavailable', port))
 
 
 echo = socket.socket()
@@ -67,6 +68,9 @@ echo.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 echo.bind(('127.0.0.1', 19999))
 echo.settimeout(1)
 echo.listen()
+monitor = Path('/opt/frp-monitor').is_file()
+if monitor:
+    subprocess.run(['systemctl', 'start', 'systemd-journald.service'], check=True, timeout=20)
 invoke('setup-frp')
 keys = sorted(p.name for p in (frp/'instances').iterdir())
 assert len(keys) == 3 and keys[-1] == 'frps'
@@ -132,6 +136,20 @@ def exercise_access():
     assert [state(k, 'MainPID') for k in keys] == pids
     flow()
     check('stale bind rejected, no publish right, unbind and revoke preserve drafts, service PIDs and traffic, replay refused')
+
+
+def login_after_restart(core):
+    global token
+    token = None
+    for _ in range(180):
+        assert core.poll() is None
+        try:
+            api('tunnels', expected=401)
+            break
+        except OSError:
+            time.sleep(.15)
+    token = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
+                                   deviceName='Native acceptance', clientVersion='1.0'))['tokens']['accessToken']
 
 
 def exercise_publication():
@@ -245,13 +263,8 @@ def exercise_publication():
     restarted = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101, extra_groups=[],
                                  cwd=server, stdout=log, stderr=log)
     processes = (restarted, processes[1])
-    for _ in range(180):
-        assert restarted.poll() is None
-        try:
-            result = api(base + lost['operationId'])
-            break
-        except OSError:
-            time.sleep(.15)
+    login_after_restart(restarted)
+    result = api(base + lost['operationId'])
     assert result['outcome'].lower() == 'verified'
     assert api(base + 'apply', dict(review=lost, confirmed=True)) == result
     assert saved_pid == state(keys[0], 'MainPID')
@@ -279,6 +292,74 @@ def exercise_publication():
     pids[0] = state(keys[0], 'MainPID')
     assert pids[0] != '0'
     check('HTTP FRPC review and two switches, distinct signed traffic proofs, original bytes, stable siblings and receipt replay')
+    if monitor:
+        exercise_login_monitor(sid, proxy['id'])
+
+
+def exercise_login_monitor(sid, definition):
+    import sqlite3
+    global processes
+    env.update(EventAlerts__TunnelServiceId=str(sid), EventAlerts__TunnelDefinitionId=definition,
+               EventAlerts__TunnelSampleSeconds='5', EventAlerts__DatabasePath='data/event-alerts.db')
+
+    def restart_core():
+        global processes
+        old, daemon = processes
+        old.terminate()
+        old.wait(timeout=15)
+        core = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101,
+                                extra_groups=[], cwd=server, stdout=log, stderr=log)
+        processes = (core, daemon)
+        assert daemon.poll() is None
+        login_after_restart(core)
+        api('event-alerts/alerts')
+
+    def expect(sequence, timeout=40):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with sqlite3.connect('file:' + str(server/'data/event-alerts.db') + '?mode=ro', uri=True) as db:
+                row = db.execute('SELECT sequence FROM event_source_checkpoints WHERE source_name=? AND source_instance_id=?',
+                                 ('tunnel', uuid.UUID(definition).hex)).fetchone()
+                if row == (sequence,):
+                    return
+            time.sleep(.3)
+        messages = subprocess.check_output(['journalctl', '-u', service(keys[0]), '--lines=200', '-o', 'cat'],
+                                           text=True, errors='replace').lower()
+        counts = [messages.count(marker) for marker in ('login to server success', 'login to server failed',
+                  'authentication failed', 'connect to server error:', 'connection refused')]
+        raise AssertionError(('tunnel checkpoint', sequence, row, counts, state(keys[0], 'MainPID') == pids[0]))
+
+    restart_core()
+    expect(0)
+    check('bound FRPC login baseline after publication, Core restart and protected profile match')
+    subprocess.run(['systemctl', 'stop', service('frps')], check=True, timeout=20)
+    try:
+        expect(1)
+        alert, = [a for a in api('event-alerts/alerts')['items'] if a['type'] == 'tunnel.disconnected']
+        assert alert['occurrenceCount'] == 1 and alert['status'].lower() == 'open'
+        restart_core()
+        time.sleep(16)
+        expect(1)
+        check('FRPS stopped, FRPC login failure persisted across Core restart')
+    finally:
+        subprocess.run(['systemctl', 'start', service('frps')], check=True, timeout=20)
+    expect(2, 70)
+    restored, = [a for a in api('event-alerts/alerts')['items'] if a['type'] == 'tunnel.disconnected']
+    history = api('event-alerts/events?type=tunnel.disconnected')['items']
+    assert [e['problemCode'] for e in history] == ['tunnel.reconnected', 'tunnel.disconnected']
+    assert restored['alertId'] == alert['alertId'] and restored['status'].lower() == 'resolved'
+    assert restored['occurrenceCount'] == 1 and all(not e.get('evidence') for e in history)
+    assert all(value not in json.dumps([restored, history]) for value in
+               ['isolated-acceptance-token', '127.0.0.1', 'Private-draft', str(sid)])
+    assert [state(k, 'MainPID') for k in keys[:2]] == pids[:2]
+    check('single FRPC incident resolved after two good samples, one failure and one recovery')
+    # The unmonitored sibling has its own reconnect backoff.
+    flow(timeout=65)
+    assert [state(k, 'MainPID') for k in keys[:2]] == pids[:2]
+    check('same FRPC processes reconnected, one alert and recovery, two live flows and no private details')
+    stop()
+    check('systemd frp acceptance')
+    raise SystemExit(0)
 
 
 exercise_access()
