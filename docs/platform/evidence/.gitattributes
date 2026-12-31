@@ -1423,3 +1423,7 @@ p5-998-windows_database_journal_checks.txt -text whitespace=cr-at-eol
 p5-998-windows_snapshot_exit_checks.txt -text whitespace=cr-at-eol
 p5-998-late-system.txt -text whitespace=cr-at-eol
 p5-998-volume.txt -text whitespace=cr-at-eol
+p5-999-linux.txt -text whitespace=cr-at-eol
+p5-999-dispatch.txt -text whitespace=cr-at-eol
+p5-999-system.txt -text whitespace=cr-at-eol
+p5-999-personal.txt -text whitespace=cr-at-eol
