@@ -137,7 +137,21 @@ internal static class WindowsAcmeFixture
         });
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         var ct = timeout.Token;
+        await using var relay = File.Exists("expiry-without-ari")
+            ? await WindowsAcmeExpiryRelay.StartAsync(ct) : null;
         await app.StartAsync(ct);
+        if (relay != null)
+        {
+            using var probe = new HttpClient(new AcmeDirectoryTransport(options)) { Timeout = TimeSpan.FromSeconds(10) };
+            probe.DefaultRequestHeaders.UserAgent.ParseAdd("RelaxKonOS/1.0");
+            using var response = await probe.GetAsync(options.DirectoryUrl, ct);
+            response.EnsureSuccessStatusCode();
+            using var directory = JsonDocument.Parse(await response.Content.ReadAsStreamAsync(ct));
+            if (directory.RootElement.TryGetProperty("renewalInfo", out _) ||
+                new Uri(directory.RootElement.GetProperty("newOrder").GetString()!).Authority != "127.0.0.1:14000")
+                throw new InvalidDataException("Unexpected expiry test directory.");
+            Console.WriteLine("DIRECTORY no ARI");
+        }
         var metadata = new CertificateMetadataRepository(app.Environment, config);
         var store = new FileCertificateStore(app.Environment, options, metadata);
         var execution = new AcmeExecution(TimeSpan.FromSeconds(1),
