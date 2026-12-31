@@ -260,49 +260,74 @@ $identity = Read-HostIdentity $settings
 if ($ExerciseIdentityPreflight) { Assert-RemovalIdentityPreflight }
 if ($ExerciseRegistrationLock) {
     $prior = (Get-FileHash -LiteralPath $stateFile).Hash
-    $handle = [IO.File]::Open($stateFile,'Open','Read','Read')
-    $receipts = [Collections.Generic.List[string]]::new()
-    try {
-        & $uninstall @options -ExpectedInstallationId $first.installationId -RemoveData -ConfirmRemoveData | ForEach-Object {
-            if ("$_".StartsWith('uninstall-execution ')) { $receipts.Add("$_") }
-        }
-        throw 'Unexpected success with locked registration.'
-    } catch {
-        $cause = $_.Exception.GetBaseException()
-        if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 32) { throw }
-    } finally { $handle.Dispose() }
-    if ($receipts.Count -ne 1) { throw 'Expected a single failure receipt.' }
-    $failed = $receipts[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
-    if ($failed.succeeded -ne $false -or $failed.failed.Count -ne 1 -or
-        $failed.failed[0].targetId -cne 'platform.binaries' -or $failed.notExecuted.Count -ne 1 -or
-        $failed.notExecuted[0].targetId -cne 'platform.data') { throw 'Unexpected failed stage.' }
+    $saved = Join-Path $deployment 'appsettings.host.json'
+    if (Test-Path $saved) { throw 'Unexpected prior identity.' }
     $release = Join-Path $program ('versions\' + $first.version)
-    $current = Get-Item -LiteralPath (Join-Path $program 'current') -Force
-    $link = Get-Item -LiteralPath (Join-Path $release 'server\data') -Force
-    if ((Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue) -or
-        (Get-FileHash -LiteralPath $stateFile).Hash -cne $prior -or
-        $current.LinkType -ne 'Junction' -or $current.Target.TrimEnd('\') -ine $release -or
-        $link.LinkType -ne 'Junction' -or $link.Target.TrimEnd('\') -ine (Join-Path $data 'server') -or
-        (Test-Path -LiteralPath (Join-Path $deployment '.purge-sqlite'))) { throw 'Wrong state after registration failure.' }
-    Assert-PrivateRecord $stateFile
-    Assert-SameIdentity (Join-Path $deployment 'appsettings.host.json')
-    $null = Get-StoppedDigests $data
-    Write-Output 'PASS WindowsSystem locked record failed at platform.binaries, data skipped, original record and both junctions retained'
-    & $install @options -Action repair -ExpectedInstallationId $first.installationId | Out-Null
-    Assert-CoreHealth
-    Assert-PrivateRecord $stateFile
-    Assert-SameIdentity $settings
-    $repaired = Get-Content -Raw -LiteralPath $stateFile | ConvertFrom-Json
-    if (!$repaired.installed -or $repaired.installationId -cne $first.installationId -or
-        $repaired.version -cne $first.version -or $repaired.listenUrl -cne $first.listenUrl) { throw 'Repair changed registration.' }
-    Write-Output 'PASS WindowsSystem repair restored health with original installation ID, version, endpoint and keys'
+    $original = @{}
+    foreach ($service in Get-CimInstance Win32_Service -Filter "Name LIKE 'RelaxKonOS%'") {
+        if (!$service.ProcessId -or $service.State -ne 'Running') { throw 'Expected running service.' }
+        $original[$service.Name] = @($service.ProcessId,(Get-Process -Id $service.ProcessId).StartTime,$service.StartMode)
+    }
+    if (!$original.ContainsKey('RelaxKonOSServer') -or !$original.ContainsKey('RelaxKonOSPrivilegedHelper') -or
+        !$original.ContainsKey('RelaxKonOSTunnelWatch')) { throw 'Missing original registration.' }
+    foreach ($kind in 'registration','retainedIdentity') {
+        $target = if ($kind -eq 'registration') { $stateFile } else { $saved }
+        if ($target -eq $saved) {
+            [void][IO.Directory]::CreateDirectory($deployment)
+            [IO.File]::WriteAllText($saved,'fixture')
+        }
+        $targetHash = (Get-FileHash $target).Hash
+        $handle = [IO.File]::Open($target,'Open','Read','Read')
+        try {
+            foreach ($purge in $false,$true) {
+                $receipts = [Collections.Generic.List[string]]::new()
+                try {
+                    & $uninstall @options -ExpectedInstallationId $first.installationId -RemoveData:$purge -ConfirmRemoveData:$purge | ForEach-Object {
+                        if ("$_".StartsWith('uninstall-execution ')) { $receipts.Add("$_") }
+                    }
+                    throw 'Unexpected success with locked file.'
+                } catch {
+                    $cause = $_.Exception.GetBaseException()
+                    if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 32) { throw }
+                }
+                if ($receipts.Count -ne 1) { throw 'Expected a single failure receipt.' }
+                $failed = $receipts[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
+                if ($failed.succeeded -ne $false -or !$failed.recoveryMaterialPreserved -or
+                    $failed.completed.Count -ne 0 -or $failed.failed.Count -ne 1 -or
+                    $failed.failed[0].stage -cne 'FreezeConflictingWrites' -or
+                    $failed.failed[0].errorCode -cne 'uninstall.system_freeze_failed' -or
+                    'platform.binaries' -cnotin $failed.notExecuted.targetId -or
+                    ('platform.data' -cin $failed.notExecuted.targetId) -ne $purge) { throw 'Unexpected failed stage.' }
+                foreach ($name in $original.Keys) {
+                    $current = Get-CimInstance Win32_Service -Filter "Name='$name'"
+                    $before = $original[$name]
+                    if ($current.State -ne 'Running' -or $current.ProcessId -ne $before[0] -or
+                        (Get-Process -Id $current.ProcessId).StartTime -ne $before[1] -or
+                        $current.StartMode -ne $before[2]) { throw 'Service changed after refusal.' }
+                }
+                $current = Get-Item -LiteralPath (Join-Path $program 'current') -Force
+                $link = Get-Item -LiteralPath (Join-Path $release 'server\data') -Force
+                if ((Get-FileHash $target).Hash -cne $targetHash -or (Get-FileHash $stateFile).Hash -cne $prior -or
+                    $current.LinkType -ne 'Junction' -or $current.Target.TrimEnd('\') -ine $release -or
+                    $link.LinkType -ne 'Junction' -or $link.Target.TrimEnd('\') -ine (Join-Path $data 'server') -or
+                    (Test-Path (Join-Path $deployment '.purge-sqlite')) -or
+                    ($target -eq $stateFile -and (Test-Path $saved)) -or
+                    (Get-ChildItem -LiteralPath $deployment -Filter '*.tmp' -Force)) { throw 'Changes after refusal.' }
+                Assert-PrivateRecord $stateFile
+                Assert-SameIdentity $settings
+                Assert-CoreHealth
+                "PASS WindowsSystem locked $kind purge=$purge refused at freeze, unchanged running services, records and links"
+            }
+        } finally { $handle.Dispose() }
+        if ($target -eq $saved -and [IO.File]::ReadAllText($saved) -ceq 'fixture') { [IO.File]::Delete($saved) }
+    }
     $receipt = & $uninstall @options -ExpectedInstallationId $first.installationId -RemoveData -ConfirmRemoveData |
         Where-Object { "$_".StartsWith('uninstall-execution ') } |
         ForEach-Object { $_.Substring('uninstall-execution '.Length) | ConvertFrom-Json }
     Assert-Detached
     if (!$receipt.succeeded -or $receipt.planId -ceq $failed.planId -or $receipt.completed[-1].targetId -cne 'platform.data' -or
-        (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $components)) { throw 'Incomplete purge after repair.' }
-    Write-Output 'PASS WindowsSystem fresh purge after repair cleared services, programs and data'
+        (Test-Path -LiteralPath $data) -or (Test-Path -LiteralPath $components)) { throw 'Incomplete purge after release.' }
+    Write-Output 'PASS WindowsSystem fresh purge without repair cleared services, programs and data'
     return
 }
 if ($InterruptAt) {
@@ -337,7 +362,9 @@ if ($InterruptAt) {
         if (!$snapshot -and !$junction -and $exact -ne $global:purgeTestRoot) { return }
         try {
             if ($junction) {
-                if ($DataRoot -ne $global:purgeTestRoot -or $Retained.installationId -cne $global:purgeTestPoint.id) {
+                $committed = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode
+                if ($DataRoot -ne $global:purgeTestRoot -or !$committed -or $committed.installed -or
+                    $committed.installationId -cne $global:purgeTestPoint.id) {
                     throw 'Unexpected detach scope.'
                 }
                 foreach ($file in @($statePath,(Join-Path $DataRoot 'deployment\appsettings.host.json'))) {

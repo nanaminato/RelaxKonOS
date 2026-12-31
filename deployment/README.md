@@ -366,7 +366,9 @@ Windows 安装器和卸载器共用安装登记写入逻辑，卸载器还用它
 
 在空白 Windows 测试虚拟机上可用 `Tests/Deployment/WindowsPurgeRetryAcceptance.ps1 -Bundle <解压目录> -ConfirmMachineChanges -InterruptAt BeforeDetach` 验证登记发布后、首条链接移除前的进程退出。返回码 76 表示到达断点。另起管理员 pwsh 进程用相同参数加 `-VerifyInterruption`，核对登记、身份、停机库和链接后重装并清空。用 `AfterDataDetach` 可检查仅数据链接已移除的中断点。两个断点都不涉及虚拟机断电。
 
-单独使用 `-ExerciseRegistrationLock` 代替 `-InterruptAt` 可验证安装登记被占用的情况。测试在安装后锁住登记，核对卸载回执中程序移除失败、数据清理未执行，检查服务已注销而原登记、当前版本与数据链接仍在。释放占用后以原安装 ID 执行 `-Action repair`，检查版本、监听地址、身份及回环健康，再用新计划清空。这项检查也只限空白隔离虚拟机。
+Windows 两种模式在冻结阶段、停服前检查各版本的数据链接并分别预写保留身份和未安装登记。临时文件从创建时起使用私有权限，写入后刷新并复核摘要。安装器核对原登记的字节摘要并保留替换所需的文件句柄，直到协调器批准移除程序。若此时发现文件被占用、只读或登记已变，卸载在停止原服务之前拒绝。未发布的临时文件随句柄关闭清理。正式移除程序时先发布身份，注销服务后再发布未安装登记并核对两份文件，最后断开链接。仍可能在注销后因卷故障或中断而需要人工修复。
+
+仅在空白隔离 Windows 虚拟机上，使用同一脚本的 `-ExerciseRegistrationLock` 代替 `-InterruptAt`。分别占用安装登记和保留身份，各验保留数据、清空数据，检查回执的 `FreezeConflictingWrites` 失败且程序和数据均未删除，逐项核对原服务进程、启动方式、安装身份、链接及健康。释放占用后直接用新计划清空。
 
 Windows 系统版选择 `-KeepGuardian` 时，先检查 `guardian\handoff.json` 是否已产生。若回执显示 `platform.binaries` 因登记文件共享冲突失败、`platform.data` 未执行，且原登记仍为已安装、程序与数据链接完好，请先解除占用。交接期间普通卸载和 `-Action repair` 均会被拒绝。核对原安装 ID、版本、路径及监听地址，用该 ID 作为 `-ExpectedInstallationId`，重新执行带 `-KeepGuardian` 的卸载，省略 `-RemoveData`，以新计划保留平台数据。确认成功后用同版包、原路径和监听配置重新安装，保持 Guardian 和自动启动开启。不要手动删除交接文件。此流程只适用于上述失败阶段。
 

@@ -318,15 +318,17 @@ function Get-DataStamp {
             throw 'Unexpected database recovery material.'
         }
     }
-    return Get-RemovalHash @($root, (Get-PhysicalDirectory (Join-Path $DataRoot 'server')), (Get-FileStamp $statePath))
+    $digest = if ($removalFiles.Record) { $removalFiles.Record.OriginalDigest() } else { Get-FileStamp $statePath }
+    return Get-RemovalHash @($root, (Get-PhysicalDirectory (Join-Path $DataRoot 'server')), $digest)
 }
 . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDatabaseRecovery.ps1')
+$removalFiles = @{}
 $initialData = Get-DataStamp
 
 # The install-state file is the only authority for what this engine may remove. It must record this
 # exact install root and, when the caller supplied one, the same managed installation id.
-function Read-ActiveRemovalRecord {
-    try { $record = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode }
+function Read-ActiveRemovalRecord([ref]$Digest) {
+    try { $record = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode $Digest }
     catch { $record = $null }
     if (!$record -or !$record.installed) {
         throw 'Refusing to remove an installation without a matching active record.'
@@ -334,7 +336,8 @@ function Read-ActiveRemovalRecord {
     if ($ExpectedInstallationId -and $record.installationId -cne $ExpectedInstallationId) { throw $Text.idMismatch }
     return $record
 }
-$state = Read-ActiveRemovalRecord
+$activeDigest = $null
+$state = Read-ActiveRemovalRecord ([ref]$activeDigest)
 if ((Get-DataStamp) -cne $initialData) { throw 'Installation changed while reading state.' }
 $activePayload = Join-Path $InstallRoot ('versions\' + $state.version)
 if (-not (Test-Path -LiteralPath (Join-Path $activePayload 'server\RelaxKonOS.Server.exe') -PathType Leaf)) {
@@ -1014,6 +1017,8 @@ function Stop-PlatformWrites {
     Assert-ProxyServerIndependent
     Assert-PurgeSafety
     if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) { Assert-ComponentState }
+    Start-RemovalPublication
+    if ((Get-RemovalRevision) -cne $revision) { throw 'Changed while reserving removal files.' }
     if ($Mode -eq 'windowsUser') { Stop-PersonalServer $InstallRoot $DataRoot -Drain:([bool]$approvalIds.Count) }
     else {
         if ($KeepGuardian) { Disable-GuardianServerMonitor $guardianDirectory }
@@ -1100,7 +1105,9 @@ function Remove-Registration([string] $Name) {
     $frozenServices.Remove($Name)
     $registrations.Remove($Name)
 }
-function Save-RetainedIdentity {
+function Start-RemovalPublication {
+    if ($removalFiles.Count -or $activeDigest -cnotmatch '\A[0-9A-F]{64}\z') { throw 'Missing or duplicate removal reservation.' }
+    $null = Get-ServerDataJunctions
     $retainedDeployment = Join-Path $DataRoot 'deployment'
     [void][IO.Directory]::CreateDirectory($retainedDeployment)
     [void](Get-PhysicalDirectory $retainedDeployment)
@@ -1109,7 +1116,34 @@ function Save-RetainedIdentity {
     if ($LASTEXITCODE -ne 0) { throw 'Could not protect retained deployment settings.' }
     $identity = Read-RemovalHostIdentity
     $identityFile = Join-Path $retainedDeployment 'appsettings.host.json'
-    Write-InstallationFile $identityFile $identity $Mode -PassThruDigest
+    $removalFiles.Identity = Write-InstallationFile $identityFile $identity $Mode -Stage
+    $retained = [ordered]@{
+        schemaVersion   = 1
+        installed       = $false
+        retainedIdentitySha256 = $removalFiles.Identity.Expected
+        purgeDatabaseSha256 = $null
+        mode            = $state.mode
+        installationId  = [string]$state.installationId
+        version         = [string]$state.version
+        previousVersion = $null
+        installedAtUtc  = [DateTime]::UtcNow.ToString('O')
+        installRoot     = $InstallRoot
+        dataRoot        = $DataRoot
+        networkProfile  = $state.networkProfile
+        listenUrl       = $state.listenUrl
+        certificateMode = $state.certificateMode
+        fileAccess      = $state.fileAccess
+        guardianEnabled = $state.guardianEnabled
+        autoStart       = $state.autoStart
+    }
+    $removalFiles.Record = Write-InstallationFile $statePath $retained $Mode -PriorDigest $activeDigest -Stage
+}
+function Close-RemovalPublication {
+    try { if ($removalFiles.Record) { $removalFiles.Record.Dispose() } }
+    finally {
+        if ($removalFiles.Identity) { $removalFiles.Identity.Dispose() }
+        $removalFiles.Clear()
+    }
 }
 function Get-ServerDataJunctions {
     $versionsRoot = Join-Path $InstallRoot 'versions'
@@ -1129,7 +1163,7 @@ function Get-ServerDataJunctions {
         $dataLink
     }
 }
-function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
+function Remove-ProgramTree {
     # Check all versions before publishing. A failed registration must leave
     # current and every data junction in place for repair.
     $null = Get-ServerDataJunctions
@@ -1139,10 +1173,11 @@ function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
         $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($DataRoot))
         $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($directory))
         $locks.Push([RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord(
-            (Join-Path $directory 'appsettings.host.json'), $Retained.retainedIdentitySha256))
+            (Join-Path $directory 'appsettings.host.json'), $removalFiles.Identity.Expected))
         # Services are already detached. Reinstall can replace an abandoned
         # payload even if the process stops before the first junction removal.
-        $digest = Write-InstallationFile $statePath $Retained $Mode -PassThruDigest
+        $digest = $removalFiles.Record.Publish()
+        $removalFiles.Remove('Record')
         $locks.Push([RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord($statePath, $digest))
         foreach ($dataLink in @(Get-ServerDataJunctions)) {
             [IO.Directory]::Delete($dataLink, $false)
@@ -1157,7 +1192,7 @@ function Remove-ProgramTree([System.Collections.IDictionary] $Retained) {
 }
 function Remove-PlatformPrograms {
     # A last-minute refusal of data cleanup must leave the identity usable for reinstall.
-    $retainedDigest = Save-RetainedIdentity
+    $null = $removalFiles.Identity.Publish()
     if ($Mode -eq 'windowsUser') {
         Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
         Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
@@ -1170,26 +1205,7 @@ function Remove-PlatformPrograms {
         $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -Reattach -CheckHost
         if ($confirmed.ProcessId -ne $retainedAgent.ProcessId) { throw 'Guardian changed before platform removal.' }
     }
-    $retained = [ordered]@{
-        schemaVersion   = 1
-        installed       = $false
-        retainedIdentitySha256 = $retainedDigest
-        purgeDatabaseSha256 = $null
-        mode            = $state.mode
-        installationId  = [string]$state.installationId
-        version         = [string]$state.version
-        previousVersion = $null
-        installedAtUtc  = [DateTime]::UtcNow.ToString('O')
-        installRoot     = $InstallRoot
-        dataRoot        = $DataRoot
-        networkProfile  = $state.networkProfile
-        listenUrl       = $state.listenUrl
-        certificateMode = $state.certificateMode
-        fileAccess      = $state.fileAccess
-        guardianEnabled = $state.guardianEnabled
-        autoStart       = $state.autoStart
-    }
-    Remove-ProgramTree $retained
+    Remove-ProgramTree
     $evidence.Data = Get-DataStamp
     Assert-Continuity
 }
@@ -1517,7 +1533,9 @@ try {
     $started = $driver.Start()
     if (-not $started) { throw 'Could not start uninstall coordinator.' }
     $driver.BeginErrorReadLine()
-    try { Invoke-RemovalPlan $driver } finally { Restore-Registrations }
+    try { Invoke-RemovalPlan $driver } finally {
+        try { Close-RemovalPublication } finally { Restore-Registrations }
+    }
 } finally {
     if ($started -and -not $driver.HasExited) {
         $driver.StandardInput.Close()

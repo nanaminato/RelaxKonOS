@@ -215,31 +215,74 @@ namespace RelaxKonOS {
                 throw new IOException(new Win32Exception(error).Message, unchecked((int)0x80070000) | error);
             }
         }
-        public static string PublishRecord(string target, byte[] bytes, byte[] descriptor, string priorDigest, bool requireAbsent) {
-            string directory = Path.GetDirectoryName(target);
-            string temporary = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
-            string expected;
-            // Keep the existing record stable while staging its replacement.
-            // NTFS requires the old handle to close before link replacement.
-            using (var existing = Open(target, false, true))
-            using (var prior = existing == null ? null : new FileStream(existing, FileAccess.Read))
-            using (var handle = CreatePrivateFile(temporary, descriptor))
-            using (var record = new FileStream(handle, FileAccess.ReadWrite)) {
-                if (requireAbsent && prior != null) throw new InvalidDataException("Unexpected existing configuration.");
-                if (!String.IsNullOrEmpty(priorDigest) &&
-                    (prior == null || prior.Length > 1024 * 1024 || Digest(prior) != priorDigest))
-                    throw new InvalidDataException("Installation record changed before publication.");
-                using (var input = new MemoryStream(bytes, false))
-                    expected = Copy(input, record, bytes.Length);
-                record.Flush(true);
-                Require(Digest(record) == expected);
-                bool replace = prior != null;
-                if (replace) prior.Dispose();
-                LinkRecord(handle, target, replace);
+        // Keep both the old file and its flushed, delete-on-close replacement open
+        // from uninstall freeze until the coordinator authorizes program removal.
+        public sealed class PendingRecord : IDisposable {
+            readonly string target;
+            readonly System.Collections.Generic.Stack<IDisposable> parents;
+            FileStream prior, record;
+            public string Expected { get; private set; }
+
+            public PendingRecord(string target, byte[] bytes, byte[] descriptor, string priorDigest,
+                    bool requireAbsent, System.Collections.Generic.Stack<IDisposable> parents) {
+                this.target = target;
+                this.parents = parents;
+                try {
+                    var existing = Open(target, false, true);
+                    if (existing != null) {
+                        try { prior = new FileStream(existing, FileAccess.Read); }
+                        catch { existing.Dispose(); throw; }
+                        if (requireAbsent) throw new InvalidDataException("Unexpected existing configuration.");
+                        VerifyPrior();
+                    }
+                    if (!String.IsNullOrEmpty(priorDigest) && (prior == null ||
+                        prior.Length > 1024 * 1024 || Digest(prior) != priorDigest))
+                        throw new InvalidDataException("Installation record changed before publication.");
+                    string temporary = Path.Combine(Path.GetDirectoryName(target), Guid.NewGuid().ToString("N") + ".tmp");
+                    var handle = CreatePrivateFile(temporary, descriptor);
+                    try { record = new FileStream(handle, FileAccess.ReadWrite); }
+                    catch { handle.Dispose(); throw; }
+                    using (var input = new MemoryStream(bytes, false))
+                        Expected = Copy(input, record, bytes.Length);
+                    record.Flush(true);
+                    Require(Digest(record) == Expected);
+                } catch { Dispose(); throw; }
             }
-            // Read rejects aliases. The published name must be the only link.
-            using (OpenVerifiedRecord(target, expected)) { }
-            return expected;
+            void VerifyPrior() {
+                var info = new uint[13];
+                if (!GetFileInformationByHandle(prior.SafeFileHandle, info) || info[10] != 1 ||
+                    (info[0] & 0x411) != 0) throw new InvalidDataException("Unsafe or read-only installation file.");
+            }
+            public string OriginalDigest() {
+                VerifyPrior();
+                return Digest(prior);
+            }
+            public string Publish() {
+                if (record == null) throw new ObjectDisposedException("PendingRecord");
+                try {
+                    var handle = record.SafeFileHandle;
+                    bool replace = prior != null;
+                    if (replace) {
+                        VerifyPrior();
+                        // NTFS requires the old handle to close before link replacement.
+                        prior.Dispose();
+                    }
+                    LinkRecord(handle, target, replace);
+                    record.Dispose();
+                    using (OpenVerifiedRecord(target, Expected)) { }
+                    return Expected;
+                } finally { Dispose(); }
+            }
+            public void Dispose() {
+                try {
+                    if (record != null) record.Dispose();
+                } finally {
+                    record = null;
+                    if (prior != null) prior.Dispose();
+                    prior = null;
+                    while (parents.Count != 0) parents.Pop().Dispose();
+                }
+            }
         }
         public static FileStream OpenVerifiedRecord(string target, string expected) {
             var saved = Read(target);
@@ -462,15 +505,15 @@ function Read-ServerIdentity([string]$Root, [string]$Config, [string]$Program, [
     } finally { $stream.Dispose() }
 }
 
-function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$PassThruDigest, [string]$PriorDigest) {
+function Write-InstallationFile([string]$Path, $Record, [string]$Mode, [switch]$PassThruDigest, [string]$PriorDigest, [switch]$Stage) {
     $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
     $target = [IO.Path]::GetFullPath($Path)
     if ($target -ne $Path -or $target -notmatch '^[A-Za-z]:\\[^\\]' -or
         [IO.Path]::GetFileName($target) -notin 'install-state.json','appsettings.host.json') {
         throw 'Unexpected installation file.'
     }
-    $digest = Publish-PrivateConfiguration $target $bytes $Mode -PriorDigest $PriorDigest
-    if ($PassThruDigest) { return $digest }
+    $digest = Publish-PrivateConfiguration $target $bytes $Mode -PriorDigest $PriorDigest -Stage:$Stage
+    if ($Stage -or $PassThruDigest) { return $digest }
 }
 
 function Lock-ConfigurationParents([string] $Path, $Locks) {
@@ -484,7 +527,7 @@ function Lock-ConfigurationParents([string] $Path, $Locks) {
 }
 
 # Apply the final DACL at creation, before the first byte, including during a version switch.
-function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] $Mode, [string] $ReaderSid, [string] $PriorDigest, [string] $PersonalOwnerSid) {
+function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] $Mode, [string] $ReaderSid, [string] $PriorDigest, [string] $PersonalOwnerSid, [switch] $Stage) {
     $name = [IO.Path]::GetFileName($Path)
     if ($name -notin 'install-state.json','appsettings.host.json','helper.json','appsettings.renewal.json',
         'appsettings.subscription.json','appsettings.proxy-expiry.json','appsettings.tunnel-watch.json') {
@@ -519,9 +562,13 @@ function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] 
     try {
         Lock-ConfigurationParents $Path $locks
         $requireAbsent = $PersonalOwnerSid -and !$PriorDigest
-        return [RelaxKonOS.StoppedDatabases]::PublishRecord($Path,$Bytes,$acl.GetSecurityDescriptorBinaryForm(),$PriorDigest,$requireAbsent)
-    } finally {
+        $pending = [RelaxKonOS.StoppedDatabases+PendingRecord]::new(
+            $Path,$Bytes,$acl.GetSecurityDescriptorBinaryForm(),$PriorDigest,$requireAbsent,$locks)
+        if ($Stage) { return $pending }
+        return $pending.Publish()
+    } catch {
         while ($locks.Count) { $locks.Pop().Dispose() }
+        throw
     }
 }
 

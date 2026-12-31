@@ -35,20 +35,22 @@ try {
     }, $true)
     . ([scriptblock]::Create($native.Extent.Text))
     foreach ($name in @('Assert-CurrentRelease','Get-DataStamp','Get-RemovalHash','Get-PhysicalDirectory','Get-FileStamp','New-RetainedHostIdentity',
-        'Read-RemovalHostIdentity','Save-RetainedIdentity','Get-ServerDataJunctions','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
+        'Read-RemovalHostIdentity','Start-RemovalPublication','Close-RemovalPublication','Get-ServerDataJunctions','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
         $def = $ast.Find({ param($node)
             $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
         }, $true)
         . ([scriptblock]::Create($def.Extent.Text))
     }
     $initialHostDigest = Get-FileStamp (Join-Path $serverRoot 'appsettings.host.json')
-    $digest = Save-RetainedIdentity
+    $removalFiles = @{}
     $statePath = Join-Path $DataRoot 'install-state.json'
-    $retained = [ordered]@{ schemaVersion=1; installRoot=$InstallRoot; dataRoot=$DataRoot; installed=$false; version='1.0'; mode=$Mode; retainedIdentitySha256=$digest; purgeDatabaseSha256=$null
+    $state = [ordered]@{ schemaVersion=1; installRoot=$InstallRoot; dataRoot=$DataRoot; installed=$true; version='1.0'; mode=$Mode
         networkProfile='local'; listenUrl='http://127.0.0.1:5000'; certificateMode='none'; fileAccess='restricted'
         previousVersion=$null; autoStart=$true; guardianEnabled=$false; installationId='rki-0123456789abcdef0123456789abcdef' }
     $recovery = Join-Path $DataRoot 'deployment\.purge-sqlite'
-    [IO.File]::WriteAllText($statePath,'fixture')
+    [IO.File]::WriteAllText($statePath,($state | ConvertTo-Json))
+    $activeDigest = Get-FileStamp $statePath
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $recovery))
     $before = Get-DataStamp
     foreach ($RemoveData in @($false,$true)) {
         [IO.File]::Open($recovery,'CreateNew','Write','None').Dispose()
@@ -67,7 +69,7 @@ try {
     [void][IO.Directory]::CreateDirectory($foreignRoot)
     New-Item -ItemType Junction -Path $foreignLink -Target $foreignRoot | Out-Null
     try {
-        try { Remove-ProgramTree $retained; throw 'Accepted a foreign data junction.' }
+        try { Start-RemovalPublication; throw 'Accepted a foreign data junction.' }
         catch { if ($_.Exception.Message -cne 'Refusing to remove a payload with a foreign Server data junction.') { throw } }
         if (![IO.Directory]::Exists($dataLink) -or ![IO.Directory]::Exists($currentLink) -or
             ![IO.Directory]::Exists($foreignLink) -or (Get-DataStamp) -cne $before) { throw 'Partial detach before validating every version.' }
@@ -79,33 +81,48 @@ try {
     }
     Write-Output 'PASS foreign data junction on another version stopped all detachments'
     $identityFile = Join-Path $DataRoot 'deployment\appsettings.host.json'
+    Start-RemovalPublication
+    if ((Get-DataStamp) -cne $before -or (Test-Path $identityFile)) { throw 'Premature publication.' }
+    $blocked = $false
+    try { [IO.File]::OpenRead($statePath).Dispose() }
+    catch [IO.IOException] { $blocked = ($_.Exception.GetBaseException().HResult -band 65535) -eq 32 }
+    if (!$blocked) { throw 'Competing read was able to block replacement.' }
+    Close-RemovalPublication
+    if ((Get-ChildItem -LiteralPath $DataRoot -Recurse -Filter '*.tmp' -Force) -or
+        (Test-Path $identityFile) -or (Get-DataStamp) -cne $before) { throw 'Staged files survived cancellation.' }
+    'PASS cancellation discarded both staged files, late conflicting open refused, active record unchanged'
+    Start-RemovalPublication
+    $null = $removalFiles.Identity.Publish()
     $original = [IO.File]::ReadAllBytes($identityFile)
     [IO.File]::AppendAllText($identityFile,' ')
     try {
-        try { Remove-ProgramTree $retained; throw 'Accepted a changed retained identity.' }
+        try { Remove-ProgramTree; throw 'Accepted a changed retained identity.' }
         catch { if ($_.Exception.GetBaseException().Message -cne 'Changed installation file.') { throw } }
         if (![IO.Directory]::Exists($currentLink) -or ![IO.Directory]::Exists($dataLink) -or
             (Get-DataStamp) -cne $before) { throw 'Changed identity did not stop removal.' }
     } finally { [IO.File]::WriteAllBytes($identityFile,$original) }
     Write-Output 'PASS changed retained identity refused before registration and junction removal'
+    Close-RemovalPublication
     $stateLock = [IO.File]::Open($statePath,'Open','Read','Read')
     try {
         $blocked = $false
-        try { Remove-ProgramTree $retained } catch {
+        try { Start-RemovalPublication } catch {
             $cause = $_.Exception.GetBaseException()
             if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -ne 32) { throw }
             $blocked = $true
         }
         if (!$blocked -or ![IO.Directory]::Exists($currentLink) -or ![IO.Directory]::Exists($dataLink) -or
             (Get-DataStamp) -cne $before) { throw 'Registration failure detached the current release or data.' }
-    } finally { $stateLock.Dispose() }
+    } finally { Close-RemovalPublication; $stateLock.Dispose() }
     Write-Output 'PASS locked installation record kept both junctions and the original registration'
     Write-Output 'PASS Windows recovery material rejected on repeated retain and purge checks.'
     $held = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
     $lock = [IO.File]::Open($held, 'Open', 'Read', 'Read')
     $blocked = $false
     try {
-        try { Remove-ProgramTree $retained }
+        Start-RemovalPublication
+        $null = $removalFiles.Identity.Publish()
+        try { Remove-ProgramTree }
         catch [IO.IOException] { $blocked = ($_.Exception.GetBaseException().HResult -band 65535) -eq 32 }
     } finally { $lock.Dispose() }
     if (!$blocked -or (Test-Path -LiteralPath $currentLink) -or ![IO.File]::Exists($held) -or
@@ -203,6 +220,7 @@ try {
     if ([IO.Directory]::GetFileSystemEntries($DataRoot).Count) { throw 'Retry left platform data.' }
     Write-Output 'PASS: partial Windows purge preserves the record and identity until ordinary files are removed.'
 } finally {
+    if ($removalFiles) { Close-RemovalPublication }
     # Only the explicitly created workspace fixture may be removed.
     $expectedPrefix = [IO.Path]::GetFullPath((Join-Path $repository '.tmp')).TrimEnd('\') + '\'
     if (-not [IO.Path]::GetFullPath($fixtureRoot).StartsWith($expectedPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture path.' }

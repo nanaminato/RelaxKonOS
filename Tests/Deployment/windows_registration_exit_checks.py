@@ -47,21 +47,54 @@ def exercise(host):
                 assert path.stat().st_nlink == 1
             return result
 
+        # Hold both staged files, then terminate the process without a finally block.
+        state = data / "install-state.json"
+        identity = data / "appsettings.host.json"
+        engine.write_text(source, encoding="utf-8-sig")
+        for publish_identity in (False, True):
+            state.write_bytes(OLD)
+            identity.write_bytes(OLD)
+            stage = r"""
+$ErrorActionPreference = 'Stop'
+. $env:RK_TEST_ENGINE
+$state = Join-Path $env:RK_TEST_DIR 'install-state.json'
+$identity = Join-Path $env:RK_TEST_DIR 'appsettings.host.json'
+$prior = (Get-FileHash $state).Hash
+$keys = Write-InstallationFile $identity @{version='saved'} windowsUser -Stage
+$next = Write-InstallationFile $state @{version='uninstalled'} windowsUser -Stage -PriorDigest $prior
+if ($next.OriginalDigest() -cne $prior -or [IO.Directory]::GetFiles($env:RK_TEST_DIR,'*.tmp').Length -ne 2) { exit 1 }
+if ($env:RK_TEST_PUBLISH -eq 'yes') { $null = $keys.Publish() }
+[Environment]::Exit(84)
+"""
+            result = subprocess.run([host, "-NoProfile", "-NonInteractive", "-Command", stage],
+                                    env={**env, "RK_TEST_FILE": str(state), "RK_TEST_DIR": str(data),
+                                         "RK_TEST_ENGINE": str(engine), "RK_TEST_PUBLISH": "yes" if publish_identity else "no"},
+                                    capture_output=True, timeout=45)
+            assert result.returncode == 84, result.stderr
+            assert state.read_bytes() == OLD and state.stat().st_nlink == 1
+            assert set(data.iterdir()) == {state, identity} and identity.stat().st_nlink == 1
+            if publish_identity:
+                assert json.loads(identity.read_bytes()) == {"version": "saved"}
+            else:
+                assert identity.read_bytes() == OLD
+        identity.unlink()
+        print(f"PASS {host} process exit before and after identity publication removed both stages and retained active record")
+
         for name in ("install-state.json", "appsettings.host.json"):
             path = data / name
             for marker, action in (
-                ("using (var record = new FileStream(handle, FileAccess.ReadWrite)) {",
+                ("var handle = CreatePrivateFile(temporary, descriptor);",
                  "Environment.Exit(81);"),
                 ("output.Write(buffer, 0, count);",
                  "if (output is FileStream) { output.Flush(); Environment.Exit(81); }"),
-                ("Require(Digest(record) == expected);", "Environment.Exit(81);"),
+                ("Require(Digest(record) == Expected);", "Environment.Exit(81);"),
             ):
                 path.write_bytes(OLD)
                 result = run(path, marker, action)
                 assert result.returncode == 81, result.stderr
                 assert path.read_bytes() == OLD
             print(f"PASS {host} {name} exit after create, partial write and verification retained prior bytes")
-            locked = run(path, "Require(Digest(record) == expected);", """
+            locked = run(path, "Require(Digest(record) == Expected);", """
                 try { File.WriteAllText(target, "changed"); }
                 catch (IOException e) { if ((e.HResult & 65535) == 32) Environment.Exit(83); throw; }
             """)
@@ -75,7 +108,7 @@ def exercise(host):
                 assert json.loads(path.read_bytes()) == NEW
             print(f"PASS {host} {name} exit after replace and first publication kept complete single-link record")
             path.unlink()
-            conflict = run(path, "Require(Digest(record) == expected);", 'File.WriteAllText(target,"late");')
+            conflict = run(path, "Require(Digest(record) == Expected);", 'File.WriteAllText(target,"late");')
             assert conflict.returncode != 0 and path.read_bytes() == b"late"
             ok = run(path)
             assert ok.returncode == 0, ok.stderr
