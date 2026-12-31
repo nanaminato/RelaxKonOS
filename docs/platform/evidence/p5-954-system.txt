@@ -1,0 +1,5 @@
+PASS WindowsSystem acceptance host Desktop 5.1.26100.10248
+PASS WindowsSystem retain healthy original identity, two exact Helper roots including Unicode
+PASS WindowsSystem retain installed engine removal, terminal event and independent journal query matched disk
+PASS WindowsSystem delete healthy original identity, two exact Helper roots including Unicode
+PASS WindowsSystem delete installed engine removal, terminal event and independent journal query matched disk

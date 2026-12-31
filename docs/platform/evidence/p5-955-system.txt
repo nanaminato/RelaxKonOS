@@ -1,0 +1,3 @@
+PASS WindowsSystem 5.1 original stopping receipt preserved with deploy lock held
+PASS WindowsSystem 5.1 abandoned uninstall recorded as interrupted, PowerShell 7 independent query stable
+PASS WindowsSystem service, program, data and component roots absent

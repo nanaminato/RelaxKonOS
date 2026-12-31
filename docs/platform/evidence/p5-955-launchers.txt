@@ -1,0 +1,17 @@
+pwsh.exe
+PASS Windows removal journal: busy and missing lock, four abandoned phases, stable replay and five unaffected states
+PASS windowsUser launcher matched original installation and retention across 12 simulated engine outcomes
+PASS windowsSystem launcher matched original installation and retention across 12 simulated engine outcomes
+PASS: real bind address, TLS scheme, port and sudo state read; no invented default.
+PASS: Windows installation options reach the engine; whitelist paths and explicit settings are checked.
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS: 117 Windows deployment payload checks. No live services changed.
+powershell.exe
+PASS Windows removal journal: busy and missing lock, four abandoned phases, stable replay and five unaffected states
+PASS windowsUser launcher matched original installation and retention across 12 simulated engine outcomes
+PASS windowsSystem launcher matched original installation and retention across 12 simulated engine outcomes
+PASS: real bind address, TLS scheme, port and sudo state read; no invented default.
+PASS: Windows installation options reach the engine; whitelist paths and explicit settings are checked.
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS: 117 Windows deployment payload checks. No live services changed.
+PASS both generated launchers matched canonical source
