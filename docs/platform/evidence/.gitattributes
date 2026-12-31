@@ -1354,3 +1354,4 @@ p5-982-bubblewrap.txt -text whitespace=cr-at-eol
 p5-982-linuxsystem.txt -text whitespace=cr-at-eol
 p5-982-linuxuser.txt -text whitespace=cr-at-eol
 p5-982-preview.txt -text whitespace=cr-at-eol
+p5-983-rollback.txt -text whitespace=cr-at-eol

@@ -1,0 +1,6 @@
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless981 monitors docker-watch, guardian-watch
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless982 monitors docker-watch, guardian-watch, tunnel-watch
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless981 monitors docker-watch, guardian-watch
+PASS active Core and Helper, stable installation, healthy HTTP 0.3.0-dev.stateless982 monitors docker-watch, guardian-watch, tunnel-watch
+PASS system uninstall uplan-00c1f7802a4642bfa1c286a296fe1b23 steps 6 keep False purge True
+PASS LinuxSystem Docker watch upgrade and rollback
