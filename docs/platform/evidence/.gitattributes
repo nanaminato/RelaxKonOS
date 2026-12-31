@@ -1399,3 +1399,5 @@ p5-995-locks.txt -text whitespace=cr-at-eol
 p5-995-locked-system.txt -text whitespace=cr-at-eol
 p5-995-personal-deployment.txt -text whitespace=cr-at-eol
 p5-995-browser.txt -text whitespace=cr-at-eol
+p5-995-split-deployment.txt -text whitespace=cr-at-eol
+p5-995-revisions.txt -text whitespace=cr-at-eol
