@@ -545,9 +545,9 @@ Compose 检查覆盖真实宿主、认证 HTTP 往返与 Android 设备交互。
 
 使用 `-PrelaxkonIsolatedReview=true` 构建并安装 debug 与 androidTest。Ubuntu 私有 systemd 运行 [docker watch-api](../../../../Tests/Server/run-squid-systemd-linux.sh)，第五个参数为 SSH 操作账号的空目录 `/var/tmp/rk-nginx-clients.<随机字母数字>`，权限 0700。等 login 文件出现后，向 [exercise](../../../../Tests/Server/drive_nginx_handoff.py) 提供已验证的 SSH 连接、私有目录、桌面测试程序路径（单端传 None）、adb 路径、模拟器序列号及 `docker_alert=True`。测试凭据由驱动送入隔离包私有目录，禁止输出或放入仪器参数。实体 SM-X510 使用主用户与 `-PrelaxkonTabletReview=true`，第四个参数改为 `watch-tablet`。驱动以 `None` 代替模拟器序列号并指定 `tablet_transport`。桌面和隔离平板在各自登录前均核对私有通道传入的同一叶证书指纹。
 
-容器详情、容器统计和卷详情三类超时需分别检查三语文案、基础设施通知分类以及仅在告警未解除时开放处理。使用 `AlertNotificationRulesTest` 与 `EventAlertRepositoryTest` 验证分类和操作范围。
+容器详情、容器统计、镜像详情、指定网络详情和卷详情五类超时需分别检查三语文案、基础设施通知分类以及仅在告警未解除时开放处理。使用 `AlertNotificationRulesTest` 与 `EventAlertRepositoryTest` 验证分类和操作范围。
 
-[DockerAlertLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/DockerAlertLiveTest.kt) 使用 PAM 登录。在生产仓库查询 `status=open`、`source=docker` 和指定的事件类型。用 `-e dockerProbe <探测名>` 指明 `network_inspect`、`ping`、`container_inspect`、`image_inspect` 或 `volume_inspect`，查询对应的 `docker.<探测名>_timeout`。驱动 `drive_nginx_handoff.py` 的 `exercise` 设置 `docker_alert=True` 和 `docker_probe=<探测名>`。容器、镜像和卷分别配合 `watch-container`、`watch-image` 和 `watch-volume`，每次只启用一类检查。确认一次后重用旧状态须返回 409。服务端查到唯一确认记录后才恢复对应请求，检查原告警已解决、原始事件与相应恢复事件各一条、注销后旧会话失效。双端场景还要核对桌面原会话刷新后仍是同一告警。
+[DockerAlertLiveTest](../../app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/DockerAlertLiveTest.kt) 使用 PAM 登录。在生产仓库查询 `status=open`、`source=docker` 和指定的事件类型。用 `-e dockerProbe <探测名>` 指明 `network_inspect`、`ping`、`container_inspect`、`image_inspect`、`target_network_inspect` 或 `volume_inspect`，查询对应的 `docker.<探测名>_timeout`。驱动 `drive_nginx_handoff.py` 的 `exercise` 设置 `docker_alert=True` 和 `docker_probe=<探测名>`。容器、镜像、指定网络和卷分别配合 `watch-container`、`watch-image`、`watch-target-network` 和 `watch-volume`，每次只启用一类检查。确认一次后重用旧状态须返回 409。服务端查到唯一确认记录后才恢复对应请求，检查原告警已解决、原始事件与相应恢复事件各一条、注销后旧会话失效。双端场景还要核对桌面原会话刷新后仍是同一告警。
 
 ### 功能与故障场景
 

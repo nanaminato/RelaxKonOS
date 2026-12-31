@@ -146,6 +146,7 @@ def exercise(ssh, root, desktop, adb, device, *, tablet_transport=None, publicat
         raise ValueError('Unknown native site binding')
     scenarios = {'ping': '--docker-ping-handoff', 'network_inspect': '--docker-alert-handoff',
                  'container_inspect': '--docker-container-handoff', 'image_inspect': '--docker-image-handoff',
+                 'target_network_inspect': '--docker-target-network-handoff',
                  'volume_inspect': '--docker-volume-handoff'}
     if docker_probe not in scenarios or (docker_probe != 'network_inspect' and not docker_alert):
         raise ValueError('Select a supported Docker alert probe')

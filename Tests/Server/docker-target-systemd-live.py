@@ -11,7 +11,7 @@ def configure_targets():
     if not isolated_docker_vm:
         assert mobile and Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
         probe = Path('/opt/docker-probe').read_text().strip()
-        assert probe in ('container_inspect', 'image_inspect', 'volume_inspect')
+        assert probe in ('container_inspect', 'image_inspect', 'target_network_inspect', 'volume_inspect')
     assert {item[1] for item in socket.if_nameindex()} == {'lo'}
     assert '--bridge=none' in Path('/etc/systemd/system/docker.service').read_text()
     assert daemon_pid() == pid and not target_requests
@@ -22,12 +22,15 @@ def configure_targets():
 
     # Permit the fixture's setup endpoints only until the disposable resources exist.
     volume = 'rk-private-target'
-    cid = image = ''
+    cid = image = network = ''
     try:
         if probe in (None, 'volume_inspect'):
             seed_routes.add('/volumes/create')
             assert cli('volume', 'create', volume) == volume
-        if probe != 'volume_inspect':
+        if probe in (None, 'target_network_inspect'):
+            network = cli('network', 'inspect', '--format', '{{.Id}}', 'host')
+            assert re.fullmatch('[0-9a-f]{64}', network)
+        if probe in (None, 'image_inspect', 'container_inspect'):
             seed_routes.add('/images/create')
             with io.BytesIO() as stream:
                 with tarfile.open(fileobj=stream, mode='w', dereference=True) as archive:
@@ -52,6 +55,8 @@ def configure_targets():
                EventAlerts__DockerVersionProbeEnabled='false', EventAlerts__DockerNetworkInspectProbeEnabled='false')
     if probe in (None, 'image_inspect'):
         env['EventAlerts__DockerImageInspectId'] = image
+    if network:
+        env['EventAlerts__DockerTargetNetworkInspectId'] = network
     if cid:
         env['EventAlerts__DockerContainerInspectId'] = cid
     if isolated_docker_vm:
@@ -61,6 +66,7 @@ def configure_targets():
     for label, path in [('container_inspect', f'containers/{cid}/json'),
                         ('container_stats', f'containers/{cid}/stats?stream=false&one-shot=true'),
                         ('image_inspect', f'images/{image}/json'),
+                        ('target_network_inspect', f'networks/{network}'),
                         ('volume_inspect', f'volumes/{volume}')]:
         if probe and label != probe:
             continue
@@ -133,7 +139,7 @@ def run_targets():
         assert alert['alertId'] == ids[name] and alert['status'].lower() == 'resolved' and alert['occurrenceCount'] == 1
         public = json.dumps([history, alert])
         identifiers = ('EventAlerts__DockerContainerInspectId', 'EventAlerts__DockerImageInspectId',
-                       'EventAlerts__DockerVolumeInspectName')
+                       'EventAlerts__DockerTargetNetworkInspectId', 'EventAlerts__DockerVolumeInspectName')
         assert not any(env[key] in public for key in identifiers if key in env)
         assert all(not row.get('evidence') for row in history)
         check(name + ' one warning, one independent recovery under Core, no evidence or raw target')

@@ -38,7 +38,7 @@ class DockerAlertLiveTest {
             }
         } finally { password.fill('\u0000') }
         val probe = requireNotNull(args.getString("dockerProbe"))
-        require(probe in setOf("ping", "network_inspect", "container_inspect", "image_inspect", "volume_inspect"))
+        require(probe in setOf("ping", "network_inspect", "container_inspect", "image_inspect", "target_network_inspect", "volume_inspect"))
         val type = "docker.${probe}_timeout"
         val recovery = "docker.${probe}_recovered"
         runBlocking {
