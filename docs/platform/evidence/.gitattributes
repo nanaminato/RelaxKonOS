@@ -1213,3 +1213,7 @@ p5-895-system.txt -text whitespace=cr-at-eol
 p5-895-before.txt -text whitespace=cr-at-eol
 p5-895-after.txt -text whitespace=cr-at-eol
 p5-895-clean.txt -text whitespace=cr-at-eol
+p5-900-system.txt -text whitespace=cr-at-eol
+p5-902-catalog-update.txt -text whitespace=cr-at-eol
+p5-904-system.txt -text whitespace=cr-at-eol
+p5-905-system.txt -text whitespace=cr-at-eol

@@ -1,0 +1,13 @@
+test.tar: OK
+PASS extracted isolated systemd runner
+PASS installed service retained a real single-service template and named volume
+PASS production bootstrap rejected purge and duplicate deployment approvals before stop
+PASS separate secret registration loss, directory mode change and identical ciphertext replacement blocked before stop
+PASS system uninstall uplan-f0e5074b9f2d40669e13fceb2dc868fa steps 6 keep False purge False
+PASS stage six retired selected ciphertext in the registered separate secret store
+PASS receipt recovered using original separate secret store and deployment root after reinstall
+PASS restored original installation identity, scoped removal receipt, retained volume and refused replay
+PASS LinuxSystem retained deployment uninstall and reinstall
+PASS host service states and PIDs unchanged
+PASS removed private Linux boot runner
+PASS removed uploaded temporary test archive

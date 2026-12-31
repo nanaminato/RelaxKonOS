@@ -1,0 +1,7 @@
+test.tar: OK
+PASS extracted isolated systemd runner
+PASS installed service retained a real single-service template and named volume
+PASS LinuxSystem mounted deployment refused authorization with HTTP 409 before stop
+PASS host service states and PIDs unchanged
+PASS removed private Linux boot runner
+PASS removed uploaded temporary test archive
