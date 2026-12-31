@@ -232,31 +232,36 @@ internal static class EventAlertChecks
         var gap = TimeSpan.FromSeconds(15);
         await store.RecordDockerAsync(id, running, gap, default);
 
-        using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
-            { DataSource = Path.Combine(root, options.DatabasePath), Pooling = false }.ToString());
-        db.Open();
-        using var blocker = db.BeginTransaction();
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var attempt = Task.Run(async () =>
+        async Task VerifyBlockedAsync(string source, Func<CancellationToken, Task> sample)
         {
-            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            var elapsed = System.Diagnostics.Stopwatch.StartNew();
-            started.SetResult();
-            try
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                { DataSource = Path.Combine(root, options.DatabasePath), Pooling = false }.ToString());
+            db.Open();
+            using var blocker = db.BeginTransaction();
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempt = Task.Run(async () =>
             {
-                await store.RecordDockerAsync(id, stopped, gap, budget.Token);
-                throw new InvalidOperationException("Blocked standby accepted a sample.");
-            }
-            catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode is 5 or 6) { }
-            catch (OperationCanceledException) when (budget.IsCancellationRequested) { }
-            return elapsed.Elapsed;
-        });
-        await started.Task;
-        try { await Task.WhenAny(attempt, Task.Delay(TimeSpan.FromSeconds(3))); }
-        finally { blocker.Rollback(); }
-        var elapsed = await attempt;
-        TestAssert.Assert(elapsed < TimeSpan.FromSeconds(2),
-            $"Standby held execution past the sample budget during SQLite contention ({elapsed.TotalMilliseconds:F0} ms).");
+                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                started.SetResult();
+                try
+                {
+                    await sample(budget.Token);
+                    throw new InvalidOperationException("Blocked standby accepted a sample.");
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode is 5 or 6) { }
+                catch (OperationCanceledException) when (budget.IsCancellationRequested) { }
+                return elapsed.Elapsed;
+            });
+            await started.Task;
+            try { await Task.WhenAny(attempt, Task.Delay(TimeSpan.FromSeconds(3))); }
+            finally { blocker.Rollback(); }
+            var elapsed = await attempt;
+            TestAssert.Assert(elapsed < TimeSpan.FromSeconds(2),
+                $"Standby held execution past the sample budget during SQLite contention ({elapsed.TotalMilliseconds:F0} ms).");
+            Console.WriteLine($"PASS {source} standby SQLite contention returned in {elapsed.TotalMilliseconds:F0} ms.");
+        }
+        await VerifyBlockedAsync("Docker", ct => store.RecordDockerAsync(id, stopped, gap, ct));
         async Task<int> Events() => (await store.ListEventsAsync(10, null, null, null, null, default)).Items.Count;
         TestAssert.Assert(await Events() == 0, "Busy standby left a partial outage.");
         await store.RecordDockerAsync(id, stopped, gap, default);
@@ -264,7 +269,35 @@ internal static class EventAlertChecks
         await store.RecordDockerAsync(id, running, gap, default);
         TestAssert.Assert(await Events() == 2 && (await store.ListAlertsAsync(10, null, null, null, default)).Items.Single()
             is { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 1 }, "Standby lost a transition after contention.");
-        Console.WriteLine($"PASS standby SQLite contention returned in {elapsed.TotalMilliseconds:F0} ms, no partial outage, one incident and one recovery.");
+        var guardian = new GuardianAvailabilityState(store);
+        async Task GuardianAsync(bool healthy, CancellationToken ct = default)
+        {
+            for (var i = 0; i < (healthy ? 2 : 3); i++) await guardian.ObserveAsync(id, healthy, ct);
+        }
+        await GuardianAsync(true);
+        await VerifyBlockedAsync("Guardian", ct => GuardianAsync(false, ct));
+        TestAssert.Assert(await Events() == 2, "Blocked Guardian heartbeat created an outage.");
+        guardian = new GuardianAvailabilityState(store);
+        await GuardianAsync(false);
+        await GuardianAsync(false);
+        await GuardianAsync(true);
+
+        var tunnel = EventAlertCatalog.TunnelDisconnected;
+        Task TunnelAsync(bool healthy, CancellationToken ct = default) =>
+            store.AppendAsync(new($"tunnel:{Guid.NewGuid():N}", tunnel, id, Guid.NewGuid(),
+                healthy ? "tunnel.reconnected" : tunnel.Type, null, tunnel.DefaultSeverity, null,
+                healthy, DateTimeOffset.UtcNow), ct);
+        await TunnelAsync(true);
+        await VerifyBlockedAsync("Tunnel", ct => TunnelAsync(false, ct));
+        TestAssert.Assert(await Events() == 4, "Blocked tunnel projection created an outage.");
+        await TunnelAsync(false);
+        await TunnelAsync(false);
+        await TunnelAsync(true);
+        var alerts = (await store.ListAlertsAsync(10, null, null, null, default)).Items;
+        TestAssert.Assert(await Events() == 6 && alerts.Count == 3 &&
+            alerts.All(a => a is { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 1 }),
+            "Standby contention lost a transition or duplicated an alert.");
+        Console.WriteLine("PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.");
     }
 
     internal static async Task VerifyAppendProjectionAndRecoveryAsync(string root)

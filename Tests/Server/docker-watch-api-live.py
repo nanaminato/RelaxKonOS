@@ -101,6 +101,40 @@ processes[0].terminate()
 processes[0].wait(timeout=20)
 with socket.socket() as test:
     assert test.connect_ex(('127.0.0.1', 15514)) != 0
+if not mobile:
+    # The first confirmed service sample opens the standby's own event connection.
+    # Hold the writer across the entire lease, including its release.
+    writer = sqlite3.connect(f"file:{server / env['EventAlerts__DatabasePath']}?mode=rw", uri=True)
+    try:
+        writer.execute('BEGIN IMMEDIATE')
+        deadline = time.monotonic() + 24
+        started = None
+        with (data/'module-management/host.lock').open('r+b') as lock:
+            while True:
+                now = time.monotonic()
+                assert now < deadline, 'no bounded lease while event database was busy'
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if started is None:
+                        started = now
+                    assert now - started < 2.5, 'event writer held standby ownership past deadline'
+                else:
+                    fcntl.flock(lock, fcntl.LOCK_UN)
+                    if started is not None and now - started > .65:
+                        elapsed = now - started
+                        break
+                    started = None
+                time.sleep(.025)
+        assert writer.in_transaction and .65 < elapsed < 2
+        assert worker == standby() and processes[1].poll() is None
+        assert not any(event.is_set() for event in (entered, list_entered, inspect_entered, version_entered))
+        expect_offline(None, None, None)
+        assert checkpoint('docker-version') is None
+        check(f'event writer still locked, standby released host lease after {elapsed:.3f}s without API baselines')
+    finally:
+        writer.rollback()
+        writer.close()
 time.sleep(14)
 assert not entered.is_set() and not list_entered.is_set() and not inspect_entered.is_set()
 locks = ['docker-network-inspect.lock']
