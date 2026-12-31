@@ -21,7 +21,8 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
         private long _started;
-        private long _through;
+        private long _successThrough;
+        private long _timeoutThrough;
 
         internal long Begin() => Interlocked.Increment(ref _started);
 
@@ -35,15 +36,17 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
                 await _gate.WaitAsync(budget.Token);
                 try
                 {
-                    // Overlapping reads are one observation. In particular, a request already
-                    // in flight at the timeout cannot prove subsequent recovery.
-                    if (attempt <= _through) return;
-                    _through = Volatile.Read(ref _started);
+                    // A fast success cannot speak for a slower, still outstanding request.
+                    // A timeout fences both outcomes, including duplicates arriving after recovery.
+                    if (attempt <= (responsive ? _successThrough : _timeoutThrough)) return;
+                    var through = Volatile.Read(ref _started);
                     // A different owner may have advanced the shared checkpoint
                     // since this reader last reported the same result.
                     await store.AppendAsync(new($"{definition.ResourceType}:{Guid.NewGuid():N}", definition, id, Guid.NewGuid(),
                         responsive ? recovery : definition.Type, null, definition.DefaultSeverity,
                         null, responsive, DateTimeOffset.UtcNow), budget.Token);
+                    _successThrough = through;
+                    if (!responsive) _timeoutThrough = through;
                 }
                 finally { _gate.Release(); }
             }
