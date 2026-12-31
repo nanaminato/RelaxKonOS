@@ -1,0 +1,20 @@
+PASS PowerShell 5.1.26100.10248 coordinator timeout, fault, EOF, blank, long and limit
+PASS open output timed out, EOF accepted, trailing text and blank lines rejected
+PASS components stops on lost or mismatched approval, explicit denial alone acknowledged
+PASS programs stops on lost or mismatched approval, explicit denial alone acknowledged
+PASS array-valued plan fields rejected before freeze
+PASS drift receipt only grants retry after explicit denial, never after approval and a failed removal
+PASS PowerShell 7.7.0 coordinator timeout, fault, EOF, blank, long and limit
+PASS open output timed out, EOF accepted, trailing text and blank lines rejected
+PASS components stops on lost or mismatched approval, explicit denial alone acknowledged
+PASS programs stops on lost or mismatched approval, explicit denial alone acknowledged
+PASS array-valued plan fields rejected before freeze
+PASS drift receipt only grants retry after explicit denial, never after approval and a failed removal
+PASS component-only receipt and nine refused stage or scope mutations
+PASS platform failure receipt and nineteen refused plan or checkpoint mutations
+PASS Windows data failure distinguishes denied purge from failure after approval
+PASS earlier retry failure preserves one skipped batch and refuses seven receipt mutations
+PASS component-only receipt and nine refused stage or scope mutations
+PASS platform failure receipt and nineteen refused plan or checkpoint mutations
+PASS Windows data failure distinguishes denied purge from failure after approval
+PASS earlier retry failure preserves one skipped batch and refuses seven receipt mutations

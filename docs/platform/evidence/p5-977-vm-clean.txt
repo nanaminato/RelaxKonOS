@@ -1,0 +1,1 @@
+PASS no test services or processes, staging removed and all five original PowerShell policy scopes unchanged

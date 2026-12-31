@@ -1,0 +1,1 @@
+PASS Ubuntu bubblewrap Ran 55 tests in 111.821s retained_component_checks with simulated systemd
