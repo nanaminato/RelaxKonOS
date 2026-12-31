@@ -96,8 +96,11 @@ internal static partial class NginxNativeChecks
             var pin = endpoint.Scheme == "https" ? fingerprint : null;
             NginxRouteMarker Marker(string response) =>
                 new(200, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response))), pin);
-            var target = new NginxRouteCheck(host, endpoint.Port, "/marker", false, false, Marker("original"), Marker("fallback"));
-            var other = new NginxRouteCheck(control, endpoint.Port, "/marker", false, true, Marker("control"), Marker("control"));
+            var target = new NginxRouteCheck(host, endpoint.Port, "/marker", "127.0.0.1", false, Marker("original"), Marker("fallback"));
+            var other = new NginxRouteCheck(control, endpoint.Port, "/marker", "127.0.0.1", true, Marker("control"), Marker("control"));
+            TestAssert.Assert(!NginxRouteChecks.Valid([target, other with { Address = "10.87.3.2" }])
+                && !NginxRouteChecks.Valid([target with { Address = "203.0.113.10" }])
+                && !NginxRouteChecks.Valid([target with { Address = "0.0.0.0" }]), "Invalid probe destination.");
             if (OperatingSystem.IsWindows())
             {
                 using var owner = System.Diagnostics.Process.GetCurrentProcess();
@@ -114,15 +117,15 @@ internal static partial class NginxNativeChecks
                     using var exclusive = new System.Net.Sockets.TcpListener(IPAddress.IPv6Loopback, 0);
                     exclusive.Start();
                     var port6 = ((IPEndPoint)exclusive.LocalEndpoint).Port;
-                    var route6 = target with { IPv6 = true, Port = port6 };
+                    var route6 = target with { Address = "::1", Port = port6 };
                     TestAssert.Assert(NginxWindowsListeners.Owns([(owner, started)], image, [route6], default)
-                        && !NginxWindowsListeners.Owns([(owner, started)], image, [route6 with { IPv6 = false }], default)
+                        && !NginxWindowsListeners.Owns([(owner, started)], image, [route6 with { Address = "127.0.0.1" }], default)
                         && !NginxWindowsListeners.Owns([(owner, started)], image, [route6, target], default),
                         "An explicit family is required for every port in a single grant.");
                     using var competing = new System.Net.Sockets.TcpListener(IPAddress.IPv6Loopback, endpoint.Port);
                     competing.Start();
                     TestAssert.Assert(!NginxWindowsListeners.Owns([(owner, started)], image, [target, other], default)
-                        && !NginxWindowsListeners.Owns([(owner, started)], image, [target with { IPv6 = true }], default),
+                        && !NginxWindowsListeners.Owns([(owner, started)], image, [target with { Address = "::1" }], default),
                         "A competing family must prevent a grant even with the same process.");
                     Console.WriteLine("PASS Windows Nginx cross-family listener conflict denied for both grants.");
                 }

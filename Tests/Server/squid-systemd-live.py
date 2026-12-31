@@ -928,9 +928,9 @@ def verify_nginx():
     def service(*args):
         return subprocess.check_output(['systemctl', *args, 'nginx.service'], text=True, timeout=25).strip()
 
-    loopback = '127.0.0.1'
+    bind_address = '127.0.0.1'
     def fetch(host, expected, port=18084):
-        client = http.client.HTTPConnection(loopback, port, timeout=4)
+        client = http.client.HTTPConnection(bind_address, port, timeout=4)
         try:
             client.request('GET', '/probe', headers={'Host': host})
             response = client.getresponse()
@@ -1036,17 +1036,48 @@ server {
     if any(Path('/opt/nginx-publication-' + name).exists() for name in ('interrupt', 'clients', 'state')):
         return
     ipv6 = Path('/opt/nginx-ipv6').exists()
-    if ipv6:
-        loopback = '::1'
-        original = original.replace(b'127.0.0.1:', b'[::1]:')
+    private = Path('/opt/nginx-private').exists()
+    if private:
+        # Both ends live inside this disposable boot. The client has no route to the host.
+        import atexit
+        net = os.readlink('/proc/self/ns/net')
+        assert net != Path('/opt/host-network').read_text().strip()
+        assert {i[1] for i in socket.if_nameindex()} == {'lo'}
+        peer = subprocess.Popen(['unshare', '--net', 'sleep', '260'])
+        atexit.register(peer.terminate)
+        for _ in range(100):
+            if peer.poll() is not None:
+                raise AssertionError('network namespace unavailable')
+            if os.readlink(f'/proc/{peer.pid}/ns/net') != net:
+                break
+            time.sleep(.01)
+        else:
+            raise AssertionError('no independent client network')
+        enter = ['nsenter', '-t', str(peer.pid), '-n']
+        def ip(*args, client=False):
+            subprocess.run((enter if client else []) + ['ip', *args], check=True, timeout=5)
+        bind_address = '10.87.3.1'
+        subnet = bind_address + '/30'
+        ip('link', 'add', 'rksite', 'type', 'veth', 'peer', 'name', 'rkclient')
+        ip('link', 'set', 'rkclient', 'netns', str(peer.pid))
+        ip('address', 'add', subnet, 'dev', 'rksite')
+        ip('link', 'set', 'rksite', 'up')
+        ip('address', 'add', '10.87.3.2/30', 'dev', 'rkclient', client=True)
+        ip('link', 'set', 'rkclient', 'up', client=True)
+        check('private veth pair and separate client network, no host interface')
+    elif ipv6:
+        bind_address = '::1'
+    listen_host = '[::1]' if ipv6 else bind_address
+    if private or ipv6:
+        literal = (listen_host + ':').encode()
+        original = original.replace(b'127.0.0.1:', literal)
         default = root/'conf.d/default.conf'
-        default.write_bytes(default.read_bytes().replace(b'127.0.0.1:', b'[::1]:'))
-    listen_host = '[::1]' if ipv6 else '127.0.0.1'
+        default.write_bytes(default.read_bytes().replace(b'127.0.0.1:', literal))
     target = root/'conf.d/site.conf'
     target.write_bytes(original)
     target.chmod(0o640)
     rules = root/'relaxkonos-publish.json'
-    policy = dict(Target='site.conf', Control='default.conf', Loopback=loopback, Port=18084, AlternatePort=None, AllowNamePort=False, Tls=None,
+    policy = dict(Target='site.conf', Control='default.conf', ListenAddress=bind_address, Port=18084, AlternatePort=None, AllowNamePort=False, Tls=None,
                   First='original.example.test', Second='changed.example.test', DefaultHost='control.example.test',
                   Path='/probe', SiteSha256=hashlib.sha256(site).hexdigest(), ControlSha256=hashlib.sha256(control).hexdigest())
     def review(state, name, enabled=True):
@@ -1071,13 +1102,18 @@ server {
     rules.chmod(0o600)
     review('stopped', policy['Second'], False)
     for value in (None, '*', '0.0.0.0', '::', '[::1]', '::ffff:127.0.0.1', '127.0.0.1' if ipv6 else '::1'):
-        negative = dict(policy, Loopback=value)
+        negative = dict(policy, ListenAddress=value)
         if value is None:
-            del negative['Loopback']
+            del negative['ListenAddress']
         rules.write_text(json.dumps(negative))
         review('stopped', policy['Second'], False)
     rules.write_text(json.dumps(policy))
-    check('missing, wildcard, mapped and mismatched loopback policies refused')
+    check('missing, wildcard, mapped and mismatched listener policies refused')
+    if private:
+        ip('address', 'del', subnet, 'dev', 'rksite')
+        review('stopped', policy['Second'], False)
+        ip('address', 'add', subnet, 'dev', 'rksite')
+        check('unassigned private address rejected even with matching stopped configuration')
     endpoint, stale = review('stopped', policy['Second'])
     target.write_bytes(original + b'# external edit\n')
     api(endpoint, stale, 409)
@@ -1143,7 +1179,7 @@ server {
     fetch(policy['DefaultHost'],control)
     assert target.read_bytes() == original
     check('failed control evidence prevents exchange, live reboot-free reload verifies three Host routes')
-    # Both loopback sockets must be present on the fixed control server.
+    # Both authorized sockets must be present on the fixed control server.
     policy['AlternatePort'] = 18085
     rules.write_text(json.dumps(policy))
     port_review('running', 18085, False)
@@ -1202,6 +1238,36 @@ server {
             assert service('show','-p','ActiveState','--value') == 'inactive'
             check(f"joint stopped diskVerified {response['operationId']}, exact bytes, mode, replay, no reload or probe")
 
+    def peer_routes(port, name):
+        if not private:
+            return
+        # Use a separate client stack for every combination, including the two partial moves.
+        secure = policy['Tls'] is not None
+        routes = []
+        for listener in (18084, 18085):
+            for host in (policy['First'], policy['Second'], policy['DefaultHost']):
+                active = listener == port and host == name
+                leaf = policy['Tls']['Site' if active else 'Control'] if secure else None
+                routes.append((host, listener, policy['SiteSha256' if active else 'ControlSha256'], leaf))
+        subprocess.run([*enter, 'python3', '-I', '-c', """
+import socket, ssl, json, sys, hashlib, http.client
+for host, port, digest, leaf in json.load(sys.stdin):
+    with socket.create_connection(('10.87.3.1', port), timeout=3) as raw:
+        assert raw.getsockname()[0] == '10.87.3.2'
+        if leaf:
+            context = ssl.create_default_context(cafile='/etc/nginx/tls/' + leaf['Chain'])
+            conn = context.wrap_socket(raw, server_hostname=host)
+            assert hashlib.sha256(conn.getpeercert(True)).hexdigest() == leaf['LeafSha256']
+        else:
+            conn = raw
+        with conn:
+            conn.sendall(f'GET /probe HTTP/1.1\\r\\nHost: {host}\\r\\nConnection: close\\r\\n\\r\\n'.encode())
+            response = http.client.HTTPResponse(conn)
+            response.begin()
+            assert response.status == 200 and hashlib.sha256(response.read()).hexdigest() == digest
+"""], input=json.dumps(routes), text=True, check=True, timeout=24)
+        check(f"peer {'HTTPS' if secure else 'HTTP'} {name}:{port}, six independent routes and payload digests")
+
     def switch_port(port, fetch=fetch, joint=None):
         url, request = reviewed_move('running', port, joint)
         name = joint or policy['First']
@@ -1222,8 +1288,19 @@ server {
                 fetch(policy['DefaultHost'], control, listener)
         inode = target.stat().st_ino
         assert api(url, request) == response and target.stat().st_ino == inode
+        if joint:
+            peer_routes(port, name)
         return response
-    if ipv6:
+    if private:
+        url, stale_address = port_review('running', 18085)
+        ip('address', 'del', subnet, 'dev', 'rksite')
+        api(url, stale_address, 403)
+        ip('address', 'add', subnet, 'dev', 'rksite')
+        api(url, stale_address, 403)
+        assert target.read_bytes() == original
+        peer_routes(18084, policy['First'])
+        check('live address loss denied, same operation still denied after address restored')
+    if ipv6 or private:
         # An extra IPv4 listener must not be mistaken for an authorized IPv6 socket.
         with socket.socket(socket.AF_INET) as other:
             other.bind(('127.0.0.1', 18085))
@@ -1234,7 +1311,7 @@ server {
         api(url, rejected, 403)
         result = api(route + '/operations/' + rejected['operationId'])
         assert result['outcome'] == 'rejected' and result['switched'] is False and target.read_bytes() == original
-        check('IPv6 rejected extra IPv4 listener, replay after its removal still rejected')
+        check('extra loopback listener and replay rejected for ' + listen_host)
     moved = switch_port(18085)
     restored = switch_port(18084)
     assert reviewed_move('running', 18085, policy['Second']) is None
@@ -1292,6 +1369,8 @@ with open('/opt/reload-phases', 'a') as f:
         assert api(url, rejected) == recovery
         assert api(route + '/operations/' + rejected['operationId']) == recovery
         assert phases.read_text().splitlines() == ['candidate','original']
+        if joint:
+            peer_routes(18084, policy['First'])
         assert not (ledger/'pending').exists()
     wrong_body_rollback(fetch)
     wrong_body_rollback(fetch, policy['Second'])
@@ -1320,7 +1399,7 @@ with open('/opt/reload-phases', 'a') as f:
     def https(host, body, port):
         expected = policy['Tls'][selected_pair if body == site else 'Control']
         context = ssl.create_default_context(cafile=str(material/expected['Chain']))
-        with socket.create_connection((loopback,port),timeout=4) as raw, \
+        with socket.create_connection((bind_address,port),timeout=4) as raw, \
                 context.wrap_socket(raw,server_hostname=host) as connection:
             assert hashlib.sha256(connection.getpeercert(True)).hexdigest() == expected['LeafSha256']
             connection.sendall(f'GET /probe HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n'.encode())

@@ -6,10 +6,10 @@ using System.Security.Cryptography.X509Certificates;
 
 namespace RelaxKonOS.Server.WebServer.Native;
 
-// Issued by the execution authority for owned loopback listeners only. No HTTP request
+// Issued by the execution authority for owned local listeners only. No HTTP request
 // supplies origins, arbitrary URLs, redirects or expected verification material.
 internal sealed record NginxRouteMarker(int Status, string BodyHash, string? CertificateHash);
-internal sealed record NginxRouteCheck(string Host, int Port, string Path, bool IPv6, bool Control,
+internal sealed record NginxRouteCheck(string Host, int Port, string Path, string Address, bool Control,
     NginxRouteMarker Before, NginxRouteMarker After, bool CertificateOnly = false);
 
 internal static class NginxRouteChecks
@@ -22,7 +22,8 @@ internal static class NginxRouteChecks
         static bool Marker(NginxRouteMarker m) => m.Status is 200 or 404 or 410 && Digest(m.BodyHash)
             && (m.CertificateHash == null || Digest(m.CertificateHash));
         return checks.Count is >= 1 and <= 32 && checks.Any(c => !c.Control)
-            && checks.DistinctBy(c => (c.Host, c.Port, c.Path, c.IPv6, Tls: c.Before.CertificateHash != null)).Count() == checks.Count
+            && NginxListener.AllowedAddress(checks[0].Address) && checks.All(c => c.Address == checks[0].Address)
+            && checks.DistinctBy(c => (c.Host, c.Port, c.Path, c.Address, Tls: c.Before.CertificateHash != null)).Count() == checks.Count
             && checks.All(c => c.Port is >= 1 and <= 65535 && c.Host == c.Host.ToLowerInvariant()
                 && c.Host.All(char.IsAscii) && Uri.CheckHostName(c.Host) == UriHostNameType.Dns
                 && NginxFieldValidation.IsValidServerName(c.Host)
@@ -60,7 +61,8 @@ internal static class NginxRouteChecks
 
     private static async Task<bool> VerifyOneAsync(NginxRouteCheck check, NginxRouteMarker marker, CancellationToken ct)
     {
-        var address = check.IPv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback;
+        if (!NginxListener.IsLocal(check.Address)) return false;
+        var address = IPAddress.Parse(check.Address);
         var tls = marker.CertificateHash != null;
         using var handler = new SocketsHttpHandler
         {
@@ -72,7 +74,14 @@ internal static class NginxRouteChecks
                 var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
                 try
                 {
+                    if (!IPAddress.IsLoopback(address))
+                    {
+                        socket.Bind(new IPEndPoint(address, 0));
+                        if (!NginxListener.IsLocal(check.Address)) throw new IOException();
+                    }
                     await socket.ConnectAsync(new IPEndPoint(address, check.Port), token);
+                    if (socket.LocalEndPoint is not IPEndPoint source || !source.Address.Equals(address)
+                        || !NginxListener.IsLocal(check.Address)) throw new IOException();
                     return new NetworkStream(socket, ownsSocket: true);
                 }
                 catch { socket.Dispose(); throw; }

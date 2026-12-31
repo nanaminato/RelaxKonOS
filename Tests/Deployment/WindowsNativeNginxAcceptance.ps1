@@ -43,7 +43,7 @@ function Test-NativeNginxEdits([string]$Instance, [bool]$Online, [int]$Capacity 
     $endpoint = "$native/$Instance/sites"
     $ip = if ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::IPv6Loopback } else { [Net.IPAddress]::Loopback }
     $hostLiteral = if ($ExerciseNativeNginxIPv6) { '[::1]' } else { '127.0.0.1' }
-    $rules = @{ Loopback=$ip.ToString(); First='first.example.test'; Second='second.example.test'; DefaultHost='fallback.example.test'
+    $rules = @{ ListenAddress=$ip.ToString(); First='first.example.test'; Second='second.example.test'; DefaultHost='fallback.example.test'
         Port=18280; AlternatePort=18281; AllowNamePort=$true; ExecutableSha256=(Get-FileHash -LiteralPath $exe).Hash.ToLowerInvariant() }
     $original = @'
 worker_processes 1;
@@ -228,7 +228,7 @@ public static class NginxTlsFixture
         $old = Get-WorkerGeneration
         $ports = @($rules.Port,$rules.AlternatePort)
         function Get-Owners {
-            $rows = @(Get-NetTCPConnection -State Listen -LocalPort $ports -LocalAddress $rules.Loopback -ErrorAction Stop |
+            $rows = @(Get-NetTCPConnection -State Listen -LocalPort $ports -LocalAddress $rules.ListenAddress -ErrorAction Stop |
                 Sort-Object LocalPort,OwningProcess)
             if (($rows.LocalPort | Sort-Object -Unique) -join ',' -ne ($ports -join ',')) { throw 'Unexpected listeners.' }
             return $rows.OwningProcess
@@ -293,9 +293,11 @@ public static class NginxTlsFixture
             [IO.File]::ReadAllText($config) -cne $Expected) { throw 'Online receipt or worker changed.' }
         Write-Output "PASS online $($Request.intent.changes.kind -join '+') $($Request.operationId) master=$($running.Id) worker=$old->$next six routes, replay, ACL and exact configuration"
     }
-    function Test-LiveRollback([switch]$Certificate) {
-        $request = if ($Certificate) { New-CertificateReview 'alternate' } else { New-Review $rules.Second }
-        $candidateText = if ($Certificate) { $original.Replace('/tls/site.', '/tls/alternate.') } else { $renamed }
+    function Test-LiveRollback([switch]$Certificate, [switch]$Joint) {
+        $request = if ($Certificate) { New-CertificateReview 'alternate' }
+            elseif ($Joint) { New-Review $rules.Second $rules.AlternatePort } else { New-Review $rules.Second }
+        $candidateText = if ($Certificate) { $original.Replace('/tls/site.', '/tls/alternate.') }
+            elseif ($Joint) { $move } else { $renamed }
         $before = Get-WorkerGeneration
         $probe = "$homePath\site\relaxkonos-probe"
         # Change only the fixture response, after the actual transactional write.
@@ -342,7 +344,7 @@ public static class NginxTlsFixture
         if (($read | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or ($again | ConvertTo-Json) -cne ($result | ConvertTo-Json) -or
             (Get-WorkerGeneration) -ne $after) { throw 'Rollback replay changed worker or receipt.' }
         Assert-LiveRoutes $rules.First $rules.Port
-        Write-Output "PASS live rollback $($request.operationId) kind=$($request.intent.changes[0].kind) master=$($running.Id) worker=$before->$after candidate probe false, original bytes, ACL and all routes restored, replay unchanged"
+        Write-Output "PASS live rollback $($request.operationId) kind=$($request.intent.changes.kind -join '+') master=$($running.Id) worker=$before->$after candidate probe false, original bytes, ACL and all routes restored, replay unchanged"
     }
     function Confirm-Edit($Request, [string]$Expected) {
         $result = Invoke-FixtureRequest $endpoint $Request
@@ -756,20 +758,20 @@ public static class RecycledNginxFixture
         if (!$Capacity) {
             $other = if ($ExerciseNativeNginxIPv6) { [Net.IPAddress]::Loopback } else { [Net.IPAddress]::IPv6Loopback }
             $different = $rules.Clone()
-            $different.Loopback = $other.ToString()
+            $different.ListenAddress = $other.ToString()
             try {
                 [IO.File]::WriteAllText($policy, ($different | ConvertTo-Json -Compress))
                 $null = Read-Offer $false
-                $different.Remove('Loopback')
+                $different.Remove('ListenAddress')
                 [IO.File]::WriteAllText($policy, ($different | ConvertTo-Json -Compress))
                 $null = Read-Offer $false
             } finally { [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress)) }
             if ($Online) {
                 $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $rules.Port,$rules.AlternatePort)
-                Write-Output "Observed $workerCount workers, $($listeners.Count) listeners, $(@($listeners | Where-Object LocalAddress -eq $rules.Loopback).Count) on $hostLiteral"
+                Write-Output "Observed $workerCount workers, $($listeners.Count) listeners, $(@($listeners | Where-Object LocalAddress -eq $rules.ListenAddress).Count) on $hostLiteral"
             }
             $null = Read-Offer $true
-            Write-Output "PASS online=$Online $hostLiteral selected, opposite or missing Loopback read-only"
+            Write-Output "PASS online=$Online $hostLiteral selected, opposite or missing ListenAddress read-only"
             if ($Online) {
                 if ($ExerciseManagement) {
                     $review = New-Review $rules.Second
@@ -950,6 +952,7 @@ public static class RecycledNginxFixture
             } finally { [IO.File]::WriteAllText("$homePath\site\relaxkonos-probe",'site') }
             if ([IO.File]::ReadAllText($config) -cne $original) { throw 'Unexpected change after drift.' }
             Write-Output 'PASS online worker replacement and HTTP response drift both invalidated review'
+            if ($ExerciseNativeNginxTls) { Test-LiveRollback -Joint }
             if ($ExerciseNativeNginxRecovery) {
                 Test-LiveRollback
                 # Retain the original name-change case for HTTP and single-worker runs.
@@ -1005,6 +1008,28 @@ public static class RecycledNginxFixture
         Confirm-Edit (New-Review $rules.Second $rules.AlternatePort) $moved
         Confirm-Edit (New-Review '' 18280) $renamed
         Confirm-Edit (New-Review $rules.First) $original
+        if ($ExerciseNativeNginxPrivateStopped) {
+            # No private listener is started. The original loopback fixture is restored before teardown.
+            $local = @(Get-NetIPAddress -AddressFamily IPv4 -AddressState Preferred |
+                Where-Object { $_.IPAddress -match '^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)' } |
+                Sort-Object InterfaceIndex, IPAddress | Select-Object -ExpandProperty IPAddress -Unique)
+            if (!$local.Count -or (Get-Service nginx).Status -ne 'Stopped') { throw 'Missing private stopped fixture.' }
+            $private = $local[0]
+            $privateOriginal = $original.Replace("${hostLiteral}:", "${private}:")
+            $privateMoved = $moved.Replace("${hostLiteral}:", "${private}:")
+            if ($privateOriginal -ceq $original -or $privateOriginal -ceq $privateMoved) { throw 'Private fixture mismatch.' }
+            [IO.File]::WriteAllText($config, $privateOriginal)
+            $null = Read-Offer $false
+            $rules.ListenAddress = $private
+            [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+            Confirm-Edit (New-Review $rules.Second $rules.AlternatePort) $privateMoved
+            Confirm-Edit (New-Review $rules.First $rules.Port) $privateOriginal
+            $rules.ListenAddress = $ip.ToString()
+            [IO.File]::WriteAllText($policy, ($rules | ConvertTo-Json -Compress))
+            [IO.File]::WriteAllText($config, $original)
+            $null = Read-Offer $true
+            Write-Output 'PASS stopped private IPv4 mismatch read-only, two joint diskVerified receipts, loopback restored without starting Nginx'
+        }
         if ($ExerciseNativeNginxRecovery) {
             Test-InterruptedEdit original
             Test-InterruptedEdit candidate

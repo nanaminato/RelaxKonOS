@@ -23,7 +23,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record Policy(string Target, string Control, string Loopback, int Port, int? AlternatePort, string First, string Second,
+    private sealed record Policy(string Target, string Control, string ListenAddress, int Port, int? AlternatePort, string First, string Second,
         string DefaultHost, string Path, string SiteSha256, string ControlSha256, TlsPolicy? Tls, bool AllowNamePort);
     private sealed record Binding(string Host, int Port, string? Slot)
     {
@@ -47,7 +47,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         return Inspect(file, false).Stamp;
     }
 
-    // A local administrator selects a dedicated pair of static, loopback-only virtual hosts.
+    // A local administrator selects a dedicated pair of static virtual hosts at one exact local address.
     // Neither an HTTP field nor an include can introduce a file, network destination or probe.
     private static Grant Authorize(NginxInstance instance, NginxGraph graph, NginxStaticEdit kind, CancellationToken ct)
     {
@@ -65,7 +65,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             && name[..^5].All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
         Require(FileName(policy.Target) && FileName(policy.Control) && policy.Target != policy.Control
             && string.CompareOrdinal(policy.Control, policy.Target) < 0
-            && policy.Loopback is "127.0.0.1" or "::1"
+            && NginxListener.IsLocal(policy.ListenAddress)
             && policy.Port is >= 1024 and <= 65535 && policy.Path != null
             && (!policy.AllowNamePort || policy.AlternatePort != null)
             && (policy.AlternatePort == null || policy.AlternatePort is >= 1024 and <= 65535 && policy.AlternatePort != policy.Port)
@@ -76,7 +76,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         var control = Root + "/conf.d/" + policy.Control;
         Require(graph.Edges is [{ Pattern: Root + "/conf.d/*.conf", InHttp: true } edge]
             && edge.Matches.SequenceEqual([control, target]) && graph.FileIdentities.Count == 3);
-        var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: policy.Tls != null);
+        var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: policy.Tls != null, authorizedAddress: policy.ListenAddress);
         Require(projection.Sites.Count == 2 && projection.Outcome == ObservationOutcome.Complete);
         int[] ports = policy.AlternatePort is int alternate ? [policy.Port, alternate] : [policy.Port];
         string Name(NginxHttpSite site, string expected)
@@ -88,8 +88,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         }
         // A fixed first vhost owns the fallback on every approved socket, even while
         // the target moves. A change cannot create a listener or displace another app.
-        var ipv6 = policy.Loopback == "::1";
-        var listenerHost = ipv6 ? "[::1]" : "127.0.0.1";
+        var listenerHost = policy.ListenAddress == "::1" ? "[::1]" : policy.ListenAddress;
         var reference = projection.Sites[0];
         var selected = projection.Sites[1];
         Require(Name(reference, control) == policy.DefaultHost && reference.Listeners.Count == ports.Length
@@ -143,7 +142,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
                       from h in new[] { policy.First, policy.Second, policy.DefaultHost }
                       let was = current.Matches(h, p)
                       let will = next.Matches(h, p)
-                      select new NginxRouteCheck(h, p, policy.Path, ipv6, !was && !will,
+                      select new NginxRouteCheck(h, p, policy.Path, policy.ListenAddress, !was && !will,
                           was ? before : fallback, will ? after : fallback, CertificateOnly: was && will)).ToArray();
         Require(NginxRouteChecks.Valid(checks));
         return new(policy, info.Stamp, Digest(new { info.Stamp, Policy = Hash(bytes), inputs }), kind, current, next, checks, inputs);
@@ -211,6 +210,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         var edit = new NginxEditGrant(grant.Stamp, coverage, running, running ? grant.Checks : [],
             new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false)
         {
+            AuthorizedAddress = grant.Policy.ListenAddress,
             VerifiedTlsRevision = grant.Policy.Tls != null ? graph.Revision : null,
             Certificate = kind == NginxStaticEdit.Certificate &&
                 grant.Current.Pair(grant.Policy) is { } before && grant.Next.Pair(grant.Policy) is { } after

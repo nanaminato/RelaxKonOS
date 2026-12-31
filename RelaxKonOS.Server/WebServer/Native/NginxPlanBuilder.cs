@@ -12,6 +12,7 @@ internal sealed record NginxEditGrant(string Stamp, NginxFileCoverage Coverage, 
     IReadOnlyList<NginxRouteCheck> Checks,
     IReadOnlyDictionary<string, NginxDirectoryBinding> Directories, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete)
 {
+    internal string? AuthorizedAddress { get; init; }
     internal string? VerifiedTlsRevision { get; init; }
     internal NginxCertificateSwitch? Certificate { get; init; }
 }
@@ -44,10 +45,12 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
         if (graph.Outcome != ObservationOutcome.Complete || graph.Revision == null ||
             presenter.Revision(instance, graph.Revision) != intent.ExpectedRevision)
             throw new InvalidOperationException("nginx.changed");
+        if (grant.AuthorizedAddress is { } address && (!intent.IsStaticUpdate() || !NginxListener.IsLocal(address)
+            || checks.Any(check => check.Address != address))) throw new UnauthorizedAccessException();
         var tls = grant.VerifiedTlsRevision != null;
         if (tls && (grant.VerifiedTlsRevision != graph.Revision || !intent.IsStaticUpdate()))
             throw new UnauthorizedAccessException();
-        var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: tls);
+        var projection = NginxSiteProjection.From(graph, ct, allowStaticTls: tls, authorizedAddress: grant.AuthorizedAddress);
         if (projection.Outcome != ObservationOutcome.Complete) throw new InvalidOperationException("nginx.incomplete");
         var rows = presenter.Project(instance, graph, ct).Items;
         var directories = new List<NginxDirectoryBinding>();
@@ -146,7 +149,7 @@ internal sealed class NginxPlanBuilder(NginxSiteWriter presenter, TimeProvider c
 
         var overlay = new Overlay(source, patch);
         var candidate = await new NginxConfigurationReader(overlay, clock).ReadGraphAsync(instance.Stamp, instance.Entry, ct);
-        var projected = NginxSiteProjection.From(candidate, ct, allowStaticTls: tls);
+        var projected = NginxSiteProjection.From(candidate, ct, allowStaticTls: tls, authorizedAddress: grant.AuthorizedAddress);
         var delta = intent.Kind switch { SiteChangeKind.Create => 1, SiteChangeKind.Delete => -1, _ => 0 };
         if (projected.Outcome != ObservationOutcome.Complete || candidate.Revision == null
             || tls && projected.Sites.Any(s => !s.ExplicitTls || s.ReadOnlyReasons.Count != 0)

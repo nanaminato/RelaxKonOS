@@ -38,18 +38,26 @@ internal static partial class NginxNativeChecks
         Reject(() => NginxDocumentPatch.Upstream("https://name:secret@example.test"));
         Reject(() => NginxDocumentPatch.Port(65536));
         Reject(() => NginxDocumentPatch.Domain("bad$host"));
-        foreach (var host in new[] { "127.0.0.1", "[::1]" })
+        foreach (var host in new[] { "127.0.0.1", "[::1]", "10.87.3.1", "172.31.5.2", "192.168.2.3" })
         {
             var text = $"http {{ server {{ listen {host}:8080; }} }}";
             source.Files["nginx.conf"] = text;
             var local = await new NginxConfigurationReader(source, TimeProvider.System)
                 .ReadGraphAsync("local", source.Resolve("nginx.conf"), default);
-            var loopback = NginxSiteProjection.From(local, default).Sites.Single();
-            var address = loopback.Listeners.Single().Directive.Arguments.Single();
-            var changed = NginxDocumentPatch.Update(loopback, [NginxDocumentPatch.ChangePort(address, 8090)], default);
+            if (host is not ("127.0.0.1" or "[::1]"))
+            {
+                foreach (var wrong in new[] { null, "10.87.3.2" })
+                    TestAssert.Assert(NginxSiteProjection.From(local, default, authorizedAddress: wrong)
+                        .Sites.Single().ReadOnlyReasons.Contains("nginx.complex_listen"), "Unapproved private listener editable.");
+            }
+            var selected = NginxSiteProjection.From(local, default, authorizedAddress: host).Sites.Single();
+            TestAssert.Assert(selected.ReadOnlyReasons.Count == 0, "Authorized listener remained read-only.");
+            var address = selected.Listeners.Single().Directive.Arguments.Single();
+            var changed = NginxDocumentPatch.Update(selected, [NginxDocumentPatch.ChangePort(address, 8090)], default);
             TestAssert.Assert(Encoding.UTF8.GetString(changed.Candidate.Span) == text.Replace("8080", "8090"),
-                "Editing a loopback port must preserve the bind address.");
-            Reject(() => NginxDocumentPatch.Update(loopback, [new(address, "8090")], default));
+                "Editing a port must preserve the bind address.");
+            Reject(() => NginxDocumentPatch.Update(selected, [new(address, "8090")], default));
+            Reject(() => NginxDocumentPatch.Update(selected, [new(address, "10.87.3.2:8090")], default));
         }
         source.Files["nginx.conf"] = prefix + first + suffix;
         var directory = Directory.CreateTempSubdirectory("nginx-root-");

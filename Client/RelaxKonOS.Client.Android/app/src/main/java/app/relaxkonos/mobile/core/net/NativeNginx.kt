@@ -16,8 +16,19 @@ data class NginxFieldTarget(val revision: String, val site: String, val field: S
         NginxField.ListenPort -> validListener(before) && validPort(value) && before.substringAfterLast(':') != value
     }
     companion object {
-        fun validListener(value: String) =
-            value.substringBeforeLast(':') in setOf("127.0.0.1", "[::1]") && validPort(value.substringAfterLast(':'))
+        fun validListener(value: String): Boolean {
+            if (!validPort(value.substringAfterLast(':'))) return false
+            val host = value.substringBeforeLast(':')
+            if (host == "127.0.0.1" || host == "[::1]") return true
+            if (host.length !in 8..15) return false
+            val parts = host.split('.')
+            if (parts.size != 4 || parts.any {
+                    val octet = it.toIntOrNull()
+                    octet == null || octet !in 0..255 || octet.toString() != it
+                }) return false
+            return parts[0] == "10" || (parts[0] == "172" && parts[1].toInt() in 16..31) ||
+                (parts[0] == "192" && parts[1] == "168")
+        }
 
         fun validPort(value: String) = value.length in 4..5 && value.first() != '0' &&
             value.all { it in '0'..'9' } && value.toInt() in 1024..65535

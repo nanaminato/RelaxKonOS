@@ -60,7 +60,7 @@ internal sealed partial class NginxNativePublication
             };
             start.Environment.Clear();
             string[] args = ["--die-with-parent", "--new-session", "--unshare-user", "--uid", "65534", "--gid", "65534",
-                "--unshare-net", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--cap-drop", "ALL",
+                "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--cap-drop", "ALL",
                 "--clearenv", "--setenv", "LC_ALL", "C", "--hostname", "nginx-validator",
                 "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
                 "--ro-bind", staged, "/etc", .. mounts.SelectMany(path => new[] { "--ro-bind", path, path }),
@@ -71,7 +71,7 @@ internal sealed partial class NginxNativePublication
             bool PinnedInputs() => Stamp(Binary, ct) == plan.Grant.Inputs[Binary] && Stamp(Sandbox, ct) == bwrap
                 && mounts.All(path => Stamp(path, ct) == plan.Grant.Inputs[path]);
             Require(PinnedInputs());
-            using var process = Process.Start(start) ?? throw new IOException();
+            using var process = NginxValidatorNetwork.Start(start, plan.Grant.Policy.ListenAddress);
             try
             {
                 process.StandardInput.Close();
@@ -100,6 +100,8 @@ internal sealed partial class NginxNativePublication
             throw new InvalidOperationException();
         var raw = await CommandAsync(Systemctl, ["show", "-p", "MainPID", "--value", Unit], ct);
         if (!int.TryParse(raw.Trim(), out var pid)) throw new IOException();
+        var address = plan.Grant.Policy.ListenAddress;
+        Require(NginxListener.IsLocal(address) && plan.Grant.Checks.All(c => c.Address == address));
         if (plan.Instance.ProcessState == WebServerProcessState.Stopped)
         {
             if (pid != 0) throw new IOException();
@@ -108,12 +110,9 @@ internal sealed partial class NginxNativePublication
         Require(pid > 1);
         // procfs prints each native-endian 32-bit word separately. Check both
         // tables so an extra listener on the opposite family still blocks edits.
-        var ipv6 = plan.Grant.Policy.Loopback == "::1";
-        Require(plan.Grant.Checks.All(c => c.IPv6 == ipv6));
-        var expectedTable = ipv6 ? "tcp6" : "tcp";
-        var expectedAddress = ipv6
-            ? BitConverter.IsLittleEndian ? "00000000000000000000000001000000" : "00000000000000000000000000000001"
-            : BitConverter.IsLittleEndian ? "0100007F" : "7F000001";
+        var bytes = System.Net.IPAddress.Parse(address).GetAddressBytes();
+        var expectedTable = bytes.Length == 16 ? "tcp6" : "tcp";
+        var expectedAddress = string.Concat(bytes.Chunk(4).Select(word => BitConverter.ToUInt32(word).ToString("X8")));
         var listeners = plan.Grant.Checks.Select(c => c.Port).Distinct().ToDictionary(p => $"{p:X4}", _ => new List<string>());
         foreach (var table in new[] { "tcp", "tcp6" })
         {

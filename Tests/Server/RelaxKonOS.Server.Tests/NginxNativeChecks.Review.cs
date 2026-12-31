@@ -37,7 +37,7 @@ internal static partial class NginxNativeChecks
                 [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]), [instance]);
             var graphs = new Dictionary<string, NginxGraph> { [instance.Stamp] = graph };
             var coverage = NginxFileCoverage.Build(inventory, graphs, instance, default)!;
-            var check = new NginxRouteCheck("one.example", 80, "/", false, false,
+            var check = new NginxRouteCheck("one.example", 80, "/", "127.0.0.1", false,
                 new(200, new string('a', 64), null), new(404, new string('b', 64), null));
             var directoryRef = "nd_" + new string('a', 64);
             var grant = new NginxEditGrant("plan", coverage, true, [check],

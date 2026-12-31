@@ -11,7 +11,7 @@ internal sealed record NginxHttpSite(NginxNode Block, IReadOnlyList<NginxNode> L
 internal sealed record NginxSiteProjection(ObservationOutcome Outcome, IReadOnlyList<NginxHttpSite> Sites,
     IReadOnlyList<string> Issues)
 {
-    internal static NginxSiteProjection From(NginxGraph graph, CancellationToken ct, bool allowStaticTls = false)
+    internal static NginxSiteProjection From(NginxGraph graph, CancellationToken ct, bool allowStaticTls = false, string? authorizedAddress = null)
     {
         ct.ThrowIfCancellationRequested();
         var issues = graph.Issues.ToHashSet(StringComparer.Ordinal);
@@ -93,7 +93,10 @@ internal sealed record NginxSiteProjection(ObservationOutcome Outcome, IReadOnly
                     case "ssl_certificate" or "ssl_certificate_key" when staticTls:
                         break;
                     case "listen" when field.Children == null && (d.Arguments.Count == 1 || staticTls):
-                        if (!NginxListener.TryListenPort(d.Arguments[0].Value, out _))
+                        var listener = d.Arguments[0].Value;
+                        var colon = listener.LastIndexOf(':');
+                        if (!NginxListener.TryListenPort(listener, out _) ||
+                            colon >= 0 && listener[..colon] is not ("127.0.0.1" or "[::1]") && listener[..colon] != authorizedAddress)
                             reasons.Add("nginx.complex_listen");
                         break;
                     case "location" when field.Children != null:

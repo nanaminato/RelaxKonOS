@@ -152,7 +152,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
                     Port: null, Upstream: null, RootRef: null } change] && change.FieldRef == "nf_" + new string('f', 64),
                 "Certificate review exposed file input or submitted an unrelated value.");
         }
-        foreach (var address in new[] { "127.0.0.1:18084", "[::1]:18084" })
+        foreach (var address in new[] { "127.0.0.1:18084", "[::1]:18084", "10.90.0.2:18084", "172.16.0.7:18084", "192.168.1.2:18084" })
         {
             var joint = new NativeSiteEditorChecks { _listener = address, _swapDiff = true };
             using var combined = new NativeSitesViewModel(language, () => true, () => allowed, joint, _clock);
@@ -179,14 +179,14 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
                 "Joint site edits must share one request.");
         }
         Console.WriteLine("PASS desktop IPv4 and IPv6 joint site review, reordered differences and stale draft refused.");
-        foreach (var invalid in new[] { "18084", "[::]:18084", "[::1]:18084:18084", "[::1]:08084", "127.0.0.1:80" })
+        foreach (var invalid in new[] { "18084", "10.1:18084", "10.08.0.1:18084", "172.32.0.1:18084", "203.0.113.1:18084", "[::]:18084", "[::1]:18084:18084", "[::1]:08084", "127.0.0.1:80" })
         {
             restricted._listener = invalid;
             using var blocked = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock);
             blocked.SelectAsync("port-only").GetAwaiter().GetResult();
             Assert(blocked.Rows.Count == 1 && blocked.Editor == null, "Invalid restricted listener exposed port editing.");
         }
-        foreach (var listener in new[] { "127.0.0.1:18084", "[::1]:18084" })
+        foreach (var listener in new[] { "127.0.0.1:18084", "[::1]:18084", "10.90.0.2:18084", "172.16.0.7:18084", "192.168.1.2:18084" })
         foreach (var instance in new[] { "port-only", "tls-port-only" })
         using (var ports = new NativeSitesViewModel(language, () => true, () => allowed, restricted, _clock))
         {
@@ -199,18 +199,18 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
             portEditor.Value = "18086";
             portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Assert(!portEditor.HasReview, "Unrelated name difference accepted for a port change.");
-            if (listener.StartsWith('['))
+            if (!listener.StartsWith("127.0.0.1:", StringComparison.Ordinal))
             {
                 portEditor.Value = "18087";
                 portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-                Assert(!portEditor.HasReview, "IPv6 port review accepted an IPv4 substitution.");
+                Assert(!portEditor.HasReview, "Port review accepted a substituted address.");
             }
             portEditor.Value = "18085";
             portEditor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Assert(portEditor.HasReview && portEditor.Summary.Contains(listener.Replace(":18084", ":18085")) && restricted._draft?.Changes is [{ Kind: SiteFieldKind.ListenPort, Port: 18085, Name: null } patch]
                 && patch.FieldRef == "nf_" + new string('b', 64), "Port preview lost its exact listener reference.");
         }
-        Console.WriteLine("PASS restricted IPv4 and IPv6 port previews, address substitution and malformed listener rejection.");
+        Console.WriteLine("PASS restricted loopback and private IPv4 port previews, address substitution and malformed listener rejection.");
         using var model = new NativeSitesViewModel(language, () => true, () => allowed, this, _clock);
         model.SelectAsync("rename-only").GetAwaiter().GetResult();
         Assert(model.Editor!.Options is [{ Field: SiteFieldKind.ServerName }], "A rename grant exposed unrelated writes.");

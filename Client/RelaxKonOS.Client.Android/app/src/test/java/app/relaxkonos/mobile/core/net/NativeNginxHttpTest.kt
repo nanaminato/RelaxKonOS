@@ -129,11 +129,19 @@ class NativeNginxHttpTest {
         }
     }
 
+    @Test fun localListenerSyntax() {
+        for (host in listOf("10.0.0.1", "172.16.0.1", "172.31.255.1", "192.168.255.1"))
+            assertTrue(NginxFieldTarget.validListener("$host:18084"))
+        for (host in listOf("10.1", "10.02.0.1", "10.256.0.1", "10.+1.0.1", "172.15.0.1",
+            "172.32.0.1", "192.169.1.1", "169.254.1.1", "203.0.113.1", "::1", "[::ffff:10.0.0.1]"))
+            assertFalse(NginxFieldTarget.validListener("$host:18084"))
+    }
+
     @Test fun jointReviewAndReceipt() = runTest {
         val actions = org.json.JSONArray(read)
         for (action in listOf("previewName", "previewPort", "previewNamePort"))
             actions.put(JSONObject().put("action", action).put("availability", "allowed").put("reasonCode", JSONObject.NULL))
-        for (address in listOf("127.0.0.1", "[::1]")) {
+        for (address in listOf("127.0.0.1", "[::1]", "10.90.0.2", "172.31.8.7", "192.168.2.7")) {
             val payload = sites.replace(read, actions.toString()).replace("[::]:443", "$address:18084")
                 .replace(""""names":[]""", """"names":[{"fieldRef":"nf_${"b".repeat(64)}","value":"one.test","isIncluded":false,"isInherited":false}]""")
             val site = NativeNginxWire.sites(payload).rows.single()
@@ -192,6 +200,7 @@ class NativeNginxHttpTest {
                 assertEquals(port.target.field, changes.getJSONObject(1).getString("fieldRef"))
                 assertEquals(18085, changes.getJSONObject(1).getInt("port"))
                 for (invalid in listOf(diff.replace(extra, ""), diff.replace(port.after, "127.0.0.1:9999"),
+                    diff.replace(port.after, "10.90.0.3:18085"),
                     diff.replace("ListenPort", "ServerName"))) {
                     assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.review(intent, invalid) }
                 }

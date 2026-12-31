@@ -9,7 +9,7 @@ namespace RelaxKonOS.Server.WebServer.Native;
 [SupportedOSPlatform("windows")]
 internal static class NginxWindowsListeners
 {
-    // All processes must already be bound by the execution authority. Only exact loopback
+    // All processes must already be bound by the execution authority. Only exact local
     // bindings are eligible. Wildcards or competing owners disable probing.
     internal static bool Owns(IReadOnlyList<(Process Owner, DateTime StartedUtc)> workers, string executable,
         IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct)
@@ -28,8 +28,8 @@ internal static class NginxWindowsListeners
             // A second binding on the same port makes the grant ambiguous even
             // when the other address family belongs to this worker generation.
             var ports = checks.Select(c => c.Port).ToHashSet();
-            var loopback = checks[0].IPv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback;
-            if (checks.Any(c => c.IPv6 != checks[0].IPv6)) return false;
+            if (!NginxListener.IsLocal(checks[0].Address)) return false;
+            var address = IPAddress.Parse(checks[0].Address);
             var found = new HashSet<int>();
             foreach (var ipv6 in new[] { false, true })
             {
@@ -37,7 +37,7 @@ internal static class NginxWindowsListeners
                 foreach (var row in WindowsOwnedListeners.ReadTcp(ipv6))
                 {
                     if (!ports.Contains(row.Port)) continue;
-                    if (!row.Address.Equals(loopback) || !ids.Contains(row.ProcessId)) return false;
+                    if (!row.Address.Equals(address) || !ids.Contains(row.ProcessId)) return false;
                     found.Add(row.Port);
                 }
             }

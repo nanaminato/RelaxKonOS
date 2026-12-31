@@ -43,6 +43,7 @@ internal static partial class NginxWindowsPublication
         WindowsModuleHostSecurity.RequireProtected(definition.Executable);
         VerifyPrivate(Recovery, true);
         var policy = NginxStaticSitePolicy.Read(policyFile.Bytes.Span);
+        if (!NginxListener.IsLocal(policy.ListenAddress)) throw new UnauthorizedAccessException();
         var original = await configs.CaptureAsync(instance.Entry, ct);
         if (original.Bytes.Length > 256 * 1024 || graph.Nodes.Count == 0 ||
             original.Identity != graph.FileIdentities.Single() ||
@@ -149,6 +150,7 @@ internal static partial class NginxWindowsPublication
         var permission = new NginxEditGrant(grant.Stamp + generation, coverage, live != null, checks,
             new Dictionary<string, NginxDirectoryBinding>(), _ => false, _ => false)
         {
+            AuthorizedAddress = grant.Policy.ListenAddress,
             VerifiedTlsRevision = grant.TlsStamp != null ? graph.Revision : null,
             Certificate = kind == NginxStaticEdit.Certificate
                 ? grant.Offer.Switch(target.SiteRef, grant.TlsDirectory!) : null

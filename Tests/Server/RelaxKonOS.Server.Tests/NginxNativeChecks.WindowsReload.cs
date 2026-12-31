@@ -188,10 +188,10 @@ internal static partial class NginxNativeChecks
             var secure = Marker("control") with { CertificateHash = fingerprint };
             NginxRouteCheck[] checks =
             [
-                new("before.invalid", port, "/marker", false, false, Marker("before"), Marker("fallback")),
-                new("after.invalid", port, "/marker", false, false, Marker("fallback"), Marker("before")),
-                new("control.invalid", port, "/marker", false, true, Marker("control"), Marker("control")),
-                new("secure.invalid", tlsPort, "/marker", false, true, secure, secure)
+                new("before.invalid", port, "/marker", "127.0.0.1", false, Marker("before"), Marker("fallback")),
+                new("after.invalid", port, "/marker", "127.0.0.1", false, Marker("fallback"), Marker("before")),
+                new("control.invalid", port, "/marker", "127.0.0.1", true, Marker("control"), Marker("control")),
+                new("secure.invalid", tlsPort, "/marker", "127.0.0.1", true, secure, secure)
             ];
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(ct);
             startup.CancelAfter(TimeSpan.FromSeconds(12));
@@ -297,7 +297,7 @@ internal static partial class NginxNativeChecks
             intent = new SiteChangeIntent(SiteChangeKind.Delete, updated.Revision, updated.SiteRef);
             NginxRouteCheck[] removal =
             [
-                new("after.invalid", port, "/marker", false, false, Marker("before"), Marker("fallback")),
+                new("after.invalid", port, "/marker", "127.0.0.1", false, Marker("before"), Marker("fallback")),
                 checks[2], checks[3]
             ];
             TestAssert.Assert((await Apply(removal, true)).Stage == NativeSiteStage.Verified && _signals == 4

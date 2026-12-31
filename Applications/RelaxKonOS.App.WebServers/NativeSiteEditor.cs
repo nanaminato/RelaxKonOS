@@ -148,7 +148,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
     private static bool EditableListener(string value, bool full)
     {
         var separator = value.LastIndexOf(':');
-        if (separator < 0 ? !full : value[..separator] is not ("127.0.0.1" or "[::1]")) return false;
+        if (separator < 0 ? !full : !NativeNginxAddress.IsListenerHost(value[..separator])) return false;
         var digits = value[(separator + 1)..];
         return ushort.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
             && port > 0 && (full || port >= 1024 && digits == port.ToString(CultureInfo.InvariantCulture));

@@ -11,7 +11,7 @@ internal static partial class NginxNativeChecks
         try
         {
             NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(new { policy.First, policy.Second,
-                policy.DefaultHost, policy.Loopback, policy.Port, policy.AlternatePort, policy.ExecutableSha256 }));
+                policy.DefaultHost, policy.ListenAddress, policy.Port, policy.AlternatePort, policy.ExecutableSha256 }));
             throw new Exception("Missing joint publication consent accepted.");
         }
         catch (JsonException) { }
@@ -26,14 +26,34 @@ internal static partial class NginxNativeChecks
                 server { listen 127.0.0.1:8123; server_name one.test; root site; }
             }
             """;
-        var v6 = NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { Loopback = "::1" }));
+        foreach (var address in new[] { "10.0.0.1", "172.16.1.1", "172.31.254.1", "192.168.1.1" })
+        {
+            var lan = NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { ListenAddress = address }));
+            var approved = config.Replace("127.0.0.1", address);
+            var selectedLan = lan.Inspect(Encoding.UTF8.GetBytes(approved), default);
+            var markers = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64), null);
+            var routes = markers.Checks(lan with { AllowNamePort = true }, selectedLan, NginxStaticEdit.NameAndPort);
+            TestAssert.Assert(routes.Length == 6 && routes.All(route => route.Address == address), "Private probe escaped.");
+            try { lan.Inspect(Encoding.UTF8.GetBytes(approved.Replace(address + ":8124", "10.0.0.2:8124")), default); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Private listener mixed across ports.");
+        }
+        foreach (var invalid in new[] { "172.15.0.1", "172.32.0.1", "192.169.1.1", "169.254.1.1", "203.0.113.1",
+            "10.1", "10.00.0.1", "10.0.0.256", "10.0.0.1 ", "0x0a000001", "::ffff:10.0.0.1", "10.0.0.1%2" })
+        {
+            try { NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { ListenAddress = invalid })); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Private address syntax bypass.");
+        }
+        Console.WriteLine("PASS Windows policy and six probes preserve exact private IPv4, mixed or noncanonical addresses rejected.");
+        var v6 = NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(policy with { ListenAddress = "::1" }));
         var config6 = config.Replace("127.0.0.1", "[::1]");
         var selected6 = v6.Inspect(Encoding.UTF8.GetBytes(config6), default);
         try
         {
             NginxStaticSitePolicy.Read(JsonSerializer.SerializeToUtf8Bytes(new { policy.First, policy.Second,
                 policy.DefaultHost, policy.Port, policy.AlternatePort, policy.ExecutableSha256, policy.AllowNamePort }));
-            throw new Exception("Missing loopback grant accepted.");
+            throw new Exception("Missing listen address grant accepted.");
         }
         catch (JsonException) { }
         foreach (var invalid in new[] { config, config6.Replace("[::1]:8124", "127.0.0.1:8124"),
@@ -70,7 +90,7 @@ internal static partial class NginxNativeChecks
         }
         foreach (var invalid in new[]
         {
-            policy with { Loopback = "[::1]" }, policy with { Loopback = "::" }, policy with { Loopback = "127.0.0.2" },
+            policy with { ListenAddress = "[::1]" }, policy with { ListenAddress = "::" }, policy with { ListenAddress = "127.0.0.2" },
             policy with { First = "TWO.TEST" }, policy with { AllowNamePort = true, AlternatePort = null }, policy with { Port = 80 }, policy with { AlternatePort = 8123 },
             policy with { ExecutableSha256 = "" }, policy with { DefaultHost = "fallback.test." }
         })
@@ -82,7 +102,7 @@ internal static partial class NginxNativeChecks
         var probes = new NginxStaticSitePolicy.Probes(new string('a', 64), new string('b', 64), null);
         var grant = NginxStaticSitePolicy.ReadProbes(JsonSerializer.SerializeToUtf8Bytes(probes));
         foreach (var kind in new[] { NginxStaticEdit.ListenPort, NginxStaticEdit.ServerName })
-            TestAssert.Assert(grant.Checks(v6, selected6, kind).All(c => c.IPv6), "Unexpected IPv4 probe.");
+            TestAssert.Assert(grant.Checks(v6, selected6, kind).All(c => c.Address == "::1"), "Unexpected IPv4 probe.");
         Console.WriteLine("PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.");
         try { grant.Checks(parsed, selected, NginxStaticEdit.NameAndPort); throw new Exception("Joint change without consent."); }
         catch (InvalidDataException) { }
@@ -90,7 +110,7 @@ internal static partial class NginxNativeChecks
         {
             var matrix = grant.Checks(rules with { AllowNamePort = true }, activeSite, NginxStaticEdit.NameAndPort);
             TestAssert.Assert(matrix.Length == 6 && matrix.Count(c => c.Control) == 4
-                && matrix.All(c => c.IPv6 == (rules.Loopback == "::1"))
+                && matrix.All(c => c.Address == rules.ListenAddress)
                 && matrix.Single(c => c.Before.BodyHash == probes.SiteSha256) is { Host: "one.test", Port: 8123 }
                 && matrix.Single(c => c.After.BodyHash == probes.SiteSha256) is { Host: "two.test", Port: 8124 }
                 && matrix.Where(c => c.Control).All(c => c.Before.BodyHash == probes.ControlSha256 && c.After == c.Before),
@@ -102,7 +122,7 @@ internal static partial class NginxNativeChecks
             var checks = grant.Checks(parsed, selected, movePort ? NginxStaticEdit.ListenPort : NginxStaticEdit.ServerName);
             var next = checks.Single(c => c.After.BodyHash == probes.SiteSha256);
             TestAssert.Assert(checks.Length == 6 && checks.Count(c => c.Control) == 4 &&
-                checks.All(c => !c.IPv6 && c.Path == "/relaxkonos-probe" && c.Before.Status == 200 && c.After.Status == 200) &&
+                checks.All(c => c.Address == "127.0.0.1" && c.Path == "/relaxkonos-probe" && c.Before.Status == 200 && c.After.Status == 200) &&
                 checks.Single(c => c.Before.BodyHash == probes.SiteSha256) is { Host: "one.test", Port: 8123 } &&
                 next.Host == (movePort ? "one.test" : "two.test") && next.Port == (movePort ? 8124 : 8123),
                 "Online checks must cover both listener ports and distinguish the two name bindings.");
