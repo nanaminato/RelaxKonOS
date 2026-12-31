@@ -33,6 +33,17 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 using WindowState = RelaxKonOS.Core.Windows.WindowState;
 using WindowRect = RelaxKonOS.Core.Primitives.Rect;
 
+if (args is ["--guardian-linux-live"])
+{
+    try { await GuardianLiveChecks.RunAsync(); }
+    catch (Exception error)
+    {
+        Console.WriteLine("STOP Guardian client " + error.GetType().Name);
+        Environment.ExitCode = 1;
+    }
+    return;
+}
+
 if (args is ["--sftp-runtime-only"])
 {
     await SftpRuntimeChecks.RunAsync();

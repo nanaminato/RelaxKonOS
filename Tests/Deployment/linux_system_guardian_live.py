@@ -70,8 +70,8 @@ def pid(service):
                                         '-p', 'MainPID', '--value']))
 
 
-def install(port=5000, expect=0, source=bundle, tls=False):
-    output = run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(source), '--network', 'local',
+def install(port=5000, expect=0, source=bundle, tls=False, *, network='local'):
+    output = run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(source), '--network', network,
         '--server-port', str(port), '--file-access', 'restricted', '--administrator-file-access', 'restricted',
         '--root-file-access', 'restricted', '--guardian-enabled', 'true', '--auto-start', 'true',
         *(['--docker-access'] if deployment_fixture.is_file() or Path('/opt/test-compose-discard').is_file() else []),
@@ -601,6 +601,18 @@ certificate_removal = Path('/opt/test-certificate-removal').is_file()
 if deployment_fixture.is_file():
     assert not Path('/run/docker.sock').exists()
     subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
+if Path('/opt/linux_guardian_stream.py').is_file():
+    import runpy
+    identity = install(network='lan')
+    agent = pid('guardian')
+    secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env').read_text().splitlines())[
+        'RELAXKONOS_GUARDIAN_SHARED_SECRET']
+    runpy.run_path('/opt/linux_guardian_stream.py')['exercise'](request, pid)
+    remove('--remove-data')
+    assert not program.exists() and not data.exists()
+    print('PASS isolated LinuxSystem Guardian stream and final purge')
+    sys.exit(0)
+
 if Path('/opt/linux_native_services.py').is_file():
     import runpy
     runpy.run_path('/opt/linux_native_services.py')['exercise'](install, remove, program, data, pid, bundle)

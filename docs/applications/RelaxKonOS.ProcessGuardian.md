@@ -295,6 +295,22 @@ Windows 的 SCM 支持服务的 `auto`、`demand`、`disabled`、`delayed-auto` 
 
 首次订阅与自动重订阅共用相同的快照接收规则。若订阅请求尚未返回时已收到日志推送，桌面保留推送内容，丢弃该次迟到的订阅应答。判断依据是本次订阅期间是否收到推送，不依赖日志时间戳。窗口关闭或连接失效时，日志流停止等待访问令牌，已发出的会话刷新由认证服务继续处理。
 
+#### Linux 系统版日志断线验收
+
+使用具备 .NET 10、ASP.NET Core 10、iproute2 和 systemd-nspawn 的隔离 Ubuntu。在仓库根目录构建测试客户端，使用全新输出目录，归档仅包含测试所需的托管程序集与 .NET 运行配置。将 `nspawn`、`bundle`、`sha256` 设为 nspawn 绝对路径、可信 Linux x64 Server 包绝对路径和对应 SHA-256。服务端脚本使用独立 systemd、临时根目录和私有网络。
+
+```bash
+tests=Tests/Client/RelaxKonOS.WindowPreviews.Tests
+dotnet build "$tests" -c Release
+peer=$(mktemp --suffix=.tgz)
+(cd "$tests/bin/Release/net10.0" && tar czf "$peer" -- *.dll RelaxKonOS.WindowPreviews.Tests.{deps,runtimeconfig}.json)
+sudo systemd-run --quiet --wait --pipe --collect --property=Delegate=yes \
+  --working-directory="$PWD" unshare --mount --propagation private \
+  bash Tests/Deployment/linux_system_guardian_boot.sh "$nspawn" "$bundle" "$sha256" --guardian-stream "$peer"
+```
+
+脚本安装系统版 Server 和独立 Guardian，生成一次性 PAM 账号口令，经标准输入交给普通用户运行的桌面客户端。HTTP 仅用于无默认路由的两端测试网络，测试网卡为 `rkcore` 与 `rkpeer`。检查断线前后连接、任务日志、两次独立登录与单一会话撤销，随后删除任务并核对清空卸载回执。脚本清理临时系统，客户端归档由调用方保管。
+
 桌面端按 Ctrl+F 查找任务，空格分隔的关键词可分别匹配任务名、ID、PID、运行账户、程序路径和工作目录。按 ↓ 进入首个匹配项，Esc 清空筛选。刷新沿用当前关键词。
 
 桌面端任务列表优先展示名称、操作、状态和 PID。点击名称旁的“…”或按 Shift+F10 打开任务菜单，先显示日志和编辑入口，再列出运行控制，删除单独分组。Esc 返回操作按钮。只读用户可以查看日志。运行账户与文件访问说明可在新建按钮的提示中查看。

@@ -118,7 +118,7 @@ case ${4:-} in
         set -- "$1" "$2" "$3" "--deployment-${4#--deployment-managed-}" "${@:5}"
         ;;
 esac
-[[ $# == 3 || ( $# == 5 && $4 == --docker-watch ) || ( $# == 4 && ( $4 == --native-services || $4 == --native-services-user || $4 == --storage-only || $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --certificate-removal || $4 == --certificate-uninstall || $4 == --inbound-uninstall || $4 == --retire-uninstall || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --deployment-uninstall || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --database-recovery || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --inbound-runtime || $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --deployment-desktop || $4 == --deployment-android || $4 == --deployment-volume-desktop || $4 == --deployment-volume-android || $4 == --compose-android || $4 == --compose-desktop || $4 == --compose-custom-android || $4 == --compose-custom-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --history-desktop || $4 == --certificate-desktop || $4 == --certificate-android || $4 == --retire-uninstall-desktop || $4 == --retire-uninstall-android || $4 == --retire-android || $4 == --retire-desktop || $4 == --draft-android || $4 == --draft-desktop || $4 == --subscription-android || $4 == --subscription-desktop || $4 == --principal-android || $4 == --principal-desktop || $4 == --inbound-android || $4 == --inbound-desktop || $4 == --proxy-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && ( $4 == --docker-watch || $4 == --guardian-stream ) ) || ( $# == 4 && ( $4 == --native-services || $4 == --native-services-user || $4 == --storage-only || $4 == --recovery-roles || $4 == --guardian-reboot || $4 == --certificate-removal || $4 == --certificate-uninstall || $4 == --inbound-uninstall || $4 == --retire-uninstall || $4 == --tailscale-disable || $4 == --tunnel-uninstall || $4 == --proxy-uninstall || $4 == --bookmark-uninstall || $4 == --backup-removal || $4 == --backup-custom || $4 == --deployment-uninstall || $4 == --compose-discard || $4 == --compose-uninstall || $4 == --compose-uninstall-custom || $4 == --component-uninstall || $4 == --database-recovery || $4 == --guardian-watch || $4 == --docker-watch ) ) || ( $# == 5 && ( $4 == --inbound-runtime || $4 == --certificate-import || $4 == --certificate-transfer || $4 == --component-center || $4 == --component-cancel || $4 == --external-mihomo || $4 == --samba || $4 == --task-purge || $4 == --guardian-mobile || $4 == --deployment-desktop || $4 == --deployment-android || $4 == --deployment-volume-desktop || $4 == --deployment-volume-android || $4 == --compose-android || $4 == --compose-desktop || $4 == --compose-custom-android || $4 == --compose-custom-desktop || $4 == --backup-android || $4 == --backup-desktop || $4 == --backup-custom-android || $4 == --backup-custom-desktop || $4 == --bookmark-desktop || $4 == --history-desktop || $4 == --certificate-desktop || $4 == --certificate-android || $4 == --retire-uninstall-desktop || $4 == --retire-uninstall-android || $4 == --retire-android || $4 == --retire-desktop || $4 == --draft-android || $4 == --draft-desktop || $4 == --subscription-android || $4 == --subscription-desktop || $4 == --principal-android || $4 == --principal-desktop || $4 == --inbound-android || $4 == --inbound-desktop || $4 == --proxy-desktop || $4 == --proxy-android || $4 == --proxy-retained-android || $4 == --tunnel-definition-android || $4 == --tunnel-profile-android ) ) || ( $# == 7 && $4 == --managed-expiry ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --expiry-replay || $4 == --guardian-mismatch || $4 == --docker-watch-rollback ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -255,7 +255,18 @@ ExecReload=
 ExecReload=/usr/bin/kill -HUP $MAINPID
 UNIT
 fi
-if [[ ${4:-} == --component-center || ${4:-} == --component-cancel ]]; then
+if [[ ${4:-} == --guardian-stream ]]; then
+    # Private nspawn network plus an independent client network namespace.
+    capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
+    [[ -x /usr/bin/dotnet && -x /usr/bin/ip && -x /usr/bin/ss ]]
+    cp "$(dirname "$0")/linux_system_guardian_live.py" "$root/opt/verify.py"
+    cp "$(dirname "$0")/linux_guardian_stream.py" "$root/opt/"
+    cp "$5" "$root/opt/peer.tgz"
+    echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
+    echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
+    echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
+    success='PASS isolated LinuxSystem Guardian stream and final purge'
+elif [[ ${4:-} == --component-center || ${4:-} == --component-cancel ]]; then
     if [[ $4 == --component-cancel ]]; then touch "$root/opt/check-cancellation"; fi
     capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
     cp "$5" "$root/opt/component.tar.gz"
