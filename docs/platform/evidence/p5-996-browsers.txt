@@ -1,0 +1,16 @@
+PASS Nginx recovery detects launcher drift and refuses existing component receipts
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal locked backup requires stopped Core, unchanged Helper and retained program and recovery material
+PASS unselected deployment and revisions matched regardless of order, refused duplicates, changes and omissions
+PASS colocated and separate deployment layouts refused catalog, operation and ciphertext changes even with an identical alternate input
+PASS personal deployment isolated roots, failed start cleanup and recovery without inventory overrides
+PASS personal site entry checked without opening its contents, missing and empty samples refused
+PASS personal Nginx only accepts an empty protected webserver directory, rejects Helper or journal remnants
+PASS personal certificate receipt order and source substitution refusal
+PASS personal tunnel definition receipt and profile substitution refusal
+PASS personal proxy profile and subscription order, missing record and swapped receipt refused
+PASS personal retained instance exact receipt and Compose substitution refusal
+PASS personal Compose exact order, reversed projects and substituted backup batch refused
+PASS personal backup selection, swapped receipts, browser substitution and final purge
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks
