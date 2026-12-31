@@ -1427,3 +1427,6 @@ p5-999-linux.txt -text whitespace=cr-at-eol
 p5-999-dispatch.txt -text whitespace=cr-at-eol
 p5-999-system.txt -text whitespace=cr-at-eol
 p5-999-personal.txt -text whitespace=cr-at-eol
+p4-1000-windows.txt -text whitespace=cr-at-eol
+p4-1000-linux.txt -text whitespace=cr-at-eol
+p4-1000-docker.txt -text whitespace=cr-at-eol

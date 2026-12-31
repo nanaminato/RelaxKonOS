@@ -1,0 +1,15 @@
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Core owns host, opted-in standby idle
+PASS Core down, no Docker socket permission, enabled probes inconclusive
+PASS paused Helper released offline lease at sample deadline, no Engine reads or baselines
+PASS four offline baselines with only the standby and Helper, no login
+PASS version alone timed out, Engine denial did not resolve it, other three checkpoints unchanged
+PASS Engine denied inspection, successful network list did not close the incident
+PASS handoff after containers aborted images and freed inventory lock, next sample resumed
+PASS standby restart preserved all four incidents without duplicate events
+PASS Engine denied info, both incidents stayed open with Core down
+PASS Core authenticated after 3.9s, two resolved incidents, denied inspection still open, no late timeout
+PASS Core network probe recovered original alert=bc0f5c7a-562a-4ecd-b864-3191fc718470, count=1, no info or lists
+PASS Core version GET allowed, Engine returned 200, two HTTP events
+PASS Core version probe recovered original alert=6c43e2b1-3da6-4406-9c65-663f2c724032, count=1, no info or lists
+PASS systemd docker acceptance
