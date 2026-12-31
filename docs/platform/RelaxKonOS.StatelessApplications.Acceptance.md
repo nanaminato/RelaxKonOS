@@ -13936,4 +13936,4 @@ Windows 桌面客户端，提交 `cf8db4cc9`。[回环测试](../../Tests/Client
 | p2-872-win-clean.log | `24b54c97f7627a5fc0e0f8b019bff80983a7922355a723d9d214db0b76d04393` | [原始输出](evidence/p2-872-win-clean.txt) |
 | p2-872-linux-final-http.log | `90c8441cbe80c2a7c527833548b5660a9055f932058cdcf8bef2bf3029ec62f9` | [原始输出](evidence/p2-872-linux-final-http.txt) |
 | p2-872-linux-final-ipv6.log | `75b9e5e609571b27b233128510406d46ab1d354f9bcdf9b26a53bf5d8a633204` | [原始输出](evidence/p2-872-linux-final-ipv6.txt) |
-| p2-872-linux-clean.log | `693c5f765f793ca7c6cd38212cbc59ed62e8a19277a395991750c65da004f2fb` | [原始输出](evidence/p2-872-linux-clean.txt) |
+| p2-872-linux-clean.log | `b4e02f9c2d108739d5869a3cedf7d381042f60e19bc63cb68b10dad80619a5a2` | [原始输出](evidence/p2-872-linux-clean.txt) |
