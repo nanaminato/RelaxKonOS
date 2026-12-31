@@ -214,6 +214,16 @@ public static class NginxTlsFixture
             [IO.File]::WriteAllText($config,$original.Replace('worker_processes 3;', 'worker_processes 2;'))
             $null = Read-Offer $false
         } finally { [IO.File]::WriteAllText($config,$original) }
+        # A replacement can permanently shift attribution of a shared socket. Start a
+        # fresh review in that case only. Each replacement must still invalidate its review.
+        $matched = $false
+        for ($trial = 1; $trial -le 4; $trial++) {
+            Test-WorkerReplacement ([ref]$matched)
+            if ($matched) { return }
+        }
+        throw 'Cannot reproduce listener evidence after four independently reviewed replacements.'
+    }
+    function Test-WorkerReplacement([ref]$Matched) {
         $request = New-Review $rules.Second
         $old = Get-WorkerGeneration
         $ports = @($rules.Port,$rules.AlternatePort)
@@ -249,10 +259,10 @@ public static class NginxTlsFixture
             if ($victim -notin $new.Split(',')) { break }
         }
         if ($i -eq 60) { throw 'Missing worker replacement.' }
-        for ($sample = 0; $sample -lt 48; $sample++) {
+        for ($sample = 0; $sample -lt 12; $sample++) {
             if ((@(Get-Owners) -join ',') -ceq ($owners -join ',')) { break }
         }
-        if ($sample -eq 48 -or (Get-WorkerGeneration) -cne $new) { throw 'Cannot reproduce listener evidence.' }
+        if ((Get-WorkerGeneration) -cne $new) { throw 'Worker changed during listener sampling.' }
         foreach ($member in $untouched) {
             if ($member -cne $victim -and $member -notin $new.Split(',')) { throw 'Additional worker changed.' }
         }
@@ -261,6 +271,11 @@ public static class NginxTlsFixture
         if ((Get-WorkerGeneration) -cne $new -or [IO.File]::ReadAllText($config) -cne $original) {
             throw 'Worker drift changed the site.'
         }
+        if ($sample -eq 12) {
+            Write-Output "PASS shared listener attribution shifted, stale review 409 $($request.operationId), unchanged routes and configuration, new review required"
+            return
+        }
+        $Matched.Value = $true
         Write-Output "PASS wrong worker count refused, child replaced $old -> $new, matching listener samples $owners, stale review 409 $($request.operationId)"
     }
     function Confirm-LiveEdit($Request, [string]$Expected, [string]$Domain, [int]$ExpectedPort, [string]$Slot='primary') {
