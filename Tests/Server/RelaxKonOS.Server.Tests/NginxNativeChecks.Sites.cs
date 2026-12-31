@@ -5,8 +5,56 @@ using RelaxKonOS.Server.WebServer.Native;
 
 internal static partial class NginxNativeChecks
 {
+    private static void ReceiptStages()
+    {
+        var id = Guid.NewGuid();
+        var count = 0;
+        void Check(SiteChangeOutcome outcome, string stage, bool? switched, bool? valid, bool? reload, bool? probe)
+        {
+            var expected = new SiteChangeResult(id, outcome, stage, switched, valid, reload, probe,
+                outcome != SiteChangeOutcome.InProgress);
+            SiteChangeResult? Decode(SiteChangeResult row) =>
+                JsonSerializer.Deserialize<SiteChangeResult>(JsonSerializer.Serialize(row));
+            TestAssert.Assert(Decode(expected) == expected, "Valid site checkpoint rejected.");
+            foreach (var wrong in new[] { expected with { Stage = "Unknown" }, expected with { RefreshRequired = !expected.RefreshRequired },
+                         expected with { ProbePassed = probe == true ? false : true } })
+            {
+                try { Decode(wrong); throw new Exception("Contradictory site checkpoint accepted."); }
+                catch (JsonException) { }
+            }
+            count++;
+        }
+        Check(SiteChangeOutcome.Verified, "Verified", true, true, true, true);
+        Check(SiteChangeOutcome.DiskVerified, "DiskVerified", true, true, null, null);
+        Check(SiteChangeOutcome.Rejected, "Rejected", null, null, null, null);
+        Check(SiteChangeOutcome.Rejected, "Rejected", false, null, null, null);
+        Check(SiteChangeOutcome.Conflict, "Conflict", false, null, null, null);
+        Check(SiteChangeOutcome.ValidationFailed, "ValidationFailed", false, false, null, null);
+        Check(SiteChangeOutcome.Unconfirmed, "Unconfirmed", null, null, null, null);
+        Check(SiteChangeOutcome.RecoveryRequired, "RecoveryRequired", null, null, null, null);
+        Check(SiteChangeOutcome.InProgress, "Preparing", null, null, null, null);
+        void Checkpoint(string stage, bool? switched, bool? valid, bool? reload, bool? probe)
+        {
+            Check(SiteChangeOutcome.InProgress, stage, switched, valid, reload, probe);
+            Check(stage is "Switching" or "Reloading" or "RestoringService"
+                ? SiteChangeOutcome.Unconfirmed : SiteChangeOutcome.RecoveryRequired, stage, switched, valid, reload, probe);
+        }
+        Checkpoint("Switching", null, null, null, null);
+        Checkpoint("Switched", true, null, null, null);
+        Checkpoint("Reloading", true, true, null, null);
+        Checkpoint("Reloaded", true, true, true, null);
+        foreach (var (valid, reload, probe) in new (bool, bool?, bool?)[] { (false, null, null), (true, false, null), (true, true, false) })
+        {
+            Check(SiteChangeOutcome.Restored, "Restored", true, valid, reload, probe);
+            foreach (var stage in new[] { "Restoring", "RestoredDisk", "RestoringService" })
+                Checkpoint(stage, true, valid, reload, probe);
+        }
+        Console.WriteLine($"PASS {count} native site checkpoints, invalid stage, refresh and probe evidence refused for each.");
+    }
+
     internal static async Task SitesAsync()
     {
+        ReceiptStages();
         foreach (var outcome in new[] { SiteChangeOutcome.ReconciledCandidate, SiteChangeOutcome.ReconciledOriginal })
         {
             var receipt = new SiteChangeResult(Guid.NewGuid(), outcome, outcome.ToString(), null, true, null, true, true);

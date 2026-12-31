@@ -24,24 +24,43 @@ public sealed record SiteChangeResult([property: JsonRequired] Guid OperationId,
 {
     public void OnDeserialized()
     {
-        ObservationGuard.Require(OperationId != Guid.Empty && ObservationGuard.Identifier(Stage)
-            && RefreshRequired == (Outcome != SiteChangeOutcome.InProgress)
+        // A lost Helper response has no stage evidence. Core checkpoints instead
+        // describe the last persisted dispatch or the failure being compensated.
+        var none = Switched == null && ValidationPassed == null && ReloadConfirmed == null && ProbePassed == null;
+        var failed = Switched == true && (ValidationPassed, ReloadConfirmed, ProbePassed) is
+            (false, null, null) or (true, false, null) or (true, true, false);
+        var stageMatches = Stage switch
+        {
+            "Preparing" or "Switching" => none,
+            "Switched" => Switched == true && ValidationPassed == null && ReloadConfirmed == null && ProbePassed == null,
+            "Reloading" => Switched == true && ValidationPassed == true && ReloadConfirmed == null && ProbePassed == null,
+            "Reloaded" => Switched == true && ValidationPassed == true && ReloadConfirmed == true && ProbePassed == null,
+            "Restoring" or "RestoredDisk" or "RestoringService" => failed,
+            _ => false
+        };
+        ObservationGuard.Require(OperationId != Guid.Empty && RefreshRequired == (Outcome != SiteChangeOutcome.InProgress)
             && Outcome switch
             {
+                SiteChangeOutcome.InProgress => stageMatches,
+                SiteChangeOutcome.Unconfirmed => Stage == "Unconfirmed" ? none :
+                    stageMatches && Stage is "Switching" or "Reloading" or "RestoringService",
+                SiteChangeOutcome.RecoveryRequired => Stage == "RecoveryRequired" ? none :
+                    stageMatches && Stage is "Switched" or "Reloaded" or "Restoring" or "RestoredDisk",
+                _ when Stage != Outcome.ToString() => false,
                 SiteChangeOutcome.Verified => Switched == true && ValidationPassed == true
                     && ReloadConfirmed == true && ProbePassed == true,
                 SiteChangeOutcome.DiskVerified => Switched == true && ValidationPassed == true
                     && ReloadConfirmed == null && ProbePassed == null,
-                // A later local inspection confirms the current state only. It cannot
-                // reconstruct dispatch or reload completion after a lost response.
+                // A later local inspection cannot reconstruct the original dispatch.
                 SiteChangeOutcome.ReconciledCandidate or SiteChangeOutcome.ReconciledOriginal =>
-                    Stage == Outcome.ToString() && Switched == null && ValidationPassed == true
-                    && ReloadConfirmed == null && ProbePassed != false,
-                SiteChangeOutcome.Restored => Switched == true,
+                    Switched == null && ValidationPassed == true && ReloadConfirmed == null && ProbePassed != false,
+                SiteChangeOutcome.Restored => failed,
                 SiteChangeOutcome.ValidationFailed => Switched == false && ValidationPassed == false
                     && ReloadConfirmed == null && ProbePassed == null,
-                SiteChangeOutcome.Conflict or SiteChangeOutcome.Rejected => Switched != true,
-                SiteChangeOutcome.InProgress or SiteChangeOutcome.Unconfirmed or SiteChangeOutcome.RecoveryRequired => true,
+                // Recovery before dispatch can reject an operation with no exchange result.
+                SiteChangeOutcome.Rejected when none => true,
+                SiteChangeOutcome.Conflict or SiteChangeOutcome.Rejected => Switched == false && ValidationPassed == null
+                    && ReloadConfirmed == null && ProbePassed == null,
                 _ => false
             });
     }

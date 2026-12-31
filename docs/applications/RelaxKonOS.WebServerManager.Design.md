@@ -116,6 +116,18 @@ Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换�
 
 未决操作保留原编号。相同身份和原请求重提时只能取得待核对状态或已有回执。使用已占用的编号更改请求会收到冲突。不同编号的新请求若在旧操作未决期间到达 Helper 并取得发布锁，会被明确拒绝，返回 409，保存独立的 conflict 回执。旧操作完成核对后，这个编号仍不能触发发布。若无法取得锁或读取台账，仍须核查原编号。
 
+### 原生变更回执的阶段核对
+
+[回执契约](../../Shared/RelaxKonOS.Protocol/WebServers/SiteChangeResult.cs)要求终态的 `stage` 与结果枚举名一致，包括大小写。例如在线成功为 `outcome=verified` 和 `stage=Verified`，切换、校验、重载和探测均须成功。停服成功不能声称重载或探测。判为 `restored` 必须有切换和原变更失败的证据。失败可以发生在切换后的校验、重载或探测，失败步骤以后的结果须为空。回退后对原配置的验证不会覆盖这些字段。
+
+| 返回结果 | 允许的阶段及证据 |
+| --- | --- |
+| `inProgress` | 仅限执行中的阶段，只有此结果的 `refreshRequired` 为 false。准备和切换中无结果，已切换只确认切换，重载中还需确认校验，已重载还需确认重载。回退中的阶段须携带原变更失败的证据。 |
+| `unconfirmed` | Core 上次记录到 `Switching`、`Reloading` 或 `RestoringService`，沿用该阶段已有证据。Helper 仅返回 `Unconfirmed` 时四项证据均为空。 |
+| `recoveryRequired` | Core 上次记录到 `Switched`、`Reloaded`、`Restoring` 或 `RestoredDisk`，沿用该阶段已有证据。Helper 仅返回 `RecoveryRequired` 时四项证据均为空。 |
+
+阶段未知、结果矛盾或后续证据越过失败步骤时，调用方拒绝这份回执，保留原操作号用于回查。控制权交接后，旧会话可按读权限查看同一工作区的原回执，尚未到期的评审仍须通过当前的写权限检查。
+
 ### 中断后的本机核对
 
 原操作返回 `recoveryRequired` 时，先暂停其他配置维护。Linux 系统版管理员可在已安装的 privileged-helper 目录以 root 身份运行以下命令。先用第一行取得本机未决操作号，与客户端记录及现场配置核对。核对后将编号填入变量 `operation`。最后一行的末尾参数根据期望核对的现场选择 `candidate` 或 `original`，分别表示本次候选配置或发布前配置。

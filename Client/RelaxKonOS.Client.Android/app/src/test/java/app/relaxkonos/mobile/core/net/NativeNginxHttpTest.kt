@@ -8,6 +8,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NativeNginxHttpTest {
+    @Test fun stagesMustMatchTheRecordedDispatchAndEvidence() {
+        val id = java.util.UUID.randomUUID().toString()
+        var count = 0
+        fun checkStage(outcome: String, stage: String, switched: Boolean?, valid: Boolean?, reload: Boolean?, probe: Boolean?) {
+            val row = JSONObject().put("operationId", id).put("outcome", outcome).put("stage", stage)
+                .put("switched", switched ?: JSONObject.NULL).put("validationPassed", valid ?: JSONObject.NULL)
+                .put("reloadConfirmed", reload ?: JSONObject.NULL).put("probePassed", probe ?: JSONObject.NULL)
+                .put("refreshRequired", outcome != "inProgress")
+            fun read() = NativeNginxWire.receipt(id, row.toString())
+            assertEquals(outcome, read().outcome)
+            for ((key, bad) in listOf("stage" to "Unknown", "refreshRequired" to (outcome == "inProgress"),
+                    "probePassed" to (probe != true))) {
+                val original = row.get(key)
+                row.put(key, bad)
+                assertThrows(IllegalArgumentException::class.java) { read() }
+                row.put(key, original)
+            }
+            count++
+        }
+        checkStage("verified", "Verified", true, true, true, true)
+        checkStage("diskVerified", "DiskVerified", true, true, null, null)
+        checkStage("rejected", "Rejected", null, null, null, null)
+        checkStage("rejected", "Rejected", false, null, null, null)
+        checkStage("conflict", "Conflict", false, null, null, null)
+        checkStage("validationFailed", "ValidationFailed", false, false, null, null)
+        checkStage("unconfirmed", "Unconfirmed", null, null, null, null)
+        checkStage("recoveryRequired", "RecoveryRequired", null, null, null, null)
+        checkStage("inProgress", "Preparing", null, null, null, null)
+        fun checkpoint(stage: String, switched: Boolean?, valid: Boolean?, reload: Boolean?, probe: Boolean?) {
+            checkStage("inProgress", stage, switched, valid, reload, probe)
+            val interrupted = if (stage in listOf("Switching", "Reloading", "RestoringService"))
+                "unconfirmed" else "recoveryRequired"
+            checkStage(interrupted, stage, switched, valid, reload, probe)
+        }
+        checkpoint("Switching", null, null, null, null)
+        checkpoint("Switched", true, null, null, null)
+        checkpoint("Reloading", true, true, null, null)
+        checkpoint("Reloaded", true, true, true, null)
+        for ((valid, reload, probe) in listOf(Triple(false, null, null), Triple(true, false, null), Triple(true, true, false))) {
+            checkStage("restored", "Restored", true, valid, reload, probe)
+            for (stage in listOf("Restoring", "RestoredDisk", "RestoringService"))
+                checkpoint(stage, true, valid, reload, probe)
+        }
+        assertEquals(38, count)
+    }
+
     @Test fun reconciliationReportsOnlyFreshEvidence() {
         val operation = java.util.UUID.randomUUID().toString()
         for (name in listOf("Candidate", "Original")) {

@@ -149,16 +149,37 @@ internal object NativeNginxWire {
         val reload = json.get("reloadConfirmed")
         val probe = json.get("probePassed")
         require(listOf(switched, valid, reload, probe).all { it === JSONObject.NULL || it is Boolean })
+        val stage = json.get("stage") as String
+        val none = switched === JSONObject.NULL && valid === JSONObject.NULL &&
+            reload === JSONObject.NULL && probe === JSONObject.NULL
+        val failed = switched == true && (
+            valid == false && reload === JSONObject.NULL && probe === JSONObject.NULL ||
+                valid == true && reload == false && probe === JSONObject.NULL ||
+                valid == true && reload == true && probe == false)
+        val checkpoint = when (stage) {
+            "Preparing", "Switching" -> none
+            "Switched" -> switched == true && valid === JSONObject.NULL && reload === JSONObject.NULL && probe === JSONObject.NULL
+            "Reloading" -> switched == true && valid == true && reload === JSONObject.NULL && probe === JSONObject.NULL
+            "Reloaded" -> switched == true && valid == true && reload == true && probe === JSONObject.NULL
+            "Restoring", "RestoredDisk", "RestoringService" -> failed
+            else -> false
+        }
+        if (outcome !in listOf("inProgress", "unconfirmed", "recoveryRequired"))
+            require(stage == outcome.replaceFirstChar { it.uppercaseChar() })
         require(when (outcome) {
             "verified" -> switched == true && valid == true && reload == true && probe == true
             "diskVerified" -> switched == true && valid == true && reload === JSONObject.NULL && probe === JSONObject.NULL
             "validationFailed" -> switched == false && valid == false && reload === JSONObject.NULL && probe === JSONObject.NULL
             "reconciledCandidate", "reconciledOriginal" ->
-                json.get("stage") == outcome.replaceFirstChar { it.uppercaseChar() } &&
-                    switched === JSONObject.NULL && valid == true && reload === JSONObject.NULL && probe != false
-            "restored" -> switched == true
-            "rejected", "conflict" -> switched != true
-            "inProgress", "recoveryRequired", "unconfirmed" -> true
+                switched === JSONObject.NULL && valid == true && reload === JSONObject.NULL && probe != false
+            "restored" -> failed
+            "rejected", "conflict" -> outcome == "rejected" && none ||
+                switched == false && valid === JSONObject.NULL && reload === JSONObject.NULL && probe === JSONObject.NULL
+            "inProgress" -> checkpoint
+            "unconfirmed" -> if (stage == "Unconfirmed") none else
+                checkpoint && stage in listOf("Switching", "Reloading", "RestoringService")
+            "recoveryRequired" -> if (stage == "RecoveryRequired") none else
+                checkpoint && stage in listOf("Switched", "Reloaded", "Restoring", "RestoredDisk")
             else -> false
         })
         return NginxFieldReceipt(id, outcome)

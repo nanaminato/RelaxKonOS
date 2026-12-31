@@ -139,7 +139,8 @@ internal static class NativeSiteCapabilityChecks
         };
         if (api.DeleteSiteAsync(instance, site, request, default).GetAwaiter().GetResult() != result || broker.Grants != 1 || calls != 2)
             throw new Exception("A scoped elevation must reuse the reviewed operation.");
-        wire.Reply = _ => Reply(result with { Outcome = SiteChangeOutcome.Rejected, Switched = false }, HttpStatusCode.Forbidden);
+        wire.Reply = _ => Reply(new SiteChangeResult(request.OperationId, SiteChangeOutcome.Rejected,
+            "Rejected", false, null, null, null, true), HttpStatusCode.Forbidden);
         if (api.DeleteSiteAsync(instance, site, request, default).GetAwaiter().GetResult().Outcome != SiteChangeOutcome.Rejected
             || broker.Grants != 1) throw new Exception("An operation receipt must not trigger an elevation retry.");
         var invalid = new SiteChangeResult(request.OperationId, SiteChangeOutcome.ValidationFailed,
@@ -147,6 +148,8 @@ internal static class NativeSiteCapabilityChecks
         wire.Reply = _ => Reply(invalid, HttpStatusCode.UnprocessableEntity);
         if (api.DeleteSiteAsync(instance, site, request, default).GetAwaiter().GetResult() != invalid || broker.Grants != 1)
             throw new Exception("Invalid candidate must not trigger elevation.");
+        wire.Reply = _ => Reply(result with { Stage = "Restoring" });
+        Reject<JsonException>(() => api.GetSiteChangeAsync(request.OperationId, default));
         wire.Reply = _ => Reply(result with { ProbePassed = null });
         Reject<JsonException>(() => api.GetSiteChangeAsync(request.OperationId, default));
         wire.Reply = _ => Reply(result with { OperationId = Guid.NewGuid() });
