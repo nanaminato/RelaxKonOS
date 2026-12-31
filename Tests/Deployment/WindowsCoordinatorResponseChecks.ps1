@@ -97,3 +97,46 @@ foreach ($case in @('components','programs')) {
     }
     Write-Output "PASS $case stops on lost or mismatched approval, explicit denial alone acknowledged"
 }
+
+# A valid-looking recovery receipt alone cannot prove which decision was read.
+$node = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Assert-PlanReceipt'}, $false)
+. ([scriptblock]::Create($node.Extent.Text))
+function Save-RetryGrant { $script:saved = $true }
+function Clear-RetryGrant { $script:frozen = $true }
+$selection = $plan | ConvertFrom-Json
+foreach ($field in 'planId','revision','retention','guardian','components') {
+    $bad = $plan | ConvertFrom-Json
+    $bad.$field = @($bad.$field)
+    $reader = [IO.StringReader]::new("plan " + ($bad | ConvertTo-Json -Depth 4 -Compress) + [Environment]::NewLine + "freeze")
+    $sink = [IO.StringWriter]::new()
+    $script:frozen = $false
+    try { Invoke-RemovalPlan @{StandardOutput=$reader;StandardInput=$sink}; throw 'Expected rejection.' }
+    catch { if ($_.Exception.Message -cne 'Unexpected uninstall selection.' -or $script:frozen) { throw } }
+    finally { $reader.Dispose(); $sink.Dispose() }
+}
+Write-Output 'PASS array-valued plan fields rejected before freeze'
+$report = @{planId=$selection.planId; planRevision=$revision; succeeded=$false; recoveryMaterialPreserved=$true
+    completed=@(
+        @{stage='FreezeConflictingWrites';targetId=$selection.planId;status='Completed'}
+        @{stage='ReverifyPlanRevision';targetId=$revision;status='Completed'}
+        @{stage='VerifyRetainedIndependence';targetId=$selection.planId;status='Completed'}
+    )
+    failed=@(@{stage='RemovePrograms';targetId='platform.binaries';status='Failed';errorCode='uninstall.system_purge_drift'})
+    notExecuted=@(@{stage='CleanPlatformData';targetId='platform.data';status='NotExecuted'})}
+foreach ($answer in 'approved','denied') {
+    $rows = @("plan $plan",'freeze','revision','independence','programs',"programs $answer",
+        ('receipt ' + ($report | ConvertTo-Json -Depth 6 -Compress)))
+    $reader = [IO.StringReader]::new(($rows -join [Environment]::NewLine))
+    $sink = [IO.StringWriter]::new()
+    $child = [pscustomobject]@{StandardOutput=$reader;StandardInput=$sink;ExitCode=66}
+    $child | Add-Member ScriptMethod WaitForExit { return $true }
+    $script:saved = $false
+    $cause = ''
+    try { Invoke-RemovalPlan $child | Out-Null }
+    catch { $cause = $_.Exception.Message }
+    finally { $reader.Dispose(); $sink.Dispose() }
+    $expected = if ($answer -eq 'approved') { 'Unexpected program removal.' } else { 'Platform purge safety changed.' }
+    if ($cause -cne $expected -or $script:saved -ne ($answer -eq 'denied')) { throw "Wrong retry decision for $answer." }
+}
+Write-Output 'PASS drift receipt only grants retry after explicit denial, never after approval and a failed removal'

@@ -516,8 +516,32 @@ internal static class P5UninstallDecouplingChecks
         var initial = await Check("retain", "absent", [.. verified, "components ok", "verify-components failed"],
             [.. prefix, "components", "verify-components"], false, system: true, components: "mihomo");
         var saved = System.Text.Json.JsonSerializer.Serialize(initial);
+        var personal = await Check("retain", "absent", [.. verified, "components ok", "verify-components failed"],
+            [.. prefix, "components", "verify-components"], false, windows: true, components: "mihomo");
+        var userSaved = System.Text.Json.JsonSerializer.Serialize(personal);
         foreach (var mode in new[] { ServerInstallMode.WindowsUser, ServerInstallMode.WindowsSystem })
-            TestAssert.Assert((await Resume("mihomo", saved, mode)).Code == 0, "Windows rejected the verified local retry.");
+        {
+            var user = mode == ServerInstallMode.WindowsUser;
+            TestAssert.Assert((await Resume("mihomo", user ? userSaved : saved, mode)).Code == 0,
+                "Windows rejected the verified local retry.");
+            var mismatch = await Resume("mihomo", user ? saved : userSaved, mode);
+            TestAssert.Assert(mismatch is (66, ""), "Cross-mode retry reached the plan or freeze.");
+        }
+        var verifyError = initial.Failed.Single().ErrorCode!;
+        foreach (var invalid in new[]
+        {
+            saved.Replace(verifyError, "uninstall.system_components_failed"),
+            saved.Replace(verifyError, "uninstall.system_purge_drift"),
+            saved.Replace("\"failed\":[", "\"failed\":[null],\"failed\":["),
+            saved.Insert(1, "\"unknown\":false,"),
+            System.Text.Json.JsonSerializer.Serialize(initial with { Completed = [null!, .. initial.Completed.Skip(1)] }),
+            System.Text.Json.JsonSerializer.Serialize(initial with { Failed = [null!] }),
+            System.Text.Json.JsonSerializer.Serialize(initial with { NotExecuted = [null!] }),
+            System.Text.Json.JsonSerializer.Serialize(initial with
+                { NotExecuted = [initial.NotExecuted.Single() with { ErrorCode = "unexpected" }] })
+        })
+            TestAssert.Assert(await Resume("mihomo", invalid) is (66, ""), "Malformed retry reached plan or freeze.");
+        Console.WriteLine("PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.");
         TestAssert.Assert((await Resume("smb", saved, ServerInstallMode.WindowsUser)).Code == 64,
             "Windows personal host accepted a system share retry.");
         var resumed = await Resume("mihomo", saved);

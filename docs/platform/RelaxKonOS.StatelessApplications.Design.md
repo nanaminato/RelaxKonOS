@@ -211,6 +211,10 @@ Git 的两种移除均需在对应的构建目录处于启用状态时单独评�
 
 [第 773 轮](RelaxKonOS.StatelessApplications.Acceptance.md#windows-nginx-private-773)首次清理时，Windows 卸载器无法区分协调进程超时与响应无效。现已按计划、动作、组件批准、平台移除批准和回执阶段报告读失败、超时、输出关闭、空行或超长响应。诊断不包含响应原文和目标标识，保留原有授权期限及等待上限。可用 [WindowsCoordinatorResponseChecks.ps1](../../Tests/Deployment/WindowsCoordinatorResponseChecks.ps1) 在 Windows PowerShell 5.1 和 PowerShell 7 复验。[第 775 轮](RelaxKonOS.StatelessApplications.Acceptance.md#windows-coordinator-775)覆盖隔离进程和内存边界测试。该改动没有查明当次失败原因。
 
+Windows 在停机前按顺序核对业务目标，拒绝以数组代替标量。协调进程的批准应答必须与当前动作一致。读失败、丢失或错配时终止本次交互，不再向同一管道补写失败应答或二次读取。明确拒绝仍须核对失败回执。协调进程退出后，读取一个字符确认输出结束，最多等待 30 秒，存在尾随内容时拒绝回执。
+
+系统版和个人版的组件验证失败不能互换。Windows 创建重试授权时、Linux 系统版加载和领取授权时、协调进程接收重试回执时，均核对本模式的组件验证错误码和组件批次。Windows 对首次移除程序前的清空拒绝，另要求本轮确实读到同一步的拒绝应答，已批准后发生的文件操作异常不能凭一份拒绝回执取得重试授权。重试请求中的重复或未知字段、空检查点以及未执行项携带错误证据，均在冻结前拒绝。
+
 Windows 安装与卸载脚本在提权完成后、读取安装记录前创建命名互斥对象（系统版按整机、个人版按用户 SID 隔离，跨会话共享），对象已存在时拒绝继续。Windows 两种模式在互斥锁内将当前发行版 Server 复制到随机临时目录启动独立卸载协调进程，避免锁定待删版本目录；引擎核对目录卷号与文件编号、版本链接、安装记录与主程序摘要（系统版另绑定服务命令、账户与启动类型），分步确认 Guardian 交接/删除与平台程序移除，退出后回收临时目录。
 
 Tailscale 模块停用与平台清空复用同一台账检查：未结案、缺库或缺待处理标记时阻止禁用启动或平台清空，现有目录与库摘要参与清空修订，卸载器不更改节点登录状态（见[Tailscale 设计](../applications/RelaxKonOS.Tailscale.Design.md#平台清空与未决回执)）。平台清空同时只读复核[任务编排](RelaxKonOS.TaskOrchestration.Design.md#to-03-未结案任务与平台清空2026-12-28)的独立 SQLite 库，未结案运行、未知格式、缺表或异常日志均阻止清空，卸载器不取消任务也不解密台账。

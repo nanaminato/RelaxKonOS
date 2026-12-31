@@ -1292,7 +1292,8 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] 
     foreach ($target in $businessTargets) {
         if ($target -cne 'browser.bookmarks') { $targets[$target] = "ProcessExplicitBusinessData/$target" }
     }
-    if ($Receipt.planId -cne $Plan.planId -or $Receipt.planRevision -cne $Plan.revision -or
+    if ($Receipt.planId -isnot [string] -or $Receipt.planRevision -isnot [string] -or
+        $Receipt.planId -cne $Plan.planId -or $Receipt.planRevision -cne $Plan.revision -or
         ($Completed -eq $Steps.Count -and [bool]$DataApproved -ne ($Steps -ccontains 'data')) -or
         $Receipt.recoveryMaterialPreserved -isnot [bool] -or $Receipt.recoveryMaterialPreserved -eq [bool]$DataApproved -or
         $Receipt.succeeded -isnot [bool] -or $Receipt.succeeded -ne ($Completed -eq $Steps.Count)) {
@@ -1303,6 +1304,10 @@ function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed, [switch] 
     foreach ($group in @('Completed','Failed','NotExecuted')) {
         if ($Receipt.$group -isnot [array]) { throw 'Incomplete uninstall receipt.' }
         foreach ($row in $Receipt.$group) {
+            if ($row.stage -isnot [string] -or $row.targetId -isnot [string] -or $row.status -isnot [string] -or
+                ($group -eq 'Failed' -and ($row.errorCode -isnot [string] -or $row.errorCode -cnotmatch '\Auninstall\.[a-z0-9_-]+\z')) -or
+                ($group -ne 'Failed' -and $null -ne $row.errorCode) -or
+                ($group -eq 'NotExecuted' -and $null -ne $row.message)) { throw 'Invalid uninstall checkpoint evidence.' }
             # A retry still reports an already completed batch if a prior check failed.
             if ($Resumed -and -not $skipSeen -and $group -eq 'Completed' -and $index -eq [Math]::Min(3, $Completed)) {
                 if ($row.status -cne 'SkippedAlreadyCompleted' -or
@@ -1329,10 +1334,19 @@ function Invoke-RemovalPlan($Process) {
     $line = Read-PlanLine $Process 'plan'
     if (-not $line.StartsWith('plan ')) { throw 'Missing uninstall plan.' }
     $plan = $line.Substring(5) | ConvertFrom-Json
-    if ($plan.planId -cnotmatch '^uplan-[a-f0-9]{32}$' -or $plan.revision -cne $revision -or
-        $plan.retention -cne $retention -or $plan.guardian -cne $choice -or $plan.components -cne $componentBatch -or
-        $plan.businessTargets -isnot [array] -or $plan.businessTargets.Count -ne $businessTargets.Count -or
-        ($plan.businessTargets -join ',') -cne ($businessTargets -join ',')) { throw 'Unexpected uninstall selection.' }
+    if ($plan.planId -isnot [string] -or $plan.planId -cnotmatch '\Auplan-[a-f0-9]{32}\z' -or
+        $plan.revision -isnot [string] -or $plan.revision -cne $revision -or
+        $plan.retention -isnot [string] -or $plan.retention -cne $retention -or
+        $plan.guardian -isnot [string] -or $plan.guardian -cne $choice -or
+        $plan.components -isnot [string] -or $plan.components -cne $componentBatch -or
+        $plan.businessTargets -isnot [array] -or $plan.businessTargets.Count -ne $businessTargets.Count) {
+        throw 'Unexpected uninstall selection.'
+    }
+    for ($i = 0; $i -lt $businessTargets.Count; $i++) {
+        if ($plan.businessTargets[$i] -isnot [string] -or $plan.businessTargets[$i] -cne $businessTargets[$i]) {
+            throw 'Unexpected uninstall selection.'
+        }
+    }
     $steps = @('freeze','revision','independence')
     if ($ResumePlan) {
         if ($plan.planId -cne $ResumePlan) { throw 'Wrong retry plan.' }
@@ -1367,6 +1381,7 @@ function Invoke-RemovalPlan($Process) {
         if ($line -cne $step) { throw 'Unexpected uninstall action.' }
         $reply = "$step ok"
         $awaitingApproval = $false
+        $decision = $null
         try {
             switch ($step) {
                 'freeze' {
@@ -1439,12 +1454,13 @@ function Invoke-RemovalPlan($Process) {
     $receipt = $line.Substring(8) | ConvertFrom-Json
     Assert-PlanReceipt $receipt $plan $steps $completed -DataApproved:$dataApproved -Resumed:([bool]$ResumePlan -and $componentBatch -cne 'none')
     $firstProgram = if ($choice -eq 'remove') { 'guardian' } else { 'programs' }
-    $drift = if ($Mode -eq 'windowsSystem') { 'uninstall.system_purge_drift' } else { 'uninstall.user_purge_drift' }
+    $prefix = if ($Mode -eq 'windowsSystem') { 'uninstall.system_' } else { 'uninstall.user_' }
     # A denied approval precedes the first removal. Exceptions during removal
     # must not issue a new grant even if the installation stamp still matches.
-    if ($failure -and $retryEligible -and ($step -eq 'verify-components' -or
-        ($RemoveData -and !$KeepGuardian -and $step -ceq $firstProgram -and
-            $receipt.failed.Count -eq 1 -and $receipt.failed[0].errorCode -ceq $drift))) {
+    if ($failure -and $retryEligible -and $receipt.failed.Count -eq 1 -and (
+        ($step -ceq 'verify-components' -and $receipt.failed[0].errorCode -ceq ($prefix + 'verify-components_failed')) -or
+        ($RemoveData -and !$KeepGuardian -and $step -ceq $firstProgram -and $decision -ceq "$step denied" -and
+            $receipt.failed[0].errorCode -ceq ($prefix + 'purge_drift')))) {
         Save-RetryGrant $plan.planId $confirmation $line.Substring(8)
     }
     Write-Output ('uninstall-execution ' + $line.Substring(8))

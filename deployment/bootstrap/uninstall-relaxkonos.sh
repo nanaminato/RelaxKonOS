@@ -1513,7 +1513,8 @@ try:
                 and prior['recoveryMaterialPreserved'] is True and len(prior['failed']) == 1)
         failure = prior['failed'][0]
         verification = (components and failure['stage'] == 'VerifyComponentReceipts'
-                        and failure['targetId'] == 'batch.' + components)
+                        and failure['targetId'] == 'batch.' + components
+                        and failure['errorCode'] == 'uninstall.system_verify-components_failed')
         # A purge refusal precedes the very first program approval. A generic
         # I/O failure, a missing receipt or a partial program removal cannot resume.
         refused = (retention == 'delete' and guardian in ('absent', 'remove')

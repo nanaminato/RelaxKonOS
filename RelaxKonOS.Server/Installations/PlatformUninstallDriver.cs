@@ -12,6 +12,13 @@ namespace RelaxKonOS.Server.Installations;
 // interprets the other side's output as a path or a command to run.
 internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
 {
+    private static readonly JsonSerializerOptions RetryJson = new()
+    {
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true
+    };
     private readonly TextReader input;
     private readonly TextWriter output;
     private readonly DecoupledUninstallPlan plan;
@@ -86,13 +93,17 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
                 return 64;
             var line = await input.ReadLineAsync();
             if (line is not { Length: > 0 and <= 16384 }) return 66;
-            try { previous = JsonSerializer.Deserialize<UninstallExecutionReceipt>(line); }
+            try { previous = JsonSerializer.Deserialize<UninstallExecutionReceipt>(line, RetryJson); }
             catch (JsonException) { return 66; }
             if (previous is not { Succeeded: false, RecoveryMaterialPreserved: true, PlanId: { Length: 38 } id,
-                Completed: not null, Failed: [var failure], NotExecuted: not null } ||
+                Completed: not null, Failed: [{ Status: UninstallStepStatus.Failed } failure], NotExecuted: not null } ||
+                previous.Completed.Any(row => row == null || row.ErrorCode != null) ||
+                previous.NotExecuted.Any(row => row == null || row.ErrorCode != null || row.Message != null) ||
                 !id.StartsWith("uplan-", StringComparison.Ordinal) || !id[6..].All(char.IsAsciiHexDigitLower) ||
                 previous.PlanRevision != revision) return 66;
             var verification = components != "none" && failure.Stage == UninstallExecutionStage.VerifyComponentReceipts &&
+                failure.ErrorCode == (system ? "uninstall.system_verify-components_failed" : "uninstall.user_verify-components_failed") &&
+                failure.TargetId == "batch." + components &&
                 previous.Completed is [_, _, _, { Stage: UninstallExecutionStage.ProcessExplicitComponents }];
             // Only this refusal proves the engine never received approval for
             // the first program removal. Never replay partial filesystem work.

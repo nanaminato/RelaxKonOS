@@ -141,7 +141,7 @@ for name,stage,target in steps:
             assert result==name+" failed"
     if result == name+" failed":
         failed.append(dict(stage=stage,targetId=target,status="Failed",
-                           errorCode="uninstall.system_purge_drift" if not allow else "uninstall.system_step_failed"))
+                           errorCode="uninstall.system_purge_drift" if not allow else "uninstall.system_" + name + "_failed"))
     else:
         assert result == name+" "+(revision if name=="revision" else "ok")
         done.append(dict(stage=stage,targetId=target,status="Completed"))
@@ -863,6 +863,12 @@ exec /bin/rm "$@"
         journal = self.receipt.with_name("uninstall.json")
         previous = journal.read_bytes()
         calls = (self.root / "calls").read_bytes().count(b"stop ")
+        for wrong in ("uninstall.user_verify-components_failed", "uninstall.system_components_failed"):
+            altered = json.loads(previous)
+            altered["receipt"]["failed"][0]["errorCode"] = wrong
+            journal.write_text(json.dumps(altered))
+            self.uninstall(*args, *retry, expected=66)
+        journal.write_bytes(previous)
         local.write_bytes(original + b" ")
         self.uninstall(*args, *retry, expected=66)
         local.write_bytes(original)

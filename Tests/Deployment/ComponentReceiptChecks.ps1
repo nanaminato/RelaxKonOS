@@ -52,13 +52,20 @@ $execution = @{
         @{stage='VerifyRetainedIndependence';targetId=$plan.planId;status='Completed'}
         @{stage='RemovePrograms';targetId='executor.guardian';status='Completed';errorCode=$null}
     )
-    failed=@(@{stage='RemovePrograms';targetId='platform.binaries';status='Failed'})
+    failed=@(@{stage='RemovePrograms';targetId='platform.binaries';status='Failed';errorCode='uninstall.system_programs_failed'})
     notExecuted=@(@{stage='CleanPlatformData';targetId='platform.data';status='NotExecuted'})
 }
 $json = $execution | ConvertTo-Json -Depth 5
 Assert-PlanReceipt ($json | ConvertFrom-Json) $plan $actions 4
 foreach ($mutate in @(
     { param($r) $r.planId = 'other' }
+    { param($r) $r.planId = @($r.planId) }
+    { param($r) $r.planRevision = @($r.planRevision) }
+    { param($r) $r.failed[0].errorCode = @($r.failed[0].errorCode) }
+    { param($r) $r.failed[0].errorCode = $null }
+    { param($r) $r.completed[1].targetId = @($r.completed[1].targetId) }
+    { param($r) $r.completed[3].errorCode = $false }
+    { param($r) $r.notExecuted[0] | Add-Member NoteProperty errorCode 'uninstall.system_data_failed' }
     { param($r) $r.planRevision = 'other' }
     { param($r) $r.succeeded = $true }
     { param($r) $r.recoveryMaterialPreserved = $false }
@@ -77,12 +84,12 @@ foreach ($mutate in @(
     try { Assert-PlanReceipt $record $plan $actions 4 } catch { $denied = $true }
     if (-not $denied) { throw "Wrong platform receipt accepted ($mutate)" }
 }
-Write-Output 'PASS platform failure receipt and twelve refused plan or checkpoint mutations'
+Write-Output 'PASS platform failure receipt and nineteen refused plan or checkpoint mutations'
 
 # A failed data action alone cannot tell us whether the coordinator approved it.
 $late = $json | ConvertFrom-Json
 $late.completed += @{stage='RemovePrograms';targetId='platform.binaries';status='Completed'}
-$late.failed = @(@{stage='CleanPlatformData';targetId='platform.data';status='Failed'})
+$late.failed = @(@{stage='CleanPlatformData';targetId='platform.data';status='Failed';errorCode='uninstall.system_data_failed'})
 $late.notExecuted = @()
 foreach ($approved in @($false,$true)) {
     $late.recoveryMaterialPreserved = !$approved
@@ -100,7 +107,7 @@ $skipped = @{stage='ProcessExplicitComponents';targetId='batch.mihomo';status='S
 $early = @{
     planId=$plan.planId; planRevision=$plan.revision; succeeded=$false; recoveryMaterialPreserved=$true
     completed=@($execution.completed[0],$skipped)
-    failed=@(@{stage='ReverifyPlanRevision';targetId=$plan.revision;status='Failed'})
+    failed=@(@{stage='ReverifyPlanRevision';targetId=$plan.revision;status='Failed';errorCode='uninstall.plan_revision_drift'})
     notExecuted=@(
         @{stage='VerifyRetainedIndependence';targetId=$plan.planId;status='NotExecuted'}
         @{stage='VerifyComponentReceipts';targetId='batch.mihomo';status='NotExecuted'}
