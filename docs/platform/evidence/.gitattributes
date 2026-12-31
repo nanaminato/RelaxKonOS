@@ -1254,3 +1254,5 @@ p5-928-system.txt -text whitespace=cr-at-eol
 p5-930-system.txt -text whitespace=cr-at-eol
 p5-929-personal.txt -text whitespace=cr-at-eol
 p5-930-clean.txt -text whitespace=cr-at-eol
+p4-931-checks.txt -text whitespace=cr-at-eol
+p4-931-live.txt -text whitespace=cr-at-eol

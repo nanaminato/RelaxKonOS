@@ -1,0 +1,37 @@
+Server SHA-256 bb6a9d64335abe5278a9e5f728839a1e34dbb8ae6ba3c1860f647b6d0e750380
+Fixture SHA-256 c3b5e6445c20a19fedc64be6738690e9d04302ea1678f4efe0602413c2d8df9e
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS authenticated local Docker inventory baseline pid=82
+PASS client disconnect while info was stalled did not report an API timeout
+PASS concurrent complete inventory before stalled info timeout, API sequence still 0
+PASS info timeout 15.1s, ping HTTP 200, same service pid=82, one API alert=fc7b32f7-bb89-4604-9ebb-c8a55f72be30
+PASS API outage stayed open across Core restart and two polling intervals
+PASS info timeout 15.1s, ping HTTP 200, same service pid=82, one API alert=fc7b32f7-bb89-4604-9ebb-c8a55f72be30
+PASS two real inventory reads, original API alert resolved once, no daemon outage
+PASS concurrent complete inventory before stalled network list timeout, inventory sequence still 0
+PASS networks timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=82, alert=a556eaed-71c0-4bba-a1cf-cc380ef455e7
+PASS networks timeout 15.2s, inventory HTTP 200 unavailable, info OK, pid=82, alert=a556eaed-71c0-4bba-a1cf-cc380ef455e7
+PASS containers/json timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=82, alert=a556eaed-71c0-4bba-a1cf-cc380ef455e7
+PASS images/json timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=82, alert=a556eaed-71c0-4bba-a1cf-cc380ef455e7
+PASS volumes timeout 15.1s, inventory HTTP 200 unavailable, info OK, pid=82, alert=a556eaed-71c0-4bba-a1cf-cc380ef455e7
+PASS partial inventory after network read refusal did not close the inventory incident
+PASS complete reads resolved inventory once, service and info checkpoints unaffected
+PASS default configuration did not issue background info reads
+PASS no Core socket permission, no requests or API baseline
+PASS background info established its own baseline without login or inventory
+PASS unattended timeout, API sequence=1, service pid=82
+PASS Core restart and denied info reads did not resolve the incident
+PASS unattended recovery, API sequence=2, no inventory requests
+PASS one resolved API alert=6f903ecf-6118-465c-a615-8b299a6ae63b, occurrence count=1
+PASS inventory probe without socket permission sent no request and wrote no baseline
+PASS unattended inventory-only baseline, engine info checkpoint absent
+PASS unattended network list timeout, inventory sequence=1, engine ping OK, pid=82
+PASS restart, healthy info and HTTP denial preserved the open inventory incident
+PASS volume list stalled across info polls, no duplicate incident and no API timeout
+PASS four complete lists recovered inventory without login, sequence=2
+PASS authenticated replay, one resolved inventory alert=81cf6316-0cfe-41e2-bcf5-59bd266bbce6, occurrence count=1
+PASS paused during info read, service sequence=1, API still 2, pid=82
+PASS resumed same daemon, service sequence=2, API still 2, background reads resumed
+PASS stopped daemon remained inactive with socket listening, API sequence=2
+PASS systemd docker acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged
