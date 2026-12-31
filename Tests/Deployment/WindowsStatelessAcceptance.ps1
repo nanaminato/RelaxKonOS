@@ -69,6 +69,7 @@ param(
     [switch] $ExerciseNginxBlankProviderOnly,
     [switch] $ExerciseNginxRetentionOnly,
     [switch] $ExerciseNginxRecoveryOnly,
+    [switch] $WaitForNginxReader,
     [switch] $ExerciseNginxDesktopOnly,
     [switch] $ExerciseNginxAndroidOnly,
     [switch] $ExerciseNginxBookmarkOnly,
@@ -133,6 +134,7 @@ $personalProxy = $Mode -eq 'windowsUser' -and $ExerciseProxyUninstallOnly
 $personalTunnel = $Mode -eq 'windowsUser' -and $ExerciseTunnelUninstallOnly
 $personalCertificate = $Mode -eq 'windowsUser' -and $ExerciseCertificateUninstallOnly
 $personalNginx = $Mode -eq 'windowsUser' -and ($ExerciseNginxRetentionOnly -or $ExerciseNginxRecoveryOnly)
+if ($WaitForNginxReader -and !$personalNginx) { throw 'External reader requires a personal Nginx retention or recovery test.' }
 $personalRecords = $personalNginx -or $personalCertificate -or $personalTunnel -or $personalProxy -or $personalDeployment -or $personalCompose -or
     $personalBackup -or ($Mode -eq 'windowsUser' -and ($ExerciseBookmarkUninstallOnly -or $ExerciseGitStorageOnly))
 if ($PSBoundParameters.ContainsKey('PersonalOwnerPassword') -and !$personalRecords) {
@@ -2501,7 +2503,15 @@ public static class RetainedTreeLock {
         $core = Get-PersonalRecordProcess
         $locked = $null
         try {
-            if (!(Test-ReadSharingViolation $sample)) { $locked = [IO.File]::Open($sample,'Open','Read','None') }
+            if ($WaitForNginxReader) {
+                if (Test-ReadSharingViolation $sample) { throw 'Unexpected prior reader.' }
+                $beforeHelper = (Get-CimInstance Win32_Service -Filter "Name='$($services[0])'").ProcessId
+                if (!$beforeHelper) { throw 'Missing personal Helper.' }
+                Write-Output 'READY WindowsUser waiting for exclusive MIME reader'
+                for ($attempt=0; $attempt -lt 240 -and !(Test-ReadSharingViolation $sample); $attempt++) {
+                    Start-Sleep -Milliseconds 250
+                }
+            } elseif (!(Test-ReadSharingViolation $sample)) { $locked = [IO.File]::Open($sample,'Open','Read','None') }
             if (Test-ReadSharingViolation $sample) {
                 $PSNativeCommandUseErrorActionPreference = $false
                 $check = @(& $core.Path 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
@@ -2509,11 +2519,23 @@ public static class RetainedTreeLock {
                     !(Test-ReadSharingViolation $sample) -or $core.HasExited) { throw 'Wrong locked configuration preflight.' }
                 Write-Output 'PASS WindowsUser locked Nginx configuration refused by read-only preflight before stop'
             } else {
+                if ($WaitForNginxReader) { throw 'External reader did not block the MIME file.' }
                 Write-Output 'SKIP WindowsUser Nginx locked preflight because a second reader succeeded'
             }
         } finally { if ($locked) { $locked.Dispose() } }
         for ($attempt=0; $attempt -lt 60 -and (Test-ReadSharingViolation $sample); $attempt++) { Start-Sleep -Milliseconds 500 }
         if (Test-ReadSharingViolation $sample) { throw 'Configuration still locked.' }
+        if ($WaitForNginxReader) {
+            $check = @(& $core.Path 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+            if ($LASTEXITCODE -ne 0 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-ok' -or
+                (Get-FileHash -LiteralPath $sample).Hash -cne $sampleHash -or $core.HasExited -or
+                (Get-PersonalRecordProcess).Id -ne $core.Id -or
+                (Get-CimInstance Win32_Service -Filter "Name='$($services[0])'").ProcessId -ne $beforeHelper) {
+                throw 'Unexpected personal preflight after release.'
+            }
+            Assert-Health
+            Write-Output 'PASS WindowsUser original grant accepted after release, MIME hash, Helper and Core unchanged'
+        }
         if ($ExerciseNginxRecoveryOnly) { Test-RetainedInterruption }
         $result = Invoke-Removal $flags
         Assert-PersonalRecordRemoval $result $false @(('webserver.nginx-retained.' + $id.ToString('N')))
