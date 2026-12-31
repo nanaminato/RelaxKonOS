@@ -1343,3 +1343,6 @@ p5-977-clean.txt -text whitespace=cr-at-eol
 p5-977-vm-browser.txt -text whitespace=cr-at-eol
 p5-977-vm-clean.txt -text whitespace=cr-at-eol
 p5-977-local.txt -text whitespace=cr-at-eol
+p4-978-checks.txt -text whitespace=cr-at-eol
+p4-978-target-network.txt -text whitespace=cr-at-eol
+p4-978-repeat-target-network.txt -text whitespace=cr-at-eol

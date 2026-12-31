@@ -1,0 +1,14 @@
+PASS Network inspection opt-in, baseline, separate lease, generation guard and handoff.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS two processes, ten Docker API sources, two outages and recoveries each, no duplicates.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS: zh-CN alert list reflow, filtering, keyboard and permission loss.
+PASS: en-US alert list reflow, filtering, keyboard and permission loss.
+PASS: ja-JP alert list reflow, filtering, keyboard and permission loss.
+PASS AlertNotificationRulesTest 6 tests, no failures, errors or skips
+PASS EventAlertRepositoryTest 11 tests, no failures, errors or skips
+app.relaxkonos.mobile.ui.manage.operations.AlertRecoveryFlowTest:..
+
+Time: 4.891
+
+OK (2 tests)

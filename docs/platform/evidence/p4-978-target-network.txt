@@ -1,0 +1,10 @@
+PASS desktop PAM and initial alert d72a6be6-67d6-449c-90ac-a93474a92946
+PASS desktop observed Android acknowledgement and Core recovery d72a6be6-67d6-449c-90ac-a93474a92946
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS private offline Docker fixture, setup closed: target_network_inspect
+PASS no standby reads with Core up, real Engine baselines with Core down
+PASS timeout observed, restarted standby and denied reads retained all open incidents
+PASS Android acknowledgement committed once while the Engine request was denied
+PASS one persisted Android acknowledgement and automatic Core recovery D72A6BE6-67D6-449C-90AC-A93474A92946
+PASS target_network_inspect one warning, one independent recovery under Core, no evidence or raw target
+PASS systemd docker acceptance
