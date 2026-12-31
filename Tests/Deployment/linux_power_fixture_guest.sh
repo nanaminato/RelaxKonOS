@@ -70,7 +70,7 @@ if [[ -f /mnt/user.sh ]]; then
                     [[ -f /run/rkpower/active-checked ]]
                     report 'PASS LinuxUser linked lock, empty-store rekey and five mismatched maintenance actions refused, verified repair healthy'
                     report 'PASS LinuxUser orphan WAL refused, missing audit key not regenerated, changed installation root refused'
-                    report 'PASS LinuxUser default retain receipt, changed identity refused, original keys and three markers verified on reinstall'
+                    report 'PASS LinuxUser launcher journal and retain receipt, changed identity refused, original keys and three markers verified on reinstall'
                     report 'PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall'
                 fi
                 report 'PASS LinuxUser healthy, captured identity and seeded three databases'
@@ -185,7 +185,7 @@ PY
     report 'PASS LinuxSystem duplicate record refused for four actions without restart, same identity repaired and healthy'
 }
 check_retained_store() {
-    bash "$base/uninstall-relaxkonos.sh" --non-interactive --expected-installation-id "$id" >/run/retained 2>&1
+    bash /mnt/retain.sh linuxSystem "$id" >/run/retained
     [[ ! -e $program && ! -e $envfile && $(identity "$store/deployment/server.env") == "$(cat "$original")" ]]
     sha256sum "$state" "$store/deployment/server.env" "$store"/server/{relaxkonos,event-alerts,security-audit}.db > retained.sha
     if bash "$base/install-relaxkonos.sh" --non-interactive --mode system --bundle /opt/bundle \
@@ -200,7 +200,7 @@ check_retained_store() {
     install_candidate
     [[ $(identity "$envfile") == "$(cat "$original")" ]]
     verify_record
-    report 'PASS LinuxSystem changed root refused, three databases unchanged, retained identity and custom Git root recovered'
+    report 'PASS LinuxSystem launcher journal verified, changed root refused, three databases unchanged, retained identity and custom Git root recovered'
 }
 remove_at() {
     local stage=$1 id=$2 path=$base/uninstall-relaxkonos.sh

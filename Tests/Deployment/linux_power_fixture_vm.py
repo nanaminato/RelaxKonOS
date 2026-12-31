@@ -37,6 +37,12 @@ def create(directory, image, bundle, sha, user, cut_id, block_error):
     script = Path(__file__).with_name("linux_power_fixture_guest.sh").read_bytes().replace(b"\r\n", b"\n")
     for short, data in [("TEST.SH", script), ("BUNDLE.SHA", (sha + "  /mnt/server.zip\n").encode())]:
         iso.add_fp(io.BytesIO(data), len(data), iso_path="/" + short + ";1")
+    if not cut_id and not block_error:
+        tests = Path(__file__).resolve().parent
+        for name, source in (("CLI.SH", tests.parents[1] / "deployment/launcher/relaxkonos-deploy.sh"),
+                             ("RETAIN.SH", tests / "linux_power_fixture_launcher.sh")):
+            data = source.read_bytes().replace(b"\r\n", b"\n")
+            iso.add_fp(io.BytesIO(data), len(data), iso_path="/" + name + ";1")
     if cut_id:
         iso.add_fp(io.BytesIO(cut_id.encode()), len(cut_id), iso_path="/CUT.ID;1")
     if user:
@@ -216,7 +222,7 @@ def main():
                              "PASS LinuxSystem bootstrap and services installer refused orphan WAL without publishing identity",
                              "PASS LinuxSystem healthy, installation identity captured",
                              "PASS LinuxSystem duplicate record refused for four actions without restart, same identity repaired and healthy",
-                             "PASS LinuxSystem changed root refused, three databases unchanged, retained identity and custom Git root recovered"],
+                             "PASS LinuxSystem launcher journal verified, changed root refused, three databases unchanged, retained identity and custom Git root recovered"],
                             ["PASS new boot after database removal, original identity and staged copy present",
                              "PASS healthy reinstall recovered original installation, signing identity and registered custom root with SQLite quick_check"],
                             ["PASS new boot with only installation record, reinstall refused and record unchanged"],
@@ -236,7 +242,7 @@ def main():
                             expected[2:2] = [
                                 "PASS LinuxUser linked lock, empty-store rekey and five mismatched maintenance actions refused, verified repair healthy",
                                 "PASS LinuxUser orphan WAL refused, missing audit key not regenerated, changed installation root refused",
-                                "PASS LinuxUser default retain receipt, changed identity refused, original keys and three markers verified on reinstall",
+                                "PASS LinuxUser launcher journal and retain receipt, changed identity refused, original keys and three markers verified on reinstall",
                                 "PASS LinuxUser writer exited after anonymous header, no visible snapshot, identity and three databases verified on reinstall"]
                         if [row for row in rows if row in expected] != expected:
                             raise RuntimeError("Missing LinuxUser recovery checkpoints")

@@ -127,7 +127,9 @@ PY
     touch /run/rkpower/active-checked
 }
 retain_and_reinstall() {
-    "$engine" uninstall >retained
+    local active_id
+    read -r active_id _ <original
+    bash /mnt/retain.sh linuxUser "$active_id" >retained
     [[ ! -e $data/server && ! -e $data/bin && ! -e $state/.purge-sqlite ]]
     python3 -I - "$state" <<'PY'
 import json, pathlib, stat, sys
