@@ -1,0 +1,11 @@
+PASS desktop PAM and initial alert ffff26ce-7a33-4890-a111-bbf310309ddd
+PASS desktop observed Android acknowledgement and Core recovery ffff26ce-7a33-4890-a111-bbf310309ddd
+PASS Android PAM, filtered image_inspect timeout, acknowledgement, stale action rejected, two events, automatic resolution and session invalidation
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS private offline Docker fixture, setup closed: image_inspect
+PASS no standby reads with Core up, real Engine baselines with Core down
+PASS timeout observed, restarted standby and denied reads retained all open incidents
+PASS Android acknowledgement committed once while the Engine request was denied
+PASS one persisted Android acknowledgement and automatic Core recovery FFFF26CE-7A33-4890-A111-BBF310309DDD
+PASS image_inspect one warning, one independent recovery under Core, no evidence or raw target
+PASS systemd docker acceptance

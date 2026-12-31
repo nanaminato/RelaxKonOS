@@ -1,0 +1,17 @@
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS two processes, nine Docker API sources, two outages and recoveries each, no duplicates.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS: zh-CN alert list reflow, filtering, keyboard and permission loss.
+PASS: en-US alert list reflow, filtering, keyboard and permission loss.
+PASS: ja-JP alert list reflow, filtering, keyboard and permission loss.
+PASS Android AlertNotificationRulesTest and EventAlertRepositoryTest, 17 tests, no skips or failures
+app-debug.apk SHA256 b779d912de5ff7e83878e4256957373213154fa7c9d6f0ea7680888a26c099df
+app-debug-androidTest.apk SHA256 5a5b3e2a066f6808939448162c9e40de6e96190862127cdb9b2c198eee3b47bb
+RelaxKonOS-0.3.0-dev.stateless967-linux-x64-server.zip SHA256 db2e7138f455d44ba09549b0517fb24656777d4e31f8cccb4f837079bd0ffa14
+RelaxKonOS.WindowPreviews.Tests.dll SHA256 cbc2799ae5e26839eb6adbb84398a94c44fbcde596fe03142e2a8615a560b6b1
+PASS Android emulator AlertRecoveryFlowTest#dockerImageInspectionTimeout
+app.relaxkonos.mobile.ui.manage.operations.AlertRecoveryFlowTest:.
+
+Time: 3.302
+
+OK (1 test)

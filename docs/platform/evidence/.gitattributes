@@ -1316,3 +1316,6 @@ p5-965-locks.txt -text whitespace=cr-at-eol
 p5-966-linuxuser.txt -text whitespace=cr-at-eol
 p5-966-linuxsystem.txt -text whitespace=cr-at-eol
 p5-965-clients.txt -text whitespace=cr-at-eol
+p4-967-checks.txt -text whitespace=cr-at-eol
+p4-967-guest.txt -text whitespace=cr-at-eol
+p4-967-image.txt -text whitespace=cr-at-eol
