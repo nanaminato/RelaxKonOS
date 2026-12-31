@@ -566,6 +566,10 @@ function Assert-GuardianJournals {
 function Remove-PlatformEntry([string] $Path, [string] $Parent, [switch] $DeferHostIdentity) {
     $full = [IO.Path]::GetFullPath($Path)
     if ([IO.Path]::GetDirectoryName($full) -ne $Parent) { throw 'Unexpected platform child.' }
+    if ($Parent -ieq (Join-Path $DataRoot 'server') -and
+        [RelaxKonOS.StoppedDatabases]::IsMember([IO.Path]::GetFileName($full))) {
+        throw 'Database member appeared during recursive cleanup.'
+    }
     $attributes = [IO.File]::GetAttributes($full)
     if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected platform link.' }
     if ($attributes -band [IO.FileAttributes]::Directory) {
@@ -592,10 +596,14 @@ function Remove-PlatformEntry([string] $Path, [string] $Parent, [switch] $DeferH
         [IO.File]::Delete($full)
     }
 }
-function Remove-PlatformChildren([string] $Root, [string] $Keep) {
+function Remove-PlatformChildren([string] $Root, [string] $Keep, $SnapshotRecord, [string] $RegistrationHash) {
     $exact = [IO.Path]::GetFullPath($Root).TrimEnd('\')
     if ($exact -notin @($InstallRoot.TrimEnd('\'),$DataRoot.TrimEnd('\')) -or $exact.Length -lt 4 -or
         [IO.File]::GetAttributes($exact) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe platform root.' }
+    if ($null -ne $SnapshotRecord) {
+        if ($exact -ine $DataRoot.TrimEnd('\')) { throw 'Unexpected database removal root.' }
+        Invoke-StoppedDatabaseRecovery $exact $Mode $SnapshotRecord -RemoveWithRegistration $RegistrationHash
+    }
     # Delete the database copy, identity and record last, in that order.
     $deployment = $null
     $record = $null
@@ -608,6 +616,10 @@ function Remove-PlatformChildren([string] $Root, [string] $Keep) {
             if ([IO.Path]::GetFileName($path) -eq 'install-state.json') { $record = $path; continue }
         }
         Remove-PlatformEntry $path $exact
+    }
+    if ($null -ne $SnapshotRecord -and
+        [IO.Directory]::GetFileSystemEntries($exact,'server').Length) {
+        throw 'Server data reappeared before snapshot retirement.'
     }
     if ($deployment) { Remove-PlatformEntry $deployment $exact -DeferHostIdentity }
     if ($record) { Remove-PlatformEntry $record $exact }
@@ -1218,10 +1230,11 @@ function Remove-PlatformData {
     $keys = [RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord(
         (Join-Path $DataRoot 'deployment\appsettings.host.json'), $record.retainedIdentitySha256)
     try {
+        $registration = @{ Hash = $null }
         Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -CommitSnapshot {
             param([string] $Digest)
             $record.purgeDatabaseSha256 = $Digest
-            Write-InstallationFile $statePath $record $Mode
+            $registration.Hash = Write-InstallationFile $statePath $record $Mode -PassThruDigest
             $saved = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode
             return $saved -and !$saved.installed -and $saved.installationId -ceq $record.installationId -and
                 $saved.version -ceq $record.version -and $saved.purgeDatabaseSha256 -is [string] -and
@@ -1229,8 +1242,8 @@ function Remove-PlatformData {
                 $saved.retainedIdentitySha256 -ceq $record.retainedIdentitySha256
         }
     } finally { $keys.Dispose() }
-    if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
-    else { Remove-PlatformChildren $DataRoot ''; [IO.Directory]::Delete($DataRoot, $false) }
+    if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' $record $registration.Hash }
+    else { Remove-PlatformChildren $DataRoot '' $record $registration.Hash; [IO.Directory]::Delete($DataRoot, $false) }
     Assert-Continuity
 }
 

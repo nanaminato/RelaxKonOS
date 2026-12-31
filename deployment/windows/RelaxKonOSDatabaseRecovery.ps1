@@ -132,12 +132,15 @@ namespace RelaxKonOS {
         }
         // The stream has no caller-supplied paths. Negative one means absent;
         // empty WAL and rollback files carry no recoverable transactions.
-        static void Pack(string server, string binding, Stream output) {
+        static void Pack(string server, string binding, Stream output, List<FileStream> removing = null) {
             var writer = new BinaryWriter(output, Encoding.UTF8, true);
             writer.Write(binding);
             bool present = false;
             foreach (string name in Members()) {
-                using (var file = Read(Path.Combine(server, name))) {
+                var handle = Open(Path.Combine(server, name), false, removing != null);
+                var file = handle == null ? null : new FileStream(handle, FileAccess.Read);
+                if (removing != null && file != null) removing.Add(file);
+                try {
                     bool main = name.EndsWith(".db", StringComparison.Ordinal);
                     if (main) present = file != null;
                     Require(name != "relaxkonos.db" || present);
@@ -148,14 +151,16 @@ namespace RelaxKonOS {
                     Require(present && file.Length > 0);
                     writer.Write(file.Length);
                     file.CopyTo(output);
+                } finally {
+                    if (removing == null && file != null) file.Dispose();
                 }
             }
             writer.Flush();
         }
-        static void Verify(string server, string binding, string expected) {
+        static void Verify(string server, string binding, string expected, List<FileStream> removing = null) {
             using (var sha = SHA256.Create())
             using (var output = new CryptoStream(Stream.Null, sha, CryptoStreamMode.Write)) {
-                Pack(server, binding, output);
+                Pack(server, binding, output, removing);
                 output.FlushFinalBlock();
                 Require(BitConverter.ToString(sha.Hash).Replace("-", "") == expected);
             }
@@ -337,6 +342,22 @@ namespace RelaxKonOS {
                 // Registration and its readback can take place after the last source read.
                 // Preserve the registered copy and any newer originals if they diverge.
                 Verify(server, binding, expected);
+            }
+        }
+        public static bool IsMember(string name) {
+            foreach (string member in Members())
+                if (String.Equals(name, member, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+        public static void RemoveOriginals(string server, string binding, string expected) {
+            // Hold every member with read and delete access, sharing only
+            // reads. Never reopen a verified path to delete its contents.
+            var files = new List<FileStream>();
+            try {
+                Verify(server, binding, expected, files);
+                foreach (var file in files) DeleteOnClose(file);
+            } finally {
+                foreach (var file in files) file.Dispose();
             }
         }
         public static void Restore(string server, string path, string binding, string expected) {
@@ -599,7 +620,7 @@ function Publish-PrivateConfiguration([string] $Path, [byte[]] $Bytes, [string] 
     }
 }
 
-function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [Func[string,bool]]$CommitSnapshot) {
+function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [Func[string,bool]]$CommitSnapshot, [string]$RemoveWithRegistration) {
     $allowed = @('S-1-5-18','S-1-5-32-544')
     if ($Mode -eq 'windowsUser') { $allowed += [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
     elseif ($Mode -ne 'windowsSystem') { throw 'Unexpected database scope.' }
@@ -616,6 +637,18 @@ function Invoke-StoppedDatabaseRecovery([string]$Root, [string]$Mode, $Record, [
             $cursor = [IO.Path]::GetDirectoryName($cursor)
         }
         $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($deployment))
+        if ($PSBoundParameters.ContainsKey('RemoveWithRegistration')) {
+            if ($null -ne $CommitSnapshot -or $RemoveWithRegistration -cnotmatch '\A[0-9A-F]{64}\z' -or
+                $Record.installed -ne $false -or $Record.mode -cne $Mode -or $Record.dataRoot -ine $Root) {
+                throw 'Invalid database removal scope.'
+            }
+            $locks.Push([RelaxKonOS.StoppedDatabases]::LockDirectory($server))
+            $locks.Push([RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord((Join-Path $Root 'install-state.json'),$RemoveWithRegistration))
+            $locks.Push([RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord((Join-Path $deployment 'appsettings.host.json'),$Record.retainedIdentitySha256))
+            $locks.Push([RelaxKonOS.StoppedDatabases]::OpenVerifiedRecord($path,$Record.purgeDatabaseSha256))
+            [RelaxKonOS.StoppedDatabases]::RemoveOriginals($server,$binding,$Record.purgeDatabaseSha256)
+            return
+        }
         if ($null -eq $CommitSnapshot -and ![IO.Directory]::Exists($server)) {
             if (![IO.File]::Exists($path)) { throw 'Missing database recovery material.' }
             [void][IO.Directory]::CreateDirectory($server)

@@ -186,6 +186,12 @@ try {
     try { Open-RetainedIdentity (Read-InstallState); throw 'Accepted unbound database copy.' }
     catch { if ($_.Exception.Message -notlike 'Missing or changed retained identity.*') { throw } }
     Write-Output 'PASS Windows missing, malformed and unbound database metadata refused.'
+    $dbFile = Join-Path $serverData 'relaxkonos.db'
+    try { Remove-PlatformEntry $dbFile $serverData; throw 'Unregistered database removed.' }
+    catch { if ($_.Exception.Message -cne 'Database member appeared during recursive cleanup.') { throw } }
+    if ([IO.File]::ReadAllText($dbFile) -cne 'retained-database') { throw 'Lost late database.' }
+    [IO.File]::Delete($dbFile)
+    Write-Output 'PASS Windows recursive cleanup refused a newly appearing database.'
     foreach ($relative in @('zz-busy', 'deployment/zz-busy')) {
         $busy = Join-Path $DataRoot $relative
         $lock = [IO.File]::Open($busy, 'CreateNew', 'Write', 'Read')

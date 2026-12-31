@@ -6693,6 +6693,8 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         $reason = $_.Exception.GetBaseException()
         $expectedFailure = if ($ExerciseLateJournalOnly) {
             $late.Created -and $reason -is [IO.InvalidDataException] -and $reason.Message -ceq 'Invalid stopped database set.'
+        } elseif ($ExercisePartialDatabaseOnly -and $reason -is [ComponentModel.Win32Exception]) {
+            $reason.NativeErrorCode -eq 32
         } else { ($reason.HResult -band 0xffff) -eq 32 }
         if (!$expectedFailure) { throw }
     } finally {

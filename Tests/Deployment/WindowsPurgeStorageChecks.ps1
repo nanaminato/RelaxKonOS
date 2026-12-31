@@ -19,7 +19,12 @@ $functions = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.F
 if ($errors.Count -or $functions.Count -ne 2) { throw 'Unexpected uninstall engine.' }
 foreach ($fn in $functions) { . ([scriptblock]::Create($fn.Extent.Text)) }
 $gate = @{ reached = $false }
-function Remove-PlatformChildren { $gate.reached = $true; throw 'Unexpected destructive step.' }
+function Remove-PlatformChildren($Target,$Keep,$SnapshotRecord,$RegistrationHash) {
+    if ($Target -ine $DataRoot -or $SnapshotRecord.purgeDatabaseSha256 -cne (Get-FileStamp $snapshot) -or
+        $RegistrationHash -cne (Get-FileStamp $statePath)) { throw 'Missing removal binding.' }
+    $gate.reached = $true
+    throw 'Unexpected destructive step.'
+}
 $KeepGuardian = $false
 $parent = [IO.Path]::GetTempPath()
 if ($Mode -eq 'windowsSystem' -and !$VolumeImage) { throw 'System check requires the disposable volume.' }
@@ -170,6 +175,43 @@ try {
     if (!$gate.reached -or $record.purgeDatabaseSha256 -cne (Get-FileStamp $snapshot) -or
         [IO.Directory]::GetFiles($DataRoot,'*.tmp').Length) { throw 'Registration retry failed.' }
     "PASS $Mode retry reached purge gate only after matching published snapshot and record"
+    if (!$VolumeImage) {
+        # Resume at the real recursive cleanup boundary in this private fixture.
+        foreach ($fn in $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                $n.Name -in @('Remove-PlatformChildren','Remove-PlatformEntry') },$false)) {
+            . ([scriptblock]::Create($fn.Extent.Text))
+        }
+        $original = [IO.File]::ReadAllBytes($db)
+        $changed = [byte[]]$original.Clone()
+        $changed[0] = $changed[0] -bxor 1
+        [IO.File]::WriteAllBytes($db, $changed)
+        $rejected = $false
+        try { Remove-PlatformChildren $DataRoot '' $record $saved }
+        catch { $rejected = $_.Exception.GetBaseException() -is [IO.InvalidDataException] }
+        if (!$rejected -or ![IO.File]::Exists($db) -or [IO.File]::ReadAllBytes($db)[0] -ne $changed[0] -or
+            (Get-FileStamp $wal) -cne $walHash -or (Get-FileStamp $snapshot) -cne $record.purgeDatabaseSha256) {
+            throw 'Late database write was not preserved at recursive removal.'
+        }
+        [IO.File]::WriteAllBytes($db, $original)
+        $lock = [IO.File]::Open($wal,'Open','Read','ReadWrite')
+        try { Assert-StorageError { Remove-PlatformChildren $DataRoot '' $record $saved } 32 }
+        finally { $lock.Dispose() }
+        if ((Get-FileStamp $db) -cne $mainHash -or (Get-FileStamp $wal) -cne $walHash) {
+            throw 'Sharing failure partially removed originals.'
+        }
+        foreach ($target in @($identityPath,$statePath,$snapshot)) {
+            $bytes = [IO.File]::ReadAllBytes($target)
+            try {
+                [IO.File]::WriteAllText($target,'replacement')
+                try { Remove-PlatformChildren $DataRoot '' $record $saved; throw 'Changed binding accepted.' }
+                catch { if ($_.Exception.GetBaseException().Message -cne 'Changed installation file.') { throw } }
+            } finally { [IO.File]::WriteAllBytes($target,$bytes) }
+        }
+        Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record -RemoveWithRegistration $saved
+        if ([IO.File]::Exists($db) -or [IO.File]::Exists($wal)) { throw 'Originals not removed.' }
+        "PASS $Mode held WAL blocked all removals, identity, record and copy rechecked before handle deletion"
+        "PASS $Mode same-length late change rejected at recursive removal without deleting any member"
+    }
     if ($BackingImage) {
         # Keep the original extents allocated so recovery must grow the disk image.
         [IO.Directory]::Move($server, (Join-Path $DataRoot 'detached-originals'))
@@ -214,7 +256,7 @@ try {
         foreach ($tmp in [IO.Directory]::GetFiles($DataRoot,'*.tmp')) {
             if ([IO.Path]::GetFileName($tmp) -cmatch '^[a-f0-9]{32}\.tmp$') { [IO.File]::Delete($tmp) }
         }
-        foreach ($file in @($statePath,$identityPath,$snapshot,$db,$wal)) { [IO.File]::Delete($file) }
+        foreach ($file in @($statePath,$identityPath,$snapshot,$db,$wal)) { if ([IO.File]::Exists($file)) { [IO.File]::Delete($file) } }
         foreach ($dir in @($server,$deployment,$DataRoot)) {
             if ([IO.Directory]::Exists($dir)) { [IO.Directory]::Delete($dir,$false) }
         }
