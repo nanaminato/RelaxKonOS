@@ -93,7 +93,10 @@ if [[ $# == 5 && ( $4 == --deployment-tablet || $4 == --deployment-volume-tablet
     set -- "$1" "$2" "$3" "${4%-tablet}-android" "$5"
 fi
 deployment_fault=
-if [[ $# == 4 && ( $4 == --deployment-mounted-uninstall || $4 == --deployment-write-failure ) ]]; then
+if [[ $# == 4 && $4 == --deployment-managed-write-failure ]]; then
+    deployment_fault=write-failure
+    set -- "$1" "$2" "$3" --deployment-split-custom-managed-uninstall
+elif [[ $# == 4 && ( $4 == --deployment-mounted-uninstall || $4 == --deployment-write-failure ) ]]; then
     deployment_fault=${4#--deployment-}
     set -- "$1" "$2" "$3" --deployment-split-uninstall
 fi

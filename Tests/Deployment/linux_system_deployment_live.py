@@ -152,11 +152,18 @@ def exercise(api, params):
         return dict(verified=True)
     if 'pending' in params:
         api(route+'receipts/'+params['pending'], expected=503)
+        api(prefix+'catalog-removal/volumes', expected=503)
         return dict(blocked=True)
     if 'plan' in params:
         api(path, expected=404)
         receipt = api(route+'receipts/'+params['plan'])
         assert receipt['applicationId'] == aid and receipt['planId'] == params['plan']
+        if 'retained_volume' in params:
+            row, = api(prefix+'catalog-removal/volumes')
+            assert row['applicationId'] == aid and row['instanceRemovalPlanId'] == receipt['planId']
+            assert row['key'] == 'content' and row['name'] == params['retained_volume']
+            assert row['retiredAt'] == receipt['committedAt'] and row.get('lastAttempt') is None
+            return dict(receipt=receipt, volume=row)
         if batch:
             for kind in ('bookmarks', 'history'):
                 browser = 'browser/'+kind
@@ -241,8 +248,10 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     inputs = data/'server/retained-inputs' if separate else root
     mounted = Path('/opt/test-deployment-mounted-uninstall').is_file()
     write_failure = Path('/opt/test-deployment-write-failure').is_file()
-    if mounted or write_failure:
-        assert separate and not custom and not batch and not managed
+    if mounted:
+        assert separate and not custom and not batch and not managed and not write_failure
+    if write_failure:
+        assert separate and not batch and custom == managed
     if separate:
         owner = Path(f'/proc/{pid("server")}').stat()
         assert owner.st_uid > 0
@@ -297,6 +306,8 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
     with marker.open('xb') as stream:
         stream.write(content)
     def verify_database():
+        assert not docker('ps', '-aq') and docker('volume', 'ls', '-q') == volume
+        assert marker.read_bytes() == content
         database = location/'marker.db'
         assert database.is_file() and not database.is_symlink()
         connection = sqlite3.connect(database.as_uri()+'?mode=ro&immutable=1', uri=True)
@@ -494,9 +505,17 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         assert (root/'catalog.json').read_bytes() == decision and secret_file.read_bytes() == encrypted
         assert operations.read_bytes() == saved.read_bytes() == initial and os.path.samestat(original, saved.stat())
         saved.replace(operations)
-        print('PASS replacement operation ledger withheld receipt with HTTP 503 and preserved original ciphertext', flush=True)
+        if managed:
+            verify_database()
+            assert all((default/k).read_bytes() == v for k, v in copies.items())
+        print('PASS replacement operation ledger withheld receipt and volume list with HTTP 503 and preserved original ciphertext', flush=True)
         restart()
-        assert session(aid=aid, plan=plan) == {'recovered': True}
+        if managed:
+            recovered = session(aid=aid, plan=plan, retained_volume=volume)
+            verify_database()
+            print('PASS recovered database marker, volume ownership and retirement receipt without a volume deletion attempt', flush=True)
+        else:
+            assert session(aid=aid, plan=plan) == {'recovered': True}
         assert operations.read_bytes() == initial and os.path.samestat(original, operations.stat())
         assert not json.loads((root/'catalog.json').read_bytes()).get('secretPublication')
         assert not json.loads(secret_file.read_bytes())['entries']
@@ -528,7 +547,12 @@ def verify(program, data, identity, pid, remove, install, receive_approval, conf
         configure_storage()
         restart()
         detach_storage()
-    assert session(aid=aid, plan=plan, browser_plans=browser_plans) == {'recovered': True}
+    if managed and write_failure:
+        assert session(aid=aid, plan=plan, retained_volume=volume) == recovered
+        assert operations.read_bytes() == initial and os.path.samestat(original, operations.stat())
+        print('PASS identical managed receipt and volume record after reinstall, original operation inode and bytes intact', flush=True)
+    else:
+        assert session(aid=aid, plan=plan, browser_plans=browser_plans) == {'recovered': True}
     if batch:
         print('PASS combined stage six order and three scoped receipts for bookmarks, history and retained deployment after reinstall', flush=True)
     if separate:
