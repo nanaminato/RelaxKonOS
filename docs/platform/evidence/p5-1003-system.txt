@@ -1,0 +1,13 @@
+PASS service account committed only to WAL and spilled uncommitted changes to the audit database
+PASS approved removal lost only the two nonempty journals and preserved matching database files uplan-b8cd76c6ebff4f248782d5be3829c2ef
+PASS replacement journal blocked both writes, reinstall recovered committed WAL row and rolled back all 180 audit rows
+PASS LinuxSystem fsync EIO after server directory removal, original identity and private recovery stream retained uplan-f0e5bd53faeb4d3eaf52bf5133901c89
+PASS LinuxSystem second reinstall recovered three database files, verified event and audit rows and service startup
+PASS LinuxSystem late event journal stopped purge and reinstall with original databases and snapshot intact uplan-24af16e3964f433db48e9c8780a969ed
+PASS LinuxSystem third reinstall retained identity, committed event and 180 audit rows after resolving conflict
+PASS LinuxSystem stage exit before replace left no orphan snapshot, original databases and identity reinstalled uplan-fe882c1473d045a19e875275e86cfbe4
+PASS LinuxSystem stage exit before link left no orphan snapshot, original databases and identity reinstalled uplan-5ce678a8c087420eb99960b41fe5abe7
+PASS LinuxSystem busy event transaction stopped purge, commit survived reinstall uplan-a202261a8fa94348bec6f0670ae20f64
+PASS LinuxSystem SQLITE_BUSY on all three databases at rm, identity and committed rows reinstalled uplan-dc98658ac5e948a79fe4a24f03558f35
+PASS system uninstall uplan-a36d1329ec714375af95233e2fcd189f steps 6 keep False purge True
+PASS LinuxSystem journal recovery and fresh purge

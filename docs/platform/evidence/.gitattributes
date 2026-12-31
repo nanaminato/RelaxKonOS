@@ -1441,3 +1441,7 @@ p4-1002-windows.txt -text whitespace=cr-at-eol
 p4-1002-linux.txt -text whitespace=cr-at-eol
 p4-1002-expiry.txt -text whitespace=cr-at-eol
 p4-1002-tablet.txt -text whitespace=cr-at-eol
+p5-1003-system-checks.txt -text whitespace=cr-at-eol
+p5-1003-user-checks.txt -text whitespace=cr-at-eol
+p5-1003-system.txt -text whitespace=cr-at-eol
+p5-1003-personal.txt -text whitespace=cr-at-eol
