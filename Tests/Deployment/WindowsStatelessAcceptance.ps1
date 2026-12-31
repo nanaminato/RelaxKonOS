@@ -25,6 +25,7 @@ param(
     [switch] $InboundDraft,
     [switch] $InboundRetirement,
     [switch] $RetirementHandoff,
+    [switch] $ExerciseCertificateExpiryOnly,
     [switch] $ExerciseCertificateUninstallOnly,
     [switch] $ExerciseCertificateDesktopOnly,
     [switch] $ExerciseCertificateAndroidOnly,
@@ -97,7 +98,7 @@ if ($inboundKinds.Count -gt 1 -or ($inboundKinds.Count -and
 $deferredRetirement = $ExerciseRetirementUninstallOnly -or $RetirementHandoff
 $inboundExercise = $ExerciseRetirementUninstallOnly -or $ExerciseInboundRuntimeOnly -or $ExerciseInboundUninstallOnly -or $ExerciseInboundDesktopOnly -or $ExerciseInboundAndroidOnly
 $remoteCertificate = $ExerciseCertificateAndroidOnly -or $ExerciseCertificateRemoteBatchOnly
-$certificateExercise = $inboundExercise -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $remoteCertificate
+$certificateExercise = $inboundExercise -or $ExerciseCertificateExpiryOnly -or $ExerciseCertificateUninstallOnly -or $ExerciseCertificateDesktopOnly -or $remoteCertificate
 $desktopRecords = $ExerciseNginxDesktopOnly -or $ExerciseInboundDesktopOnly -or $ExerciseCertificateDesktopOnly -or $ExerciseComposeDesktopOnly -or $browserDesktop -or $ExerciseBackupDesktopOnly -or $ExerciseProxyDesktopOnly -or $ExerciseTunnelDesktopOnly
 $nginxBookmark = $ExerciseNginxBookmarkOnly -or $ExerciseNginxBookmarkConflictOnly
 $nginxClient = $ExerciseNginxDesktopOnly -or $ExerciseNginxAndroidOnly
@@ -248,6 +249,10 @@ function Assert-Health {
         } finally { $http.Dispose() }
     } elseif ((Invoke-RestMethod -Uri "http://127.0.0.1:$port/healthz" -TimeoutSec 10).status -ne 'healthy') { throw 'Health failed.' }
     foreach ($service in $services) {
+        if ($ExerciseCertificateExpiryOnly -and $service -eq 'RelaxKonOSGuardian') {
+            if (Get-Service $service -ErrorAction SilentlyContinue) { throw 'Guardian should not supervise the offline exercise.' }
+            continue
+        }
         if ((Get-Service -Name $service).Status -ne 'Running') { throw "Not running $service" }
     }
     if ($personal -and -not (Test-PersonalStartup)) { throw 'Missing startup registration.' }
@@ -325,6 +330,7 @@ function Install-Candidate {
     $tls = if ($useHttps) { 'self-signed' } else { 'none' }
     # The app validates the IP SAN even after reviewing the self-signed leaf.
     $identities = if ($ExerciseGitStorageOnly -or $TabletRecords -or $ExerciseNginxAndroidOnly -or $ExerciseInboundAndroidOnly -or $ExerciseBookmarkUninstallOnly -or $personalRecords) { @{SelfSignedIdentities='localhost,127.0.0.1'} } else { @{} }
+    if ($ExerciseCertificateExpiryOnly) { $identities.GuardianEnabled = 'false' }
     & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode $tls @identities
     if ($useHttps) {
         $config = Join-Path $program ('versions\' + (Read-Record).version + '\server\appsettings.host.json')
@@ -337,6 +343,10 @@ function Install-Candidate {
     Assert-Health
     if (-not $personal) {
         Assert-SubscriptionPermissions (Join-Path $program ('versions\' + (Read-Record).version + '\server')) $data
+        if ($ExerciseCertificateExpiryOnly) {
+            if ((Read-Record).guardianEnabled -ne $false) { throw 'Expected an unsupervised Core.' }
+            return
+        }
         $agentJournal = Join-Path $data 'guardian\workload-events.db'
         $coreJournal = Join-Path $data 'server\event-alerts.db'
         $until = [DateTime]::UtcNow.AddSeconds(30)
@@ -4973,6 +4983,94 @@ function Test-InboundCredentialUninstall {
     Write-Output 'PASS WindowsSystem disposed isolated inbound fixtures and performed a fresh clean uninstall'
 }
 
+function Test-CertificateExpiry {
+    $serverRoot = Join-Path $program ('versions\' + (Read-Record).version + '\server')
+    $schedule = Join-Path $data 'server\certificate-renewal-runs.json'
+    $policy = Join-Path $serverRoot 'appsettings.renewal.json'
+    $saved = [IO.File]::ReadAllBytes($policy)
+    $worker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'"
+    if ($worker.State -ne 'Running' -or $worker.StartName -ne 'NT AUTHORITY\LocalService' -or
+        (Test-Path -LiteralPath $schedule)) { throw 'Expected a fresh system renewal service.' }
+    $workerProcess = Get-Process -Id $worker.ProcessId
+    $url = "https://127.0.0.1:$port/api/v1.0/"
+    $route = 'event-alerts/events?type=certificate.expiring_soon'
+    Assert-TestListener
+    $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+    try {
+        $null = Connect-CertificateFixture $credential
+        Grant-Access CertificateCreateSelfSigned 'certificates/self-signed'
+        $issued = Invoke-CertificateFixtureRequest POST 'certificates/self-signed' @{domains=@('localhost');validityDays=45} 202 ([guid]::NewGuid())
+        Wait-CertificateFixtureOperation $issued.certificateId $issued.operationId
+        $leafId = [guid]$issued.certificateId
+        if ((Invoke-CertificateFixtureRequest GET $route).items.Count) { throw 'Unexpected initial warning.' }
+    } finally { $http.Dispose() }
+    Stop-Service RelaxKonOSServer
+    if (Test-Path -LiteralPath $schedule) { throw 'Core scanned before the offline exercise.' }
+    Write-Output 'PASS WindowsSystem 45-day leaf issued via pinned HTTPS, no alert under Core 30-day policy'
+    try {
+        # The dedicated worker reopens its restricted settings for every pass.
+        $settings = [IO.File]::ReadAllText($policy) | ConvertFrom-Json -AsHashtable
+        if ($settings.Jwt -or $settings.Observability -or !$settings.Certificate) { throw 'Unexpected worker settings.' }
+        $settings.Certificate['RenewalFallbackDays'] = 60
+        [IO.File]::WriteAllText($policy, ($settings | ConvertTo-Json -Depth 20))
+        $until = [DateTime]::UtcNow.AddMinutes(17)
+        do {
+            Start-Sleep -Seconds 3
+            if ($workerProcess.HasExited -or (Get-Service RelaxKonOSServer).Status -ne 'Stopped') { throw 'Offline ownership changed.' }
+            if (Test-Path -LiteralPath $schedule) {
+                $rows = @([IO.File]::ReadAllText($schedule) | ConvertFrom-Json)
+                if ($rows.Count -ne 1 -or $rows[0].ExecutorId -cne 'certificate.offline') { throw 'Wrong scan owner.' }
+                if ($rows[0].CompletedAt) { break }
+            }
+            if ([DateTime]::UtcNow -ge $until) { throw 'Offline scan did not complete.' }
+        } while ($true)
+        $sample = $rows[0].OfflineExpiry
+        if (!$sample.At -or $sample.Warning.Count -ne 1 -or [guid]$sample.Warning[0] -ne $leafId -or
+            $sample.Expired.Count -or $rows[0].Operations.Count) { throw 'Unexpected offline certificate sample.' }
+        $stamp = (Get-FileHash -LiteralPath $schedule).Hash
+        Write-Output 'PASS WindowsSystem LocalService recorded one expiry warning before renewal with Core stopped'
+    } finally { [IO.File]::WriteAllBytes($policy, $saved) }
+    foreach ($round in 1,2) {
+        Start-Service RelaxKonOSServer
+        $until = [DateTime]::UtcNow.AddSeconds(60)
+        do {
+            try { Assert-Health; break }
+            catch { if ([DateTime]::UtcNow -ge $until) { throw }; Start-Sleep -Milliseconds 500 }
+        } while ($true)
+        Assert-TestListener
+        $http = [CertificateFixtureClient]::Open($url,$script:certificatePin)
+        try {
+            $null = Connect-CertificateFixture $credential
+            do {
+                $events = (Invoke-CertificateFixtureRequest GET $route).items
+                if ($events.Count -ge 2) { break }
+                if ([DateTime]::UtcNow -ge $until) { throw 'Missing replay.' }
+                Start-Sleep -Milliseconds 300
+            } while ($true)
+            $alerts = @((Invoke-CertificateFixtureRequest GET 'event-alerts/alerts').items | Where-Object type -eq 'certificate.expiring_soon')
+            if ($events.Count -ne 2 -or $events[1].problemCode -cne 'certificate.expiring_soon' -or
+                [guid]$events[1].correlationId -ne [guid]$rows[0].Id -or $events[0].problemCode -cne 'certificate.expiry_cleared' -or
+                $alerts.Count -ne 1 -or $alerts[0].status -ne 'resolved' -or $alerts[0].occurrenceCount -ne 1 -or
+                [guid]$alerts[0].remediationTarget.resourceId -ne $leafId -or $workerProcess.HasExited -or
+                (Get-FileHash -LiteralPath $schedule).Hash -cne $stamp) { throw 'Unexpected alert or changed offline scan.' }
+            Write-Output "PASS WindowsSystem Core start $round, matched offline scan and leaf, one warning and one recovery"
+            if ($round -eq 2) {
+                $leaf = "certificates/$leafId"
+                $revision = (Invoke-CertificateFixtureRequest GET $leaf).deletionReview.revision
+                Grant-Access CertificateDelete "$leaf/delete/$revision"
+                $job = Invoke-CertificateFixtureRequest DELETE $leaf @{confirmed=$true;expectedRevision=$revision} 202 ([guid]::NewGuid())
+                Wait-CertificateFixtureOperation $leafId $job.operationId
+            }
+        } finally { $http.Dispose() }
+        if ($round -eq 1) { Stop-Service RelaxKonOSServer }
+    }
+    & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData
+    Assert-Removed
+    if (Test-Path -LiteralPath $data) { throw 'Unexpected retained installation.' }
+    Remove-Item -LiteralPath $outside
+    Write-Output 'PASS WindowsSystem reviewed leaf removed, software and test data purged'
+}
+
 function Test-CertificateUninstall {
     $batch = $ExerciseCertificateUninstallOnly -or $ExerciseCertificateRemoteBatchOnly
     function New-Offer($leaf, $after) {
@@ -5413,7 +5511,8 @@ if ($exerciseRecords) {
         }
         if ($certificateExercise) {
             if (!$personalCertificate) { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $account }
-            if ($inboundExercise) { Test-InboundCredentialUninstall }
+            if ($ExerciseCertificateExpiryOnly) { Test-CertificateExpiry }
+            elseif ($inboundExercise) { Test-InboundCredentialUninstall }
             else { Test-CertificateUninstall }
             return
         }
