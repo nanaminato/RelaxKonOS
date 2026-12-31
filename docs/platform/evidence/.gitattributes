@@ -1330,3 +1330,6 @@ p2-970-fault-ula.txt -text whitespace=cr-at-eol
 p2-971-peer.txt -text whitespace=cr-at-eol
 p2-971-ipv6.txt -text whitespace=cr-at-eol
 p2-971-retry.txt -text whitespace=cr-at-eol
+p1-972-live3.txt -text whitespace=cr-at-eol
+p1-972-clean.txt -text whitespace=cr-at-eol
+p5-973-coordinator.txt -text whitespace=cr-at-eol

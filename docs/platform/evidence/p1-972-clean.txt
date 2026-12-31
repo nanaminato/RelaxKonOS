@@ -1,0 +1,1 @@
+PASS Windows test services, applications, data, Nginx and private staging absent

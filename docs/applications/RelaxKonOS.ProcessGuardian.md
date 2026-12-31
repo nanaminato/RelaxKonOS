@@ -311,6 +311,8 @@ sudo systemd-run --quiet --wait --pipe --collect --property=Delegate=yes \
 
 默认示例用 `--guardian-stream` 安装系统版 Server 和独立 Guardian。将该选项替换为 `--guardian-stream-user` 可复验个人版。个人版由 UID 1100 的普通用户安装，通过 `configure --network lan` 在隔离网络内开启监听，核对 Core 和 Agent 的属主、可执行文件、启动时间及 Agent 管道的对端身份。两个模式均生成一次性 PAM 账号口令，经标准输入交给普通用户运行的桌面客户端。HTTP 仅用于无默认路由的两端测试网络，测试网卡为 `rkcore` 与 `rkpeer`。检查断线前后连接、任务日志、两次独立登录与单一会话撤销，核对失效会话的窗口重新订阅被拒绝后清空暂停日志，随后删除任务并清空卸载。系统版核对阶段回执，个人版核对启动器退出结果、两个进程及安装和状态目录均已移除。脚本清理临时系统，客户端归档由调用方保管。
 
+Windows 系统版在空白虚拟机上用 PowerShell 7 运行 [WindowsStatelessAcceptance.ps1](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，指定 `-Mode windowsSystem -Bundle <解包目录> -ConfirmMachineChanges -ExerciseGuardianStream`。先将 RelaxKonOS.WindowPreviews.Tests 的 win-x64 自包含发布文件放在脚本旁的 `desktop` 子目录。测试使用回环管理接口和临时普通账号，在两个独立登录中订阅同一作业。首个登录被服务端撤销后，第二个仍应收到新标记，原登录不能再订阅或保留暂停的历史日志。脚本会卸载该次安装并删除测试数据。范围及输出见[第 774 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#guardian-windows-774)。
+
 桌面端按 Ctrl+F 查找任务，空格分隔的关键词可分别匹配任务名、ID、PID、运行账户、程序路径和工作目录。按 ↓ 进入首个匹配项，Esc 清空筛选。刷新沿用当前关键词。
 
 桌面端任务列表优先展示名称、操作、状态和 PID。点击名称旁的“…”或按 Shift+F10 打开任务菜单，先显示日志和编辑入口，再列出运行控制，删除单独分组。Esc 返回操作按钮。只读用户可以查看日志。运行账户与文件访问说明可在新建按钮的提示中查看。

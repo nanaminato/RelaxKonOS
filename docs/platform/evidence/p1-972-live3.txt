@@ -1,0 +1,11 @@
+PASS Guardian captured first workload marker
+PASS Guardian REST rejected revoked session with HTTP 401
+PASS second Windows session received the next push for the same workload
+PASS server terminated first stream without client cancellation or delivery of the new marker
+PASS Guardian SignalR refused revoked login with HTTP 401
+PASS Guardian log window cleared paused history on refused resubscription
+PASS WindowsSystem original Core and Guardian processes survived single-session logout
+PASS platform.data purge receipt
+PASS WindowsSystem Guardian stream fixture purged
+PASS removed temporary Windows account and profile
+PASS services, program and data absent
