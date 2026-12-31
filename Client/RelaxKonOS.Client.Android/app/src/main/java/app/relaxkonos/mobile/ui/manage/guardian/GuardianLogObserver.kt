@@ -38,28 +38,36 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
                 delay(wait); if (!current()) return@launch
                 var disconnected = CompletableDeferred<Unit>()
                 var connection: GuardianLogConnection? = null
-                var snapshots = 0
                 try {
                     if (auth.connectionToken() !is ApiResult.Success) error("Guardian authentication unavailable")
                     val result = auth.authenticated { url, token ->
                         if (!current() || url != active.effectiveBaseUrl) throw CancellationException("Guardian owner changed")
                         val candidateClosed = CompletableDeferred<Unit>()
                         disconnected = candidateClosed
+                        var snapshots = 0
                         var callbackConnection: GuardianLogConnection? = null
+                        fun receiving() = current() && !candidateClosed.isCompleted &&
+                            callbackConnection != null && transport === callbackConnection
                         val candidate = factory.create(url, token, { logs -> scope.launch {
-                            if (current() && transport === callbackConnection) {
+                            if (receiving()) {
                                 snapshots++
                                 runCatching { boundedGuardianLogs(logs) }.onSuccess { (values, clipped) ->
                                     mutable.value = GuardianLogState(GuardianLogPhase.Live, values, clipped, id)
                                 }.onFailure { mutable.update { it.copy(phase = GuardianLogPhase.Failed) }; candidateClosed.complete(Unit) }
                             }
-                        } }, { scope.launch { if (current() && transport === callbackConnection) candidateClosed.complete(Unit) } })
+                        } }, {
+                            // Complete only this attempt, even if the UI thread is still
+                            // awaiting connect or Subscribe when SignalR reports closure.
+                            candidateClosed.complete(Unit)
+                        })
                         callbackConnection = candidate; connection = candidate; transport = candidate
                         try {
                             candidate.connect()
+                            if (!current()) throw CancellationException("Guardian owner changed")
+                            if (candidateClosed.isCompleted) return@authenticated ApiResult.Success(Unit)
                             val revision = snapshots
                             val initial = candidate.subscribe(id)
-                            if (current() && snapshots == revision) {
+                            if (receiving() && snapshots == revision) {
                                 val (values, clipped) = boundedGuardianLogs(initial)
                                 mutable.value = GuardianLogState(GuardianLogPhase.Live, values, clipped, id)
                             }

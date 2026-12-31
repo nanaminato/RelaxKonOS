@@ -15,9 +15,10 @@ import org.junit.Test
 class GuardianLogObserverTest {
     private class Connection(val snapshot: (List<GuardianLog>) -> Unit, val closed: () -> Unit) : GuardianLogConnection {
         var failure: Exception? = null; var pending: CompletableDeferred<Unit>? = null
+        var subscribing: CompletableDeferred<Unit>? = null
         var id: String? = null; var stops = 0
         override suspend fun connect() { failure?.let { throw it }; pending?.await() }
-        override suspend fun subscribe(id: String): List<GuardianLog> { this.id = id; return listOf(log("initial")) }
+        override suspend fun subscribe(id: String): List<GuardianLog> { this.id = id; subscribing?.await(); return listOf(log("initial")) }
         override suspend fun disconnect() { stops++ }
     }
     private val gateway = FakeGateway(); private val auth = AuthSession(gateway)
@@ -74,6 +75,58 @@ class GuardianLogObserverTest {
         assertEquals(1, refreshes); assertEquals(2, connections.size); assertEquals(GuardianLogPhase.Live, observer.state.value.phase)
         connections[0].snapshot(listOf(log("old token"))); connections[0].closed(); runCurrent()
         assertEquals(listOf(log("initial")), observer.state.value.logs)
+        observer.stop(); runCurrent()
+    }
+    @Test fun `closed transport never subscribes after a late connect result`() = runTest {
+        val owner = login(); val connections = mutableListOf<Connection>()
+        val gate = CompletableDeferred<Unit>()
+        val observer = observer(this, connections) { connection, index -> if (index == 0) connection.pending = gate }
+        observer.observe(owner, "job"); runCurrent()
+        val stale = connections.single()
+        stale.closed(); gate.complete(Unit); runCurrent()
+        assertNull(stale.id); assertEquals(1, stale.stops)
+        assertTrue(observer.state.value.logs.isEmpty())
+        advanceTimeBy(1000); runCurrent()
+        assertEquals("job", connections[1].id)
+        observer.stop(); runCurrent()
+    }
+    @Test fun `close during subscription rejects late pushes and the late initial response`() = runTest {
+        val owner = login(); val connections = mutableListOf<Connection>()
+        val gate = CompletableDeferred<Unit>()
+        val observer = observer(this, connections) { connection, index -> if (index == 0) connection.subscribing = gate }
+        observer.observe(owner, "job"); runCurrent()
+        val stale = connections.single()
+        assertEquals("job", stale.id)
+        stale.closed(); stale.snapshot(listOf(log("stale"))); gate.complete(Unit); runCurrent()
+        assertEquals(GuardianLogPhase.Connecting, observer.state.value.phase)
+        assertTrue(observer.state.value.logs.isEmpty())
+        advanceTimeBy(1000); runCurrent()
+        assertEquals(listOf(log("initial")), observer.state.value.logs)
+        assertEquals(1, stale.stops)
+        observer.stop(); runCurrent()
+    }
+    @Test fun `closed resubscription cannot replace the last valid snapshot with its initial response`() = runTest {
+        val owner = login(); val connections = mutableListOf<Connection>()
+        val gate = CompletableDeferred<Unit>()
+        val observer = observer(this, connections) { connection, index -> if (index == 1) connection.subscribing = gate }
+        observer.observe(owner, "job"); runCurrent()
+        connections.single().snapshot(listOf(log("last valid"))); runCurrent()
+        connections.single().closed(); runCurrent()
+        advanceTimeBy(1000); runCurrent()
+        assertEquals("job", connections[1].id)
+        connections[1].closed(); gate.complete(Unit); runCurrent()
+        assertEquals(listOf(log("last valid")), observer.state.value.logs)
+        assertEquals(GuardianLogPhase.Connecting, observer.state.value.phase)
+        observer.stop(); runCurrent()
+    }
+    @Test fun `snapshot while subscribing wins over a delayed initial response`() = runTest {
+        val owner = login(); val connections = mutableListOf<Connection>()
+        val gate = CompletableDeferred<Unit>()
+        val observer = observer(this, connections) { connection, _ -> connection.subscribing = gate }
+        observer.observe(owner, "job"); runCurrent()
+        connections.single().snapshot(listOf(log("new"))); runCurrent()
+        gate.complete(Unit); runCurrent()
+        assertEquals(listOf(log("new")), observer.state.value.logs)
         observer.stop(); runCurrent()
     }
     @Test fun `leaving during connect cancels pending work and closes the partial connection`() = runTest {
