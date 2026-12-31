@@ -279,7 +279,20 @@ Docker 引擎与镜像源变更确认须绑定原登录、事实和动作；`Doc
 - `deployments.BackupRecoveryFlowTest#isolatedDocumentPickerValidatesRegistrationBeforeDescriptorRestore` 检查同名应用 ID 已登记时禁用恢复，移除模拟登记后重新选择，核对定义文件、应用 ID、幂等键与刷新次数。
 - `proxy.ProxyTaskFlowTest#isolatedDocumentPickerRestoresSubscriptionOnlyAfterNewLink` 检查上限大小的文件、空链接禁用、HTTP 链接拒绝和 HTTPS 链接确认，核对请求字节，禁止自动刷新订阅或激活。
 
-这组测试使用模拟宿主和合成数据，通过真实系统选择器将文件保存为随机名称。测试后销毁一次性模拟器。实体设备、真实密文、接收端密钥与跨宿主恢复须另行验证。
+这三项使用模拟宿主和合成数据，通过真实系统选择器将文件保存为随机名称。测试后销毁一次性模拟器。
+
+### Guardian 加密定义与双 Agent
+
+在 Windows 上使用上述隔离包和另一台下载目录为空的一次性 API 35 模拟器。从仓库根目录运行以下命令，`$serial` 和 `$avd` 分别为该模拟器的 ADB 序列号和 AVD 名称。
+
+```powershell
+dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Debug
+python Tests/Server/guardian_picker_review.py $serial $avd Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0
+```
+
+驱动核对模拟器身份后，通过应用私有目录交接一次性测试授权。宿主仅监听回环地址，模拟器通过 `10.0.2.2` 访问。测试登录、初始任务列表和详情使用模拟数据。导出、恢复、恢复后查询使用实际网关和 Guardian 端点。源 Agent 和空白目标 Agent 共享测试宿主身份、账号绑定及临时外部密钥。密钥只保留在 Windows 测试宿主。
+
+核对 DocumentsUI 保存的密文经重选后逐字节一致，先取消再重选确认。源端只导出一次，目标端只恢复一次。核对完整定义、工作负载 ID、停止状态、无进程、无重启且未启用自启动。测试后销毁模拟器。该流程不覆盖实体设备、真实登录和异机密钥交接。
 
 ## Guardian 操作确认
 

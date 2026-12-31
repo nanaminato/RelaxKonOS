@@ -43,9 +43,11 @@ class GuardianCancellationFlowTest {
     private val deletions = mutableListOf<String>()
     private val workload = GuardianWorkload("job", "Job", "running", "running", 10, 0, null, 0,
         "/bin/job", "/tmp", false, "review", null, null)
-    private val payload = ByteArray(12_347) { (it * 31).toByte() }
+    private var payload = ByteArray(12_347) { (it * 31).toByte() }
     private val restores = mutableListOf<ByteArray>()
-    private val restored = workload.copy(id = "restored", name = "Restored", desiredState = "stopped",
+    private class AgentPair(val id: String, val source: String, val target: String, val token: String)
+    private var agents: AgentPair? = null
+    private var restored = workload.copy(id = "restored", name = "Restored", desiredState = "stopped",
         actualState = "stopped", processId = null, enabledOnBoot = false)
     private val visible = mutableStateOf(true)
     private val compact = mutableStateOf(false)
@@ -79,10 +81,27 @@ class GuardianCancellationFlowTest {
                 else ApiResult.Success(if (restores.isEmpty()) rows else rows + restored)
             override suspend fun guardianBackup(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
                 check(id == workload.id)
+                agents?.let { pair ->
+                    val response = app.container.gateway.guardianBackup(pair.source, pair.token, pair.id)
+                    if (response is ApiResult.Success) payload = response.value.copyOf()
+                    return response
+                }
                 return ApiResult.Success(payload.copyOf())
             }
             override suspend fun guardianRestore(serverUrl: String, accessToken: String, data: ByteArray): ApiResult<String> {
                 restores.add(data.copyOf())
+                agents?.let { pair ->
+                    val live = app.container.gateway
+                    check(data.contentEquals(payload))
+                    val result = live.guardianRestore(pair.target, pair.token, data)
+                    check(result is ApiResult.Success && result.value == pair.id)
+                    val rows = live.guardianWorkloads(pair.target, pair.token) as ApiResult.Success
+                    val row = rows.value.single()
+                    check(row.id == pair.id && row.actualState.equals("stopped", true) &&
+                        row.desiredState.equals("stopped", true) && row.processId == null && !row.enabledOnBoot)
+                    restored = row
+                    return result
+                }
                 return ApiResult.Success(restored.id)
             }
             override suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String): ApiResult<List<GuardianLog>> = ApiResult.Success(emptyList())
@@ -137,7 +156,24 @@ class GuardianCancellationFlowTest {
     }
 
     @Test fun isolatedDocumentPickerRoundTripRequiresExplicitRestore() {
+        pickerRoundTrip(IsolatedDocumentPicker())
+    }
+
+    @Test fun encryptedDocumentPickerRestoresToFreshAgent() {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("guardianAgents") == "true")
         val picker = IsolatedDocumentPicker()
+        val input = java.io.File(context.filesDir, "guardian-picker")
+        val parts = input.readText().trim().split(' ')
+        check(input.delete() && parts.size == 4)
+        val (id, source, target, grant) = parts
+        require(java.util.UUID.fromString(id).toString() == id && grant.matches(Regex("[0-9a-f]{32}")))
+        require(source != target && listOf(source, target).all { it.toInt() in 1024..65535 })
+        agents = AgentPair(id, "http://10.0.2.2:$source", "http://10.0.2.2:$target", "review-$grant")
+        pickerRoundTrip(picker)
+        check(restored.id == id)
+    }
+
+    private fun pickerRoundTrip(picker: IsolatedDocumentPicker) {
         show(withWorkload = true)
         rule.onNodeWithText("Job").performClick()
         rule.waitUntil(5_000) { model.state.value.definition?.id == "job" && !model.state.value.loading }
@@ -146,7 +182,12 @@ class GuardianCancellationFlowTest {
         rule.onNodeWithContentDescription(text(R.string.common_back)).performClick()
         rule.waitUntil(5_000) { model.canTransfer(owner) }
         fun selectFile() {
-            rule.onNodeWithText(text(R.string.guardian_transfer_import)).assertIsEnabled().performClick()
+            // The model can be ready one frame before the button recomposes.
+            val button = hasText(text(R.string.guardian_transfer_import)) and isEnabled() and !hasAnyAncestor(isDialog())
+            rule.waitUntil(5_000) {
+                model.canTransfer(owner) && rule.onAllNodes(button).fetchSemanticsNodes().size == 1
+            }
+            rule.onNode(button).assertIsEnabled().performClick()
             picker.open("rkguardian")
             rule.waitUntil(5_000) {
                 rule.onAllNodesWithText(text(R.string.guardian_transfer_import_title)).fetchSemanticsNodes().isNotEmpty()

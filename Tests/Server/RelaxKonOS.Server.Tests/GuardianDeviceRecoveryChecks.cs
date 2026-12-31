@@ -19,11 +19,14 @@ internal static class GuardianDeviceRecoveryChecks
     public static async Task RunAsync(string executable, string[] addresses)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        var device = addresses.Length == 2;
-        if (addresses.Length != 0 && (!device || addresses[0] == addresses[1]))
+        var emulator = addresses is ["--emulator-picker"];
+        if (emulator && (!Console.IsInputRedirected || !Console.IsOutputRedirected))
+            throw new ArgumentException("Use the isolated picker test driver.");
+        var device = addresses.Length == 2 || emulator;
+        if (!emulator && addresses.Length != 0 && (!device || addresses[0] == addresses[1]))
             throw new ArgumentException("Supply separate host and tablet addresses.");
-        var listen = device ? SubscriptionRecoveryChecks.PrivateAddress(addresses[0]) : IPAddress.Loopback;
-        var peer = device ? SubscriptionRecoveryChecks.PrivateAddress(addresses[1]) : IPAddress.Loopback;
+        var listen = device && !emulator ? SubscriptionRecoveryChecks.PrivateAddress(addresses[0]) : IPAddress.Loopback;
+        var peer = device && !emulator ? SubscriptionRecoveryChecks.PrivateAddress(addresses[1]) : IPAddress.Loopback;
         using var current = WindowsIdentity.GetCurrent();
         var owner = current.Name;
         var sid = current.User!.Value;
@@ -54,7 +57,7 @@ internal static class GuardianDeviceRecoveryChecks
             {
                 Console.WriteLine($"READY {id} {from.Port} {to.Port} {review}");
                 var command = await Task.Run(Console.ReadLine).WaitAsync(ct);
-                if (command == null) return;
+                if (command == null) throw new EndOfStreamException("Recovery test interrupted.");
                 if (command != "DONE") throw new InvalidOperationException("Interrupted.");
             }
             else
