@@ -1,0 +1,31 @@
+PASS Android tablet isolated review :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+JUnit XML suites=269 tests=2183 skipped=0 failures=0 errors=0
+PASS app.relaxkonos.mobile.data.ElevationCoordinatorTest tests=6
+PASS cancellationAfterSupplyWipesUndeliveredAnswer
+PASS identicalRetryRejectsStaleAnswerAndCancel
+PASS callerCancellationWithdrawsPrompt
+PASS concurrentRequestCannotReplaceDialog
+PASS logoutWinsBeforeSessionCollectorRuns
+PASS newLoginDoesNotWaitForCollectorOrInheritOldPrompt
+PASS app.relaxkonos.mobile.data.ElevationRepositoryTest tests=20
+PASS late host grant cannot retry with a different token or change defaults
+PASS grant endpoint can renew once and accept a reply to its new attempt
+PASS a rejection that is not about the credential still discards it
+PASS a transport failure keeps the stored administrator password
+PASS a cancelled prompt contacts nobody and keeps the stored credential
+PASS elevation required retries the same call exactly once after a grant
+PASS late automatic grant is not carried to the refreshed login token
+PASS two protected targets always reach the server with their exact capability and target
+PASS a 401 on the authorized retry cannot replay a write under a new token
+PASS username is remembered only after host or path grant succeeds
+PASS the account the user typed is the one that is submitted
+PASS a second elevation-required is returned without another attempt
+PASS the password is zeroed once the request has been sent
+PASS path elevation retries the file call once
+PASS administrator process mode never prompts for credentials
+PASS any server rejection discards the stored administrator password
+PASS late file grant cannot retry with a different token
+PASS standard process user is prompted only after password required
+PASS file elevation uses the file entry point and the granted path
+PASS a rejection discards only the account that was tried
+PASS app.relaxkonos.mobile.data.InstallationRepositoryTest tests=37
