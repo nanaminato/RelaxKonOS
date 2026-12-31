@@ -45,7 +45,8 @@ internal sealed class GitModuleRuntime : IServerModuleRuntime
     {
         var work = new ModuleWorkLeaseSource(root.GetRequiredService<ModuleResidencyCoordinator>(), this);
         _execution = new CollectibleGitExecution(entry, new GitExecutionContext(context.ContentRootPath, root.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(),
-            root.GetRequiredService<GitBuildOptions>(), new GitBuildWorkLeaseSource(work), root.GetRequiredService<ILoggerFactory>(),
+            root.GetRequiredService<GitBuildOptions>(), new GitBuildWorkLeaseSource(work),
+            OperatingSystem.IsLinux() ? LinuxEngineLease.NativeDirectory : null, root.GetRequiredService<ILoggerFactory>(),
             new Lazy<IGitCredentialStore>(() => root.GetRequiredService<IGitCredentialStore>()),
             new Lazy<IGitRepositoryHost>(() => root.GetRequiredService<IGitRepositoryHost>())));
     }

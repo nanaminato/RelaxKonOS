@@ -178,6 +178,9 @@ else
     command_pair="$1 $2"
     [[ $command_pair != 'buildx build' && $command_pair != 'image rm' ]]
 fi
+if [[ $command_pair == 'image rm' || $command_pair == 'buildx build' ]]; then
+    /usr/bin/flock -n -E 74 -x /dev/shm/RelaxKonOS.LocalEngineWrites.0.native true && exit 1 || [[ $? == 74 ]]
+fi
 case "$command_pair" in
     'buildx build') printf '%s\n' "$$" >> "$MB03_ROOT/dispatches" ;;
     'image rm')
@@ -263,9 +266,25 @@ CLI
         sleep .05
     done
     [[ -s $root/crash-id ]]
+    if [[ -n $server ]]; then
+        # Stop only the actual CLI launched for this build, after BuildKit
+        # began fetching. Its parent's relay will disappear on SIGKILL.
+        cli_pid=$(tail -n 1 "$root/dispatches")
+        [[ $cli_pid =~ ^[1-9][0-9]*$ && /proc/$cli_pid/exe -ef "$MB03_DOCKER" ]]
+        [[ $(awk '/^PPid:/ {print $2}' "/proc/$cli_pid/status") == "$worker_pid" ]]
+        kill -STOP "$cli_pid"
+        for attempt in $(seq 1 100); do
+            if grep -q '^State:.*T (stopped)' "/proc/$cli_pid/status"; then break; fi
+            sleep .02
+        done
+        grep -q '^State:.*T (stopped)' "/proc/$cli_pid/status"
+    fi
     kill -KILL "$worker_pid"
     wait "$worker_pid" || [[ $? == 137 ]]
     worker_pid=
+    if [[ -n $server ]]; then
+        python3 "$(dirname "$0")/linux_engine_namespace_checks.py" "$pam_fixture" "$cli_pid"
+    fi
     "${worker[@]}" recover "$root" interrupted "$interrupted_commit"
     "${worker[@]}" recover "$root" interrupted "$interrupted_commit"
     [[ $(wc -l < "$root/dispatches") -eq $dispatch_count && ! -e $root/cleanup-entered \

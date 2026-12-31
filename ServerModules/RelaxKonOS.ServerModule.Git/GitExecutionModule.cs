@@ -6,7 +6,7 @@ namespace RelaxKonOS.ServerModule.Git;
 public sealed class GitExecutionModule(GitExecutionContext context) : IGitExecutionModule
 {
     private readonly Lazy<GitBuildService> _builds = new(() => new GitBuildService(context.ContentRootPath, context.Protection,
-        context.Options, context.WorkLeases, new GitBuildCommandRunner(), context.Logs.CreateLogger<GitBuildService>()));
+        context.Options, context.WorkLeases, new GitBuildCommandRunner(context.NativeWriteDirectory), context.Logs.CreateLogger<GitBuildService>()));
     private readonly Lazy<LocalGitRepositoryService> _repositories = new(() => new LocalGitRepositoryService(
         context.Credentials, new HostGitCli(), context.Protection,
         context.Logs.CreateLogger<LocalGitRepositoryService>(), context.RepositoryHost.Value));

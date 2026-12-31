@@ -5,6 +5,8 @@ import os
 import struct
 from pathlib import Path
 import shutil
+import signal
+import select
 import subprocess
 import sys
 import tempfile
@@ -51,6 +53,32 @@ with tempfile.TemporaryDirectory(prefix="rk-workers-", dir="/run") as directory:
             shutil.copyfile(file, app / file.name)
             (app / file.name).chmod(0o444)
     app.chmod(0o755)
+    if len(sys.argv) == 3:
+        # A real, stopped Docker CLI has been reparented to the fixture.
+        pid = int(sys.argv[2])
+        proc = Path(f"/proc/{pid}")
+        status = (proc / "status").read_text()
+        assert "PPid:\t1\n" in status and "State:\tT (stopped)" in status
+        assert (proc / "exe").samefile(os.environ["MB03_DOCKER"])
+        marker = parent / (prefix + "0.native")
+        assert marker.is_dir() and not marker.is_symlink()
+        assert any(fd.samefile(marker) for fd in (proc / "fd").iterdir())
+        # Distinguish the orphan's lock from the dead host's primary.
+        subprocess.run(["flock", "-xn", str(root_marker), "true"], check=True)
+        descriptor = os.pidfd_open(pid)
+        try:
+            with writer("change", other, "busy"), writer("build", 0, "busy"):
+                assert not select.select([descriptor], [], [], 0)[0]
+            signal.pidfd_send_signal(descriptor, signal.SIGCONT)
+            assert select.select([descriptor], [], [], 20)[0]
+        finally:
+            os.close(descriptor)
+        with writer("change", other, "owned"):
+            pass
+        with writer("build", 0, "owned"):
+            pass
+        print("PASS orphan Docker CLI retained the native lock after Core SIGKILL, Git and Docker refused across namespaces and admitted after CLI exit")
+        sys.exit(0)
     # Exercise a new UID under a service umask. An unfinished 0500 staging
     # directory must neither participate in admission nor be deleted by it.
     name = prefix + str(other)

@@ -13,6 +13,9 @@ internal sealed class LinuxEngineLease : IDisposable
 {
     private const string Root = "/dev/shm";
     private const string Prefix = "RelaxKonOS.LocalEngineWrites.";
+    private const string NativeSuffix = ".native";
+    internal static string NativeDirectory => Path.Combine(Root, Prefix + geteuid().ToString(CultureInfo.InvariantCulture) + NativeSuffix);
+
     // O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC, with the platform's UAPI bits.
     private static int DirectoryFlags => RuntimeInformation.ProcessArchitecture switch
     {
@@ -53,16 +56,31 @@ internal sealed class LinuxEngineLease : IDisposable
         if (!Inspect(root, 0, out var parent) || (parent.Mode & 0x200) == 0) return false; // sticky
         var uid = geteuid();
         var ownName = Prefix + uid.ToString(CultureInfo.InvariantCulture);
+        owned = OpenOrPublish(root, ownName, uid);
+        if (owned == null || !Inspect(owned, uid, out var mine) || !SameDevice(parent, mine) ||
+            flock(owned, ExclusiveNonblocking) != 0) return false;
+
+        using var native = OpenOrPublish(root, ownName + NativeSuffix, uid);
+        if (native == null || !Inspect(native, uid, out var child) || !SameDevice(parent, child)) return false;
+
+        // Probe ALL host locks before any native locks. An exiting host can
+        // start its child between these scans only if we missed its host lock.
+        return Probe(root, parent, uid, mine, "") && Probe(root, parent, uid, child, NativeSuffix);
+    }
+
+    private static SafeFileHandle? OpenOrPublish(SafeFileHandle root, string ownName, uint uid)
+    {
         var fd = openat(root, ownName, DirectoryFlags);
         if (fd < 0)
         {
-            if (Marshal.GetLastPInvokeError() != 2 || !Publish(root, ownName, uid)) return false; // ENOENT
+            if (Marshal.GetLastPInvokeError() != 2 || !Publish(root, ownName, uid)) return null; // ENOENT
             fd = openat(root, ownName, DirectoryFlags);
         }
-        owned = new SafeFileHandle(fd, ownsHandle: true);
-        if (!Inspect(owned, uid, out var mine) || !SameDevice(parent, mine) ||
-            flock(owned, ExclusiveNonblocking) != 0) return false;
+        return new SafeFileHandle(fd, ownsHandle: true);
+    }
 
+    private static bool Probe(SafeFileHandle root, Metadata parent, uint uid, Metadata mine, string suffix)
+    {
         // Publish and lock our own entry before looking at others. A later
         // arrival must see this entry and cannot pass its nonblocking probe.
         var found = false;
@@ -70,8 +88,9 @@ internal sealed class LinuxEngineLease : IDisposable
         {
             var name = Path.GetFileName(path);
             if (!name.StartsWith(Prefix, StringComparison.Ordinal) ||
-                !uint.TryParse(name.AsSpan(Prefix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var peer) ||
-                name != Prefix + peer.ToString(CultureInfo.InvariantCulture)) continue;
+                name.Length <= Prefix.Length + suffix.Length || !name.EndsWith(suffix, StringComparison.Ordinal) ||
+                !uint.TryParse(name.AsSpan(Prefix.Length, name.Length - Prefix.Length - suffix.Length), NumberStyles.None, CultureInfo.InvariantCulture, out var peer) ||
+                name != Prefix + peer.ToString(CultureInfo.InvariantCulture) + suffix) continue;
             using var handle = new SafeFileHandle(openat(root, name, DirectoryFlags), ownsHandle: true);
             if (!Inspect(handle, peer, out var entry) || !SameDevice(parent, entry) ||
                 (entry.Mode & 0xfff) != ReadOnlyDirectory) return false;
@@ -79,8 +98,9 @@ internal sealed class LinuxEngineLease : IDisposable
             {
                 if (mine.Inode != entry.Inode) return false;
                 found = true;
+                if (suffix.Length == 0) continue; // Already held exclusively by this host.
             }
-            else if (flock(handle, ExclusiveNonblocking) != 0) return false;
+            if (flock(handle, ExclusiveNonblocking) != 0) return false;
         }
         return found;
     }

@@ -396,7 +396,7 @@ internal static partial class ModuleBackgroundWorkChecks
                 arguments.Add(Assembly.GetExecutingAssembly().Location);
             arguments.AddRange(["--git-build-command-child", marker]);
             using var cancellation = new CancellationTokenSource();
-            var running = new GitBuildCommandRunner().RunAsync(executable, arguments, new Dictionary<string, string>(), TimeSpan.FromSeconds(20), cancellation.Token);
+            var running = new GitBuildCommandRunner(null).RunAsync(executable, arguments, new Dictionary<string, string>(), TimeSpan.FromSeconds(20), cancellation.Token);
             var pid = 0;
             for (var attempt = 0; attempt < 500 && pid == 0; attempt++)
             {
