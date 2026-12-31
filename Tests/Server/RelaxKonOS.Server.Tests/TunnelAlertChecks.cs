@@ -7,6 +7,29 @@ using RelaxKonOS.Server.Startup.Modules;
 
 internal static class TunnelAlertChecks
 {
+    private sealed class BindingClock : TimeProvider
+    {
+        public DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class BindingDelay(BindingClock clock) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        internal bool ExpireOnRead;
+
+        public override ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(
+            System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData,
+            System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            if (ExpireOnRead && command.CommandText.Contains("FROM frpc_bindings", StringComparison.Ordinal))
+            {
+                ExpireOnRead = false;
+                clock.Now = clock.Now.AddMinutes(5);
+            }
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private sealed class Status(Guid profile) : IPrivilegedOperationTransport
     {
         internal ManagedProcessSnapshot? Snapshot;
@@ -101,9 +124,11 @@ internal static class TunnelAlertChecks
         var store = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
         await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
-        await using var services = new ServiceCollection().AddSingleton(TimeProvider.System)
+        var clock = new BindingClock();
+        var delay = new BindingDelay(clock);
+        await using var services = new ServiceCollection().AddSingleton<TimeProvider>(clock)
             .AddScoped<FrpcAccessStore>().AddDbContext<RelaxKonOsDbContext>(
-            o => o.UseSqlite(connection)).BuildServiceProvider();
+            o => o.UseSqlite(connection).AddInterceptors(delay)).BuildServiceProvider();
         using var scope = services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>();
         await db.Database.EnsureCreatedAsync();
@@ -213,7 +238,7 @@ internal static class TunnelAlertChecks
         var native = Guid.NewGuid();
         var grant = Guid.NewGuid();
         var owner = OperatingSystem.IsLinux() ? FrpcOwner.LinuxSystemd : FrpcOwner.WindowsComponent;
-        var expires = DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds();
+        var expires = clock.Now.AddMinutes(5).ToUnixTimeSeconds();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO frpc_grants VALUES ({grant},'fixture',{(int)owner},{native.ToString("N")},1,{expires})
             """);
@@ -223,11 +248,33 @@ internal static class TunnelAlertChecks
         options.TunnelServiceId = native;
         transport = new Status(native);
         monitor = Monitor();
+        delay.ExpireOnRead = true;
+        await Sample(reapplied, 1);
+        TestAssert.Assert(!delay.ExpireOnRead && transport.Calls == 0, "Binding expired during SQLite lookup still queried Helper.");
+
+        async Task RenewAsync()
+        {
+            expires = clock.Now.AddMinutes(5).ToUnixTimeSeconds();
+            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE frpc_grants SET Expires={expires} WHERE Generation={grant}");
+        }
+        await RenewAsync();
+        var failed = down with { AppliedIdentity = reapplied.AppliedIdentity };
+        await Sample(failed, 2);
+        transport.DuringRead = () => { delay.ExpireOnRead = true; return Task.CompletedTask; };
+        await Sample(failed, 1);
+        transport.DuringRead = null;
+        TestAssert.Assert(!delay.ExpireOnRead && transport.Calls == 3, "Expected expiry during the final binding query.");
+        await Check(2);
+        await RenewAsync();
+        await Sample(failed, 2);
+        await Check(2);
+        Console.WriteLine("PASS FRPC grant expiry during SQLite lookup prevents Helper dispatch, late alerts and stale failure counts.");
+        var beforeRevoke = transport.Calls;
         await Sample(reapplied, 2);
         transport.DuringRead = async () =>
             await db.Database.ExecuteSqlInterpolatedAsync($"DELETE FROM frpc_grants WHERE Generation={grant}");
         await Sample(down with { AppliedIdentity = reapplied.AppliedIdentity }, 3);
-        TestAssert.Assert(transport.Calls == 3, "Revoked binding continued polling a native service.");
+        TestAssert.Assert(transport.Calls == beforeRevoke + 3, "Revoked binding continued polling a native service.");
         await Check(2);
         Console.WriteLine("PASS bound native FRPC service ID and revocation during status read.");
         Console.WriteLine("PASS opt-in FRPC login alerts, grace, applied identity, rotation, planned stop and restart recovery.");

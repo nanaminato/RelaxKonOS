@@ -96,6 +96,17 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
                                  p.RuntimeMode == TunnelRuntimeMode.Managed && p.Revision > 0
                              select p).SingleOrDefaultAsync(ct);
         if (profile == null || string.IsNullOrWhiteSpace(profile.UserId)) return null;
+        var definitions = await db.TunnelDefinitions.AsNoTracking().Where(d => d.ServerProfileId == profile.Id)
+            .Take(257).ToListAsync(ct);
+        if (definitions.Count > 256 || !definitions.Any(d => d.Id == id && d.Enabled) ||
+            definitions.Any(d => d.UserId != profile.UserId || d.ProviderId != "frp" || d.Revision <= 0)) return null;
+        var token = await db.TunnelSecrets.AsNoTracking()
+            .Where(s => s.ServerProfileId == profile.Id && s.Purpose == "token")
+            .Select(s => s.ProtectedValue).SingleOrDefaultAsync(ct);
+        if ((profile.AuthKind == TunnelAuthKind.Token) != (token != null)) return null;
+        var fingerprint = FrpcAppliedState.Fingerprint(profile, definitions, token);
+
+        // Check the grant last, both before dispatch and after the Helper returns.
         // A separately published native service can have a different identity from the draft.
         // Never discover a service from the draft or borrow an expired or revoked association.
         Guid? binding = null;
@@ -106,14 +117,6 @@ internal sealed class TunnelAvailabilityMonitor(EventAlertsOptions options, Even
                 .MonitoringBindingAsync(profile.Id, service, owner, ct);
             if (binding == null) return null;
         }
-        var definitions = await db.TunnelDefinitions.AsNoTracking().Where(d => d.ServerProfileId == profile.Id)
-            .Take(257).ToListAsync(ct);
-        if (definitions.Count > 256 || !definitions.Any(d => d.Id == id && d.Enabled) ||
-            definitions.Any(d => d.UserId != profile.UserId || d.ProviderId != "frp" || d.Revision <= 0)) return null;
-        var token = await db.TunnelSecrets.AsNoTracking()
-            .Where(s => s.ServerProfileId == profile.Id && s.Purpose == "token")
-            .Select(s => s.ProtectedValue).SingleOrDefaultAsync(ct);
-        if ((profile.AuthKind == TunnelAuthKind.Token) != (token != null)) return null;
-        return new(profile.Id, profile.UserId, FrpcAppliedState.Fingerprint(profile, definitions, token), binding);
+        return new(profile.Id, profile.UserId, fingerprint, binding);
     }
 }

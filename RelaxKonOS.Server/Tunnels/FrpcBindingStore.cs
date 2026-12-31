@@ -7,19 +7,23 @@ internal sealed record FrpcBindIntent(Guid ProfileId, long ProfileRevision, stri
 
 internal sealed partial class FrpcAccessStore
 {
+    private sealed record MonitoringBinding(Guid Id, long Expires);
+
     // The system monitor has its own host-configured pair of IDs. A binding is
     // additional evidence for a separate native service, never a discovery API.
     internal async Task<Guid?> MonitoringBindingAsync(Guid profile, Guid service, FrpcOwner owner, CancellationToken ct)
     {
         var now = clock.GetUtcNow().ToUnixTimeSeconds();
-        var matches = await db.Database.SqlQuery<Guid>($"""
-            SELECT b.Id AS Value FROM frpc_bindings b
+        var matches = await db.Database.SqlQuery<MonitoringBinding>($"""
+            SELECT b.Id, g.Expires FROM frpc_bindings b
             JOIN frpc_grants g ON b.Generation=g.Generation AND b.Principal=g.Principal
             WHERE b.ProfileId={profile} AND g.Service={service.ToString("N")} AND g.Owner={(int)owner}
                 AND g.Expires>{now} AND (g.Rights & {(int)FrpcAccess.Read})!=0
                 AND (g.Rights & {(int)~All})=0 AND g.Generation!={Guid.Empty}
             """).Take(2).ToListAsync(ct);
-        return matches.Count == 1 && matches[0] != Guid.Empty ? matches[0] : null;
+        // Waiting for SQLite can outlive the grant used in the WHERE clause.
+        return matches is [var binding] && binding.Id != Guid.Empty &&
+            binding.Expires > clock.GetUtcNow().ToUnixTimeSeconds() ? binding.Id : null;
     }
 
     // This association is only a link to a service. Every operation still requires
