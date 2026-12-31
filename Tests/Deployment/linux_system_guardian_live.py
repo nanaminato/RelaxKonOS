@@ -38,7 +38,7 @@ def run(script, *args, expect=0):
     result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
     if result.returncode != expect:
-        if (Path('/opt/test-backup-removal').is_file() or Path('/opt/test-inbound-uninstall').is_file()
+        if (Path('/opt/test-guardian-watch').is_file() or Path('/opt/test-backup-removal').is_file() or Path('/opt/test-inbound-uninstall').is_file()
                 or Path('/opt/test-proxy-uninstall').is_file() or Path('/opt/test-compose-uninstall').is_file()
                 or Path('/opt/test-certificate-uninstall').is_file() or Path('/opt/linux_nginx_retention_live.py').is_file()):
             print('FAIL business uninstall checkpoint', result.returncode, 'expected', expect)
@@ -2354,6 +2354,7 @@ exec /usr/bin/rm "$@"
     print('PASS LinuxSystem staged component uninstall and cleanup')
     raise SystemExit(0)
 if Path('/opt/test-guardian-watch').is_file():
+    from contextlib import closing
     unit = 'relaxkonos-guardian-watch.service'
     fragment = Path('/etc/systemd/system')/unit
     worker = pid('guardian-watch')
@@ -2378,7 +2379,7 @@ if Path('/opt/test-guardian-watch').is_file():
     def state():
         if not dbpath.is_file():
             return None
-        with sqlite3.connect('file:' + str(dbpath) + '?mode=ro', uri=True) as db:
+        with closing(sqlite3.connect(dbpath.as_uri() + '?mode=ro', uri=True)) as db:
             seq = db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name='guardian-heartbeat'").fetchall()
             rows = db.execute("SELECT status,occurrence_count FROM operational_alerts WHERE type='guardian.agent_unavailable'").fetchall()
             count, = db.execute("SELECT COUNT(*) FROM operational_events WHERE source_event_key LIKE 'guardian-heartbeat:%'").fetchone()
@@ -2411,6 +2412,37 @@ if Path('/opt/test-guardian-watch').is_file():
     control('stop', 'relaxkonos-server.service')
     assert pid('guardian') == agent
     control('stop', 'relaxkonos-guardian.service')
+    # Match the actual watcher and host lock inode, then acquire it before releasing SQLite.
+    writer = sqlite3.connect(dbpath.as_uri() + '?mode=rw', uri=True)
+    try:
+        writer.execute('BEGIN IMMEDIATE')
+        with (data/'server/module-management/host.lock').open('r+b') as lease:
+            inode = os.fstat(lease.fileno())
+            key = f'{os.major(inode.st_dev):02x}:{os.minor(inode.st_dev):02x}:{inode.st_ino}'
+            deadline = time.monotonic() + 40
+            started = None
+            while True:
+                now = time.monotonic()
+                assert now < deadline, 'no blocked Guardian heartbeat'
+                held = any(row.split()[1:6] == ['FLOCK', 'ADVISORY', 'WRITE', str(worker), key]
+                           for row in Path('/proc/locks').read_text().splitlines())
+                if held:
+                    if started is None:
+                        started = now
+                    assert now - started < 2, 'Guardian held ownership past deadline'
+                elif started is not None:
+                    if now - started > .65:
+                        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        elapsed = time.monotonic() - started
+                        assert writer.in_transaction and elapsed < 2 and pid('guardian-watch') == worker
+                        assert state() == ([(0,)], [], 0)
+                        print(f'PASS Guardian released host lock in {elapsed:.3f}s while event writer remained active, no alert')
+                        break
+                    started = None
+                time.sleep(.025)
+    finally:
+        writer.rollback()
+        writer.close()
     expect(([(1,)], [(0, 1)], 1), False)
     print('PASS stopped Core and Agent, exactly one Guardian incident persisted while both were down')
     control('restart', unit)
@@ -2439,6 +2471,29 @@ if Path('/opt/test-guardian-watch').is_file():
     time.sleep(12)
     expect(([(2,)], [(2, 1)], 2), True)
     print('PASS retained Agent PID, removed watch, reattached identical installation and preserved resolved incident')
+    # Keep exactly one reader open across the actual uninstall. A connection's
+    # context manager ends its transaction but does not close the SQLite handle.
+    with closing(sqlite3.connect(dbpath.as_uri() + '?mode=ro', uri=True)) as reader:
+        reader.execute('BEGIN')
+        query = "SELECT status,occurrence_count FROM operational_alerts WHERE type='guardian.agent_unavailable'"
+        assert reader.execute(query).fetchall() == [(2, 1)]
+        output = remove('--remove-data', expect=70)
+        receipt, = [json.loads(line.removeprefix('uninstall-execution ')) for line in output.splitlines()
+                    if line.startswith('uninstall-execution ')]
+        failure, = receipt['failed']
+        assert failure['stage'] == 'CleanPlatformData' and failure['errorCode'] == 'uninstall.system_data_failed'
+        assert 'Database removal refused.' in output and not receipt['succeeded']
+        record = json.loads((data/'install-state.json').read_bytes())
+        assert record['installationId'] == identity and not record['installed'] and record['purgeDatabase'] is None
+        assert not (data/'.purge-sqlite').exists() and not program.exists()
+        assert all((data/'server'/name).is_file() for name in ('relaxkonos.db','security-audit.db','event-alerts.db'))
+        assert reader.execute(query).fetchall() == [(2, 1)]
+    print('PASS open event reader blocked database removal with three originals intact and no published snapshot')
+    assert install() == identity
+    worker = pid('guardian-watch')
+    assert worker > 1
+    expect(([(2,)], [(2, 1)], 2), True)
+    print('PASS released reader, same installation identity and resolved Guardian incident after reinstall')
     remove('--remove-data')
     assert not fragment.exists() and not owner.parent.exists() and not Path('/proc', str(worker)).exists()
     assert not program.exists() and not data.exists()
