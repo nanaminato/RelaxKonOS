@@ -12,7 +12,8 @@ namespace RelaxKonOS.PrivilegedHelper;
 /// host. It deliberately knows nothing about service lifecycle or process identity.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration configuration, Action<Exception> reportFailure, bool expiryOnly = false)
+internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration configuration, Action<Exception> reportFailure,
+    bool expiryOnly = false, WindowsTunnelWatchProbe? tunnelWatch = null)
     : IAsyncDisposable
 {
     private const int MaximumRecentOperationIds = 10_000;
@@ -107,7 +108,7 @@ internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration
             await WriteResultAsync(pipe, secret, new PrivilegedOperationResult(false, 64, Error: "valid correlation metadata is required", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
             return;
         }
-        if (expiryOnly && !AllowsProxyExpiry(request))
+        if ((expiryOnly && !AllowsProxyExpiry(request)) || (tunnelWatch != null && !tunnelWatch.Allows(request)))
         {
             await WriteResultAsync(pipe, secret, new PrivilegedOperationResult(false, 64,
                 ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
@@ -127,7 +128,9 @@ internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration
             {
                 // The executable was integrity-checked before the production service starts. Keeping
                 // the executor in-process also avoids a second, debugger-hostile worker process.
-                var result = request.Operation == PrivilegedOperationKind.InspectPersonalNginxRetention
+                var result = tunnelWatch != null
+                    ? tunnelWatch.Read()
+                    : request.Operation == PrivilegedOperationKind.InspectPersonalNginxRetention
                     ? InspectPersonalRetention(request, cancellationToken)
                     : request.RetainedNginx != null
                     ? new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest)

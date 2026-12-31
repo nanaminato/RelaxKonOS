@@ -68,6 +68,11 @@ if (args is ["--personal-nginx-retention", var expectedSid, var firstPipe, var s
         Guid.ParseExact(secondPipe, "N"));
     return;
 }
+if (args is ["--tunnel-watch-pipe"])
+{
+    await WindowsTunnelWatchPipeChecks.RunAsync();
+    return;
+}
 if (args is ["--proxy-expiry-pipe"])
 {
     await WindowsExpiryPipeChecks.RunAsync();

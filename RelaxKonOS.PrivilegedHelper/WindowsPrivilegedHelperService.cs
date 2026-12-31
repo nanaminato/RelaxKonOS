@@ -16,6 +16,7 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
     private readonly WindowsHelperServiceConfiguration _configuration;
     private WindowsPrivilegedPipeServer? _pipeServer;
     private WindowsPrivilegedPipeServer? _expiryServer;
+    private WindowsPrivilegedPipeServer? _tunnelServer;
     private WindowsUserExecutionPipeServer? _userExecutionPipeServer;
     private WindowsModuleHostPipeServer? _moduleHostPipeServer;
 
@@ -72,6 +73,15 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
                 expiryOnly: true);
             _expiryServer.Start();
         }
+        if (_configuration.TunnelWatch is { } watch)
+        {
+            var root = _configuration.ToPipeConfiguration().WindowsRuntimes!.PrivateRoot;
+            _tunnelServer = new WindowsPrivilegedPipeServer(new WindowsHelperPipeConfiguration(
+                _configuration.PipeName + "-tunnel-watch", watch.SharedSecret, [], [], WindowsTunnelWatchChannel.Sid),
+                error => EventLog.WriteEntry(ServiceName, $"Tunnel watch request failed: {error.GetType().Name}", EventLogEntryType.Warning),
+                tunnelWatch: new WindowsTunnelWatchProbe(watch.ServiceId, root));
+            _tunnelServer.Start();
+        }
         if (_configuration.ModuleHosts is not null)
         {
             _moduleHostPipeServer = new WindowsModuleHostPipeServer(_configuration.ToPipeConfiguration(), exception =>
@@ -89,6 +99,7 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
     protected override void OnStop()
     {
         if (_moduleHostPipeServer is not null) _moduleHostPipeServer.StopAsync().GetAwaiter().GetResult();
+        if (_tunnelServer is not null) _tunnelServer.StopAsync().GetAwaiter().GetResult();
         if (_expiryServer is not null) _expiryServer.StopAsync().GetAwaiter().GetResult();
         if (_pipeServer is not null) _pipeServer.StopAsync().GetAwaiter().GetResult();
         if (_userExecutionPipeServer is not null) _userExecutionPipeServer.StopAsync().GetAwaiter().GetResult();
@@ -98,6 +109,7 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
     {
         if (disposing && _moduleHostPipeServer is not null) _moduleHostPipeServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (disposing && _userExecutionPipeServer is not null) _userExecutionPipeServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        if (disposing && _tunnelServer is not null) _tunnelServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (disposing && _expiryServer is not null) _expiryServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (disposing && _pipeServer is not null) _pipeServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         base.Dispose(disposing);
@@ -113,7 +125,7 @@ public sealed record WindowsHelperServiceConfiguration(string PipeName, string S
     string? NginxRoot = null, string? RuntimePrivateRoot = null,
     IReadOnlyList<string>? RuntimeArchiveRoots = null, IReadOnlyList<WindowsFrpRelease>? FrpReleases = null,
     string ServiceName = "RelaxKonOSPrivilegedHelper", string? PersonalOwnerSid = null, string? PersonalProxyRoot = null, IReadOnlyList<WindowsNginxRelease>? NginxReleases = null, WindowsModuleHostPolicy? ModuleHosts = null, WindowsProxyExpiryChannel? ProxyExpiry = null,
-    IReadOnlyList<string>? NginxTlsRoots = null)
+    IReadOnlyList<string>? NginxTlsRoots = null, WindowsTunnelWatchChannel? TunnelWatch = null)
 {
     public void Validate()
     {
@@ -133,6 +145,17 @@ public sealed record WindowsHelperServiceConfiguration(string PipeName, string S
                 || sid.Equals(new SecurityIdentifier(ServerServiceSid)) || key.Length < 32
                 || CryptographicOperations.FixedTimeEquals(key, Convert.FromBase64String(SharedSecret)))
                 throw new InvalidOperationException("The expiry service must use a separate system service SID and pipe key.");
+        }
+        if (TunnelWatch is { } watch)
+        {
+            var key = Convert.FromBase64String(watch.SharedSecret);
+            var sid = new SecurityIdentifier(WindowsTunnelWatchChannel.Sid);
+            if (PersonalOwnerSid is not null || watch.ServiceId == Guid.Empty || key.Length < 32 ||
+                sid.Equals(new SecurityIdentifier(ServerServiceSid)) ||
+                CryptographicOperations.FixedTimeEquals(key, Convert.FromBase64String(SharedSecret)) ||
+                ProxyExpiry is { } other && (sid.Equals(new SecurityIdentifier(other.ServiceSid)) ||
+                    CryptographicOperations.FixedTimeEquals(key, Convert.FromBase64String(other.SharedSecret))))
+                throw new InvalidOperationException("Tunnel watch requires one service ID and independent system service credentials.");
         }
         if (PersonalOwnerSid is not null)
         {
