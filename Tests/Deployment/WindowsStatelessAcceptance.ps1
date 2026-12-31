@@ -6619,26 +6619,35 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
     } else {
         Import-AcceptanceSqlite
         $mainFile = Join-Path $data 'server\relaxkonos.db'
-        $probe = [guid]::NewGuid().ToString('N')
-        function Test-AcceptanceDatabase([switch]$Seed) {
-            $access = if ($Seed) { 'ReadWrite' } else { 'ReadOnly' }
-            $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$mainFile;Mode=$access;Pooling=False")
+        $databases = 'relaxkonos.db','security-audit.db','event-alerts.db'
+        $probes = @{}
+        foreach ($name in $databases) { $probes[$name] = [guid]::NewGuid().ToString('N') }
+        function Test-AcceptanceDatabase([string]$Name, [switch]$Seed) {
+            $path = Join-Path $data ('server\' + $Name)
+            if (!$probes.ContainsKey($Name) -or ((Test-Path -LiteralPath $path) -and
+                (Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Unexpected database fixture path.'
+            }
+            # Auxiliary stores may be lazy. Never create the main database or a missing restored file.
+            $access = if (!$Seed) { 'ReadOnly' } elseif ($Name -ceq 'relaxkonos.db') { 'ReadWrite' } else { 'ReadWriteCreate' }
+            $db = [Microsoft.Data.Sqlite.SqliteConnection]::new("Data Source=$path;Mode=$access;Pooling=False")
             try {
                 $db.Open()
                 $command = $db.CreateCommand()
                 if ($Seed) {
                     $command.CommandText = 'CREATE TABLE acceptance_purge_marker(value TEXT NOT NULL); INSERT INTO acceptance_purge_marker VALUES ($value);'
-                    [void]$command.Parameters.AddWithValue('$value',$probe)
+                    [void]$command.Parameters.AddWithValue('$value',$probes[$Name])
                     [void]$command.ExecuteNonQuery()
                     $command.Parameters.Clear()
                 }
                 $command.CommandText = 'PRAGMA quick_check'
                 if ($command.ExecuteScalar() -cne 'ok') { throw 'Database integrity check failed.' }
                 $command.CommandText = 'SELECT value FROM acceptance_purge_marker'
-                if ($command.ExecuteScalar() -cne $probe) { throw 'Database marker lost.' }
+                if ($command.ExecuteScalar() -cne $probes[$Name]) { throw 'Database marker lost.' }
             } finally { $db.Dispose() }
         }
-        Test-AcceptanceDatabase -Seed
+        foreach ($name in $databases) { Test-AcceptanceDatabase $name -Seed }
+        Write-Output "PASS $Mode distinct SQLite markers and quick_check in main, audit and event databases before stop"
         if ($ExercisePartialDatabaseOnly) {
             # Permit SQLite work and clean shutdown. Deny only Windows delete sharing.
             $held = $mainFile
@@ -6688,7 +6697,7 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
             throw 'Missing or unbound database recovery copy.'
         }
         if ($ExercisePartialDatabaseOnly) {
-            Test-AcceptanceDatabase
+            Test-AcceptanceDatabase 'relaxkonos.db'
             Write-Output "PASS $Mode database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact $($failed.planId)"
         } else {
             if ([IO.File]::ReadAllBytes($held)[0] -ne 42 -or
@@ -6758,9 +6767,9 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         if ($after[$index] -cne $original[$index]) { throw 'Reinstalled host identity differs.' }
     }
     if ($ExercisePartialDatabaseOnly -or $ExercisePartialDataOnly) {
-        Test-AcceptanceDatabase
+        foreach ($name in $databases) { Test-AcceptanceDatabase $name }
         if (Test-Path -LiteralPath $copy) { throw 'Redundant database copy after reinstall.' }
-        Write-Output "PASS $Mode same identity after reinstall, original database marker and quick_check verified, copy retired"
+        Write-Output "PASS $Mode same identity after reinstall, original main, audit and event markers and quick_check verified, copy retired"
     }
     if ($ExercisePartialProgramOnly) {
         if ([IO.File]::ReadAllText($marker) -cne 'retained') { throw 'Reinstall changed retained data.' }

@@ -382,7 +382,7 @@ Windows 系统版选择 `-KeepGuardian` 时，先检查 `guardian\handoff.json` 
 
 清空中断后解除占用，使用同模式与原目录重装。安装器在发布程序前检查整组文件，已有文件必须匹配，只补齐缺失成员。每个成员先在同目录独占写入，回读摘要后通过同一句柄改名，禁止覆盖。改名成功后才取消关闭时删除，并再次请求刷盘，成功后才继续恢复下一成员。清空前的副本也须在取消关闭时删除后再次刷盘并重新打开校验，失败即停止清空。写入或改名过程中退出可从副本重试。核对完整数据库组后才移除副本。已登记摘要但副本缺失时，先核对原库和日志仍完整且匹配。若原件缺失或不符，须先从可信备份恢复完全匹配的数据库组。遇到副本损坏、授权范围扩大或内容冲突时请保留现场，禁止删除登记来绕过检查。此机制不恢复其他数据，也不保证最后移除副本、身份和登记时断电可恢复。
 
-在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会删除测试数据库，验证身份文件被移开或替换、副本缺失或截断均阻断重装，再恢复原文件，验证安装 ID、JWT 密钥、实例 ID、审计密钥、主库随机标记及 SQLite 完整性，最后用新计划清空。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，并在释放句柄后和同身份重装后分别核对 SQLite 完整性和随机测试标记。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可先验证已安装的卸载器在发现遗留副本时拒绝保留与清空，再于主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
+在隔离 Windows 虚拟机中可单独运行 `WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExercisePartialDataOnly -ConfirmMachineChanges`。脚本持有部署目录测试文件的句柄，让 Windows 拒绝删除该文件。它会删除测试数据库，验证身份文件被移开或替换、副本缺失或截断均阻断重装，再恢复原文件，验证安装 ID、JWT 密钥、实例 ID、审计密钥和三份 SQLite 数据，最后用新计划清空。使用 `-ExercisePartialDatabaseOnly` 可在主数据库允许读写但拒绝删除时检查失败回执，释放句柄后先核对原主库。两种场景均在停机前向主库、审计库和事件库写入各自的随机标记。若审计库或事件库尚未创建，脚本会在写入标记时初始化该测试库。重装后以只读方式逐库核对标记和 `PRAGMA quick_check`，并检查恢复副本已移除。仅限空白隔离环境，此用例会新建测试表并最终清空整套数据。改用 `-ExercisePartialProgramOnly` 可先验证已安装的卸载器在发现遗留副本时拒绝保留与清空，再于主程序被锁时检查登记与重装，并复验数据删除授权前的未决事务拦截。个人版须使用 `windowsUser` 并在非管理员桌面确认 Helper 的 UAC。
 
 ### Linux 个人版续跑
 
