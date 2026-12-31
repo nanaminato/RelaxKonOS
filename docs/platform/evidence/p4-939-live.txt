@@ -1,0 +1,9 @@
+Server SHA-256 19d8c4eeda3b453d840196df32db45ccbb99200d099433d7fbd37218d852c249
+Fixture SHA-256 141423c3767b7762e520d46c320facbb8c2a4c17de25f0c6725edd947eb94785
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS Pebble issued first leaf, verified issuer and name, Core down 116.9s before warning threshold
+PASS offline renewal replaced the leaf, two distinct HTTP-01 validations through Nginx, both chains verified
+PASS list and detail returned the one-day renewal window before and after rotation and after restart
+PASS one-day threshold unchanged, matched scan e6e9fe37-135d-46b6-8ba4-136433d68867 and renewal db5af568-cfd7-405a-9e2c-99b33c26d206, one warning and recovery after restart
+PASS systemd expiry acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged

@@ -1,0 +1,7 @@
+Server SHA-256 19d8c4eeda3b453d840196df32db45ccbb99200d099433d7fbd37218d852c249
+Fixture SHA-256 141423c3767b7762e520d46c320facbb8c2a4c17de25f0c6725edd947eb94785
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS held ARI during manual renewal f1cc6776-1d30-4235-acbb-e739b6870bff, scan dbf10685-bffa-4e46-81df-7f66fa3ee11f completed without automatic orders
+PASS late CA response did not replace the new leaf window in detail or inventory, including after restart
+PASS systemd expiry acceptance
+PASS host Squid, Nginx, Docker and SMB MainPID values unchanged

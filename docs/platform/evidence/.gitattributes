@@ -1265,3 +1265,6 @@ p4-934-clean.txt -text whitespace=cr-at-eol
 p4-935-live.txt -text whitespace=cr-at-eol
 p4-937-checks.txt -text whitespace=cr-at-eol
 p4-937-live.txt -text whitespace=cr-at-eol
+p4-938-checks.txt -text whitespace=cr-at-eol
+p4-938-live.txt -text whitespace=cr-at-eol
+p4-939-live.txt -text whitespace=cr-at-eol
