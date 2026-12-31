@@ -1178,3 +1178,7 @@ p3-885-docker-reviewed-recovery.txt -text whitespace=cr-at-eol
 p3-885-docker-compose-code.txt -text whitespace=cr-at-eol
 p3-885-takeover.txt -text whitespace=cr-at-eol
 p3-884-exit-excerpts.txt -text whitespace=cr-at-eol
+p3-886-buildkit.txt -text whitespace=cr-at-eol
+p3-886-docker-compose-code.txt -text whitespace=cr-at-eol
+p3-886-docker-observation.txt -text whitespace=cr-at-eol
+p3-886-docker-reviewed-recovery.txt -text whitespace=cr-at-eol
