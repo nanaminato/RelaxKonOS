@@ -1,4 +1,4 @@
-#Requires -Version 7.5
+#Requires -Version 5.1
 #Requires -RunAsAdministrator
 # Install only on an empty disposable Windows VM. No existing installation
 # may be supplied or used as a target.
@@ -25,7 +25,14 @@ foreach ($sid in 'S-1-5-32-544','S-1-5-18') {
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
         [Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
 }
-[IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($work), $acl)
+if ($PSVersionTable.PSEdition -eq 'Desktop') {
+    [IO.DirectoryInfo]::new($work).Create($acl)
+    $executable = Join-Path $PSHOME 'powershell.exe'
+} else {
+    [IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($work), $acl)
+    $executable = Join-Path $PSHOME 'pwsh.exe'
+}
+"PASS WindowsSystem acceptance host $($PSVersionTable.PSEdition) $($PSVersionTable.PSVersion)"
 $entry = Join-Path $work 'RelaxKonOS-Deploy.ps1'
 Copy-Item -LiteralPath $Launcher -Destination $entry
 $roots = @((Join-Path $work 'Shared Files'),(Join-Path $work ('Shared ' + [char]0x6587 + [char]0x4ef6)))
@@ -60,9 +67,16 @@ foreach ($policyName in 'retain','delete') {
     }}
     [IO.File]::WriteAllText((Join-Path $work 'request.json'),($request | ConvertTo-Json -Depth 5 -Compress))
     $run = @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',$entry)
-    $events = @(& pwsh.exe @run 2> (Join-Path $work "$policyName.stderr"))
-    $exitCode = $LASTEXITCODE
-    $report = & pwsh.exe @run -QueryOperationId $operation | ConvertFrom-Json
+    # Windows PowerShell 5.1 treats progress notes on redirected native stderr
+    # as terminating errors under Stop. Keep the two native streams separate.
+    $outFile = Join-Path $work "$policyName.events"
+    $launchArgs = $run.Clone()
+    $launchArgs[-1] = '"' + $entry + '"'
+    $process = Start-Process -FilePath $executable -ArgumentList $launchArgs -WindowStyle Hidden -Wait -PassThru `
+        -RedirectStandardOutput $outFile -RedirectStandardError (Join-Path $work "$policyName.stderr")
+    $events = @([IO.File]::ReadAllLines($outFile))
+    $exitCode = $process.ExitCode
+    $report = & $executable @run -QueryOperationId $operation | ConvertFrom-Json
     if ($exitCode -or $LASTEXITCODE -or !$events.Count -or $report.state -cne 'succeeded' -or
         $report.operationId -cne $operation -or $report.result.mode -cne 'windowsSystem' -or
         $report.result.dataRetained -isnot [bool] -or $report.result.dataRetained -ne ($policyName -eq 'retain') -or
