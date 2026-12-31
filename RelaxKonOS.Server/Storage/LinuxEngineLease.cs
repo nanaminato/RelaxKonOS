@@ -53,14 +53,15 @@ internal sealed class LinuxEngineLease : IDisposable
         if (!Inspect(root, 0, out var parent) || (parent.Mode & 0x200) == 0) return false; // sticky
         var uid = geteuid();
         var ownName = Prefix + uid.ToString(CultureInfo.InvariantCulture);
-        var created = mkdirat(root, ownName, ReadOnlyDirectory) == 0;
-        if (!created && Marshal.GetLastPInvokeError() != 17) return false; // EEXIST
-        owned = new SafeFileHandle(openat(root, ownName, DirectoryFlags), ownsHandle: true);
+        var fd = openat(root, ownName, DirectoryFlags);
+        if (fd < 0)
+        {
+            if (Marshal.GetLastPInvokeError() != 2 || !Publish(root, ownName, uid)) return false; // ENOENT
+            fd = openat(root, ownName, DirectoryFlags);
+        }
+        owned = new SafeFileHandle(fd, ownsHandle: true);
         if (!Inspect(owned, uid, out var mine) || !SameDevice(parent, mine) ||
             flock(owned, ExclusiveNonblocking) != 0) return false;
-        // A service umask can hide the directory from other accounts. Only
-        // adjust the new directory we own, never repair or remove a stale path.
-        if (created && fchmod(owned, ReadOnlyDirectory) != 0) return false;
 
         // Publish and lock our own entry before looking at others. A later
         // arrival must see this entry and cannot pass its nonblocking probe.
@@ -82,6 +83,31 @@ internal sealed class LinuxEngineLease : IDisposable
             else if (flock(handle, ExclusiveNonblocking) != 0) return false;
         }
         return found;
+    }
+
+    // With a service umask of 0077 the initial mode is 0500. A crash here
+    // must not publish an entry that other UIDs can never inspect.
+    private static bool Publish(SafeFileHandle root, string name, uint uid)
+    {
+        const uint noReplace = 1;
+        const int removeDirectory = 0x200;
+        var pending = "." + name + "." + Guid.NewGuid().ToString("N");
+        if (mkdirat(root, pending, ReadOnlyDirectory) != 0) return false;
+        var published = false;
+        try
+        {
+            using var handle = new SafeFileHandle(openat(root, pending, DirectoryFlags), ownsHandle: true);
+            if (!Inspect(handle, uid, out _) || fchmod(handle, ReadOnlyDirectory) != 0 ||
+                !Inspect(handle, uid, out var ready) || (ready.Mode & 0xfff) != ReadOnlyDirectory) return false;
+            published = renameat2(root, pending, root, name, noReplace) == 0;
+            // A concurrent creator won. Its entry gets the same checks as any
+            // existing lock; never replace it or change its permissions.
+            return published || Marshal.GetLastPInvokeError() == 17; // EEXIST
+        }
+        finally
+        {
+            if (!published) unlinkat(root, pending, removeDirectory);
+        }
     }
 
     private static bool Inspect(SafeFileHandle handle, uint owner, out Metadata info)
@@ -113,7 +139,10 @@ internal sealed class LinuxEngineLease : IDisposable
 
     [DllImport("libc")] private static extern uint geteuid();
     [DllImport("libc")] private static extern int open(string path, int flags);
-    [DllImport("libc")] private static extern int openat(SafeFileHandle parent, string name, int flags);
+    [DllImport("libc", SetLastError = true)] private static extern int renameat2(SafeFileHandle source, string from,
+        SafeFileHandle destination, string to, uint flags);
+    [DllImport("libc")] private static extern int unlinkat(SafeFileHandle parent, string path, int flags);
+    [DllImport("libc", SetLastError = true)] private static extern int openat(SafeFileHandle parent, string name, int flags);
     [DllImport("libc", SetLastError = true)] private static extern int mkdirat(SafeFileHandle parent, string name, uint mode);
     [DllImport("libc")] private static extern int fchmod(SafeFileHandle fd, uint mode);
     [DllImport("libc")] private static extern int flock(SafeFileHandle fd, int operation);
