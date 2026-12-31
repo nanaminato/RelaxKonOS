@@ -75,7 +75,12 @@ def current_leaf():
     der = subprocess.check_output(['openssl', 'x509', '-in', pem, '-outform', 'DER'])
     digest = hashlib.sha256(der).hexdigest()
     assert hashlib.sha256(der).digest().hex(':').upper() == detail['fingerprintSha256']
-    return digest, datetime.fromisoformat(detail['notAfter'].replace('Z', '+00:00'))
+    expiry = datetime.fromisoformat(detail['notAfter'].replace('Z', '+00:00'))
+    inventory, = [row for row in api('certificates') if row['id'] == identifier]
+    for row in (detail, inventory):
+        assert datetime.fromisoformat(row['renewalWindowStart'].replace('Z', '+00:00')) == expiry - timedelta(days=1)
+        assert datetime.fromisoformat(row['renewalWindowEnd'].replace('Z', '+00:00')) == expiry
+    return digest, expiry
 
 
 with ExitStack() as stack:
@@ -140,4 +145,5 @@ with ExitStack() as stack:
     verify(1, 'resolved', incident)
     assert api('event-alerts/events?type=' + kind)['items'] == history
     assert schedule.read_bytes() == receipt and current_leaf() == (after, new_expiry)
+    check('list and detail returned the one-day renewal window before and after rotation and after restart')
     check(f'one-day threshold unchanged, matched scan {scan["Id"]} and renewal {operation}, one warning and recovery after restart')
