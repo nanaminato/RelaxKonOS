@@ -62,7 +62,7 @@ internal sealed class CertificateExpiryAlertCollector(ICertificateStore certific
             _replayed = !deferred;
         }
         var current = (await certificates.ListAsync(ct)).ToDictionary(c => c.Id);
-        var threshold = now.AddDays(Math.Clamp(options.RenewalFallbackDays, 1, 90));
+        var threshold = now.AddDays(options.EffectiveFallbackDays);
         foreach (var (id, certificate) in current)
         {
             ct.ThrowIfCancellationRequested();

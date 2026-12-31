@@ -182,7 +182,7 @@ internal static class AcmeLiveChecks
                 NullLogger<AnvilAcmeService>.Instance, _ => http);
             using var live = OpenStore(owner);
             await live.StartAsync(default);
-            var manager = CreateManager(certificates, service, live, environment, configuration);
+            var manager = CreateManager(certificates, service, live, environment, configuration, options);
             var actor = CertificateOperationStore.AutomaticRenewalActor;
             var original = await manager.RenewAsync(certificateId, "before-loss", actor, default, automatic: true);
             var interrupted = await TerminalAsync(live, original.OperationId);
@@ -200,7 +200,7 @@ internal static class AcmeLiveChecks
             var execution = new AcmeExecution(TimeSpan.FromMilliseconds(500));
             var observationService = new AnvilAcmeService(new FileHttp01ChallengeStore(options), direct, options, metadata,
                 NullLogger<AnvilAcmeService>.Instance, execution);
-            var recoveryManager = CreateManager(certificates, observationService, recovered, environment, configuration);
+            var recoveryManager = CreateManager(certificates, observationService, recovered, environment, configuration, options);
             var ledgerPath = Path.Combine(owner.ContentRootPath, "data", "certificate-operations.json");
             var ledgerBefore = await File.ReadAllTextAsync(ledgerPath);
             CertificateOrderObservationDto? observation;
@@ -267,7 +267,7 @@ internal static class AcmeLiveChecks
             {
                 await using var direct = new DirectHttp01ChallengeStore(Prefix);
                 var service = CreateAcme(direct);
-                var manager = CreateManager(certificates, service, crashRecovery, environment, configuration);
+                var manager = CreateManager(certificates, service, crashRecovery, environment, configuration, options);
                 var actor = CertificateOperationStore.AutomaticRenewalActor;
                 var original = await manager.RenewAsync(renewable, key, actor, default, automatic: true);
                 TestAssert.Assert(original == recovered, "The original renewal key did not return the persisted receipt.");
@@ -347,7 +347,7 @@ internal static class AcmeLiveChecks
         {
             var slot = await new CertificateRenewalRunRepository(environment).BeginDueAsync(DateTimeOffset.UtcNow, store, default)
                 ?? throw new InvalidOperationException("Expected the original pending renewal scan.");
-            operation = await CreateManager(certificates, acme, store, environment, configuration)
+            operation = await CreateManager(certificates, acme, store, environment, configuration, options)
                 .RenewAsync(renewable, slot.RequestKey, CertificateOperationStore.AutomaticRenewalActor, default, automatic: true);
         }
         else
@@ -368,9 +368,9 @@ internal static class AcmeLiveChecks
     }
 
     private static CertificateManager CreateManager(FileCertificateStore certificates, AnvilAcmeService service,
-        CertificateOperationStore store, IHostEnvironment environment, IConfiguration configuration) =>
+        CertificateOperationStore store, IHostEnvironment environment, IConfiguration configuration, CertificateOptions options) =>
         new(certificates, service, service, store, new KestrelCertificateRegistry(), new CertificateDeploymentRepository(environment, configuration),
-            null!, null!, new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, new CertificateInboundGuard(null, null));
+            null!, null!, new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, new CertificateInboundGuard(null, null), options);
 
     private sealed class ScanScopeProbe(TestResidentBackgroundLeases leases, CertificateRenewalRunRepository runs) : IAsyncDisposable
     {

@@ -30,7 +30,7 @@ internal interface ICertificateManager
 
 internal sealed class CertificateManager(ICertificateStore certificates, IAcmeService acme, IAcmeRenewalInfoProvider renewalInfo, CertificateOperationStore operations,
     KestrelCertificateRegistry kestrel, CertificateDeploymentRepository deployments, IServer server, IHostPrivilegeService privileges, IHostApplicationLifetime lifetime,
-    ILogger<CertificateManager> logger, CertificateInboundGuard inbound) : ICertificateManager
+    ILogger<CertificateManager> logger, CertificateInboundGuard inbound, CertificateOptions options) : ICertificateManager
 {
     public async Task<IReadOnlyList<CertificateDto>> ListAsync(CancellationToken cancellationToken)
     {
@@ -267,13 +267,18 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
     private static CertificateOperationDto Failure(string kind, string problem)
         => new(Guid.Empty, null, kind, CertificateOperationState.Failed, "validation", problem, null, DateTimeOffset.UtcNow);
 
-    private static CertificateDto ToDto(StoredCertificate item)
+    private CertificateDto ToDto(StoredCertificate item)
     {
         var now = DateTimeOffset.UtcNow;
         var status = item.NotAfter <= now ? CertificateStatus.Expired : item.Status == CertificateStatus.Pending ? CertificateStatus.Active : item.Status;
-        var fallbackStart = item.NotAfter.AddDays(-30);
+        var managed = item.Kind == CertificateKind.Acme && item.Status != CertificateStatus.Revoked;
+        var suggested = item.RenewalWindowStart is { } start && item.RenewalWindowEnd is { } end &&
+            end >= start && now <= end;
+        var windowStart = suggested ? item.RenewalWindowStart : item.NotAfter.AddDays(-options.EffectiveFallbackDays);
+        var windowEnd = suggested ? item.RenewalWindowEnd : item.NotAfter;
         return new CertificateDto(item.Id, item.PrimaryDomain, item.Domains, item.Issuer, item.SerialNumber, item.Thumbprint,
-            item.NotBefore, item.NotAfter, status, item.ChallengeType, item.KeyAlgorithm, item.RenewalWindowStart ?? fallbackStart, item.RenewalWindowEnd ?? item.NotAfter, item.LastRenewalAt,
+            item.NotBefore, item.NotAfter, status, item.ChallengeType, item.KeyAlgorithm,
+            managed ? windowStart : null, managed ? windowEnd : null, item.LastRenewalAt,
             item.LastRenewalProblemCode, item.CreatedAt, item.UpdatedAt, item.Kind, item.FingerprintSha256);
     }
 

@@ -134,7 +134,17 @@ internal static class CertificateBindingChecks
             new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider(), Guid.NewGuid());
         var inboundGuard = new CertificateInboundGuard(RelaxKonOS.Protocol.Common.ServerMode.System, inboundStore);
         var manager = new CertificateManager(certificates, null!, null!, ledger, registry,
-            new CertificateDeploymentRepository(environment, configuration), server, new BindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, inboundGuard);
+            new CertificateDeploymentRepository(environment, configuration), server, new BindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, inboundGuard, options);
+        foreach (var (days, expected) in new[] { (0, 1), (7, 7), (91, 90) })
+        {
+            options.RenewalFallbackDays = days;
+            var detail = await manager.GetAsync(id, default);
+            var summary = (await manager.ListAsync(default)).Single(row => row.Id == id);
+            TestAssert.Assert(detail?.RenewalWindowStart == metadata.NotAfter.AddDays(-expected) &&
+                detail.RenewalWindowEnd == metadata.NotAfter && summary.RenewalWindowStart == detail.RenewalWindowStart,
+                "Renewal window did not use the same configured fallback as the scheduled scan.");
+        }
+        options.RenewalFallbackDays = 30;
         var privateKey = Path.Combine(options.StorageRoot, id.ToString("D"), "versions", metadata.Version, "private.key");
         using (var current = await certificates.LoadRenewalMaterialAsync(metadata, default))
             TestAssert.Assert(current?.HasPrivateKey == true, "The original matching private key must be renewable.");
@@ -158,7 +168,7 @@ internal static class CertificateBindingChecks
         finally { File.Move(privateKey + ".held", privateKey, overwrite: true); }
         Console.WriteLine("PASS certificate missing and malformed key, mismatched index, manual and automatic renewal denied.");
         var unprivilegedManager = new CertificateManager(certificates, null!, null!, ledger, registry,
-            new CertificateDeploymentRepository(environment, configuration), server, new UnprivilegedBindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, inboundGuard);
+            new CertificateDeploymentRepository(environment, configuration), server, new UnprivilegedBindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance, inboundGuard, options);
         var created = await unprivilegedManager.CreateSelfSignedAsync("unprivileged-self-signed",
             new CreateSelfSignedCertificateRequest(["192.168.1.5"]), "alice", CancellationToken.None);
         TestAssert.Assert(created.OperationId != Guid.Empty, "Self-signed creation still requires an administrator Server process.");
@@ -169,6 +179,10 @@ internal static class CertificateBindingChecks
         var imported = Guid.NewGuid();
         await certificates.SaveAsync(CertificateChecks.CreateMaterial(imported, "imported.example.test") with
             { Kind = CertificateKind.Imported, ContactEmail = "unused@example.test" }, default);
+        var manual = (await manager.ListAsync(default)).Where(row => row.Id == imported || row.Id == created.CertificateId).ToArray();
+        TestAssert.Assert(manual.Length == 2 && manual.All(row => row.RenewalWindowStart == null && row.RenewalWindowEnd == null),
+            "A locally issued or imported leaf advertised automatic renewal.");
+        Console.WriteLine("PASS certificate detail and inventory follow configured renewal bounds and omit unmanaged windows.");
         TestAssert.Assert((await manager.RenewAsync(imported, "imported-renew", "alice", default)).ProblemCode == "certificate.imported_unmanaged"
             && (await manager.RevokeAsync(imported, "imported-revoke", new(true), "alice", default)).ProblemCode == "certificate.imported_unmanaged",
             "Imported material was allowed to exercise ACME authority.");
