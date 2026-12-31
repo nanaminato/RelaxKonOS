@@ -4,7 +4,9 @@
 param(
     [ValidateSet('windowsUser','windowsSystem')][string]$Mode = 'windowsUser',
     [string]$VolumeImage,
-    [scriptblock]$Remount
+    [scriptblock]$Remount,
+    [string]$BackingImage,
+    [scriptblock]$BackingFailure
 )
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
@@ -21,12 +23,26 @@ function Remove-PlatformChildren { $gate.reached = $true; throw 'Unexpected dest
 $KeepGuardian = $false
 $parent = [IO.Path]::GetTempPath()
 if ($Mode -eq 'windowsSystem' -and !$VolumeImage) { throw 'System check requires the disposable volume.' }
+if ($BackingImage -or $BackingFailure) {
+    if (!$VolumeImage -or !$BackingImage -or !$BackingFailure -or
+        [IO.Path]::GetDirectoryName($BackingImage) -ine $PSScriptRoot -or
+        [IO.Path]::GetFileName($BackingImage) -cnotmatch '^rk-test-[a-f0-9]{32}\.vhdx$') { throw 'Expected backing harness.' }
+    $outerDisk = Get-DiskImage -ImagePath $BackingImage | Get-Disk
+    $outerVolume = $outerDisk | Get-Partition | Get-Volume
+    if (@($outerDisk).Count -ne 1 -or $outerDisk.IsSystem -or $outerDisk.IsBoot -or $outerDisk.Size -ne 512MB -or
+        $outerDisk.BusType -ne 'File Backed Virtual' -or @($outerVolume).Count -ne 1 -or
+        $outerVolume.FileSystemLabel -cne 'RK-PURGE-TEST' -or $outerVolume.DriveLetter -notmatch '^[D-Z]$') {
+        throw 'Unexpected backing volume.'
+    }
+}
 if ($VolumeImage) {
-    if (!$Remount -or [IO.Path]::GetDirectoryName($VolumeImage) -ine $PSScriptRoot -or
+    $imageDirectory = if ($BackingImage) { [string]$outerVolume.DriveLetter + ':\' } else { $PSScriptRoot }
+    $expectedSize = if ($BackingImage) { 768MB } else { 160MB }
+    if (!$Remount -or [IO.Path]::GetDirectoryName($VolumeImage) -ine $imageDirectory -or
         [IO.Path]::GetFileName($VolumeImage) -cnotmatch '^rk-test-[a-f0-9]{32}\.vhdx$') { throw 'Use the disposable volume harness.' }
     $disk = Get-DiskImage -ImagePath $VolumeImage | Get-Disk
     $volume = $disk | Get-Partition | Get-Volume | Where-Object FileSystemLabel -eq 'RK-PURGE-TEST'
-    if (@($disk).Count -ne 1 -or $disk.IsSystem -or $disk.IsBoot -or $disk.Size -ne 160MB -or
+    if (@($disk).Count -ne 1 -or $disk.IsSystem -or $disk.IsBoot -or $disk.Size -ne $expectedSize -or
         $disk.BusType -ne 'File Backed Virtual' -or @($volume).Count -ne 1 -or
         $volume.FileSystem -ne 'NTFS' -or $volume.DriveLetter -notmatch '^[D-Z]$' -or $volume.SizeRemaining -lt 80MB) {
         throw 'Expected a new test VHD.'
@@ -44,6 +60,9 @@ $wal = "$db-wal"
 $initial = [ordered]@{ mode=$Mode; installationId='fixture'; installed=$false
     retainedIdentitySha256=('C'*64); purgeDatabaseSha256=$null }
 function Assert-Unpublished {
+    if ($BackingImage) {
+        "INFO $Mode purge gate=$($gate.reached) deploymentEntries=$([IO.Directory]::GetFileSystemEntries($deployment).Length) dbOK=$((Get-FileStamp $db) -ceq $mainHash) walOK=$((Get-FileStamp $wal) -ceq $walHash) recordOK=$((Get-FileStamp $statePath) -ceq $previous)"
+    }
     if ($gate.reached -or [IO.Directory]::GetFileSystemEntries($deployment).Length -or
         (Get-FileStamp $statePath) -cne $previous -or (Get-FileStamp $db) -cne $mainHash -or
         (Get-FileStamp $wal) -cne $walHash) { throw 'Originals or record changed on failure.' }
@@ -81,7 +100,14 @@ try {
     [void][IO.Directory]::CreateDirectory($server)
     [void][IO.Directory]::CreateDirectory($deployment)
     [IO.File]::WriteAllText($db, 'main' * 65536)
-    [IO.File]::WriteAllText($wal, 'journal' * 1048576)
+    if ($BackingImage) {
+        $chunk = [Text.Encoding]::ASCII.GetBytes('x' * 1MB)
+        $output = [IO.File]::Open($wal,'CreateNew','Write','None')
+        try {
+            for ($i=0; $i -lt 96; $i++) { $output.Write($chunk,0,$chunk.Length) }
+            $output.Flush($true)
+        } finally { $output.Dispose() }
+    } else { [IO.File]::WriteAllText($wal, 'journal' * 1048576) }
     Write-InstallationFile $statePath $initial $Mode
     $previous = Get-FileStamp $statePath
     $mainHash = Get-FileStamp $db
@@ -90,7 +116,12 @@ try {
     try { Assert-StorageError { Remove-PlatformData } 32 } finally { $lock.Dispose() }
     Assert-Unpublished
     "PASS $Mode locked record stopped purge, originals intact, no staged files"
-    if ($VolumeImage) {
+    if ($BackingImage) {
+        & $BackingFailure 'stage' { Remove-PlatformData }
+        & $Remount $volume.DriveLetter
+        Assert-Unpublished
+        "PASS $Mode remount after backing failure, originals and record intact, no pending snapshot or deletion"
+    } elseif ($VolumeImage) {
         Invoke-LowSpace { Remove-PlatformData }
         Assert-Unpublished
         "PASS $Mode NTFS error 112 staging snapshot, original database and WAL retained"
@@ -109,9 +140,27 @@ try {
     if (!$gate.reached -or $record.purgeDatabaseSha256 -cne (Get-FileStamp $snapshot) -or
         [IO.Directory]::GetFiles($DataRoot,'*.tmp').Length) { throw 'Registration retry failed.' }
     "PASS $Mode retry reached purge gate only after matching published snapshot and record"
-    [IO.File]::Delete($db)
-    [IO.File]::Delete($wal)
-    if ($VolumeImage) {
+    if ($BackingImage) {
+        # Keep the original extents allocated so recovery must grow the disk image.
+        [IO.Directory]::Move($server, (Join-Path $DataRoot 'detached-originals'))
+        [void][IO.Directory]::CreateDirectory($server)
+        & $BackingFailure 'restore' { Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record }
+        & $Remount $volume.DriveLetter
+        $mainState = if (![IO.File]::Exists($db)) { 'absent' } elseif ((Get-FileStamp $db) -ceq $mainHash) { 'verified' } else { 'changed' }
+        $scratchCount = [IO.Directory]::GetFileSystemEntries($server,'.restore-*').Length
+        foreach ($temp in [IO.Directory]::GetFiles($server,'.restore-*')) {
+            $digest = Get-FileStamp $temp
+            "INFO $Mode remaining length=$([IO.FileInfo]::new($temp).Length) mainMatch=$($digest -ceq $mainHash) walMatch=$($digest -ceq $walHash)"
+        }
+        "INFO $Mode remount recordOK=$((Get-FileStamp $statePath) -ceq $saved) copyOK=$((Get-FileStamp $snapshot) -ceq $record.purgeDatabaseSha256) db=$mainState walExists=$([IO.File]::Exists($wal)) pending=$scratchCount"
+        if ((Get-FileStamp $statePath) -cne $saved -or (Get-FileStamp $snapshot) -cne $record.purgeDatabaseSha256 -or
+            [IO.Directory]::GetFileSystemEntries($server).Length -ne 1 -or $mainState -cne 'verified') { throw 'Invalid recovery after backing failure.' }
+        "PASS $Mode remount after failed recovery, main hash verified, registered copy intact, no temporary or partial WAL"
+    } else {
+        [IO.File]::Delete($db)
+        [IO.File]::Delete($wal)
+    }
+    if ($VolumeImage -and !$BackingImage) {
         Invoke-LowSpace { Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record }
         if ((Get-FileStamp $statePath) -cne $saved -or (Get-FileStamp $snapshot) -cne $record.purgeDatabaseSha256 -or
             [IO.Directory]::GetFileSystemEntries($server,'.restore-*').Length -or [IO.File]::Exists($wal) -or
@@ -125,6 +174,7 @@ try {
         "PASS $Mode remount preserved original database, record and snapshot hashes before retry"
     }
     Invoke-StoppedDatabaseRecovery $DataRoot $Mode $record
+    if ($BackingImage) { & $Remount $volume.DriveLetter }
     if ((Get-FileStamp $db) -cne $mainHash -or (Get-FileStamp $wal) -cne $walHash -or
         (Get-FileStamp $statePath) -cne $saved -or [IO.File]::Exists($snapshot) -or
         [IO.Directory]::GetFileSystemEntries($server).Length -ne 2) { throw 'Restoration retry failed.' }
