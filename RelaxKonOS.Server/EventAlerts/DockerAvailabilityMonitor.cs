@@ -46,6 +46,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             EventAlertCatalog.DockerContainerStatsTimeout, "docker.container_stats_recovered");
         Add(DockerResourceProbe.ImageInspect(options.DockerImageInspectId),
             EventAlertCatalog.DockerImageInspectTimeout, "docker.image_inspect_recovered");
+        Add(DockerResourceProbe.TargetNetworkInspect(options.DockerTargetNetworkInspectId),
+            EventAlertCatalog.DockerTargetNetworkInspectTimeout, "docker.target_network_inspect_recovered");
         Add(DockerResourceProbe.VolumeInspect(options.DockerVolumeInspectName),
             EventAlertCatalog.DockerVolumeInspectTimeout, "docker.volume_inspect_recovered");
         return probes;

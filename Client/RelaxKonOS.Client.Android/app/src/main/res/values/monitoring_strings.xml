@@ -15,8 +15,9 @@
     <string name="alert_docker_container_inspect_timeout">Docker container inspection timed out</string>
     <string name="alert_docker_container_stats_timeout">Docker container statistics timed out</string>
     <string name="alert_docker_image_inspect_timeout">Docker image inspection timed out</string>
+    <string name="alert_docker_target_network_inspect_timeout">Docker target network inspection timed out</string>
     <string name="alert_docker_volume_inspect_timeout">Docker volume inspection timed out</string>
-    <string name="alert_docker_network_inspect_timeout">Docker network inspection timed out</string>
+    <string name="alert_docker_network_inspect_timeout">Docker built-in none network inspection timed out</string>
     <string name="alert_guardian_restart_failed">Guardian server restart failed</string>
     <string name="alert_guardian_unavailable">Guardian agent unavailable</string>
     <string name="alert_guardian_workload_failed">Guarded workload failed</string>

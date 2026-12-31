@@ -34,6 +34,23 @@ internal static class DockerInventoryWireChecks
                 (network == none), "The network inspection baseline accepted an unexpected identity.");
 
         var targetId = new string('e', 64);
+        var networkProbe = DockerResourceProbe.TargetNetworkInspect(targetId)!;
+        TestAssert.Assert(networkProbe.Path == $"networks/{targetId}", "Wrong network inspection path.");
+        foreach (var invalid in new[] { "none", "bridge", targetId[..12], targetId.ToUpperInvariant(),
+                     targetId + "/json", targetId + "?verbose=1", targetId[..63] + "\n" })
+        {
+            try { DockerResourceProbe.TargetNetworkInspect(invalid); throw new Exception("Unsafe network target."); }
+            catch (InvalidOperationException) { }
+        }
+        var local = new { Id = targetId, Name = "private-bridge", Driver = "bridge", Scope = "local" };
+        foreach (var item in new[] { local, local with { Id = none.Id }, local with { Scope = "swarm" },
+                     local with { Name = " " }, local with { Driver = "bad\ntext" } })
+            TestAssert.Assert(networkProbe.Accepts(JsonSerializer.SerializeToElement(item)) == (item == local),
+                "Unexpected network inspection baseline.");
+        foreach (var endpoints in new object[] { new { }, new[] { "bad" } })
+            TestAssert.Assert(networkProbe.Accepts(JsonSerializer.SerializeToElement(new
+                { local.Id, local.Name, local.Driver, local.Scope, Containers = endpoints })) == (endpoints is not Array),
+                "Malformed network endpoints accepted.");
         var imageId = "sha256:" + targetId;
         var inspect = DockerResourceProbe.ImageInspect(imageId)!;
         TestAssert.Assert(inspect.Path == $"images/{imageId}/json", "Wrong image inspection path.");
@@ -52,6 +69,7 @@ internal static class DockerInventoryWireChecks
             DockerResourceProbe.ContainerInspect(targetId)!,
             DockerResourceProbe.ContainerStats(targetId)!,
             inspect,
+            networkProbe,
             DockerResourceProbe.VolumeInspect("probe-vol")!
         };
         foreach (var invalid in new[] { "a", "x/y", "/abc", "ab#c", "a%2fb", "a?b", ".hidden", "ab\n", new string('a', 256) })
@@ -96,7 +114,7 @@ internal static class DockerInventoryWireChecks
             var path = context.Request.Path + context.Request.QueryString;
             calls.Add(context.Request.Method + " " + path);
             if (path.StartsWith("/v1.47/containers/" + targetId) || path == "/v1.47/volumes/probe-vol" ||
-                path == $"/v1.47/images/{imageId}/json")
+                path == $"/v1.47/images/{imageId}/json" || path == $"/v1.47/networks/{targetId}")
             {
                 if (mode == "denied") { context.Response.StatusCode = 403; return; }
                 if (mode == "missing") { context.Response.StatusCode = 404; return; }
@@ -107,6 +125,8 @@ internal static class DockerInventoryWireChecks
                 }
                 var id = mode == "wrong" ? new string('a', 64) : targetId;
                 await context.Response.WriteAsync(mode == "empty" ? "{}" :
+                    path == $"/v1.47/networks/{targetId}" ?
+                        JsonSerializer.Serialize(local with { Id = id }) :
                     path == $"/v1.47/images/{imageId}/json" ?
                         JsonSerializer.Serialize(inspected with { Id = "sha256:" + id }) :
                     path == $"/v1.47/containers/{targetId}/json" ?

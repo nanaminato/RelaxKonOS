@@ -22,6 +22,7 @@ public sealed class EventAlertsOptions
     public string? DockerContainerInspectId { get; set; }
     public string? DockerContainerStatsId { get; set; }
     public string? DockerImageInspectId { get; set; }
+    public string? DockerTargetNetworkInspectId { get; set; }
     public string? DockerVolumeInspectName { get; set; }
     public int DockerSampleSeconds { get; set; } = 15;
     public int DockerStoppedSamples { get; set; } = 3;
@@ -31,6 +32,7 @@ public sealed class EventAlertsOptions
         _ = DockerResourceProbe.ContainerInspect(DockerContainerInspectId);
         _ = DockerResourceProbe.ContainerStats(DockerContainerStatsId);
         _ = DockerResourceProbe.ImageInspect(DockerImageInspectId);
+        _ = DockerResourceProbe.TargetNetworkInspect(DockerTargetNetworkInspectId);
         _ = DockerResourceProbe.VolumeInspect(DockerVolumeInspectName);
         if (DockerSampleSeconds is < 5 or > 60 || DockerStoppedSamples is < 2 or > 10
             || string.IsNullOrWhiteSpace(DatabasePath) || Path.IsPathFullyQualified(DatabasePath)

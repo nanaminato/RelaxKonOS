@@ -17,13 +17,13 @@ internal sealed class DockerResourceProbe
     internal Func<JsonElement, bool> Accepts { get; }
 
     internal static DockerResourceProbe? ContainerInspect(string? id) =>
-        !HasContainerId(id) ? null : new($"containers/{id}/json", row =>
+        !HasFullId(id, "container") ? null : new($"containers/{id}/json", row =>
             Matches(row, "Id", id!) && row.TryGetProperty("State", out var state) &&
             state.ValueKind == JsonValueKind.Object && state.TryGetProperty("Status", out var status) &&
             status.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(status.GetString()));
 
     internal static DockerResourceProbe? ContainerStats(string? id) =>
-        !HasContainerId(id) ? null : new($"containers/{id}/stats?stream=false&one-shot=true", row =>
+        !HasFullId(id, "container") ? null : new($"containers/{id}/stats?stream=false&one-shot=true", row =>
             Matches(row, "id", id!) && row.TryGetProperty("read", out var read) &&
             read.ValueKind == JsonValueKind.String && read.TryGetDateTimeOffset(out var at) && at > DateTimeOffset.UnixEpoch &&
             row.TryGetProperty("cpu_stats", out var cpu) && cpu.ValueKind == JsonValueKind.Object &&
@@ -50,11 +50,21 @@ internal sealed class DockerResourceProbe
             Matches(row, "Name", name) && Matches(row, "Driver", "local") && Matches(row, "Scope", "local"));
     }
 
-    private static bool HasContainerId(string? id)
+    internal static DockerResourceProbe? TargetNetworkInspect(string? id) =>
+        !HasFullId(id, "network") ? null : new($"networks/{id}", row =>
+            Matches(row, "Id", id!) && Matches(row, "Scope", "local") &&
+            HasText(row, "Name") && HasText(row, "Driver") &&
+            (!row.TryGetProperty("Containers", out var containers) || containers.ValueKind == JsonValueKind.Object));
+
+    private static bool HasText(JsonElement row, string field) =>
+        row.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String &&
+        value.GetString() is { } text && !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl);
+
+    private static bool HasFullId(string? id, string resource)
     {
         if (string.IsNullOrEmpty(id)) return false;
         if (id.Length != 64 || !id.All(char.IsAsciiHexDigitLower))
-            throw new InvalidOperationException("Docker probes require a full lowercase container ID.");
+            throw new InvalidOperationException($"Docker probes require a full lowercase {resource} ID.");
         return true;
     }
 
