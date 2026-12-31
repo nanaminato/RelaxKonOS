@@ -1,0 +1,22 @@
+PASS self-contained Windows checks verified on 10.0.26300.0
+PASS Windows Compose 32 pinned inputs and explicit environment
+PASS Windows same-user non-child received no bytes, authorized child read 1 MiB exactly 24 times
+PASS pipe names at process exit=2, none after 11 ms
+PASS forced Windows exit at pre-launch guard, two pipe names reclaimed and no YAML or env files, no Engine dispatch
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.
+PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.
+PASS Compose bounded YAML, explicit variables, missing profiles, external inputs and unsafe mounts.
+PASS pinned file selection, real Compose re-render, staged pre-launch cancellation and cleanup.
+PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+PASS real Compose 15e40bc3eba1de5b0c823a8d4c0cae3022da5db9ac5e74acbf6f1b63602e1a85 config, explicit env, overlays, profiles, rejected inputs and cleanup.
+PASS isolated render and interrupted publication completed without installing services
