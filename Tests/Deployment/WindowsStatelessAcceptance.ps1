@@ -11,6 +11,7 @@ param(
     [switch] $ExercisePartialDataOnly,
     [switch] $ExerciseIdentityScopeOnly,
     [switch] $ExercisePartialDatabaseOnly,
+    [switch] $ExerciseLateJournalOnly,
     [switch] $ExercisePartialProgramOnly,
     [switch] $ExerciseComponentBatchOnly,
     [switch] $ExerciseComponentRetryOnly,
@@ -159,6 +160,9 @@ if ($exerciseRecords -and (($Mode -ne 'windowsSystem' -and !$personalRecords) -o
     @($PSBoundParameters.Keys | Where-Object {
         $_ -like 'Exercise*' -or $_ -like '*Sha256'
     }).Count -ne 1)) { throw 'Run one supported account removal case on an isolated VM with pwsh.' }
+if ($ExerciseLateJournalOnly -and @($PSBoundParameters.Keys | Where-Object {
+    $_ -notin 'Mode','Bundle','ConfirmMachineChanges','ExerciseLateJournalOnly'
+}).Count) { throw 'Run the late journal test separately.' }
 if ($ExercisePartialDatabaseOnly -and @($PSBoundParameters.Keys | Where-Object {
     $_ -like 'Exercise*' -and $_ -ne 'ExercisePartialDatabaseOnly' -or $_ -like '*Sha256'
 }).Count) { throw 'Run the locked database test separately.' }
@@ -6584,7 +6588,7 @@ VALUES('$orphan','Disposable orphan','$([guid]::NewGuid())','fixture',CURRENT_TI
     }
     return
 }
-if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartialDatabaseOnly) {
+if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartialDatabaseOnly -or $ExerciseLateJournalOnly) {
     # No delete sharing. Use a published assembly for the program failure
     # and a disposable file beside the retained identity for the data failure.
     $deployment = Join-Path $data 'deployment'
@@ -6648,7 +6652,27 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         }
         foreach ($name in $databases) { Test-AcceptanceDatabase $name -Seed }
         Write-Output "PASS $Mode distinct SQLite markers and quick_check in main, audit and event databases before stop"
-        if ($ExercisePartialDatabaseOnly) {
+        if ($ExerciseLateJournalOnly) {
+            # Stop at the registration readback in the unmodified release engine.
+            $anchor = '$saved = Read-BoundInstallationRecord $DataRoot $InstallRoot $Mode'
+            $locations = @(Select-String -LiteralPath $partialEngine -SimpleMatch $anchor)
+            if ($locations.Count -ne 1 -or (Test-Path variable:global:rkLateJournal)) { throw 'Unexpected injection scope.' }
+            $late = @{ Root=$data; Id=$original[0]; Path=(Join-Path $data 'server\event-alerts.db-journal')
+                Value=[guid]::NewGuid().ToString('N'); Created=$false }
+            $global:rkLateJournal = $late
+            $breakpoint = Set-PSBreakpoint -Script $partialEngine -Line $locations[0].LineNumber -Action {
+                $fixture = $global:rkLateJournal
+                if ($DataRoot -cne $fixture.Root -or $record.installationId -cne $fixture.Id -or
+                    $record.installed -or $Digest -cnotmatch '^[0-9A-F]{64}$' -or $fixture.Created) { return }
+                $journal = [IO.File]::Open($fixture.Path,'CreateNew','Write','None')
+                try {
+                    $bytes = [Text.Encoding]::ASCII.GetBytes($fixture.Value)
+                    $journal.Write($bytes,0,$bytes.Length)
+                    $journal.Flush($true)
+                    $fixture.Created = $true
+                } finally { $journal.Dispose() }
+            }
+        } elseif ($ExercisePartialDatabaseOnly) {
             # Permit SQLite work and clean shutdown. Deny only Windows delete sharing.
             $held = $mainFile
             $stream = [IO.File]::Open($held, 'Open', 'Read', 'ReadWrite')
@@ -6659,17 +6683,25 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         }
     }
     $records = [Collections.Generic.List[string]]::new()
-    $sharingViolation = $false
+    $expectedFailure = $false
     try {
         if ($ExercisePartialDataOnly) { $stream.WriteByte(42); $stream.Flush($true) }
         & $partialEngine @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData | ForEach-Object {
             if ("$_" -clike 'uninstall-execution *') { $records.Add($_) }
         }
     } catch {
-        $sharingViolation = ($_.Exception.GetBaseException().HResult -band 0xffff) -eq 32
-        if (!$sharingViolation) { throw }
-    } finally { $stream.Dispose() }
-    if (!$sharingViolation -or $records.Count -ne 1) { throw 'Expected one interrupted purge.' }
+        $reason = $_.Exception.GetBaseException()
+        $expectedFailure = if ($ExerciseLateJournalOnly) {
+            $late.Created -and $reason -is [IO.InvalidDataException] -and $reason.Message -ceq 'Invalid stopped database set.'
+        } else { ($reason.HResult -band 0xffff) -eq 32 }
+        if (!$expectedFailure) { throw }
+    } finally {
+        if ($ExerciseLateJournalOnly) {
+            Remove-PSBreakpoint $breakpoint
+            Remove-Variable -Name rkLateJournal -Scope Global
+        } else { $stream.Dispose() }
+    }
+    if (!$expectedFailure -or $records.Count -ne 1) { throw 'Expected one interrupted purge.' }
     $failed = $records[0].Substring('uninstall-execution '.Length) | ConvertFrom-Json
     $record = Read-Record
     if ($failed.succeeded -ne $false -or $failed.failed.Count -ne 1 -or
@@ -6696,7 +6728,20 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
         if ((Get-FileHash -LiteralPath $copy).Hash -cne $record.purgeDatabaseSha256) {
             throw 'Missing or unbound database recovery copy.'
         }
-        if ($ExercisePartialDatabaseOnly) {
+        if ($ExerciseLateJournalOnly) {
+            $prior = (Get-FileHash -LiteralPath $stateFile).Hash
+            if ([IO.File]::ReadAllText($late.Path) -cne $late.Value) { throw 'Changed test journal.' }
+            try {
+                & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
+                throw 'Unexpected reinstall with conflicting rollback journal.'
+            } catch { if ($_.Exception.Message -notlike 'Missing or changed stopped databases.*') { throw } }
+            Assert-Removed
+            if ((Get-FileHash -LiteralPath $stateFile).Hash -cne $prior -or
+                (Get-FileHash -LiteralPath $copy).Hash -cne $record.purgeDatabaseSha256 -or
+                [IO.File]::ReadAllText($late.Path) -cne $late.Value) { throw 'Recovery conflict was not preserved.' }
+            [IO.File]::Delete($late.Path)
+            Write-Output "PASS $Mode new event journal during snapshot registration stopped purge and reinstall, record and copy unchanged"
+        } elseif ($ExercisePartialDatabaseOnly) {
             Test-AcceptanceDatabase 'relaxkonos.db'
             Write-Output "PASS $Mode database sharing violation at CleanPlatformData, recovery unconfirmed, quick_check and marker intact $($failed.planId)"
         } else {
@@ -6766,7 +6811,7 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
     foreach ($index in 0..3) {
         if ($after[$index] -cne $original[$index]) { throw 'Reinstalled host identity differs.' }
     }
-    if ($ExercisePartialDatabaseOnly -or $ExercisePartialDataOnly) {
+    if ($ExercisePartialDatabaseOnly -or $ExercisePartialDataOnly -or $ExerciseLateJournalOnly) {
         foreach ($name in $databases) { Test-AcceptanceDatabase $name }
         if (Test-Path -LiteralPath $copy) { throw 'Redundant database copy after reinstall.' }
         Write-Output "PASS $Mode same identity after reinstall, original main, audit and event markers and quick_check verified, copy retired"
