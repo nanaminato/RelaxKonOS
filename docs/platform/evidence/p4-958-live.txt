@@ -1,0 +1,12 @@
+PASS installer retained ACME settings for both owners
+PASS first HTTP-01 issuance for 84291f3c-7e6b-4a96-bacd-7da0e2d2644f
+PASS SNI and default HTTPS listeners served version c02adf5aadc6413f8d24a460be767b7c
+PASS first managed HTTPS leaf outside warning window, Core stopped 169 seconds before threshold
+PASS offline renewal scan 847a3d3e-859e-4913-8753-755b11727f84 operation 91f69a9b-73cb-493a-acdc-66a620b1101b PID 8092
+PASS LocalService crossed the one-day threshold, one warning and successful HTTP-01 replacement during Core outage
+PASS SNI and default HTTPS listeners served version fdf7a00567fd4ae4956cd84bb8377d2d
+PASS renewed HTTPS leaf, scan-linked warning and recovery after Core handback
+PASS SNI and default HTTPS listeners served version fdf7a00567fd4ae4956cd84bb8377d2d
+PASS same two events and resolved alert after second startup, no duplicate renewal
+PASS healthy Core without duplicate renewal
+PASS temporary account removed

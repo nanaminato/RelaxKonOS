@@ -1,0 +1,15 @@
+UTC 2026-12-31T07:40:40.3854145+00:00 Core Stopped worker Running PID 8092
+active version c02adf5aadc6413f8d24a460be767b7c remaining seconds before warning 95
+versions 1 HTTP-01 remaining files 0
+UTC 2026-12-31T07:42:14.9617454+00:00 Core Stopped worker Running PID 8092
+active version c02adf5aadc6413f8d24a460be767b7c remaining seconds before warning 0
+versions 1 HTTP-01 remaining files 0
+UTC 2026-12-31T07:42:32.7550026+00:00 Core StartPending worker Running PID 8092
+active version fdf7a00567fd4ae4956cd84bb8377d2d remaining seconds before warning 174
+versions 2 HTTP-01 remaining files 0
+scans 1 owner certificate.offline observed 2026-12-31T15:42:26.4471129+08:00 warning 1 expired 0 operations 1
+PASS old warning boundary 2026-12-31T07:42:15.0000000Z sample 2026-12-31T15:42:26.4471129+08:00 replacement warning boundary 2026-12-31T07:45:27.0000000Z
+PASS automatic platform purge blocked for independent certificate material
+PASS verified WindowsSystem retain removal preserved the private CA test material
+PASS retained fixture identity, two synthetic versions and only one offline operation matched; test accounts and profiles absent
+PASS retired only the isolated WindowsSystem test data and staging, no service, installation or component root

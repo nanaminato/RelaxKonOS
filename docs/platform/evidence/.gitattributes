@@ -1297,3 +1297,6 @@ p5-953-system.txt -text whitespace=cr-at-eol
 p5-954-system.txt -text whitespace=cr-at-eol
 p5-955-launchers.txt -text whitespace=cr-at-eol
 p5-955-system.txt -text whitespace=cr-at-eol
+p4-958-live.txt -text whitespace=cr-at-eol
+p4-958-boundary.txt -text whitespace=cr-at-eol
+p4-958-local.txt -text whitespace=cr-at-eol

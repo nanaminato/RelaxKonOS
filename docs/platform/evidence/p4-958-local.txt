@@ -1,0 +1,3 @@
+PASS Release --event-alerts-only
+PASS Release --certificate-binding-only
+PASS Release --certificate-renewal-records-only
