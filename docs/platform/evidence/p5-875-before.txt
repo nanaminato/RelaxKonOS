@@ -1,0 +1,20 @@
+SHA256 DC0D4C5DE268B02EDB1BC9B2F2F55BDD0250263C0D5EF16E5B55E33471911986 Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1
+SHA256 F72B215CEB3050ABC9CF6BE00ECEA2A570BBB9B6A22B229574547A6909837D97 Tests/Deployment/WindowsPurgeStorageChecks.ps1
+SHA256 DDE86D82FB29DAD47EB13D1B5F3D8A3FAEB832BF6B17D8208666C6C130ABB993 deployment/bootstrap/Uninstall-RelaxKonOS.ps1
+SHA256 661F4C063B9781EFC8B4D62A99A8E3A92ED7420E0D6C654F756DD857B21CF8A6 deployment/windows/RelaxKonOSDatabaseRecovery.ps1
+INFO windowsUser purge gate=False deploymentEntries=0 dbOK=True walOK=True recordOK=True
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+INFO windowsUser stage innerFree=688287744 backingFree=2097152
+INFO windowsUser stage IOException win32=1167
+PASS windowsUser stage Windows error 1167 with inner free space, disk=\Device\Harddisk2\DR36 matching disk events=15,51 count=34
+INFO windowsUser stage backingFreeAfter=214949888 reservationExists=False
+INFO windowsUser purge gate=False deploymentEntries=0 dbOK=True walOK=True recordOK=True
+PASS windowsUser remount after backing failure, originals and record intact, no pending snapshot or deletion
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+INFO windowsUser restore innerFree=587354112 backingFree=2097152
+INFO windowsUser restore IOException win32=1167
+PASS windowsUser restore Windows error 1167 with inner free space, disk=\Device\Harddisk2\DR37 matching disk events=15,51 count=34
+INFO windowsUser restore backingFreeAfter=214949888 reservationExists=False
+INFO windowsUser remaining length=262144 mainMatch=True walMatch=False
+INFO windowsUser remount recordOK=True copyOK=True db=absent walExists=False pending=1
+Observed exit 1: Invalid recovery after backing failure.

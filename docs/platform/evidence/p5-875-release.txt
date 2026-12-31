@@ -1,0 +1,34 @@
+Verified Server 0.3.0-dev.stateless875 WinX64: 1434 files
+PASS RelaxKonOS-0.3.0-dev.stateless875-win-x64-server.zip 4b5c9168427afa45c058bb4e5b0f71b0488cc42f9b4c4e63036770b4ec2468fb
+PASS zip, extracted build, checkout and VM input hash match deployment/bootstrap/Uninstall-RelaxKonOS.ps1 DDE86D82FB29DAD47EB13D1B5F3D8A3FAEB832BF6B17D8208666C6C130ABB993
+PASS zip, extracted build, checkout and VM input hash match deployment/windows/RelaxKonOSDatabaseRecovery.ps1 352F2876DDB1D6E5D1D9180866581AB812D55047F64514A4CE78E50505D3E69B
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS isolated Windows apphost refused ambient, omitted, empty, malformed and repeated selections
+PASS component preflight refused aliased lock, policy, package ledger and duplicate fields
+PASS mixed selection refused before dispatch, FRP-only inspection unchanged
+PASS Windows component-only preflight preserved unresolved transactions before shutdown
+PASS module state checked without initialization, startup recovery, state writes or cleanup receipt
+PASS Windows PowerShell tailscale.operations missing and pending blocked purge only, settled approved
+PASS Windows PowerShell tailscale.login missing and pending blocked purge only, settled approved
+PASS retained history blocked Windows data purge and allowed program removal with retention
+PASS retained bookmark blocked Windows data purge and allowed program removal with retention
+PASS FRPC definitions, credentials, unresolved publication, component guard and recovery on Windows
+PASS settled subscriptions and deployment state each required retention on Windows
+PASS Windows custom managed and preview sources retained and corrupt stack ledger refused
+PASS Windows custom Nginx storage protected, empty or transferred root allowed
+PASS retained custom certificate material blocked purge with empty certificate metadata
+PASS custom deployment catalog blocked data purge only, absence rechecked
+PASS orphan draft and substituted SMB ledger refused before purge
+PASS personal pre-approval purge refusal and retry, no grant after cancellation or program removal
+PASS personal retry across processes, one-use grant, changed proof, revision, plan and protected bytes rejected
+PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal
+PASS published purge check refused database, module state and lock aliases
+PASS system and personal Compose projects, corrupt or linked ledgers refused before purge
+PASS managed certificate storage and all three retained certificate ledgers block purge
+PASS published Windows purge checks preserved six runtime paths with Mihomo selected
+PASS platform purge uses recorded module ledger and preserves startup evidence
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS both retained database locations rejected purge and retained their original bytes
+PASS firewall responsibility retained independently of pending operations
+PASS Docker and firewall require ordinary tables for purge, retention unaffected
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion

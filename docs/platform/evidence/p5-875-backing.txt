@@ -1,0 +1,41 @@
+SHA256 DC0D4C5DE268B02EDB1BC9B2F2F55BDD0250263C0D5EF16E5B55E33471911986 Tests/Deployment/WindowsPurgeVolumeAcceptance.ps1
+SHA256 0FD8D2E66F66BC4A8208A3DF9E344198E6B76D4E60F0E3057DCD42C0A52EDBFA Tests/Deployment/WindowsPurgeStorageChecks.ps1
+SHA256 DDE86D82FB29DAD47EB13D1B5F3D8A3FAEB832BF6B17D8208666C6C130ABB993 deployment/bootstrap/Uninstall-RelaxKonOS.ps1
+SHA256 352F2876DDB1D6E5D1D9180866581AB812D55047F64514A4CE78E50505D3E69B deployment/windows/RelaxKonOSDatabaseRecovery.ps1
+INFO windowsUser purge gate=False deploymentEntries=0 dbOK=True walOK=True recordOK=True
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+INFO windowsUser stage innerFree=688287744 backingFree=2097152
+INFO windowsUser stage IOException win32=1167
+PASS windowsUser stage Windows error 1167 with inner free space, disk=\Device\Harddisk2\DR48 matching disk events=15,51 count=34
+INFO windowsUser stage backingFreeAfter=214949888 reservationExists=False
+INFO windowsUser purge gate=False deploymentEntries=0 dbOK=True walOK=True recordOK=True
+PASS windowsUser remount after backing failure, originals and record intact, no pending snapshot or deletion
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+INFO windowsUser restore innerFree=587354112 backingFree=2097152
+INFO windowsUser restore IOException win32=1167
+PASS windowsUser restore Windows error 1167 with inner free space, disk=\Device\Harddisk2\DR49 matching disk events=15,51 count=34
+INFO windowsUser restore backingFreeAfter=214949888 reservationExists=False
+INFO windowsUser remount recordOK=True copyOK=True db=verified walExists=False pending=0
+PASS windowsUser remount after failed recovery, main hash verified, registered copy intact, no temporary or partial WAL
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+PASS windowsUser 768 MiB test VHDX detached and removed
+PASS windowsUser 512 MiB test VHDX detached and removed
+INFO windowsSystem purge gate=False deploymentEntries=0 dbOK=True walOK=True recordOK=True
+PASS windowsSystem locked record stopped purge, originals intact, no staged files
+INFO windowsSystem stage innerFree=688287744 backingFree=2097152
+INFO windowsSystem stage IOException win32=1167
+PASS windowsSystem stage Windows error 1167 with inner free space, disk=\Device\Harddisk2\DR53 matching disk events=15,51 count=34
+INFO windowsSystem stage backingFreeAfter=214949888 reservationExists=False
+INFO windowsSystem purge gate=False deploymentEntries=0 dbOK=True walOK=True recordOK=True
+PASS windowsSystem remount after backing failure, originals and record intact, no pending snapshot or deletion
+PASS windowsSystem retry reached purge gate only after matching published snapshot and record
+INFO windowsSystem restore innerFree=587354112 backingFree=2097152
+INFO windowsSystem restore IOException win32=1167
+PASS windowsSystem restore Windows error 1167 with inner free space, disk=\Device\Harddisk2\DR54 matching disk events=15,51 count=34
+INFO windowsSystem restore backingFreeAfter=214949888 reservationExists=False
+INFO windowsSystem remount recordOK=True copyOK=True db=verified walExists=False pending=0
+PASS windowsSystem remount after failed recovery, main hash verified, registered copy intact, no temporary or partial WAL
+PASS windowsSystem recovery retry verified both original hashes and consumed snapshot
+PASS windowsSystem 768 MiB test VHDX detached and removed
+PASS windowsSystem 512 MiB test VHDX detached and removed
+PASS no test images remain
