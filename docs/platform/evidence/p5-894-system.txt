@@ -1,0 +1,38 @@
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:50957.
+Health check passed.
+Installation completed. http://127.0.0.1:50957
+PASS WindowsSystem loaded synthetic retained deployment with read-only CLI and pipe fixtures
+PASS WindowsSystem deployment review, immediate-proof isolation, revoke, purge, resume and changed daemon refused before shutdown
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+PASS WindowsSystem stage six retired one deployment with its revision and secret, preserved sibling ciphertext and operations
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:50957.
+Health check passed.
+Installation completed. http://127.0.0.1:50957
+PASS WindowsSystem same identity, recovered deployment receipt, refused replay and protected remaining data
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:50957.
+Health check passed.
+Installation completed. http://127.0.0.1:50957
+The data directory was removed.
+Uninstallation completed.
+PASS WindowsSystem colocated deployment catalog, operations and sibling ciphertext unchanged across reinstall and purge
+PASS WindowsSystem detached sibling retained through final test purge
+PASS removed temporary Windows account and profile
+PASS WindowsSystem release cleanup verified
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:50957.
+Health check passed.
+Installation completed. http://127.0.0.1:50957
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:50957.
+Health check passed.
+Installation completed. http://127.0.0.1:50957
+The data directory was kept. Use -RemoveData to delete it too.
+Uninstallation completed.
+Installed RelaxKonOSGuardian, RelaxKonOSPrivilegedHelper (LocalSystem), RelaxKonOSServer, RelaxKonOSCertificateRenewal, RelaxKonOSSubscriptionRefresh and RelaxKonOSProxyExpiry (LocalService). Listening on http://127.0.0.1:50957.
+Health check passed.
+Installation completed. http://127.0.0.1:50957
+The data directory was removed.
+Uninstallation completed.

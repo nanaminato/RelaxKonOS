@@ -1,0 +1,2 @@
+PASS detached test catalog matched the unselected synthetic instance and two revisions, original ciphertext and unchanged operations
+PASS verified sample inventory container=False count=3
