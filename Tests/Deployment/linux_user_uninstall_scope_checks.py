@@ -434,6 +434,18 @@ exec /usr/bin/python3 "$@"
         self.assertNotIn(b"uninstall-execution ", result.stdout)
         self.assertEqual(server.exists(), not database_removed)
 
+    def test_sync_purge_record_stops_before_snapshot_or_database_removal(self):
+        self.fail_purge_sync("/state", 1, database_removed=False)
+        self.assertFalse((self.home / "state/.purge-sqlite").exists())
+        saved = json.loads(self.record.read_bytes())
+        self.assertFalse(saved["installed"])
+        self.assertIsNotNone(saved["purgeDatabaseSha256"])
+        main = self.home / "state/server/relaxkonos.db"
+        inode = main.stat().st_ino
+        self.check_reinstall(restored=True)
+        self.assertEqual(main.stat().st_ino, inode)
+        self.assertEqual(main.read_bytes(), b"original")
+
     def test_sync_snapshot_publication_keeps_both_complete_copies(self):
         self.fail_purge_sync("/state", 2, database_removed=False)
         snapshot = self.home / "state/.purge-sqlite"

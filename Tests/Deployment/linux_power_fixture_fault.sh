@@ -201,7 +201,9 @@ else
     mkdir "$mountpoint/dbus"
 fi
 report 'PASS isolated ext4 on guest tmpfs'
-for point in database restore record; do
+points=(database restore record)
+if [[ -f /mnt/user.sh ]]; then points=(publish "${points[@]}"); fi
+for point in "${points[@]}"; do
     dm load rk-power-io --table '0 262144 error'
     if [[ $point == restore ]]; then
         if [[ ! -f /mnt/user.sh ]]; then
@@ -221,7 +223,14 @@ for point in database restore record; do
         sleep .2
     done
     [[ $(cat "$control/ready") == "$point" && ! -e $control/go && ! -e $control/errno ]]
-    if [[ $point == database ]]; then
+    if [[ $point == publish ]]; then
+        [[ ! -e $mountpoint/relaxkonos/.purge-sqlite && -f $record ]]
+        sha256sum "$mountpoint"/relaxkonos/server/{relaxkonos,event-alerts,security-audit}.db > originals.sha
+    elif [[ $point == database ]]; then
+        if [[ -f /mnt/user.sh ]]; then
+            [[ -e $control/publish-recovered ]]
+            report 'PASS original identity and three SQLite markers verified before and after reinstall'
+        fi
         [[ ! -e $mountpoint/relaxkonos/server ]]
         sha256sum "$record" "$mountpoint/relaxkonos/.purge-sqlite" > snapshot.sha
     elif [[ $point == restore ]]; then
@@ -269,7 +278,14 @@ for point in database restore record; do
     fi
     detach
     attach
-    if [[ $point == restore ]]; then
+    if [[ $point == publish ]]; then
+        [[ ! -e $mountpoint/relaxkonos/.purge-sqlite && -f $record ]]
+        sha256sum -c originals.sha
+        report 'PASS original database files unchanged after remount, no recovery snapshot'
+        rm "$control/ready" "$control/go" "$control/errno"
+        step=publish
+        continue
+    elif [[ $point == restore ]]; then
         if [[ ! -f /mnt/user.sh ]]; then sha256sum -c journal.sha; fi
         sha256sum -c snapshot.sha
         report 'PASS recovery snapshot and installation record unchanged after remount'

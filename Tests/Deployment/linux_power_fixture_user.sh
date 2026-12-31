@@ -58,7 +58,7 @@ if [[ ${1:-} == -I && ${2:-} == - && ${3:-} == purge ]]; then
 import os, pathlib, sys, time
 phase = os.environ["RK_POINT"]
 state = pathlib.Path(sys.argv[3])
-assert phase in ("database","record","writer") and state == pathlib.Path.home() / "state/relaxkonos"
+assert phase in ("publish","database","record","writer") and state == pathlib.Path.home() / "state/relaxkonos"
 target = state / (".purge-sqlite" if phase == "database" else "install-state.json")
 def observe(event, args):
     if event != "os.remove" or args[0] != str(target):
@@ -102,11 +102,16 @@ if phase == "writer":
 elif os.getenv("RK_BLOCK_ERROR"):
     flush = os.fsync
     def watch(fd):
-        if not os.path.samefile(fd, state) or (state / "server").exists():
+        if not os.path.samefile(fd, state) or (state / "server").exists() != (phase == "publish"):
             return flush(fd)
         if phase == "record" and target.exists():
             return flush(fd)
-        if phase == "database":
+        if phase == "publish":
+            import json
+            saved = json.loads(target.read_bytes())
+            assert saved["installed"] is False and saved["purgeDatabaseSha256"]
+            assert not (state / ".purge-sqlite").exists()
+        elif phase == "database":
             assert target.stat().st_size and (state / "install-manifest.json").is_file()
         else:
             assert not (state / "install-manifest.json").exists() and not (state / ".purge-sqlite").exists()
@@ -175,6 +180,17 @@ case $1 in
             probe check
             touch /run/rkpower/writer-recovered
         fi
+        if [[ -n ${RK_BLOCK_ERROR:-} ]]; then interrupt publish; else interrupt database; fi
+        ;;
+    publish)
+        [[ -n ${RK_BLOCK_ERROR:-} && ! -e $data/server && ! -e $state/.purge-sqlite ]]
+        [[ $(identity) == "$(cat original)" ]]
+        probe check
+        install_candidate
+        [[ $(identity) == "$(cat original)" ]]
+        "$engine" stop
+        probe check
+        touch /run/rkpower/publish-recovered
         interrupt database
         ;;
     database)

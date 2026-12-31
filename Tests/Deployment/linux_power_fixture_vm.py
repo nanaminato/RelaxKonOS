@@ -234,7 +234,13 @@ def main():
                                     recovered,
                                     "PASS record block write failed and uninstall stopped",
                                     "PASS refused incomplete identity after remount, record unchanged", "DONE"]
-                        if not args.user:
+                        if args.user:
+                            expected[3:3] = [
+                                "PASS publish CleanPlatformData uninstall.user_data_failed exit=66",
+                                "PASS publish block write failed and uninstall stopped",
+                                "PASS original database files unchanged after remount, no recovery snapshot",
+                                "PASS original identity and three SQLite markers verified before and after reinstall"]
+                        else:
                             expected.insert(expected.index(recovered),
                                             "PASS stale running plan refused after reinstall, service healthy and journal unchanged")
                         if [row for row in rows if row in expected] != expected:
@@ -262,7 +268,8 @@ def main():
             print("PASS guest shutdown", phase, flush=True)
         serial.rename(directory/f"boot-{phase}.log")
     if args.block_error:
-        print("PASS three block errors on guest RAM disk, orderly shutdown, fixture stopped")
+        count = "four" if args.user else "three"
+        print(f"PASS {count} block errors on guest RAM disk, orderly shutdown, fixture stopped")
         return
     kind = "hard power cuts" if cut_id else "orderly restarts"
     print(f"PASS verified both {kind} across three distinct boots; fixture stopped")
