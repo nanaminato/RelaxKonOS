@@ -5,6 +5,7 @@ import androidx.fragment.app.FragmentActivity
 import app.relaxkonos.mobile.AppContainer
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.data.ElevationAnswer
+import app.relaxkonos.mobile.data.ElevationCoordinator
 import app.relaxkonos.mobile.data.ElevationPrompt
 import app.relaxkonos.mobile.security.*
 import kotlinx.coroutines.*
@@ -12,13 +13,15 @@ import kotlinx.coroutines.*
 /** One prompt owns its form, vault access and plaintext lifetime. */
 internal class ElevationEditor(
     private val container: AppContainer,
+    private val prompts: ElevationCoordinator,
     private val prompt: ElevationPrompt,
     parentScope: CoroutineScope,
 ) {
     private val job = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + job)
-    private val current get() = job.isActive && container.elevationPrompts.request.value === prompt
-    private val serviceId = container.session.serviceId.orEmpty()
+    private val current get() = job.isActive && prompts.sessionState.value === prompt.owner &&
+        prompts.request.value === prompt
+    private val serviceId = prompt.owner.serviceId
     val elevationMode get() = container.unlockMode(VaultKind.Elevation)
     val savedAccount = prompt.savedAdministratorAccount
     var vaultRevision by mutableStateOf(0)
@@ -35,9 +38,9 @@ internal class ElevationEditor(
     val reminders get() = container.notices
 
     fun close() { job.cancel(); password = "" }
-    fun cancel() { if (current) container.elevationPrompts.cancel() }
+    fun cancel() { if (current) prompts.cancel(prompt) }
     private fun supply(answer: ElevationAnswer) {
-        if (current) container.elevationPrompts.supply(answer) else answer.password.fill('\u0000')
+        if (current) prompts.supply(prompt, answer) else answer.password.fill('\u0000')
     }
     fun unlock(savedRecord: VaultRecord, elevationMode: VaultUnlockMode, activity: FragmentActivity,
         unlockTitle: String, unlockSubtitle: String, cancelLabel: String) {
@@ -72,7 +75,8 @@ internal class ElevationEditor(
             return
         }
         busy = true
-        scope.launch {
+        // Install the cleanup handler before cancellation can discard the queued work.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var supplied = false
             try {
                 val outcome = container.vaultAccess.save(

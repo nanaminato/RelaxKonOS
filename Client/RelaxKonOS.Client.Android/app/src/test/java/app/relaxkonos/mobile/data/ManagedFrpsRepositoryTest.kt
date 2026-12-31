@@ -88,7 +88,7 @@ class ManagedFrpsRepositoryTest {
         val owner = signIn(); var starts = 0; val password = "private-admin".toCharArray()
         gateway.onStartManagedFrps = { starts++; if (starts == 1) ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) else ApiResult.Success(TunnelResult(true, TunnelConnectionState.Connected, "")) }
         gateway.onElevation = { _, _, capability, target, _, _ -> assertEquals("frpLifecycle", capability); assertEquals("frps", target); ApiResult.Success(ElevationGrant(true, null)) }
-        assertTrue(repository.frpsLifecycle(owner, TunnelMutation.StartFrps, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", password) }) is ApiResult.Success)
+        assertTrue(repository.frpsLifecycle(owner, TunnelMutation.StartFrps, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", password) }) is ApiResult.Success)
         assertEquals(2, starts); assertTrue(password.all { it == '\u0000' })
     }
     @Test fun `session change while reading Token discards the old response`() = runTest {
@@ -101,7 +101,7 @@ class ManagedFrpsRepositoryTest {
         gateway.onStopManagedFrps = { stops++; ApiResult.Success(TunnelResult(true, TunnelConnectionState.Disconnected, "")) }
         gateway.onStartManagedFrps = { starts++; if (starts == 1) ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) else ApiResult.Success(TunnelResult(true, TunnelConnectionState.Connected, "")) }
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
-        assertTrue(repository.frpsLifecycle(owner, TunnelMutation.RestartFrps, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }) is ApiResult.Success)
+        assertTrue(repository.frpsLifecycle(owner, TunnelMutation.RestartFrps, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }) is ApiResult.Success)
         assertEquals(1, stops); assertEquals(2, starts)
     }
 

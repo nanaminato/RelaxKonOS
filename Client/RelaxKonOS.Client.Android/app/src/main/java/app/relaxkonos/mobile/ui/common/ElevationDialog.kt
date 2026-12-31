@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -15,10 +14,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -26,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import app.relaxkonos.mobile.AppContainer
 import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.data.ElevationCoordinator
+import app.relaxkonos.mobile.data.ElevationPrompt
 import app.relaxkonos.mobile.security.VaultRecordState
 
 /**
@@ -41,13 +41,20 @@ import app.relaxkonos.mobile.security.VaultRecordState
  * (`LoginCredentials.Design.md` §7.5).
  */
 @Composable
-fun ElevationDialog(container: AppContainer) {
-    val prompt = container.elevationPrompts.request.collectAsStateValue() ?: return
+internal fun ElevationDialog(container: AppContainer, prompts: ElevationCoordinator) {
+    val prompt = prompts.request.collectAsStateValue() ?: return
+    if (prompts.sessionState.collectAsStateValue() !== prompt.owner) return
+    // Reset the entire form, including password visibility, even on an identical immediate retry.
+    key(prompt) { ElevationForm(container, prompts, prompt) }
+}
+
+@Composable
+private fun ElevationForm(container: AppContainer, prompts: ElevationCoordinator, prompt: ElevationPrompt) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity ?: return
     val scope = rememberCoroutineScope()
 
-    val editor = remember(prompt, scope) { ElevationEditor(container, prompt, scope) }
+    val editor = remember(prompt, scope) { ElevationEditor(container, prompts, prompt, scope) }
     androidx.compose.runtime.DisposableEffect(editor) { onDispose { editor.close() } }
     with(editor) {
         val savedRecord = editor.savedRecord

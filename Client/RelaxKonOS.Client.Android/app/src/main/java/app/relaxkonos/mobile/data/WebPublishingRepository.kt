@@ -63,9 +63,9 @@ class WebPublishingRepository(
         require(UUID.fromString(idempotencyKey).toString() == idempotencyKey)
         fun verifyOwner() { if (session.state.value !== owner) throw CancellationException("Website publication session changed") }
         verifyOwner()
-        val guarded = ElevationAnswerProvider { capability, target ->
+        val guarded = ElevationAnswerProvider { _, capability, target ->
             verifyOwner()
-            val answer = provider.answer(capability, target)
+            val answer = provider.answer(owner, capability, target)
             if (session.state.value !== owner) { answer?.password?.fill('\u0000'); verifyOwner() }
             answer
         }

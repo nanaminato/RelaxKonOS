@@ -56,7 +56,7 @@ class FirewallHandoffTest {
                     check(initial.policy.defaultIncomingPolicy == if (direction == "incoming") expected else "deny")
                     check(initial.policy.defaultOutgoingPolicy == if (direction == "outgoing") expected else "allow")
                     val restore = FirewallChange(kind, incoming = "deny", outgoing = "allow")
-                    val outcome = firewall.change(owner, initial, restore) { _, _ -> error("Expected exact grant") }
+                    val outcome = firewall.change(owner, initial, restore) { _, _, _ -> error("Expected exact grant") }
                     check((outcome.result as? ApiResult.Success)?.value?.success == true) {
                         "Defaults failed with ${(outcome.result as? ApiResult.Problem)?.status}"
                     }
@@ -66,7 +66,7 @@ class FirewallHandoffTest {
                     check(updated.policy.revision != initial.policy.revision && updated.revisionFor(kind) != null)
                     check(operation.toString() != id && !outcome.storageFailed && firewall.pending(owner).isEmpty())
                     check(gateway.firewallReceipt(owner.effectiveBaseUrl, token, kind, operation) == outcome.result)
-                    val stale = firewall.change(owner, initial, restore) { _, _ -> error("Stale policy reached elevation") }
+                    val stale = firewall.change(owner, initial, restore) { _, _, _ -> error("Stale policy reached elevation") }
                     check((stale.result as? ApiResult.Problem)?.status == 409 && stale.operationId == null)
                     check(firewall.pending(owner).isEmpty())
                     File(app.filesDir, "firewall-handoff-result").writeText(operation.toString())
@@ -75,7 +75,7 @@ class FirewallHandoffTest {
                 val original = initial.rules.single { it.port == "18185" }
                 check(original.source == "192.0.2.2" && original.action == "allow" && "remove" in original.actions)
                 val edit = FirewallChange(FirewallChangeKind.Update, original, rule = original.editable().copy(action = ruleAction))
-                val update = firewall.change(owner, initial, edit) { _, _ -> error("Expected an automatic exact grant") }
+                val update = firewall.change(owner, initial, edit) { _, _, _ -> error("Expected an automatic exact grant") }
                 check((update.result as? ApiResult.Success)?.value?.success == true) {
                     "Update failed with ${(update.result as? ApiResult.Problem)?.status}"
                 }
@@ -92,11 +92,11 @@ class FirewallHandoffTest {
                     while (!next.exists() || next.readText() != updateId.toString()) kotlinx.coroutines.delay(100)
                 }
                 check(next.delete())
-                val stale = firewall.change(owner, updated, FirewallChange(FirewallChangeKind.Remove, original)) { _, _ ->
+                val stale = firewall.change(owner, updated, FirewallChange(FirewallChangeKind.Remove, original)) { _, _, _ ->
                     error("Retired identity reached elevation")
                 }
                 check((stale.result as? ApiResult.Problem)?.status == 409 && stale.operationId == null)
-                val outcome = firewall.change(owner, updated, FirewallChange(FirewallChangeKind.Remove, denied)) { _, _ ->
+                val outcome = firewall.change(owner, updated, FirewallChange(FirewallChangeKind.Remove, denied)) { _, _, _ ->
                     error("Expected an automatic exact grant")
                 }
                 check((outcome.result as? ApiResult.Success)?.value?.success == true) {

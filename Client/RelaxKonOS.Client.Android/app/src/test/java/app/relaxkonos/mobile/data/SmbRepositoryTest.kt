@@ -46,7 +46,7 @@ class SmbRepositoryTest {
     }
     @Test fun `creation reuses original references after elevation and recovers without resubmission`() = runTest {
         val owner = signIn()
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
         val draft = SmbShareRequest("team", "D:/private", null, true, true, false, owned.permissions)
         val context = SmbCreationContext("sc_" + "a".repeat(118), "B".repeat(64), "sd_" + "x".repeat(90), Long.MAX_VALUE)
         val review = SmbCreationReview(SmbCreationIntent(context, draft), "sr_" + "c".repeat(43), false)
@@ -87,7 +87,7 @@ class SmbRepositoryTest {
     @Test fun `permission confirmation binds both revisions and lost writes use the original marker`() = runTest {
         val owner = signIn()
         val review = SmbPermissionReview(edit, "sp_" + "x".repeat(43), Long.MAX_VALUE, false)
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
         gateway.onPreviewPermissions = { ApiResult.Success(review.copy(intent = edit.copy(permissionRevision = "C".repeat(64)))) }
         assertTrue(repository.applyPatch(owner, windows, review, provider) { true } is ApiResult.Problem)
@@ -200,7 +200,7 @@ class SmbRepositoryTest {
         assertFalse(snapshot.copy(shares = listOf(target, owned)).covers(review))
         assertFalse(snapshot.copy(diskPropertiesCovered = false).covers(review))
         assertFalse(snapshot.covers(review.copy(reload = false)))
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("admin", "test".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("admin", "test".toCharArray()) }
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
         gateway.onPreviewPatch = { ApiResult.Success(review.copy(blockers = listOf("removal_authorization_required"))) }
         val stale = repository.applyPatch(owner, snapshot, review, provider) { true }
@@ -253,7 +253,7 @@ class SmbRepositoryTest {
         val target = original.target.copy(diskFlags = SmbDiskFlags(true, true, false))
         val review = original.copy(patch = SmbPatch(target, null, false))
         val snapshot = facts.copy(shares = listOf(target), shareOutcome = "partial", diskPropertiesCovered = true)
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
         var sends = 0
         gateway.onApplyPatch = { id, submitted ->
@@ -292,7 +292,7 @@ class SmbRepositoryTest {
             assertEquals(id, journal.pending(owner).single().markerId)
             ApiResult.Transport(null)
         }
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
         assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Transport)
         val stored = storage.bytes!!.decodeToString()
         for (secret in listOf(review.patch.target.path, review.id, review.patch.target.shareRef, "private-note", "secret"))
@@ -322,7 +322,7 @@ class SmbRepositoryTest {
         val snapshot = facts.copy(shares = listOf(review.patch.target))
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
         gateway.onPreviewPatch = { ApiResult.Success(review) }
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
         for (reason in listOf("audit_unavailable", "audit_incomplete")) {
             gateway.onApplyPatch = { _, _ -> ApiResult.Problem(503, "file-services.smb.$reason", null) }
             assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Problem)
@@ -344,7 +344,7 @@ class SmbRepositoryTest {
         fun reply(id: String, ledger: String) = ApiResult.Success(
             SmbPatchReceipt(id, "verified", true, ledger, "recorded", "verified", "none"))
         gateway.onApplyPatch = { id, _ -> reply(id, "notRequired") }
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
         assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Transport)
         val reopened = SmbRepository(gateway, session, elevation, SmbMutationJournal(storage))
         val marker = reopened.pending(owner).single()
@@ -362,7 +362,7 @@ class SmbRepositoryTest {
         val review = patchReview()
         val snapshot = facts.copy(shares = listOf(review.patch.target))
         var calls = 0
-        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
         var selected = true
         gateway.onElevation = { _, _, _, _, _, _ -> calls++; ApiResult.Success(ElevationGrant(true, null)) }
         for (blocked in listOf(review.copy(expiresAt = 0), review.copy(blockers = listOf("coverage_incomplete")),
@@ -385,7 +385,7 @@ class SmbRepositoryTest {
             assertEquals("smbManage", capability); assertEquals("smb:managed", target)
             gateway.onSmbUsers = { ApiResult.Success(listOf(SmbUser("alice", false, true))) }; ApiResult.Success(ElevationGrant(true, null))
         }
-        val result = repository.change(owner, facts, change, "private-secret".toCharArray(), ElevationAnswerProvider { _, _ -> ElevationAnswer("root", admin) }).result
+        val result = repository.change(owner, facts, change, "private-secret".toCharArray(), ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", admin) }).result
         assertEquals("file-services.smb.facts_changed", (result as ApiResult.Problem).code); assertEquals(1, calls)
         assertTrue(admin.all { it == '\u0000' }); assertEquals(1, repository.pending(owner).size)
     }
@@ -436,7 +436,7 @@ class SmbRepositoryTest {
     @Test fun `cancelling while awaiting mutation lock still zeroes password`() = runTest {
         val owner = signIn(); val prompt = CompletableDeferred<Unit>(); val answer = CompletableDeferred<ElevationAnswer?>()
         gateway.onSmbChange = { _, _ -> ApiResult.Problem(403, "file-services.smb.elevation_required", null) }
-        val first = launch { repository.change(owner, facts, SmbChange(SmbChangeKind.Stop), null, ElevationAnswerProvider { _, _ -> prompt.complete(Unit); answer.await() }) }
+        val first = launch { repository.change(owner, facts, SmbChange(SmbChangeKind.Stop), null, ElevationAnswerProvider { _, _, _ -> prompt.complete(Unit); answer.await() }) }
         prompt.await(); val password = "waiting-secret".toCharArray()
         val waiting = launch { repository.change(owner, facts, change, password, ElevationAnswerProvider.Declines) }
         yield(); waiting.cancelAndJoin(); assertTrue(password.all { it == '\u0000' }); first.cancelAndJoin()

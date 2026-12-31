@@ -216,6 +216,6 @@ private fun RelaxKonApp(container: AppContainer) {
 
         // Global overlays live outside the screen switch so navigating never dismisses a prompt the
         // user is still answering (design §3.4).
-        ElevationDialog(container)
+        ElevationDialog(container, container.elevationPrompts)
     }
 }

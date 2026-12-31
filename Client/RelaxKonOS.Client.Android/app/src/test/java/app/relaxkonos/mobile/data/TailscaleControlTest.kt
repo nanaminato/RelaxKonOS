@@ -253,13 +253,13 @@ class TailscaleControlTest {
             assertEquals("hostNetworkChange",capability); assertEquals("host/tailscale",target)
             authorized = true; ApiResult.Success(ElevationGrant(true,null))
         }
-        val result = repository.control(owner,ElevationAnswerProvider { _,_ -> prompts++; ElevationAnswer("alice","admin".toCharArray()) })
+        val result = repository.control(owner,ElevationAnswerProvider { _, _, _ -> prompts++; ElevationAnswer("alice","admin".toCharArray()) })
         assertTrue(result is ApiResult.Success); assertEquals(1,prompts)
     }
     @Test fun `plan expiring during elevation cannot reach native submission`() = runTest {
         val owner = signIn(); val plan = plan(owner); needsAuthorization = true
         base.onElevation = { _,_,_,_,_,_ -> authorized = true; ApiResult.Success(ElevationGrant(true,null)) }
-        val result = repository.execute(owner,plan,true,ElevationAnswerProvider { _,_ ->
+        val result = repository.execute(owner,plan,true,ElevationAnswerProvider { _, _, _ ->
             instant = plan.expiresAt.plusSeconds(1); ElevationAnswer("alice","admin".toCharArray())
         })
         assertEquals("tailscale.plan_expired",(result as ApiResult.Problem).code)

@@ -36,7 +36,7 @@ class ElevationRepositoryTest {
         }
         var prompts = 0
         val result = repository.elevateHost("ProcessManage", "host/processes",
-            ElevationAnswerProvider { _, _ -> prompts++; null }, tryAutomatic = true)
+            ElevationAnswerProvider { _, _, _ -> prompts++; null }, tryAutomatic = true)
         assertTrue(result is ElevationOutcome.Granted); assertEquals(0, prompts); assertEquals(1, gateway.elevationCount)
     }
 
@@ -48,7 +48,7 @@ class ElevationRepositoryTest {
         }
         var prompts = 0
         val result = repository.elevateHost("ProcessManage", "host/processes",
-            ElevationAnswerProvider { _, _ -> prompts++; ElevationAnswer("admin", "secret".toCharArray()) }, tryAutomatic = true)
+            ElevationAnswerProvider { _, _, _ -> prompts++; ElevationAnswer("admin", "secret".toCharArray()) }, tryAutomatic = true)
         assertTrue(result is ElevationOutcome.Granted); assertEquals(1, prompts); assertEquals(2, gateway.elevationCount)
     }
     private val server = "https://relaxkonos.local:5090"
@@ -94,7 +94,7 @@ class ElevationRepositoryTest {
     }
 
     private fun providerReturning(account: String, password: String) =
-        ElevationAnswerProvider { _, _ -> ElevationAnswer(account, password.toCharArray()) }
+        ElevationAnswerProvider { _, _, _ -> ElevationAnswer(account, password.toCharArray()) }
 
     @Test
     fun `elevation required retries the same call exactly once after a grant`() = runTest {
@@ -150,7 +150,7 @@ class ElevationRepositoryTest {
         val result = repository.withElevation<String>(
             capability = "delete",
             target = "/etc/nginx",
-            provider = { _, _ -> null },
+            provider = { _, _, _ -> null },
         ) { _, _ -> ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) }
 
         assertTrue(result is ApiResult.Problem)
@@ -215,7 +215,7 @@ class ElevationRepositoryTest {
         val password = "s3cret".toCharArray()
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(elevated = true, expiresAtMillis = null)) }
 
-        repository.elevateHost("nativeServiceAction", "1234", ElevationAnswerProvider { _, _ -> ElevationAnswer("admin", password) })
+        repository.elevateHost("nativeServiceAction", "1234", ElevationAnswerProvider { _, _, _ -> ElevationAnswer("admin", password) })
 
         assertTrue("the submitted password must not survive the call", password.all { it == '\u0000' })
     }

@@ -43,7 +43,7 @@ class HostSettingsRepositoryTest {
         val owner=login();var calls=0;val password="admin-secret".toCharArray()
         gateway.onHostApply={_,id->assertEquals(plan.id,id);calls++;if(calls==1) ApiResult.Problem(428,"settings.elevation_required",null) else ApiResult.Success(applied)}
         gateway.onElevation={_,_,capability,resource,_,_->assertEquals("hostTimeChange",capability);assertEquals("host/time",resource);ApiResult.Success(ElevationGrant(true,null))}
-        assertTrue(repository.apply(owner,HostSettingKind.Time,plan,ElevationAnswerProvider{_,_->ElevationAnswer("root",password)}) is ApiResult.Success)
+        assertTrue(repository.apply(owner,HostSettingKind.Time,plan,ElevationAnswerProvider{_,_,_->ElevationAnswer("root",password)}) is ApiResult.Success)
         assertEquals(2,calls);assertTrue(password.all{it=='\u0000'})
     }
     @Test fun `cancellation after dispatch keeps recovery id without resubmission`()=runTest {

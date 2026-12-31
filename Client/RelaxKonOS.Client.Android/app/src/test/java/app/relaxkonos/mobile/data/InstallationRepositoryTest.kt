@@ -41,7 +41,7 @@ class InstallationRepositoryTest {
         val linked = intent.pending.copy(operationId = id, attempted = true)
         journal.update(linked)
         gateway.onInstallation = { ApiResult.Success(operation.copy(kind = InstallationKind.Repair)) }
-        val answers = ElevationAnswerProvider { _, _ -> error("Lookup only") }
+        val answers = ElevationAnswerProvider { _, _, _ -> error("Lookup only") }
         assertTrue(repository.submit(intent, answers) is ApiResult.Transport)
         assertEquals(listOf(linked), journal.pending(owner))
         assertTrue(index.forOwner(owner).isEmpty())
@@ -104,10 +104,10 @@ class InstallationRepositoryTest {
         val intent = repository.prepare(owner, InstallationKind.Upgrade, request)
         val keys = mutableListOf<String>()
         gateway.onStartInstallation = { _, _, key -> keys += key; ApiResult.Transport(null) }
-        repository.submit(intent, ElevationAnswerProvider { _, _ -> null })
+        repository.submit(intent, ElevationAnswerProvider { _, _, _ -> null })
         assertEquals(RUNTIME_KEY, repository.pending(owner).single().key)
         gateway.onActiveInstallation = { ApiResult.Success(null) }
-        repository.submit(intent, ElevationAnswerProvider { _, _ -> null })
+        repository.submit(intent, ElevationAnswerProvider { _, _, _ -> null })
         assertEquals(listOf(RUNTIME_KEY, RUNTIME_KEY), keys)
         assertTrue(runCatching { repository.prepare(owner, InstallationKind.Upgrade,
             ManagedRuntimeInstallationRequest(true, RUNTIME_PLAN.replace(RUNTIME_KEY, "other-plan-key"))) }.isFailure)
@@ -121,9 +121,9 @@ class InstallationRepositoryTest {
         val intent = repository.prepare(owner, InstallationKind.Install, request)
         val keys = mutableListOf<String>()
         gateway.onStartInstallation = { _, _, sent -> keys += sent; ApiResult.Transport(null) }
-        repository.submit(intent, ElevationAnswerProvider { _, _ -> null })
+        repository.submit(intent, ElevationAnswerProvider { _, _, _ -> null })
         gateway.onActiveInstallation = { ApiResult.Success(null) }
-        repository.submit(intent, ElevationAnswerProvider { _, _ -> null })
+        repository.submit(intent, ElevationAnswerProvider { _, _, _ -> null })
         assertEquals(listOf(key, key), keys)
         assertEquals(key, repository.pending(owner).single().key)
         assertTrue(runCatching { repository.prepare(owner, InstallationKind.Install,
@@ -197,7 +197,7 @@ class InstallationRepositoryTest {
         }
         val password = "host-admin-secret".toCharArray()
         val intent = repository.prepare(owner, InstallationKind.Install, DockerInstallationRequest(true))
-        assertTrue(repository.submit(intent, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", password) }) is ApiResult.Success)
+        assertTrue(repository.submit(intent, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", password) }) is ApiResult.Success)
         assertEquals(listOf(intent.pending.key, intent.pending.key), keys); assertTrue(password.all { it == '\u0000' })
         assertTrue(repository.pending(owner).isEmpty()); assertEquals("Docker", index.forOwner(owner).single().resourceId)
         assertTrue(runCatching { repository.prepare(owner, InstallationKind.Upgrade, DockerInstallationRequest(true)) }.isFailure)
@@ -236,7 +236,7 @@ class InstallationRepositoryTest {
         }
         val password = "secret".toCharArray()
         val intent = repository.prepare(owner, InstallationKind.Install, NginxInstallationRequest(true))
-        assertTrue(repository.submit(intent, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", password) }) is ApiResult.Success)
+        assertTrue(repository.submit(intent, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", password) }) is ApiResult.Success)
         assertEquals(2, keys.size)
         assertEquals(keys[0], keys[1])
         assertTrue(password.all { it == '\u0000' })
@@ -323,7 +323,7 @@ class InstallationRepositoryTest {
         gateway.onStartInstallation = { _, _, _ -> ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) }
         val password = "secret".toCharArray()
         val intent = repository.prepare(owner, InstallationKind.Install, NginxInstallationRequest(true))
-        val result = runCatching { repository.submit(intent, ElevationAnswerProvider { _, _ ->
+        val result = runCatching { repository.submit(intent, ElevationAnswerProvider { _, _, _ ->
             signIn("bob")
             ElevationAnswer("root", password)
         }) }

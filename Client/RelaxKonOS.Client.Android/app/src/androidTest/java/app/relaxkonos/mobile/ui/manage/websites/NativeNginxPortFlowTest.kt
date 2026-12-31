@@ -94,7 +94,7 @@ class NativeNginxRecoveryTest {
             val repo = changes()
             val draft = NginxFieldIntent(instance, target, "18085")
             val review = (repo.preview(first, draft) as ApiResult.Success).value
-            val answer = ElevationAnswerProvider { _, _ -> null }
+            val answer = ElevationAnswerProvider { _, _, _ -> null }
             assertTrue(repo.confirm(first, review, answer) is ApiResult.Transport)
             val id = submitted.single()
             val encrypted = folder.listFiles()!!.single()
@@ -143,7 +143,7 @@ class NativeNginxPortFlowTest {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     key(screen.intValue) {
                         val changes = androidx.compose.runtime.remember { changes() }
-                        NativeNginxScreen(owner, repository, changes, ElevationAnswerProvider { _, _ -> null })
+                        NativeNginxScreen(owner, repository, changes, ElevationAnswerProvider { _, _, _ -> null })
                     }
                 }
             }

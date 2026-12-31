@@ -81,7 +81,7 @@ class FilesRepositoryTest {
             ApiResult.Success(FileElevationGrant(requiresElevation = true, elevated = true, expiresAtMillis = null))
         }
 
-        val result = repository.move("/srv/a/report.txt", "/srv/b/report.txt", ElevationAnswerProvider { _, _ ->
+        val result = repository.move("/srv/a/report.txt", "/srv/b/report.txt", ElevationAnswerProvider { _, _, _ ->
             ElevationAnswer("admin", "pw".toCharArray())
         })
 
@@ -107,7 +107,7 @@ class FilesRepositoryTest {
             fileName = "note.txt",
             source = ByteArrayInputStream("note".toByteArray()),
             contentLength = 4,
-            provider = ElevationAnswerProvider { _, _ -> error("no elevation should be requested") },
+            provider = ElevationAnswerProvider { _, _, _ -> error("no elevation should be requested") },
             onProgress = progress::add,
         )
 
@@ -130,7 +130,7 @@ class FilesRepositoryTest {
         val result = repository.download(
             path = "/srv/drop/note.txt",
             target = DownloadSink { destination },
-            provider = ElevationAnswerProvider { _, _ -> error("no elevation should be requested") },
+            provider = ElevationAnswerProvider { _, _, _ -> error("no elevation should be requested") },
             onProgress = { written, total -> progress += written to total },
         )
 
@@ -151,7 +151,7 @@ class FilesRepositoryTest {
         val result = repository.thumbnail(
             path = "/srv/shots/holiday.jpg",
             maxEdge = 320,
-            provider = ElevationAnswerProvider { _, _ -> error("no elevation should be requested") },
+            provider = ElevationAnswerProvider { _, _, _ -> error("no elevation should be requested") },
         )
 
         // The bytes themselves, not a byte count: a thumbnail has no destination but memory.
@@ -176,7 +176,7 @@ class FilesRepositoryTest {
             ApiResult.Success(FileElevationGrant(requiresElevation = true, elevated = true, expiresAtMillis = null))
         }
 
-        val result = repository.thumbnail("/srv/shots/holiday.jpg", 320, ElevationAnswerProvider { _, _ ->
+        val result = repository.thumbnail("/srv/shots/holiday.jpg", 320, ElevationAnswerProvider { _, _, _ ->
             ElevationAnswer("admin", "pw".toCharArray())
         })
 
@@ -195,14 +195,14 @@ class FilesRepositoryTest {
             assertEquals("/srv/ 文件 * ", path); assertEquals("write", capability); assertTrue(descendants); assertTrue(related.isEmpty())
             ApiResult.Success(FileElevationGrant(true, true, null))
         }
-        assertTrue(repository.setPermissions("/srv/ 文件 * ", 0x9ed, true, ElevationAnswerProvider { _, _ -> ElevationAnswer("admin", "pw".toCharArray()) }) is ApiResult.Success)
+        assertTrue(repository.setPermissions("/srv/ 文件 * ", 0x9ed, true, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("admin", "pw".toCharArray()) }) is ApiResult.Success)
         assertEquals(2, sends)
     }
     @Test fun `properties never raise authorization without explicit request and stale owner cannot retry`() = runTest {
         signIn(); var prompts = 0; var sends = 0
         gateway.onFileProperties = { _, _, _ -> sends++; ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) }
         assertTrue(repository.properties("/srv/a") is ApiResult.Problem); assertEquals(1, sends)
-        val result = runCatching { repository.properties("/srv/a", ElevationAnswerProvider { _, _ -> prompts++; signIn(); ElevationAnswer("admin", "pw".toCharArray()) }) }
+        val result = runCatching { repository.properties("/srv/a", ElevationAnswerProvider { _, _, _ -> prompts++; signIn(); ElevationAnswer("admin", "pw".toCharArray()) }) }
         assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
         assertEquals(1, prompts); assertEquals(2, sends)
     }

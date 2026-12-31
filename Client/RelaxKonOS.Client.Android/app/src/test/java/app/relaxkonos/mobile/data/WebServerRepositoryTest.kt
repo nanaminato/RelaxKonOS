@@ -128,7 +128,7 @@ class WebServerRepositoryTest {
             ApiResult.Success(ElevationGrant(true, null))
         }
         val result = repository.lifecycle(owner, server, WebServerAction.Reload,
-            ElevationAnswerProvider { _, _ -> ElevationAnswer("admin", "secret".toCharArray()) })
+            ElevationAnswerProvider { _, _, _ -> ElevationAnswer("admin", "secret".toCharArray()) })
         assertEquals("webserver.runtime_unverified", (result as ApiResult.Problem).code)
         assertEquals(1, calls)
         assertTrue(journal.pending(owner).isEmpty())

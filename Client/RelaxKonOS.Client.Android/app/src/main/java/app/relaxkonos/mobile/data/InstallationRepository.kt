@@ -63,9 +63,9 @@ class InstallationRepository(
         if (saved !in journal.pending(owner)) return@withLock ApiResult.Transport(null)
         val attempted = saved.copy(attempted = true)
         journal.update(attempted)
-        val guardedProvider = ElevationAnswerProvider { capability, target ->
+        val guardedProvider = ElevationAnswerProvider { _, capability, target ->
             verify(owner)
-            val answer = provider.answer(capability, target)
+            val answer = provider.answer(owner, capability, target)
             if (session.state.value !== owner) {
                 answer?.password?.fill('\u0000')
                 verify(owner)
@@ -115,9 +115,9 @@ class InstallationRepository(
         verify(owner)
         require(owner.privilegedOperations && service.capability in owner.capabilities)
         val key = UUID.randomUUID().toString()
-        val result = elevations.withElevation(service.elevation, service.elevationTarget, ElevationAnswerProvider { capability, target ->
+        val result = elevations.withElevation(service.elevation, service.elevationTarget, ElevationAnswerProvider { _, capability, target ->
             verify(owner)
-            val answer = provider.answer(capability, target)
+            val answer = provider.answer(owner, capability, target)
             if (session.state.value !== owner) { answer?.password?.fill('\u0000'); verify(owner) }
             answer
         }) { url, token ->

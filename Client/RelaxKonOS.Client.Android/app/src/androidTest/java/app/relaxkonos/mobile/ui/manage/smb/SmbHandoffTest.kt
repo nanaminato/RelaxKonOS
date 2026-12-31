@@ -60,7 +60,7 @@ class SmbHandoffTest {
             }
             val review = (smb.previewPatch(owner, facts, change) as ApiResult.Success).value
             check(review.applicable() && review.reload == true && facts.covers(review))
-            val result = smb.applyPatch(owner, facts, review, { capability, scope ->
+            val result = smb.applyPatch(owner, facts, review, { _, capability, scope ->
                 check(capability == "smbManage" && scope == "smb:managed")
                 ElevationAnswer("rktest", secret.toCharArray())
             }) { true }

@@ -442,7 +442,7 @@ class AppContainer(context: Context) {
     init { appScope.launch { session.state.collect { recentOperations.sessionChanged() } } }
 
     /** Pending elevation prompts; a screen renders the dialog and answers it. */
-    val elevationPrompts = ElevationCoordinator()
+    internal val elevationPrompts = ElevationCoordinator(session, appScope)
 
     /** What the server said it can do, or an empty set before sign-in. */
     val capabilities: Set<String>
@@ -494,8 +494,8 @@ class AppContainer(context: Context) {
      * The field stays editable; the password itself stays sealed inside the elevation vault and is released
      * exclusively through an authorized [VaultAccess.load].
      */
-    fun suggestedAdministratorAccount(): String =
-        usageMemory.capture(activeSession) { activeSession }.administrator.orEmpty()
+    private fun suggestedAdministratorAccount(owner: SessionState.Active): String =
+        usageMemory.capture(owner) { activeSession }.administrator.orEmpty()
 
     /**
      * The debug-only plaintext credential for one identity, or `null` when there is none.
@@ -522,8 +522,8 @@ class AppContainer(context: Context) {
      * without an explicit user answer" structural rather than conventional
      * (`Shell.Design.md` §5.3.8).
      */
-    val elevationAnswers = ElevationAnswerProvider { capability, target ->
-        elevationPrompts.request(capability, target, suggestedAdministratorAccount())
+    val elevationAnswers = ElevationAnswerProvider { owner, capability, target ->
+        elevationPrompts.request(owner, capability, target, suggestedAdministratorAccount(owner))
     }
 
     /**

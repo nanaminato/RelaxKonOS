@@ -8,7 +8,13 @@ import app.relaxkonos.mobile.core.net.RelaxKonGateway
 import app.relaxkonos.mobile.security.CredentialVault
 import app.relaxkonos.mobile.security.VaultKind
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellableContinuation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,7 +32,7 @@ class ElevationAnswer(val account: String, val password: CharArray)
 
 /** Asks the user for an administrator answer for one exact capability and target. */
 fun interface ElevationAnswerProvider {
-    suspend fun answer(capability: String, target: String): ElevationAnswer?
+    suspend fun answer(owner: SessionState.Active, capability: String, target: String): ElevationAnswer?
 
     companion object {
         /**
@@ -38,7 +44,7 @@ fun interface ElevationAnswerProvider {
          * with — an image preview that follows a tap, for instance — so that those can report "this
          * needs authorization" instead of raising a password prompt on their own (design §5.3.8).
          */
-        val Declines = ElevationAnswerProvider { _, _ -> null }
+        val Declines = ElevationAnswerProvider { _, _, _ -> null }
     }
 }
 
@@ -60,7 +66,9 @@ sealed interface ElevationOutcome {
 }
 
 /** What the elevation dialog must display, and what the user must resolve. */
-data class ElevationPrompt(
+// Object identity distinguishes repeated requests for the same target, including in Compose.
+internal class ElevationPrompt(
+    val owner: SessionState.Active,
     val capability: String,
     val target: String,
     val savedAdministratorAccount: String?,
@@ -73,29 +81,67 @@ data class ElevationPrompt(
  * Nothing is ever answered automatically, which keeps "no silent elevation" structural rather than
  * conventional (`Shell.Design.md` §5.3.8).
  */
-class ElevationCoordinator {
+internal class ElevationCoordinator(private val session: AuthSession, scope: CoroutineScope) {
     private val requestFlow = MutableStateFlow<ElevationPrompt?>(null)
-
     val request: StateFlow<ElevationPrompt?> = requestFlow.asStateFlow()
+    val sessionState get() = session.state
+    private var pending: CancellableContinuation<ElevationAnswer?>? = null
 
-    private var pending: CompletableDeferred<ElevationAnswer?>? = null
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            session.state.collect {
+                val prompt = requestFlow.value ?: return@collect
+                if (session.state.value !== prompt.owner) cancel(prompt)
+            }
+        }
+    }
 
-    suspend fun request(capability: String, target: String, savedAdministratorAccount: String?): ElevationAnswer? {
-        val deferred = CompletableDeferred<ElevationAnswer?>()
-        pending = deferred
-        requestFlow.value = ElevationPrompt(capability, target, savedAdministratorAccount)
-        val answer = deferred.await()
-        requestFlow.value = null
+    suspend fun request(
+        owner: SessionState.Active, capability: String, target: String, savedAdministratorAccount: String?,
+    ): ElevationAnswer? = suspendCancellableCoroutine { waiter ->
+        val prompt = ElevationPrompt(owner, capability, target, savedAdministratorAccount)
+        var previous: CancellableContinuation<ElevationAnswer?>? = null
+        val accepted = synchronized(this) {
+            // A second operation cannot take the visible form or its answer.
+            if (!waiter.isActive || session.state.value !== owner || requestFlow.value?.owner === owner) {
+                false
+            } else {
+                previous = pending
+                pending = waiter
+                requestFlow.value = prompt
+                true
+            }
+        }
+        if (accepted) {
+            waiter.invokeOnCancellation { detach(prompt) }
+            previous?.resumeWith(Result.success(null))
+        } else {
+            waiter.resumeWith(Result.success(null))
+        }
+    }
+
+    @Synchronized
+    private fun detach(prompt: ElevationPrompt): CancellableContinuation<ElevationAnswer?>? {
+        if (requestFlow.value !== prompt) return null
+        val waiter = pending
         pending = null
-        return answer
+        requestFlow.value = null
+        return waiter
     }
 
-    fun supply(answer: ElevationAnswer?) {
-        pending?.complete(answer)
+    fun cancel(prompt: ElevationPrompt) {
+        detach(prompt)?.resumeWith(Result.success(null))
     }
 
-    fun cancel() {
-        pending?.complete(null)
+    fun supply(prompt: ElevationPrompt, answer: ElevationAnswer) {
+        val waiter = detach(prompt)
+        if (waiter == null || session.state.value !== prompt.owner) {
+            answer.password.fill('\u0000')
+            waiter?.resumeWith(Result.success(null))
+            return
+        }
+        // Cancellation can win after resume but before the repository receives the array.
+        waiter.resume(answer) { _, unused, _ -> unused?.password?.fill('\u0000') }
     }
 }
 
@@ -164,7 +210,8 @@ class ElevationRepository(
                     return ElevationOutcome.Rejected(automatic.code, false)
             }
         }
-        val answer = provider.answer(capability, target) ?: return ElevationOutcome.Cancelled
+        verifyOwner(owner)
+        val answer = provider.answer(owner, capability, target) ?: return ElevationOutcome.Cancelled
         val result = try {
             verifyOwner(owner)
             session.authenticated { serverUrl, accessToken ->
@@ -226,7 +273,8 @@ class ElevationRepository(
         }
     }
 
-    private fun verifyOwner(owner: SessionState.Active) {
+    private suspend fun verifyOwner(owner: SessionState.Active) {
+        currentCoroutineContext().ensureActive()
         if (session.state.value !== owner) throw CancellationException("Host elevation session changed")
     }
 
@@ -241,7 +289,8 @@ class ElevationRepository(
         val owner = session.state.value as? SessionState.Active
             ?: return ElevationOutcome.Rejected(ProblemCodes.UNAUTHORIZED, credentialDiscarded = false)
         val memory = usageMemory.capture(owner) { session.state.value as? SessionState.Active }
-        val answer = provider.answer(capability, path) ?: return ElevationOutcome.Cancelled
+        verifyOwner(owner)
+        val answer = provider.answer(owner, capability, path) ?: return ElevationOutcome.Cancelled
         val result = try {
             verifyOwner(owner)
             session.authenticated { serverUrl, accessToken ->

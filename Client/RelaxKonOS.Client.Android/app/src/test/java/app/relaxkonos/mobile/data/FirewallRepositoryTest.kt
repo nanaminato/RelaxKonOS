@@ -97,14 +97,14 @@ class FirewallRepositoryTest {
                 ApiResult.Success(ElevationGrant(true, null))
             }
         }
-        assertTrue(repository.change(owner, facts, change, ElevationAnswerProvider { _, _ -> ElevationAnswer("alice", admin) }).result is ApiResult.Success)
+        assertTrue(repository.change(owner, facts, change, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("alice", admin) }).result is ApiResult.Success)
         assertEquals(1, count); assertTrue(admin.all { it == '\u0000' }); assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `snapshot is reread after elevation prompt before numbered writes`() = runTest {
         val owner = signIn(); var calls = 0
         gateway.onChangeFirewall = { _ -> calls++; ApiResult.Success(FirewallResult(false, "firewall.elevation_required")) }
         gateway.onElevation = { _, _, _, _, _, _ -> gateway.onFirewallPolicy = { ApiResult.Success(status.copy(profiles = listOf(status.profiles.single().copy(enabled = false)))) }; ApiResult.Success(ElevationGrant(true, null)) }
-        val result = repository.change(owner, facts, change, ElevationAnswerProvider { _, _ -> ElevationAnswer("alice", "pw".toCharArray()) }).result
+        val result = repository.change(owner, facts, change, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("alice", "pw".toCharArray()) }).result
         assertEquals("firewall.facts_changed", (result as ApiResult.Problem).code); assertEquals(0, calls)
     }
     @Test fun `unavailable backend does not invent empty verified rules and observers cannot mutate`() = runTest {
@@ -124,7 +124,7 @@ class FirewallRepositoryTest {
     @Test fun `cancelling a waiting mutation cannot replay an uncertain change`() = runTest {
         val owner = signIn(); val prompt = CompletableDeferred<Unit>(); val neverAnswered = CompletableDeferred<ElevationAnswer?>()
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Problem(403, ProblemCodes.ELEVATION_PASSWORD_REQUIRED, null) }
-        val first = launch { repository.change(owner, facts, change, ElevationAnswerProvider { _, _ -> prompt.complete(Unit); neverAnswered.await() }) }
+        val first = launch { repository.change(owner, facts, change, ElevationAnswerProvider { _, _, _ -> prompt.complete(Unit); neverAnswered.await() }) }
         prompt.await()
         val waiting = launch { repository.change(owner, facts, change, ElevationAnswerProvider.Declines) }
         yield(); waiting.cancelAndJoin()

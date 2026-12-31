@@ -129,7 +129,7 @@ class NativeNginxHandoffTest {
             MaterialTheme {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     NativeNginxScreen(owner, container.webServers, container.nativeNginx,
-                        ElevationAnswerProvider { _, _ -> null })
+                        ElevationAnswerProvider { _, _, _ -> null })
                 }
             }
         }

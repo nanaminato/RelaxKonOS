@@ -83,7 +83,7 @@ class CertificateHandoffReviewTest {
             lateinit var model: CertificatesViewModel
             rule.runOnUiThread {
                 model = CertificatesViewModel(session, app.container.certificates, app.container.operationIndex,
-                    ElevationAnswerProvider { capability, target ->
+                    ElevationAnswerProvider { _, capability, target ->
                         val scope = "certificates/(" + ids.joinToString("|") + ")/uninstall/uplan-[a-f0-9]{32}/[A-F0-9]{64}"
                         if (capability == "certificateDelete" && target.matches(Regex(scope)) && session.state.value === owner)
                             ElevationAnswer(host[1], host[4].toCharArray()) else null

@@ -133,7 +133,7 @@ class UploadCoordinatorTest {
     private fun start(
         scope: CoroutineScope,
         dispatcher: CoroutineDispatcher,
-        answers: ElevationAnswerProvider = ElevationAnswerProvider { _, _ -> null },
+        answers: ElevationAnswerProvider = ElevationAnswerProvider { _, _, _ -> null },
     ): UploadCoordinator {
         val created = UploadCoordinator(
             gateway = gateway,
@@ -899,7 +899,7 @@ class UploadCoordinatorTest {
         start(
             this,
             StandardTestDispatcher(testScheduler),
-            answers = ElevationAnswerProvider { _, _ ->
+            answers = ElevationAnswerProvider { _, _, _ ->
                 asks++
                 ElevationAnswer("admin", "pw".toCharArray())
             },

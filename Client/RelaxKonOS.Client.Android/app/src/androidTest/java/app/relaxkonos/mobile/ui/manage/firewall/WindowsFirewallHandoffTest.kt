@@ -99,7 +99,7 @@ class WindowsFirewallHandoffTest {
                     val edit = FirewallChange(FirewallChangeKind.Update, original, rule = original.editable().copy(action = "deny"))
                     val stale = gateway.reviewFirewall(owner.effectiveBaseUrl, token, edit, oldRevision)
                     check(stale is ApiResult.Problem && stale.status == 409)
-                    val outcome = firewall.change(owner, facts, edit) { _, _ -> error("Expected exact grant") }
+                    val outcome = firewall.change(owner, facts, edit) { _, _, _ -> error("Expected exact grant") }
                     check((outcome.result as? ApiResult.Success)?.value?.success == true)
                     val id = requireNotNull(outcome.operationId)
                     check(id != createdId && !outcome.storageFailed && firewall.pending(owner).isEmpty())

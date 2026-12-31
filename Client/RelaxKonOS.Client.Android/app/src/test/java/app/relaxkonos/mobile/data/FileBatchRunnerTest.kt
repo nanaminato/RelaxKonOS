@@ -18,7 +18,7 @@ class FileBatchRunnerTest {
     private val files = FilesRepository(gateway, session, elevations)
     private val runner = FileBatchRunner(files, session)
     private val entries = listOf("a", "b", "c").map { RemoteEntry("/src/$it", it, false, 10, 0, null) }
-    private val noElevation = ElevationAnswerProvider { _, _ -> null }
+    private val noElevation = ElevationAnswerProvider { _, _, _ -> null }
     private suspend fun signIn(): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession()) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
@@ -87,7 +87,7 @@ class FileBatchRunnerTest {
         val failed = runner.run(owner, entries, FileBatchAction.Delete, { "" }, noElevation, { false }) { _, _ -> }
         assertTrue(failed.failures.single().unknown); assertEquals(1, sends)
         gateway.onDelete = { _, _, _ -> sends++; ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) }
-        val declined = runner.run(owner, entries, FileBatchAction.Delete, { "" }, ElevationAnswerProvider { _, _ -> prompts++; null }, { false }) { _, _ -> }
+        val declined = runner.run(owner, entries, FileBatchAction.Delete, { "" }, ElevationAnswerProvider { _, _, _ -> prompts++; null }, { false }) { _, _ -> }
         assertEquals(1, prompts); assertEquals(2, sends); assertFalse(declined.failures.single().unknown); assertEquals(2, declined.skipped.size)
     }
     @Test fun `stop waits for current item result and skips later items`() = runTest {

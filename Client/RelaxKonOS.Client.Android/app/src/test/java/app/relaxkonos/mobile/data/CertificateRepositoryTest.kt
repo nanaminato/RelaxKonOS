@@ -50,7 +50,7 @@ class CertificateRepositoryTest {
             assertEquals("certificates/self-signed", target)
             ApiResult.Success(ElevationGrant(true, null))
         }
-        val result = repository.submit(owner, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", password) }, CertificateAction.SelfSigned, null, request)
+        val result = repository.submit(owner, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", password) }, CertificateAction.SelfSigned, null, request)
         assertTrue(result is ApiResult.Success)
         assertEquals(2, keys.size); assertEquals(keys[0], keys[1])
         assertEquals(1, gateway.elevationCount)
@@ -61,7 +61,7 @@ class CertificateRepositoryTest {
         val owner = signIn(); var calls = 0
         gateway.onCertificateMutation = { _, _, _, _ -> calls++; ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) }
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(false, null)) }
-        val result = repository.submit(owner, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }, CertificateAction.SelfSigned, null, request)
+        val result = repository.submit(owner, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }, CertificateAction.SelfSigned, null, request)
         assertTrue(result is ApiResult.Problem)
         assertEquals(1, calls); assertEquals(1, gateway.elevationCount)
     }
@@ -77,7 +77,7 @@ class CertificateRepositoryTest {
             assertEquals("certificates/$CERTIFICATE_ID/server-https", target)
             ApiResult.Success(ElevationGrant(true, null))
         }
-        val result = repository.submit(owner, ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }, CertificateAction.DeployKestrel, CERTIFICATE_ID, JsonBody())
+        val result = repository.submit(owner, ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }, CertificateAction.DeployKestrel, CERTIFICATE_ID, JsonBody())
         assertTrue(result is ApiResult.Success)
         assertEquals(2, keys.size); assertEquals(keys[0], keys[1])
         assertEquals(1, gateway.elevationCount)
@@ -101,7 +101,7 @@ class CertificateRepositoryTest {
                 }, target)
                 ApiResult.Success(ElevationGrant(true, null))
             }
-            val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+            val provider = ElevationAnswerProvider { _, _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
             val result = if (action == CertificateAction.Delete)
                 repository.delete(owner, provider, requireNotNull(id), "A".repeat(64))
             else repository.submit(owner, provider, action, id, JsonBody())
