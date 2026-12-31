@@ -1,0 +1,10 @@
+PASS WindowsUser empty authenticated Nginx inventory before the first install, no directory created
+PASS WindowsUser pinned Nginx installed and removed online, sample site and configuration retained without binary
+PASS WindowsUser rejected unconfirmed, altered and revoked plans and mixed purge before stop
+SKIP WindowsUser Nginx locked preflight because a second reader succeeded
+PASS WindowsUser partial Nginx removal kept the witness, original Helper and pending journal, refused replay and purge
+PASS WindowsUser original empty root retained, original plan uncommitted, refused replay and purge
+PASS WindowsUser journal lock preserved original Nginx receipt, refused replay and blocked purge before reconciliation
+PASS WindowsUser approved retained tree removed at stage six and no Helper payload or journal remains
+PASS WindowsUser Nginx receipt after reinstall, revoked plan absent, spent code refused and final purge complete
+PASS personal Nginx recovery finished

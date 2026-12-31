@@ -1405,3 +1405,4 @@ p5-996-preview.txt -text whitespace=cr-at-eol
 p5-996-purge-ledger-cli.txt -text whitespace=cr-at-eol
 p5-996-p5-uninstall.txt -text whitespace=cr-at-eol
 p5-996-browsers.txt -text whitespace=cr-at-eol
+p5-996-personal.txt -text whitespace=cr-at-eol
