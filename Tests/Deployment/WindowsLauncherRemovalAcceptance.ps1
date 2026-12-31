@@ -4,7 +4,7 @@
 # may be supplied or used as a target.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string] $Bundle, [Parameter(Mandatory)][string] $Launcher,
-    [switch] $ConfirmMachineChanges)
+    [switch] $ConfirmMachineChanges, [switch] $ExerciseTunnelWatch)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
@@ -46,6 +46,13 @@ $listener.Start()
 $port = $listener.LocalEndpoint.Port
 $listener.Stop()
 $original = $null
+if ($ExerciseTunnelWatch) {
+    $selection = [pscustomobject]@{
+        TunnelDefinitionId = [guid]::NewGuid().ToString('D')
+        TunnelServiceId = [guid]::NewGuid().ToString('D')
+        TunnelSampleSeconds = 5
+    }
+}
 foreach ($policyName in 'retain','delete') {
     & $engine -NonInteractive -Mode windowsSystem -InstallRoot $program -DataRoot $data -BundlePath $Bundle -Language en-US -NetworkProfile local -CertificateMode none -ServerPort $port -GuardianEnabled false -FileAccess whitelist -FileRootsFile $policy | Out-Null
     $active = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
@@ -60,6 +67,64 @@ foreach ($policyName in 'retain','delete') {
     foreach ($i in 0..3) { if (!$current[$i] -or $current[$i] -cne $original[$i]) { throw 'Installation identity changed.' } }
     if ((Invoke-RestMethod "http://127.0.0.1:$port/healthz" -TimeoutSec 5).status -ne 'healthy') { throw 'Unhealthy service.' }
     "PASS WindowsSystem $policyName healthy original identity, two exact Helper roots including Unicode"
+    if ($ExerciseTunnelWatch) {
+        $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'"
+        $serverDir = Split-Path -Parent $config
+        $file = Join-Path $serverDir 'appsettings.tunnel-watch.json'
+        $worker = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+        $helper = [IO.File]::ReadAllText($settings) | ConvertFrom-Json
+        $serviceSid = ([Security.Principal.NTAccount]::new('NT SERVICE','RelaxKonOSTunnelWatch')).Translate([Security.Principal.SecurityIdentifier])
+        $readers = @((Get-Acl -LiteralPath $file).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier]) |
+            ForEach-Object { $_.IdentityReference.Value })
+        if (!$service.ProcessId -or $service.State -ne 'Running' -or $service.StartName -ne 'NT AUTHORITY\LocalService' -or
+            $service.PathName -cne ('"' + (Join-Path $serverDir 'RelaxKonOS.Server.exe') + '" tunnel-watch-worker') -or
+            $service.StartMode -ne 'Auto' -or $serviceSid.Value -notin $readers -or
+            @($readers | Where-Object { $_ -notin @($serviceSid.Value,'S-1-5-18','S-1-5-32-544') }).Count -or
+            $worker.Jwt -or $worker.GuardianAgent -or $worker.Certificate -or $worker.Observability.AuditHmacKey -or
+            $worker.Observability.InstanceId -cne $hostSettings.Observability.InstanceId -or
+            $worker.Storage.DatabasePath -ine (Join-Path $data 'server\relaxkonos.db')) {
+            throw 'Unexpected tunnel watch identity, executable or permissions.'
+        }
+        if ($policyName -eq 'retain') {
+            if ($worker.EventAlerts.TunnelServiceId -or $helper.TunnelWatch -or $worker.PrivilegedHelper.SharedSecret) {
+                throw 'Unconfigured watch acquired a target or key.'
+            }
+            $hostSettings | Add-Member -NotePropertyName EventAlerts -NotePropertyValue $selection
+            [IO.File]::WriteAllText($config, ($hostSettings | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
+            'PASS WindowsSystem idle watch, automatic LocalService, exact payload and dedicated configuration ACL'
+        } else {
+            foreach ($source in $hostSettings,$worker) {
+                if ($source.EventAlerts.TunnelDefinitionId -cne $selection.TunnelDefinitionId -or
+                    $source.EventAlerts.TunnelServiceId -cne $selection.TunnelServiceId -or
+                    $source.EventAlerts.TunnelSampleSeconds -ne 5) { throw 'Lost tunnel watch selection.' }
+            }
+            $key = $worker.PrivilegedHelper.SharedSecret
+            if (!$key -or $key -cne $helper.TunnelWatch.SharedSecret -or
+                $helper.TunnelWatch.ServiceId -cne $selection.TunnelServiceId -or
+                $key -in @($helper.SharedSecret,$helper.ProxyExpiry.SharedSecret) -or
+                $worker.PrivilegedHelper.PipeName -cne 'relaxkonos-privileged-helper-tunnel-watch') {
+                throw 'Tunnel watch pipe isolation failed.'
+            }
+            $lock = Join-Path $data 'server\module-management\host.lock'
+            Stop-Service RelaxKonOSServer -ErrorAction Stop
+            try {
+                $generation = [guid]::new([IO.File]::ReadAllBytes($lock))
+                if ($generation -eq [guid]::Empty) { throw 'Missing Core generation.' }
+                Start-Sleep -Seconds 12
+            } finally { Start-Service RelaxKonOSServer -ErrorAction Stop }
+            $healthy = $false
+            for ($attempt = 0; $attempt -lt 45; $attempt++) {
+                try { $healthy = (Invoke-RestMethod "http://127.0.0.1:$port/healthz" -TimeoutSec 3).status -eq 'healthy' }
+                catch { $healthy = $false }
+                if ($healthy) { break }
+                Start-Sleep -Seconds 1
+            }
+            if (!$healthy -or (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'").ProcessId -ne $service.ProcessId) {
+                throw 'Tunnel watch changed during Core restart.'
+            }
+            'PASS WindowsSystem retained target, separate pipe key, absent definition, stable worker through Core restart'
+        }
+    }
     $operation = [guid]::NewGuid().ToString('D')
     $request = @{schemaVersion=1; operationId=$operation; kind='uninstall'; options=@{
         source='officialStable'; network='loopback'; mode='windowsSystem'; language='en-US'; retention=$policyName
@@ -90,6 +155,14 @@ foreach ($policyName in 'retain','delete') {
     }
     if ($policyName -eq 'retain') {
         $saved = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
+        if ($ExerciseTunnelWatch) {
+            $savedIdentity = Get-Content -LiteralPath (Join-Path $data 'deployment\appsettings.host.json') -Raw | ConvertFrom-Json
+            if ($savedIdentity.EventAlerts.TunnelDefinitionId -cne $selection.TunnelDefinitionId -or
+                $savedIdentity.EventAlerts.TunnelServiceId -cne $selection.TunnelServiceId -or
+                $savedIdentity.EventAlerts.TunnelSampleSeconds -ne 5 -or $savedIdentity.PrivilegedHelper -or
+                $savedIdentity.EventAlerts.SharedSecret) { throw 'Watch policy was not retained safely.' }
+            'PASS retained definition, service and sample interval without Helper configuration'
+        }
         if ($saved.installed -or $saved.installationId -cne $original[0] -or $report.installationId -cne $original[0] -or
             $report.result.installationId -cne $original[0] -or $saved.version -cne $active.version -or
             (Get-FileHash -LiteralPath (Join-Path $data 'deployment\appsettings.host.json')).Hash -cne $saved.retainedIdentitySha256) {
@@ -97,6 +170,13 @@ foreach ($policyName in 'retain','delete') {
         }
     } elseif ($report.installationId -or $report.result.installationId -or (Test-Path -LiteralPath $data) -or
               (Test-Path -LiteralPath $components)) { throw 'Incomplete cleanup.' }
+    if ($ExerciseTunnelWatch) {
+        if ((Get-Service RelaxKonOSTunnelWatch -ErrorAction SilentlyContinue) -or
+            (Get-Process -Id $service.ProcessId -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $file)) {
+            throw 'Tunnel watch cleanup incomplete.'
+        }
+        "PASS WindowsSystem $policyName removed watch registration, process and settings"
+    }
     "PASS WindowsSystem $policyName installed engine removal, terminal event and independent journal query matched disk"
     # The installed engine has already been removed. Reuse this ID across
     # invalid, conflicting and byte-identical submissions by independent hosts.
