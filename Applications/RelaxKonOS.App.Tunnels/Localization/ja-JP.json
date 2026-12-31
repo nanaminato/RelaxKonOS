@@ -266,6 +266,7 @@
     "tunnels.audit.result.failed": "失敗",
     "tunnels.problem.tunnel.auth_unsupported": "この認証方式はサポートされていません。",
     "tunnels.problem.tunnel.authentication_failed": "FRP サーバーの認証に失敗しました。",
+    "tunnels.problem.tunnel.connection_failed": "FRP サーバーに接続できません。",
     "tunnels.problem.tunnel.config_verify_failed": "生成した FRP 設定を検証できませんでした。",
     "tunnels.problem.tunnel.definition_limit_exceeded": "このサーバーのトンネル数が上限に達しています。",
     "tunnels.problem.tunnel.external_invalid": "外部 FRP Runtime は利用できません。",

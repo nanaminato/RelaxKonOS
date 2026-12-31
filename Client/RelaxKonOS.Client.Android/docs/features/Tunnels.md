@@ -1,5 +1,7 @@
 # Android FRP 隧道与运行时管理
 
+受管 frpc 报告 `tunnel.connection_failed` 时显示无法连接 FRP 服务器，`tunnel.authentication_failed` 单独显示认证失败。两种状态都不触发自动重试或修改凭据。
+
 Windows 宿主返回 `tunnel.runtime_security_blocked` 时，安装记录和隧道错误提示均引导用户在服务器上检查保护历史。客户端不根据普通文件缺失或权限错误推断安全软件拦截。
 
 本应用不再提供安装、升级、修复、回退或卸载编辑器；这些动作只在[组件中心](ComponentCenter.md)完成。应用只读取运行时状态、观察组件中心发起的任务、按 ID 恢复和取消当前契约允许取消的任务。

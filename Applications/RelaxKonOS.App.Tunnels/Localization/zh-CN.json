@@ -266,6 +266,7 @@
     "tunnels.audit.result.failed": "失败",
     "tunnels.problem.tunnel.auth_unsupported": "不支持此认证方式。",
     "tunnels.problem.tunnel.authentication_failed": "FRP 服务器认证失败。",
+    "tunnels.problem.tunnel.connection_failed": "无法连接到 FRP 服务器。",
     "tunnels.problem.tunnel.config_verify_failed": "无法验证生成的 FRP 配置。",
     "tunnels.problem.tunnel.definition_limit_exceeded": "此服务器的隧道数量已达到上限。",
     "tunnels.problem.tunnel.external_invalid": "外部 FRP 运行时不可用。",

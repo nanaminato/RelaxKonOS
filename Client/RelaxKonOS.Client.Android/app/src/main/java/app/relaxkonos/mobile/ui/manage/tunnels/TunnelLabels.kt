@@ -62,6 +62,7 @@ import app.relaxkonos.mobile.ui.manage.operations.installationProblemLabel
     "tunnel.runtime_no_previous_version", "tunnel.runtime_previous_unhealthy" -> R.string.tunnels_rollback_unavailable
     "tunnel.token_not_applicable", "tunnel.token_required", "tunnel.secret_unavailable" -> R.string.tunnels_token_problem
     "tunnel.authentication_failed" -> R.string.tunnels_auth_failed
+    "tunnel.connection_failed" -> R.string.tunnels_connection_failed
     "tunnel.runtime_security_blocked" -> R.string.tunnels_security_blocked
     "tunnel.config_verify_failed", "tunnel.runtime_start_failed", "tunnel.runtime_exited", "tunnel.profile_stop_failed" -> R.string.tunnels_apply_failed
     "tunnel.profile_limit_exceeded", "tunnel.definition_limit_exceeded" -> R.string.tunnels_limit

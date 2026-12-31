@@ -266,6 +266,7 @@
     "tunnels.audit.result.failed": "Failed",
     "tunnels.problem.tunnel.auth_unsupported": "This authentication method is not supported.",
     "tunnels.problem.tunnel.authentication_failed": "FRP server authentication failed.",
+    "tunnels.problem.tunnel.connection_failed": "Could not connect to the FRP server.",
     "tunnels.problem.tunnel.config_verify_failed": "The generated FRP configuration could not be verified.",
     "tunnels.problem.tunnel.definition_limit_exceeded": "The maximum number of tunnels for this server has been reached.",
     "tunnels.problem.tunnel.external_invalid": "The external FRP runtime is unavailable.",

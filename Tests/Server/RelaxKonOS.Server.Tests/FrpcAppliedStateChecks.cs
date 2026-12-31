@@ -10,13 +10,16 @@ internal static class FrpcAppliedStateChecks
         TestAssert.Assert(login.Observe("LOGIN TO SERVER SUCCESS id=private") == "FRP connected." &&
             login.State == FrpcLoginState.Connected, "Login not observed.");
         TestAssert.Assert(login.Observe("login to server failed: private") == "FRP authentication failed." &&
-            login.Observe("retry") == "FRP runtime activity." && login.State == FrpcLoginState.Failed,
+            login.Observe("retry") == "FRP runtime activity." && login.State == FrpcLoginState.AuthenticationFailed,
             "Failure must supersede a prior login without exposing details.");
         login.Observe("login to server success");
         login.Observe("unrelated");
         TestAssert.Assert(login.State == FrpcLoginState.Connected, "Old authentication failure masked reconnect.");
+        TestAssert.Assert(login.Observe("connect to server error: dial tcp private: connection refused") ==
+            "FRP connection failed." && login.State == FrpcLoginState.ConnectionFailed,
+            "Connection loss must be distinct from authentication failure.");
         login.Observe("authentication failed");
-        TestAssert.Assert(login.State == FrpcLoginState.Failed && new FrpcLogin().State == FrpcLoginState.Unknown,
+        TestAssert.Assert(login.State == FrpcLoginState.AuthenticationFailed && new FrpcLogin().State == FrpcLoginState.Unknown,
             "Login state leaked across process generations.");
         Console.WriteLine("PASS managed FRPC login, failure, reconnect, redaction and process isolation.");
 

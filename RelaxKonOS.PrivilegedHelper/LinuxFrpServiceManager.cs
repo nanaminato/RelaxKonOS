@@ -66,11 +66,11 @@ internal static partial class LinuxFrpServiceManager
             switch (request.Action)
             {
                 case ManagedRuntimeAction.Status:
-                    return new PrivilegedOperationResult(true, ComponentProcess: previous is null ? new ManagedProcessSnapshot(false, false, false, null, []) : await SnapshotAsync(key, previous));
+                    return new PrivilegedOperationResult(true, ComponentProcess: previous is null ? new ManagedProcessSnapshot(false, FrpcLoginState.Unknown, null, []) : await SnapshotAsync(key, previous));
                 case ManagedRuntimeAction.Stop:
                 {
                     if (previous is not null) await RunAsync("/usr/bin/systemctl", ["stop", Unit(key)]);
-                    return new PrivilegedOperationResult(true, ComponentProcess: new ManagedProcessSnapshot(false, false, false, null, []));
+                    return new PrivilegedOperationResult(true, ComponentProcess: new ManagedProcessSnapshot(false, FrpcLoginState.Unknown, null, []));
                 }
             }
 
@@ -258,7 +258,7 @@ internal static partial class LinuxFrpServiceManager
             }
             catch (ArgumentException) { running = false; }
         }
-        if (!running) return new ManagedProcessSnapshot(false, false, false, null, []);
+        if (!running) return new ManagedProcessSnapshot(false, FrpcLoginState.Unknown, null, []);
 
         var log = "";
         if (Guid.TryParseExact(fields.GetValueOrDefault("InvocationID"), "N", out var invocation) && invocation != Guid.Empty)
@@ -283,7 +283,7 @@ internal static partial class LinuxFrpServiceManager
             var message = key == "frps" ? "FRP runtime activity." : login.Observe(line);
             entries.Add(new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information", message));
         }
-        return new ManagedProcessSnapshot(true, login.State == FrpcLoginState.Connected, login.State == FrpcLoginState.Failed,
+        return new ManagedProcessSnapshot(true, login.State,
             started, entries.ToArray(), instance.AppliedIdentity);
     }
     private static async Task WritePrivateAsync(string path, string content)

@@ -61,7 +61,7 @@ internal static class FrpcWindowsChecks
         var applied = new string('A', 64);
         var registration = new ComponentServiceConfiguration(ComponentKind.Frpc, "test", @"C:\", binary,
             path, null, new string('B', 64), applied);
-        var state = new ComponentProcessState(53, new DateTime(200, DateTimeKind.Utc), true, false, [], applied);
+        var state = new ComponentProcessState(53, new DateTime(200, DateTimeKind.Utc), FrpcLoginState.Connected, [], applied);
         string[] args = [binary, "-c", path];
         if (OperatingSystem.IsWindows())
         {
@@ -74,7 +74,7 @@ internal static class FrpcWindowsChecks
             FrpcWindowsRun.Correlate(42, host, parent, 53, child, evidence ?? state, config ?? registration, command ?? args);
         var result = Read();
         if (result != new FrpcWindowsRun(42, 100, 53, 200) ||
-            Read(evidence: state with { Connected = false, AuthenticationFailed = true }) != result)
+            Read(evidence: state with { Login = FrpcLoginState.AuthenticationFailed }) != result)
             throw new Exception("Log flags affected frpc identity");
         static void Reject(Action check)
         {

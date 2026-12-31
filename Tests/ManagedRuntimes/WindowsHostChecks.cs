@@ -74,7 +74,7 @@ internal static class WindowsHostChecks
         Reject("service_scope_invalid", () => WindowsSingBoxArchiveHost.ValidatePaths(root, binary, Path.Combine(root, "previous.json"), identity));
         Reject("service_scope_invalid", () => WindowsSingBoxArchiveHost.ValidatePaths(root, binary, config, "malformed"));
         Reject("service_scope_invalid", () => WindowsSingBoxArchiveHost.ValidatePaths(Path.GetPathRoot(root)!, binary, config, identity));
-        var state = new ComponentProcessState(1234, DateTime.UtcNow, false, false, [], identity);
+        var state = new ComponentProcessState(1234, DateTime.UtcNow, RelaxKonOS.Protocol.Privileged.FrpcLoginState.Unknown, [], identity);
         using (var input = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(state)))
             Check(WindowsComponentService.ReadProcessState(input).AppliedIdentity == identity,
                 "Process-start proof survives current state contract serialization");

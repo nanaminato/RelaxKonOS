@@ -55,8 +55,9 @@ public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHost
                 var snapshot = result.ComponentProcess;
                 if (snapshot?.AppliedIdentity is { } proof) _applied[id] = proof; else _applied.TryRemove(id, out _);
                 _states[id] = !result.Success ? new RuntimeSnapshot(TunnelConnectionState.RuntimeUnavailable, ManagedRuntimeOperations.Problem(result))
-                    : snapshot?.AuthenticationFailed == true ? new RuntimeSnapshot(TunnelConnectionState.Disconnected, "tunnel.authentication_failed")
-                    : snapshot?.Connected == true ? new RuntimeSnapshot(TunnelConnectionState.Connected, "")
+                    : snapshot?.Login == FrpcLoginState.AuthenticationFailed ? new RuntimeSnapshot(TunnelConnectionState.Disconnected, "tunnel.authentication_failed")
+                    : snapshot?.Login == FrpcLoginState.ConnectionFailed ? new RuntimeSnapshot(TunnelConnectionState.Disconnected, "tunnel.connection_failed")
+                    : snapshot?.Login == FrpcLoginState.Connected ? new RuntimeSnapshot(TunnelConnectionState.Connected, "")
                     : snapshot?.Running == true ? new RuntimeSnapshot(TunnelConnectionState.Starting, "") : new RuntimeSnapshot(TunnelConnectionState.SavedNotApplied, "");
             }
         }
@@ -100,7 +101,7 @@ public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHost
                         x.RemotePort, x.Domain, x.Encryption, x.Compression)).ToArray());
                 var result = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Start,
                     runtime.Version, profileId, Client: helperConfiguration, AppliedIdentity: appliedIdentity), ct);
-                var state = result.ComponentProcess?.Connected == true ? TunnelConnectionState.Connected : TunnelConnectionState.Starting;
+                var state = result.ComponentProcess?.Login == FrpcLoginState.Connected ? TunnelConnectionState.Connected : TunnelConnectionState.Starting;
                 if (result.Success) _applied[profileId] = appliedIdentity;
                 return await CompleteAsync(db, profileId, userId, result.Success ? new TunnelOperationResultDto(true, state)
                     : new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, ManagedRuntimeOperations.Problem(result)), ct);

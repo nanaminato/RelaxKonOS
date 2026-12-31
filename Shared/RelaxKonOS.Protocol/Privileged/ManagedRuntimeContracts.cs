@@ -25,7 +25,10 @@ public sealed record FrpsServiceConfiguration(string BindAddress, int BindPort,
     string Token, bool DashboardEnabled, string DashboardAddress, int? DashboardPort,
     string? DashboardUser, string? DashboardPassword);
 
-public sealed record ManagedProcessSnapshot(bool Running, bool Connected, bool AuthenticationFailed,
+[JsonConverter(typeof(JsonStringEnumConverter<FrpcLoginState>))]
+public enum FrpcLoginState { Unknown, Connected, AuthenticationFailed, ConnectionFailed }
+
+public sealed record ManagedProcessSnapshot(bool Running, [property: JsonRequired] FrpcLoginState Login,
     DateTimeOffset? StartedAt, IReadOnlyList<TunnelLogEntryDto> Logs, string? AppliedIdentity = null);
 
 /// <summary>Administrator-owned archive pins, shared by the installer and Helper configuration.</summary>

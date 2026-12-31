@@ -11,6 +11,7 @@
     <string name="tunnels_apply_confirm">核验并应用此服务器配置及全部已启用隧道？frpc 可能重启并短暂中断转发，包括管理连接。响应后需读取当前状态；服务器登录成功不证明各公网入口可达。</string>
     <string name="tunnels_apply_failed">配置核验、启动或运行失败，请刷新当前事实。</string>
     <string name="tunnels_auth_failed">frpc 认证失败。</string>
+    <string name="tunnels_connection_failed">无法连接到 FRP 服务器。</string>
     <string name="tunnels_auth_none">无认证</string>
     <string name="tunnels_auth_token">Token 认证</string>
     <string name="tunnels_available">运行时可用</string>

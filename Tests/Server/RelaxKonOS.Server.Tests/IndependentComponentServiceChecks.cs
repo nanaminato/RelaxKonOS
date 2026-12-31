@@ -17,10 +17,11 @@ static class IndependentComponentServiceChecks
             && !WindowsRuntimeConfigurationWriter.IsValidRequest(request with { ProfileId = Guid.Empty })
             && !WindowsRuntimeConfigurationWriter.IsValidRequest(request with { Action = ManagedRuntimeAction.Status }),
             "Service operation accepted a missing identity, malformed proof, empty profile, or unrelated configuration fields.");
-        var snapshot = new ManagedProcessSnapshot(true, true, false, DateTimeOffset.UtcNow, [], identity);
+        var snapshot = new ManagedProcessSnapshot(true, FrpcLoginState.ConnectionFailed, DateTimeOffset.UtcNow, [], identity);
         var serialized = JsonSerializer.Serialize(new PrivilegedOperationResult(true, ComponentProcess: snapshot));
         var restored = JsonSerializer.Deserialize<PrivilegedOperationResult>(serialized)!;
-        TestAssert.Assert(restored.ComponentProcess?.AppliedIdentity == identity && !serialized.Contains("private-token"),
+        TestAssert.Assert(restored.ComponentProcess?.Login == FrpcLoginState.ConnectionFailed &&
+            restored.ComponentProcess.AppliedIdentity == identity && !serialized.Contains("private-token"),
             "Service observation lost applied proof or disclosed runtime credentials.");
         if (OperatingSystem.IsWindows())
         {

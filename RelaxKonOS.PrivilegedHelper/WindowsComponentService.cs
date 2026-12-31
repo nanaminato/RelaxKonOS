@@ -14,8 +14,8 @@ namespace RelaxKonOS.PrivilegedHelper;
 internal enum ComponentKind { Nginx, Mihomo, Frpc, Frps, SingBox }
 internal sealed record ComponentServiceConfiguration(ComponentKind Kind, string Name, string Root,
     string Executable, string Configuration, string? DataDirectory, string BinaryHash, string? AppliedIdentity);
-internal sealed record ComponentProcessState(int ProcessId, DateTime StartedAt, bool Connected,
-    bool AuthenticationFailed, IReadOnlyList<TunnelLogEntryDto> Logs, string? AppliedIdentity);
+internal sealed record ComponentProcessState(int ProcessId, DateTime StartedAt, FrpcLoginState Login,
+    IReadOnlyList<TunnelLogEntryDto> Logs, string? AppliedIdentity);
 
 /// <summary>Independent SCM host. It has no Helper pipe or remote command surface.</summary>
 [SupportedOSPlatform("windows")]
@@ -216,7 +216,7 @@ internal sealed partial class WindowsComponentService : ServiceBase
     internal static ManagedProcessSnapshot Snapshot(ComponentKind kind, string root, string? instance = null)
     {
         var name = Name(kind, root, instance);
-        if (!Exists(name)) return new ManagedProcessSnapshot(false, false, false, null, []);
+        if (!Exists(name)) return new ManagedProcessSnapshot(false, FrpcLoginState.Unknown, null, []);
         using var service = new ServiceController(name);
         var serviceRunning = service.Status == ServiceControllerStatus.Running;
         EnsureOwnedService(name, kind, root);
@@ -224,7 +224,7 @@ internal sealed partial class WindowsComponentService : ServiceBase
         var config = JsonSerializer.Deserialize<ComponentServiceConfiguration>(File.ReadAllText(path)) ?? throw new InvalidDataException();
         Validate(config);
         var statePath = Path.ChangeExtension(path, ".state.json");
-        if (!File.Exists(statePath)) return new ManagedProcessSnapshot(false, false, false, null, []);
+        if (!File.Exists(statePath)) return new ManagedProcessSnapshot(false, FrpcLoginState.Unknown, null, []);
         using var stateInput = new FileStream(statePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var state = ReadProcessState(stateInput);
         try
@@ -232,9 +232,9 @@ internal sealed partial class WindowsComponentService : ServiceBase
             using var process = Process.GetProcessById(state.ProcessId);
             var running = serviceRunning && !process.HasExited && process.StartTime.ToUniversalTime() == state.StartedAt
                 && string.Equals(process.MainModule?.FileName, config.Executable, StringComparison.OrdinalIgnoreCase);
-            return new ManagedProcessSnapshot(running, running && state.Connected, state.AuthenticationFailed, state.StartedAt, state.Logs, running ? state.AppliedIdentity : null);
+            return new ManagedProcessSnapshot(running, running ? state.Login : FrpcLoginState.Unknown, state.StartedAt, state.Logs, running ? state.AppliedIdentity : null);
         }
-        catch (ArgumentException) { return new ManagedProcessSnapshot(false, false, false, null, state.Logs); }
+        catch (ArgumentException) { return new ManagedProcessSnapshot(false, FrpcLoginState.Unknown, null, state.Logs); }
     }
     internal static ComponentServiceConfiguration? ReadOwnedRegistration(ComponentKind kind, string root)
     {
@@ -443,8 +443,7 @@ internal sealed partial class WindowsComponentService : ServiceBase
         lock (_stateGate)
         {
             if (_child is not { HasExited: false } child) return;
-            var state = new ComponentProcessState(child.Id, child.StartTime.ToUniversalTime(), _login.State == FrpcLoginState.Connected,
-                _login.State == FrpcLoginState.Failed, _logs.ToArray(), _configuration.AppliedIdentity);
+            var state = new ComponentProcessState(child.Id, child.StartTime.ToUniversalTime(), _login.State, _logs.ToArray(), _configuration.AppliedIdentity);
             File.WriteAllText(_statePath + ".new", JsonSerializer.Serialize(state, ProcessStateJson)); File.Move(_statePath + ".new", _statePath, true);
         }
     }

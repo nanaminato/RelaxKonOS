@@ -315,7 +315,7 @@ internal static partial class JointDeploymentAcceptance
                     var status = await managedHelper.ExecuteAsync(new(ManagedRuntime.Frpc, ManagedRuntimeAction.Status,
                         ProfileId: profile.Id), timeout.Token);
                     Require(status.Success, $"the production Helper returns managed FRPC status: {status.ProblemCode}");
-                    if (status.ComponentProcess is { Running: true, Connected: true, AppliedIdentity.Length: 64 })
+                    if (status.ComponentProcess is { Running: true, Login: FrpcLoginState.Connected, AppliedIdentity.Length: 64 })
                         break;
                     await Task.Delay(100, timeout.Token);
                 }

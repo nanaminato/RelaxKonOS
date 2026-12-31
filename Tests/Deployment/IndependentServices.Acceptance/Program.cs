@@ -88,7 +88,7 @@ try {
         if(server.ComponentProcess is not {Running:true,AppliedIdentity:"1"}) throw new Exception("FRPS persistent status mismatch.");
         for(var i=0;i<ids.Length;i++) {
             var result=await Runtime(new(ManagedRuntime.Frpc,ManagedRuntimeAction.Status,ProfileId:ids[i]));
-            if(result.ComponentProcess is not {Running:true,Connected:true} || result.ComponentProcess.AppliedIdentity!=new string((char)('A'+i),64)) throw new Exception("FRPC persistent status mismatch.");
+            if(result.ComponentProcess is not {Running:true,Login:FrpcLoginState.Connected} || result.ComponentProcess.AppliedIdentity!=new string((char)('A'+i),64)) throw new Exception("FRPC persistent status mismatch.");
         }
         Console.WriteLine("PASS: two FRPC instances and FRPS persisted status/applied proof.");
     } else if(args[0]=="stop-start") {

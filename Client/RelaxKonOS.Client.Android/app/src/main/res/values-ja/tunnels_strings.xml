@@ -11,6 +11,7 @@
     <string name="tunnels_apply_confirm">このサーバー設定と有効なすべてのトンネルを検証して適用しますか？frpc が再起動し、管理接続を含む転送が一時的に途切れる場合があります。応答後に現在の状態を読み取ってください。サーバーログインの成功は各公開エンドポイントへの到達を保証しません。</string>
     <string name="tunnels_apply_failed">設定の検証、起動、または実行に失敗しました。現在の状態を更新してください。</string>
     <string name="tunnels_auth_failed">frpc の認証に失敗しました。</string>
+    <string name="tunnels_connection_failed">FRP サーバーに接続できません。</string>
     <string name="tunnels_auth_none">認証なし</string>
     <string name="tunnels_auth_token">Token 認証</string>
     <string name="tunnels_available">ランタイムを利用できます</string>

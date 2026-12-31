@@ -11,6 +11,7 @@
     <string name="tunnels_apply_confirm">Verify and apply this profile and all enabled tunnels? frpc may restart and briefly interrupt forwarding, including a management connection. Read current state after the response; server login does not prove each public endpoint is reachable.</string>
     <string name="tunnels_apply_failed">Configuration verification, startup or runtime failed. Refresh current facts.</string>
     <string name="tunnels_auth_failed">frpc authentication failed.</string>
+    <string name="tunnels_connection_failed">Could not connect to the FRP server.</string>
     <string name="tunnels_auth_none">No authentication</string>
     <string name="tunnels_auth_token">Token authentication</string>
     <string name="tunnels_available">Runtime available</string>
