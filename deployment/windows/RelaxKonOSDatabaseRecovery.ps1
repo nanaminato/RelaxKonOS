@@ -129,11 +129,14 @@ namespace RelaxKonOS {
                 throw new Win32Exception(error);
             } finally { pin.Free(); }
         }
-        static void KeepOnClose(SafeFileHandle file) {
+        static void KeepOnClose(FileStream stream) {
             // FileDispositionInfoEx: clear the on-close delete set at creation.
             uint flags = 8; // FILE_DISPOSITION_ON_CLOSE without FILE_DISPOSITION_DELETE
-            if (!SetFileInformationByHandle(file, 21, ref flags, 4))
+            if (!SetFileInformationByHandle(stream.SafeFileHandle, 21, ref flags, 4))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
+            // The data flush preceded any rename and the disposition change.
+            // Flush both before restoring another member or deleting originals.
+            stream.Flush(true);
         }
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle file, int infoClass, byte[] buffer, uint length);
@@ -217,7 +220,7 @@ namespace RelaxKonOS {
                     expected = Digest(output);
                     Verify(server, binding, expected);
                     Require(commit(expected));
-                    KeepOnClose(handle);
+                    KeepOnClose(output);
                 }
             }
             // Only allow the caller to delete originals after reopening the
@@ -262,7 +265,7 @@ namespace RelaxKonOS {
                         created.Flush(true);
                         Require(Digest(created) == digest);
                         RenameWithoutReplacement(created.SafeFileHandle, row.Key);
-                        KeepOnClose(created.SafeFileHandle);
+                        KeepOnClose(created);
                     }
                 }
                 Verify(server, binding, expected);

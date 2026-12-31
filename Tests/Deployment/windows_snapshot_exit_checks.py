@@ -1,4 +1,5 @@
 """Exercise the NTFS snapshot handle in a separate process, without installing services."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -77,11 +78,12 @@ def check(shell, point, exit_code):
             print(f"PASS {shell} changed WAL refused and matching originals verified without snapshot")
 
 
-def instrument(engine, marker, action):
+def instrument(engine, marker, action, before=False):
     """Patch only an isolated copy. No crash switch is shipped in the installer."""
     original = ENGINE.read_text(encoding="utf-8-sig")
     assert original.count(marker) == 1
-    engine.write_text(original.replace(marker, marker + "\n" + action), encoding="utf-8-sig")
+    replacement = action + "\n" + marker if before else marker + "\n" + action
+    engine.write_text(original.replace(marker, replacement), encoding="utf-8-sig")
     return engine
 
 
@@ -102,8 +104,8 @@ def check_interrupted_io(shell):
         empty = state.read_bytes()
         env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
 
-        def run(point, marker=None, action=None):
-            engine = instrument(root / "isolated.ps1", marker, action) if marker else ENGINE
+        def run(point, marker=None, action=None, *, before=False):
+            engine = instrument(root / "isolated.ps1", marker, action, before) if marker else ENGINE
             return subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", SCRIPT],
                                   env={**env, "RK_ROOT": folder, "RK_ENGINE": str(engine), "RK_POINT": point},
                                   timeout=40, capture_output=True)
@@ -125,6 +127,20 @@ def check_interrupted_io(shell):
         assert not snapshot.exists() and db.read_bytes() == original
         assert json.loads(state.read_bytes())["purgeDatabaseSha256"]
         print(f"PASS {shell} missing copy after successful registration blocked purge")
+        # Fail publication after the delete disposition has been cleared.
+        failure = 'if (stream.CanWrite) throw new IOException("PublicationSyncFailed");'
+        sync_marker = "stream.Flush(true);"
+        state.write_bytes(empty)
+        result = run("commit", sync_marker, failure, before=True)
+        assert result.returncode != 0 and b"PublicationSyncFailed" in result.stderr, result.stderr
+        assert db.read_bytes() == original
+        published = hashlib.sha256(snapshot.read_bytes()).hexdigest().upper()
+        assert published == json.loads(state.read_bytes())["purgeDatabaseSha256"]
+        result = run("verify")
+        assert result.returncode == 0 and not list(deployment.iterdir()), result.stderr
+        assert db.read_bytes() == original
+        print(f"PASS {shell} snapshot publication sync failure blocked purge and retained a verifiable copy")
+
         state.write_bytes(empty)
         result = run("commit")
         assert result.returncode == 0, result.stderr
@@ -142,6 +158,15 @@ def check_interrupted_io(shell):
         assert result.returncode != 0 and list(server.iterdir()) == [db]
         assert db.read_bytes() == b"conflict" and snapshot.read_bytes() == saved and state.read_bytes() == record
         db.unlink()
+        result = run("verify", sync_marker, failure, before=True)
+        assert result.returncode != 0 and b"PublicationSyncFailed" in result.stderr, result.stderr
+        assert list(server.iterdir()) == [db] and db.read_bytes() == original
+        assert snapshot.read_bytes() == saved and state.read_bytes() == record
+        db.unlink()
+        result = run("verify", "KeepOnClose(created);", "Environment.Exit(97);")
+        assert result.returncode == 97 and list(server.iterdir()) == [db], result.stderr
+        assert db.read_bytes() == original and snapshot.read_bytes() == saved and state.read_bytes() == record
+        print(f"PASS {shell} restore publication sync failure and exit after sync retained member, copy and record")
         result = run("verify")
         assert result.returncode == 0, result.stderr
         assert db.read_bytes() == original and not list(deployment.iterdir())
