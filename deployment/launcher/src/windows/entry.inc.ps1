@@ -41,7 +41,7 @@ if ($QueryOperationId) {
         Write-Note "operation not found: $($script:record.operationId)"
         exit 66
     }
-    Write-JsonLine ([IO.File]::ReadAllText($recordPath).TrimEnd("`r", "`n"))
+    Write-JsonLine (Read-OperationReceipt $recordPath)
     exit 0
 }
 
