@@ -2,11 +2,9 @@ using Avalonia.LogicalTree;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
-using RelaxKonOS.UI.TextEditing;
 using Avalonia.VisualTree;
 using Avalonia;
 using Rect = RelaxKonOS.Core.Primitives.Rect;
-using RelaxKonOS.Client.Localization;
 using RelaxKonOS.App.CodeEditor;
 using System.Net;
 using System.Net.Http.Json;
@@ -158,7 +156,7 @@ internal static partial class NotepadWorkspaceChecks
             Check(late.Result is { Status: AppCapabilityResult.Unavailable, Version: null }
                 && retry.Result.Status == AppCapabilityResult.Unavailable && transport.ConditionalRequests == count,
                 "A closed context discards a late conflict and cannot submit another write.");
-            using (var editor = new CodeEditorViewModel(LocalizedText.Get, new SdkEditorWorkspaceFiles(context.ServerFiles, LocalizedText.Get)))
+            using (var editor = new CodeEditorViewModel(EditorTestLabels.Editor, new SdkEditorWorkspaceFiles(context.ServerFiles, EditorTestLabels.Editor)))
             {
                 Wait(editor.OpenPathAsync("/remote/notes.txt"));
                 Check(editor.CurrentPath == "/remote/notes.txt" && editor.Text == FileTransport.Original,
@@ -242,10 +240,10 @@ internal static partial class NotepadWorkspaceChecks
                 "The SDK preserves separate file picker filters and their order.");
             picker.CancelAction!();
             Wait(filtered);
-            var editorFiles = new SdkEditorWorkspaceFiles(context.ServerFiles, LocalizedText.Get);
-            using (var editor = new CodeEditorViewModel(LocalizedText.Get, editorFiles))
+            var editorFiles = new SdkEditorWorkspaceFiles(context.ServerFiles, EditorTestLabels.Editor);
+            using (var editor = new CodeEditorViewModel(EditorTestLabels.Editor, editorFiles))
             {
-                CodeEditorPackageApp.ConfigureEditorDialogs(context, pickerOwner, editor, editorFiles, LocalizedText.Get);
+                CodeEditorPackageApp.ConfigureEditorDialogs(context, pickerOwner, editor, editorFiles, EditorTestLabels.Editor);
                 var chooseSource = editor.RequestFileAsync!();
                 picker = Dialog<ExplorerViewModel>();
                 Check(picker.IsFilePickerMode && !picker.IsSaveFilePickerMode && picker.Filters.Count == 3

@@ -10,7 +10,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.WindowPreviews.Tests;
 using RelaxKonOS.Client.Apps.Explorer;
-using RelaxKonOS.Client.Localization;
 
 internal static class EditorContextChecks
 {
@@ -21,7 +20,7 @@ internal static class EditorContextChecks
     }
     public static async Task RunAsync()
     {
-        using (var tabs = new CodeEditorViewModel(LocalizedText.Get, null))
+        using (var tabs = new CodeEditorViewModel(EditorTestLabels.Editor, null))
         {
             CodeEditorDocument Add(string text = "")
             {
@@ -50,7 +49,7 @@ internal static class EditorContextChecks
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
         var store = (ProjectFiles)(object)files;
         store.Files["/work/app.cs"] = Encoding.UTF8.GetBytes("initial");
-        using (var noWriter = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files)))
+        using (var noWriter = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files)))
         {
             await noWriter.AddWorkspaceRootAsync("/work");
             noWriter.RequestEntryNameAsync = (_, _) => Task.FromResult<string?>("implicit.cs");
@@ -58,7 +57,7 @@ internal static class EditorContextChecks
             Check(!noWriter.CanCreateWorkspaceFile && store.Writes == 0,
                 "A workspace implementing the writer interface cannot grant exclusive creation implicitly.");
         }
-        using var vm = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files), conditionalWriter: store);
+        using var vm = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files), conditionalWriter: store);
         await vm.AddWorkspaceRootAsync("/work");
         var root = vm.WorkspaceRoots.Single();
         vm.RequestEntryNameAsync = (_, _) => Task.FromResult<string?>("src");
@@ -176,7 +175,7 @@ internal static class EditorContextChecks
             && control.ColumnDefinitions.Count == 4);
         RightClick(tab);
         Check(tab.ContextMenu is { IsOpen: true }, "Right-clicking an editor tab opens its actual context menu.");
-        var close = tab.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Header, LocalizedText.Get("code_editor.context.close")));
+        var close = tab.ContextMenu!.Items.OfType<MenuItem>().Single(item => Equals(item.Header, EditorTestLabels.Editor("code_editor.context.close")));
         close.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Dispatcher.UIThread.RunJobs();
         Check(!vm.OpenDocuments.Contains(background) && vm.ActiveDocument == active, "The menu closes its clicked tab rather than the active tab.");
@@ -184,14 +183,14 @@ internal static class EditorContextChecks
         var row = view.GetVisualDescendants().OfType<StackPanel>().Single(control => control.Name == "ProjectNodeHeader" && ReferenceEquals(control.DataContext, root));
         RightClick(row);
         Check(row.ContextMenu is { IsOpen: true } && row.ContextMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header,
-            LocalizedText.Get("code_editor.context.newfile"))), "Folder right-click exposes contextual file actions.");
+            EditorTestLabels.Editor("code_editor.context.newfile"))), "Folder right-click exposes contextual file actions.");
         row.ContextMenu!.Close();
         var fileNode = root.Children.Single(node => node.Name == "app.cs");
         var fileRow = view.GetVisualDescendants().OfType<StackPanel>().Single(control => control.Name == "ProjectNodeHeader"
             && ReferenceEquals(control.DataContext, fileNode));
         RightClick(fileRow);
         Check(fileRow.ContextMenu is { IsOpen: true } && fileRow.ContextMenu.Items.OfType<MenuItem>().Any(item => Equals(item.Header,
-            LocalizedText.Get("code_editor.context.rename"))), "File right-click exposes its own rename/delete actions.");
+            EditorTestLabels.Editor("code_editor.context.rename"))), "File right-click exposes its own rename/delete actions.");
         fileRow.ContextMenu!.Close();
         host.Close();
     }

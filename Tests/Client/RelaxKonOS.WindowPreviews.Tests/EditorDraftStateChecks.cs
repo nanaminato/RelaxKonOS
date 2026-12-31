@@ -260,7 +260,7 @@ internal static class EditorDraftStateChecks
     private static void CodeEditorWindowClose()
     {
         var files = new RecordingExplorerClient();
-        using var editor = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files), true, "UTF-8");
+        using var editor = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files), true, "UTF-8");
         CodeEditorDocument Draft(string text)
         {
             editor.NewDocumentCommand.Execute(null);
@@ -703,7 +703,7 @@ internal static class EditorDraftStateChecks
     private static void CodeEditorSelections()
     {
         var files = new RecordingExplorerClient { ReadResult = "alpha\nbeta\ngamma"u8.ToArray() };
-        using var model = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files));
+        using var model = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files));
         var view = new CodeEditorView { DataContext = model };
         var host = new Window { Width = 900, Height = 600, Content = view };
         host.Show();
@@ -869,7 +869,7 @@ internal static class EditorDraftStateChecks
     private static void CodeEditorUndo()
     {
         var files = new RecordingExplorerClient { ReadResult = "original"u8.ToArray() };
-        using var model = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files));
+        using var model = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files));
         var view = new CodeEditorView { DataContext = model };
         var host = new Window { Width = 900, Height = 600, Content = view };
         host.Show();
@@ -917,7 +917,7 @@ internal static class EditorDraftStateChecks
     private static void CodeEditor()
     {
         var files = new RecordingExplorerClient();
-        var code = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files), pathCaseSensitive: true, "UTF-8");
+        var code = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files), pathCaseSensitive: true, "UTF-8");
 
         code.NewDocumentCommand.Execute(null);
         Check(!code.HasUnsavedDocuments && code.CanEditDocument,
@@ -949,7 +949,7 @@ internal static class EditorDraftStateChecks
             "A second dirty tab also counts as unsaved state.");
 
         // A write in flight locks the window and, once confirmed, clears only its own tab.
-        var saver = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files), pathCaseSensitive: true, "UTF-8")
+        var saver = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files), pathCaseSensitive: true, "UTF-8")
         {
             RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/app.cs"),
         };
@@ -1005,7 +1005,7 @@ internal static class EditorDraftStateChecks
     private static void CodeEditorPreviews()
     {
         var files = new RecordingExplorerClient();
-        using var code = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files));
+        using var code = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files));
         var view = new CodeEditorView { DataContext = code };
         var host = new Window { Width = 960, Height = 640, Content = view };
         try

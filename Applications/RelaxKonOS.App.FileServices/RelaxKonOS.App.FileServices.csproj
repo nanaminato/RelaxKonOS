@@ -5,6 +5,7 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="RelaxKonOS.WindowPreviews.Tests" />
         <ProjectReference Include="../../Framework/RelaxKonOS.App.SDK/RelaxKonOS.App.SDK.csproj" />
         <PackageReference Include="Avalonia.Controls.DataGrid" />
         <PackageReference Include="CommunityToolkit.Mvvm" />

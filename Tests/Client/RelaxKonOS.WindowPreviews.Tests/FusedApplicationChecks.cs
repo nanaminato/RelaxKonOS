@@ -238,7 +238,7 @@ internal static class FusedApplicationChecks
         fake.Pending = null;
         switchTask.GetAwaiter().GetResult();
         Check(explorer.ActiveTab == second && explorer.AddressbarPath == "/b/child", "Pending navigation did not commit correctly.");
-        var code = new CodeEditorViewModel(LocalizedText.Get, ExplorerEditorWorkspaceFiles.Wrap(files));
+        var code = new CodeEditorViewModel(EditorTestLabels.Editor, ExplorerEditorWorkspaceFiles.Wrap(files));
         code.NewDocumentCommand.Execute(null);
         code.Text = "class Draft {}";
         code.NewDocumentCommand.Execute(null);
@@ -281,7 +281,7 @@ internal static class FusedApplicationChecks
                     "ja-JP" => "コード エディターの設定",
                     _ => "Code Editor settings",
                 };
-                Check(LocalizedText.Get("code_editor.settings.title") == editorSettingsTitle,
+                Check(EditorTestLabels.Editor("code_editor.settings.title") == editorSettingsTitle,
                     $"Editor assembly resources must follow the {language} display language.");
                 if (style == SystemStyleIds.WindowsLike && width == 320)
                 {
@@ -301,7 +301,7 @@ internal static class FusedApplicationChecks
                     if (name == "code")
                     {
                         if (width == 960)
-                            Check(Equals(codeMenu.Items.OfType<MenuItem>().First().Header, LocalizedText.Get("common.file")),
+                            Check(Equals(codeMenu.Items.OfType<MenuItem>().First().Header, EditorTestLabels.Editor("common.file")),
                                 $"Code Editor's detached header must refresh its File label in {language}.");
                         var centre = Part<Control>(view, "PART_HeaderCenter");
                         Check(centre.IsVisible && !Overlap(centre, tabs, view), "Document command centre did not coexist with tabs.");

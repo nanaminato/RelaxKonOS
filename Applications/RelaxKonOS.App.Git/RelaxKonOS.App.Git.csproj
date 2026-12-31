@@ -5,6 +5,7 @@
         <Nullable>enable</Nullable>
     </PropertyGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="RelaxKonOS.WindowPreviews.Tests" />
         <Compile Include="../../Framework/Shared/UninstallDialogs.cs" Link="Views/UninstallDialogs.cs" />
         <ProjectReference Include="../RelaxKonOS.App.CodeEditor/RelaxKonOS.App.CodeEditor.csproj" />
         <ProjectReference Include="../../Framework/RelaxKonOS.App.SDK/RelaxKonOS.App.SDK.csproj" />

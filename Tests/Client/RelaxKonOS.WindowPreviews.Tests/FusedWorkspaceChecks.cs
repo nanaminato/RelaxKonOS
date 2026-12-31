@@ -61,7 +61,7 @@ internal static class FusedWorkspaceChecks
         var original = settings.ToPreferences();
         var login = new LoginLocalizationService(new LocalLanguageStore());
         var server = new ServerCenterViewModel(null!, null!, null!, null!, new SshDesktopSession(null!, new RelaxKonOS.Client.Services.ShellSettings(null!)), null!, null!, login);
-        var git = new GitClientViewModel(null!, LocalizedText.Get) { IsPickerMode = false };
+        var git = new GitClientViewModel(null!, EditorTestLabels.Git) { IsPickerMode = false };
         var serverView = new ServerCenterWorkspace(server);
         using var gitProject = new ProjectEditorViewModel(git, null!, null, true);
         var gitView = GitClientWorkspace.Create(git, gitProject);
@@ -74,7 +74,7 @@ internal static class FusedWorkspaceChecks
         var certificateModel = new CertificateManagerViewModel(null!, permissions, RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>(), static () => true);
         var webModel = new WebServerManagerViewModel(null!, null!, new WebServerWindowConnection(auth), auth.CurrentServer?.Platform, permissions, null!, CurrentNginxChecks.Language);
         var deploymentModel = new ApplicationDeploymentsViewModel(null!, permissions, key => ApplicationDeploymentsLocalization.Resolve(RelaxKonOS.Client.App.Services.GetRequiredService<RelaxKonOS.Client.Services.LocalizationService>(), key, key));
-        var filesModel = new FileServicesViewModel(null!, permissions, () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
+        var filesModel = new FileServicesViewModel(null!, permissions, () => true, key => FileServicesLocalization.Resolve(localization, key));
         using var notepadModel = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()), null, null);
         using var imageModel = new ImageViewerViewModel(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>(), null);
         var tasksModel = new TaskManagerViewModel(null!, null!, null!, RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>());
@@ -93,12 +93,12 @@ internal static class FusedWorkspaceChecks
             Check(gitWindow.CanCloseAsync?.Invoke().GetAwaiter().GetResult() == false,
                 "Git prevents closing the bound window while a Git operation is active.");
             git.IsBusy = false;
-            var gitDialogs = new GitClientDialogs(new GitDialogPresenter(manager), LocalizedText.Get);
+            var gitDialogs = new GitClientDialogs(new GitDialogPresenter(manager), EditorTestLabels.Git);
             var push = gitDialogs.ShowPushDialogAsync(gitWindow, git);
             Pump();
             var pushWindow = manager.Windows.Single(window => window.IsModalDialog);
             Check(pushWindow.View.Content is Control pushContent && pushContent.GetVisualDescendants().OfType<TextBlock>()
-                .Any(text => text.Text == LocalizedText.Format("git.dialog.push.n_commits_format", git.PushCommitCount)),
+                .Any(text => text.Text == string.Format(EditorTestLabels.Git("git.dialog.push.n_commits_format"), git.PushCommitCount)),
                 "The Git push dialog displays the application's localized commit count.");
             manager.ForceClose(pushWindow);
             Check(push.IsCompleted, "Closing the Git push dialog completes the presenter task.");

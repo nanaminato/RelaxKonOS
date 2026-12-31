@@ -20,7 +20,6 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Client.Services;
-using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.Desktop;
 
@@ -43,7 +42,7 @@ internal static class ProjectEditorChecks
         var prompt = new ProjectDraftDialog([longPath, @"C:\repo\server\review.cs", "untitled",
             "/work/alpha/lib/src/main.cs", "/work/beta/lib/src/main.cs", "/work/client/src/main.cs",
             @"C:\repo\src\config.cs", @"D:\repo\src\config.cs", "/src/main.cs"],
-            choices.Add, LocalizedText.Get);
+            choices.Add, EditorTestLabels.Git);
         var promptHost = new Window { Width = 340, Height = 320, Content = prompt };
         promptHost.Show();
         try
@@ -81,7 +80,7 @@ internal static class ProjectEditorChecks
         store.Files["/work/app.cs"] = Encoding.UTF8.GetBytes("class App {}\r\n");
         var api = DispatchProxy.Create<IServerGit, ProjectGit>();
         var remote = (ProjectGit)(object)api;
-        var git = new GitClientViewModel(api, LocalizedText.Get);
+        var git = new GitClientViewModel(api, EditorTestLabels.Git);
         using var project = new ProjectEditorViewModel(git, api, ExplorerEditorWorkspaceFiles.Wrap(files), true, pathExistsAsync: async (path, token) => await files.GetInfoAsync(path, token) is not null);
         // Mount while still in the picker: bindings must follow repository selection.
         var view = GitClientWorkspace.Create(git, project);
@@ -114,7 +113,7 @@ internal static class ProjectEditorChecks
             "A real pointer click opens the Commit tool below Project.");
         var commitTool = view.FindControl<GitCommitToolView>("CommitTool")!;
         Check(commitTool.GetVisualDescendants().OfType<TextBlock>().Any(text =>
-            text.Text == LocalizedText.Format("git.workspace.file_count_format", git.SelectedCount)),
+            text.Text == string.Format(EditorTestLabels.Git("git.workspace.file_count_format"), git.SelectedCount)),
             "The application Commit tool displays the localized selected-file count.");
         ClickTool(commitButton);
         Check(!project.IsCommitVisible, "Clicking Commit again collapses it.");
@@ -287,7 +286,7 @@ internal static class ProjectEditorChecks
         var branchPopup = view.FindControl<GitHeaderBranchPopup>("BranchPopup")!;
         await branchPopup.RefreshAsync();
         Check(ReferenceEquals(branchPopup.FindControl<TreeView>("HeaderBranchList")!.ItemsSource, branchPopup.Nodes)
-            && branchPopup.FindControl<TextBox>("BranchSearch")!.PlaceholderText == LocalizedText.Get("git.workspace.search"),
+            && branchPopup.FindControl<TextBox>("BranchSearch")!.PlaceholderText == EditorTestLabels.Git("git.workspace.search"),
             "The application branch popup binds its tree and localized search prompt.");
         Check(remote.MaintenanceReads == maintenanceReads
             && git.Tags.Any(tag => tag.Name == "v1-preview") && git.Branches.Any(branch => branch.IsCurrent),
@@ -303,8 +302,8 @@ internal static class ProjectEditorChecks
         git.Branches.Add(new("feature/git-diff-view", "abc", Tracking: "origin/feature/git-diff-view"));
         git.Branches.Add(new("origin/feature/git-diff-view", "abc", IsRemote: true));
         branchPopup.Rebuild();
-        Check(branchPopup.Nodes.Any(node => node.Name == LocalizedText.Get("git.workspace.local") && node.Children.Any(child => child.Name == "feature"))
-            && branchPopup.Nodes.Any(node => node.Name == LocalizedText.Get("git.workspace.remote") && node.Children.Single().Name == "origin"),
+        Check(branchPopup.Nodes.Any(node => node.Name == EditorTestLabels.Git("git.workspace.local") && node.Children.Any(child => child.Name == "feature"))
+            && branchPopup.Nodes.Any(node => node.Name == EditorTestLabels.Git("git.workspace.remote") && node.Children.Single().Name == "origin"),
             "The branch popup groups local paths and remote names without flattening slash-separated branches.");
         branchPopup.FindControl<TextBox>("BranchSearch")!.Text = "git-diff";
         Dispatcher.UIThread.RunJobs();
@@ -364,9 +363,9 @@ internal static class ProjectEditorChecks
                 settings.Language = language;
                 Dispatcher.UIThread.RunJobs();
                 project.RefreshLocalization();
-                Check(git.LogDateOptions[0].Label == LocalizedText.Get("git.editor.date_all")
+                Check(git.LogDateOptions[0].Label == EditorTestLabels.Git("git.editor.date_all")
                     && project.Editor.OpenDocuments.Any(item => item.ComparisonKey is not null
-                        && item.DisplayName.EndsWith(LocalizedText.Get("git.editor.index"))), $"Dynamic filter and Diff labels switch to {language}.");
+                        && item.DisplayName.EndsWith(EditorTestLabels.Git("git.editor.index"))), $"Dynamic filter and Diff labels switch to {language}.");
                 foreach (var dark in new[] { false, true })
                 {
                     settings.Appearance = settings.Appearance with { Mode = dark ? ThemeKind.Dark : ThemeKind.Light };
@@ -507,7 +506,7 @@ internal static class ProjectEditorChecks
             "Late project responses cannot replace the newly selected project's status or title.");
         host.Close();
 
-        var plainGit = new GitClientViewModel(api, LocalizedText.Get);
+        var plainGit = new GitClientViewModel(api, EditorTestLabels.Git);
         using var plain = new ProjectEditorViewModel(plainGit, api, ExplorerEditorWorkspaceFiles.Wrap(files), true, pathExistsAsync: async (path, token) => await files.GetInfoAsync(path, token) is not null);
         var pickCount = 0;
         plainGit.ShowRemotePathPickerAsync = () => { pickCount++; return Task.FromResult<string?>("/work"); };

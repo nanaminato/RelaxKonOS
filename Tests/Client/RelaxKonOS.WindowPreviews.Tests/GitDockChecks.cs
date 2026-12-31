@@ -15,7 +15,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Client.Apps.Git;
-using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Protocol.Workspace;
@@ -33,7 +32,7 @@ internal static class GitDockChecks
     }
     private static void CheckConsoleReading()
     {
-        var console = new GitConsoleView(key => LocalizedText.Get(key));
+        var console = new GitConsoleView(key => EditorTestLabels.Git(key));
         var host = new Window { Width = 320, Height = 180, Content = console };
         GitConsoleEntryDto Entry(int i) => new(i, DateTimeOffset.UtcNow, "git status", $"line {i}", "", 0);
         console.Append(Enumerable.Range(1, 45).Select(Entry));
@@ -93,7 +92,7 @@ internal static class GitDockChecks
                 "Trimming wrapped output preserves the visible record and selection.");
             text.ClearSelection();
             // Position the buffer boundary between the surrogate pair.
-            var trailer = $"\n[{LocalizedText.Get("git.dock.exit_code")}: 0]\n\n";
+            var trailer = $"\n[{EditorTestLabels.Git("git.dock.exit_code")}: 0]\n\n";
             console.Append([Entry(50) with { Output = "😀" + block[..(256 * 1024 - trailer.Length - 1)] }]);
             Pump();
             Check(console.Text.Length == 256 * 1024 - 1 && console.Text.StartsWith("record-000") && scroll.Offset.Y == 0,
@@ -121,8 +120,8 @@ internal static class GitDockChecks
     {
         var host = new Window { Width = 320, Height = 200 };
         var original = settings.Language;
-        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
-        var vm = new GitClientViewModel(DispatchProxy.Create<IServerGit, DockGitClient>(), LocalizedText.Get);
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), EditorTestLabels.Git);
+        var vm = new GitClientViewModel(DispatchProxy.Create<IServerGit, DockGitClient>(), EditorTestLabels.Git);
         vm.Branches.Add(new("main", "a", IsCurrent: true));
         vm.Branches.Add(new("feature", "b"));
         void Enter()
@@ -148,7 +147,7 @@ internal static class GitDockChecks
                 workFields[0].Text = "relative";
                 Enter();
                 Check(workFields[0].IsFocused && !createTree.IsEnabled &&
-                    Avalonia.Automation.AutomationProperties.GetHelpText(workFields[0]) == LocalizedText.Get("git.dialog.register.absolute"),
+                    Avalonia.Automation.AutomationProperties.GetHelpText(workFields[0]) == EditorTestLabels.Git("git.dialog.register.absolute"),
                     "The server path error stays with the invalid field.");
                 workFields[0].Text = "/srv/Project A";
                 Enter();
@@ -198,7 +197,7 @@ internal static class GitDockChecks
                     }
                     host.UpdateLayout();
                     var action = mode == "cancel" ? formRoot.GetVisualDescendants().OfType<Button>()
-                        .Single(button => Equals(button.Content, LocalizedText.Get("common.cancel"))) : review;
+                        .Single(button => Equals(button.Content, EditorTestLabels.Git("common.cancel"))) : review;
                     Check(action.Focus() && action.TranslatePoint(default, host) is { } pos && pos.X >= 0 && pos.Y >= 0 &&
                         pos.X + action.Bounds.Width <= host.ClientSize.Width && pos.Y + action.Bounds.Height <= host.ClientSize.Height,
                         "Reset actions remain visible at 320 by 200.");
@@ -222,7 +221,7 @@ internal static class GitDockChecks
                 Check(inputs[1].IsVisible, "Case-sensitive server paths do not collapse distinct names.");
                 vm.RepositoryPathComparison = StringComparison.OrdinalIgnoreCase;
                 inputs[0].Text = "D:/work/shared";
-                Check(!inputs[1].IsVisible && Equals(primary.Content, LocalizedText.Get("git.dialog.register.open")),
+                Check(!inputs[1].IsVisible && Equals(primary.Content, EditorTestLabels.Git("git.dialog.register.open")),
                     "A registered server path offers Open instead of creating another project.");
                 inputs[0].Text = "D:/work/new";
                 Check(inputs[1].IsVisible && inputs[1].Text == "Draft name", "Editing away from a match restores the name draft.");
@@ -251,7 +250,7 @@ internal static class GitDockChecks
                     path.Text = "relative/project";
                     Enter();
                     Check(!register.IsEnabled && !registering.IsCompleted && registration.GetVisualDescendants().OfType<TextBlock>()
-                        .Any(block => block.IsEffectivelyVisible && block.Text == LocalizedText.Get("git.dialog.register.absolute")),
+                        .Any(block => block.IsEffectivelyVisible && block.Text == EditorTestLabels.Git("git.dialog.register.absolute")),
                         "A relative repository path shows an inline explanation.");
                     path.Text = location;
                     host.UpdateLayout();
@@ -294,7 +293,7 @@ internal static class GitDockChecks
                     var skip = mergeForm.GetVisualDescendants().OfType<CheckBox>().Single();
                     var draft = mergeForm.GetVisualDescendants().OfType<TextBox>().Single(box => box.AcceptsReturn);
                     var action = mergeForm.GetVisualDescendants().OfType<Button>().Single(button =>
-                        Equals(button.Content, LocalizedText.Get(mode == "cancel" ? "git.dialog.merge.cancel" : "git.dialog.merge.merge_btn")));
+                        Equals(button.Content, EditorTestLabels.Git(mode == "cancel" ? "git.dialog.merge.cancel" : "git.dialog.merge.merge_btn")));
                     draft.Text = " summary ";
                     skip.IsChecked = true;
                     Check(!draft.IsEffectivelyVisible, "Skipping a merge commit hides its message.");
@@ -373,7 +372,7 @@ internal static class GitDockChecks
                 Check(name.IsFocused && name.SelectedText == "feature" && overwrite.IsVisible && !submit.IsEnabled,
                     "A suggested tracking name does not implicitly overwrite a local branch.");
                 overwrite.IsChecked = true;
-                Check(submit.IsEnabled && Equals(submit.Content, LocalizedText.Get("git.dialog.new_branch.overwrite")),
+                Check(submit.IsEnabled && Equals(submit.Content, EditorTestLabels.Git("git.dialog.new_branch.overwrite")),
                     "Explicit overwrite changes the action label.");
                 foreach (var invalid in new[] { "main", "  ", "bad name", "-option", "ref..name" })
                 {
@@ -390,7 +389,7 @@ internal static class GitDockChecks
                 Dispatcher.UIThread.RunJobs();
                 root = (Grid)host.Content!;
                 var scroll = root.Children.OfType<ScrollViewer>().Single();
-                var no = root.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, LocalizedText.Get("git.dialog.confirm.no")));
+                var no = root.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, EditorTestLabels.Git("git.dialog.confirm.no")));
                 Check(no.IsFocused && scroll.Extent.Height > scroll.Viewport.Height &&
                     no.TranslatePoint(default, root)!.Value.Y + no.Bounds.Height <= root.Bounds.Height + 1,
                     "Long Git confirmations scroll while No remains focused and visible.");
@@ -415,7 +414,7 @@ internal static class GitDockChecks
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
                 var repo = new GitProjectItem("one", "One", "/one");
-                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
+                var vm = new GitClientViewModel(api, EditorTestLabels.Git) { SelectedRepository = repo };
                 var view = new GitCommitToolView { DataContext = vm };
                 host.Content = view;
                 var message = view.FindControl<TextBox>("CommitMessageInput")!;
@@ -506,7 +505,7 @@ internal static class GitDockChecks
     {
         var original = settings.Language;
         var host = new Window { Width = 320, Height = 360 };
-        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), EditorTestLabels.Git);
         void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
         try
         {
@@ -516,7 +515,7 @@ internal static class GitDockChecks
                 settings.Language = culture;
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
-                var vm = new GitClientViewModel(api, LocalizedText.Get)
+                var vm = new GitClientViewModel(api, EditorTestLabels.Git)
                 {
                     SelectedRepository = new("repo", "Repo", "/repo"),
                     Status = new(new string('a', 64), "main", [], [], [], [], "v") { WorkspaceRevision = new string('c', 64) }
@@ -613,7 +612,7 @@ internal static class GitDockChecks
     {
         var original = settings.Language;
         var host = new Window { Width = 320, Height = 240 };
-        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), EditorTestLabels.Git);
         void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); }
         try
         {
@@ -623,7 +622,7 @@ internal static class GitDockChecks
                 settings.Language = culture;
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
-                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = new("repo", "Repo", "/repo") };
+                var vm = new GitClientViewModel(api, EditorTestLabels.Git) { SelectedRepository = new("repo", "Repo", "/repo") };
                 vm.Remotes.Add(new("origin", "a"));
                 vm.Remotes.Add(new("fork", "b"));
                 fake.ReadBranches = () => Task.FromException<IReadOnlyList<GitBranchDto>>(new IOException());
@@ -706,7 +705,7 @@ internal static class GitDockChecks
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
                 var first = new GitProjectItem("one", "One", "/one");
-                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = first };
+                var vm = new GitClientViewModel(api, EditorTestLabels.Git) { SelectedRepository = first };
                 var view = new GitRemotesView(vm);
                 host.Content = view;
                 var list = view.FindControl<ListBox>("CompactRemotes")!;
@@ -808,7 +807,7 @@ internal static class GitDockChecks
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
                 GitProjectItem? opened = null;
-                var vm = new GitClientViewModel(api, LocalizedText.Get) { IsStarting = false };
+                var vm = new GitClientViewModel(api, EditorTestLabels.Git) { IsStarting = false };
                 vm.OpenEditorProjectAsync = repo => { opened = repo; return Task.FromResult(false); };
                 var view = new GitProjectPickerView(vm);
                 host.Content = view;
@@ -908,7 +907,7 @@ internal static class GitDockChecks
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var fake = (DockGitClient)(object)api;
         var repo = new GitProjectItem("one", "First", "/one");
-        var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
+        var vm = new GitClientViewModel(api, EditorTestLabels.Git) { SelectedRepository = repo };
         await vm.RefreshCommand.ExecuteAsync(null);
         var first = vm.Commits[0];
         var second = vm.Commits[1] = vm.Commits[1] with { Body = "" };
@@ -972,7 +971,7 @@ internal static class GitDockChecks
                 fake.DetailRead = sha => Task.FromResult(new GitCommitDetailDto(sha, "author", "date", "subject", [], []));
                 await vm.RetryCommitDetailCommand.ExecuteAsync(null);
                 Dispatcher.UIThread.RunJobs();
-                Check(!retry.IsEffectivelyVisible && count.Text == LocalizedText.Format("git.log.file_count_format", 0) &&
+                Check(!retry.IsEffectivelyVisible && count.Text == string.Format(EditorTestLabels.Git("git.log.file_count_format"), 0) &&
                       vm.SelectedCommit == second && !expand.IsEnabled && !collapse.IsEnabled, "Successful retry reports an actual empty file list without changing selection.");
             }
             vm.Status = await fake.ReadStatus();
@@ -1005,8 +1004,8 @@ internal static class GitDockChecks
     {
         var original = settings.Language;
         var host = new Window { Width = 320, Height = 210 };
-        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
-        var vm = new GitClientViewModel(null!, LocalizedText.Get);
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), EditorTestLabels.Git);
+        var vm = new GitClientViewModel(null!, EditorTestLabels.Git);
         try
         {
             host.Show();
@@ -1047,7 +1046,7 @@ internal static class GitDockChecks
     {
         var original = settings.Language;
         var host = new Window { Width = 1100, Height = 720 };
-        var dialogs = new GitClientDialogs(new BranchPresenter(host), LocalizedText.Get);
+        var dialogs = new GitClientDialogs(new BranchPresenter(host), EditorTestLabels.Git);
         var folder = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-conflicts");
         Directory.CreateDirectory(folder);
         try
@@ -1063,7 +1062,7 @@ internal static class GitDockChecks
                     ? new GitConflictFileDto(path, "2", null, null, null, null, false)
                     : new GitConflictFileDto(path, "1", "base", "var a = 1;", "var a = 2;",
                         "<<<<<<< HEAD\nvar a = 1;\n=======\nvar a = 2;\n>>>>>>> topic\n", true));
-                var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = new("repo", "Repo", "/repo") };
+                var vm = new GitClientViewModel(api, EditorTestLabels.Git) { SelectedRepository = new("repo", "Repo", "/repo") };
                 await vm.RefreshCommand.ExecuteAsync(null);
                 var shown = dialogs.ShowConflictResolutionDialogAsync(null!, vm);
                 Dispatcher.UIThread.RunJobs();
@@ -1124,7 +1123,7 @@ internal static class GitDockChecks
         var fake = (DockGitClient)(object)api;
         var first = new GitProjectItem("one", "First", "/one");
         var second = new GitProjectItem("two", "Second", "/two");
-        var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = first };
+        var vm = new GitClientViewModel(api, EditorTestLabels.Git) { SelectedRepository = first };
         fake.ConflictState = new("merge", ["a", "b"]);
         var pending = new TaskCompletionSource<GitConflictFileDto>();
         fake.ReadConflict = path => pending.Task;
@@ -1158,7 +1157,7 @@ internal static class GitDockChecks
         var confirm = new TaskCompletionSource<bool>();
         vm.ShowConfirmAsync = message =>
         {
-            Check(message == LocalizedText.Format("git.conflicts.confirm_delete", "a"), "Whole-file decisions identify their target.");
+            Check(message == string.Format(EditorTestLabels.Git("git.conflicts.confirm_delete"), "a"), "Whole-file decisions identify their target.");
             return confirm.Task;
         };
         var decision = vm.ResolveConflictCommand.ExecuteAsync("delete");
@@ -1199,7 +1198,7 @@ internal static class GitDockChecks
         var remote = (DockGitClient)(object)api;
         var repo = new GitProjectItem("one", "First", "/one");
         var other = new GitProjectItem("two", "Second", "/two");
-        var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
+        var vm = new GitClientViewModel(api, EditorTestLabels.Git) { SelectedRepository = repo };
         var branch = new GitBranchDto("feature", "abc");
         vm.Branches.Add(branch);
         vm.Status = await remote.ReadStatus();
@@ -1387,7 +1386,7 @@ internal static class GitDockChecks
         await CheckBranchTargetsAsync();
         var files = DispatchProxy.Create<IExplorerClient, ProjectFiles>();
         ((ProjectFiles)(object)files).Directories.Add("/dock");
-        var vm = new GitClientViewModel(api, LocalizedText.Get) { IsStarting = false, HasLoadedRepositories = true };
+        var vm = new GitClientViewModel(api, EditorTestLabels.Git) { IsStarting = false, HasLoadedRepositories = true };
         using var project = new ProjectEditorViewModel(vm, api, ExplorerEditorWorkspaceFiles.Wrap(files), true, pathExistsAsync: async (path, token) => await files.GetInfoAsync(path, token) is not null);
         var view = GitClientWorkspace.Create(vm, project);
         var host = new Window { Width = 1475, Height = 670, Content = view };
@@ -1426,7 +1425,7 @@ internal static class GitDockChecks
         var branchHost = new Window { Content = branches, Width = 320, Height = 300 };
         branchHost.Show();
         Dispatcher.UIThread.RunJobs();
-        Check(Equals(branchGrid.Columns[0].Header, LocalizedText.Get("git.branches.col_name")),
+        Check(Equals(branchGrid.Columns[0].Header, EditorTestLabels.Git("git.branches.col_name")),
             "The application-owned branch page localizes its grid headers.");
         var checkoutButton = branches.FindControl<Button>("Checkout")!;
         var renameButton = branches.FindControl<Button>("Rename")!;
@@ -1459,7 +1458,7 @@ internal static class GitDockChecks
             project.RefreshLocalization();
             Dispatcher.UIThread.RunJobs();
             Check(!Equals(branchGrid.Columns[0].Header, originalHeader)
-                && Equals(branchGrid.Columns[0].Header, LocalizedText.Get("git.branches.col_name")),
+                && Equals(branchGrid.Columns[0].Header, EditorTestLabels.Git("git.branches.col_name")),
                 "An open branch page refreshes its grid headers when the host language changes.");
         }
         finally
@@ -1469,14 +1468,14 @@ internal static class GitDockChecks
             project.RefreshLocalization();
             branchHost.Close();
         }
-        var remoteVm = new GitClientViewModel(api, LocalizedText.Get);
+        var remoteVm = new GitClientViewModel(api, EditorTestLabels.Git);
         remoteVm.Remotes.Add(new("origin", "https://example.invalid/repo.git"));
         var remotePage = new GitRemotesView(remoteVm);
         var remoteHost = new Window { Width = 1000, Height = 400, Content = remotePage };
         remoteHost.Show();
         Dispatcher.UIThread.RunJobs();
         remoteHost.UpdateLayout();
-        Check(remotePage.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == LocalizedText.Get("git.remotes.edit")),
+        Check(remotePage.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == EditorTestLabels.Git("git.remotes.edit")),
             "The remote row template resolves action labels from the application view model.");
         remoteHost.Close();
         vm.NavigateToCommand.Execute(GitClientPage.Log);
@@ -1611,7 +1610,7 @@ internal static class GitDockChecks
         Check(console.View is GitConsoleView output && output.Text.Contains("git checkout feature/ui") && view.SelectedGitTab == selectedAfterClose,
             "Real transcript records create a separate console without stealing the selected log.");
         view.SelectGitTab(console); Dispatcher.UIThread.RunJobs();
-        var clear = console.View.GetVisualDescendants().OfType<Button>().Single(button => Equals(ToolTip.GetTip(button), LocalizedText.Get("git.dock.clear_console")));
+        var clear = console.View.GetVisualDescendants().OfType<Button>().Single(button => Equals(ToolTip.GetTip(button), EditorTestLabels.Git("git.dock.clear_console")));
         clear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await view.RefreshGitConsoleAsync();
         Check(((GitConsoleView)console.View).Text.Length == 0, "Clearing the console does not replay already consumed records.");
         remote.PendingConsole = new(); var pendingConsole = view.RefreshGitConsoleAsync(); view.CloseGitTab(console);

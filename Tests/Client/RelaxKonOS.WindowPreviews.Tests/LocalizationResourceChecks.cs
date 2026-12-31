@@ -1,3 +1,4 @@
+using RelaxKonOS.App.CodeEditor;
 using RelaxKonOS.App.Tunnels;
 using RelaxKonOS.App.ApplicationDeployments;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,10 +23,12 @@ internal static class LocalizationResourceChecks
             var table = new Dictionary<string, string>();
             var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Localization", culture), "*.json");
             if (files.Length == 0) throw new Exception("No shipped localization files for " + culture);
-            foreach (var file in files.Concat([$"Git.Localization.{culture}.json", $"FileServices.Localization.{culture}.json",
+            foreach (var file in files.Concat([$"CodeEditor.Localization.{culture}.json", $"Git.Localization.{culture}.json", $"FileServices.Localization.{culture}.json",
                 $"Firewall.Localization.{culture}.json", $"ProcessGuardian.Localization.{culture}.json", $"PortForwarding.Localization.{culture}.json", $"ApplicationDeployments.Localization.{culture}.json", $"Tunnels.Localization.{culture}.json"]))
             {
                 using var source = Path.IsPathRooted(file) ? File.OpenRead(file)
+                    : file.StartsWith("CodeEditor.", StringComparison.Ordinal)
+                        ? typeof(CodeEditorLocalization).Assembly.GetManifestResourceStream(file) ?? throw new InvalidDataException(file)
                     : file.StartsWith("Git.", StringComparison.Ordinal) ? GitLocalization.Open(file)
                     : file.StartsWith("FileServices.", StringComparison.Ordinal) ? FileServicesLocalization.Open(file)
                     : file.StartsWith("Firewall.", StringComparison.Ordinal) ? FirewallLocalization.Open(file)
@@ -80,15 +83,18 @@ internal static class LocalizationResourceChecks
             {
                 settings.Language = culture;
                 Dispatcher.UIThread.RunJobs();
-                if (LocalizedText.Get("code_editor.context.newfile") != expected)
+                if (EditorTestLabels.Editor("code_editor.context.newfile") != expected)
                     throw new Exception("The live localization loader did not resolve the expected menu text for " + culture);
-                var keys = tables["en-US"].Keys.Where(key => key.StartsWith("code_editor.context.")
+                var keys = tables["en-US"].Keys.Where(key => key.StartsWith("code_editor.")
                     || key.StartsWith("explorer.cloud.") || key.StartsWith("git.") || key.StartsWith("file_services.")
                     || key.StartsWith("firewall.") || key.StartsWith("guardian.")).ToArray();
                 foreach (var key in keys)
                 {
                     var actual = key switch
                     {
+                        _ when key.StartsWith("code_editor.", StringComparison.Ordinal) => EditorTestLabels.Editor(key),
+                        _ when key.StartsWith("git.", StringComparison.Ordinal) => EditorTestLabels.Git(key),
+                        _ when key.StartsWith("file_services.", StringComparison.Ordinal) => FileServicesLocalization.Resolve(localization, key),
                         _ when key.StartsWith("firewall.", StringComparison.Ordinal) => FirewallLocalization.Resolve(localization, key, key),
                         _ when key.StartsWith("guardian.", StringComparison.Ordinal) && !key.StartsWith("guardian.admin_approval.", StringComparison.Ordinal) => ProcessGuardianLocalization.Resolve(localization, key),
                         _ => LocalizedText.Get(key),
@@ -113,11 +119,11 @@ internal static class LocalizationResourceChecks
                     .Concat(["common.cancel", "common.operation_log", "application.relaxkonos.tunnels.display_name"]))
                     if (TunnelsLocalization.Resolve(localization, key, key) != tables[culture][key])
                         throw new Exception("Incorrect tunnel translation " + culture + ": " + key);
-                if (!LocalizedText.Format("code_editor.context.delete_contents", "/work/example").Contains("/work/example") ||
-                    LocalizedText.Get("code_editor.context.delete_file") == LocalizedText.Get("code_editor.context.delete_folder") ||
-                    LocalizedText.Get("code_editor.context.delete_action").Contains('…'))
+                if (!string.Format(EditorTestLabels.Editor("code_editor.context.delete_contents"), "/work/example").Contains("/work/example") ||
+                    EditorTestLabels.Editor("code_editor.context.delete_file") == EditorTestLabels.Editor("code_editor.context.delete_folder") ||
+                    EditorTestLabels.Editor("code_editor.context.delete_action").Contains('…'))
                     throw new Exception("Invalid editor deletion prompt " + culture);
-                _ = LocalizedText.Format("code_editor.context.operation_failed", "failure");
+                _ = string.Format(EditorTestLabels.Editor("code_editor.context.operation_failed"), "failure");
             }
         }
         finally { settings.Language = previous; Dispatcher.UIThread.RunJobs(); }
