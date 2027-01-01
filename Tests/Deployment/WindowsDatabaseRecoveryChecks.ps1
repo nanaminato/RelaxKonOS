@@ -74,6 +74,14 @@ try {
     if ((Get-FileHash -LiteralPath $snapshot).Hash -cne $digest) { throw 'Wrong digest.' }
     Assert-Blocked { Save-Set }
     [IO.File]::Delete($main)
+    # The recovery file must be removable before publishing any missing
+    # member. An ordinary reader can allow validation but deny deletion.
+    $reader = [IO.File]::Open($snapshot, 'Open', 'Read', 'Read')
+    try { Assert-Blocked { Restore-Set } } finally { $reader.Dispose() }
+    if ([IO.File]::Exists($main) -or (Get-FileHash -LiteralPath $snapshot).Hash -cne $digest) {
+        throw 'Recovery published a missing member before securing the snapshot.'
+    }
+    Write-Output 'PASS Windows snapshot deletion denied before any missing database was published'
     [IO.File]::WriteAllText($last,'keep')
     Assert-Blocked { Restore-Set }
     if ([IO.File]::Exists($main) -or [IO.File]::ReadAllText($last) -cne 'keep') { throw 'Partial overwrite.' }
@@ -104,6 +112,49 @@ try {
     }
     if ([IO.File]::Exists($snapshot)) { throw 'Database copy retained.' }
     Restore-Set
+    # Probe the actual NTFS sharing rules just before the verified snapshot
+    # handle closes. Include both surviving and newly published members.
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using Microsoft.Win32.SafeHandles;
+
+public sealed class SnapshotCloseProbe : FileStream {
+    private readonly string[] members;
+    public int Blocked { get; private set; }
+    public SnapshotCloseProbe(SafeFileHandle handle, string[] paths)
+        : base(handle, FileAccess.Read) { members = paths; }
+    protected override void Dispose(bool disposing) {
+        try {
+            if (!disposing || Blocked != 0) return;
+            foreach (string path in members) {
+                try {
+                    using (File.Open(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+                        throw new InvalidOperationException("Writable member at snapshot close.");
+                } catch (IOException e) {
+                    if ((e.HResult & 65535) != 32) throw;
+                    Blocked++;
+                }
+            }
+        } finally { base.Dispose(disposing); }
+    }
+}
+'@
+    Save-Set
+    [IO.File]::Delete($main)
+    [IO.File]::Delete((Join-Path $server 'security-audit.db-journal'))
+    $source = [RelaxKonOS.StoppedDatabases]::OpenRecoveryCopy($snapshot)
+    try {
+        $paths = [string[]]@($files | ForEach-Object { Join-Path $server $_ })
+        $probe = [SnapshotCloseProbe]::new($source.SafeFileHandle, $paths)
+        try {
+            $binding = "windowsUser/$($record.installationId)/$($record.retainedIdentitySha256)"
+            [RelaxKonOS.StoppedDatabases]::Restore($server, $probe, $binding, $record.purgeDatabaseSha256)
+            if ($probe.Blocked -ne $files.Count -or [IO.File]::Exists($snapshot)) { throw 'Incomplete sharing check.' }
+        } finally { $probe.Dispose() }
+    } finally { $source.Dispose() }
+    Restore-Set
+    Write-Output 'PASS Windows restored main and journal plus surviving WAL, audit and event files refused writes at snapshot close'
     [IO.File]::Delete($last)
     Assert-Blocked { Restore-Set }
     New-Item -ItemType HardLink -Path $last -Target $main | Out-Null
