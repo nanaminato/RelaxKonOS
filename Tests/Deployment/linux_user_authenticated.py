@@ -42,9 +42,9 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
         content = response.read(4194304)
         if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
-        if path.startswith(("/api/v1.0/git/worktrees/", "/api/v1.0/git/credential-accounts", "/api/v1.0/git/engine/status")) and 200 <= response.status < 300:
+        if path.startswith(("/api/v1.0/databases/", "/api/v1.0/git/worktrees/", "/api/v1.0/git/credential-accounts", "/api/v1.0/git/engine/status")) and 200 <= response.status < 300:
             assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
-        if ("/uninstall/" in path or "/browser/history/removal/" in path or
+        if (path.startswith("/api/v1.0/event-alerts/") or "/uninstall/" in path or "/browser/history/removal/" in path or
                 "/git/builds/" in path and "/removal/" in path) and 200 <= response.status < 300:
             assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
             assert response.getheader("Referrer-Policy", "").lower() == "no-referrer"
@@ -457,6 +457,32 @@ del login
 assert token and api("auth/me")
 print("PASS authenticated User Mode session", flush=True)
 
+def check_database_session(status):
+    for engine in ("postgresql", "mysql"):
+        route = "databases/" + engine
+        rows = api(route + "/instances", expected=status)
+        if status == 200:
+            print("SQL inventory", engine, len(rows["items"]), [row["serviceState"] for row in rows["items"]], flush=True)
+            if engine == "mysql" and not Path("/usr/bin/systemctl").exists():
+                assert rows["summary"]["outcome"] == "partial"
+                assert any(issue["code"] == "database.unitDiscoveryUnavailable"
+                           for source in rows["summary"]["sources"] for issue in source["issues"])
+                if not any(Path(path).exists() for path in ("/etc/mysql", "/etc/systemd/system/mysql.service",
+                        "/lib/systemd/system/mysql.service", "/usr/lib/systemd/system/mysql.service")):
+                    assert all(row["displayName"] != "MySQL (mysql.service)" for row in rows["items"])
+            for row in rows["items"]:
+                assert row["credentialRef"] is None and row["maintenanceEvidence"] == "none"
+                assert all(row[action]["availability"] == "denied" for action in ("maintenance", "testConnection", "observeObjects"))
+        api(route + "/credentials", "POST", dict(reference=str(uuid.uuid4()), instanceId=str(uuid.uuid4()),
+            password=str(uuid.uuid4()) + "Aa!"), 401 if status == 401 else 403)
+    if status == 401:
+        for suffix in ("mysql", "postgresql", "postgresql/maintenance-plan", "postgresql/migration-plan"):
+            api("databases/" + suffix, expected=401)
+
+
+check_database_session(200)
+print("PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused", flush=True)
+
 # Linux User Mode has no system Helper. Require the host-mode refusal, not just
 # an empty inventory, a missing grant, or an unknown operation.
 native = "webservers/native"
@@ -650,22 +676,37 @@ if sys.argv[4] in ("bookmark-keep", "bookmark-release"):
         print("PASS same bookmark after retained reinstall, explicitly removed by current controller", flush=True)
     sys.exit(0)
 
+def checked_alert_page():
+    page = api("event-alerts/alerts")
+    assert page["nextCursor"] is None  # The isolated fixture fits on a single page.
+    items, counts = page["items"], page["summary"]
+    assert all(type(row["version"]) is int and row["version"] > 0 for row in items)
+    opened = [item for item in items if item["status"] == "open"]
+    assert counts["openCount"] == len(opened)
+    assert counts["acknowledgedCount"] == sum(item["status"] == "acknowledged" for item in items)
+    assert counts["unacknowledgedCriticalCount"] == sum(item["severity"] == "critical" for item in opened)
+    return page
+
 if sys.argv[4] in ("alerts", "outage"):
-    rows = api("event-alerts/events?type=guardian.workload_failed")["items"]
+    api("event-alerts/summary", expected=404)
+    event_page = api("event-alerts/events?type=guardian.workload_failed")
+    rows = event_page["items"]
     assert len(rows) == 2 and {row["problemCode"] for row in rows} == {
         "guardian.workload_failed", "guardian.workload_recovered"}
-    alerts = [row for row in api("event-alerts/alerts")["items"] if row["type"] == "guardian.workload_failed"]
+    page = checked_alert_page()
+    assert event_page["summary"] == page["summary"]
+    alerts = [row for row in page["items"] if row["type"] == "guardian.workload_failed"]
     assert len(alerts) == 1 and alerts[0]["occurrenceCount"] == 1 and alerts[0]["status"].lower() == "resolved"
     print("PASS two Guardian signals produced exactly one resolved alert after reconnect", flush=True)
     def wait_agent_alert(status):
         deadline = time.monotonic() + 65
         while time.monotonic() < deadline:
-            incidents = [row for row in api("event-alerts/alerts")["items"]
+            incidents = [row for row in checked_alert_page()["items"]
                          if row["type"] == "guardian.agent_unavailable"]
             if incidents:
                 assert len(incidents) == 1 and incidents[0]["occurrenceCount"] == 1
                 if incidents[0]["status"].lower() == status:
-                    return
+                    return incidents[0]
             time.sleep(1)
         raise TimeoutError("Agent alert did not reach " + status)
     if sys.argv[4] == "outage":
@@ -677,14 +718,68 @@ if sys.argv[4] in ("alerts", "outage"):
             assert Path(f"/proc/{agent}/exe").samefile(data / "guardian/program/RelaxKonOS.Guardian.Agent")
             try:
                 signal.pidfd_send_signal(handle, signal.SIGSTOP)
-                wait_agent_alert("open")
+                incident = wait_agent_alert("open")
+                assert incident["severity"] == "critical" and incident["remediationTarget"]["kind"] == "guardianOverview"
+                expiry = int(time.time()) + 600
+                reason = "isolated critical review"
+                review = f'{incident["alertId"]}\n{incident["version"]}\n{expiry}\n{reason}'.encode()
+                target = "event-alerts:suppress:" + hashlib.sha256(review).hexdigest().upper()
+                refused = api("privileged/elevation", "POST", dict(capability="criticalAlertSuppress",
+                              target=target, includeDescendants=False), 403)
+                assert json.loads(refused)["type"].endswith("/privileged-feature-unavailable")
+                endpoint = "event-alerts/alerts/" + incident["alertId"] + "/suppression?expectedVersion=" + str(incident["version"])
+                refused = api(endpoint, "POST", dict(reason=reason,
+                              expiresAt=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(expiry))), 403)
+                assert json.loads(refused)["problemCode"] == "elevation-required"
+                print("PASS LinuxUser cannot grant or bypass critical suppression, original version available for acknowledgement", flush=True)
+                route = "event-alerts/alerts/" + incident["alertId"] + "/acknowledgement"
+                note = {"note": "isolated outage check"}
+                api(route, "POST", note, 400)
+                guarded = route + "?expectedVersion=" + str(incident["version"])
+                with Terminal("/hubs/event-alerts") as channel:
+                    channel.invoke("Subscribe")
+                    channel.invoke("Subscribe")
+                    changed = api(guarded, "POST", note)
+                    assert changed["status"] == "acknowledged" and changed["version"] == incident["version"] + 1
+                    assert json.loads(api(guarded, "POST", note, 409))["problemCode"] == "event-alerts.version_conflict"
+                    # Flush all preceding messages through a completion on the same connection.
+                    tag = uuid.uuid4().hex
+                    channel.send(dict(type=1, invocationId=tag, target="Subscribe", arguments=[]))
+                    updates = []
+                    deadline = time.monotonic() + 20
+                    while time.monotonic() < deadline:
+                        messages = channel.receive()
+                        updates.extend(item["arguments"][0] for item in messages
+                                       if item.get("type") == 1 and item["target"] == "OnAlertChanged")
+                        if any(item.get("type") == 3 and item["invocationId"] == tag and "error" not in item
+                               for item in messages):
+                            break
+                    else:
+                        raise TimeoutError("alert notification barrier")
+                    assert len(updates) == 1
+                    update = updates[0]
+                    assert set(update) == {"alertId", "version", "status", "severity", "occurrenceCount"}
+                    assert all(update[key] == changed[key] for key in ("alertId", "version", "occurrenceCount"))
+                    print("PASS installed SignalR repeat subscription, one committed acknowledgement, no stale replay notification",
+                          update["alertId"], update["version"], flush=True)
             finally:
                 signal.pidfd_send_signal(handle, signal.SIGCONT)
         finally:
             os.close(handle)
-    wait_agent_alert("resolved")
+    recovered = wait_agent_alert("resolved")
+    detail = api("event-alerts/alerts/" + recovered["alertId"])
+    assert detail["alert"] == recovered and len(detail["actions"]) == 1
+    assert detail["actions"][0]["kind"] == "acknowledged"
+    if sys.argv[4] == "outage":
+        assert recovered["alertId"] == incident["alertId"] and recovered["version"] == changed["version"] + 1
+        (work / "alert-check.json").write_text(json.dumps([recovered["alertId"], recovered["version"]]))
+        print("PASS PAM unversioned action rejected, acknowledgement, stale replay 409 and source recovery", recovered["version"], flush=True)
+    else:
+        assert json.loads((work / "alert-check.json").read_text()) == [recovered["alertId"], recovered["version"]]
+        print("PASS retained exact incident, revision and single acknowledgement", flush=True)
     assert len(api("event-alerts/events?type=guardian.agent_unavailable")["items"]) == 2
     print("PASS single Guardian availability incident and confirmed recovery", flush=True)
+    print("PASS installed alert counts match every page, filtered history has global counts, retired summary returned 404", flush=True)
     sys.exit(0)
 if restoring:
     assert not api("event-alerts/events?type=guardian.agent_unavailable")["items"]
@@ -753,9 +848,9 @@ if restoring:
     # A random missing alert distinguishes controller access to the action
     # (404) from authorization denial (403) without mutating any alert.
     alerts = "event-alerts/alerts"
-    action = alerts + "/" + str(uuid.uuid4()) + "/resolve"
+    action = alerts + "/" + str(uuid.uuid4()) + "/resolve?expectedVersion=1"
     def check_control(expected):
-        assert "items" in api(alerts)
+        checked_alert_page()
         api(action, "POST", {"reason": "Session verification"}, expected)
         if workload_file.exists():
             assert api("guardian/status")["isRunning"]
@@ -803,6 +898,8 @@ if restoring:
                   valueType="boolean", value=not original["desiredValue"], expectedRevision=original["revision"])
     token = first_token
     check_control(403)
+    check_database_session(200)
+    print("PASS former controller retained both SQL discoveries without credential authority", flush=True)
     assert history_field() == original
     api(registry, "PUT", change, 403)
     api(preferences, "PUT", api(preferences), 403)
@@ -848,6 +945,8 @@ if restoring:
     check_control(403)
     api("auth/logout", "POST", dict(refreshToken=second["tokens"]["refreshToken"]), expected=204)
     api(alerts, expected=401)
+    check_database_session(401)
+    print("PASS revoked session denied on two SQL discoveries, four managed queries and two credential routes", flush=True)
     for route in ("browser/settings", bookmarks, history, browser_values, preferences):
         api(route, expected=401)
     print("PASS browser session revocation also blocks settings, bookmarks and history", flush=True)
@@ -855,6 +954,8 @@ if restoring:
         api("guardian/status", expected=401)
         api("guardian/workloads", expected=401)
         request("/hubs/guardian-logs/negotiate?negotiateVersion=1", "POST", expected=401)
+        request("/hubs/event-alerts/negotiate?negotiateVersion=1", "POST", expected=401)
+        print("PASS revoked login cannot negotiate the installed event alert hub", flush=True)
         print("PASS Guardian logs, observer reads, takeover write denial and session revocation", flush=True)
     api(peer_route, expected=401)
     token = again["tokens"]["accessToken"]
