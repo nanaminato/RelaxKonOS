@@ -1,0 +1,29 @@
+BUILD SUCCESSFUL in 14s
+PASS app.relaxkonos.mobile.data.AlertNotificationRulesTest 6 tests, 0 skipped, 0 failures, 0 errors
+PASS app.relaxkonos.mobile.data.EventAlertRepositoryTest 11 tests, 0 skipped, 0 failures, 0 errors
+INSTRUMENTATION_STATUS: test=dockerTargetNetworkInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=dockerTargetNetworkInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=dockerImageInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=dockerImageInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=dockerContainerStatisticsTimeout
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=dockerContainerStatisticsTimeout
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=dockerContainerInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=dockerContainerInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=dockerVolumeInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=dockerVolumeInspectionTimeout
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: test=dockerContainerLogsTimeout
+INSTRUMENTATION_STATUS_CODE: 1
+INSTRUMENTATION_STATUS: test=dockerContainerLogsTimeout
+INSTRUMENTATION_STATUS_CODE: 0
+OK (6 tests)
+INSTRUMENTATION_CODE: -1

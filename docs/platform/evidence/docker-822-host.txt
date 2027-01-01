@@ -1,0 +1,9 @@
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker zero-line log probe, finite streams only, unexpected bytes refused, cancellation propagated.
+PASS Docker zero-line log probe timed out on unfinished body after successful headers.
+PASS six Docker confirmations and passive sample serialized, cancelled waiter skipped.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS two processes, eleven Docker API sources, two outages and recoveries each, no duplicates.
+PASS: zh-CN alert list reflow, filtering, keyboard and permission loss.
+PASS: en-US alert list reflow, filtering, keyboard and permission loss.
+PASS: ja-JP alert list reflow, filtering, keyboard and permission loss.
