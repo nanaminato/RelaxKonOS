@@ -500,6 +500,10 @@ function Assert-GuardianRestart {
     }
     $workerConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.proxy-expiry.json')) | ConvertFrom-Json
     $coreConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.host.json')) | ConvertFrom-Json
+    if ($tunnelWatchSettings.GuardianHeartbeat -isnot [bool] -or
+        $tunnelWatchSettings.GuardianHeartbeat -ne $coreConfig.GuardianAgent.Enabled) {
+        throw 'Offline Guardian policy differs from Core.'
+    }
     if ($workerConfig.Jwt -or $workerConfig.GuardianAgent -or
         $workerConfig.PrivilegedHelper.SharedSecret -eq $coreConfig.PrivilegedHelper.SharedSecret -or
         $workerConfig.PrivilegedHelper.PipeName -ne 'relaxkonos-privileged-helper-proxy-expiry' -or
@@ -1107,6 +1111,48 @@ function Assert-GuardianOfflineRetirement([string] $Tree) {
     Assert-Health
     Write-Output "PASS configured recovery $($after[0]) generation $($after[1]) run $($after[2]), idempotent start, delete and unchanged Core $corePid"
 }
+function Assert-OfflineGuardianHeartbeat {
+    Import-AcceptanceSqlite
+    $alerts = 'server\event-alerts.db'
+    $checkpoint = "SELECT sequence FROM event_source_checkpoints WHERE source_name='guardian-heartbeat'"
+    $events = "SELECT COUNT(*) FROM operational_events WHERE source_event_key LIKE 'guardian-heartbeat:%'"
+    $watchPid = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'").ProcessId
+    if (!$watchPid) { throw 'No standby process.' }
+    $until = [DateTime]::UtcNow.AddSeconds(25)
+    do {
+        $baseline = Read-GuardianScalar $alerts $checkpoint
+        if ($null -ne $baseline -and $baseline % 2 -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $until)
+    if ($null -eq $baseline -or $baseline % 2) { throw 'Missing healthy Guardian baseline.' }
+    $prior = Read-GuardianScalar $alerts $events
+    function Wait-OfflineTransition([int]$Step) {
+        $deadline = [DateTime]::UtcNow.AddSeconds(35)
+        do {
+            if ((Get-Service RelaxKonOSServer).Status -ne 'Stopped' -or
+                (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSTunnelWatch'").ProcessId -ne $watchPid) {
+                throw 'Core resumed or standby changed during offline sample.'
+            }
+            if ((Read-GuardianScalar $alerts $checkpoint) -eq ($baseline + $Step) -and
+                (Read-GuardianScalar $alerts $events) -eq ($prior + $Step)) { return }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTime]::UtcNow -lt $deadline)
+        throw "Missing offline Guardian transition $Step."
+    }
+    Stop-Service RelaxKonOSServer -ErrorAction Stop
+    try {
+        Stop-Service RelaxKonOSGuardian -ErrorAction Stop
+        try { Wait-OfflineTransition 1 }
+        finally { Start-Service RelaxKonOSGuardian -ErrorAction Stop }
+        Wait-OfflineTransition 2
+    } finally { Start-Service RelaxKonOSServer -ErrorAction Stop }
+    Assert-Health
+    Start-Sleep -Seconds 12
+    if ((Read-GuardianScalar $alerts $checkpoint) -ne ($baseline+2) -or
+        (Read-GuardianScalar $alerts $events) -ne ($prior+2)) { throw 'Duplicate Guardian transition after Core resumed.' }
+    Write-Output "PASS WindowsSystem standby PID $watchPid, offline Guardian sequence $baseline -> $($baseline+2), no duplicate on return"
+}
+
 function Assert-GuardianEventRestart {
     Import-AcceptanceSqlite
     $id = [guid]::NewGuid().ToString('D')
@@ -1219,6 +1265,7 @@ function Test-LiveGuardianHandoff {
         Assert-GuardianWorkloadRestart
         Assert-GuardianEventRestart
     }
+    Assert-OfflineGuardianHeartbeat
     $workId = [guid]::NewGuid().ToString('D')
     $root = [Environment]::SystemDirectory
     $job = @{
@@ -2520,7 +2567,7 @@ public static class RetainedTreeLock {
             } elseif (!(Test-ReadSharingViolation $sample)) { $locked = [IO.File]::Open($sample,'Open','Read','None') }
             if (Test-ReadSharingViolation $sample) {
                 $PSNativeCommandUseErrorActionPreference = $false
-                $check = @(& $core.Path 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+                $check = @(& $core.Path 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' $Mode 2>$null)
                 if ($LASTEXITCODE -ne 66 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-blocked' -or
                     !(Test-ReadSharingViolation $sample) -or $core.HasExited) { throw 'Wrong locked configuration preflight.' }
                 Write-Output 'PASS WindowsUser locked Nginx configuration refused by read-only preflight before stop'
@@ -2532,7 +2579,7 @@ public static class RetainedTreeLock {
         for ($attempt=0; $attempt -lt 60 -and (Test-ReadSharingViolation $sample); $attempt++) { Start-Sleep -Milliseconds 500 }
         if (Test-ReadSharingViolation $sample) { throw 'Configuration still locked.' }
         if ($WaitForNginxReader) {
-            $check = @(& $core.Path 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+            $check = @(& $core.Path 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' $Mode 2>$null)
             if ($LASTEXITCODE -ne 0 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-ok' -or
                 (Get-FileHash -LiteralPath $sample).Hash -cne $sampleHash -or $core.HasExited -or
                 (Get-PersonalRecordProcess).Id -ne $core.Id -or
@@ -3314,12 +3361,12 @@ WHERE certificate_id=@id AND NOT EXISTS (SELECT 1 FROM certificate_renewal_attem
             try {
                 $PSNativeCommandUseErrorActionPreference = $false
                 if (![IO.File]::ReadAllBytes($path).Length) { throw 'Expected readable content.' }
-                $check = @(& $coordinator 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+                $check = @(& $coordinator 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' $Mode 2>$null)
                 if ($LASTEXITCODE -ne 66 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-blocked') {
                     throw 'Nginx preflight missed a delete-denying reader.'
                 }
             } finally { $locked.Dispose() }
-            $check = @(& $coordinator 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' 2>$null)
+            $check = @(& $coordinator 'check-business-uninstall' (Join-Path $data 'server') $accepted.authorizationId 'retain' $Mode 2>$null)
             if ($LASTEXITCODE -ne 0 -or $check.Count -ne 1 -or $check[0] -cne 'business-check-ok') {
                 throw 'Nginx preflight failed after releasing the reader.'
             }

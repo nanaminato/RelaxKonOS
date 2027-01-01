@@ -2391,7 +2391,7 @@ if sys.argv[3:] == ["--docker-handover"]:
     api("docker/container-creations/review", expected=401, method="POST")
     # The stale controller token is still a valid access token. Require live workspace
     # state for native reads. Use the component observation, which cannot initialize a runtime.
-    observations = ("docker/inventory", "firewall/rules", "firewall/policy", "tailscale/status",
+    observations = ("docker/inventory", "docker/inventory/catalog", "docker/status", "firewall/rules", "firewall/policy", "tailscale/status",
                     "gateway-proxy/squid/native/status", "tunnels/instances", "file-services/smb/status",
                     "databases/mysql/instances", "event-alerts/alerts", "application-deployments/catalog",
                     "components/sing-box/state", "webservers/current-nginx", "webservers/native")
@@ -2672,6 +2672,14 @@ if restart_core or sys.argv[3:] == ["--container-live"]:
         assert current(cid)[:2] == ["/"+name, "created"]
         apply(start)
         assert current(cid)[1] == "running"
+        rows = api("docker/inventory/catalog")["containers"]
+        assert [row["id"] for row in rows if row["names"] == name] == [cid]
+        assert api("docker/containers/" + cid)["id"] == cid
+        assert api("docker/containers/" + cid + "/stats")["containerId"] == cid
+        for alias in (name, cid[:12]):
+            for suffix in ("", "/stats", "/logs"):
+                api("docker/containers/" + alias + suffix, expected=404)
+        print("PASS Docker catalog full ID, matching details and statistics, aliases and short IDs refused")
         before = current(cid)[2]
         stale = review("stop")
         restart = review("restart")
@@ -2953,7 +2961,8 @@ def issues(observation):
     return [item["code"] for src in observation["summary"]["sources"] for item in src["issues"]]
 print("Nginx inventory", instances["summary"]["outcome"], len(instances["items"]), issues(instances))
 assert instances["summary"]["outcome"] == "complete"
-assert api(native + "/discover", method="POST")["items"] == instances["items"]
+api(native + "/discover", method="POST", expected=405)
+assert api(native)["items"] == instances["items"]
 assert len(instances["items"]) == 1
 instance, = instances["items"]
 assert instance["processState"] == "running"
@@ -3024,15 +3033,19 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
         for kind, args in {"container": ["ps", "-aq"], "image": ["image", "ls", "-q"],
                            "network": ["network", "ls", "-q"], "volume": ["volume", "ls", "-q"]}.items():
             expected[kind] = len(set(subprocess.check_output(["docker", *args], text=True, timeout=15).splitlines()))
-        ids = [network["id"] for network in api("docker/networks")]
+        catalog = api("docker/inventory/catalog")
+        for collection in ("containers", "images", "networks", "volumes"):
+            api("docker/" + collection, expected=404)
+            assert isinstance(catalog[collection], list)
+        ids = [network["id"] for network in catalog["networks"]]
         full = subprocess.check_output(["docker", "network", "ls", "--no-trunc", "-q"], text=True, timeout=15)
         assert sorted(ids) == sorted(full.splitlines()) and all(re.fullmatch("[a-f0-9]{64}", key) for key in ids)
         api("docker/networks/invalid?confirmed=true", expected=405, method="DELETE")
-        api("docker/networks", dict(name="--invalid", driver="bridge"), expected=405)
+        api("docker/networks", dict(name="--invalid", driver="bridge"), expected=404)
         api("docker/network-creations/review", dict(name="bridge", driver="bridge"), expected=400)
         api("docker/network-removals/review", dict(networkId="short", name="test", driver="bridge", scope="local"), expected=400)
         invalid = dict(name="--invalid", image="--invalid", arguments=[])
-        api("docker/containers", invalid, expected=405)
+        api("docker/containers", invalid, expected=404)
         api("docker/container-creations/review", invalid, expected=400)
         samples = subprocess.check_output(["docker", "image", "ls", "--no-trunc", "-q"], text=True, timeout=15).splitlines()
         if samples:
@@ -3062,7 +3075,7 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
         api("docker/image-imports/review", dict(imageReference="--invalid"), expected=400)
         api("docker/images/--invalid", expected=404, method="DELETE")
         api("docker/image-removals/review", dict(imageId="short", reference="test:tag"), expected=400)
-        api("docker/volumes", dict(name="--invalid", driver="local"), expected=405)
+        api("docker/volumes", dict(name="--invalid", driver="local"), expected=404)
         api("docker/volumes/--invalid?confirmed=true", expected=405, method="DELETE")
         api("docker/volume-changes/review", dict(name="--invalid", driver="local", action="create"), expected=400)
         print("PASS Docker network full IDs, retired network and volume routes and invalid target rejection", flush=True)

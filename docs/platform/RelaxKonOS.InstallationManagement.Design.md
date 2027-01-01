@@ -92,6 +92,12 @@ Debian 13 实机发现 0.1.4 已发布、Helper 已更新，但 Server/Guardian 
 
 Windows Server 发布包必须携带共享核验脚本；打包缺失时拒绝生成发布物。bootstrap 保留 UTF-8 BOM，确保 PowerShell 5.1 正确解析多语言文本。28 项受控核验在 PowerShell 5.1 与 7 均通过，覆盖三个服务的新旧配置/进程、未选择 Guardian、PID 变化、个人实例复用、健康接口正常但版本错误和脚本缺失。原有个人启动、Guardian 选择/配置恢复及证书升级检查通过。没有对本机服务做安装或重启；真实 Windows 系统与个人模式的升级/修复/回滚仍需部署验收。后续重新打包才会包含这些检查，不改写已有发布归档。
 
+## 业务卸载预检
+
+安装引擎调用 `check-business-uninstall <server 数据目录绝对路径> <有序授权列表> <retain|delete> <安装模式>`。最后一个参数按实际安装传入 `windowsSystem`、`windowsUser`、`linuxSystem` 或 `linuxUser`。缺少模式、宿主平台不符、附加参数或相对路径返回 64。拒绝业务授权或清空条件时返回 66 和 `business-check-blocked`。通过时返回 0 和 `business-check-ok`。
+
+[预检与执行器](../../RelaxKonOS.Server/Installations/PlatformUninstallDriver.cs)在制定计划前均使用 [InspectForMode](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs) 检查选择范围和 Nginx 保留目录归属。预检只读，后续执行仍须按安装记录锁定模式、核对停机封存和每一份授权。引导脚本与 Server 必须同步更新。
+
 ## Windows 安装身份与数据目录
 
 Windows 系统版和个人版通过 `RelaxKonOSDatabaseRecovery.ps1` 核对安装记录、活动主机配置与保留的身份文件。首次安装发现非空的 `server` 数据目录、保留身份或清空恢复副本时，拒绝生成新的平台身份。只有一个 SQLite 日志文件也会阻止安装。直接调用服务或个人版安装脚本时，检查先于停止旧服务、设置目录权限和申请专属 Helper。

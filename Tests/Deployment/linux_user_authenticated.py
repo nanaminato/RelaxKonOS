@@ -463,7 +463,7 @@ intent = dict(kind="update", expectedRevision="0" * 64, siteRef="ns_" + "0" * 64
               changes=[dict(kind="certificate", fieldRef="nf_" + "0" * 64, certificateSlot="alternate")])
 operation = str(uuid.uuid4())
 for path, body in (
-    (native, None), (native + "/discover", {}), (sites, None), (sites + "/preview", intent),
+    (native, None), (sites, None), (sites + "/preview", intent),
     (sites, dict(operationId=operation, reviewId="nr_" + "0" * 80, intent=intent)),
     (native + "/operations/" + operation, None), ("webservers/fixture/publication-records", None),
     ("webservers/fixture/publication-records/operations/" + operation, None),
@@ -472,7 +472,8 @@ for path, body in (
 ):
     refusal = json.loads(api(path, "GET" if body is None else "POST", body, expected=403))
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
-print("PASS LinuxUser host mode refused all nine Nginx observation, certificate and receipt requests", flush=True)
+api(native + "/discover", "POST", {}, expected=405)
+print("PASS LinuxUser retired discovery POST rejected and host mode refused eight Nginx observation, certificate and receipt requests", flush=True)
 
 draft = str(uuid.uuid4())
 for route, method, payload in (

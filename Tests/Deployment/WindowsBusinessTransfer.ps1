@@ -79,8 +79,10 @@ function Invoke-SealedTransfer([byte[]]$Key, [int]$Expected, [byte[]]$Destinatio
 # Create with a restricted ACL before writing any bytes.
 $acl = [Security.AccessControl.FileSecurity]::new()
 $acl.SetAccessRuleProtection($true, $false)
-foreach ($sid in 'S-1-5-32-544','S-1-5-18','S-1-5-19') {
-    $rights = if ($sid -eq 'S-1-5-19') { 'Read' } else { 'FullControl' }
+$readerSid = [Security.Principal.NTAccount]::new('NT SERVICE', $service).Translate([Security.Principal.SecurityIdentifier]).Value
+$acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+foreach ($sid in 'S-1-5-32-544','S-1-5-18',$readerSid) {
+    $rights = if ($sid -eq $readerSid) { 'Read' } else { 'FullControl' }
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
         [Security.Principal.SecurityIdentifier]::new($sid), $rights, 'Allow'))
 }

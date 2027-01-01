@@ -493,8 +493,42 @@ function Get-TunnelWatchPolicy($Settings) {
         }
         $result.TunnelSampleSeconds = $interval
     }
-    if ($result.TunnelServiceId -and $alerts.DatabasePath -and $alerts.DatabasePath -cne 'data/event-alerts.db') {
-        throw 'Tunnel watch requires the installed event database.'
+    $docker = $false
+    foreach ($key in 'DockerServiceProbeEnabled','DockerApiProbeEnabled','DockerInventoryProbeEnabled','DockerPingProbeEnabled',
+            'DockerVersionProbeEnabled','DockerNetworkInspectProbeEnabled') {
+        if (!$alerts.PSObject.Properties[$key]) { continue }
+        if ($alerts.$key -isnot [bool]) { throw 'Invalid Docker watch switch.' }
+        $result[$key] = $alerts.$key
+        $docker = $docker -or $alerts.$key
+    }
+    foreach ($key in 'DockerContainerInspectId','DockerContainerStatsId','DockerContainerLogsId',
+            'DockerImageInspectId','DockerTargetNetworkInspectId','DockerVolumeInspectName') {
+        if (!$alerts.PSObject.Properties[$key]) { continue }
+        $pattern = switch ($key) {
+            'DockerImageInspectId' { '\Asha256:[a-f0-9]{64}\z' }
+            'DockerVolumeInspectName' { '\A[A-Za-z0-9][A-Za-z0-9_.-]{1,254}\z' }
+            default { '\A[a-f0-9]{64}\z' }
+        }
+        if ($alerts.$key -isnot [string] -or $alerts.$key -cnotmatch $pattern) { throw 'Invalid Docker watch target.' }
+        $result[$key] = $alerts.$key
+        $docker = $true
+    }
+    if ($alerts.PSObject.Properties['DockerSampleSeconds']) {
+        $interval = $alerts.DockerSampleSeconds
+        if (($interval -isnot [int] -and $interval -isnot [long]) -or $interval -lt 5 -or $interval -gt 60) {
+            throw 'Invalid Docker watch interval.'
+        }
+        $result.DockerSampleSeconds = $interval
+    }
+    if ($alerts.PSObject.Properties['DockerStoppedSamples']) {
+        $samples = $alerts.DockerStoppedSamples
+        if (($samples -isnot [int] -and $samples -isnot [long]) -or $samples -lt 2 -or $samples -gt 10) {
+            throw 'Invalid Docker stopped sample count.'
+        }
+        $result.DockerStoppedSamples = $samples
+    }
+    if (($result.TunnelServiceId -or $docker) -and $alerts.DatabasePath -and $alerts.DatabasePath -cne 'data/event-alerts.db') {
+        throw 'Offline monitoring requires the installed event database.'
     }
     return $result
 }

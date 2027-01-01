@@ -132,7 +132,7 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 ### 随卸载删除当前账号的浏览历史
 
-桌面 Browser 1.0.10 的控制端通过[历史卸载评审](../docs/applications/RelaxKonOS.Browser.md#卸载时删除本账号的历史)签发单独的授权。Linux 系统版和个人版使用 `--history-authorization "$historyApproval"`，Windows 两种模式使用 `-HistoryAuthorization $historyApproval`。请勿把授权码写入日志或脚本。
+桌面 Browser 1.0.11 的控制端通过[历史卸载评审](../docs/applications/RelaxKonOS.Browser.md#卸载时删除本账号的历史)签发单独的授权。Linux 系统版和个人版使用 `--history-authorization "$historyApproval"`，Windows 两种模式使用 `-HistoryAuthorization $historyApproval`。请勿把授权码写入日志或脚本。
 
 可以单独传入历史授权，也可同时传入书签授权。第 6 阶段先处理书签，再处理历史。每项单独提交和记录回执。即使选择保留平台数据，也会删除明确授权的记录。清空平台时，其他账号的记录仍会阻止清空。失败后核对 `ProcessExplicitBusinessData` 中的 `browser.history` 和 `browser.bookmarks`，已提交的项不会回滚。处理剩余项需重启服务重新评审，不能与续跑参数共用。
 
@@ -163,7 +163,7 @@ Windows 个人版在交接业务授权时，由卸载引擎核对运行记录中
 | Linux 系统版 `uninstall-relaxkonos.sh`、个人版 `relaxkon uninstall` | `--bookmark-authorization "$approval"` |
 | Windows 系统版、个人版 `Uninstall-RelaxKonOS.ps1` | `-BookmarkAuthorization $approval` |
 
-保留平台数据时，这项操作也会删除获批书签。未提供参数时不会删除书签。清空平台数据还须通过其他业务数据及所有台账的检查。卸载第 6 阶段提交后，即使后续移除程序失败，书签也已删除。核对 `ProcessExplicitBusinessData` 的 `browser.bookmarks` 行。保留平台数据时还可在重装后查询该账号的书签回执。授权不可用于 `--resume-plan` 或 `-ResumePlan`。桌面浏览器 1.0.10 可从书签侧栏的列表菜单获取授权码。图形卸载入口尚未提供传入此码的选项。
+保留平台数据时，这项操作也会删除获批书签。未提供参数时不会删除书签。清空平台数据还须通过其他业务数据及所有台账的检查。卸载第 6 阶段提交后，即使后续移除程序失败，书签也已删除。核对 `ProcessExplicitBusinessData` 的 `browser.bookmarks` 行。保留平台数据时还可在重装后查询该账号的书签回执。授权不可用于 `--resume-plan` 或 `-ResumePlan`。桌面浏览器 1.0.11 可从书签侧栏的列表菜单获取授权码。图形卸载入口尚未提供传入此码的选项。
 
 Windows 个人版带此授权时，从原账号和桌面会话执行。引擎核对进程路径、PID 和创建时间后请求正常停服，等待最多 30 秒。等待超时或停止信号不可用时终止计划，不会强制结束进程来完成授权。系统版由服务管理器请求停服。Core 在请求处理结束后、报告已停止前封存授权，停服取消时不交接。
 
@@ -708,11 +708,18 @@ Windows 个人版与系统版切换版本时，安装器锁定来源和父目录
 
 在 Windows 上用 `Tests/Deployment/WindowsConfigurationPublicationChecks.ps1` 验证临时目录的配置保护和占用处理。跨版本实机验收仅在空白 Windows 测试机上用管理员 PowerShell 7.5 以上执行 `Tests/Deployment/WindowsTunnelWatchActivation.ps1 -PreviousBundle <旧包解压目录> -Bundle <新包解压目录> -ConfirmMachineChanges`。两个版本都须包含独立监测服务。测试真实安装和移除系统版并清空本次测试数据，使用本机回环与合成目标，不连接 FRP 对端。在另一轮空白环境中加上 `-ExerciseFailedActivation`，将改测升级后回滚时监测配置被占用，检查服务自动恢复、安装记录不变、解除占用后重试成功和完整卸载。另可加 `-ExerciseRecordLock` 在第一次回滚时以只读方式占用安装记录，验证候选通过健康检查后提交失败、原服务恢复与解除占用后重试。两个开关可同时使用。
 
-Windows 系统版安装 `RelaxKonOSTunnelWatch`，使用 LocalService、独立服务 SID 和 `appsettings.tunnel-watch.json`。未配置目标时服务待命，Helper 不开通监测管道。要启用离线监测，在当前版本受保护的 `server\appsettings.host.json` 的 `EventAlerts` 节设置 `TunnelDefinitionId` 和 `TunnelServiceId`，可将 `TunnelSampleSeconds` 设为 5 至 60 之间的整数。两个 ID 分别取自受管定义和它绑定的实际服务。用当前完整包的安装器对同一安装执行 `-Action configure`，核对服务和 Core 的健康状态。删除两项 ID 后重新执行配置即可停用。单独设置 Core 进程环境变量不会授权离线服务。需要默认事件库 `data/event-alerts.db`。
+Windows 系统版安装 `RelaxKonOSTunnelWatch`，使用 LocalService、独立服务 SID 和 `appsettings.tunnel-watch.json`。标准 Guardian 服务启用时安装器写入 `GuardianHeartbeat=true`，告警开启时该服务在 Core 停服期间独立记录 Guardian 心跳。未配置隧道目标时 Helper 不开通监测管道，不向观察进程提供管理密钥。隧道、Guardian 和 Docker 均关闭时服务待命。要启用隧道离线监测，在当前版本受保护的 `server\appsettings.host.json` 的 `EventAlerts` 节设置 `TunnelDefinitionId` 和 `TunnelServiceId`，可将 `TunnelSampleSeconds` 设为 5 至 60 之间的整数。两个 ID 分别取自受管定义和它绑定的实际服务。用当前完整包的安装器对同一安装执行 `-Action configure`，核对服务和 Core 的健康状态。删除两项 ID 后重新执行配置即可停用。单独设置 Core 进程环境变量不会授权离线服务。需要默认事件库 `data/event-alerts.db`。
 
 服务配置仅允许管理员、系统和该服务 SID 读取。启用时，监测进程以只读方式查询主库并写入事件库。与续期和订阅服务一样，SQLite 及其旁文件需要 Server 数据目录的直接文件修改权限，授权不传入业务子目录。安装器生成独立管道密钥，Helper 仅返回指定实例的运行与登录状态、启动时间及应用身份。保留卸载保存公开目标、采样间隔和启用开关，重装时重新生成密钥。个人版不安装此服务。
 
-安装器检查目标包的 `RelaxKonOS.TunnelWatchService` 布尔标记。升级与回滚还会检查当前版本是否能在切换失败后恢复运行，不支持该服务的包不能用于该版本对的直接切换。先验证保留卸载和重装所需的业务凭据与安装身份，再计划跨此边界的部署。可在空白 Windows 测试机运行 [WindowsLauncherRemovalAcceptance.ps1](../Tests/Deployment/WindowsLauncherRemovalAcceptance.ps1)，传入完整解包目录 `-Bundle`、启动器路径 `-Launcher`、`-ExerciseTunnelWatch` 和 `-ConfirmMachineChanges`。该检查使用不存在的测试定义，不验证真实 FRPC 登录。
+<a id="docker-watch-windows"></a>
+Windows 系统版 Docker 监测默认关闭。只读服务状态监测使用 `EventAlerts.DockerServiceProbeEnabled`。启用时设置为 JSON 布尔值 true。可用 `DockerStoppedSamples` 指定连续停服次数，范围 2 至 10，默认 3。单独设置次数或采样间隔不会启用监测。该模式只读本机 SCM 和运行进程信息，不要求访问 Docker API 管道。
+
+在受保护的 appsettings.host.json 的 EventAlerts 下设置 DockerPingProbeEnabled、DockerVersionProbeEnabled、DockerApiProbeEnabled、DockerInventoryProbeEnabled、DockerNetworkInspectProbeEnabled 中所需的布尔值。DockerSampleSeconds 取 5 至 60 的整数。指定资源检查只接受 DockerContainerInspectId、DockerContainerStatsId、DockerContainerLogsId、DockerTargetNetworkInspectId 的 64 位小写十六进制 ID，DockerImageInspectId 的完整 sha256 ID 或 DockerVolumeInspectName 的本地卷名。删除不再需要的键后重新执行 -Action configure，核对 Core 和独立服务的配置。仅开启 Docker 不会向服务分发 Helper 密钥。需要默认事件库。主动 API 探测还需要两个服务身份都能直连本机原生 docker 服务。Docker Desktop 代理不满足此条件。
+
+空白测试机可在 WindowsTunnelWatchActivation.ps1 的正常升级与回滚流程中增加 -ExerciseDockerWatch，检查开启 Docker 服务状态和 ping 后再禁用时两份配置、私有 ACL 和隧道通道撤销。该检查不能证明请求已送达引擎。
+
+安装器检查 Server 的 `RelaxKonOS.DockerServiceAndApiWatch`、`RelaxKonOS.TunnelWatchService` 和 `RelaxKonOS.GuardianHeartbeat` 布尔标记。启用 Guardian 时还须检查 Agent 的同名心跳标记。升级与回滚还会检查当前版本是否能在切换失败后恢复运行，不支持该服务的包不能用于该版本对的直接切换。先验证保留卸载和重装所需的业务凭据与安装身份，再计划跨此边界的部署。可在空白 Windows 测试机运行 [WindowsLauncherRemovalAcceptance.ps1](../Tests/Deployment/WindowsLauncherRemovalAcceptance.ps1)，传入完整解包目录 `-Bundle`、启动器路径 `-Launcher`、`-ExerciseTunnelWatch` 和 `-ConfirmMachineChanges`。该检查使用不存在的测试定义，不验证真实 FRPC 登录。
 
 161 起安装 RelaxKonOSSubscriptionRefresh，使用 LocalService、单独的服务 SID 和 appsettings.subscription.json。服务与 Core 共用 SQLite，允许写 Server 数据目录的直接文件、代理配置的 profiles 子目录和代理日志。服务不具备 Helper 管道权限。仅在管理员[授权订阅](../docs/proxy/recovery.md#windows-系统版定时更新草稿)后运行任务。卸载前须撤回授权。
 

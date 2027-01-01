@@ -823,7 +823,8 @@ function Assert-PurgeSafety {
     $PSNativeCommandUseErrorActionPreference = $false
     if ($approvalIds.Count) {
         $policy = if ($RemoveData) { 'delete' } else { 'retain' }
-        $result = @(& $server 'check-business-uninstall' (Join-Path $DataRoot 'server') $businessSelection $policy 2>$null)
+        $businessMode = if ($Mode -eq 'windowsUser') { 'windowsUser' } else { 'windowsSystem' }
+        $result = @(& $server 'check-business-uninstall' (Join-Path $DataRoot 'server') $businessSelection $policy $businessMode 2>$null)
         if ($LASTEXITCODE -eq 0 -and $result.Count -eq 1 -and $result[0] -ceq 'business-check-ok') { return }
         throw 'Business approval or purge blocked.'
     }

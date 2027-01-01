@@ -909,7 +909,7 @@ def check_mount_scope(lines, roots, verify):
 with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
     check_mount_scope(mounts, roots, require)
 if installed and authorization != "none" and not previous:
-    result = subprocess.run([executable, "check-business-uninstall", state+"/server", authorization, retention],
+    result = subprocess.run([executable, "check-business-uninstall", state+"/server", authorization, retention, "linuxUser"],
                             timeout=20, capture_output=True)
     require(result.returncode == 0 and result.stdout == b"business-check-ok\n")
 elif installed and retention == "delete" and not previous:

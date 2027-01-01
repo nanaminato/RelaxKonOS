@@ -274,6 +274,8 @@ with isolated_payload() as temporary:
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.CertificateRenewalService'] is True
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.SubscriptionRefreshService'] is True
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.TunnelWatchService'] is True
+    assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.DockerServiceAndApiWatch'] is True
+    assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.GuardianHeartbeat'] is True
     for command in ('tunnel-watch-worker', 'subscription-refresh-worker', 'subscription-refresh-once', 'certificate-renewal-worker', 'certificate-renewal-once'):
         for extra in ([], ['--contentRoot', str(root)]):
             probe = subprocess.run([base[0], command, *extra], cwd=root, capture_output=True, timeout=15)

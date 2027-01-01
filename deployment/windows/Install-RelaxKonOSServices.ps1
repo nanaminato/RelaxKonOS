@@ -85,6 +85,22 @@ $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.TunnelWatchServi
 if ($support -isnot [bool] -or -not $support) {
     throw 'Payload does not support tunnel watch services.'
 }
+$support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.DockerServiceAndApiWatch'
+if ($support -isnot [bool] -or -not $support) {
+    throw 'Server payload lacks Docker service and API monitoring support.'
+}
+$support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.GuardianHeartbeat'
+if ($support -isnot [bool] -or -not $support) {
+    throw 'Server payload lacks Guardian heartbeat support.'
+}
+if ($GuardianEnabled) {
+    $agentFile = Join-Path (Split-Path -Parent $GuardianExecutable) 'RelaxKonOS.Guardian.Agent.runtimeconfig.json'
+    $agentRuntime = Get-Content -LiteralPath $agentFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $support = $agentRuntime.runtimeOptions.configProperties.'RelaxKonOS.GuardianHeartbeat'
+    if ($support -isnot [bool] -or -not $support) {
+        throw 'Guardian payload lacks heartbeat support.'
+    }
+}
 $previousWorker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop
 if ($previousWorker) {
     $prefix = [regex]::Escape($InstallRoot.TrimEnd('\') + '\versions\')
@@ -637,11 +653,20 @@ $subscriptionSid = Install-OfflineWorker $subscriptionName $subscriptionCommand 
 if ($subscriptionSid -eq $renewalSid) { throw 'Offline service SID collision.' }
 $watchSettings = New-OfflineWorkerSettings $serverData $existingServerSettings
 $watchSettings.Remove('Certificate')
+$watchSettings.GuardianHeartbeat = ($GuardianEnabled -and $GuardianServiceName -ceq 'RelaxKonOSGuardian')
 $watchSettings.Observability = @{ InstanceId = $observabilityInstanceId }
 if ($watchPolicy) {
     $watchSettings.EventAlerts = $watchPolicy
     $serverSettings.EventAlerts = $watchPolicy
 }
+$heartbeatActive = $watchSettings.GuardianHeartbeat -and (!$watchPolicy -or $watchPolicy.Enabled)
+if ($heartbeatActive -and $existingServerSettings.EventAlerts.DatabasePath -and
+    $existingServerSettings.EventAlerts.DatabasePath -cne 'data/event-alerts.db') {
+    throw 'Guardian standby requires the installed event database.'
+}
+$dockerWatchActive = $watchPolicy -and $watchPolicy.Enabled -and @($watchPolicy.Keys | Where-Object {
+    $_ -like 'Docker*' -and $_ -notin 'DockerSampleSeconds','DockerStoppedSamples' -and $watchPolicy[$_]
+}).Count -gt 0
 $watchActive = $watchPolicy -and $watchPolicy.Enabled -and $watchPolicy.TunnelServiceId
 if ($watchActive) {
     $watchBytes = New-Object byte[] 48
@@ -687,7 +712,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Cannot protect server data.' }
 $acl = Get-Acl -LiteralPath $serverData -ErrorAction Stop
 $workerSids = @($renewalSid, $subscriptionSid)
 $acl.PurgeAccessRules([Security.Principal.SecurityIdentifier]::new($tunnelWatchSid))
-if ($watchActive) { $workerSids += $tunnelWatchSid }
+if ($watchActive -or $heartbeatActive -or $dockerWatchActive) { $workerSids += $tunnelWatchSid }
 else {
     # An idle service only checks the installer junction and directory attributes.
     $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(

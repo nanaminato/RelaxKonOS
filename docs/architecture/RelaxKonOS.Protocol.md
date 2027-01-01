@@ -303,17 +303,16 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/docker/engine-changes/review` | DockerEngineChange，其中 action 为 start、stop 或 restart，仅 stop 要求 stopActivationSocket 为真 | DockerChangeReview<DockerEngineChange> | DockerManage |
 | POST | `/api/v1.0/docker/engine-changes/apply` | 完整 review 与 confirmed=true | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/engine-changes/operations/{operationId}` | 原操作号 | DockerChangeReceipt | DockerManage |
-| GET | `/api/v1.0/docker/containers` | 无 | 完整 ID 容器 DTO 列表 | DockerRead |
+| GET | `/api/v1.0/docker/inventory/catalog` | 无 | DockerResourceCatalog，四类集合必填，读取不全返回 503，授权改变返回 403 | DockerRead |
 | POST | `/api/v1.0/docker/container-creations/review` | DockerContainerCreateRequest | DockerContainerCreationReview（不回显草稿） | DockerManage |
 | POST | `/api/v1.0/docker/container-creations/apply` | `DockerChangeCommit<DockerContainerCreateRequest>`（原草稿和确认） | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/container-creations/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
-| GET | `/api/v1.0/docker/containers/{id}` | 无 | 容器详情 DTO | DockerManage |
+| GET | `/api/v1.0/docker/containers/{id}` | 完整容器 ID | 容器详情 DTO | DockerManage |
 | POST | `/api/v1.0/docker/container-changes/review` | DockerContainerChange | `DockerChangeReview<DockerContainerChange>` | DockerManage |
 | POST | `/api/v1.0/docker/container-changes/apply` | `DockerChangeCommit<DockerContainerChange>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/container-changes/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
-| GET | `/api/v1.0/docker/containers/{id}/logs` | tail | 有限尾部 DTO | DockerManage |
-| GET        | `/api/v1.0/docker/containers/{id}/stats`       | —                                              | 容器统计 DTO                            | JWT |
-| GET        | `/api/v1.0/docker/images`                      | query: filters/all/reference                   | 镜像 DTO\[]                           | JWT |
+| GET | `/api/v1.0/docker/containers/{id}/logs` | 完整容器 ID、tail | 有限尾部 DTO | DockerManage |
+| GET | `/api/v1.0/docker/containers/{id}/stats` | 完整容器 ID | DockerContainerStatsDto，身份必须一致 | DockerRead |
 | POST | `/api/v1.0/docker/image-pulls/review` | DockerImageOperationRequest | `DockerChangeReview<DockerImageOperationRequest>` | DockerManage |
 | POST | `/api/v1.0/docker/image-pulls/apply` | `DockerChangeCommit<DockerImageOperationRequest>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/image-pulls/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
@@ -327,15 +326,13 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/docker/image-imports/review` | DockerImageImport | DockerImageImportReview | DockerManage |
 | POST | `/api/v1.0/docker/image-imports/apply` | `DockerChangeCommit<DockerImageImport>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/image-imports/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
-| GET        | `/api/v1.0/docker/networks`                    | query: filters                                 | 网络 DTO\[]                           | JWT |
-| GET | `/api/v1.0/docker/networks/{id}` | 无 | DockerNetworkDetailsDto | DockerManage |
+| GET | `/api/v1.0/docker/networks/{id}` | 完整网络 ID | DockerNetworkDetailsDto | DockerManage |
 | POST | `/api/v1.0/docker/network-creations/review` | DockerNetworkCreateRequest | `DockerChangeReview<DockerNetworkCreateRequest>` | DockerManage |
 | POST | `/api/v1.0/docker/network-creations/apply` | `DockerChangeCommit<DockerNetworkCreateRequest>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/network-creations/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | POST | `/api/v1.0/docker/network-removals/review` | DockerNetworkRemoval | `DockerChangeReview<DockerNetworkRemoval>` | DockerManage |
 | POST | `/api/v1.0/docker/network-removals/apply` | `DockerChangeCommit<DockerNetworkRemoval>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/network-removals/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
-| GET        | `/api/v1.0/docker/volumes`                     | query: filters                                 | 卷 DTO\[]                            | JWT |
 | GET | `/api/v1.0/docker/volumes/{name}` | 无 | 卷详情（含 `usedBy`） | DockerManage |
 | POST | `/api/v1.0/docker/volume-changes/review` | DockerVolumeChange | `DockerChangeReview<DockerVolumeChange>` | DockerManage |
 | POST | `/api/v1.0/docker/volume-changes/apply` | `DockerChangeCommit<DockerVolumeChange>` | DockerChangeReceipt | DockerManage |

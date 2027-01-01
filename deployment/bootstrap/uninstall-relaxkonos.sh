@@ -987,7 +987,7 @@ try:
             guard(docker.gr_gid > 0 and account in docker.gr_mem)
             groups = [docker.gr_gid]
         result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-business-uninstall", data+"/server",
-                                 remaining_approvals, "delete" if purge == "true" else "retain"],
+                                 remaining_approvals, "delete" if purge == "true" else "retain", "linuxSystem"],
                                 cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
                                 extra_groups=groups, capture_output=True, timeout=20)
         require(result.returncode == 0 and result.stdout == b"business-check-ok\n", "Business approval or purge blocked.", 66)

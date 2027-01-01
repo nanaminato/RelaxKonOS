@@ -105,6 +105,7 @@ foreach ($policyName in 'retain','delete') {
             $service.PathName -cne ('"' + (Join-Path $serverDir 'RelaxKonOS.Server.exe') + '" tunnel-watch-worker') -or
             $service.StartMode -ne 'Auto' -or $serviceSid.Value -notin $readers -or
             @($readers | Where-Object { $_ -notin @($serviceSid.Value,'S-1-5-18','S-1-5-32-544') }).Count -or
+            $worker.GuardianHeartbeat -isnot [bool] -or $worker.GuardianHeartbeat -or
             $worker.Jwt -or $worker.GuardianAgent -or $worker.Certificate -or $worker.Observability.AuditHmacKey -or
             $worker.Observability.InstanceId -cne $hostSettings.Observability.InstanceId -or
             $worker.Storage.DatabasePath -ine (Join-Path $data 'server\relaxkonos.db')) {

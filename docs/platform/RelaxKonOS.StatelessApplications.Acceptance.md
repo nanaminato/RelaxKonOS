@@ -2,6 +2,160 @@
 
 本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
 
+<a id="guardian-definition-preservation"></a>
+## P1、P4 Guardian 定义恢复与重启保护
+
+2027-01-01 在 Windows x64 的两个独立 Agent 之间通过回环 HTTP 和命名管道完成加密备份与恢复。两端使用相同的恢复身份，目标首次导入后保持停止，重复恢复被拒绝。测试还覆盖目标多次重启、程序和工作目录缺失、修改其他负载、同内容文件替换和过期导出拒绝。[命令、散列及原始结果节选](evidence/guardian-definition-preservation.txt)
+
+| 应用 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+|---|---|---|---|---|
+| 进程守护 | 系统模式隔离进程通过，使用当前测试用户令牌。SCM 服务身份、实际登录和断电未验 | 未提供独立个人版 Agent，未计通过 | 本轮缺 Linux 主机，文件所有权和服务接管未验 | 本轮缺 Linux 主机，普通用户重启未验 |
+
+控制器异常退出后原进程的 PID 和创建时间保持一致，输出连续。脚本回执跨 Agent 更换后仍可读。损坏定义、冲突标识和未核实启动阻止写入。以上不证明独立物理机、不同主体间转交或跨版本服务升级已通过。
+
+<a id="docker-scm-handoff"></a>
+## P4、P5 Docker 服务状态和独立监测交接
+
+2027-01-01 的 [Windows 主机查询、构建散列、测试命令与结果](evidence/docker-scm-handoff.txt) 覆盖服务状态来源、安装策略、保留重装和卸载预检。Core 与独立执行者共享 SQLite 检查点。两进程使用受控样本，各自跨两轮保留相同本地状态，12 个来源各产生两次故障、两次恢复，没有重复。提交前重新启动或无法确认时回滚。Windows 系统包要求 `RelaxKonOS.DockerServiceAndApiWatch` 能力标识，两端启动前均检查，缺标识的包不可直接升级或回滚。
+
+| 应用 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+|---|---|---|---|---|
+| Docker 服务状态 | 实机仅查 SCM 和安装状态。缺原生服务和独立服务，实际启停接管未通过 | 个人安装不继承系统监测策略，通过脚本检查，未实装 | 原 systemd 心跳与激活检查通过回归，本轮无 Linux 主机 | 无系统服务接手，未实装 |
+| Docker 独立 API 监测 | 11 类 API 与服务事件独立去重通过受控输入。缺直连引擎和空白管理员测试机 | 未验用户模式 | 本轮未验真实引擎 | 未验用户模式 |
+
+空白机可按[部署说明](../../deployment/README.md#docker-watch-windows)检查服务配置交接。实际故障测试还须在原生引擎上分别确认首次运行基线、Core 停止后独立服务记录停服、换代后只恢复一次，以及管道拒绝访问不误报 API 恢复。
+
+<a id="native-session-packages"></a>
+## P1、P2、P5 桌面管理包的授权和退出登录
+
+2027-01-01 在 Windows x64 使用 Release 桌面测试宿主和隔离包目录。实际执行包检查、安装、启动、登出、更新、失败安装、重启和卸载。登录变化由测试会话触发，服务端模块依赖由测试环境提供。[复现步骤、散列和结果](evidence/native-session-packages.txt)
+
+| 应用 | 本轮桌面证据 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+|---|---|---|---|---|---|
+| Docker 0.3.7 | 登出关闭窗口，清单包含 Compose 来源所需文件读取，观察端即使有管理授权也不能提交 | 缺引擎 | 缺引擎 | 缺主机 | 缺主机 |
+| Web 服务器 1.2.3 | 登出清空所选实例和连接。组件中心保留选择权，应用 SDK 移除选择方法。观察端可读，配置测试、原生站点评审和提权中转交被拒 | 缺隔离系统 Helper | 缺临时个人 Helper 账户 | 缺主机 | 缺主机 |
+| 证书 1.0.4 | 登出关闭窗口 | 未测续期 | 未测续期 | 缺主机 | 缺主机 |
+| 进程守护 1.1.5 | 观察端登出关闭窗口 | 未测服务交接 | 未测服务交接 | 缺主机 | 缺主机 |
+
+本表只记录本轮增量。包卸载测试只覆盖客户端包生命周期，尚未通过这四种部署实证服务进程、业务密文、跨端接管与卸载保留或清除的组合行为。既有 Windows 个人 Helper 未改动。
+
+<a id="browser-desktop-sync"></a>
+## P1、P4、P5 浏览器会话交接与安装包
+
+[构建、制品摘要、失败原因和复验输出](evidence/browser-desktop-sync.txt)。Windows X64 实机运行 Browser 1.0.11，原生 WebView 导航、遮挡、标签、侧栏及登出关闭通过。独立测试目录的应用安装、更新、失败安装、重启和卸载通过。最初包内的命令类型与宿主不一致，修复共享程序集规则后复验通过。其余应用仍需逐包核对。
+
+双进程回环验收使用同一工作区的两组短期测试 JWT。首端恢复书签，第二端同步历史、设置和收藏。控制权切换后首端导出收到 403，仍可读取新控制端的删除和设置变更。两台物理设备、正式登录、真实服务接管和系统文件选择器均未由该测试覆盖。
+
+| 应用与路径 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+| --- | --- | --- | --- | --- |
+| Browser 设置、书签、历史与恢复 | 未验安装服务的账号交接和服务 SID 密钥 | 已验本机桌面包和隔离回环，未连个人版服务 | 缺 Ubuntu，未验服务身份 | 缺 Ubuntu，未验用户数据隔离 |
+| Browser 记录移除及卸载授权 | 仅桌面授权码显示与关闭测试，未验平台卸载 | 应用包卸载通过，未验平台卸载和重装 | 未验本次包的组合移除 | 未验保留数据与权限拒绝 |
+
+<a id="recovery-key-binding"></a>
+## P1、P4 业务密钥与提交前撤权，P5 监测配置保留
+
+[命令、输出、构建摘要和边界](evidence/recovery-key-binding.txt)。Windows 本机验证真实文件 ACL、目录替换、硬链接、重复主体绑定、回环 HTTP 与双 Agent。撤权由测试授权策略模拟。下表按实际安装模式记录仍未通过的项目。本轮没有安装或卸载服务。
+
+| 应用与路径 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+| --- | --- | --- | --- | --- |
+| 浏览器设置、书签、历史 | 待验服务 SID 读取和真实撤权 | 隔离回归通过，待验安装后换号与恢复 | 缺 Ubuntu，待验服务 UID 与密钥模式 | 缺 Ubuntu，待验个人目录权限与换号 |
+| 代理订阅 | 待验安装后撤权及双机转交 | 已验独立进程与双表回滚，待验个人安装 | 未验本次服务密钥检查 | 未验本次跨账号拒绝 |
+| Guardian 定义 | 未验 SCM 双服务及真实控制权交接 | 已验独立进程回环，待验安装和设备选择器 | 未验真实 Agent 密钥换绑 | 未验用户权限与无服务边界 |
+| 部署描述符 | 缺直连容器，未验接回时换钥 | 待验禁用边界 | 缺 Ubuntu，未复验真实容器接回 | 待验禁用边界 |
+| Docker 监测配置 | 仅保留身份 JSON 往返，未做卸载重装 | 已验保留身份不带系统监测字段，未做卸载 | 未复验服务配置保留 | 未复验用户配置隔离 |
+
+<a id="docker-watch-windows"></a>
+## P4 Docker 原生引擎监测与 P5 配置保留
+
+[本机服务、构建摘要、隔离回归和待验步骤](evidence/docker-watch-windows.txt)。Windows 系统版已接入 Core 与独立服务，共用五类开关、六类指定资源、每来源排他锁和告警检查点。Windows 没有接入 Linux 的停机或暂停状态采样。离线监测须有实际运行的原生服务，不能以缺少进程作为 API 超时证据。
+
+| 路径 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+| --- | --- | --- | --- | --- |
+| Docker API、指定资源与恢复 | 隔离宿主代次、真实非服务管道拒绝与双进程投影通过。本机缺 docker 和监测服务，SCM 直连及接管未验 | 不安装系统观察服务，待验代理不会触发主动探测 | 共用测试通过，待复验本次改动后的 systemd 交接 | 待验用户套接字不参与系统采样 |
+| 配置、卸载与重装 | 载荷及预检通过，未实测仅启用 Docker、停用与保留重装 | 未验用户模式不生成服务配置 | 缺 Ubuntu 主机，未复验配置保留 | 缺 Ubuntu 主机，未复验卸载隔离 |
+
+<a id="smb-windows-coverage"></a>
+## P1、P3、P5 文件服务 SMB
+
+[构建、摘要、命令和结果](evidence/smb-windows-coverage.txt)。本机独立 Helper 拒绝缺少操作号或指定路径的观察请求。NetShareEnum 502 返回完整清单 0 项，CIM 共 5 项且全部隐藏。文件服务回归输出 211 条通过断言。跨页变更和非空权限使用合成数据。以下安装模式均未据此判通过。
+
+| 应用与路径 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+| --- | --- | --- | --- | --- |
+| SMB 观察和授权 | 未验 LocalSystem 管道与非空共享 | 仅当前用户 stdio，待验安装后的入口和撤权 | 缺 Ubuntu 主机，未验 Samba 套接字 | 缺 Ubuntu 主机，未验用户权限边界 |
+| SMB 变更、移除和卸载 | 无管理员测试环境，移除和非空归属清理缺创建连续性证明 | 无普通共享，未验变更和卸载，移除仍禁用 | 未验原生配置变更、移除与保留数据卸载 | 未验越权拒绝、卸载保留和重装观察 |
+
+<a id="docker-one-connection"></a>
+## P1、P3 Docker 管理清单与单项读取
+
+[命令、测试输出和环境边界](evidence/docker-one-connection.txt)。本轮在 Windows 本机验证生产路由、回环 Engine 协议、桌面 SDK 和 Android 单元测试。以下各列指实际安装模式，不能由共用代码测试推定通过。
+
+| 应用与路径 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+| --- | --- | --- | --- | --- |
+| Docker 资源页与四个旧列表 | 缺管理员测试机和运行中的引擎 | Desktop 服务停止，标准引擎管道不存在 | 已同步网络清单与旧路由断言，缺 Ubuntu 实机 | 缺 Ubuntu 实机 |
+| 容器、网络、卷详情，日志及统计 | 待验原生管道与真实 CLI | 待验完整 ID 统计与账户撤权 | 待验本机套接字、权限交接 | 待验用户套接字权限与禁用边界 |
+| Docker 桌面与 Android 观察 | 未做双端实机复验 | 未做双端实机复验 | 未做双端实机复验 | 未做双端实机复验 |
+
+管理清单从一次连接取得四类数据，任何一类不完整均拒绝返回可操作列表。原生概览继续显示可确认的子集。详情与日志在返回前重新检查管理权。测试中切换 Engine 授权和撤销账户版本均拒绝返回在途详情。桌面测试还核对缺少读取授权时不发请求、授权修订变化时丢弃迟到的清单。
+
+<a id="guardian-windows-standby"></a>
+## P1 Guardian 日志授权、P4 停服心跳与 P5 服务移除
+
+[本轮命令、日志摘录和复核步骤](evidence/guardian-windows-standby.txt)。下表只记录本轮新增验证。[Linux 系统版历史实测](#guardian-heartbeat-416)仍保留，未在当前版本重跑。
+
+| 应用与路径 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+| --- | --- | --- | --- | --- |
+| Guardian 日志订阅 | 共用服务端双会话撤权、空闲清理及去重测试通过，未重验安装 | 同一服务端逻辑，个人版双登录实机未验 | 未重验实机 | 未重验实机 |
+| 进程守护、事件告警中心 | Windows 本机隔离管道、宿主锁、告警和恢复通过。SCM 身份与真实服务停启未验 | 不安装此服务，在线心跳未重验 | 共用采样器已编译，缺 Ubuntu 实机重验 | 不安装此服务，在线心跳未重验 |
+| 卸载与保留 Guardian | 临时目录清空预检 30 项通过，已补充停服、接管及重装配置断言。当前用户无管理员令牌，机器已有个人 Helper，未执行整机安装或卸载 | 本次未改个人版安装，未重验 | 缺测试机，未重验 | 缺测试机，未重验 |
+
+<a id="native-scope-preflight"></a>
+## 原生作用域、恢复密钥和卸载模式预检
+
+基线 `8672536f5` 加工作区改动。[本轮摘要、执行结果和制品 SHA-256](evidence/native-scope-preflight.txt)。下表的“隔离”指当前 Windows 宿主上的独立进程、临时目录或替代传输。未更换既有安装的 Core 或 Helper。涉及共享协议、Helper、启动脚本和模块契约，正式装机复验需成套更新。Linux 两列均未登录远端实测。
+
+| 阶段和应用 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser | 仍需验证 |
+| --- | --- | --- | --- | --- | --- |
+| P1/P2 Nginx | 原生回环进程，未注册 SCM | 本机 NTFS 独立目录 | 已改验收脚本 | 已改模式拒绝脚本 | 整包控制权交接、受管站点丢回复 |
+| P1/P3 Tailscale | 已连接服务经独立认证管道只读 | 未装机 | 未装机 | 未装机 | 显式出口只验评审及替代写入，未更改现网路由 |
+| P4 证书、ACME | 独立 Server 拒绝错误传输密钥，停服续期未到期 | 未验 | 未验 | 未验 | 合法跨机材料和撤销交接、到期执行 |
+| P4 书签、订阅、数据库 | 隔离进程换钥、PostgreSQL 传输校验 | 未装机 | 未验 | 未验 | 异机密钥保管、真实数据库和停 Core 调度 |
+| P5 FRPC、Nginx、Compose | 真实预检进程及临时授权库，选择与回执隔离测试 | 缺授权拒绝、选择与回执隔离测试 | Bash 语法 | Bash 语法及离线模式拒绝 | 装机预检到卸载现场复核 |
+| P5 书签、历史、定义备份 | 未装机 | 停机监听、双 PowerShell、临时 SQLite 和锁定重试 | 未验 | 未验 | 四模式生产安装断电与恢复 |
+
+- 原生清单仅保留 `GET /api/v1.0/webservers/native`，重复 POST 实测 405。回环 HTTP 使用真实路由，故障注入验证观察前后缺证 503、成员资格中途丢失 403。使用固定 1.30.6 的 `nginx -t` 校验 4 份候选和 5 份磁盘入口。重载用同一固定制品，1、2、4、30 个工作进程实际换代，31、32 个拒绝发信号，HTTP 与 HTTPS 控制站点可用。重载在最后一次读取状态修正前执行，修正后重跑了原生路由与 NTFS 校验。
+- Tailscale 的 `TailscaleControlReview → TailscaleOperationCoordinator → TailscaleControlOperations → TailscaleNativeControl` 传递私有指纹。控制评审、单次派发和回执重放使用回环 HTTP 和替代 Helper，地址换主、同址多对端、失效、缺指纹及实例更换单独测试。真实管道只读，未测试用户登录。
+- 保险库统一拒绝全零、短或过长的导出密钥。首次负例中异常缺少参数名，已修正并重跑通过。证书材料和撤销 CLI 在密钥不匹配时返回 66，工作目录仍为空。卸载预检缺模式或异平台返回 64，本机两模式缺授权返回 66。现有 WSL 预览实例启动时虚拟盘路径不存在，返回 `ERROR_PATH_NOT_FOUND`。指定 Ubuntu 连接文件仍缺失。Git Bash 语法、Python AST、PowerShell 解析及启动器一致性检查已通过。
+
+复核使用 Debug 的 Server.Tests，各参数分开运行。执行 `--nginx-native-only`、`--nginx-ntfs-validation-only <固定压缩包>`、`--nginx-windows-reload-only <固定压缩包>`、`--observations-only`、`--tailscale-observation-only`、`--tailscale-boundary-only`、`--business-transfer-only`、`--postgresql-transfer-only`、`--offline-renewal-only`、`--p5-uninstall-only`。ModuleHost.Windows.Tests 执行 `--tailscale-node-pipe`，Tailscale.Tests 执行 `--offline-contracts`。运行 `python Tests/Deployment/stateless_preflight_checks.py <Server可执行文件>`、`WindowsComposeUninstallChecks.ps1` 和 `WindowsPersonalBrowserHandoffChecks.ps1 -Bin <Debug输出目录>`。Windows 安装引擎和 Linux 两个入口均采用带模式的预检，未保留旧调用形式。
+
+<a id="native-recovery-review"></a>
+## Windows 原生节点、跨进程恢复和卸载复核
+
+基线 `8672536f5` 加工作区改动。[制品 SHA-256、测试名称及脱敏结果](evidence/native-recovery-windows.txt)仅对应本次 Windows x64 本机构建。Helper 和共享协议均有变化，未向用户现有安装投放新版本。未使用真实账号执行网络控制或整机卸载。下表的“隔离”指临时目录、回环 HTTP、替代服务或测试进程，不能据此签收安装模式。两种 Linux 模式本轮均未执行，指定的远端连接文件不存在。此前各轮结论单独保留。
+
+| 阶段和应用 | 本次生产入口及可复核结果 | WindowsSystem | WindowsUser | 尚未通过或未执行 |
+| --- | --- | --- | --- | --- |
+| P1 会话和文件管理 | 文件读取授权按同一会话登记及撤销，跨应用观察失效和迟到请求隔离通过 | 隔离 | 未装机 | 实体设备物理断网重连 |
+| P2 Git | 工作树冲突、过期解决请求、合并和推送预览通过 | 卸载选择解析 | 卸载选择解析 | 远端真实推送和凭据交接 |
+| P2 Nginx | 配置图、文件身份、TLS、条件写入路由和保留目录回执通过 | 隔离 | 隔离 | 运行中站点丢回复及断电恢复 |
+| P3 Tailscale | `MapTailscaleStatus → ITailscaleNodeReader → TailscaleObserveNode`。独立测试 Helper 经认证管道两次读取本机真实已连接服务，实例与状态一致。单独原生采样对端完整。旧指令名和编号 101 已移除，畸形对端标志撤回清单。桌面 123 项、Android 91 项单测通过 | 未装机 | 未装机 | 登录挑战、真实偏好写入、两端实时同步。已有连接不证明本轮登录 |
+| P3/P4 Docker、Compose、告警 | 两个测试进程交接 11 类模拟 API，每类两轮故障恢复无重复。Compose 源选择和第六阶段回执核对通过 | 隔离 | 隔离 | Windows 原生引擎和实际插件卷 |
+| P3 SMB | Samba 样本、Windows 归属代次和卸载路径保护通过 | 隔离 | 隔离 | 非空共享、Windows Server 角色、Linux 服务复测 |
+| P3 防火墙、Squid | 防火墙复核后派发和断连只读回查、Squid 修订和迟到撤权通过 | 隔离 | 未装机 | 物理断网、整机断电 |
+| P3 FRPC | 定义绑定、撤回、凭据与目录保留、组件清理回执通过 | 隔离 | 选择解析 | SCM 真实服务及非回环后端 |
+| P3/P4 PostgreSQL、MySQL | 原生行与维护资格分开、目标替换拒绝和备份认领去重通过 | 隔离 | 未装机 | 停 Core 后真实引擎定时备份 |
+| P4/P5 证书、入站代理 | 独立续期主机取得锁并完成一次未到期扫描，证书批次及停用入站凭据交接通过 | 隔离 | 隔离 | 实际签发、独立到期与断电恢复 |
+| P4 出站订阅 | `BusinessRecovery.Open` 拒绝全零密钥。独立 Server 进程收发密文，回环 HTTP 拒绝错源和错误绑定。API 35 模拟器经系统选择器恢复到另一数据库和保护密钥环，原活动档案未被替换 | 隔离 | 隔离 | 异机、实体手机和实际自动刷新 |
+| P4 Guardian | 同一模拟器经系统选择器交到第二个独立 Agent，接收端只恢复一次且保持停止。卸载保留另用模拟任务 | 隔离 | 未装机 | 整机卸载后长时间连续执行 |
+| P4/P5 浏览器、定义备份 | 书签经两个 Server 进程换钥，篡改拒绝且不输出密文。两种 PowerShell 均核对停机封存、书签、历史、两份备份、占用和重放 | 未装机 | 真实停机监听和 SQLite 临时库 | 异机恢复和生产安装卸载 |
+| P5 应用部署、平台 | `PlatformUninstallDriver` 四模式失败回执、部署业务选择、三库及日志恢复、安装身份冲突检查通过 | 身份检查通过，存储故障预检阻断 | 临时目录锁定、迟到变更及恢复重试通过 | 系统版缺隔离 VM 一次性卷，未进行整机故障注入 |
+
+复核方法采用 .NET 10 对应测试项目生成的可执行文件。Server.Tests 的 Release 参数依次为 `--business-transfer-only`、`--subscription-recovery-only`、`--nginx-native-only`、`--git-conflicts-only`、`--observations-only`、`--p5-uninstall-only`、`--offline-renewal-only`、`--backup-recovery-only`、`--host-storage-only`。Debug 单独运行 `--tailscale-node-live-only`、`--tailscale-service-sample-only`、`--tailscale-observation-only`、`--tailscale-boundary-only`、`--smb-samples-only`、`--docker-observation-only`、`--event-alerts-only`、`--purge-ledger-cli-only`。ModuleHost.Windows.Tests 使用 `--tailscale-node-pipe`。Tailscale.Tests 使用 `--offline-contracts`，桌面 Tailscale.Client.Tests 使用默认参数。
+
+Android 运行 `:app:testDebugUnitTest --tests '*Tailscale*'`。使用 `-PrelaxkonIsolatedReview=true` 构建 debug 和 androidTest，安装至独立空白 API 35 模拟器，执行 `Tests/Server/encrypted_picker_review.py <serial> <avd> <Release输出目录> subscription guardian`。测试后已关闭并移除本次创建的模拟器。没有已连接的实体 Android 设备。
+
+卸载脚本在 `Tests/Deployment`。分别运行 `WindowsIdentityScopeChecks.ps1`、`WindowsDatabaseRecoveryChecks.ps1`、`WindowsComposeUninstallChecks.ps1`、`WindowsShareRemovalChecks.ps1`、`WindowsGuardianHandoffChecks.ps1`、`WindowsPersonalBrowserHandoffChecks.ps1 -Bin <Debug输出目录>` 和 `WindowsPurgeStorageChecks.ps1 -Mode windowsUser`。直接指定 windowsSystem 时脚本拒绝缺失的专用卷，不计通过。误传测试参数曾触发默认综合套件，先后暴露清空测试共用安装父目录和文件授权测试缺少请求服务容器，已隔离目录并注册相同会话状态，两个专项和无参数 Debug 服务端综合套件复验通过。
+
 ## 第 308 至 822 轮按安装模式复核
 
 | 模式 | 应用和已验证行为 | 本轮未覆盖 |

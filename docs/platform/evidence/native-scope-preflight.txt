@@ -1,0 +1,111 @@
+Windows x64 / Debug / SDK 10.0.300
+HEAD 8672536f533a7c79648b2e90a80820474ac9f76e + workspace changes
+SHA256 by run (earlier worker reload used the build preceding the final Nginx read-scope checks)
+1af5292f337811b111346f4971c9101c1e013c5a555075aaf6fcf4da74b6ae72  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+2b8b82b756360795809f3abf4e4312d06292f62ec3371d445bb470362799914c  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+ae512efe6b5c0f46b4747c7d4b54dee551d5a2649c7c23ff3122d89c2fb92167  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+cf031036b491930fad11ce13fad426f5decdd6f1a5a84ee91a1ef09ef34fd78b  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.ModuleHost.Windows.Tests.dll
+a793e93579f04f5d3a3ae1b1b6dd4c5295e5ef55987a34b86a19c4a41403ef8a  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+a6f0a5efe3ade496f2717d8c00d01c99f932b67400490c6ae16e3ab3719ec43d  Tests/Tailscale/bin/Debug/net10.0/RelaxKonOS.Tailscale.Tests.dll
+
+[scope-nginx-validation]
+Pinned nginx/1.30.6 archive SHA-256 c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e
+PASS Nginx missing evidence before and after graph read, late membership revocation and 503 semantics.
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS nginx -t: 4 isolated candidates, 5 disk entries including compensation.
+
+[goal-nginx-windows-reload]
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx no turnover after successful dispatch and changed service after real reload both unconfirmed.
+PASS managed Nginx 1 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx 2 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx 4 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx 30 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS 31 workers retained, no reload signal, original HTTP and HTTPS verified.
+PASS isolated Windows nginx process tree drained.
+PASS 32 workers retained, no reload signal, original HTTP and HTTPS verified.
+PASS isolated Windows nginx process tree drained.
+
+[exitnode-pipe]
+PASS Windows authenticated node pipe: Running/Connected
+
+[exitnode-tailscale-node-live]
+Tailscale native read: service=Running, state=Connected, peersComplete=True.
+
+[exitnode-contracts]
+PASS exit node binding: owner replacement, duplicate, service, challenge, expiry and missing proof refused.
+87 Tailscale native revision/Helper receipt checks passed.
+38 Tailscale HTTP authentication/control/recovery/login checks passed.
+
+[scope-tailscale-observation]
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+[scope-tailscale-boundary]
+Tailscale boundary checks passed: 47
+
+[scope-observations]
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS vault rejects zero, short and oversized export keys and refuses zero-key recovery.
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.
+
+[scope-business-transfer]
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+[gate-postgresql-transfer]
+PostgreSQL transfer validation passed.
+
+[scope-offline-renewal]
+PASS offline renewal service admission, isolated configuration, host lock and one durable scan
+
+[scope-cli]
+PASS windowsSystem missing approval blocked, no database created
+PASS windowsUser missing approval blocked, no database created
+PASS retired preflight syntax, foreign platform and trailing fields rejected
+PASS certificate material and revocation transfer reject zero and mismatched keys before host access
+
+[scope-p5-uninstall]
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS mode-bound FRPC preflight, old syntax, foreign host and Linux personal refusal.
+
+[gate-browser]
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete Windows PowerShell stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser scope refusal before data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser scope refusal after data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser pwsh shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser Windows PowerShell shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser pwsh locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+PASS WindowsUser Windows PowerShell locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+
+[gate-compose]
+PASS Windows Compose batch keeps caller order for sixteen distinct projects
+PASS Windows Compose retain-only selection, system and personal modes, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+
+[scope Server.Tests exit codes]
+nginx-native 0
+observations 0
+p5-uninstall 0
+tailscale-observation 0
+tailscale-boundary 0
+business-transfer 0
+offline-renewal 0
+pinned 0
+cli 0

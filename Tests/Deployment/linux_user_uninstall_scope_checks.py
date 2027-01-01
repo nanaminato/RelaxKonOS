@@ -99,6 +99,7 @@ if [[ $1 == coordinate-user-uninstall || $1 == resume-user-uninstall ]]; then
     exec python3 -I "$HOME/driver.py" "$@"
 fi
 if [[ $1 == check-business-uninstall ]]; then
+    test "$#" == 5 && test "$5" == linuxUser || exit 64
     test "$3" == "$(cat "$HOME/expected")"
     echo business-check-ok
     exit 0

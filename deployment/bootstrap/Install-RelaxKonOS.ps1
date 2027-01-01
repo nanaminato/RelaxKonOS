@@ -231,6 +231,22 @@ function Assert-OfflineWorkerPayload([string] $ServerDirectory) {
     if ($support -isnot [bool] -or -not $support) {
         throw 'This Windows system payload cannot run the dedicated tunnel watch service.'
     }
+    $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.DockerServiceAndApiWatch'
+    if ($support -isnot [bool] -or -not $support) {
+        throw 'Server payload lacks Docker service and API monitoring support.'
+    }
+    $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.GuardianHeartbeat'
+    if ($support -isnot [bool] -or -not $support) {
+        throw 'Server payload lacks Guardian heartbeat support.'
+    }
+    if ($GuardianSelected) {
+        $agentFile = Join-Path (Split-Path -Parent $ServerDirectory) 'guardian\RelaxKonOS.Guardian.Agent.runtimeconfig.json'
+        $agentRuntime = Get-Content -LiteralPath $agentFile -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $support = $agentRuntime.runtimeOptions.configProperties.'RelaxKonOS.GuardianHeartbeat'
+        if ($support -isnot [bool] -or -not $support) {
+            throw 'Guardian payload lacks heartbeat support.'
+        }
+    }
 }
 
 function Assert-ActivationPayloads([string] $CandidateDirectory) {

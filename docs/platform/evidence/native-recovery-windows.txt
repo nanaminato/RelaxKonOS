@@ -1,0 +1,199 @@
+Base 8672536f533a7c79648b2e90a80820474ac9f76e + working tree
+Windows x64, .NET SDK 10.0.300
+SHA256 of tested outputs
+5f2f488c092a866ec59c86c522b7e61c2cc13d4251440ecfccb832c067af5fe3  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.ModuleHost.Windows.Tests.dll
+e27059ffe394411433ee334d6f8ee73c70b7763c961e017f2e5574ef93be21e9  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+569108e1edaf022d88a9874e01b2d8d3d663683be88aed4a3672a5c9876a3da3  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+b0dcfea3ff5ab6e2f122ce2c0422d57468be3cfb3d7255baba3045640e1d852e  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.Tests.dll
+8e36882cbf6895a46c4abd90623229ea258a07b8308a4e404c3caa69dd02a65f  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.dll
+ea323a292840e2cbe732e0ac4f3153c4da95b639e159136050c12fa19cd0acb2  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Guardian.Agent.exe
+9f66f33e61ab7cb305a1bd63775386edfdd0485e3030303cf0f7c8d4f3876eb1  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+862dad1fdc20303c619e9e85033c86d25805998347e963886e0985263114d940  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+
+[verified pipe]
+PASS Windows authenticated node pipe: Running/Connected
+
+[verified tailscale-node-live]
+Tailscale native read: service=Running, state=Connected, peersComplete=True.
+
+[verified tailscale-service-sample]
+PASS Tailscale service samples agree: Running.
+
+[verified tailscale-observation]
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+[verified tailscale-boundary]
+Tailscale boundary checks passed: 47
+
+[verified contracts]
+38 Tailscale HTTP authentication/control/recovery/login checks passed.
+
+[verified client]
+123 Tailscale desktop behavior/transport/layout checks passed.
+
+[verified picker]
+PASS API 35 DocumentsUI encryptedDocumentPickerRestoresInactiveSubscription
+PASS subscription receiver: device subscription recovery across separate databases and protection rings.
+PASS API 35 DocumentsUI encryptedDocumentPickerRestoresToFreshAgent
+PASS guardian receiver: restored once and stopped
+
+Android name=app.relaxkonos.mobile.core.net.TailscaleComponentWireTest tests=3 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.core.net.TailscaleHttpTest tests=3 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.core.net.TailscaleLoginWireTest tests=6 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.core.net.TailscaleWireTest tests=9 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.data.TailscaleControlTest tests=26 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.data.TailscaleLoginTest tests=16 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.data.TailscaleRepositoryTest tests=6 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.ui.manage.tailscale.TailscaleLoginViewModelTest tests=11 errors=0 failures=0 skipped=0
+Android name=app.relaxkonos.mobile.ui.manage.tailscale.TailscaleViewModelTest tests=11 errors=0 failures=0 skipped=0
+
+[release git-conflicts]
+Git multi-host account persistence and credential isolation checks passed.
+Git worktree identity checks passed.
+PASS GIT 9: Stale resolution leaves worktree intact
+PASS GIT 13: Merge completion clears state
+PASS GIT 20: Rebase continues
+PASS GIT 48: Status preserves quoted Unicode rename pairs and leading whitespace
+Git conflict checks passed: 89
+Git push preview checks passed: 15
+
+[release nginx-native]
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+[release observations]
+PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.
+PASS frpc HTTP empty drafts, scoped inventory, detail, explicit bind/unbind, withdrawal and privacy.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.
+PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.
+PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.
+PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.
+
+[release business-transfer]
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS profile and subscription selections rechecked, row and receipt rolled back together.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+[release offline-renewal]
+PASS offline renewal service admission, isolated configuration, host lock and one durable scan
+
+[release p5-uninstall]
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last Windows slot.
+
+[release host-storage]
+PASS firewall responsibilities retained independently of operation settlement, missing, view and case checks.
+Host storage migrations, profile repository and subscription receipts passed.
+
+[release backup-recovery]
+PASS backup recovery, retention and orphan preservation
+
+[verified smb-samples]
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+
+[verified browser]
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete Windows PowerShell stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser scope refusal before data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser scope refusal after data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser pwsh shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser Windows PowerShell shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser pwsh locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+PASS WindowsUser Windows PowerShell locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+
+[verified guardian]
+PASS simulated Guardian handoff, PID, roots, tasks, settings, retention and platform purge.
+
+[verified IdentityScope]
+PASS windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+
+[verified DatabaseRecovery]
+PASS Windows record write exception and rejected readback both retained originals without a snapshot
+PASS Windows snapshot registration refused same-length main and journal drift and new WAL, preserved both versions until reconciliation
+PASS Windows snapshot deletion denied before any missing database was published
+PASS Windows read lock, exclusive creation and conflict detected before first write
+PASS Windows changed installation, truncation, snapshot hard link and excess ACL refused
+PASS Windows restored main and journal plus surviving WAL, audit and event files refused writes at snapshot close
+PASS Windows three databases, WAL, journal, complete retry, missing member and linked source
+
+[verified ComposeUninstall]
+PASS Windows canonical selection across all business categories with caller order within each batch
+PASS Windows Git retain-only selection, order, invalid IDs, duplicate, retry and shared limit
+PASS Windows personal proxy order, duplicate, resume and combined limit
+PASS Windows personal tunnel order, duplicate, resume and combined limit
+PASS Windows backup batch order, duplicate backup, scope and shared limit
+PASS Windows Compose batch keeps caller order for sixteen distinct projects
+PASS Windows Compose retain-only selection, system and personal modes, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+PASS Windows retained deployment personal and system selection, order, shared limit and exact stage six receipt
+PASS Windows ordered certificate selection up to 16 distinct leaves
+PASS Windows certificate personal and system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows disabled draft and revoked subscription selection, cross-kind rejection and retention rules
+PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows empty inbound retirement selection, ordering, retain-only and cross-kind restrictions
+PASS Windows retained Nginx selection, retain-only personal and system modes, ordering, cross-kind rejection and shared limit
+
+[verified ShareRemoval]
+PASS scoped and temporary shares, no local IPC evidence and missing disk path.
+PASS Windows SMB parent, child, same path, junction, retain, unrelated, unknown and personal scope.
+
+[verified windowsUser]
+PASS windowsUser changed installation and substituted retained identity refused before snapshot
+PASS windowsUser locked record stopped purge, originals intact, no staged files
+PASS windowsUser retry reached purge gate only after matching published snapshot and record
+PASS windowsUser held WAL blocked all removals, identity, record and copy rechecked before handle deletion
+PASS windowsUser same-length late change rejected at recursive removal without deleting any member
+PASS windowsUser recovery retry verified both original hashes and consumed snapshot
+
+[verified event-alerts]
+PASS offline pre-renewal expiry survived handoff, replayed once, cleared on replacement and rejected conflicting classes.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, eleven Docker API sources, two outages and recoveries each, no duplicates.
+
+[verified purge-ledger-cli]
+PASS FRPC receipts, module deactivation, component cleanup, credentials and directory retention.
+PASS platform purge binds both receipt files and refuses incomplete, changed or pending inbound retirement.
+PASS tailscale-operations refused pending, missing, unindexed and view journals, approved settled rows and revised changed receipts.
+PASS tailscale-login refused pending, missing, unindexed and view journals, approved settled rows and revised changed receipts.
+PASS isolated purge CLI, certificate scans, deployment handoff and web receipts.
+
+[verified file-read-elevation]
+Folder read elevation checks passed.
+
+[verified full]
+RelaxKonOS.Server backend verification passed.
