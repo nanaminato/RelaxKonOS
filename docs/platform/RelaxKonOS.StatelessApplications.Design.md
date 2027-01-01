@@ -6,6 +6,12 @@
 
 ## 生产接入状态
 
+[Windows 机器策略与卸载预检 1039](RelaxKonOS.StatelessApplications.Acceptance.md#policy-1039)覆盖入站恢复与订阅授权的注册表归属检查。系统版安装器核对入站恢复能力，卸载与两种桌面预览都识别进行中的恢复。
+
+[公共观察与持续任务身份 1038](RelaxKonOS.StatelessApplications.Acceptance.md#authority-1038)覆盖组件中心、安装回执和 Tailscale 失权后的结果隔离。证书续期、数据库备份、订阅刷新和入站到期在交接描述中使用有效 UID 或 Windows SID。受管 Mihomo TUN 状态和模块停用共用发布证明核验。
+
+[SMB 终态核验 1037](RelaxKonOS.StatelessApplications.Acceptance.md#smb-terminal-1037)已接入在线分页、跨账号目标预留和离线清理。四种模式的卸载协调测试均拒绝错误终态，未授权移除任何原生共享。
+
 [Windows 入站授权共享策略 1036](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-windows-1036)将 SCM 双服务的恢复来源改为同一个机器注册表值。已验证读取与格式拒绝，双服务和整机重启待验。
 
 [入站授权摘要保管 1035](RelaxKonOS.StatelessApplications.Acceptance.md#inbound-custody-1035)新增独立账号的顺序摘要存储。HTTPS 读取端只接受绑定实例和序号的凭据。Linux 隔离环境已验证生产 Core 与到期进程拒绝旧账本及中继不可用，仍需独立物理存储和跨机复验。
@@ -51,6 +57,16 @@
 [原引擎加密接回](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-engine-recovery)已在 Windows 两种隔离模式下核对独占卷、守护进程身份与挂载点，系统模式另验实体手机交接。旧描述符须重新导出，卷数据需独立备份。
 
 [SMB 管理授权后复核](RelaxKonOS.StatelessApplications.Acceptance.md#smb-authorization)覆盖列表、评审、执行和操作回执的会话边界。Windows 本机只读清单为空，未验真实写入。
+
+[应用部署登录与归档 1046](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-1046)核对原会话失效、目录预览期间换主体和跨工作区归档隔离。Windows 两种临时模式完成真实 Docker 挂载续跑、加密接回与删除复测，正式安装仍单列。
+
+[网站发布与停用检查 1045](RelaxKonOS.StatelessApplications.Acceptance.md#publication-1045)覆盖按账号、工作区和应用隔离发布历史，使用主机密钥环恢复加密账本。两轮真实 Nginx 发布中断复测均未再出现站点暂存文件引起的同名警告。停用检查与正式卸载分别计证。
+
+[Nginx 管理授权与恢复](RelaxKonOS.StatelessApplications.Acceptance.md#nginx-1044)覆盖实例管理路由、同一工作区内跨设备认领原操作、队列入锁复查和中断后的原回执重放。网站发布与原生站点仍有各自的操作范围，不能由实例管理回执接口认领。
+
+[Windows 服务身份核对](RelaxKonOS.StatelessApplications.Acceptance.md#identity-1043)覆盖 Core、四项独立工作进程、Helper 与 Guardian。安装和卸载按当前版本、完整命令及进程实际身份核对归属，桌面与 SSH 预览只使用注册元数据。
+
+[Linux 系统版持续任务切换](RelaxKonOS.StatelessApplications.Acceptance.md#workers-1042)在安装、修复、配置、升级与回滚时核对七项任务能力。切换失败要恢复的版本同样需要具备这些能力。发布包检查和模拟服务管理器不能证明重启及跨版本恢复成功。
 
 [Windows 两种模式挂卷实测](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-mounted)覆盖普通部署的原生容器、卷、撤权和停服存活。删除时固定本地 Docker 端点并限定允许写入的完整容器 ID。正式安装和 Linux 验收另计。
 
@@ -327,6 +343,8 @@ Linux 个人版由安装引擎持 `launcher.lock` 通过私有管道启动 `coor
 显式组件预检同时接收安装数据根与完整选择：保留数据时选择 Mihomo 也须核实组件根、数据根与 `server` 下的残留；停服后在维护锁内先查完整清单，执行到 Mihomo 时再查一遍，预检已识别残留时不先移除同批 FRP 与 Nginx。显式组件清理与模块启动分离：停服前只读核对模块状态、清理时在宿主锁内重查，不消费包启动标记、不执行回滚、不改写模块状态或权限。无论是否显式选择 Mihomo，包含其受管/引擎/运行记录的平台数据均阻止清空（维护进程只做残留检查，不删受管运行时）。
 
 Linux 系统版清空前检查数据根及其 `server` 子目录下的 `postgresql-control` 与 `mysql-control`：仅允许空目录或单个空闲零字节、root 所有且无硬链接的普通 lock 文件；实际卸载器检查文件锁，SSH 预览只查元数据。
+
+[SMB 日志终态规则](../services/file-services/RelaxKonOS.FileServices.Smb.Operations.md)适用于四种模式的主库清空和系统版组件检查。未决记录、缺少校验值的旧终态或不一致的记录均阻止对应清理。
 
 显式选择或未选择 SMB 时均须核实共享路径与归属：
 - **Linux 系统版**：无受管共享生产入口，仅当无专属配置/标记、无未决操作、无归属/安全台账且原生来源（`smbd.service`、运行进程、受控配置、`testparm` 投影与私有挂载命名空间）可完整核实时，才确认待移除集合为空，不删除外部共享；独立或无法验证的 `smbd`、隐藏进程表、独立挂载入共享下级或重定向配置均阻止清空。
