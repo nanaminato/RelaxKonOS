@@ -110,7 +110,30 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         ProbeLocalAsync((reader, token) => reader.CheckResourceAsync(probe, token), ct);
 
     internal Task<bool?> CheckResourceAsync(DockerResourceProbe probe, CancellationToken ct) =>
-        CheckEndpointAsync(probe.Path, probe.Accepts, ct);
+        probe.ExpectsEmptyLogStream ? CheckEmptyLogsAsync(probe.Path, ct) : CheckEndpointAsync(probe.Path, probe.Accepts, ct);
+
+    // tail=0 and follow=false should produce an empty, finite Docker stream.
+    // A successful header alone is insufficient. Never buffer or persist log lines.
+    private async Task<bool?> CheckEmptyLogsAsync(string path, CancellationToken ct)
+    {
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        budget.CancelAfter(http.Timeout);
+        try
+        {
+            using var response = await http.GetAsync(path, HttpCompletionOption.ResponseHeadersRead, budget.Token);
+            ct.ThrowIfCancellationRequested();
+            var headers = response.Content.Headers;
+            if (response.StatusCode != HttpStatusCode.OK || headers.ContentLength is > 0 ||
+                headers.ContentEncoding.Count != 0 || headers.ContentType?.MediaType is not
+                    ("application/vnd.docker.raw-stream" or "application/vnd.docker.multiplexed-stream"))
+                return null;
+            await using var body = await response.Content.ReadAsStreamAsync(budget.Token);
+            var count = await body.ReadAsync(new byte[1], budget.Token);
+            budget.Token.ThrowIfCancellationRequested();
+            return count == 0 ? true : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return false; }
+    }
 
     internal static Task<bool?> ProbeLocalPingAsync(CancellationToken ct) =>
         ProbeLocalAsync(static (reader, token) => reader.CheckPingAsync(token), ct);
@@ -205,7 +228,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                     return new NetworkStream(socket, ownsSocket: true);
                 }
                 catch { socket.Dispose(); throw; }
-            });
+            }, localProbe: expected != null);
             return reader;
         }
         if (OperatingSystem.IsWindows() && endpoint == "npipe:////./pipe/docker_engine")
@@ -228,11 +251,11 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         throw new NotSupportedException();
     }
 
-    internal LocalDockerInventoryReader(string endpoint, Func<CancellationToken, ValueTask<Stream>> connect)
+    internal LocalDockerInventoryReader(string endpoint, Func<CancellationToken, ValueTask<Stream>> connect, bool localProbe = false)
     {
         this.endpoint = endpoint;
         int opened = 0;
-        http = new(new SocketsHttpHandler
+        var handler = new SocketsHttpHandler
         {
             AllowAutoRedirect = false, UseProxy = false, UseCookies = false, MaxConnectionsPerServer = 1,
             ConnectCallback = (_, ct) =>
@@ -244,7 +267,11 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                 }
                 return connect(ct);
             }
-        })
+        };
+        // Local probes discard the connection after an inconclusive response.
+        // Do not drain an unexpected stream (in particular, container logs).
+        if (localProbe) handler.MaxResponseDrainSize = 0;
+        http = new(handler)
         {
             BaseAddress = new("http://localhost/v1.47/"),
             MaxResponseContentBufferSize = 16 * 1024 * 1024,

@@ -394,6 +394,7 @@ private fun alertTitle(type: String): String {
         "docker.ping_timeout" -> R.string.alert_docker_ping_timeout
         "docker.container_inspect_timeout" -> R.string.alert_docker_container_inspect_timeout
         "docker.container_stats_timeout" -> R.string.alert_docker_container_stats_timeout
+        "docker.container_logs_timeout" -> R.string.alert_docker_container_logs_timeout
         "docker.image_inspect_timeout" -> R.string.alert_docker_image_inspect_timeout
         "docker.target_network_inspect_timeout" -> R.string.alert_docker_target_network_inspect_timeout
         "docker.volume_inspect_timeout" -> R.string.alert_docker_volume_inspect_timeout

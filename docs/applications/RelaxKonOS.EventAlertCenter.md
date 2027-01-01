@@ -83,6 +83,7 @@ docker.ping_timeout : docker-ping:<instanceId>
 docker.network_inspect_timeout : docker-network-inspect:<instanceId>
 docker.container_inspect_timeout : docker-container-inspect:<targetId>
 docker.container_stats_timeout : docker-container-stats:<targetId>
+docker.container_logs_timeout : docker-container-logs:<targetId>
 docker.image_inspect_timeout : docker-image-inspect:<targetId>
 docker.target_network_inspect_timeout : docker-target-network-inspect:<targetId>
 docker.volume_inspect_timeout : docker-volume-inspect:<targetId>
@@ -128,6 +129,7 @@ Suppressed ── rule expires or is removed + signal remains ──> Open
 | `docker.network_inspect_timeout` | 内置 none 网络详情已有成功基线，后续读取超时 | Error | 再次确认内置网络详情或人工关闭 | Docker 概览 |
 | `docker.container_inspect_timeout` | 指定容器详情已有成功基线，后续读取超时 | Error | 同一目标详情读取成功或人工关闭 | Docker 概览 |
 | `docker.container_stats_timeout` | 指定运行中容器的单次统计读取超时，已有成功基线 | Error | 同一目标统计读取成功或人工关闭 | Docker 概览 |
+| `docker.container_logs_timeout` | 指定容器的零行日志请求超时，已有成功基线 | Error | 同一容器再次返回完整空流或人工关闭 | Docker 概览 |
 | `docker.target_network_inspect_timeout` | 已有成功基线的指定本机网络详情读取超时 | Error | 同一完整网络 ID 的有效本机详情读取成功或人工关闭 | Docker 概览 |
 | `docker.image_inspect_timeout` | 已有成功基线的指定镜像详情读取超时 | Error | 同一完整镜像 ID 的详情读取成功或人工关闭 | Docker 概览 |
 | `docker.volume_inspect_timeout` | 指定本地卷详情已有成功基线，后续读取超时 | Error | 同名本地卷读取成功或人工关闭 | Docker 概览 |
@@ -229,7 +231,7 @@ Linux 系统版同时安装 [独立监测进程](../../RelaxKonOS.Server/Startup
 
 Linux 系统版的 Docker、Guardian 和受管 FRPC 独立监测在取得宿主锁后核对模块状态文件。Core 每次启动都会原子替换该文件。监测进程在两次核对之间[保留旧文件的只读句柄](../../RelaxKonOS.Server/Startup/OfflineGeneration.cs)，防止连续启动时文件系统复用编号。即使模块配置内容相同，换代前的在途响应和连续采样计数也不会带入新一轮判断。该句柄不阻止 Core 替换文件。
 
-默认只采集服务状态。五个主动检查开关分别控制引擎信息、版本、资源清单、存活检查和网络详情。容器详情、单次统计、镜像详情、指定网络详情和卷详情各自按显式目标启用。Core 在线和独立进程接手时均生效。Helper 也停服时，无法实时确认服务状态。两次采样间的短暂故障可能无法观测。更改共用的服务环境文件后应重启 Core 和独立进程。
+默认只采集服务状态。五个主动检查开关分别控制引擎信息、版本、资源清单、存活检查和网络详情。容器详情、单次统计、零行日志请求、镜像详情、指定网络详情和卷详情各自按显式目标启用。Core 在线和独立进程接手时均生效。Helper 也停服时，无法实时确认服务状态。两次采样间的短暂故障可能无法观测。更改共用的服务环境文件后应重启 Core 和独立进程。
 
 EventAlerts.DockerSampleSeconds 默认 15 秒，可设 5 至 60 秒。连续两次确认运行后才建立持久基线。连续取得相同停机或暂停样本的次数达到 EventAlerts.DockerStoppedSamples（默认 3，可设 2 至 10）时生成一条告警，连续两次运行后恢复。持续停止或状态未知时轮询间隔倍增，最长 300 秒。systemd 已加载且没有待处理任务时，主进程为零、服务状态与子状态均为 failed 的单元也计入停机。运行时缺失、Helper 忙碌、状态转换中及无法确认的单元均作为未知，中断连续计数。完整冻结或服务主线程及枚举到的全部线程均处于内核停止态 T 时，Helper 返回 `Suspended`。仅主线程为 T、线程状态混合、扫描超过 4096 个线程、调试暂停、冻结过渡或不能确认时均返回未知。暂停与停机沿用同一不可用事件，解除暂停后在原激活周期内也须连续两次确认运行。告警与恢复分别在写入事件的事务中更新 Docker 专属检查点。重新启动 Core 后按当前事实重新采样，已记录的状态不会重复发布。
 
@@ -241,7 +243,7 @@ API 单独使用 `docker-api` 检查点，与事件、告警在同一事务写�
 
 管理员可在 Linux 系统版为需要执行探测的服务设置 `EventAlerts__DockerApiProbeEnabled=true`，默认关闭。开启后无需登录，仍需对应服务账户已有本机套接字读取权限。连续两次确认同一运行状态后，按 `DockerSampleSeconds` 周期尝试一次本机 `GET /v1.47/info`。前次请求未结束时不重复发起同类检查。后台与用户读取共用引擎信息检查点。单独开启这个选项不会读取清单。
 
-清单监控另由 `EventAlerts__DockerInventoryProbeEnabled=true` 启用，同样默认关闭。需启用 Docker 模块与事件中心，使用支持 Docker 的 Linux 系统版，并由执行进程以现有身份读取本机套接字。十种后台检查都不使用 CLI 上下文或远端地址。服务状态采样、引擎信息、版本、清单、存活检查、网络详情和指定资源检查分别运行，每类主动检查最多一个请求序列在途。
+清单监控另由 `EventAlerts__DockerInventoryProbeEnabled=true` 启用，同样默认关闭。需启用 Docker 模块与事件中心，使用支持 Docker 的 Linux 系统版，并由执行进程以现有身份读取本机套接字。十一种后台检查都不使用 CLI 上下文或远端地址。服务状态采样、引擎信息、版本、清单、存活检查、网络详情和指定资源检查分别运行，每类主动检查最多一个请求序列在途。
 
 每轮清单检查在同一连接上先读引擎标识，依次读取容器、镜像、网络和卷列表，再复核引擎标识。每次 HTTP 读取的响应头和正文共用 15 秒期限。四种 GET 检查仅对 HTTP 200 缓冲正文，上限 16 MiB。收到其他状态码即判定本次结果不确定，即使错误正文停滞也不产生超时告警，不解除已有告警。HTTP 200 正文未在期限内收齐仍属于读取超时。独立进程在首次读取引擎标识后、每个后续请求前重新检查宿主和模块执行权。交接时放弃剩余读取，不用部分响应判定故障或恢复。两次身份读取不改变引擎信息告警。四类资源沿用交互式观察的字段和重复项校验。只有完整读取且前后身份相同才确认健康。确认列表超时时，与授权用户的清单观察共用 `docker-inventory` 检查点。后台检查不创建用户会话、资源引用或操作授权，资源内容不写入事件。
 
@@ -253,7 +255,9 @@ API 单独使用 `docker-api` 检查点，与事件、告警在同一事务写�
 
 网络详情检查用 `EventAlerts__DockerNetworkInspectProbeEnabled=true` 单独启用，默认关闭。仅发送一次本机 `GET /v1.47/networks/none`。成功响应须具有名称 none、驱动 null（字符串）、作用域 local 和 64 位小写十六进制 ID。该读取独立于引擎信息和清单，不列出网络或容器。确认首次成功后，后续读取超时写入 `docker-network-inspect` 检查点和告警。重复超时去重，下一次有效成功写入 `docker.network_inspect_recovered`。读取被拒绝、缺少内置网络、返回其他网络或清单读取成功均不解除告警。网络 ID 和端点数据不写入事件。此探测只覆盖内置网络详情路径，不能证明特定用户网络或插件正常。
 
-大型主机应评估读取完整清单的频率和内存开销。十种检查均依赖运行中的 Helper。独立进程等待 Engine 响应时不占用宿主锁。每类检查各用一个进程间文件锁，Core 启动时可以接管其他工作，已在途的同类后台读取结束前跳过该轮。独立进程拿到结果后必须重新取得宿主锁，核对模块仍可运行、模块状态文件未被 Core 重写、Helper 观察到相同的 Docker 运行实例，才可写入。重新取得执行权后清空进程内采样缓存，从持久检查点继续。
+容器日志接口由 `EventAlerts__DockerContainerLogsId` 指定完整本机容器 ID，默认关闭。只检查[零行、非跟随请求](RelaxKonOS.DockerManager.md#docker-target-probes)。响应头和空流结束共用 15 秒期限。已有成功基线后，请求超时产生 `docker.container_logs_timeout`，后续同一目标的完整空流写入 `docker.container_logs_recovered`。目标已消失、权限不足、响应类型不符、出现正文或其他目标成功均不解除告警。该检查不验证历史日志是否完整或可检索。
+
+大型主机应评估读取完整清单的频率和内存开销。十一种检查均依赖运行中的 Helper。独立进程等待 Engine 响应时不占用宿主锁。每类检查各用一个进程间文件锁，Core 启动时可以接管其他工作，已在途的同类后台读取结束前跳过该轮。独立进程拿到结果后必须重新取得宿主锁，核对模块仍可运行、模块状态文件未被 Core 重写、Helper 观察到相同的 Docker 运行实例，才可写入。重新取得执行权后清空进程内采样缓存，从持久检查点继续。
 
 连接前核对标准 PID 文件、服务控制组及 root dockerd，发送前核对套接字对端。返回或超时后再次核对进程与 Helper 报告的启动及状态变更时间。停机、暂停、无法确认和无权限时均不据此判断 API 故障或恢复。若外部工具恰在最后检查与连接之间停止服务并保留激活套接字，仍可能触发 systemd 激活。需要避免这个竞态时请保持默认设置。
 

@@ -27,6 +27,7 @@
   "alert.docker.ping_timeout": "Docker の疎通確認がタイムアウトしました",
   "alert.docker.container_inspect_timeout": "Docker コンテナ詳細の取得がタイムアウトしました",
   "alert.docker.container_stats_timeout": "Docker コンテナ統計の取得がタイムアウトしました",
+  "alert.docker.container_logs_timeout": "Docker コンテナログの取得がタイムアウトしました",
   "alert.docker.image_inspect_timeout": "Docker イメージ詳細の取得がタイムアウトしました",
   "alert.docker.target_network_inspect_timeout": "Docker 指定ネットワーク詳細の取得がタイムアウトしました",
   "alert.docker.volume_inspect_timeout": "Docker ボリューム詳細の取得がタイムアウトしました",

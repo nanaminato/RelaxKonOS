@@ -97,6 +97,7 @@ public sealed class EventAlertStore
                 : request.Definition == EventAlertCatalog.DockerNetworkInspectTimeout ? "docker-network-inspect"
                 : request.Definition == EventAlertCatalog.DockerContainerInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerContainerStatsTimeout ||
+                  request.Definition == EventAlertCatalog.DockerContainerLogsTimeout ||
                   request.Definition == EventAlertCatalog.DockerImageInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerTargetNetworkInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerVolumeInspectTimeout ? request.Definition.ResourceType : null;

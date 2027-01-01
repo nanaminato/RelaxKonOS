@@ -509,15 +509,15 @@ internal static class EventAlertChecks
         {
             var firstSample = sampling.SampleAsync(default);
             var queued = sampling.SampleAsync(cancel.Token);
-            var otherSamples = Enumerable.Range(0, 5).Select(_ => sampling.SampleAsync(default)).ToArray();
+            var otherSamples = Enumerable.Range(0, 6).Select(_ => sampling.SampleAsync(default)).ToArray();
             cancel.Cancel();
             busy.Release.SetResult();
             try { await queued; throw new InvalidOperationException("Cancelled confirmation reached Helper."); }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             var samples = await Task.WhenAll(otherSamples.Append(firstSample)).WaitAsync(TimeSpan.FromSeconds(3));
-            TestAssert.Assert(samples.All(item => item == activeSample) && busy.Calls == 6,
+            TestAssert.Assert(samples.All(item => item == activeSample) && busy.Calls == 7,
                 "Competing Engine probes lost their service confirmations.");
-            Console.WriteLine("PASS five Docker confirmations and passive sample serialized, cancelled waiter skipped.");
+            Console.WriteLine("PASS six Docker confirmations and passive sample serialized, cancelled waiter skipped.");
         }
         using (var deadline = new CancellationTokenSource())
         {
@@ -833,11 +833,12 @@ internal static class EventAlertChecks
         TestAssert.Assert(docker.Resources.Count == 0, "Target reads must be opt-in.");
         dockerOptions.DockerContainerInspectId = new string('e', 64);
         dockerOptions.DockerContainerStatsId = new string('e', 64);
+        dockerOptions.DockerContainerLogsId = new string('e', 64);
         dockerOptions.DockerImageInspectId = "sha256:" + new string('e', 64);
         dockerOptions.DockerTargetNetworkInspectId = new string('e', 64);
         dockerOptions.DockerVolumeInspectName = "private-target-one";
         var selected = DockerMonitor();
-        TestAssert.Assert(selected.Resources.Count == 5, "Not all targeted sources were registered.");
+        TestAssert.Assert(selected.Resources.Count == 6, "Not all targeted sources were registered.");
         async Task ReportTargets(DockerAvailabilityMonitor owner, bool? ok)
         {
             await owner.ObserveAsync(resourceId, activeSample, default);
@@ -851,13 +852,14 @@ internal static class EventAlertChecks
         await ReportTargets(selected, null);
         dockerOptions.DockerContainerInspectId = new string('f', 64);
         dockerOptions.DockerContainerStatsId = new string('f', 64);
+        dockerOptions.DockerContainerLogsId = new string('f', 64);
         dockerOptions.DockerImageInspectId = "sha256:" + new string('f', 64);
         dockerOptions.DockerTargetNetworkInspectId = new string('f', 64);
         dockerOptions.DockerVolumeInspectName = "private-target-two";
         var changedTarget = DockerMonitor();
         await ReportTargets(changedTarget, false);
         await ReportTargets(changedTarget, true);
-        foreach (var type in new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
+        foreach (var type in new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
         {
             var history = (await HeartbeatStore().ListEventsAsync(10, null, type, null, null, default)).Items;
             TestAssert.Assert(history.Count == 1 && !JsonSerializer.Serialize(history).Contains("private-target") &&
@@ -866,7 +868,7 @@ internal static class EventAlertChecks
                 "Another target changed an incident or exposed the configured path.");
         }
         await ReportTargets(selected, true);
-        foreach (var type in new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
+        foreach (var type in new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
             TestAssert.Assert((await HeartbeatStore().ListEventsAsync(10, null, type, null, null, default)).Items.Count == 2,
                 "The original target did not recover.");
         Console.WriteLine("PASS Docker target isolation, default off, separate baselines and original target recovery.");

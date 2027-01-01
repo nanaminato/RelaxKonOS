@@ -7,14 +7,16 @@ namespace RelaxKonOS.Server.Docker;
 // from an interactive session, enumerate candidates or retain response data.
 internal sealed class DockerResourceProbe
 {
-    private DockerResourceProbe(string path, Func<JsonElement, bool> accepts)
+    private DockerResourceProbe(string path, Func<JsonElement, bool>? accepts)
     {
         Path = path;
-        Accepts = accepts;
+        _accepts = accepts;
     }
 
     internal string Path { get; }
-    internal Func<JsonElement, bool> Accepts { get; }
+    private readonly Func<JsonElement, bool>? _accepts;
+    internal bool ExpectsEmptyLogStream => _accepts == null;
+    internal bool Accepts(JsonElement row) => _accepts?.Invoke(row) == true;
 
     internal static DockerResourceProbe? ContainerInspect(string? id) =>
         !HasFullId(id, "container") ? null : new($"containers/{id}/json", row =>
@@ -28,6 +30,9 @@ internal sealed class DockerResourceProbe
             read.ValueKind == JsonValueKind.String && read.TryGetDateTimeOffset(out var at) && at > DateTimeOffset.UnixEpoch &&
             row.TryGetProperty("cpu_stats", out var cpu) && cpu.ValueKind == JsonValueKind.Object &&
             row.TryGetProperty("memory_stats", out var memory) && memory.ValueKind == JsonValueKind.Object);
+
+    internal static DockerResourceProbe? ContainerLogs(string? id) =>
+        !HasFullId(id, "container") ? null : new($"containers/{id}/logs?stdout=true&stderr=true&follow=false&tail=0", accepts: null);
 
     internal static DockerResourceProbe? ImageInspect(string? id)
     {

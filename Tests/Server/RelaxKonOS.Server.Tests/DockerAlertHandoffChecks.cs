@@ -16,6 +16,7 @@ internal static class DockerAlertHandoffChecks
         foreach (var source in new[] { health.EngineInfo, health.Inventory, health.Ping, health.Version, health.NetworkInspect,
             health.Targeted(EventAlertCatalog.DockerContainerInspectTimeout, "docker.container_inspect_recovered", "container"),
             health.Targeted(EventAlertCatalog.DockerContainerStatsTimeout, "docker.container_stats_recovered", "stats"),
+            health.Targeted(EventAlertCatalog.DockerContainerLogsTimeout, "docker.container_logs_recovered", "logs"),
             health.Targeted(EventAlertCatalog.DockerImageInspectTimeout, "docker.image_inspect_recovered", "image"),
             health.Targeted(EventAlertCatalog.DockerTargetNetworkInspectTimeout, "docker.target_network_inspect_recovered", "target-network"),
             health.Targeted(EventAlertCatalog.DockerVolumeInspectTimeout, "docker.volume_inspect_recovered", "volume") })
@@ -68,17 +69,17 @@ internal static class DockerAlertHandoffChecks
             }
             await worker.WaitForExitAsync().WaitAsync(Budget);
             TestAssert.Assert(worker.ExitCode == 0, "Second observer failed.");
-            Console.WriteLine("PASS two processes, ten Docker API sources, two outages and recoveries each, no duplicates.");
+            Console.WriteLine("PASS two processes, eleven Docker API sources, two outages and recoveries each, no duplicates.");
         }
         finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
 
         async Task VerifyProjectionAsync(int cycle, OperationalAlertStatus expected)
         {
             var alerts = (await store.ListAlertsAsync(20, null, null, null, default)).Items;
-            TestAssert.Assert(alerts.Count == 10, "Missing or duplicate Docker API alert.");
+            TestAssert.Assert(alerts.Count == 11, "Missing or duplicate Docker API alert.");
             foreach (var type in new[] { "docker.api_timeout", "docker.inventory_timeout",
                          "docker.ping_timeout", "docker.version_timeout", "docker.network_inspect_timeout",
-                         "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
+                         "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
             {
                 var alert = alerts.Single(row => row.Type == type);
                 var events = (await store.ListEventsAsync(10, null, type, null, null, default)).Items;

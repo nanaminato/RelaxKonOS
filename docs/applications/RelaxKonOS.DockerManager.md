@@ -448,21 +448,24 @@ Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查
 - **Linux init 识别**：控制路径先确认 systemd 运行时存在；没有 systemd 时依次使用固定的 OpenRC、`/etc/init.d/docker` 或 SysV `service docker` 入口。Docker 首次安装仍仅支持文档列出的 Ubuntu + systemd 路径，但已运行的原生 Docker 引擎不应因 init 系统不同而被误报为平台不支持。
 - Linux 系统版的原生资源授权读取引擎信息时，会将已核实本机进程的超时和后续成功交给[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。已有成功基线时，15 秒的读取超时产生 `docker.api_timeout`，与服务停机分别计算。调用方取消、没有套接字权限和远程上下文不产生该告警。默认没有后台连接。管理员可设置 `EventAlerts__DockerApiProbeEnabled=true` 并重启对应服务，连续两次确认服务运行后按现有权限探测本机引擎信息。仅启用该项时，探测与授权读取共用引擎信息检查点，不读取资源清单。若第三方恰在最后检查与连接之间停机且保留激活套接字，仍有触发 systemd 激活的风险。
 - Linux 系统版在相同授权范围内独立记录 `docker.inventory_timeout`。容器、镜像、网络或卷列表的单次读取超过 15 秒时，即使引擎信息仍可用，也会在已有完整清单基线的前提下报告清单超时。只有超时确认后发起的完整四类资源读取才能自动解除。引擎信息和清单均不会因其他并发请求先成功而漏报超时。引擎信息和清单读取先核对 HTTP 状态。错误状态不会因正文停滞被判为超时，成功响应的正文与响应头共用读取期限。HTTP 200 仍需检查观察结果，不完整时不能推断资源已移除。
-- 管理员可在 Linux 系统版另行设置 `EventAlerts__DockerInventoryProbeEnabled=true` 并重启对应服务，以便无人登录时检查四类资源列表。默认关闭。十种后台探测均可由 `relaxkonos-docker-watch.service` 在 Core 停止后独立执行，修改共用服务环境文件后应重启两者。该项使用执行账户现有本机套接字权限，同一连接前后核对引擎身份。只汇报健康结果，与交互观察共用清单告警。两次身份读取不用于判断 `docker.api_timeout` 是否恢复。启用前请评估完整清单的开销和上述套接字激活风险。见[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。
+- 管理员可在 Linux 系统版另行设置 `EventAlerts__DockerInventoryProbeEnabled=true` 并重启对应服务，以便无人登录时检查四类资源列表。默认关闭。十一种后台探测均可由 `relaxkonos-docker-watch.service` 在 Core 停止后独立执行，修改共用服务环境文件后应重启两者。该项使用执行账户现有本机套接字权限，同一连接前后核对引擎身份。只汇报健康结果，与交互观察共用清单告警。两次身份读取不用于判断 `docker.api_timeout` 是否恢复。启用前请评估完整清单的开销和上述套接字激活风险。见[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。
 - 可单独设置 `EventAlerts__DockerVersionProbeEnabled=true` 监测本机引擎版本请求，默认关闭。Core 和独立监测服务均可执行。版本请求有成功基线后超时产生 `docker.version_timeout`，只有后续有效的版本响应可自动解除。检查不调用 Docker CLI，不记录版本内容，不改变引擎配置。
 - 本机存活检查由 `EventAlerts__DockerPingProbeEnabled=true` 启用，默认关闭。请求为不带版本前缀的 `HEAD /_ping`，只检查响应头，不查询清单。已建立成功基线、进程身份可核实时，15 秒内未收到响应头产生 `docker.ping_timeout`。同一检查再次成功可自动解除。此检查独立运行，不代表某次 Git 构建能够连接或完成。
 - 网络详情另有独立检查开关 `EventAlerts__DockerNetworkInspectProbeEnabled=true`，默认关闭。它只读取本机内置 `none` 网络详情，使用同样的服务身份、15 秒期限与进程核验。已有成功基线后读取超时产生 `docker.network_inspect_timeout`。列表成功不会解除这条告警。内置网络详情恢复不代表全部资源可用。
 <a id="docker-target-probes"></a>
 
-Linux 系统版支持五项独立的本机目标检查，默认均不设置。管理员在共用服务环境文件中指定每项的单个目标后，重启 Core 与 `relaxkonos-docker-watch.service`。只对已明确选定的目标发出固定 GET，无需为此开启资源列表检查。
+Linux 系统版支持六项独立的本机目标检查，默认均不设置。管理员在共用服务环境文件中指定每项的单个目标后，重启 Core 与 `relaxkonos-docker-watch.service`。只对已明确选定的目标发出固定 GET，无需为此开启资源列表检查。
 
 | 设置 | 读取范围 | 成功条件 |
 | --- | --- | --- |
 | `EventAlerts__DockerContainerInspectId` | 容器详情 | 完整 ID 一致，状态非空 |
 | `EventAlerts__DockerContainerStatsId` | 一次容器统计，`stream=false&one-shot=true` | 完整 ID 一致，含有效采样时间、CPU 和内存统计对象 |
+| `EventAlerts__DockerContainerLogsId` | `GET /v1.47/containers/{id}/logs?stdout=true&stderr=true&follow=false&tail=0` | HTTP 200，Docker raw-stream 或 multiplexed-stream，无内容编码，正常结束且正文为空 |
 | `EventAlerts__DockerImageInspectId` | 本机镜像详情 `GET /v1.47/images/{id}/json` | 返回同一完整镜像 ID、非负整数大小和类型为 layers 的 RootFS |
 | `EventAlerts__DockerTargetNetworkInspectId` | 本机网络详情 `GET /v1.47/networks/{id}` | 完整 ID 一致、范围为 local，网络名与驱动非空且无控制字符，若返回 Containers 则须为对象 |
 | `EventAlerts__DockerVolumeInspectName` | 命名卷详情 | 名称一致，驱动及范围均为 local |
+
+日志接口只请求零行，不跟随输出。声明非空正文时直接放弃，无预告长度时最多检查首个字节，收到任何正文即停止。不会把日志内容、目标或请求路径写入事件。此检查独立于容器详情与统计，其他接口可用不能解除日志接口超时。
 
 镜像目标只接受 `sha256:` 加 64 位小写十六进制的镜像 ID。检查不解析标签，不拉取镜像，也不执行容器。容器和网络目标均须使用 64 位小写十六进制 ID。指定网络检查不接受名称和短 ID，与内置 `none` 检查分别计时和恢复。卷名限 2 至 255 个 ASCII 字母、数字、下划线、点和短线，首字符须为字母或数字。只指定本机 local 卷。检查复用本机身份核验、单次 15 秒期限及跨进程互斥。容器和镜像详情响应可能包含敏感环境信息，监测只向事件中心提交健康结果。调用方取消、目标消失、拒绝访问或身份不符都不能解除告警。改变目标会重新建立基线，卷按名称区分。移除设置后需重启两进程停用对应检查。
 

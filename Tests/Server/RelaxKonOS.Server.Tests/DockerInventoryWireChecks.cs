@@ -68,6 +68,7 @@ internal static class DockerInventoryWireChecks
         {
             DockerResourceProbe.ContainerInspect(targetId)!,
             DockerResourceProbe.ContainerStats(targetId)!,
+            DockerResourceProbe.ContainerLogs(targetId)!,
             inspect,
             networkProbe,
             DockerResourceProbe.VolumeInspect("probe-vol")!
@@ -79,6 +80,8 @@ internal static class DockerInventoryWireChecks
         }
         foreach (var invalid in new[] { "short", targetId.ToUpperInvariant(), targetId + "/", " " })
         {
+            try { DockerResourceProbe.ContainerLogs(invalid); throw new Exception("Unsafe log ID."); }
+            catch (InvalidOperationException) { }
             try { DockerResourceProbe.ContainerStats(invalid); throw new Exception("Unsafe probe ID."); }
             catch (InvalidOperationException) { }
         }
@@ -121,6 +124,25 @@ internal static class DockerInventoryWireChecks
                 if (mode == "stall")
                 {
                     await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                    return;
+                }
+                if (path == $"/v1.47/containers/{targetId}/logs?stdout=true&stderr=true&follow=false&tail=0")
+                {
+                    if (mode == "redirect") { context.Response.Redirect("/unexpected"); return; }
+                    context.Response.ContentType = mode switch
+                    {
+                        "wrong" => "application/json",
+                        "raw" => "application/vnd.docker.raw-stream",
+                        _ => "application/vnd.docker.multiplexed-stream"
+                    };
+                    if (mode == "empty") { context.Response.ContentLength = 1; await context.Response.WriteAsync("x"); }
+                    if (mode == "encoded") context.Response.Headers.ContentEncoding = "gzip";
+                    if (mode is "chunked" or "nonempty" or "body-stall")
+                    {
+                        await context.Response.Body.FlushAsync();
+                        if (mode == "nonempty") await context.Response.WriteAsync("x");
+                        if (mode == "body-stall") await Task.Delay(Timeout.Infinite, context.RequestAborted);
+                    }
                     return;
                 }
                 var id = mode == "wrong" ? new string('a', 64) : targetId;
@@ -274,6 +296,34 @@ internal static class DockerInventoryWireChecks
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         }
         Console.WriteLine("PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.");
+        var logs = DockerResourceProbe.ContainerLogs(targetId)!;
+        TestAssert.Assert(logs.Path == $"containers/{targetId}/logs?stdout=true&stderr=true&follow=false&tail=0",
+            "Log health checks must never follow or request any lines.");
+        foreach (var scenario in new[] { "raw", "chunked", "redirect", "encoded", "nonempty", "body-stall" })
+        {
+            mode = scenario;
+            calls.Clear();
+            using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect, localProbe: true);
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try
+            {
+                var result = await reader.CheckResourceAsync(logs, deadline.Token);
+                TestAssert.Assert(scenario != "body-stall" &&
+                    result == (scenario is "raw" or "chunked" ? true : (bool?)null), "Invalid empty log response.");
+            }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && scenario == "body-stall") { }
+            TestAssert.Assert(calls.SequenceEqual(["GET /v1.47/" + logs.Path]), "Log probe followed a redirect or read another resource.");
+        }
+        Console.WriteLine("PASS Docker zero-line log probe, finite streams only, unexpected bytes refused, cancellation propagated.");
+        mode = "body-stall";
+        calls.Clear();
+        using (var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect, localProbe: true))
+        using (var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(24)))
+        {
+            TestAssert.Assert(await reader.CheckResourceAsync(logs, deadline.Token) == false &&
+                calls.SequenceEqual(["GET /v1.47/" + logs.Path]), "A stalled log body must time out after valid headers.");
+        }
+        Console.WriteLine("PASS Docker zero-line log probe timed out on unfinished body after successful headers.");
         var before = connections;
         TestAssert.Assert((await Read("disconnect")) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 } &&
             connections == before + 1 && calls.Count == 1, "Connection replaced during inventory");

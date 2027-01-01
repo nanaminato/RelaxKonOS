@@ -25,6 +25,7 @@ public sealed class EventAlertsOptions
     public bool DockerNetworkInspectProbeEnabled { get; set; }
     public string? DockerContainerInspectId { get; set; }
     public string? DockerContainerStatsId { get; set; }
+    public string? DockerContainerLogsId { get; set; }
     public string? DockerImageInspectId { get; set; }
     public string? DockerTargetNetworkInspectId { get; set; }
     public string? DockerVolumeInspectName { get; set; }
@@ -35,6 +36,7 @@ public sealed class EventAlertsOptions
     {
         _ = DockerResourceProbe.ContainerInspect(DockerContainerInspectId);
         _ = DockerResourceProbe.ContainerStats(DockerContainerStatsId);
+        _ = DockerResourceProbe.ContainerLogs(DockerContainerLogsId);
         _ = DockerResourceProbe.ImageInspect(DockerImageInspectId);
         _ = DockerResourceProbe.TargetNetworkInspect(DockerTargetNetworkInspectId);
         _ = DockerResourceProbe.VolumeInspect(DockerVolumeInspectName);

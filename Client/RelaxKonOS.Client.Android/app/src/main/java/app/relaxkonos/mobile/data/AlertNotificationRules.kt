@@ -11,7 +11,7 @@ object AlertNotificationCategories {
         "certificate.renewal_failed", "certificate.renewal_exhausted", "certificate.expiring_soon" ->
             AlertNotificationCategory.Certificates
         "docker.engine_unavailable", "docker.api_timeout", "docker.inventory_timeout", "docker.ping_timeout", "docker.version_timeout", "docker.network_inspect_timeout",
-        "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout", "tunnel.disconnected", "event-center.source_degraded" ->
+        "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout", "tunnel.disconnected", "event-center.source_degraded" ->
             AlertNotificationCategory.Infrastructure
         "guardian.agent_unavailable", "guardian.workload_failed", "guardian.server_restart_failed" ->
             AlertNotificationCategory.Guardian
