@@ -294,6 +294,7 @@ internal static class OfficialRoappChecks
         using var catalog = new ComponentCatalogSourceStore(Path.Combine(root, "catalog-trust"), "test-desktop");
         var journal = new FileDeploymentJournal(Path.Combine(root, "deployment-journal"));
         var browserData = DispatchProxy.Create<IBrowserData, OfficialBrowserDataFixture>();
+        EventAlertsAuthFixture? workspaceAuth = null;
         EventAlertsAuthFixture? browserAuth = null;
         DatabasePackageAuthFixture? databaseAuth = null;
         try
@@ -435,11 +436,11 @@ internal static class OfficialRoappChecks
                     "The official alert package must declare separate read permissions for alerts and the logs timeline.");
             if (isDocker)
             {
-                Check(candidate.Manifest.RequestedPermissions is [AppPermissions.ServerDockerRead, AppPermissions.ServerDockerManage, AppPermissions.ServerComponentsRead]
+                Check(candidate.Manifest.RequestedPermissions is [AppPermissions.ServerDockerRead, AppPermissions.ServerDockerManage, AppPermissions.ServerComponentsRead, AppPermissions.ServerFilesRead]
                     && candidate.Manifest.ServerRequirements?.RequiredCapabilities is ["server.docker"]
                     && candidate.Manifest.Dependencies?.Required is
                         [{ Package: { Kind: DeploymentPackageKind.ServerModule, Id: "relaxkonos.docker" }, Capability: "server.docker" }],
-                    "Docker review exposes the required server module, capability and all three permissions.");
+                    "Docker review exposes the required server module, capability and all four permissions.");
                 await RejectAsync(() => installer.InstallAsync(candidate), "Docker without joint deployment");
             }
             if (isRegistry)
@@ -1195,7 +1196,25 @@ internal static class OfficialRoappChecks
                         Check(workspace.Title == title, "The installed Browser title should follow the host language.");
                     }
                 }
-                windows.Close(workspace);
+                if (workspaceAuth is not null)
+                {
+                    workspaceAuth.State = AuthSessionState.Unauthenticated;
+                    workspaceAuth.NotifyStateChanged();
+                    Dispatcher.UIThread.RunJobs();
+                    if (isWebServers)
+                    {
+                        var model = ((Control)workspace.View.Content!).DataContext!;
+                        Check(model.GetType().GetProperty("IsConnected")!.GetValue(model) is false
+                            && model.GetType().GetProperty("SelectedServer")!.GetValue(model) is null,
+                            "Installed Web Servers retained its connection after logout.");
+                        windows.Close(workspace);
+                    }
+                    else Check(!windows.Windows.Contains(workspace), "Installed management window remained open after logout.");
+                    Console.WriteLine($"Installed {applicationId} invalidated on logout.");
+                    workspaceAuth.State = AuthSessionState.Authenticated;
+                    workspaceAuth.NotifyStateChanged();
+                }
+                else windows.Close(workspace);
                 if (isTerminal)
                 {
                     var installed = workspace.View.Content!.GetType().Assembly;
@@ -1223,6 +1242,9 @@ internal static class OfficialRoappChecks
                         "The signed-in package must open its workspace and read settings through the SDK.");
                     var browserContext = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(
                         browserWindow.View.Content!.GetType().Assembly)!;
+                    var commands = typeof(CommunityToolkit.Mvvm.Input.IRelayCommand).Assembly;
+                    Check(ReferenceEquals(browserContext.LoadFromAssemblyName(commands.GetName()), commands),
+                        "Installed Browser must use host command types for managed windows.");
                     var webView = browserContext.LoadFromAssemblyName(new System.Reflection.AssemblyName("Avalonia.Controls.WebView"));
                     Check(System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(webView) == browserContext,
                         "The installed Browser must load its own WebView assembly.");
@@ -1369,7 +1391,12 @@ internal static class OfficialRoappChecks
                         }
                         finally { host.Close(); }
                     }
-                    windows.Close(browserWindow);
+                    browserAuth.State = AuthSessionState.Unauthenticated;
+                    browserAuth.NotifyStateChanged();
+                    for (var attempt = 0; attempt < 50 && windows.Windows.Contains(browserWindow); attempt++)
+                        await Task.Delay(20);
+                    Check(!windows.Windows.Contains(browserWindow), "Browser remained visible after logout.");
+                    Console.WriteLine("Installed Browser closed on session invalidation.");
                 }
             }
 
@@ -1639,15 +1666,16 @@ internal static class OfficialRoappChecks
             var windows = new WindowManager();
             var apps = new ApplicationManager(windows, services);
             var permissions = new RoappCatalogChecks.Permissions();
-            var auth = isApplicationDeployments || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
+            var auth = isDocker || isApplicationDeployments || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
                 : isGuardian ? DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>()
                 : isDatabase ? DispatchProxy.Create<IAuthSession, DatabasePackageAuthFixture>()
                 : isTailscale ? DispatchProxy.Create<IAuthSession, TailscaleScopeAuthFixture>() : isProxyServer || isProxyManager
                 ? DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>()
                 : DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+            if (isDocker || isGuardian || isCertificates || isWebServers) workspaceAuth = (EventAlertsAuthFixture)(object)auth;
             if (auth is DesktopDistributionAuth serverAuth)
                 serverAuth.Server = new ServerDescriptorDto(HostPlatformKind.Linux,
-                    [isWebServers ? ServerCapabilities.WebServer : isTunnels ? ServerCapabilities.Tunnels : isGit ? ServerCapabilities.Git : isCertificates ? ServerCapabilities.Certificates : ServerCapabilities.ApplicationDeployments]);
+                    [isDocker ? ServerCapabilities.Docker : isWebServers ? ServerCapabilities.WebServer : isTunnels ? ServerCapabilities.Tunnels : isGit ? ServerCapabilities.Git : isCertificates ? ServerCapabilities.Certificates : ServerCapabilities.ApplicationDeployments]);
             if (isDatabase)
             {
                 databaseAuth = (DatabasePackageAuthFixture)(object)auth;

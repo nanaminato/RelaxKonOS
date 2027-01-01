@@ -98,6 +98,20 @@ internal static partial class NginxNativeChecks
             async Task<string> ListAsync() =>
                 ((Ok<Observation<WebServerInstanceItem>>)await api.ListAsync(principal, default)).Value!.Items.Single().InstanceRef;
             var reference = await ListAsync();
+            catalog.During = _ => throw new IOException("inventory unavailable");
+            TestAssert.Assert(await api.ListAsync(principal, default, reference) is StatusCodeHttpResult { StatusCode: 503 }
+                && await api.SitesAsync(reference, principal, default) is StatusCodeHttpResult { StatusCode: 503 },
+                "Incomplete Nginx evidence must not imply deletion.");
+            catalog.During = _ => { member = false; throw new IOException("revoked"); };
+            TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult,
+                "Late revocation must precede even an unavailable or missing instance response.");
+            member = true;
+            var lastSample = catalog.Calls + 3;
+            catalog.During = call => { if (call == lastSample) throw new IOException("lost inventory after graph read"); };
+            TestAssert.Assert(await api.SitesAsync(reference, principal, default) is StatusCodeHttpResult { StatusCode: 503 },
+                "Inventory outage after graph inspection must not imply a confirmed conflict.");
+            catalog.During = null;
+            Console.WriteLine("PASS Nginx missing evidence before and after graph read, late membership revocation and 503 semantics.");
             var scope = await scopes.CreateAsync(principal, ObservationPolicy.Nginx, default)
                 ?? throw new InvalidOperationException("No observation grant.");
             var installed = new NginxHostCatalog([new(executable, config, root.FullName, entry, null, [], true)]);

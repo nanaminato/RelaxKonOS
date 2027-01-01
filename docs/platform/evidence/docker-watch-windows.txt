@@ -1,0 +1,64 @@
+2027-01-01 Windows 本机，8672536f5 加工作区改动。PowerShell，从仓库根目录执行。
+独立监测使用现有 RelaxKonOSTunnelWatch，无新增监听端口或 Docker 管理命令。
+实机只读查询
+Get-CimInstance Win32_Service -Filter "Name='docker' OR Name='com.docker.service' OR Name='RelaxKonOSTunnelWatch'"
+按服务名汇总
+docker installed=False running=False
+com.docker.service installed=True running=False
+RelaxKonOSTunnelWatch installed=False running=False
+
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+16 warnings, 0 errors
+SHA256
+86c823a3d0d69b3ee9acd737447be99c9500ef96a069d5a2fa308e50dc5e50e7  Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.dll
+5271a38b09489abd4b26e87669dd396e6737dc0988b6adb9540a59ef17a34b4a  Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.dll
+
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --event-alerts-only
+exit 0, selected output
+PASS Docker standby SQLite contention returned in 1095 ms.
+PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS Docker Helper success past cancellation discarded, next sample accepted.
+PASS Docker service baseline, unknown observations, retry cap, restart and recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Docker inventory timeout has an independent baseline and recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.
+PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker ping opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, eleven Docker API sources, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --docker-resources-only
+exit 0, selected output
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+& ./Tests/Deployment/WindowsServicePayloadChecks.ps1
+exit 0, selected output
+PASS: 176 Windows deployment payload checks. No live services changed.
+
+python -X utf8 Tests/Deployment/windows_purge_checks.py
+exit 0, selected output
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS Windows PowerShell tailscale.operations missing and pending blocked purge only, settled approved
+PASS Windows PowerShell tailscale.login missing and pending blocked purge only, settled approved
+PASS Docker and firewall require ordinary tables for purge, retention unaffected
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+
+WindowsTunnelWatchActivation.ps1 新增 -ExerciseDockerWatch，PowerShell AST 解析错误数为 0，未执行安装。
+隔离的 Windows 宿主锁与服务注册测试不启动 SCM，真实私有管道指向测试进程，只证明拒绝代理。
+双进程十一来源测试使用可控输入，未连接生产引擎。未向 Docker Desktop、外部主机或用户容器发请求。
+
+待验 WindowsSystem
+在空白管理员测试机执行两版整包升级、回滚和仅启用 Docker 的配置检查，验证无隧道密钥。
+单独在已授权两个服务身份读原生管道的测试主机验收，核对配置指定目标、管道 PID 和创建时间。
+以成功请求建立各自基线。停 Core 并使单个目标读取超时，核对该来源告警及其他来源无变化。
+重启独立服务，确认未重复。恢复 Core 与目标，确认同源恢复一次。撤销管道访问或替换为代理时不得记为恢复。
+WindowsUser 与 LinuxUser 不部署该系统服务，需验用户版负向边界。LinuxSystem 未复跑真实 systemd。

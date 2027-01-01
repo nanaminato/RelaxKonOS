@@ -8,9 +8,10 @@ namespace RelaxKonOS.App.Browser.ViewModels;
 /// <summary>Each dialog owns its draft and reports only a confirmed save to the browser.</summary>
 public sealed partial class BrowserSettingsViewModel(
     IBrowserData client, ISystemLanguage? language, string homePage, bool? historyEnabled, Func<Task> refreshBookmarks,
-    Action<BrowserSettingsDto> apply, Action<bool> close) : BrowserLocalizedObject(language)
+    Action<BrowserSettingsDto> apply, Action<bool> close, Func<bool> canManage, CancellationToken closed) : BrowserLocalizedObject(language)
 {
     [ObservableProperty] private string _homePageText = homePage;
+    private readonly bool? _initialHistory = historyEnabled;
     [ObservableProperty] private bool? _recordHistory = historyEnabled;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasMessage))] private BrowserLabel _message;
     public bool HasMessage => Message.Resolve().Length != 0;
@@ -25,21 +26,44 @@ public sealed partial class BrowserSettingsViewModel(
 
     private bool CanCancel() => !IsSaving;
 
+    public CancellationToken Closed => closed;
+
+    public bool CheckControl()
+    {
+        if (!closed.IsCancellationRequested && canManage()) return true;
+        Message = default;
+        ErrorText = Text.Ref("browser.settings.control_required");
+        return false;
+    }
+
+    // A native picker can outlive its owner, and opening the selected stream is asynchronous too.
+    public async Task<bool> WriteBackupAsync(BrowserBackup backup, Func<Task<Stream>> open)
+    {
+        if (!CheckControl()) return false;
+        await using var stream = await open();
+        if (!CheckControl()) return false;
+        if (stream.CanSeek) stream.SetLength(0);
+        await stream.WriteAsync(backup.Data, closed);
+        return CheckControl();
+    }
+
     public async Task TransferAsync(Func<BrowserBackup, Task<bool>>? save, Func<Task<BrowserBackup?>>? open)
     {
-        if (IsSaving) return;
+        if (IsSaving || !CheckControl()) return;
         IsSaving = true;
         ErrorText = Message = default;
         try
         {
             if (save is not null)
             {
-                var file = await client.BackupBookmarksAsync();
-                if (await save(file)) Message = Text.Ref("browser.settings.exported");
+                var file = await client.BackupBookmarksAsync(closed);
+                if (CheckControl() && await save(file) && CheckControl()) Message = Text.Ref("browser.settings.exported");
             }
             else if (open is not null && await open() is { } file)
             {
-                var result = await client.RestoreBookmarksAsync(file);
+                if (!CheckControl()) return;
+                var result = await client.RestoreBookmarksAsync(file, closed);
+                if (!CheckControl()) return;
                 Message = Text.Ref("browser.settings.restored", result.Added, result.Preserved);
                 await refreshBookmarks();
             }
@@ -47,6 +71,7 @@ public sealed partial class BrowserSettingsViewModel(
         catch (OperationCanceledException) { }
         catch (Exception)
         {
+            if (!CheckControl()) return;
             ErrorText = Text.Ref(HasMessage ? "browser.settings.refresh_failed" : "browser.settings.transfer_failed");
         }
         finally { IsSaving = false; }
@@ -61,7 +86,7 @@ public sealed partial class BrowserSettingsViewModel(
     [RelayCommand]
     private async Task SaveAsync()
     {
-        if (IsSaving) return;
+        if (IsSaving || !CheckControl()) return;
         if (!Uri.TryCreate(HomePageText, UriKind.Absolute, out var address)
             || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
         {
@@ -75,15 +100,18 @@ public sealed partial class BrowserSettingsViewModel(
         try
         {
             // The system Settings app owns the link target. Preserve its latest value.
-            var current = await client.GetSettingsAsync();
+            var current = await client.GetSettingsAsync(closed);
+            if (!CheckControl()) return;
             saved = await client.SaveSettingsAsync(current with
             {
                 HomePage = address.AbsoluteUri,
-                HistoryEnabled = RecordHistory == historyEnabled ? current.HistoryEnabled : RecordHistory ?? current.HistoryEnabled
-            });
+                HistoryEnabled = RecordHistory == _initialHistory ? current.HistoryEnabled : RecordHistory ?? current.HistoryEnabled
+            }, closed);
+            if (!CheckControl()) return;
         }
         catch (Exception ex)
         {
+            if (!CheckControl()) return;
             ErrorText = Text.Ref("browser.settings.save_failed", ex.Message);
             return;
         }

@@ -257,7 +257,7 @@ internal static class RecordUninstallHandoffChecks
             if (!Current() || grant.Count != 2 || history != (grant is HistoryUninstallAuthorization)) return;
             // Prevent the one-time approval from appearing on the operator's screen.
             var window = new Window { Width = 610, Height = 472, ShowInTaskbar = false, ShowActivated = false, Opacity = 0 };
-            var view = new BrowserAuthorizationView(grant, () => window.Close()) { DataContext = model };
+            var view = new BrowserAuthorizationView(grant, () => window.Close(), () => true) { DataContext = model };
             window.Content = view;
             window.Show();
             try

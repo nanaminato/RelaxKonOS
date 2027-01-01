@@ -1,4 +1,7 @@
 using RelaxKonOS.ServerModule.Docker.Contracts;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.UserExecution;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
@@ -264,30 +267,65 @@ internal static class DockerResourceChecks
         var missing = Path.Combine(Path.GetTempPath(), $"missing-docker-{Guid.NewGuid():N}.exe");
         var engine = new DockerCliEngineService(new DockerCliEngineOptions { ExecutablePath = missing }, new DisabledDockerProxyResolver(), NullLogger<DockerCliEngineService>.Instance);
         var builder = WebApplication.CreateBuilder(); builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var users = new InMemoryUserRepository();
+        var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
+        var workspace = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        var login = Guid.NewGuid();
+        builder.Services.AddSingleton<IUserRepository>(users);
+        builder.Services.AddSingleton<SessionValidityService>();
+        builder.Services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(user.Id));
+        builder.Services.AddScoped<ObservationScopeFactory>();
+        builder.Services.AddScoped(DockerEndpointReader.Local);
         builder.Services.AddSingleton<IDockerEngineService>(engine);
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         builder.Services.AddSingleton<IDockerImageMirrorResolver>(new DockerImageMirrorResolver(new InMemoryImageMirrorRepository()));
         builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException("Resource-only fixture"));
         builder.Services.AddSingleton<IDockerComposeService>(_ => throw new NotSupportedException("Resource-only fixture"));
         builder.Services.AddSingleton<DockerStackOperationCoordinator>(_ => throw new NotSupportedException("Resource-only fixture"));
-        builder.Services.AddAuthentication(); builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        builder.Services.AddAuthentication("test").AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { }); builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         await using var app = builder.Build(); app.UseRouting();
-        app.Use((context, next) => { context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.Empty.ToString()), new Claim(ClaimTypes.Role, "controller")], "Fixture")); return next(context); });
+        app.Use((context, next) =>
+        {
+            context.User = new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim("sub", user.Id.ToString()), new Claim("role", "controller"),
+                new Claim("workspace_id", workspace.ToString()), new Claim("device_id", device.ToString()),
+                new Claim("security_version", "1"), new Claim("sid", login.ToString()),
+                new Claim("amr", "system"), new Claim("auth_time", "1")], "Fixture"));
+            return next(context);
+        });
         app.UseAuthorization(); app.MapDockerEndpoints(); await app.StartAsync();
         try
         {
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var client = new HttpClient { BaseAddress = new Uri(address) };
-            foreach (var path in new[] { "containers", "images", "networks", "volumes", "containers/abc123/stats" })
+            foreach (var path in new[] { "containers", "images", "networks", "volumes" })
             {
-                using var response = await client.GetAsync("/api/v1.0/docker/" + path);
+                using var retired = await client.GetAsync("/api/v1.0/docker/" + path);
+                TestAssert.Assert(retired.StatusCode == HttpStatusCode.NotFound, "Retired Docker list exposed: " + path);
+            }
+            var statsPath = "containers/" + new string('a', 64) + "/stats";
+            {
+                using var response = await client.GetAsync("/api/v1.0/docker/" + statsPath);
                 TestAssert.Assert(response.StatusCode == HttpStatusCode.ServiceUnavailable && (await response.Content.ReadAsStringAsync()).Contains("docker.not_installed"),
                     "Failed resource reads must return 503, never a successful empty collection.");
             }
+            using var status = await client.GetAsync(DockerApiRoutes.Status);
+            TestAssert.Assert(status.IsSuccessStatusCode && status.Headers.CacheControl?.NoStore == true &&
+                (await status.Content.ReadFromJsonAsync<DockerStatusDto>())?.IsAvailable == false,
+                "An absent daemon should still present an unavailable status.");
+            user.SecurityVersion++;
+            users.Update(user);
+            foreach (var route in new[] { "status", statsPath, "networks/id", "volumes/name", "containers/id", "containers/id/logs" })
+            {
+                using var denied = await client.GetAsync("/api/v1.0/docker/" + route);
+                TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "Revoked identity retained " + route);
+            }
+            Console.WriteLine("PASS Docker direct status, details, logs and stats reject revoked identity.");
             using var deletedVolume = await client.DeleteAsync("/api/v1.0/docker/volumes/data?confirmed=true");
             using var createdVolume = await client.PostAsJsonAsync("/api/v1.0/docker/volumes", new { name = "demo" });
             TestAssert.Assert(deletedVolume.StatusCode == HttpStatusCode.MethodNotAllowed &&
-                createdVolume.StatusCode == HttpStatusCode.MethodNotAllowed, "Legacy direct volume writes are retired.");
+                createdVolume.StatusCode == HttpStatusCode.NotFound, "Legacy direct volume writes are retired.");
             using var directPull = await client.PostAsJsonAsync("/api/v1.0/docker/images/pull", new { imageReference = "demo" });
             TestAssert.Assert(directPull.StatusCode == HttpStatusCode.NotFound, "Direct image pull must be retired.");
             using var deletedImage = await client.DeleteAsync("/api/v1.0/docker/images/" + Uri.EscapeDataString(imageId));

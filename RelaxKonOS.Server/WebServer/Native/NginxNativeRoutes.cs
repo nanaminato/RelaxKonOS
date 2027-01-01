@@ -18,8 +18,6 @@ internal static class NginxNativeRoutes
             });
         group.MapGet(WebServerApiRoutes.CollectionPattern,
             ([FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct));
-        group.MapPost(WebServerApiRoutes.DiscoverPattern,
-            ([FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct));
         group.MapGet(WebServerApiRoutes.ByIdPattern,
             (string id, [FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct, id));
         group.MapGet(WebServerApiRoutes.SitesPattern,

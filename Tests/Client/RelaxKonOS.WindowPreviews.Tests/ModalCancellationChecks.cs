@@ -1114,7 +1114,7 @@ internal static class ModalCancellationChecks
             {
                 settings = dialog;
                 return new RelaxKonOS.App.Browser.Views.BrowserSettingsView
-                    { DataContext = model.CreateSettingsEditor(dialog.Close) };
+                    { DataContext = model.CreateSettingsEditor(dialog.Close, () => true, default) };
             });
             Dispatcher.UIThread.RunJobs();
             var field = ((Control)settings!.Window!.View.Content!).FindControl<TextBox>("HomePageBox")!;

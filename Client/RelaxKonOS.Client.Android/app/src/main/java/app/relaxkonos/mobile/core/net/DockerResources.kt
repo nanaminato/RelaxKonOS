@@ -136,7 +136,11 @@ data class DockerResourceTarget(val kind: DockerResourceKind, val id: String, va
 object DockerResourceRoutes {
     private const val ROOT = "/api/v1.0/docker"
     fun segment(value: String): String { require(value.isNotBlank() && value.length <= 256 && value.none(Char::isISOControl)); return java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20") }
-    fun resource(kind: DockerResourceKind, id: String) = "$ROOT/${kind.name.lowercase()}/${segment(id)}"
+    fun resource(kind: DockerResourceKind, id: String): String {
+        require(kind == DockerResourceKind.Containers || kind == DockerResourceKind.Networks)
+        require(id.matches(Regex("[0-9a-f]{64}")))
+        return "$ROOT/${kind.name.lowercase()}/$id"
+    }
     fun stats(id: String) = resource(DockerResourceKind.Containers, id) + "/stats"
     const val CREATE_REVIEW = "$ROOT/container-creations/review"
     const val CREATE_APPLY = "$ROOT/container-creations/apply"
@@ -285,7 +289,7 @@ object DockerResourceValidation {
         target.containers.isEmpty() && target.labels.keys.none(::ownedLabel) &&
         target.name !in setOf("bridge", "host", "none", "docker_gwbridge", "ingress")
     fun nativeId(id: String) = id.length == 64 && id.all { it in "0123456789abcdef" }
-    fun identity(expected: String, actual: String) = expected == actual || expected.length >= 3 && expected.all { it in "0123456789abcdefABCDEF" } && actual.all { it in "0123456789abcdefABCDEF" } && actual.startsWith(expected)
+    fun identity(expected: String, actual: String) = expected == actual && expected.matches(Regex("[0-9a-f]{64}"))
 }
 internal object DockerResourceWire {
     fun review(body: String, change: DockerResourceChange, target: DockerContainerDetails): DockerContainerReview {

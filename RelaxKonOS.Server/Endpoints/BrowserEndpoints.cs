@@ -22,6 +22,15 @@ public static class BrowserEndpoints
 
     public static IEndpointRouteBuilder MapBrowserEndpoints(this IEndpointRouteBuilder app)
     {
+        static async ValueTask<object?> ReadCurrent(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+        {
+            var context = invocation.HttpContext;
+            context.Response.Headers.CacheControl = "no-store";
+            var result = await next(invocation);
+            var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
+            return (await authorization.AuthorizeAsync(context.User, null, ReadPolicy)).Succeeded ? result : Results.Forbid();
+        }
+
         app.MapGet(BrowserApiRoutes.Settings, (ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = workspaces.FindByUserId(GetUserId(principal));
@@ -29,7 +38,7 @@ public static class BrowserEndpoints
             try { return Results.Ok(ReadSettings(registry, workspace)); }
             catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         })
-        .RequireAuthorization(ReadPolicy)
+        .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent)
         .WithTags("Browser");
 
         app.MapPut(BrowserApiRoutes.Settings, (BrowserSettingsDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
@@ -48,7 +57,7 @@ public static class BrowserEndpoints
 
         // ── bookmarks ──
 
-        app.MapPost(BrowserApiRoutes.Backup, (HttpContext context, IBrowserRepository repo,
+        app.MapPost(BrowserApiRoutes.Backup, async (HttpContext context, IBrowserRepository repo, IAuthorizationService authorization,
             IUserRepository users, IConfiguration config) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -63,16 +72,19 @@ public static class BrowserEndpoints
                 return Results.Problem(statusCode: 409, title: "InvalidBookmark");
             var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
                 BrowserStateBoundary.BookmarkDomain, scope.HostId, scope.SubjectId, 0, scope.Key, payload));
+            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
+            if (!scope.StillBound(config, users.FindById(id))) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
             return data.Length <= BrowserBackup.MaximumBytes ? Results.Ok(new BrowserBackup(data))
                 : Results.Problem(statusCode: 413, title: "BackupTooLarge");
         }).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
-        app.MapPost(BrowserApiRoutes.Restore, (BrowserBackup request, ClaimsPrincipal principal,
+        app.MapPost(BrowserApiRoutes.Restore, (BrowserBackup request, HttpContext context, IAuthorizationService authorization,
             IBrowserRepository repo, IUserRepository users, IConfiguration config) =>
         {
+            context.Response.Headers.CacheControl = "no-store";
             if (request.Data is not { Length: > 0 and <= BrowserBackup.MaximumBytes })
                 return Results.Problem(statusCode: 400, title: "InvalidBackup");
-            var id = GetUserId(principal);
+            var id = GetUserId(context.User);
             using var scope = BusinessRecovery.Open(config, users.FindById(id));
             if (scope is null) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
             StateRestoreResult<BrowserExportBundle> result;
@@ -88,14 +100,24 @@ public static class BrowserEndpoints
             if (result.Value is not { } payload || !BrowserStateBoundary.ValidBackup(payload))
                 return Results.Problem(statusCode: 400, title: "InvalidBookmark");
             var entries = payload.Bookmarks;
-            var added = repo.MergeBookmarks(id, entries.Select(b => new CreateBookmarkRequest(b.Title, b.Url)).ToArray());
-            return Results.Ok(new BrowserRestoreResult(added, entries.Count - added));
+            var authorized = false;
+            bool MayCommit()
+            {
+                authorized = authorization.AuthorizeAsync(context.User, null, ManagePolicy).GetAwaiter().GetResult().Succeeded;
+                var bound = authorized && scope.StillBound(config, users.FindById(id));
+                context.RequestAborted.ThrowIfCancellationRequested();
+                return bound;
+            }
+            var added = repo.MergeBookmarks(id, entries.Select(b => new CreateBookmarkRequest(b.Title, b.Url)).ToArray(), MayCommit);
+            if (added is not int count)
+                return authorized ? Results.Problem(statusCode: 409, title: "KeyUnavailable") : Results.Forbid();
+            return Results.Ok(new BrowserRestoreResult(count, entries.Count - count));
         }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization(ManagePolicy).WithTags("Browser");
 
         // GET bookmarks — bounded, ordered pages; optional exact URL lookup
         app.MapGet(BrowserApiRoutes.Bookmarks, (int? offset, int? limit, string? url, ClaimsPrincipal principal, IBrowserRepository repo) =>
             Results.Ok(repo.ListBookmarks(GetUserId(principal), offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize, url).Select(b => b.ToDto())))
-           .RequireAuthorization(ReadPolicy)
+           .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent)
            .WithTags("Browser");
 
         // POST bookmarks — 新增（同 URL 则更新 Title）
@@ -188,7 +210,7 @@ public static class BrowserEndpoints
         {
             return Results.Ok(repo.ListHistory(GetUserId(principal), offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize).Select(h => h.ToDto()));
         })
-        .RequireAuthorization(ReadPolicy)
+        .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent)
         .WithTags("Browser");
 
         // POST history — 记录一次访问（同 URL 则 VisitCount++）

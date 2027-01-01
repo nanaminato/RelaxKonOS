@@ -13,7 +13,7 @@ namespace RelaxKonOS.App.WebServers;
 public sealed class WebServerPackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.webservers"),
-        "Web Server Manager", "1.2.2", "🌐", "Manage web servers on the RelaxKonOS Server",
+        "Web Server Manager", "1.2.3", "🌐", "Manage web servers on the RelaxKonOS Server",
         [AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage, AppPermissions.ServerComponentsRead,
             AppPermissions.ServerCertificatesRead, AppPermissions.ServerFilesRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.WebServer]),
@@ -96,11 +96,13 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         workspace.AttachWindowHeader(owner.Window);
         bool CanRead() => !owner.Closed.IsCancellationRequested && connection.IsCurrent
             && context.Permissions.IsGranted(AppPermissions.ServerWebServersRead);
+        bool CanManage() => CanRead() && connection.IsController
+            && context.Permissions.IsGranted(AppPermissions.ServerWebServersManage);
         NativeSitesViewModel? native = null;
         if (context.NativeWebSites is { } createNative)
         {
             native = new NativeSitesViewModel(context.SystemLanguage, CanRead,
-                () => CanRead() && context.Permissions.IsGranted(AppPermissions.ServerWebServersManage),
+                CanManage,
                 createNative(owner), TimeProvider.System);
             workspace.AttachNativeSites(native);
             context.SystemLanguage.LanguageChanged += UpdateLanguage;
@@ -137,7 +139,7 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         timer.Tick += async (_, _) =>
         {
             if (!CanRead()) native?.Clear();
-            else if (!context.Permissions.IsGranted(AppPermissions.ServerWebServersManage) && native?.Editor != null)
+            else if (!CanManage() && native?.Editor != null)
                 native.RefreshLanguage();
             if (refreshing || !connection.IsCurrent) return;
             refreshing = true;

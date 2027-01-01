@@ -23,7 +23,7 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
     public ApplicationManifest Manifest { get; } = new(
         Id: new AppId("relaxkonos.browser"),
         DisplayName: "RemoteBrowser",
-        Version: "1.0.10",
+        Version: "1.0.11",
         IconGlyph: "🌐",
         Description: "Web browser (bookmarks and history are stored on the server)");
 
@@ -35,8 +35,9 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
         BrowserDiagnostics.Record("Browser activation requested.");
         var language = context.SystemLanguage;
         string Label(string key) => BrowserLocalization.Resolve(language, key);
+        var connection = context.ServerConnection;
         var client = context.BrowserData;
-        if (client is null || !context.HasAuthenticatedServer)
+        if (client is null || !context.HasAuthenticatedServer || !connection.IsCurrent)
         {
             var stub = new TextBlock
             {
@@ -59,6 +60,8 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
             bounds: new Rect(60, 50, 1100, 720),
             iconGlyph: Manifest.IconGlyph);
         var window = owner.Window;
+        bool Current() => !owner.Closed.IsCancellationRequested && connection.IsCurrent;
+        bool CanManage() => Current() && connection.IsController;
         var watchdog = new BrowserDiagnostics.UiWatchdog();
         owner.Closed.Register(watchdog.Dispose);
         view.AttachWindowHeader(window);
@@ -125,19 +128,19 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
             view.SetWebViewVisible(false);
             try
             {
-                return await owner.ConfirmAsync(title, message, action) && !owner.Closed.IsCancellationRequested;
+                return CanManage() && await owner.ConfirmAsync(title, message, action) && CanManage();
             }
             finally { view.SetWebViewVisible(window.IsActive && window.IsOnScreen); }
         };
         viewModel.ShowUninstallAuthorizationAsync = async approval =>
         {
-            if (owner.Closed.IsCancellationRequested) return;
+            if (!CanManage()) return;
             view.SetWebViewVisible(false);
             try
             {
                 await owner.ShowDialogAsync<bool>(Label(approval is HistoryUninstallAuthorization
                     ? "browser.uninstall.history_title" : "browser.uninstall.title"), dialog =>
-                    new BrowserAuthorizationView(approval, () => dialog.Close(false)) { DataContext = viewModel },
+                    new BrowserAuthorizationView(approval, () => dialog.Close(false), CanManage) { DataContext = viewModel },
                     new RelaxKonOS.Core.Primitives.Size(500, 468));
             }
             finally { view.SetWebViewVisible(window.IsActive && window.IsOnScreen); }
@@ -151,7 +154,7 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
                 if (window.IsActive) view.FocusBrowserMenu();
                 await owner.ShowDialogAsync<bool>(Label("browser.settings.title"), dialog =>
                 {
-                    var editor = viewModel.CreateSettingsEditor(dialog.Close);
+                    var editor = viewModel.CreateSettingsEditor(dialog.Close, () => !dialog.Result.IsCompleted && CanManage(), owner.Closed);
                     dialog.CanCancelAsync = () => Task.FromResult(!editor.IsSaving);
                     return new BrowserSettingsView { DataContext = editor };
                 }, new RelaxKonOS.Core.Primitives.Size(480, 400));
@@ -165,6 +168,8 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
         {
             if (e.PropertyName == nameof(ManagedWindow.IsActive) || e.PropertyName == nameof(ManagedWindow.State))
                 view.SetWebViewVisible(window.IsActive && window.IsOnScreen);
+            if (e.PropertyName == nameof(ManagedWindow.IsActive) && window.IsActive && window.IsOnScreen && Current())
+                _ = viewModel.RefreshWorkspaceAsync(Current, owner.Closed);
             if (e.PropertyName == nameof(ManagedWindow.State))
                 viewModel.IsFullScreen = window.IsFullScreen;
         };
@@ -180,7 +185,21 @@ public sealed class BrowserPackageApp : IExternalRemoteApplication
         BrowserDiagnostics.Record("Browser managed window opened.");
 
         owner.Closed.Register(view.ClosePlatformBrowser);
-        _ = viewModel.LoadAsync();
+        var invalidation = connection.ObserveInvalidation(() =>
+        {
+            void Close()
+            {
+                if (!owner.Closed.IsCancellationRequested)
+                {
+                    view.ClosePlatformBrowser();
+                    window.CloseCommand.Execute(null);
+                }
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Close();
+            else Dispatcher.UIThread.Post(Close);
+        });
+        owner.Closed.Register(invalidation.Dispose);
+        if (Current()) _ = viewModel.LoadAsync();
         return Task.CompletedTask;
     }
 

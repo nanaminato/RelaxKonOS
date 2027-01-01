@@ -18,6 +18,7 @@ public sealed class EventAlertsOptions
     public Guid? TunnelDefinitionId { get; set; }
     public int TunnelSampleSeconds { get; set; } = 15;
 
+    public bool DockerServiceProbeEnabled { get; set; }
     public bool DockerApiProbeEnabled { get; set; }
     public bool DockerInventoryProbeEnabled { get; set; }
     public bool DockerPingProbeEnabled { get; set; }
@@ -31,6 +32,12 @@ public sealed class EventAlertsOptions
     public string? DockerVolumeInspectName { get; set; }
     public int DockerSampleSeconds { get; set; } = 15;
     public int DockerStoppedSamples { get; set; } = 3;
+
+    internal bool HasDockerProbes => DockerServiceProbeEnabled || DockerApiProbeEnabled || DockerInventoryProbeEnabled || DockerPingProbeEnabled ||
+        DockerVersionProbeEnabled || DockerNetworkInspectProbeEnabled || !string.IsNullOrEmpty(DockerContainerInspectId) ||
+        !string.IsNullOrEmpty(DockerContainerStatsId) || !string.IsNullOrEmpty(DockerContainerLogsId) ||
+        !string.IsNullOrEmpty(DockerImageInspectId) || !string.IsNullOrEmpty(DockerTargetNetworkInspectId) ||
+        !string.IsNullOrEmpty(DockerVolumeInspectName);
 
     public void Validate()
     {

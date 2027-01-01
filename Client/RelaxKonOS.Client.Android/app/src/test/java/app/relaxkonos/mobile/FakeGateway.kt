@@ -166,10 +166,7 @@ class FakeGateway : RelaxKonGateway {
     var onDockerVolumeDetails: (String) -> ApiResult<DockerVolumeDetails> = { error("Unexpected volume details") }
     var onDockerChangeReceipt: (String) -> ApiResult<DockerChangeReceipt> = { error("Unexpected container receipt") }
     var onDockerResourceChange: (DockerResourceChange) -> ApiResult<DockerOperation> = { error("Unexpected resource change") }
-    var onDockerContainers: () -> ApiResult<List<DockerContainer>> = { ApiResult.Transport(null) }
-    var onDockerImages: () -> ApiResult<List<DockerImage>> = { ApiResult.Transport(null) }
-    var onDockerNetworks: () -> ApiResult<List<DockerNetwork>> = { ApiResult.Transport(null) }
-    var onDockerVolumes: () -> ApiResult<List<DockerVolume>> = { ApiResult.Transport(null) }
+    var onDockerCatalog: () -> ApiResult<DockerResourceCatalog> = { ApiResult.Transport(null) }
     override suspend fun dockerContainerDetails(serverUrl: String, accessToken: String, id: String) = onDockerContainerDetails(id)
     override suspend fun dockerContainerStats(serverUrl: String, accessToken: String, id: String) = onDockerContainerStats(id)
     override suspend fun dockerNetworkDetails(serverUrl: String, accessToken: String, id: String) = onDockerNetworkDetails(id)
@@ -211,10 +208,7 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun dockerResolutionApply(serverUrl: String, accessToken: String, review: DockerResolutionReview) = onDockerApplyResolution(review)
     override suspend fun dockerChangeReceipt(serverUrl: String, accessToken: String, action: DockerResourceAction, operationId: String) = onDockerChangeReceipt(operationId)
     override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange) = onDockerResourceChange(change)
-    override suspend fun dockerContainers(serverUrl: String, accessToken: String) = onDockerContainers()
-    override suspend fun dockerImages(serverUrl: String, accessToken: String) = onDockerImages()
-    override suspend fun dockerNetworks(serverUrl: String, accessToken: String) = onDockerNetworks()
-    override suspend fun dockerVolumes(serverUrl: String, accessToken: String) = onDockerVolumes()
+    override suspend fun dockerCatalog(serverUrl: String, accessToken: String) = onDockerCatalog()
     var onStackRequest: (String) -> ApiResult<DockerStackOperation> = { error("Unexpected stack request lookup") }
     override suspend fun dockerStackOperationByRequest(serverUrl: String, accessToken: String, requestKey: String) = onStackRequest(requestKey)
     var onDockerStatus: () -> ApiResult<DockerStatus> = { error("Unexpected Docker status read") }

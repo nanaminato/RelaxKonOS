@@ -23,6 +23,7 @@ internal static class BrowserChecks
     private static RelaxKonOS.AppSDK.ISystemLanguage Language => (RelaxKonOS.AppSDK.ISystemLanguage)RelaxKonOS.Client.App.Services.GetService(typeof(RelaxKonOS.Client.Services.LocalizationService))!;
     public static void Run(Window host, ShellSettings settings, AppearanceService appearance, string output)
     {
+        VerifySessionHandoff();
         VerifyBookmarkUninstall();
         VerifyAddressInput();
         VerifyHistoryGrouping();
@@ -386,7 +387,7 @@ internal static class BrowserChecks
         var approval = new BookmarkUninstallAuthorization("uplan-" + new string('1', 32),
             "bkm-" + new string('a', 64), 5, DateTimeOffset.Now.AddMinutes(1));
         var closed = false;
-        var view = new BrowserAuthorizationView(approval, () => closed = true) { DataContext = model };
+        var view = new BrowserAuthorizationView(approval, () => closed = true, () => true) { DataContext = model };
         host.Width = 500;
         host.Height = 468;
         host.Content = view;
@@ -415,6 +416,11 @@ internal static class BrowserChecks
         Check(revoke.IsEffectivelyVisible && revoke.Bounds.Width > 200, "Revocation remains accessible at low height.");
         revoke.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(closed && string.IsNullOrEmpty(code.Text), "Revocation must close and clear.");
+        closed = false;
+        var revoked = new BrowserAuthorizationView(approval, () => closed = true, () => false) { DataContext = model };
+        revoked.FindControl<CheckBox>("Reveal")!.IsChecked = true;
+        Check(closed && string.IsNullOrEmpty(revoked.FindControl<TextBox>("Code")!.Text),
+            "Revoked session could reveal uninstall authorization.");
     }
 
     private static void VerifyBookmarkUninstall()
@@ -464,7 +470,7 @@ internal static class BrowserChecks
         var disclosed = false;
         model.ShowUninstallAuthorizationAsync = approval =>
         {
-            var dialog = new BrowserAuthorizationView(approval, () => { }) { DataContext = model };
+            var dialog = new BrowserAuthorizationView(approval, () => { }, () => true) { DataContext = model };
             disclosed = Equals(approval, data.LastHistoryApproval) &&
                 dialog.FindControl<SelectableTextBlock>("LinuxOption")!.Text == "--history-authorization" &&
                 dialog.FindControl<SelectableTextBlock>("WindowsOption")!.Text == "-HistoryAuthorization" &&
@@ -540,6 +546,65 @@ internal static class BrowserChecks
         Console.WriteLine("PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.");
     }
 
+    private static void VerifySessionHandoff()
+    {
+        var data = new BrowserFixtureClient();
+        var browser = new BrowserViewModel(data, Language);
+        browser.LoadAsync().GetAwaiter().GetResult();
+        browser.LoadMoreBookmarksCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        browser.AddressText = "unfinished draft";
+        browser.CollectionFilter = "Example";
+        var slow = new TaskCompletionSource<BrowserSettingsDto>();
+        data.SettingsReply = slow.Task;
+        var first = browser.RefreshWorkspaceAsync(() => true, default);
+        data.SettingsReply = null;
+        data.Settings = new BrowserSettingsDto("https://updated.example/", BrowserLinkOpenTarget.HostBrowser, false);
+        data.Bookmarks.RemoveAt(0);
+        data.History.Clear();
+        browser.RefreshWorkspaceAsync(() => true, default).GetAwaiter().GetResult();
+        slow.SetResult(BrowserSettingsDto.Default);
+        Dispatcher.UIThread.RunJobs();
+        first.GetAwaiter().GetResult();
+        Check(browser.Bookmarks.Count == 100 && browser.Bookmarks[0].Id == data.Bookmarks[0].Id &&
+            browser.History.Count == 0 && browser.HomePage?.AbsoluteUri == "https://updated.example/" &&
+            browser.AddressText == "unfinished draft" && browser.CollectionFilter == "Example",
+            "Reactivation lost local state or accepted earlier workspace data.");
+        browser.LoadMoreBookmarksCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(browser.Bookmarks.Count == 149, "Reactivation did not restart the bookmark cursor.");
+        browser.RecordBackgroundVisit(new Uri("https://no-history.example/"));
+        Check(data.Visits == 0, "History remained enabled after a remote settings change.");
+
+        var current = true;
+        using var closed = new CancellationTokenSource();
+        var editor = browser.CreateSettingsEditor(_ => throw new InvalidOperationException(), () => current, closed.Token);
+        var selected = new TaskCompletionSource<BrowserBackup?>();
+        var restore = editor.TransferAsync(null, () => selected.Task);
+        current = false;
+        selected.SetResult(new BrowserBackup([1, 2, 3]));
+        Dispatcher.UIThread.RunJobs();
+        restore.GetAwaiter().GetResult();
+        Check(data.Restores == 0 && editor.HasError && !editor.HasMessage, "Late picker restored after losing control.");
+        current = true;
+        using var target = new MemoryStream([9, 8, 7]);
+        var opened = new TaskCompletionSource<Stream>();
+        var write = editor.WriteBackupAsync(new BrowserBackup([1]), () => opened.Task);
+        current = false;
+        opened.SetResult(target);
+        Dispatcher.UIThread.RunJobs();
+        Check(!write.GetAwaiter().GetResult() && target.ToArray().SequenceEqual(new byte[] { 9, 8, 7 }),
+            "Late stream open truncated the selected file.");
+        current = true;
+        var read = new TaskCompletionSource<BrowserSettingsDto>();
+        data.SettingsReply = read.Task;
+        var save = editor.SaveCommand.ExecuteAsync(null);
+        closed.Cancel();
+        read.SetResult(data.Settings);
+        Dispatcher.UIThread.RunJobs();
+        save.GetAwaiter().GetResult();
+        Check(data.Saves == 0 && !editor.IsSaving, "Closed owner wrote settings.");
+        Console.WriteLine("PASS Browser reactivation, stale refresh, cursor reset, picker handoff, file preservation and owner closure.");
+    }
+
     private static void VerifySettings(Window host, string output, string culture, ThemeKind theme)
     {
         var client = new BrowserFixtureClient(0, 0);
@@ -550,7 +615,7 @@ internal static class BrowserChecks
         client.SettingsReply = null;
         var initial = browser.HomePage;
         bool? result = null;
-        var editor = browser.CreateSettingsEditor(saved => result = saved);
+        var editor = browser.CreateSettingsEditor(saved => result = saved, () => true, default);
         var view = new BrowserSettingsView { DataContext = editor };
         host.Width = 320;
         host.Height = 200;
@@ -577,7 +642,7 @@ internal static class BrowserChecks
         editor.CancelCommand.Execute(null);
         Check(result == false && browser.HomePage == initial, "Cancel discards the draft.");
         result = null;
-        editor = browser.CreateSettingsEditor(saved => result = saved);
+        editor = browser.CreateSettingsEditor(saved => result = saved, () => true, default);
         view.DataContext = editor;
         Dispatcher.UIThread.RunJobs();
         Check(field.Text == initial!.AbsoluteUri && !error.IsVisible, "Reopening starts with the saved home page.");
@@ -607,7 +672,7 @@ internal static class BrowserChecks
             && browser.LinkOpenTarget == BrowserLinkOpenTarget.HostBrowser, "Late initial reads must not roll back saved settings.");
         browser.RecordBackgroundVisit(new Uri("https://private.test/"));
         Check(client.Visits == 0, "Disabled history skips the network call for background tabs.");
-        var transfer = browser.CreateSettingsEditor(_ => { });
+        var transfer = browser.CreateSettingsEditor(_ => { }, () => true, default);
         BrowserBackup? savedFile = null;
         transfer.TransferAsync(file => { savedFile = file; return Task.FromResult(true); }, null).GetAwaiter().GetResult();
         Check(savedFile?.Data.Length == 3 && transfer.HasMessage && !transfer.HasError, "Backup passes encrypted bytes to the picker.");

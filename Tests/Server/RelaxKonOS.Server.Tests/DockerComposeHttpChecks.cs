@@ -5,6 +5,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.UserExecution;
+using System.Security.Claims;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Startup.Modules;
 using Microsoft.AspNetCore.Builder;
@@ -31,9 +34,8 @@ internal static class DockerComposeHttpChecks
         static string Operation(string route) => route.Replace("{operationId}", "{operationId:guid}");
         var reads = new HashSet<string>(StringComparer.Ordinal)
         {
-            DockerApiRoutes.Inventory, DockerApiRoutes.Status, DockerApiRoutes.Containers,
-            DockerApiRoutes.ContainerStats, DockerApiRoutes.Images, DockerApiRoutes.Networks,
-            DockerApiRoutes.Volumes, DockerApiRoutes.Stacks, DockerApiRoutes.StackServices,
+            DockerApiRoutes.Inventory, DockerApiRoutes.Status, DockerApiRoutes.Catalog,
+            DockerApiRoutes.ContainerStats, DockerApiRoutes.Stacks, DockerApiRoutes.StackServices,
             DockerApiRoutes.StackOperations, DockerApiRoutes.StackActiveOperation,
             Operation(DockerApiRoutes.StackOperationById), DockerApiRoutes.StackOperationByRequest
         };
@@ -129,11 +131,30 @@ internal static class DockerComposeHttpChecks
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(leases);
         var engine = DispatchProxy.Create<IDockerEngineService, CatalogUpdateEngine>();
         var engineFixture = (CatalogUpdateEngine)(object)engine;
-        engineFixture.Container = new("fixture-id", "relaxkonos-ca-fixture-db-1", "", "", "running", "", "", "", "",
+        var containerId = new string('a', 64);
+        engineFixture.Container = new(containerId, "relaxkonos-ca-fixture-db-1", "", "", "running", "", "", "", "",
             [], [], [], ["POSTGRES_PASSWORD=managed-fixture-secret"], new Dictionary<string, string>());
         builder.Services.AddSingleton(engine);
-        builder.Services.AddSingleton<ObservationScopeFactory>(_ =>
-            throw new InvalidOperationException("Unauthorized Docker request reached inventory scope resolution."));
+        var users = new InMemoryUserRepository();
+        var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
+        var login = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
+        var device = Guid.NewGuid();
+        var generation = Guid.NewGuid();
+        var grants = 0;
+        var rotate = false;
+        var revokeAt = -1;
+        builder.Services.AddSingleton<IUserRepository>(users);
+        builder.Services.AddSingleton<SessionValidityService>();
+        builder.Services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(user.Id));
+        builder.Services.AddScoped<ObservationScopeFactory>();
+        builder.Services.AddSingleton(new DockerEndpointReader((scope, _, _) =>
+        {
+            grants++;
+            if (rotate) generation = Guid.NewGuid();
+            if (grants == revokeAt) { user.SecurityVersion++; users.Update(user); }
+            return Task.FromResult<DockerReadGrant?>(new(scope, generation, "local", "engine"));
+        }, endpoint => endpoint == "local" ? engine : throw new InvalidOperationException()));
         builder.Services.AddSingleton<IDockerProxyService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
@@ -154,6 +175,16 @@ internal static class DockerComposeHttpChecks
             finally { current.Exited.TrySetResult(); }
         });
         app.UseAuthentication();
+        app.Use((context, next) =>
+        {
+            if (context.User.IsInRole("controller"))
+                context.User = new ClaimsPrincipal(new ClaimsIdentity([
+                    new Claim("sub", user.Id.ToString()), new Claim("role", "controller"),
+                    new Claim("workspace_id", workspace.ToString()), new Claim("device_id", device.ToString()),
+                    new Claim("security_version", "1"), new Claim("sid", login.ToString()),
+                    new Claim("amr", "system"), new Claim("auth_time", "1")], "test"));
+            return next(context);
+        });
         app.UseAuthorization();
         new DockerModule().MapEndpoints(app, ServerModuleContext.Create(app.Configuration, app.Environment, "sqlite"));
         CheckProductionRoutes(app);
@@ -166,7 +197,7 @@ internal static class DockerComposeHttpChecks
                 "An unauthorized Compose request must not admit CLI work.");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
 
-        using (var unscoped = await http.GetAsync("containers", ct))
+        using (var unscoped = await http.GetAsync("inventory/catalog", ct))
             TestAssert.Assert(unscoped.StatusCode == HttpStatusCode.Forbidden, "Unscoped role reached the Docker CLI.");
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "observer");
@@ -220,16 +251,31 @@ internal static class DockerComposeHttpChecks
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
 
-        using (var response = await http.GetAsync("containers/alias", ct))
+        TestAssert.Assert(grants == 0, "An observer reached privileged Engine authorization.");
+        using (var alias = await http.GetAsync("containers/alias", ct))
+            TestAssert.Assert(alias.StatusCode == HttpStatusCode.NotFound && !engineFixture.Calls.Any(),
+                "Container alias reached inspection.");
+        using (var response = await http.GetAsync("containers/" + containerId, ct))
         {
             response.EnsureSuccessStatusCode();
             var details = await response.Content.ReadFromJsonAsync<DockerContainerDetailsDto>(ct);
-            TestAssert.Assert(details is { Environment.Count: 0 }, "Managed container details must suppress environment values through aliases.");
+            TestAssert.Assert(details is { Environment.Count: 0 }, "Managed container details must suppress environment values.");
         }
-        using (var response = await http.GetAsync("containers/alias/logs", ct))
+        rotate = true;
+        using (var stale = await http.GetAsync("containers/" + containerId, ct))
+            TestAssert.Assert(stale.StatusCode == HttpStatusCode.Forbidden && stale.Headers.CacheControl?.NoStore == true,
+                "Engine rotation disclosed a late container response.");
+        rotate = false;
+        using (var response = await http.GetAsync("containers/" + containerId + "/logs", ct))
             TestAssert.Assert(response.StatusCode == HttpStatusCode.Conflict
                 && !engineFixture.Calls.Contains(nameof(IDockerEngineService.GetContainerLogsAsync)),
                 "Managed logs can contain injected values and must be blocked before reading them.");
+
+        revokeAt = grants + 2;
+        using (var revoked = await http.GetAsync("containers/" + containerId, ct))
+            TestAssert.Assert(revoked.StatusCode == HttpStatusCode.Forbidden && grants == revokeAt,
+                "Workspace revocation before returning details was ignored.");
+        Console.WriteLine("PASS Docker HTTP rejects aliases, late Engine changes and revocation, hides managed environment and blocks logs.");
 
         foreach (var route in new[] { "stacks", "stacks/fixture/definition", "stacks/fixture/services", "compose/drafts/review" })
         {

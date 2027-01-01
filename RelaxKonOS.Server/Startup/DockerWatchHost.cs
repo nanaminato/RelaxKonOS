@@ -8,7 +8,7 @@ using RelaxKonOS.Server.UserExecution;
 
 namespace RelaxKonOS.Server.Startup;
 
-// Linux system installation only. A standby has no HTTP listener, interactive grants,
+// Linux runs a dedicated process. Windows shares the observation service. Neither has HTTP listeners, interactive grants,
 // module activation, retention job or installation coordinator.
 internal static class DockerWatchHost
 {
@@ -53,14 +53,27 @@ internal static class DockerWatchHost
         return 0;
     }
 
-    private sealed class Standby(IHostEnvironment environment, IConfiguration config, IServiceProvider services,
+    internal static void AddWindowsStandby(IServiceCollection services, Guid id)
+    {
+        var identity = new ObservabilityOptions { InstanceId = id.ToString() };
+        services.AddSingleton(identity);
+        services.AddScoped<DockerApiHealth>();
+        // Docker only uses a verified native service pipe. Do not resolve the FRPC Helper channel.
+        services.AddScoped(provider => new DockerAvailabilityMonitor(provider.GetRequiredService<EventAlertStore>(),
+            provider.GetRequiredService<EventAlertsOptions>(), identity, null,
+            provider.GetRequiredService<ILogger<DockerAvailabilityMonitor>>(), provider.GetRequiredService<DockerApiHealth>(),
+            provider.GetRequiredService<IHostEnvironment>()));
+        services.AddHostedService<Standby>();
+    }
+
+    internal sealed class Standby(IHostEnvironment environment, IConfiguration config, IServiceProvider services,
         EventAlertsOptions options, ObservabilityOptions identity, OfflineGeneration generations, ILogger<Standby> logger) : BackgroundService
     {
         private readonly SemaphoreSlim _gate = new(1, 1);
 
         // Serialize the short sample and commit sections. Neither waiting on the
         // Engine nor waiting for a turn here keeps Core or another offline job out.
-        private async Task<bool> WithOwnershipAsync(Func<object, CancellationToken, Task> action, CancellationToken ct)
+        internal async Task<bool> WithOwnershipAsync(Func<object, CancellationToken, Task> action, CancellationToken ct)
         {
             await _gate.WaitAsync(ct);
             try
@@ -68,8 +81,8 @@ internal static class DockerWatchHost
                 var root = environment.ContentRootPath;
                 using var ownership = ModuleManagementStore.AcquireOfflineOwnership(root);
                 if (ownership is null || !ownership.AllowsExecution(config, ServerModules.DockerId) ||
-                    !Directory.Exists("/run/systemd/system") || !File.Exists("/usr/bin/dockerd")) return false;
-                var stamp = generations.Observe(root);
+                    OperatingSystem.IsLinux() && (!Directory.Exists("/run/systemd/system") || !File.Exists("/usr/bin/dockerd"))) return false;
+                var stamp = OperatingSystem.IsWindows() ? generations.ObserveWindows(root, ownership) : generations.Observe(root);
                 using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 budget.CancelAfter(TimeSpan.FromSeconds(2));
                 await action(stamp, budget.Token);
@@ -106,6 +119,12 @@ internal static class DockerWatchHost
                         return;
                     }
                     monitor ??= scope.ServiceProvider.GetRequiredService<DockerAvailabilityMonitor>();
+                    if (OperatingSystem.IsWindows())
+                    {
+                        token.ThrowIfCancellationRequested();
+                        await monitor.SampleWindowsAsync(instanceId, token, session.Token, CommitAsync);
+                        return;
+                    }
                     var sample = await monitor.SampleAsync(token);
                     delay = await monitor.ObserveAsync(instanceId, sample, token);
                     // Probe reads outlive this short lease. Only launch them from a current sample.

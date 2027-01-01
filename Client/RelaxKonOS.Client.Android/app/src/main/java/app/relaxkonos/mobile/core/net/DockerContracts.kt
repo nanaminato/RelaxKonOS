@@ -5,6 +5,8 @@ import org.json.JSONObject
 
 /** Android projection of the Docker REST contract. YAML execution remains entirely server-owned. */
 data class DockerStatus(val available: Boolean, val problemCode: String, val serverVersion: String, val operatingSystem: String, val architecture: String)
+data class DockerResourceCatalog(val containers: List<DockerContainer>, val images: List<DockerImage>,
+    val networks: List<DockerNetwork>, val volumes: List<DockerVolume>)
 data class DockerContainer(val id: String, val names: String, val image: String, val state: String, val status: String)
 data class DockerImage(val id: String, val repository: String, val tag: String, val size: String, val createdSince: String)
 data class DockerNetwork(val id: String, val name: String, val driver: String, val scope: String)
@@ -98,20 +100,16 @@ object DockerRoutes {
     private const val ROOT = "/api/v1.0/docker"
     const val INVENTORY = "$ROOT/inventory"
     const val STATUS = "$ROOT/status"
-    const val CONTAINERS = "$ROOT/containers"
-    const val IMAGES = "$ROOT/images"
-    const val NETWORKS = "$ROOT/networks"
-    const val VOLUMES = "$ROOT/volumes"
+    const val CATALOG = "$ROOT/inventory/catalog"
     const val STACKS = "$ROOT/stacks"
     const val SOURCE = "$ROOT/compose/source"
     const val SOURCE_REVIEW = "$ROOT/compose/review"
     const val DRAFT_APPLY = "$ROOT/compose/drafts/apply"
     const val DRAFT_REVIEW = "$ROOT/compose/drafts/review"
     const val STACK_OPERATION_BY_REQUEST = "$ROOT/stack-operations/by-request"
-    fun containerLogs(id: String, tail: Int) = "$CONTAINERS/${encodePath(id)}/logs?tail=$tail"
+    fun containerLogs(id: String, tail: Int) = DockerResourceRoutes.resource(DockerResourceKind.Containers, id) + "/logs?tail=$tail"
     fun stackServices(name: String) = "$STACKS/${encodePath(name)}/services"
-    fun volumeDetails(name: String) = "$VOLUMES/${encodePath(name)}"
-    fun volumeDelete(name: String, confirmed: Boolean) = "$VOLUMES/${encodePath(name)}?confirmed=$confirmed"
+    fun volumeDetails(name: String) = "$ROOT/volumes/${encodePath(name)}"
     private fun projectAction(name: String, action: String): String {
         require(action in setOf("start", "stop", "restart", "delete", "discard"))
         require(name.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}")))
@@ -131,10 +129,29 @@ internal object DockerWire {
         DockerStatus(json.getBoolean("isAvailable"), json.getString("problemCode"), nullableStatus(json, "serverVersion"),
             nullableStatus(json, "operatingSystem"), nullableStatus(json, "architecture"))
     }
-    fun containers(body: String) = array(body) { json -> DockerContainer(json.getString("id"), json.getString("names"), json.getString("image"), json.getString("state"), json.getString("status")) }
-    fun images(body: String) = array(body) { json -> DockerImage(json.getString("id"), json.getString("repository"), json.getString("tag"), json.getString("size"), json.getString("createdSince")) }
-    fun networks(body: String) = array(body) { json -> DockerNetwork(json.getString("id"), json.getString("name"), json.getString("driver"), json.getString("scope")) }
-    fun volumes(body: String) = array(body) { json -> DockerVolume(json.getString("name"), json.getString("driver"), json.getString("mountpoint")) }
+    fun catalog(body: String): DockerResourceCatalog {
+        val data = JSONObject(body)
+        fun <T> rows(key: String, mapper: (JSONObject) -> T): List<T> = data.getJSONArray(key).let { array ->
+            List(array.length()) { mapper(array.getJSONObject(it)) }
+        }
+        val catalog = DockerResourceCatalog(
+            rows("containers") { json -> DockerContainer(json.getString("id"), json.getString("names"), json.getString("image"), json.getString("state"), json.getString("status")) },
+            rows("images") { json -> DockerImage(json.getString("id"), json.getString("repository"), json.getString("tag"), json.getString("size"), json.getString("createdSince")) },
+            rows("networks") { json -> DockerNetwork(json.getString("id"), json.getString("name"), json.getString("driver"), json.getString("scope")) },
+            rows("volumes") { json -> DockerVolume(json.getString("name"), json.getString("driver"), json.getString("mountpoint")) }
+        )
+        val id = Regex("[0-9a-f]{64}")
+        val image = Regex("sha256:[0-9a-f]{64}")
+        require(catalog.containers.all { id.matches(it.id) && it.names.isNotBlank() } &&
+            catalog.containers.distinctBy { it.id }.size == catalog.containers.size)
+        require(catalog.images.all { image.matches(it.id) } &&
+            catalog.images.distinctBy { Triple(it.id, it.repository, it.tag) }.size == catalog.images.size)
+        require(catalog.networks.all { id.matches(it.id) && it.name.isNotBlank() } &&
+            catalog.networks.distinctBy { it.id }.size == catalog.networks.size)
+        require(catalog.volumes.all { it.name.isNotBlank() } &&
+            catalog.volumes.distinctBy { it.name }.size == catalog.volumes.size)
+        return catalog
+    }
     fun volumeDetails(body: String) = DockerResourceWire.volume(body)
     fun stacks(body: String) = array(body) { json -> DockerStack(json.optString("name"), json.optString("status"), json.optString("configFiles"), json.optString("configDirectory")) }
     fun services(body: String) = array(body) { json -> service(json) }

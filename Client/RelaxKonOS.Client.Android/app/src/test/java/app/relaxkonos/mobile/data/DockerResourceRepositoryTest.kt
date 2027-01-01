@@ -17,6 +17,7 @@ class DockerResourceRepositoryTest {
         override fun read() = bytes
         override fun write(bytes: ByteArray) { check(!failWrites); this.bytes = bytes.copyOf() }
     }
+    private fun catalog() = DockerResourceCatalog(facts.containers!!, facts.images!!, facts.networks!!, facts.volumes!!)
     private val gateway = FakeGateway(); private val session = AuthSession(gateway); private val storage = Storage()
     private val journal = DockerResourceJournal(storage); private val control = DockerControlJournal(Storage())
     private var installation: ApiResult<Unit> = ApiResult.Success(Unit)
@@ -76,8 +77,8 @@ class DockerResourceRepositoryTest {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,
             server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
-        gateway.onDockerStatus = { ApiResult.Success(status) }; gateway.onDockerContainers = { ApiResult.Success(facts.containers!!) }
-        gateway.onDockerImages = { ApiResult.Success(facts.images!!) }; gateway.onDockerNetworks = { ApiResult.Success(facts.networks!!) }; gateway.onDockerVolumes = { ApiResult.Success(facts.volumes!!) }
+        gateway.onDockerStatus = { ApiResult.Success(status) }
+        gateway.onDockerCatalog = { ApiResult.Success(catalog()) }
         gateway.onDockerContainerDetails = { ApiResult.Success(detail) }; gateway.onDockerNetworkDetails = { ApiResult.Success(network) }; gateway.onDockerVolumeDetails = { ApiResult.Success(volume) }
         return session.state.value as SessionState.Active
     }
@@ -163,7 +164,7 @@ class DockerResourceRepositoryTest {
             assertEquals(proof.operationId, it)
             ApiResult.Success(DockerChangeReceipt(it, "verified", DockerOperation(true, "", emptyList(), false)))
         }
-        gateway.onDockerVolumes = { ApiResult.Transport(null) }; assertTrue(repository.facts(owner) is ApiResult.Transport)
+        gateway.onDockerCatalog = { ApiResult.Transport(null) }; assertTrue(repository.facts(owner) is ApiResult.Transport)
         gateway.onDockerStatus = { ApiResult.Success(status.copy(available = false)) }
         val unavailable = (repository.facts(owner) as ApiResult.Success).value
         assertNull(unavailable.volumes); assertNull(unavailable.containers)
@@ -218,8 +219,7 @@ class DockerResourceRepositoryTest {
     }
     @Test fun `relative container and image ages do not block an unchanged creation`() = runTest {
         val owner = signIn(); var calls = 0
-        gateway.onDockerContainers = { ApiResult.Success(facts.containers!!.map { it.copy(status = "Up 3 minutes") }) }
-        gateway.onDockerImages = { ApiResult.Success(facts.images!!.map { it.copy(createdSince = "2 hours ago") }) }
+        gateway.onDockerCatalog = { ApiResult.Success(catalog().copy(containers = facts.containers!!.map { it.copy(status = "Up 3 minutes") }, images = facts.images!!.map { it.copy(createdSince = "2 hours ago") })) }
         gateway.onDockerResourceChange = { calls++; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
         val change = reviewedVolume(owner, "test-data")
         assertTrue(repository.change(owner, facts, null, change).result is ApiResult.Success)
@@ -227,7 +227,7 @@ class DockerResourceRepositoryTest {
     }
     @Test fun `real container state changes still block creation before writing`() = runTest {
         val owner = signIn(); var calls = 0
-        gateway.onDockerContainers = { ApiResult.Success(facts.containers!!.map { it.copy(state = "exited", status = "Exited (0) 1 minute ago") }) }
+        gateway.onDockerCatalog = { ApiResult.Success(catalog().copy(containers = facts.containers!!.map { it.copy(state = "exited", status = "Exited (0) 1 minute ago") })) }
         gateway.onDockerResourceChange = { calls++; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
         val result = repository.change(owner, facts, null, reviewedVolume(owner, "test-data")).result
         assertEquals("docker.resources.facts_changed", (result as ApiResult.Problem).code)
@@ -265,16 +265,16 @@ class DockerResourceRepositoryTest {
     @Test fun `successful mutation rereads actual facts before clearing original marker`() = runTest {
         val owner = signIn(); gateway.onDockerResourceChange = { change ->
             assertEquals(DockerResourceAction.RenameContainer, change.action); assertEquals("new-name", change.value)
-            gateway.onDockerContainers = { ApiResult.Success(facts.containers!!.map { it.copy(names = "new-name") }) }
+            gateway.onDockerCatalog = { ApiResult.Success(catalog().copy(containers = facts.containers!!.map { it.copy(names = "new-name") })) }
             ApiResult.Success(DockerOperation(true, "", listOf("done"), false))
         }
         assertTrue(repository.change(owner, facts, target, reviewedAction(DockerResourceAction.RenameContainer, "new-name")).result is ApiResult.Success)
         assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `success with lost postread or explicit failed operation remains uncertain`() = runTest {
-        val owner = signIn(); gateway.onDockerResourceChange = { gateway.onDockerVolumes = { ApiResult.Transport(null) }; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
+        val owner = signIn(); gateway.onDockerResourceChange = { gateway.onDockerCatalog = { ApiResult.Transport(null) }; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
         repository.change(owner, facts, target, reviewedAction(DockerResourceAction.Start)).result; assertEquals(1, repository.pending(owner).size)
-        gateway.onDockerVolumes = { ApiResult.Success(facts.volumes!!) }
+        gateway.onDockerCatalog = { ApiResult.Success(catalog()) }
         gateway.onDockerChangeReceipt = { ApiResult.Success(DockerChangeReceipt(it, "verified",
             DockerOperation(true, "", emptyList(), false))) }
         assertTrue(repository.acceptFacts(owner, repository.pending(owner).single()) is ApiResult.Success)

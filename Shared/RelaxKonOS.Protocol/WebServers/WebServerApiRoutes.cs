@@ -17,7 +17,6 @@ public static class WebServerApiRoutes
         id is { Length: 101 } && id.StartsWith("ngx-", StringComparison.Ordinal) && id[36] == '-' &&
         id[4..36].All(char.IsAsciiHexDigitLower) && id[37..].All(char.IsAsciiHexDigitLower);
     public const string Native = WebServers + "/native";
-    public const string NativeDiscover = Native + DiscoverPattern;
     public const string NativeById = Native + ByIdPattern;
     public const string NativeSites = Native + SitesPattern;
     public const string NativeSiteById = Native + SiteByIdPattern;

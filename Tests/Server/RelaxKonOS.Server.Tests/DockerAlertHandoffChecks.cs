@@ -26,16 +26,29 @@ internal static class DockerAlertHandoffChecks
         }
     }
 
+    private static DockerAvailabilityMonitor WindowsMonitor(string root, Guid id, DockerApiHealth health) =>
+        new(Ledger(root), new() { DockerServiceProbeEnabled = true }, new() { InstanceId = id.ToString() },
+            null, NullLogger<DockerAvailabilityMonitor>.Instance, health, new TestHostEnvironment(root));
+
+    private static async Task ServiceAsync(DockerAvailabilityMonitor monitor, Guid id, bool running)
+    {
+        var sample = new DockerAvailabilityMonitor.WindowsSample(running ? new(null, null, 500, 901) : null);
+        for (var i = 0; i < 4; i++)
+            await monitor.ObserveWindowsAsync(id, sample, () => sample, default);
+    }
+
     internal static async Task ObserveAsync(Guid id)
     {
         var root = Environment.CurrentDirectory;
         if (!Console.IsInputRedirected || !Path.GetFileName(root).StartsWith("relaxkonos-event-alerts-", StringComparison.Ordinal)
             || !File.Exists(Path.Combine(root, "docker-handoff.db"))) throw new InvalidOperationException();
         var health = new DockerApiHealth(Ledger(root), new() { InstanceId = id.ToString() }, NullLogger<DockerApiHealth>.Instance);
+        using var service = WindowsMonitor(root, id, health);
         for (var i = 0; i < 2; i++)
         {
             if (await Console.In.ReadLineAsync().WaitAsync(Budget) != "timeout") throw new InvalidDataException();
             await ReportAsync(health, false);
+            await ServiceAsync(service, id, false);
             Console.WriteLine("recorded");
         }
     }
@@ -45,6 +58,8 @@ internal static class DockerAlertHandoffChecks
         var store = Ledger(root);
         var id = Guid.NewGuid();
         var health = new DockerApiHealth(store, new() { InstanceId = id.ToString() }, NullLogger<DockerApiHealth>.Instance);
+        using var service = WindowsMonitor(root, id, health);
+        await ServiceAsync(service, id, true);
         await ReportAsync(health, true);
         var start = new ProcessStartInfo(Environment.ProcessPath!)
         {
@@ -64,20 +79,21 @@ internal static class DockerAlertHandoffChecks
                 TestAssert.Assert(await worker.StandardOutput.ReadLineAsync().WaitAsync(Budget) == "recorded",
                     "Second observer failed to confirm the timeout.");
                 await VerifyProjectionAsync(cycle, OperationalAlertStatus.Open);
+                await ServiceAsync(service, id, true);
                 await ReportAsync(health, true);
                 await VerifyProjectionAsync(cycle, OperationalAlertStatus.Resolved);
             }
             await worker.WaitForExitAsync().WaitAsync(Budget);
             TestAssert.Assert(worker.ExitCode == 0, "Second observer failed.");
-            Console.WriteLine("PASS two processes, eleven Docker API sources, two outages and recoveries each, no duplicates.");
+            Console.WriteLine("PASS two processes, eleven Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.");
         }
         finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
 
         async Task VerifyProjectionAsync(int cycle, OperationalAlertStatus expected)
         {
             var alerts = (await store.ListAlertsAsync(20, null, null, null, default)).Items;
-            TestAssert.Assert(alerts.Count == 11, "Missing or duplicate Docker API alert.");
-            foreach (var type in new[] { "docker.api_timeout", "docker.inventory_timeout",
+            TestAssert.Assert(alerts.Count == 12, "Missing or duplicate Docker alert.");
+            foreach (var type in new[] { "docker.engine_unavailable", "docker.api_timeout", "docker.inventory_timeout",
                          "docker.ping_timeout", "docker.version_timeout", "docker.network_inspect_timeout",
                          "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
             {

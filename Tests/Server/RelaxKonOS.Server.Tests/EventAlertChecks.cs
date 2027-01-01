@@ -495,6 +495,64 @@ internal static class EventAlertChecks
         DockerAvailabilityMonitor DockerMonitor(IPrivilegedOperationTransport? transport = null) => new(HeartbeatStore(), dockerOptions,
             new() { InstanceId = resourceId.ToString() }, transport ?? new CapturingPrivilegedTransport(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance, ApiObserver(), new TestHostEnvironment(root));
+        await VerifyWindowsDockerAsync();
+        async Task VerifyWindowsDockerAsync()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                TestAssert.Assert(RelaxKonOS.Server.WindowsServiceProcess.Interpret(16, 1, 0) == 0 &&
+                    RelaxKonOS.Server.WindowsServiceProcess.Interpret(16, 4, 42) == 42 &&
+                    RelaxKonOS.Server.WindowsServiceProcess.Interpret(16, 4, 0) == null &&
+                    RelaxKonOS.Server.WindowsServiceProcess.Interpret(16, 1, 42) == null &&
+                    RelaxKonOS.Server.WindowsServiceProcess.Interpret(16, 3, 0) == null &&
+                    RelaxKonOS.Server.WindowsServiceProcess.Interpret(32, 1, 0) == null &&
+                    RelaxKonOS.Server.WindowsServiceProcess.OwnProcessPid("missing-" + Guid.NewGuid().ToString("N")) == null,
+                    "Missing, shared or transitioning SCM service reported a confirmed state.");
+                Console.WriteLine("PASS Windows SCM missing-service query and stopped, running, pending, shared and inconsistent status classification.");
+            }
+            var settings = new EventAlertsOptions { DatabasePath = "docker-scm.db", DockerServiceProbeEnabled = true,
+                DockerStoppedSamples = 4 };
+            TestAssert.Assert(settings.HasDockerProbes && !settings.DockerApiProbeEnabled, "SCM-only standby skipped.");
+            EventAlertStore Open() => new(new TestHostEnvironment(root), settings, sanitizer);
+            DockerAvailabilityMonitor Create() => new(Open(), settings, new() { InstanceId = resourceId.ToString() },
+                null, Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerAvailabilityMonitor>.Instance,
+                ApiObserver(), new TestHostEnvironment(root));
+            var down = new DockerAvailabilityMonitor.WindowsSample(Running: null);
+            var up = new DockerAvailabilityMonitor.WindowsSample(new(null, null, 500, 900));
+            var next = new DockerAvailabilityMonitor.WindowsSample(new(null, null, 500, 901));
+            async Task Feed(DockerAvailabilityMonitor host, params DockerAvailabilityMonitor.WindowsSample?[] values)
+            {
+                foreach (var sample in values)
+                    await host.ObserveWindowsAsync(resourceId, sample, () => sample, default);
+            }
+            async Task<int> Count() => (await Open().ListEventsAsync(10, null, null, null, null, default)).Items.Count;
+            using (var core = Create())
+            {
+                await Feed(core, down, down, down, down, up, next, down, down, down, down);
+                TestAssert.Assert(await Count() == 0, "An unproven Windows Engine established a heartbeat.");
+                await Feed(core, up, up);
+            }
+            using (var standby = Create())
+            {
+                await Feed(standby, down, down, down, null, down, down, down);
+                TestAssert.Assert(await Count() == 0, "Unknown SCM evidence did not interrupt stopped samples.");
+                await standby.ObserveWindowsAsync(resourceId, down, () => next, default);
+                await Feed(standby, down, down, down);
+                TestAssert.Assert(await Count() == 0, "Reactivation before SQLite commit leaked an outage.");
+                await Feed(standby, down, down);
+                TestAssert.Assert(await Count() == 1, "Standby missed the confirmed stop.");
+            }
+            using var restarted = Create();
+            await Feed(restarted, down, down, down, down, up, next);
+            await restarted.ObserveWindowsAsync(resourceId, next, () => null, default);
+            TestAssert.Assert(await Count() == 1, "Unverified service or reused PID resolved the outage.");
+            await Feed(restarted, next, next, next);
+            TestAssert.Assert(await Count() == 2 && (await Open().ListAlertsAsync(10, null, null, null, default)).Items.Single()
+                is { OccurrenceCount: 1, Status: OperationalAlertStatus.Resolved },
+                "Restart did not resolve exactly one Windows Docker incident.");
+            Console.WriteLine("PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.");
+        }
+
         var activeSample = new DockerServiceSample(DockerServiceState.Running, new string('a', 64), 100, 0, 0, 90);
         var stoppedSample = activeSample with { State = DockerServiceState.Inactive, ActiveExit = 120, InactiveEnter = 130 };
         var stopped = new SystemAuthenticationTransport(new(true, DockerAvailability: stoppedSample));

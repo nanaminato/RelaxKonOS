@@ -11,6 +11,7 @@
         "browser.settings.exported": "已保存加密书签。",
         "browser.settings.restored": "新增 {0} 条，保留 {1} 条。",
         "browser.settings.refresh_failed": "书签未刷新，请重新打开浏览器。",
+        "browser.settings.control_required": "需要原会话的控制权。取得控制权后请重新打开设置。",
         "browser.settings.transfer_failed": "请检查备份文件、文件权限和服务器恢复密钥。",
         "browser.settings.open_built_in": "内置浏览器",
         "browser.settings.open_host": "本机浏览器",

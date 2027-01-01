@@ -31,7 +31,7 @@ internal sealed partial record DockerProcessStamp(
     private static extern int Poll(ref PollDescriptor descriptor, nuint count, int milliseconds);
 
     internal static DockerProcessStamp? Capture(Socket socket) => Read(socket);
-    internal static DockerProcessStamp? RunningService() => Read(null);
+    internal static DockerProcessStamp? RunningService() => OperatingSystem.IsWindows() ? RunningWindowsService() : Read(null);
 
     private const string ServiceGroup = "/system.slice/docker.service";
 

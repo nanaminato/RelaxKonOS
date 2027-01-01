@@ -333,7 +333,7 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         try
         {
             var result = await _client.TestConfigurationAsync(server.Id);
-            if (!HasReadPermission || target != _siteTargetVersion) return;
+            if (!HasManagePermission || target != _siteTargetVersion) return;
             TestResultText = result is null
                 ? Status("webservers.test.unavailable")
                 : result.Valid
@@ -343,10 +343,14 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         }
         catch (Exception)
         {
-            if (!HasReadPermission || target != _siteTargetVersion) return;
+            if (!HasManagePermission || target != _siteTargetVersion) return;
             TestResultText = Status("webservers.test.failed", Text("webservers.error.request_failed"));
         }
-        finally { IsLoading = false; }
+        finally
+        {
+            if (!HasManagePermission && target == _siteTargetVersion) TestResultText = string.Empty;
+            IsLoading = false;
+        }
     }
 
     [RelayCommand(CanExecute = nameof(CanEnableAcmeHttp01))]

@@ -653,7 +653,7 @@ public static class RecycledNginxFixture
                 if ($LASTEXITCODE -ne 78 -or !(Test-Path "$recovery\pending")) { throw 'Unrelated process accepted.' }
                 Write-Output "PASS unrelated sort PID=$old started=$($reuse.Reader.StartTime.ToUniversalTime().Ticks) attempts=$($reuse.Attempts) denied"
             }
-            $inventory = Invoke-FixtureRequest "$native/discover" @{}
+            $inventory = Invoke-FixtureRequest $native
             $freshRef = $inventory.items[0].instanceRef
             if (!$freshRef -or $freshRef -ceq $Instance -or $inventory.summary.outcome -ne 'complete' -or
                 $inventory.items.Count -ne 1) { throw 'Expected fresh master reference.' }
@@ -757,7 +757,7 @@ public static class RecycledNginxFixture
                 try { Assert-LiveRoutes $rules.First $rules.Port; break }
                 catch { if ($running.HasExited -or $index -eq 49) { throw }; Start-Sleep -Milliseconds 120 }
             }
-            $inventory = Invoke-FixtureRequest "$native/discover" @{}
+            $inventory = Invoke-FixtureRequest $native
             if ($inventory.summary.outcome -ne 'complete' -or $inventory.items.Count -ne 1) { throw 'Incomplete online inventory.' }
             $Instance = $inventory.items[0].instanceRef
             $endpoint = "$native/$Instance/sites"
@@ -1084,7 +1084,7 @@ function Assert-EmptyNginx {
     }
 }
 function Read-NativeSites([string]$ExpectedName) {
-    $inventory = Invoke-FixtureRequest "$native/discover" @{}
+    $inventory = Invoke-FixtureRequest $native
     $instance = $inventory.items[0]
     if ($inventory.summary.outcome -cne 'complete' -or $inventory.items.Count -ne 1 -or
         $instance.processState -cne 'running' -or $instance.sources -notcontains 'MasterProcess' -or

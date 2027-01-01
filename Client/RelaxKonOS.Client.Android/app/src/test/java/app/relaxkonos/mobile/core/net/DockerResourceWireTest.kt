@@ -22,7 +22,10 @@ class DockerResourceWireTest {
         assertEquals("2%", stats.cpuPercent)
         assertTrue(runCatching { DockerWire.logs("""{"truncated":false}""") }.isFailure)
         assertEquals(listOf("stderr"), DockerWire.logs("""{"lines":["stderr"],"truncated":false}""").lines)
-        assertTrue(DockerResourceValidation.identity("abc123", "abc123fff")); assertFalse(DockerResourceValidation.identity("web", "web-other"))
+        val full = "a".repeat(64)
+        assertTrue(DockerResourceValidation.identity(full, full))
+        assertFalse(DockerResourceValidation.identity(full.take(12), full))
+        assertFalse(DockerResourceValidation.identity("web", "web"))
     }
     @Test fun `full create preserves typed constraints and rejects invalid values or forged ownership`() {
         val create = DockerContainerCreate("web", "nginx:alpine", listOf("serve", "--flag"), listOf("8080:80"), listOf("KEY=value"), listOf("data:/data"), "bridge", "always", listOf("team=研发"), DockerContainerResources(0.5, 67108864, 20, "local", listOf("max-size=10m")))

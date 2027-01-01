@@ -17,6 +17,14 @@ internal sealed partial record DockerProcessStamp
         return WindowsPeer(pipe) == peer ? new(null, null, peer.Pid, peer.Created) : null;
     }
 
+    [SupportedOSPlatform("windows")]
+    private static DockerProcessStamp? RunningWindowsService()
+    {
+        var service = InspectProcess(ServicePidWindows());
+        return service != null && service.IsDirect(ServicePidWindows()) && InspectProcess(service.Pid) == service
+            ? new(null, null, service.Pid, service.Created) : null;
+    }
+
     internal sealed record PipeProcess(int Pid, long Created, string Image, uint Session)
     {
         internal bool IsDirect(int servicePid) =>
@@ -42,15 +50,7 @@ internal sealed partial record DockerProcessStamp
     }
 
     [SupportedOSPlatform("windows")]
-    private static int ServicePidWindows()
-    {
-        using var manager = OpenSCManager(null, null, 1); // SC_MANAGER_CONNECT
-        if (manager.IsInvalid) return 0;
-        using var service = OpenService(manager, "docker", 4); // SERVICE_QUERY_STATUS
-        if (service.IsInvalid || !QueryServiceStatusEx(service, 0, out var state,
-                Marshal.SizeOf<ServiceStatus>(), out _)) return 0;
-        return state is { Type: 0x10, State: 4 } ? state.Pid : 0;
-    }
+    private static int ServicePidWindows() => WindowsServiceProcess.RunningPid("docker");
 
     [SupportedOSPlatform("windows")]
     private bool WindowsSupersededBy(DockerProcessStamp current)
@@ -93,28 +93,6 @@ internal sealed partial record DockerProcessStamp
         return present.Contains(Environment.ProcessId) && present.Contains(current) && !present.Contains(previous);
     }
 
-    private sealed class ServiceHandle : SafeHandleZeroOrMinusOneIsInvalid
-    {
-        public ServiceHandle() : base(true) { }
-        protected override bool ReleaseHandle() => CloseServiceHandle(handle);
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct ServiceStatus
-    {
-        public uint Type, State, Accepted, Error, ServiceError, Checkpoint, WaitHint;
-        public int Pid;
-        public uint Flags;
-    }
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern ServiceHandle OpenSCManager(string? machine, string? database, uint access);
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
-    private static extern ServiceHandle OpenService(ServiceHandle manager, string name, uint access);
-    [DllImport("advapi32.dll")]
-    private static extern bool QueryServiceStatusEx(ServiceHandle service, int level, out ServiceStatus state, int size, out int needed);
-    [DllImport("advapi32.dll")]
-    private static extern bool CloseServiceHandle(IntPtr handle);
     [DllImport("kernel32.dll")]
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out int pid);
     [DllImport("kernel32.dll")]

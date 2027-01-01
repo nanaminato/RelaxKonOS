@@ -14,9 +14,19 @@ internal static class DockerInventoryEndpoints
     internal static void MapDockerInventory(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
         Func<DockerReadGrant, CancellationToken, Task<DockerInventorySnapshot>> observe)
+        => routes.MapAuthorizedRead(DockerApiRoutes.Inventory, authorize, observe);
+
+    internal static void MapDockerCatalog(this IEndpointRouteBuilder routes,
+        Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
+        Func<DockerReadGrant, CancellationToken, Task<DockerResourceCatalog?>> observe) =>
+        routes.MapAuthorizedRead(DockerApiRoutes.Catalog, authorize, observe);
+
+    private static void MapAuthorizedRead<T>(this IEndpointRouteBuilder routes, string route,
+        Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
+        Func<DockerReadGrant, CancellationToken, Task<T>> observe)
     {
         var policy = ObservationPolicy.Docker;
-        routes.MapGet(DockerApiRoutes.Inventory, async (HttpContext context, ObservationScopeFactory scopes,
+        routes.MapGet(route, async (HttpContext context, ObservationScopeFactory scopes,
             CancellationToken ct) =>
         {
             var scope = await scopes.CreateAsync(context.User, policy, ct);
@@ -28,6 +38,7 @@ internal static class DockerInventoryEndpoints
             if (await scopes.CreateAsync(context.User, policy, ct) != scope ||
                 await authorize(scope, ct) != grant) return Results.Forbid();
             ct.ThrowIfCancellationRequested();
+            if (result is null) return DockerEndpoints.Problem("docker.inventory_unavailable", 503);
             return Results.Ok(result);
         }).RequireAuthorization(policy.ReadPolicy);
     }

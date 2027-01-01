@@ -15,11 +15,9 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     suspend fun facts(owner: SessionState.Active): ApiResult<DockerResourceFacts> {
         val status = read(owner, gateway::dockerStatus); if (status !is ApiResult.Success) return failure(status)
         if (!status.value.available) return ApiResult.Success(DockerResourceFacts(status.value, null, null, null, null))
-        val containers = read(owner, gateway::dockerContainers); if (containers !is ApiResult.Success) return failure(containers)
-        val images = read(owner, gateway::dockerImages); if (images !is ApiResult.Success) return failure(images)
-        val networks = read(owner, gateway::dockerNetworks); if (networks !is ApiResult.Success) return failure(networks)
-        val volumes = read(owner, gateway::dockerVolumes); if (volumes !is ApiResult.Success) return failure(volumes)
-        return ApiResult.Success(DockerResourceFacts(status.value, containers.value, images.value, networks.value, volumes.value))
+        return read(owner, gateway::dockerCatalog).map { rows ->
+            DockerResourceFacts(status.value, rows.containers, rows.images, rows.networks, rows.volumes)
+        }
     }
     suspend fun target(owner: SessionState.Active, kind: DockerResourceKind, id: String): ApiResult<DockerResourceTarget> = when (kind) {
         DockerResourceKind.Containers -> read(owner) { url, token -> gateway.dockerContainerDetails(url, token, id) }.map { detail ->
@@ -34,7 +32,7 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         DockerResourceKind.Images -> ApiResult.Success(DockerResourceTarget(kind, id.also { verify(owner); DockerResourceRoutes.segment(it) }))
     }
     suspend fun stats(owner: SessionState.Active, id: String): ApiResult<DockerContainerStats> =
-        read(owner) { url, token -> gateway.dockerContainerStats(url, token, id) }.map { require(DockerResourceValidation.identity(it.containerId, id) || DockerResourceValidation.identity(id, it.containerId)); it }
+        read(owner) { url, token -> gateway.dockerContainerStats(url, token, id) }.map { require(DockerResourceValidation.identity(id, it.containerId)); it }
     suspend fun logs(owner: SessionState.Active, id: String): ApiResult<DockerLogs> = read(owner) { url, token -> gateway.dockerContainerLogs(url, token, id, 200) }
     suspend fun export(owner: SessionState.Active, id: String): ApiResult<DockerImageArchive> {
         require(owner.privilegedOperations && id.matches(Regex("sha256:[0-9a-f]{64}")))

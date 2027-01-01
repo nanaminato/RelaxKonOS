@@ -126,7 +126,11 @@ internal static partial class NginxNativeChecks
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         var json = RelaxKonOsJsonOptions.Default;
-        using var discovered = await client.PostAsync(WebServerApiRoutes.NativeDiscover, null);
+        using var retired = await client.PostAsync(WebServerApiRoutes.Native + "/discover", null);
+        TestAssert.Assert(retired.StatusCode == HttpStatusCode.MethodNotAllowed,
+            "Retired native discovery POST still accepts requests.");
+        using var discovered = await client.GetAsync(WebServerApiRoutes.Native);
+        Console.WriteLine("PASS native Nginx inventory GET and retired discovery POST rejection.");
         discovered.EnsureSuccessStatusCode();
         var raw = await discovered.Content.ReadAsStringAsync();
         var inventory = JsonSerializer.Deserialize<Observation<WebServerInstanceItem>>(raw, json)!;

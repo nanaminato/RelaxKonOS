@@ -1,5 +1,30 @@
 namespace RelaxKonOS.Protocol.Docker;
 
+/// <summary>Display rows from one complete, authorized local Engine observation.</summary>
+public sealed record DockerResourceCatalog(
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<DockerContainerDto> Containers,
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<DockerImageDto> Images,
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<DockerNetworkDto> Networks,
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<DockerVolumeDto> Volumes)
+    : System.Text.Json.Serialization.IJsonOnDeserialized
+{
+    public void OnDeserialized()
+    {
+        static bool Id(string? id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitLower);
+        Common.ObservationGuard.Require(
+            Containers != null && Containers.All(c => c != null && Id(c.Id) && !string.IsNullOrWhiteSpace(c.Names) &&
+                c.Image != null && c.State != null && c.Status != null) &&
+            Containers.DistinctBy(c => c.Id).Count() == Containers.Count &&
+            Images != null && Images.All(i => i?.Id?.StartsWith("sha256:", StringComparison.Ordinal) == true &&
+                Id(i.Id[7..]) && i.Repository != null && i.Tag != null && i.Size != null && i.CreatedSince != null) &&
+            Images.DistinctBy(i => (i.Id, i.Repository, i.Tag)).Count() == Images.Count &&
+            Networks != null && Networks.All(n => n != null && Id(n.Id) && !string.IsNullOrWhiteSpace(n.Name) &&
+                n.Driver != null && n.Scope != null) && Networks.DistinctBy(n => n.Id).Count() == Networks.Count &&
+            Volumes != null && Volumes.All(v => v != null && !string.IsNullOrWhiteSpace(v.Name) &&
+                v.Driver != null && v.Mountpoint != null) && Volumes.DistinctBy(v => v.Name).Count() == Volumes.Count);
+    }
+}
+
 public sealed record DockerContainerDto(string Id, string Names, string Image, string State, string Status);
 /// <summary>Safe, bounded container inspection data shown in the Docker Manager details window.</summary>
 public sealed record DockerContainerDetailsDto(

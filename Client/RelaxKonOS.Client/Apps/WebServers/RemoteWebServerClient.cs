@@ -10,12 +10,17 @@ using RelaxKonOS.Protocol.Installations;
 
 namespace RelaxKonOS.Client.Apps.WebServers;
 
+public interface IHostWebServers : IServerWebServers
+{
+    Task<CurrentNginxDto> SelectCurrentNginxAsync(CurrentNginxDto request, CancellationToken cancellationToken = default);
+}
+
 /// <summary>
 /// HTTP implementation of <see cref="IServerWebServers"/>. Mutating endpoints require an
 /// Idempotency-Key header (server-enforced); each call generates a fresh key so retries never
 /// duplicate an operation. 202 Accepted responses carry the operation dto in the body.
 /// </summary>
-public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session) : IServerWebServers
+public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session) : IHostWebServers
 {
     public Task<IReadOnlyList<NginxRetainedInventory>> ListRetainedNginxAsync(CancellationToken token = default) =>
         SendAsync<IReadOnlyList<NginxRetainedInventory>>(HttpMethod.Get, WebServerApiRoutes.RetainedInventory, null, null, token, retention: true);

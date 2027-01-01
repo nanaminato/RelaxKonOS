@@ -23,7 +23,13 @@ class DockerWireTest {
 
     @Test fun `parses current Docker resource contract without diagnostics`() {
         val status = DockerWire.status("""{"isAvailable":true,"problemCode":"","serverVersion":"27.3","operatingSystem":"linux","architecture":"x64"}""")
-        val containers = DockerWire.containers("""[{"id":"abc","names":"web","image":"nginx:alpine","state":"running","status":"Up 1m"}]""")
+        assertEquals("/api/v1.0/docker/inventory/catalog", DockerRoutes.CATALOG)
+        assertTrue(runCatching { DockerWire.catalog("""{"containers":[],"images":[],"volumes":[]}""") }.isFailure)
+        val network = """{"id":"${"b".repeat(64)}","name":"demo","driver":"bridge","scope":"local"}"""
+        assertTrue(runCatching {
+            DockerWire.catalog("""{"containers":[],"images":[],"networks":[$network,$network],"volumes":[]}""")
+        }.isFailure)
+        val containers = DockerWire.catalog("""{"containers":[{"id":"${"a".repeat(64)}","names":"web","image":"nginx:alpine","state":"running","status":"Up 1m"}],"images":[],"networks":[],"volumes":[]}""").containers
         val operation = DockerWire.operation("""{"success":true,"problemCode":"","logLines":["web Started"],"logTruncated":false}""")
 
         assertTrue(status.available)
@@ -44,6 +50,12 @@ class DockerWireTest {
 
     @Test fun `routes escape stack and container identities`() {
         assertEquals("/api/v1.0/docker/stacks/one+two/services", DockerRoutes.stackServices("one two"))
-        assertEquals("/api/v1.0/docker/containers/a%2Fb/logs?tail=200", DockerRoutes.containerLogs("a/b", 200))
+        val fullId = "b".repeat(64)
+        assertEquals("/api/v1.0/docker/containers/$fullId/logs?tail=200", DockerRoutes.containerLogs(fullId, 200))
+        for (bad in listOf("a/b", fullId.take(12), fullId.uppercase())) {
+            assertTrue(runCatching { DockerRoutes.containerLogs(bad, 200) }.isFailure)
+            assertTrue(runCatching { DockerResourceRoutes.stats(bad) }.isFailure)
+            assertTrue(runCatching { DockerResourceRoutes.resource(DockerResourceKind.Networks, bad) }.isFailure)
+        }
     }
 }

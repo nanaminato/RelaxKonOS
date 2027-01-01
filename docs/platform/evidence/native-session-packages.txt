@@ -1,0 +1,92 @@
+2027-01-01 Windows x64 / HEAD 8672536f5 + 本地工作区
+在仓库根目录用 PowerShell 复跑。测试宿主使用独立的包目录、测试权限和会话。没有连接用户的 Docker 或操作既有服务。
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -c Release -v:q
+$runner = 'Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe'
+$dir = 'artifacts/native-session'
+New-Item -ItemType Directory -Force $dir | Out-Null
+foreach ($app in 'Docker','WebServers','Certificates','ProcessGuardian') {
+    $file = "$dir/relaxkonos.$($app.ToLowerInvariant()).roapp"
+    dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack "Applications/RelaxKonOS.App.$app" --configuration Release --output $file
+    if ($LASTEXITCODE) { throw $app }
+    (Get-FileHash $file -Algorithm SHA256).Hash | Set-Content "$file.sha256" -Encoding ascii
+    & $runner --official-roapp-only (Resolve-Path $file).Path
+    if ($LASTEXITCODE) { throw $app }
+}
+
+下列 SHA256 标识当次归档。对照运行时应重新计算，压缩包元数据可能不同。
+relaxkonos.certificates.roapp  1.0.4  ef16d13d4ef4459122b92aed58435af66c5544bab7714899fa128b8f126db428
+Installed relaxkonos.certificates invalidated on logout.
+relaxkonos.certificates: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+relaxkonos.docker.roapp  0.3.7  0152edfe818ce33944151d532f487cc1eb8c356514f01705e4286ead9ee4dea9
+Installed relaxkonos.docker invalidated on logout.
+relaxkonos.docker: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+relaxkonos.processguardian.roapp  1.1.5  30006ee03739963574f17af2452392b6135b293f60e2f60fcdb535e77b6eccf4
+Installed relaxkonos.processguardian invalidated on logout.
+relaxkonos.processguardian: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+relaxkonos.webservers.roapp  1.2.3  a42fc369c4c5a59108f6de4890189f6f27ef1d24184f10f30d1984a34d45aff0
+Installed relaxkonos.webservers invalidated on logout.
+relaxkonos.webservers: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+最终 Release 测试宿主 SHA256
+RelaxKonOS.WindowPreviews.Tests.dll  716e222a864736f1ac64b83eec1d692cdac6eb793503d01bfe7d23750ce2b632
+RelaxKonOS.Client.dll  f48a7dc658ddcc07cb34afa94d68d410d5523ec5da6cef8266c5e41e12d1d6e3
+RelaxKonOS.App.SDK.dll  254528d1b167b435721fe1dd1f0a376ec8fa92f3003cf210847cc06f38bb0bbe
+
+复测结果节选。各命令退出码 0。Git、组件中心、设置、证书、Docker 弹窗和守护重连在最后一次调整 Web 服务器异步授权异常传播前执行。
+第一次重授测试的拒绝被反射代理包装为 TargetInvocationException，调整异步检查后重跑 websites 和 current-nginx。守护重连在沙箱内 127.0.0.1 超时，改用沙箱外同一回环测试通过。
+
+& $runner --websites-only
+PASS: Identity change before elevation completes blocks the write and clears the old draft.
+PASS: Component Center persists the explicit host selection.
+PASS: The app SDK excludes host selection.
+PASS: Observers retain read access after control transfer.
+PASS: Regrant during elevation invalidates the previous Nginx authorization.
+PASS Nginx desktop cancellation, selection changed in flight and session invalidation.
+
+& $runner --current-nginx-only
+PASS: Component Center persists the explicit host selection.
+PASS: The app SDK excludes host selection.
+PASS: Observers retain read access after control transfer.
+PASS: Regrant during elevation invalidates the previous Nginx authorization.
+PASS Nginx desktop cancellation, selection changed in flight and session invalidation.
+
+& $runner --nginx-native-only
+Nginx read-only client states and late results passed.
+
+& $runner --docker-inventory-only
+Docker inventory SDK permission checks and connection binding passed.
+Docker submission, deletion target, selection and refresh checks passed.
+
+& $runner --git-capability-only
+Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.
+
+& $runner --component-installs-only
+Component installation entry checks passed (37 assertions).
+
+& $runner --component-center-only
+Component Center layout checks passed (3 languages × 2 themes).
+
+& $runner --certificates-only
+Certificate SDK read/manage grants and connection binding passed.
+Certificate editor checks passed.
+
+& $runner --docker-dialogs-only
+Docker Compose modal cancellation checks passed.
+
+& $runner --settings-window-only
+PASS: Full Settings window drawer, Escape/Ctrl+F, search/back/scroll, save failure/retry/durability/source reset, three languages and magnified access.
+
+& $runner --guardian-reconnect-only
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+PASS Guardian subscription reply did not replace a push received during subscription.
+PASS Guardian switch during token acquisition stopped the old stream before token completion.
+PASS Guardian kept paused logs on HTTP 503.
+PASS Guardian cleared paused logs on HTTP 401 negotiation denial, automatic=False.
+PASS Guardian cleared paused logs on HTTP 403 negotiation denial, automatic=False.
+PASS Guardian cleared paused logs on HTTP 401 negotiation denial, automatic=True.
+PASS Guardian cleared paused logs on HTTP 403 negotiation denial, automatic=True.

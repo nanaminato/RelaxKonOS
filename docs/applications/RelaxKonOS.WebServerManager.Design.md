@@ -2,11 +2,15 @@
 
 ## 工作区与实例管理
 
+桌面宿主把当前实例选择限定在组件中心的 `IHostWebServers`，从应用 SDK 的 `IServerWebServers` 移除 `SelectCurrentNginxAsync`。读取当前实例仍由应用共享。桌面管理命令、原生站点评审及提交均检查控制端角色。提权等待期间撤销再授予权限会使原操作失效。退出登录时清空所选实例和相关状态，已受理的服务器操作按原操作编号查询。
+
 实例管理接口在请求入口按当前设备、会话和控制租约核对工作区权限。工作区成员可以读取当前实例、观察状态、发现实例和查询任务。选择当前实例、执行配置测试、接入候选实例、生命周期操作、重载、两种补偿及任务取消要求当前控制权。配置测试可能执行 Nginx，因此也属于管理操作。交接不会自动撤销已受理的后台任务。操作所需的提权、确认和幂等键检查仍各自生效。
 
 ## 原生站点读取
 
-启用 WebServer 模块后，`GET /api/v1.0/webservers/native` 与 `POST /api/v1.0/webservers/native/discover` 读取当前实例。相同前缀下 `GET /{id}` 核对单个会话引用，`GET /{id}/sites` 展示该实例实际配置可达的 HTTP 站点。请求不接受查询参数，响应禁止缓存。外部修改可在重载前被观察到，主进程在线不证明已加载当前配置。登记表不是此读取的来源。
+启用 WebServer 模块后，统一用 `GET /api/v1.0/webservers/native` 读取或刷新原生实例清单。原生发现的重复 POST 路由已删除。相同前缀下 `GET /{id}` 核对单个会话引用，`GET /{id}/sites` 展示该实例实际配置可达的 HTTP 站点。请求不接受查询参数，响应禁止缓存。外部修改可在重载前被观察到，主进程在线不证明已加载当前配置。登记表不是此读取的来源。
+
+按实例查询时，完整清单确认缺失才返回 404。清单不完整且无法找到目标，或读取配置后丢失清单证据，返回 503。清单完整且发现实例在读取中消失或发生分歧时返回 409。工作区成员资格在采样期间丢失则先返回 403。Helper 返回的混合操作结果不得作为原生清单。
 
 读取要求有效会话、当前工作区成员身份和文件读取权限。选择站点目录、评审与提交变更、受管发布还要求文件写权限及当前工作区控制权。选择目录另需列举权限。设备交接后，旧控制端若仍有读取权限，可以重新观察站点并按原编号查阅该工作区的原生变更回执。重新观察不再提供域名、端口或证书编辑操作，并隐藏证书选择与字段引用。尚未过期的评审、旧令牌中的控制者角色和提权授权均不能替代当前控制权。
 
@@ -112,7 +116,7 @@ Helper 将文件身份纳入评审，隔离检查只读挂载获准的文件。�
 
 两种系统版的目标站点在授权联合变更时返回 `previewNamePort`，同时保留 `previewName` 和 `previewPort`。当前控制者选中同一站点后，按顺序提交两个 `changes`，第一项为 `serverName` 和目标 `name`，第二项为 `listenPort` 和整数 `port`。两项各自附带本次观察的 `fieldRef`。必须同时切换到另外的授权域名和端口，不允许调换顺序、改变地址或附加证书。整个操作只有一份评审、一个操作号、一次配置交换。在线核验覆盖两个端口上的三个域名。新组合应命中目标，原组合应回到默认站点，仅改域名或仅改端口的两个组合应始终命中默认站点。HTTPS 仍核对对应的叶证书和响应正文。
 
-官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。站点投影必含 `certificate`，未授权时为 `null`。仅当 `previewCertificate` 允许且证书字段可直接编辑时，以 `kind=certificate`、该字段的 `fieldRef` 和另一项 `certificateSlot`（`primary` 或 `alternate`）提交。评审只显示 `Certificate` 的前后选择。文件路径、密钥和指纹不进入客户端协议。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面 1.2.2 确认前按顺序核对每项域名、监听或证书差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
+官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。站点投影必含 `certificate`，未授权时为 `null`。仅当 `previewCertificate` 允许且证书字段可直接编辑时，以 `kind=certificate`、该字段的 `fieldRef` 和另一项 `certificateSlot`（`primary` 或 `alternate`）提交。评审只显示 `Certificate` 的前后选择。文件路径、密钥和指纹不进入客户端协议。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。桌面 1.2.3 确认前按顺序核对每项域名、监听或证书差异的字段、原值和目标值，端口差异必须保留完整监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
 
 Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需核对所有授权端口均由同一主进程独占监听。重载前记录工作进程 PID 和启动时刻，重载后要求新旧工作进程集合不交叠。对每个授权端口分别探测三个 Host 的响应，探测前后工作进程集合须保持一致。域名或端口切换仅允许目标路由发生预期变化。证书切换只允许目标路由的叶证书指纹变化。回滚重载同样核对工作进程和原有路由。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。Helper 通过 `O_TMPFILE` 在同目录创建匿名文件，刷盘并复核目录身份后以 `linkat` 发布，随后同步目录，要求文件系统支持匿名临时文件并允许通过 `/proc/self/fd` 建立链接。无法确认发布时保留现场并核对原操作，不会用半份文件覆盖既有证据。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
 

@@ -200,7 +200,7 @@ def network_creation(replace):
     global core
     path = 'docker/network-creations/'
     target = dict(name='interrupted' if replace else 'reviewed', driver='bridge')
-    api('docker/networks', dict(target, confirmed=True), expected=405)
+    api('docker/networks', dict(target, confirmed=True), expected=404)
     api(path+'review', dict(target, driver='unknown'), expected=400)
     api(path+'review', dict(target, name='relaxkonos-ca-test'), expected=400)
     api(path+'review', dict(target, name='owned'), expected=409)
@@ -963,7 +963,7 @@ def container_creation(network):
     target = dict(name='reviewed-create', image='rk-network-fixture:local', arguments=['/unused', secret],
                   environment=['FIXTURE='+secret], labels=['example=value'], network='standalone',
                   ports=['127.0.0.1:8080:80'], mounts=['standalone-data:/data:ro'], restartPolicy='unless-stopped')
-    api('docker/containers', target, 405)
+    api('docker/containers', target, 404)
     for fields in (dict(network='owned'), dict(mounts=['external-data:/data']), dict(mounts=['missing:/data'])):
         api(path+'review', dict(target, **fields), 409)
     for fields in (dict(labels=['RELAXKONOS.owner=app']), dict(environment=['HOME']), dict(mounts=['/host:/data'])):
@@ -1418,7 +1418,7 @@ def private_resources():
     free = docker('network', 'create', '--internal', 'standalone')
     docker('volume', 'create', '--label', 'Com.Docker.Compose.Volume=data', 'external-data')
     docker('volume', 'create', 'standalone-data')
-    listed = {n['name']: n['id'] for n in api('docker/networks')}
+    listed = {n['name']: n['id'] for n in api("docker/inventory/catalog")["networks"]}
     assert listed['owned'] == network and listed['standalone'] == free and len(free) == 64
 
     path = 'docker/network-removals/'
@@ -1432,7 +1432,7 @@ def private_resources():
     manual_resolution()
     divergent_resolution()
     container_creation(free)
-    api('docker/volumes', dict(name='claim', driver='local', confirmed=True), expected=405)
+    api('docker/volumes', dict(name='claim', driver='local', confirmed=True), expected=404)
     for key in (free[:12], 'standalone'):
         api(path+'review', dict(target, networkId=key), expected=400)
     api(path+'review', dict(target, networkId=listed['none'], name='none'), expected=400)

@@ -101,7 +101,7 @@ public sealed class ComponentCenterHostWorkspace(IServiceProvider services) : IC
                 InstalledApplicationDependents = moduleId => desktopPackages?.RequiredBy(
                     new DeploymentPackageKey(RelaxKonOS.Deployment.DeploymentPackageKind.ServerModule, moduleId)) ?? [],
             };
-        if (context.Services.GetService(typeof(RelaxKonOS.AppSDK.IServerWebServers)) is RelaxKonOS.AppSDK.IServerWebServers web
+        if (context.Services.GetService(typeof(IHostWebServers)) is IHostWebServers web
             && context.Services.GetService(typeof(RelaxKonOS.Client.Services.Privileged.IHostElevationBroker)) is RelaxKonOS.Client.Services.Privileged.IHostElevationBroker elevations)
         {
             model.NginxSelection = new ComponentNginxSelection(web, new WebServerWindowConnection(session), session.CurrentServer?.Platform,

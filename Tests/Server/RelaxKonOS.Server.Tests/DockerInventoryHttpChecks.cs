@@ -78,6 +78,18 @@ internal static class DockerInventoryHttpChecks
             if (rotate) generation = Guid.NewGuid();
             return result;
         });
+        app.MapDockerCatalog((scope, _) => Task.FromResult(selected
+            ? new DockerReadGrant(scope, generation, "local", "engine") : null), async (grant, ct) =>
+        {
+            var rows = new LocalDockerInventoryReader.CatalogRows();
+            using var container = JsonDocument.Parse("""{"Image":"demo","Status":"Up","Labels":{"private":"secret"}}""");
+            rows.Add(new(EngineResourceKind.Container, "app", new string('a', 64), "running"), container.RootElement);
+            using var image = JsonDocument.Parse("""{"Size":100,"Created":1,"RepoTags":["registry:5000/demo:v1","registry:5000/demo:v2"]}""");
+            rows.Add(new(EngineResourceKind.Image, "demo", "sha256:" + new string('b', 64), ""), image.RootElement);
+            var snapshot = await new DockerEngineObservation(new Reader(partial), clock).ObserveAsync(grant, ct);
+            if (rotate) generation = Guid.NewGuid();
+            return rows.Complete(snapshot);
+        });
         app.MapDockerSourceReview((scope, _) => Task.FromResult<DockerReadGrant?>(
             new(scope, generation, "local", "engine")), (grant, ct) =>
             new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
@@ -90,9 +102,9 @@ internal static class DockerInventoryHttpChecks
             new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-        async Task<HttpResponseMessage> Read(string? role)
+        async Task<HttpResponseMessage> Read(string? role, string route = DockerApiRoutes.Inventory)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, DockerApiRoutes.Inventory);
+            using var request = new HttpRequestMessage(HttpMethod.Get, route);
             if (role != null) request.Headers.Add("X-Test-Role", role);
             return await http.SendAsync(request);
         }
@@ -101,7 +113,12 @@ internal static class DockerInventoryHttpChecks
         using var missing = await Read("observer");
         TestAssert.Assert(anonymous.StatusCode == HttpStatusCode.Unauthorized && denied.StatusCode == HttpStatusCode.Forbidden &&
             missing.StatusCode == HttpStatusCode.Forbidden && calls == 0, "Unselected Engine or unauthorized inventory reached reader");
+        using var noGrant = await Read("observer", DockerApiRoutes.Catalog);
+        TestAssert.Assert(noGrant.StatusCode == HttpStatusCode.Forbidden, "Catalog bypassed Engine selection.");
         selected = true;
+        using var incomplete = await Read("observer", DockerApiRoutes.Catalog);
+        TestAssert.Assert(incomplete.StatusCode == HttpStatusCode.ServiceUnavailable &&
+            !(await incomplete.Content.ReadAsStringAsync()).Contains("demo"), "Incomplete catalog leaked partial rows.");
         using var ok = await Read("observer");
         var result = await ok.Content.ReadFromJsonAsync<DockerInventorySnapshot>(RelaxKonOsJsonOptions.Default);
         var key = result!.Resources.Items.Single().ResourceKey;
@@ -118,6 +135,26 @@ internal static class DockerInventoryHttpChecks
         }
         catch (JsonException) { }
         partial = false;
+        using var catalog = await Read("observer", DockerApiRoutes.Catalog);
+        var display = await catalog.Content.ReadFromJsonAsync<DockerResourceCatalog>(RelaxKonOsJsonOptions.Default);
+        foreach (var invalid in new[]
+        {
+            """{"containers":[],"networks":[],"images":[]}""",
+            """{"containers":[],"networks":[],"volumes":null,"images":[]}""",
+            JsonSerializer.Serialize(display! with { Containers = [display.Containers.Single(), display.Containers.Single()] },
+                RelaxKonOsJsonOptions.Default)
+        })
+        {
+            try
+            {
+                JsonSerializer.Deserialize<DockerResourceCatalog>(invalid, RelaxKonOsJsonOptions.Default);
+                throw new Exception("Invalid or duplicate catalog accepted.");
+            }
+            catch (JsonException) { }
+        }
+        TestAssert.Assert(display!.Containers.Single().Names == "app" && display.Images.Count == 2 &&
+            display.Images.All(x => x.Repository == "registry:5000/demo") && display.Images[1].Tag == "v2" &&
+            !(await catalog.Content.ReadAsStringAsync()).Contains("secret"), "Invalid catalog projection.");
         using var complete = await Read("observer");
         var completeResult = await complete.Content.ReadFromJsonAsync<DockerInventorySnapshot>(RelaxKonOsJsonOptions.Default);
         var project = completeResult!.Projects.Items.Single();
@@ -251,6 +288,9 @@ internal static class DockerInventoryHttpChecks
         }
 
         rotate = true;
+        using var staleCatalog = await Read("observer", DockerApiRoutes.Catalog);
+        TestAssert.Assert(staleCatalog.StatusCode == HttpStatusCode.Forbidden, "Late catalog escaped its Engine grant.");
+        Console.WriteLine("PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.");
         using var stale = await Read("observer");
         TestAssert.Assert(stale.StatusCode == HttpStatusCode.Forbidden && calls == 3, "Late Engine response escaped scope");
         Console.WriteLine("PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.");

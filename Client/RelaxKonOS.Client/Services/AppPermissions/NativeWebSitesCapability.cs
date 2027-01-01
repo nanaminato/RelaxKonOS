@@ -19,12 +19,20 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
 {
     private static readonly JsonSerializerOptions Json = RelaxKonOsJsonOptions.Default;
 
+    private (long Read, long Manage, long Files) Revision(bool manage, bool withFiles) =>
+        (permissions.GetRevision(app, Permissions.ServerWebServersRead),
+            manage ? permissions.GetRevision(app, Permissions.ServerWebServersManage) : 0,
+            withFiles ? permissions.GetRevision(app, Permissions.ServerFilesRead) : 0);
+
+    private static bool NeedsFiles(SiteChangeIntent? intent) =>
+        intent?.NewSite != null || intent?.Changes?.Any(field => field.Kind == SiteFieldKind.Root) == true;
+
     private void Check(bool manage, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         owner.Closed.ThrowIfCancellationRequested();
         if (!connection.IsCurrent || !permissions.IsGranted(app, Permissions.ServerWebServersRead)
-            || manage && !permissions.IsGranted(app, Permissions.ServerWebServersManage))
+            || manage && (!connection.IsController || !permissions.IsGranted(app, Permissions.ServerWebServersManage)))
             throw new UnauthorizedAccessException();
     }
 
@@ -57,16 +65,18 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
 
     public async Task<SiteDirectoryReference?> ChooseDirectoryAsync(string instanceRef, string title, CancellationToken ct)
     {
+        var revision = Revision(true, true);
         CheckFiles(ct);
         var route = Route(WebServerApiRoutes.SiteDirectory, instanceRef);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, owner.Closed);
         var selection = await files.PickAsync(owner, new(title, ServerFilePickerMode.SelectFolder));
         CheckFiles(linked.Token);
-        if (selection.Status != AppCapabilityResult.Succeeded) throw new UnauthorizedAccessException();
+        if (revision != Revision(true, true) || selection.Status != AppCapabilityResult.Succeeded) throw new UnauthorizedAccessException();
         if (selection.Path == null) return null;
         var reference = await SendAsync<SiteDirectoryReference>(HttpMethod.Post, route,
             new SiteDirectorySelection(selection.Path), linked.Token);
         CheckFiles(linked.Token);
+        if (revision != Revision(true, true)) throw new UnauthorizedAccessException();
         return reference;
     }
 
@@ -95,9 +105,15 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
             : Route(WebServerApiRoutes.NativeSiteById, instance).Replace("{siteId}", site);
         var frozen = request with { Intent = request.Intent with { Changes = request.Intent.Changes?.ToArray() } };
         if (elevation == null) throw new UnauthorizedAccessException();
-        return elevation.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, instance,
-            () => SendAsync<SiteChangeResult>(site == null ? HttpMethod.Post : HttpMethod.Delete, route,
-                frozen, ct, request.OperationId), ct);
+        var withFiles = NeedsFiles(frozen.Intent);
+        var revision = Revision(true, withFiles);
+        if (withFiles) CheckFiles(ct);
+        return elevation.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, instance, () =>
+        {
+            if (revision != Revision(true, withFiles)) throw new UnauthorizedAccessException();
+            return SendAsync<SiteChangeResult>(site == null ? HttpMethod.Post : HttpMethod.Delete, route,
+                frozen, ct, request.OperationId);
+        }, ct);
     }
 
     public Task<SiteChangeResult> GetSiteChangeAsync(Guid operationId, CancellationToken ct) =>
@@ -112,7 +128,8 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
         var manage = method != HttpMethod.Get;
         Check(manage, ct);
         var intent = payload as SiteChangeIntent ?? (payload as ApplySiteChangeRequest)?.Intent;
-        var needsFiles = intent?.NewSite != null || intent?.Changes?.Any(field => field.Kind == SiteFieldKind.Root) == true;
+        var needsFiles = payload is SiteDirectorySelection || NeedsFiles(intent);
+        var revision = Revision(manage, needsFiles);
         if (needsFiles) CheckFiles(ct);
         var session = connection.Session;
         var address = session.EffectiveBaseUrl ?? throw new UnauthorizedAccessException();
@@ -149,6 +166,7 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
             throw new InvalidDataException("nginx.receipt");
         Check(manage, ct);
         if (needsFiles) CheckFiles(ct);
+        if (revision != Revision(manage, needsFiles)) throw new UnauthorizedAccessException();
         return value;
     }
 }

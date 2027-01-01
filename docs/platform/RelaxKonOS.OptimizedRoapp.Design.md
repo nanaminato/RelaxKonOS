@@ -6,7 +6,7 @@
 
 Windows x64 的 29 个官方 `.roapp` 都含 `Avalonia.Base.dll`。29 份内容与该发行宿主中的文件 SHA-256 相同，在各 ZIP 中约占 24.0 MB。这是本次官方制品的测量结果。DevCli 目前将应用发布目录整体写入 `.roapp`，独立制品的构建依赖可以各不相同。
 
-宿主加载器已经统一提供 Avalonia 及一组 RelaxKonOS 程序集。检测还发现，样本中应用所附的 `RelaxKonOS.UI.dll` 与 `RelaxKonOS.Protocol.dll` 的摘要与该宿主不同，需要逐项核实构建差异与兼容性。WebView 实现只出现在 Browser 的归档里，由应用负责交付。 [DevCli 打包](../../Tools/RelaxKonOS.DevCli/Program.cs) · [桌面包加载器](../../Client/RelaxKonOS.Client/Services/Developer/DeveloperPackageManager.cs)
+宿主加载器统一提供 Avalonia、CommunityToolkit.Mvvm 及一组 RelaxKonOS 程序集。ManagedWindow 的关闭命令公开 IRelayCommand，宿主和包必须解析到同一份 CommunityToolkit.Mvvm，否则在登出关闭窗口时可能抛出 MissingMethodException。检测还发现，样本中应用所附的 `RelaxKonOS.UI.dll` 与 `RelaxKonOS.Protocol.dll` 的摘要与该宿主不同，需要逐项核实构建差异与兼容性。WebView 实现只出现在 Browser 的归档里，由应用负责交付。 [DevCli 打包](../../Tools/RelaxKonOS.DevCli/Program.cs) · [桌面包加载器](../../Client/RelaxKonOS.Client/Services/Developer/DeveloperPackageManager.cs)
 
 ## 发布与交付
 

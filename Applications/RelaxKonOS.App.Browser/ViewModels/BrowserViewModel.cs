@@ -29,6 +29,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     private int _bookmarkGeneration;
     private int _historyGeneration;
     private int _settingsRevision;
+    private int _starGeneration;
     private bool? _historyEnabled;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreBookmarks))] private bool _hasMoreBookmarks;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreHistory))] private bool _hasMoreHistory;
@@ -425,9 +426,13 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
                 try
                 {
                     await _client.DeleteBookmarkAsync(bm.Id);
-                    Bookmarks.Remove(bm);
-                    IsCurrentBookmarked = false;
-                    _currentBookmark = null;
+                    ++_starGeneration;
+                    if (_currentBookmark?.Id == bm.Id)
+                    {
+                        IsCurrentBookmarked = false;
+                        _currentBookmark = null;
+                    }
+                    await ReloadBookmarksAsync();
                     StatusText = Text.Ref("browser.status.bookmark_deleted", url);
                 }
                 catch (Exception ex) { StatusText = Text.Ref("browser.status.bookmark_delete_failed", ex.Message); }
@@ -439,9 +444,13 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             try
             {
                 var dto = await _client.AddBookmarkAsync(title, url);
+                ++_starGeneration;
+                if (_currentUri?.ToString() == url)
+                {
+                    _currentBookmark = dto;
+                    IsCurrentBookmarked = true;
+                }
                 await ReloadBookmarksAsync();
-                _currentBookmark = dto;
-                IsCurrentBookmarked = true;
                 StatusText = Text.Ref("browser.status.bookmark_added", title);
             }
             catch (Exception ex) { StatusText = Text.Ref("browser.status.bookmark_add_failed", ex.Message); }
@@ -462,6 +471,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         try
         {
             await _client.DeleteBookmarkAsync(bookmark.Id);
+            ++_starGeneration;
             await ReloadBookmarksAsync();
             if (_currentUri is not null && bookmark.Url == (_currentUri.IsAbsoluteUri ? _currentUri.ToString() : _currentUri.OriginalString))
             {
@@ -746,7 +756,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     [RelayCommand]
     private void Close() => CloseAction?.Invoke();
 
-    public BrowserSettingsViewModel CreateSettingsEditor(Action<bool> close) =>
+    public BrowserSettingsViewModel CreateSettingsEditor(Action<bool> close, Func<bool> canManage, CancellationToken closed) =>
         new(_client, _language, HomePage?.AbsoluteUri ?? BrowserSettingsDto.Default.HomePage!, _historyEnabled,
             async () =>
             {
@@ -755,11 +765,9 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             }, saved =>
         {
             _settingsRevision++;
-            HomePage = new Uri(saved.HomePage ?? BrowserSettingsDto.Default.HomePage!);
-            LinkOpenTarget = saved.LinkOpenTarget;
-            _historyEnabled = saved.HistoryEnabled;
+            ApplySettings(saved);
             StatusText = Text.Ref("browser.settings.saved");
-        }, close);
+        }, close, canManage, closed);
 
     // ---- 初始化加载 ----
 
@@ -775,16 +783,56 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             await ReloadHistoryAsync();
             var settings = await _client.GetSettingsAsync();
             if (settingsRevision != _settingsRevision) return;
-            HomePage = new Uri(settings.HomePage ?? BrowserSettingsDto.Default.HomePage!);
-            LinkOpenTarget = settings.LinkOpenTarget;
-            _historyEnabled = settings.HistoryEnabled;
+            ApplySettings(settings);
             StatusText = Text.Ref("browser.status.summary", Bookmarks.Count, History.Count);
         }
+        catch (Exception ex) { StatusText = Text.Ref("browser.status.sync_failed", ex.Message); }
+        finally { IsLoading = false; }
+    }
+
+    private void ApplySettings(BrowserSettingsDto settings)
+    {
+        HomePage = new Uri(settings.HomePage ?? BrowserSettingsDto.Default.HomePage!);
+        LinkOpenTarget = settings.LinkOpenTarget;
+        _historyEnabled = settings.HistoryEnabled;
+    }
+
+    // Another device may have changed ordering, so restart both cursors. Keep the
+    // page, address draft, filter and navigation state independent of this read.
+    public async Task RefreshWorkspaceAsync(Func<bool> current, CancellationToken closed)
+    {
+        if (!current() || closed.IsCancellationRequested) return;
+        var settingsRevision = ++_settingsRevision;
+        var bookmarks = ++_bookmarkGeneration;
+        var history = ++_historyGeneration;
+        bool Current() => !closed.IsCancellationRequested && current() && settingsRevision == _settingsRevision;
+        try
+        {
+            var settings = await _client.GetSettingsAsync(closed);
+            if (!Current()) return;
+            ApplySettings(settings);
+            var page = await _client.ListBookmarksAsync(ct: closed);
+            if (!Current()) return;
+            if (bookmarks == _bookmarkGeneration)
+            {
+                bookmarks = ++_bookmarkGeneration;
+                SetBookmarks(page);
+            }
+            var recent = await _client.ListHistoryAsync(ct: closed);
+            if (!Current()) return;
+            if (history == _historyGeneration)
+            {
+                ++_historyGeneration;
+                SetHistory(recent);
+            }
+            if (bookmarks == _bookmarkGeneration && _currentUri is { } url)
+                await RefreshBookmarkStarAsync(url);
+        }
+        catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            StatusText = Text.Ref("browser.status.sync_failed", ex.Message);
+            if (Current()) StatusText = Text.Ref("browser.status.sync_failed", ex.Message);
         }
-        finally { IsLoading = false; }
     }
 
     /// <summary>记录一次访问到服务端历史（仅 fire-and-forget 调用，错误不抛出）。</summary>
@@ -811,8 +859,9 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     {
         try
         {
+            var generation = ++_starGeneration;
             var result = await _client.ListBookmarksAsync(limit: 1, url: url.ToString());
-            if (_currentUri != url) return;
+            if (generation != _starGeneration || _currentUri != url) return;
             _currentBookmark = result.FirstOrDefault();
             IsCurrentBookmarked = _currentBookmark is not null;
         }
@@ -824,6 +873,12 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         var generation = ++_bookmarkGeneration;
         var page = await _client.ListBookmarksAsync();
         if (generation != _bookmarkGeneration) return;
+        ++_bookmarkGeneration;
+        SetBookmarks(page);
+    }
+
+    private void SetBookmarks(IReadOnlyList<BookmarkDto> page)
+    {
         Bookmarks.Clear();
         foreach (var item in page) Bookmarks.Add(item);
         _bookmarkOffset = page.Count;
@@ -835,6 +890,12 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
         var generation = ++_historyGeneration;
         var page = await _client.ListHistoryAsync();
         if (generation != _historyGeneration) return;
+        ++_historyGeneration;
+        SetHistory(page);
+    }
+
+    private void SetHistory(IReadOnlyList<HistoryEntryDto> page)
+    {
         History.Clear();
         foreach (var item in page) History.Add(item);
         _historyOffset = page.Count;

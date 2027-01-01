@@ -101,10 +101,9 @@ public sealed class EventAlertStore
                   request.Definition == EventAlertCatalog.DockerImageInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerTargetNetworkInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerVolumeInspectTimeout ? request.Definition.ResourceType : null;
-            // Steady API and tunnel samples need only a read. Every potential
-            // transition is checked again inside the projection transaction.
-            if (heartbeat != null && request.Definition.Source is OperationalEventSource.Docker or OperationalEventSource.Tunnel &&
-                request.Definition != EventAlertCatalog.DockerEngineUnavailable)
+            // Use the shared checkpoint, not the last local report. Another executor
+            // can commit the opposite edge between two identical local samples.
+            if (heartbeat != null && request.Definition.Source is OperationalEventSource.Docker or OperationalEventSource.Tunnel)
             {
                 await using var current = connection.CreateCommand();
                 current.CommandText = """

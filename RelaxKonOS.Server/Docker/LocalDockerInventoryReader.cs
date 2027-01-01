@@ -42,7 +42,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         var service = await AuthorizeServiceAsync(engine, scope, ct);
         if (service == null) return null;
         var selected = service.Endpoint;
-        using var reader = Open(selected, trackProcess: OperatingSystem.IsLinux() && health != null);
+        using var reader = Open(selected, trackProcess: health != null);
         var attempt = health?.EngineInfo.Begin();
         try
         {
@@ -63,15 +63,20 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
 
     internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, DockerApiHealth? health, CancellationToken ct)
     {
-        using var reader = Open(grant.Endpoint, trackProcess: OperatingSystem.IsLinux() && health != null);
+        using var reader = Open(grant.Endpoint, trackProcess: health != null);
+        return await reader.ObserveInventoryAsync(grant, health, ct);
+    }
+
+    private async Task<DockerInventorySnapshot> ObserveInventoryAsync(DockerReadGrant grant, DockerApiHealth? health, CancellationToken ct)
+    {
         var attempt = health?.Inventory.Begin();
-        var snapshot = await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, ct);
+        var snapshot = await new DockerEngineObservation(this, TimeProvider.System).ObserveAsync(grant, ct);
         ct.ThrowIfCancellationRequested();
-        if (reader.DaemonProcess != null && attempt is long number)
+        if (DaemonProcess != null && attempt is long number)
         {
             // Timeouts may surface as an incomplete snapshot after the single connection is lost.
             // Other incomplete reads are inconclusive and must not resolve an existing incident.
-            if (reader.inventoryTimedOut) await health!.Inventory.ReportAsync(number, false);
+            if (inventoryTimedOut) await health!.Inventory.ReportAsync(number, false);
             else if (snapshot.Resources.Summary.Outcome == ObservationOutcome.Complete)
                 await health!.Inventory.ReportAsync(number, true);
             ct.ThrowIfCancellationRequested();
@@ -157,7 +162,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private static async Task<bool?> ProbeLocalAsync(
         Func<LocalDockerInventoryReader, CancellationToken, Task<bool?>> probe, CancellationToken ct)
     {
-        const string local = "unix:///var/run/docker.sock";
+        var local = OperatingSystem.IsWindows() ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock";
         var expected = DockerProcessStamp.RunningService();
         if (expected == null) return null;
         using var reader = Open(local, trackProcess: true, expected);
@@ -176,16 +181,9 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     }
 
     // No interactive grant or resource keys. Only a health result can leave the probe.
-    internal static async Task<bool?> ProbeLocalInventoryAsync(CancellationToken ct,
-        Func<CancellationToken, Task<bool>>? stillOwner)
-    {
-        const string local = "unix:///var/run/docker.sock";
-        var expected = DockerProcessStamp.RunningService();
-        if (expected == null) return null;
-        using var reader = Open(local, trackProcess: true, expected);
-        var healthy = await reader.CheckInventoryAsync(ct, stillOwner);
-        return reader.DaemonProcess == expected && DockerProcessStamp.RunningService() == expected ? healthy : null;
-    }
+    internal static Task<bool?> ProbeLocalInventoryAsync(CancellationToken ct,
+        Func<CancellationToken, Task<bool>>? stillOwner) =>
+        ProbeLocalAsync((reader, token) => reader.CheckInventoryAsync(token, stillOwner), ct);
 
     internal async Task<bool?> CheckInventoryAsync(CancellationToken ct,
         Func<CancellationToken, Task<bool>>? stillOwner = null)
@@ -240,12 +238,15 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                     PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
                 try
                 {
+                    if (expected != null && DockerProcessStamp.RunningService() != expected) throw new IOException();
                     await pipe.ConnectAsync(ct);
                     if (trackProcess) reader!.DaemonProcess = DockerProcessStamp.CaptureWindows(pipe.SafePipeHandle);
+                    // Never send even the first GET to Desktop, a proxy or a different service generation.
+                    if (expected != null && reader!.DaemonProcess != expected) throw new IOException();
                     return pipe;
                 }
                 catch { pipe.Dispose(); throw; }
-            });
+            }, localProbe: expected != null);
             return reader;
         }
         throw new NotSupportedException();
@@ -340,7 +341,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         foreach (var row in Array(rows))
         {
             ct.ThrowIfCancellationRequested();
-            result.Add(kind switch
+            EngineFact fact = kind switch
             {
                 EngineResourceKind.Container => Container(row),
                 EngineResourceKind.Image => Image(row),
@@ -349,7 +350,9 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                 EngineResourceKind.Volume => new(kind, Text(row, "Name"), "", "", Text(row, "Driver"),
                     Text(row, "Scope"), Text(row, "CreatedAt"), VolumeIdentity: VolumeIdentity(row)),
                 _ => throw Invalid()
-            });
+            };
+            catalog?.Add(fact, row);
+            result.Add(fact);
         }
         return result;
     }

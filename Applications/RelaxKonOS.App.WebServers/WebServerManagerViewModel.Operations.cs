@@ -195,13 +195,13 @@ public sealed partial class WebServerManagerViewModel
     }
 
     private bool HasReadPermission => !_disposed && _windowConnection.IsCurrent && _permissions.IsGranted(AppPermissions.ServerWebServersRead);
-    private bool HasManagePermission => HasReadPermission && _permissions.IsGranted(AppPermissions.ServerWebServersManage);
+    private bool HasManagePermission => HasReadPermission && _windowConnection.IsController && _permissions.IsGranted(AppPermissions.ServerWebServersManage);
     private bool CanRefresh => HasReadPermission && !IsSavingSite && !IsLoading && !IsOperationRunning;
     private bool CanRefreshSites => HasReadPermission && !IsSavingSite && !IsLoading && !IsOperationRunning && SelectedServer is not null;
     // A server from an older deployment can omit the capabilities object. Treat that response as
     // read-only instead of letting command re-evaluation crash while the DataGrid selects it.
     private bool CanRefreshStatus => HasReadPermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanRead == true;
-    private bool CanTestConfiguration => HasReadPermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanTestConfiguration == true;
+    private bool CanTestConfiguration => HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanTestConfiguration == true;
     private bool CanEnableAcmeHttp01 => CanManageSites;
     private bool CanStart => IsManagedServer && SelectedRuntimeState == WebServerRuntimeState.Stopped && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStart == true;
     private bool CanStop => IsManagedServerRunning && HasManagePermission && !IsLoading && !IsOperationRunning && SelectedServer?.Capabilities?.CanStop == true;

@@ -11,6 +11,7 @@
         "browser.settings.exported": "Encrypted bookmarks saved.",
         "browser.settings.restored": "Added {0}, kept {1}.",
         "browser.settings.refresh_failed": "Reopen the browser to refresh bookmarks.",
+        "browser.settings.control_required": "Control of the original session is required. Reopen settings after taking control.",
         "browser.settings.transfer_failed": "Check the backup file, file permissions and server recovery key.",
         "browser.settings.open_built_in": "Built-in browser",
         "browser.settings.open_host": "Host browser",

@@ -37,11 +37,13 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         SendAsync<DockerInventorySnapshot>(DockerApiRoutes.Inventory, cancellationToken);
 
     public Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken = default) => SendAsync<DockerStatusDto>(DockerApiRoutes.Status, cancellationToken);
-    public Task<IReadOnlyList<DockerContainerDto>> ListContainersAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerContainerDto>>(DockerApiRoutes.Containers, cancellationToken);
-    public Task<IReadOnlyList<DockerImageDto>> ListImagesAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerImageDto>>(DockerApiRoutes.Images, cancellationToken);
-    public Task<IReadOnlyList<DockerNetworkDto>> ListNetworksAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerNetworkDto>>(DockerApiRoutes.Networks, cancellationToken);
-    public Task<IReadOnlyList<DockerVolumeDto>> ListVolumesAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerVolumeDto>>(DockerApiRoutes.Volumes, cancellationToken);
-    public async Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerDetailsDto>(DockerApiRoutes.ContainerById.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
+    public Task<DockerResourceCatalog> GetCatalogAsync(CancellationToken cancellationToken = default) => SendAsync<DockerResourceCatalog>(DockerApiRoutes.Catalog, cancellationToken);
+    public async Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var result = await TrySendAsync<DockerContainerDetailsDto>(DockerApiRoutes.ContainerById.Replace("{id}", FullId(id)), cancellationToken);
+        if (result != null && result.Id != id) throw new JsonException("Docker resource identity changed.");
+        return result;
+    }
     public Task<IReadOnlyList<DockerStackDto>> ListStacksAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerStackDto>>(DockerApiRoutes.Stacks, cancellationToken);
     public Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerStackServiceDto>>(DockerApiRoutes.StackServices.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
     public async Task<IReadOnlyList<DockerResolutionTarget>> ListPendingResolutionsAsync(CancellationToken cancellationToken = default)
@@ -252,8 +254,18 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
 
     public async Task<DockerChangeReceipt> GetVolumeOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
         CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.VolumeOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
-    public async Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerNetworkDetailsDto>(DockerApiRoutes.NetworkById.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
-    public async Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default) => await TrySendAsync<DockerVolumeDetailsDto>(DockerApiRoutes.VolumeByName.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
+    public async Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var result = await TrySendAsync<DockerNetworkDetailsDto>(DockerApiRoutes.NetworkById.Replace("{id}", FullId(id)), cancellationToken);
+        if (result != null && result.Id != id) throw new JsonException("Docker resource identity changed.");
+        return result;
+    }
+    public async Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var result = await TrySendAsync<DockerVolumeDetailsDto>(DockerApiRoutes.VolumeByName.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
+        if (result != null && result.Name != name) throw new JsonException("Docker resource identity changed.");
+        return result;
+    }
     public async Task<DockerChangeReview<DockerNetworkRemoval>> ReviewNetworkRemovalAsync(DockerNetworkRemoval request, CancellationToken cancellationToken = default)
     {
         var review = await SendAsync<DockerChangeReview<DockerNetworkRemoval>>(HttpMethod.Post, DockerApiRoutes.NetworkReview, request, cancellationToken);
@@ -268,8 +280,13 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public async Task<DockerChangeReceipt> GetNetworkOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
         CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.NetworkOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
 
-    public async Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail = 200, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerLogsDto>($"{DockerApiRoutes.ContainerLogs.Replace("{id}", Uri.EscapeDataString(id))}?tail={tail}", cancellationToken);
-    public async Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerStatsDto>(DockerApiRoutes.ContainerStats.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
+    public async Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail = 200, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerLogsDto>($"{DockerApiRoutes.ContainerLogs.Replace("{id}", FullId(id))}?tail={tail}", cancellationToken);
+    public async Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default)
+    {
+        var result = await TrySendAsync<DockerContainerStatsDto>(DockerApiRoutes.ContainerStats.Replace("{id}", FullId(id)), cancellationToken);
+        if (result != null && result.ContainerId != id) throw new JsonException("Docker resource identity changed.");
+        return result;
+    }
     public async Task<DockerChangeReview<DockerEngineChange>> ReviewEngineChangeAsync(DockerEngineChange request, CancellationToken cancellationToken = default)
     {
         var review = await SendAsync<DockerChangeReview<DockerEngineChange>>(HttpMethod.Post, DockerApiRoutes.EngineReview, request, cancellationToken);
@@ -348,6 +365,9 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     private Task<T> SendAsync<T>(string route, CancellationToken cancellationToken) => SendAsync<T>(HttpMethod.Get, route, null, cancellationToken);
     public Task<DockerStackOperationDto?> GetStackOperationByRequestAsync(string requestKey, CancellationToken cancellationToken = default) =>
         TrySendAsync<DockerStackOperationDto>(DockerApiRoutes.StackOperationByRequest, cancellationToken, requestKey);
+
+    private static string FullId(string id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitLower)
+        ? id : throw new ArgumentException("A full Docker resource ID is required.", nameof(id));
 
     private async Task<T?> TrySendAsync<T>(string route, CancellationToken cancellationToken, string? requestKey = null) where T : class
     {

@@ -11,6 +11,7 @@
         "browser.settings.exported": "暗号化したブックマークを保存しました。",
         "browser.settings.restored": "{0} 件追加、{1} 件保持しました。",
         "browser.settings.refresh_failed": "ブラウザーを開き直して更新してください。",
+        "browser.settings.control_required": "元のセッションの操作権限が必要です。操作権限を取得してから設定を開き直してください。",
         "browser.settings.transfer_failed": "ファイルとアクセス権、サーバーの復元キーを確認してください。",
         "browser.settings.open_built_in": "内蔵ブラウザー",
         "browser.settings.open_host": "ホストのブラウザー",

@@ -11,7 +11,7 @@ public interface IBrowserRepository
     IReadOnlyList<Bookmark> ListBookmarks(Guid userId, int offset, int limit, string? url = null);
     Bookmark UpsertBookmark(Guid userId, string title, string url);
     IReadOnlyList<Bookmark> SnapshotBookmarks(Guid userId);
-    int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries);
+    int? MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries, Func<bool> mayCommit);
     bool DeleteBookmark(Guid userId, Guid bookmarkId);
     internal BrowserInventory InspectBookmarks(Guid userId);
     internal bool RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
@@ -61,18 +61,15 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
                 .Take(BrowserBackup.MaximumBookmarks + 1).Select(Copy).ToArray();
     }
 
-    public int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries)
+    public int? MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries, Func<bool> mayCommit)
     {
         lock (_gate)
         {
-            var added = 0;
-            foreach (var item in entries)
-            {
-                if (_bookmarks.ContainsKey((userId, NormalizeUrl(item.Url)))) continue;
-                UpsertBookmark(userId, item.Title, item.Url);
-                added++;
-            }
-            return added;
+            var pending = entries.DistinctBy(item => NormalizeUrl(item.Url))
+                .Where(item => !_bookmarks.ContainsKey((userId, NormalizeUrl(item.Url)))).ToArray();
+            if (!mayCommit()) return null;
+            foreach (var item in pending) UpsertBookmark(userId, item.Title, item.Url);
+            return pending.Length;
         }
     }
 

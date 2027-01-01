@@ -22,10 +22,7 @@ public partial class BrowserSettingsView : UserControl
                 FileTypeChoices = [BackupType], DefaultExtension = "rkbookmarks", ShowOverwritePrompt = true
             });
             if (file is null) return false;
-            await using var stream = await file.OpenWriteAsync();
-            if (stream.CanSeek) stream.SetLength(0);
-            await stream.WriteAsync(data.Data);
-            return true;
+            return await model.WriteBackupAsync(data, file.OpenWriteAsync);
         }, null);
     }
 
@@ -38,11 +35,12 @@ public partial class BrowserSettingsView : UserControl
             {
                 Title = model.Text.Get("browser.settings.restore"), FileTypeFilter = [BackupType]
             })).SingleOrDefault();
-            if (file is null) return null;
+            if (file is null || !model.CheckControl()) return null;
             if (!file.Name.EndsWith(".rkbookmarks", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
             await using var stream = await file.OpenReadAsync();
+            if (!model.CheckControl()) return null;
             var bytes = new byte[BrowserBackup.MaximumBytes + 1];
-            var length = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false);
+            var length = await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, cancellationToken: model.Closed);
             if (length > BrowserBackup.MaximumBytes) throw new InvalidDataException();
             using var json = JsonDocument.Parse(bytes.AsMemory(0, length));
             if (json.RootElement.GetProperty("Manifest").GetProperty("Domain").GetString() != "browser.bookmarks")

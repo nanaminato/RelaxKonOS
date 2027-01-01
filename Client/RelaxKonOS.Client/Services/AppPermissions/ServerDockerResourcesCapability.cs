@@ -75,7 +75,7 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         ReadAsync(client.ObserveInventoryAsync, cancellationToken);
 
     public Task<DockerProxyStatusDto> GetProxyStatusAsync(CancellationToken cancellationToken) =>
-        ReadAsync(client.GetProxyStatusAsync, cancellationToken);
+        ExecuteAsync(() => client.GetProxyStatusAsync(cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerChangeReview<DockerEngineChange>> ReviewEngineChangeAsync(DockerEngineChange request, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ReviewEngineChangeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
@@ -110,19 +110,13 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
     public Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken) =>
         ReadAsync(client.GetStatusAsync, cancellationToken);
-    public Task<IReadOnlyList<DockerContainerDto>> ListContainersAsync(CancellationToken cancellationToken) =>
-        ReadAsync(client.ListContainersAsync, cancellationToken);
-    public Task<IReadOnlyList<DockerImageDto>> ListImagesAsync(CancellationToken cancellationToken) =>
-        ReadAsync(client.ListImagesAsync, cancellationToken);
-    public Task<IReadOnlyList<DockerNetworkDto>> ListNetworksAsync(CancellationToken cancellationToken) =>
-        ReadAsync(client.ListNetworksAsync, cancellationToken);
-    public Task<IReadOnlyList<DockerVolumeDto>> ListVolumesAsync(CancellationToken cancellationToken) =>
-        ReadAsync(client.ListVolumesAsync, cancellationToken);
+    public Task<DockerResourceCatalog> GetCatalogAsync(CancellationToken cancellationToken) =>
+        ReadAsync(client.GetCatalogAsync, cancellationToken);
     public Task<IReadOnlyList<DockerStackDto>> ListStacksAsync(CancellationToken cancellationToken) =>
         ReadAsync(client.ListStacksAsync, cancellationToken);
 
     public Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.GetContainerAsync(id, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
+        ExecuteAsync(() => client.GetContainerAsync(id, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ListStackServicesAsync(name, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
@@ -144,7 +138,7 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         ExecuteAsync(() => client.GetContainerOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerStackPreviewDto> PreviewStackAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.PreviewStackAsync(definition, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
+        ExecuteAsync(() => client.PreviewStackAsync(definition, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerStackOperationDto> DeployStackAsync(DockerStackDeployRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.DeployStackAsync(request, idempotencyKey, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
@@ -178,7 +172,7 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         ExecuteAsync(() => client.ListStackOperationsAsync(name, limit, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
 
     public Task<DockerStackOperationDiagnosticsDto?> GetStackOperationDiagnosticsAsync(Guid operationId, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.GetStackOperationDiagnosticsAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
+        ExecuteAsync(() => client.GetStackOperationDiagnosticsAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerStackOperationDto> CancelStackOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.CancelStackOperationAsync(operationId, idempotencyKey, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
@@ -232,7 +226,7 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         ExecuteAsync(() => client.GetContainerCreationOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerStackDefinitionDto?> GetStackDefinitionAsync(string name, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.GetStackDefinitionAsync(name, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
+        ExecuteAsync(() => client.GetStackDefinitionAsync(name, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerChangeReview<DockerNetworkCreateRequest>> ReviewNetworkCreationAsync(DockerNetworkCreateRequest request, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ReviewNetworkCreationAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
@@ -254,10 +248,10 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
 
     public Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.GetNetworkAsync(id, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
+        ExecuteAsync(() => client.GetNetworkAsync(id, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.GetVolumeAsync(name, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
+        ExecuteAsync(() => client.GetVolumeAsync(name, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerChangeReview<DockerNetworkRemoval>> ReviewNetworkRemovalAsync(DockerNetworkRemoval request, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ReviewNetworkRemovalAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
@@ -271,7 +265,7 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
 
     public Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.GetContainerLogsAsync(id, tail, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
+        ExecuteAsync(() => client.GetContainerLogsAsync(id, tail, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.GetContainerStatsAsync(id, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
@@ -289,7 +283,8 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
     private void EnsureAccess(string permission)
     {
-        if (!permissions.IsGranted(appId, permission))
+        if (!permissions.IsGranted(appId, permission) || permission == CoreAppPermissions.ServerDockerManage
+            && connection.Session.AssignedRole != RelaxKonOS.Protocol.Workspace.DeviceRole.Controller)
             throw new UnauthorizedAccessException(LocalizedText.Get(permission == CoreAppPermissions.ServerDockerManage
                 ? "docker.error.manage_permission" : "docker.error.read_permission"));
         if (!connection.IsCurrent || connection.Session.State != AuthSessionState.Authenticated)

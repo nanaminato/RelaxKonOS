@@ -15,8 +15,8 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.docker.display_name";
 
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.docker"), "Docker Manager",
-        "0.3.6", "🐳", "Manage the local Docker Engine on the RelaxKonOS Server",
-        [AppPermissions.ServerDockerRead, AppPermissions.ServerDockerManage, AppPermissions.ServerComponentsRead],
+        "0.3.7", "🐳", "Manage the local Docker Engine on the RelaxKonOS Server",
+        [AppPermissions.ServerDockerRead, AppPermissions.ServerDockerManage, AppPermissions.ServerComponentsRead, AppPermissions.ServerFilesRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Docker]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
@@ -130,7 +130,17 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             owner.ConfirmAsync(text.Get("common.delete"), message, text.Get("common.delete"));
         model.TryOpenFileBrowser = path =>
             context.Activations.Activate(RelaxKonOsActivationUris.ExplorerPath(path)).IsAccepted;
-        _ = model.StartAsync();
+        var subscription = connection.ObserveInvalidation(() =>
+        {
+            void Close()
+            {
+                if (!owner.Closed.IsCancellationRequested) owner.Window.CloseCommand.Execute(null);
+            }
+            if (Dispatcher.UIThread.CheckAccess()) Close();
+            else Dispatcher.UIThread.Post(Close);
+        });
+        owner.Closed.Register(subscription.Dispose);
+        if (!owner.Closed.IsCancellationRequested && connection.IsCurrent) _ = model.StartAsync();
         return Task.CompletedTask;
     }
 

@@ -36,6 +36,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
     public virtual void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
     {
         builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddScoped(DockerEndpointReader.Local);
         builder.Services.AddSingleton<ComposeDeploymentJournal>();
         builder.Services.AddSingleton<DockerChangeJournal<DockerEngineChange, DockerEngineSnapshot>>();
         builder.Services.AddSingleton<DockerChangeJournal<DockerImageRemoval, ImageSnapshot>>();
@@ -91,7 +92,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         // Engine lifecycle control reuses the same platform split as the proxy configurator: a systemd
         // unit driven through the privileged Helper, or the Docker Desktop CLI.
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.IDockerEngineHostController, RelaxKonOS.Server.Docker.DockerEngineHostController>();
-        if (OperatingSystem.IsLinux() &&
+        if ((OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) &&
             builder.Services.Any(d => d.ImplementationInstance is EventAlertsOptions { Enabled: true }) &&
             builder.Services.Any(d => d.ImplementationInstance is IServerModeResolver mode && mode.Supports(ServerHostFeature.Docker)))
         {
@@ -170,6 +171,8 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
             endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct));
         native.MapDockerImageExport(Authorize);
         native.MapDockerInventory(Authorize, Observe);
+        native.MapDockerCatalog(Authorize, (grant, ct) => LocalDockerInventoryReader.CatalogAsync(grant,
+            endpoints.ServiceProvider.GetService<DockerApiHealth>(), ct));
         native.MapDockerSourceReview(Authorize, Observe);
         native.MapReviewedCompose(Authorize, Observe);
     }

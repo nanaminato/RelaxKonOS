@@ -51,9 +51,6 @@ class DockerControlViewModelTest {
         gateway.onDockerStatus = { ApiResult.Success(facts.status) }
         gateway.onDockerMirrors = { ApiResult.Success(emptyList()) }
         gateway.onActiveInstallation = { ApiResult.Success(null) }
-        gateway.onDockerImages = { ApiResult.Success(emptyList()) }
-        gateway.onDockerNetworks = { ApiResult.Success(emptyList()) }
-        gateway.onDockerVolumes = { ApiResult.Success(emptyList()) }
     }
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
     private fun restoreInstallation(id: String, identified: Boolean) {

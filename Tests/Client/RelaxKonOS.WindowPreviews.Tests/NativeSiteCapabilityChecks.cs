@@ -75,8 +75,8 @@ internal static class NativeSiteCapabilityChecks
         var result = new SiteChangeResult(request.OperationId, SiteChangeOutcome.Verified, "Verified", true, true, true, true, true);
         var app = new AppId("relaxkonos.webservers");
         var permissions = new CertificateCapabilityChecks.Permission(app.Value);
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
-        var session = (EventAlertsAuthFixture)(object)auth;
+        var auth = DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>();
+        var session = (ProxyServerScopeAuthFixture)(object)auth;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "native-site-memory.json"));
         var wire = new Wire();
         using var http = new HttpClient(wire);
@@ -89,6 +89,7 @@ internal static class NativeSiteCapabilityChecks
         Reject<UnauthorizedAccessException>(() => api.ListSitesAsync(instance, default));
         Reject<UnauthorizedAccessException>(() => api.ListInstancesAsync(default));
         permissions.Granted.Add(AppPermissions.ServerWebServersRead);
+        session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
         var inventory = new Observation<WebServerInstanceItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
             [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]),
             [new(instance, ["Service"], false, WebServerProcessState.Running, [])]);
@@ -96,10 +97,14 @@ internal static class NativeSiteCapabilityChecks
             ? Reply(inventory) : throw new Exception("Native inventory route mismatch.");
         if (api.ListInstancesAsync(default).GetAwaiter().GetResult().Items.Single().InstanceRef != instance)
             throw new Exception("Native instance lost.");
+        wire.Reply = _ => { permissions.Revision++; return Reply(inventory); };
+        Reject<UnauthorizedAccessException>(() => api.ListInstancesAsync(default));
         wire.Reply = _ => Reply(inventory with { Items = [inventory.Items.Single(), inventory.Items.Single()] });
         Reject<InvalidDataException>(() => api.ListInstancesAsync(default));
         Reject<UnauthorizedAccessException>(() => api.PreviewSiteChangeAsync(instance, intent, default));
         permissions.Granted.Add(AppPermissions.ServerWebServersManage);
+        Reject<UnauthorizedAccessException>(() => api.PreviewSiteChangeAsync(instance, intent, default));
+        session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
         Task<SiteDirectoryReference?> Pick() => api.ChooseDirectoryAsync(instance, "Choose", default);
         Reject<UnauthorizedAccessException>(Pick);
         permissions.Granted.Add(AppPermissions.ServerFilesRead);

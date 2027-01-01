@@ -1,0 +1,39 @@
+2027-01-01 Windows 本机，8672536f5 加工作区改动
+Docker 资源管理与授权
+
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+使用 Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe 分别运行以下选项。
+每项退出码均为 0。以下为日志摘录。
+--observations-only
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+--docker-observation-only
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+--docker-compose-code-only
+PASS Docker HTTP rejects aliases, late Engine changes and revocation, hides managed environment and blocks logs.
+--docker-resources-only
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+--docker-control-only
+Docker mirror HTTP, owner isolation, validation, selection and resolver checks passed.
+
+DockerResourceChecks 对原容器、镜像、网络、卷列表 GET 逐一要求 404，并检查缺失 Docker 时状态可读、统计不可用。
+DockerComposeHttpChecks 枚举生产模块路由，通过 HTTP 请求验证完整 ID、管理权、托管容器脱敏、拒绝别名和在途身份变化。
+DockerInventoryWireChecks 使用本机 TCP 回环模拟 Engine API v1.47，单连接依次读取 info、容器、镜像、网络、卷、info。替换引擎、重复行、卷警告、断线均无可操作清单。
+命名管道检查使用隔离端点，不代表真实 Docker 服务。
+
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v:q
+Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe --docker-inventory-only
+桌面构建和测试退出码均为 0。DockerInventoryCapabilityChecks 通过模拟 HTTP 传输检查实际 RemoteDockerClient 与授权层。缺少管理权时，容器详情与日志、网络和卷详情、代理状态、Compose 原始定义、草稿预览和操作诊断不发请求。资源统计回复 ID 不符时抛出 JsonException。
+PASS Desktop Docker catalog uses one authorized read and discards late rows after revocation.
+Docker inventory SDK permission checks and connection binding passed.
+Docker submission, deletion target, selection and refresh checks passed.
+
+Android 工作目录 Client/RelaxKonOS.Client.Android
+gradle --offline :app:testDebugUnitTest --tests '*Docker*' :app:compileDebugAndroidTestKotlin
+BUILD SUCCESSFUL in 5s
+17 份 Docker JUnit XML，{'tests': 161, 'failures': 0, 'errors': 0, 'skipped': 0}
+
+Tests/Server/container-interruption-live.py、Tests/Deployment/linux_system_authenticated.py 已通过 Python 语法解析，未连接 Linux 主机。系统版验收已增加旧 GET 404、控制端切换和注销、完整 ID 详情与统计、短 ID 与别名拒绝。
+Windows 本机只读检查发现 com.docker.service 为 Stopped，标准 docker_engine 管道不存在，当前用户非管理员。未启动宿主引擎或变更现有个人安装。
+缺少 Ubuntu 连接配置。四种安装方式的真实 Docker CLI 统计、容器与网络详情、实体设备交接和物理断线均未在本轮通过验收。

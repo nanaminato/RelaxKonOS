@@ -299,16 +299,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         try
         {
             statusTask = resources.GetStatusAsync();
-            var containersTask = resources.ListContainersAsync();
-            var imagesTask = resources.ListImagesAsync();
-            var networksTask = resources.ListNetworksAsync();
-            var volumesTask = resources.ListVolumesAsync();
+            var catalogTask = resources.GetCatalogAsync();
             var stacksTask = resources.ListStacksAsync();
-            await Task.WhenAll(statusTask, containersTask, imagesTask, networksTask, volumesTask, stacksTask);
+            await Task.WhenAll(statusTask, catalogTask, stacksTask);
             ApplyEngineStatus(await statusTask);
             var selectedId = SelectedContainer?.Id;
             SelectedContainer = null;
-            Replace(Containers, await containersTask);
+            var catalog = await catalogTask;
+            Replace(Containers, catalog.Containers);
             SelectedContainer = Containers.FirstOrDefault(item => item.Id == selectedId);
             var image = SelectedImage;
             var networkId = SelectedNetwork?.Id;
@@ -316,10 +314,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             SelectedImage = null;
             SelectedNetwork = null;
             SelectedVolume = null;
-            Replace(Images, await imagesTask);
-            var networks = await networksTask;
+            Replace(Images, catalog.Images);
+            var networks = catalog.Networks;
             Replace(Networks, networks);
-            Replace(Volumes, await volumesTask);
+            Replace(Volumes, catalog.Volumes);
             SelectedImage = Images.FirstOrDefault(item => image is not null && item.Id == image.Id &&
                 item.Repository == image.Repository && item.Tag == image.Tag);
             SelectedNetwork = Networks.FirstOrDefault(item => item.Id == networkId);

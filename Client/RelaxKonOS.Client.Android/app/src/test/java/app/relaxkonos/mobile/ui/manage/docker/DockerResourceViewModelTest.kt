@@ -33,10 +33,7 @@ class DockerResourceViewModelTest {
         model = DockerResourceViewModel(session, repository, gate)
         store.put("resources", model)
         gateway.onDockerStatus = { ApiResult.Success(facts.status) }
-        gateway.onDockerContainers = { ApiResult.Success(emptyList()) }
-        gateway.onDockerImages = { ApiResult.Success(emptyList()) }
-        gateway.onDockerNetworks = { ApiResult.Success(emptyList()) }
-        gateway.onDockerVolumes = { ApiResult.Success(emptyList()) }
+        gateway.onDockerCatalog = { ApiResult.Success(DockerResourceCatalog(emptyList(), emptyList(), emptyList(), emptyList())) }
     }
     @Test fun onlyVisibleSessionBoundResolutionCanReleaseMarker() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
@@ -82,7 +79,7 @@ class DockerResourceViewModelTest {
         val file = DockerImageArchive.read(exportedImageFixture().inputStream())
         val image = DockerImage(file.imageId, "demo", "test", "1MB", "today")
         val other = image.copy(id = file.digest)
-        gateway.onDockerImages = { ApiResult.Success(listOf(image, other)) }
+        gateway.onDockerCatalog = { ApiResult.Success(DockerResourceCatalog(emptyList(), listOf(image, other), emptyList(), emptyList())) }
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         model.select(DockerResourceKind.Images, file.imageId); advanceUntilIdle()
         val original = model.state

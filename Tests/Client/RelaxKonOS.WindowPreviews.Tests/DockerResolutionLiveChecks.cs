@@ -19,7 +19,7 @@ internal static class DockerResolutionLiveChecks
         var remote = new RemoteDockerClient(http, session);
         var sdk = new ServerDockerResourcesCapability(app, permissions, memory.Capture(session), remote,
             new DockerImageMirrorClient(http, session), null);
-        var target = (await sdk.ListContainersAsync(ct)).Single(c => c.Names == "desktop-before");
+        var target = (await sdk.GetCatalogAsync(ct)).Containers.Single(c => c.Names == "desktop-before");
         var review = await sdk.ReviewContainerChangeAsync(new(target.Id, target.Names, target.State, "rename", "desktop-after"), ct);
         try { await sdk.ApplyContainerChangeAsync(new(review, true), ct); return 81; }
         catch (DockerStackRequestException) { }
@@ -67,7 +67,7 @@ internal static class DockerResolutionLiveChecks
         model.ConfirmArchive = (message, _) => Task.FromResult(++prompts == 1 ? message.Contains(digest) :
             message.Contains("rk-build:" + digest) && message.Contains("[0] scratch") && message.Contains("[1] scratch"));
         await model.BuildImageCommand.ExecuteAsync(null);
-        if (prompts != 2 || !(await sdk.ListImagesAsync(ct)).Any(image =>
+        if (prompts != 2 || !(await sdk.GetCatalogAsync(ct)).Images.Any(image =>
                 image.Repository == "rk-build" && image.Tag == digest && DockerImageRemoval.FullId(image.Id))) return 87;
         Console.WriteLine($"verified {row.OperationId:D}");
         Console.Out.Flush();

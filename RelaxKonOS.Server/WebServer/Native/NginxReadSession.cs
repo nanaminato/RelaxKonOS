@@ -51,8 +51,8 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
             {
                 var result = await helper!.ExecuteAsync(new(PrivilegedOperationKind.NginxObserveSites,
                     OperationId: Guid.NewGuid(), NginxScope: Convert.ToHexStringLower(presenter.Session(scope))), ct);
-                if (result.Success && result.ExitCode == 0 && result.Version == PrivilegedOperationProtocol.Version
-                    && result.ProblemCode == PrivilegedProblemCode.None && result.NginxInventory is { } inventory)
+                if (result.NginxInventory is { } inventory &&
+                    result == new PrivilegedOperationResult(true, NginxInventory: inventory))
                 {
                     inventory.OnDeserialized();
                     sample = inventory;
@@ -72,8 +72,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         }
         if (id == null) return Results.Ok(sample.Instances);
         if (!sample.Sites.TryGetValue(id, out var graph))
-            return sample.Instances.Summary.Outcome == ObservationOutcome.Complete ? Results.NotFound()
-                : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            return MissingInstance(sample.Instances.Summary);
         if (sites && !await CanManageAsync(principal))
             graph = graph with { Items = graph.Items.Select(row => row with
                 { Certificate = null, Actions = row.Actions.Where(a => a.Action is not ("previewName" or "previewPort" or "previewNamePort" or "previewCertificate")).ToArray() }).ToArray() };
@@ -81,6 +80,10 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         return sites ? Results.Ok(graph) : Results.Ok(new Observation<WebServerInstanceItem>(
             sample.Instances.Summary, sample.Instances.Items.Where(i => i.InstanceRef == id).ToArray()));
     }
+
+    private static IResult MissingInstance(ObservationSummary summary) =>
+        summary.Outcome == ObservationOutcome.Complete ? Results.NotFound()
+            : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
     private bool UseHelper(ObservationScope scope) => helper != null
         && (OperatingSystem.IsLinux() || !ServerProcessIdentity.Matches(scope.Execution!.Identity));
@@ -102,7 +105,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         if (instanceRef != null)
         {
             items = items.Where(i => i.InstanceRef == instanceRef).ToArray();
-            if (items.Length == 0) return Results.NotFound();
+            if (items.Length == 0) return MissingInstance(result.Summary);
         }
         return Results.Ok(new Observation<WebServerInstanceItem>(result.Summary, items));
     }
@@ -122,9 +125,10 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         if (scope == null) return Results.Forbid();
         if (UseHelper(scope)) return await SystemAsync(scope, principal, instanceRef, true, ct);
         var before = await discovery.ObserveAsync(scope, ct);
-        var selected = before.Items.SingleOrDefault(i => presenter.InstanceRef(scope, i) == instanceRef);
-        if (selected == null) return Results.NotFound();
+        ct.ThrowIfCancellationRequested();
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
+        var selected = before.Items.SingleOrDefault(i => presenter.InstanceRef(scope, i) == instanceRef);
+        if (selected == null) return MissingInstance(before.Summary);
         var graph = await discovery.InspectAsync(scope, selected, ct);
         ct.ThrowIfCancellationRequested();
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
@@ -132,6 +136,8 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         ct.ThrowIfCancellationRequested();
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
         var current = after.Items.SingleOrDefault(i => presenter.InstanceRef(scope, i) == instanceRef);
+        if (current == null && after.Summary.Outcome != ObservationOutcome.Complete)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (current == null || current.Diverged != selected.Diverged) return Results.Conflict();
         if (before.Summary.Outcome != ObservationOutcome.Complete || after.Summary.Outcome != ObservationOutcome.Complete)
             graph = graph with

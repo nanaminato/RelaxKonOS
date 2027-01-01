@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Protocol.Docker;
 using System.Security.Claims;
@@ -15,28 +17,31 @@ public static partial class DockerEndpoints
         var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/docker").RequireAuthorization(Observations.ObservationPolicy.Docker.ReadPolicy).WithTags("Docker").RequireHostFeature(ServerHostFeature.Docker);
         // Direct writes, raw configuration and log output require control access. The native inventory has its own scope checks.
         var control = group.MapGroup("").RequireAuthorization(DockerInventoryEndpoints.ManagePolicy);
-        group.MapGet("/status", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.GetStatusAsync(ct));
-        group.MapGet("/containers", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListContainersAsync(ct)));
-        control.MapGet("/containers/{id}", (string id, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
+        group.MapGet("/status", (HttpContext http, CancellationToken _) =>
+            ReadEngineAsync(http, false, async (engine, ct) => Results.Ok(await engine.GetStatusAsync(ct)), status: true));
+        control.MapGet("/containers/{id}", (string id, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
         {
-            var details = await service.GetContainerAsync(id, ct);
-            if (details is null) return Results.NotFound();
+            if (!FullId(id) || await engine.GetContainerAsync(id, ct) is not { } details || details.Id != id)
+                return Results.NotFound();
             return Results.Ok(DockerApplicationResourcePolicy.IsManagedContainer(details) ? details with { Environment = [] } : details);
         }));
-        group.MapGet("/images", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListImagesAsync(ct)));
-        group.MapGet("/networks", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListNetworksAsync(ct)));
-        group.MapGet("/volumes", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListVolumesAsync(ct)));
-        control.MapGet("/networks/{id}", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetNetworkAsync(id, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
-        control.MapGet("/volumes/{name}", async (string name, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetVolumeAsync(name, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
-        control.MapGet("/containers/{id}/logs", (string id, int? tail, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
+        control.MapGet("/networks/{id}", (string id, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
+            FullId(id) && await engine.GetNetworkAsync(id, ct) is { } details && details.Id == id
+                ? Results.Ok(details) : Results.NotFound()));
+        control.MapGet("/volumes/{name}", (string name, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
+            await engine.GetVolumeAsync(name, ct) is { } details && details.Name == name
+                ? Results.Ok(details) : Results.NotFound()));
+        control.MapGet("/containers/{id}/logs", (string id, int? tail, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
         {
-            var details = await service.GetContainerAsync(id, ct);
-            if (details is null) return Results.NotFound();
+            if (!FullId(id) || await engine.GetContainerAsync(id, ct) is not { } details || details.Id != id)
+                return Results.NotFound();
             if (DockerApplicationResourcePolicy.IsManagedContainer(details))
                 throw new DockerStackException(DockerStackProblem.ApplicationResourceManaged);
-            return await service.GetContainerLogsAsync(details.Id, tail ?? 200, ct) is { } logs ? Results.Ok(logs) : Results.NotFound();
+            return await engine.GetContainerLogsAsync(id, tail ?? 200, ct) is { } logs ? Results.Ok(logs) : Results.NotFound();
         }));
-        group.MapGet("/containers/{id}/stats", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetContainerStatsAsync(id, ct) is { } stats ? Results.Ok(stats) : Results.NotFound()));
+        group.MapGet("/containers/{id}/stats", (string id, HttpContext http) => ReadEngineAsync(http, false, async (engine, ct) =>
+            FullId(id) && await engine.GetContainerStatsAsync(id, ct) is { } stats && stats.ContainerId == id
+                ? Results.Ok(stats) : Results.NotFound()));
         group.MapGet("/stacks", (HttpContext http) => ComposeReadAsync(http,
             static async (compose, ct) => Results.Ok(await compose.ListAsync(ct))));
         // Preview is a read of the actual Compose parser, with its own process and temporary file.
@@ -105,6 +110,45 @@ public static partial class DockerEndpoints
         return app;
     }
 
+    private static bool FullId(string id) => id.Length == 64 && id.All(char.IsAsciiHexDigitLower);
+
+    private static async Task<IResult> ReadEngineAsync(HttpContext http, bool manage,
+        Func<IDockerEngineService, CancellationToken, Task<IResult>> read, bool status = false)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var services = http.RequestServices;
+        var ct = http.RequestAborted;
+        var scopes = services.GetRequiredService<ObservationScopeFactory>();
+        var authorization = services.GetRequiredService<IAuthorizationService>();
+        var scope = await scopes.CreateAsync(http.User, ObservationPolicy.Docker, ct);
+        if (scope == null) return Results.Forbid();
+        var reader = services.GetRequiredService<DockerEndpointReader>();
+
+        // Status remains available while the daemon is stopped. Other reads must
+        // also verify the Engine ID, including after a potentially slow CLI call.
+        Task<DockerReadGrant?> Authorize() => reader.Authorize(scope, status, ct);
+        async Task<bool> Current() =>
+            await scopes.CreateAsync(http.User, ObservationPolicy.Docker, ct) == scope &&
+            (!manage || (await authorization.AuthorizeAsync(http.User, null, DockerInventoryEndpoints.ManagePolicy)).Succeeded);
+
+        try
+        {
+            var grant = await Authorize();
+            if (grant?.Scope != scope || !await Current()) return Results.Forbid();
+            var result = await HandleAsync(() => read(reader.Pin(grant.Endpoint), ct));
+            if (await Authorize() != grant || !await Current()) return Results.Forbid();
+            ct.ThrowIfCancellationRequested();
+            return result;
+        }
+        catch (Exception error) when (error is DockerReadException or IOException or TimeoutException or System.Text.Json.JsonException)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!await Current()) return Results.Forbid();
+            var problem = error is DockerReadException failure ? failure.ProblemCode : "docker.inventory_unavailable";
+            return status ? Results.Ok(new DockerStatusDto(false, problem, null, null, null)) : Problem(problem, 503);
+        }
+    }
+
     private static Task ComposeReadAsync(HttpContext context, Func<IDockerComposeService, CancellationToken, Task<IResult>> read) =>
         ResidentScopedResponse.ExecuteAsync(context, context.RequestServices.GetRequiredService<IResidentModuleWorkLeaseSource>(), RelaxKonOS.Server.Startup.ServerModules.DockerId,
             (services, ct) => HandleAsync(() => read(services.GetRequiredService<IDockerComposeService>(), ct)),
@@ -138,8 +182,6 @@ public static partial class DockerEndpoints
         catch (RelaxKonOS.Server.Docker.DockerReadException error) { return Problem(error.ProblemCode, StatusCodes.Status503ServiceUnavailable); }
         catch (UnauthorizedAccessException) { return Results.Unauthorized(); }
     }
-
-    private static async Task<IResult> ReadAsync<T>(Func<Task<T>> read) => await HandleAsync(async () => Results.Ok(await read()));
 
     internal static IResult Problem(string code, int status) => Results.Problem(statusCode: status, title: code,
         type: "https://relaxkonos.app/problems/" + code, extensions: new Dictionary<string, object?> { ["problemCode"] = code });

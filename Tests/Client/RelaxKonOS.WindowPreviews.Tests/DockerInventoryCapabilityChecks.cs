@@ -18,8 +18,8 @@ internal static class DockerInventoryCapabilityChecks
 {
     public static async Task RunAsync()
     {
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
-        var session = (EventAlertsAuthFixture)(object)auth;
+        var auth = DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>();
+        var session = (ProxyServerScopeAuthFixture)(object)auth;
         var grants = new Permission();
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "docker-memory.json"));
         using var transport = new StatusTransport();
@@ -30,6 +30,7 @@ internal static class DockerInventoryCapabilityChecks
         IServerDockerResources capability = sdk;
         IServerDockerImageMirrors mirrors = sdk;
 
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetCatalogAsync());
         await RejectAsync<UnauthorizedAccessException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetStatusAsync());
         Check(transport.Requests == 0, "A missing read grant sent an inventory request.");
@@ -82,14 +83,30 @@ internal static class DockerInventoryCapabilityChecks
             new(Guid.NewGuid(), network, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetNetworkOperationAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(null));
+        var fullId = new string('a', 64);
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetContainerAsync(fullId));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetContainerLogsAsync(fullId));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetNetworkAsync(fullId));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetVolumeAsync("data"));
+        await RejectAsync<ArgumentException>(() => capability.GetContainerStatsAsync(fullId[..12]));
         Check(transport.Requests == 1, "The Docker read grant must not authorize a management or mirror selection request.");
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetProxyStatusAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetStackDefinitionAsync("demo"));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.PreviewStackAsync(new("demo", "services: {}")));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetStackOperationDiagnosticsAsync(Guid.NewGuid()));
+        Check(transport.Requests == 1, "Read-only access dispatched a protected Docker request.");
+        grants.Manage = true;
+        session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewVolumeAsync(volume));
+        Check(transport.Requests == 1, "An observer dispatched Docker management with application grants.");
+        session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
         var proxyModel = new DockerProxyStatusViewModel(capability, new DockerText(key => key));
         await proxyModel.LoadAsync();
         Check(transport.Requests == 2 && !proxyModel.HasProblem && proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp == "http://proxy.fixture.invalid:3128"
             && proxyModel.EngineLayerText == "docker.proxy.layer.state.applied",
-            "The read grant did not populate the Docker proxy status workspace.");
-        grants.Manage = true;
+            "The management grant did not populate the Docker proxy status workspace.");
         var operation = await capability.ApplyContainerChangeAsync(commit);
         Check(operation.Success && transport.Requests == 3, "A Docker management grant must forward the typed operation.");
         var engineReview = await capability.ReviewEngineChangeAsync(new("restart", false));
@@ -167,17 +184,26 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<InvalidDataException>(() => capability.ReviewSourceUninstallAsync("other"));
         Check(transport.Requests == 23, "Unexpected uninstall dispatch count.");
         Console.WriteLine("PASS Desktop Compose uninstall SDK permissions, protected POST bodies and no-store checks.");
+        transport.Protect = true;
+        await RejectAsync<System.Text.Json.JsonException>(() => capability.GetContainerStatsAsync(fullId));
+        var catalog = await capability.GetCatalogAsync();
+        Check(catalog.Containers.Single().Names == "catalog" && catalog.Volumes.Count == 0, "Invalid catalog.");
+        transport.BeforeResponse = () => grants.ReadRevision++;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetCatalogAsync());
+        Check(transport.Requests == 26, "A catalog read retried after a permission change.");
+        Console.WriteLine("PASS Desktop Docker catalog uses one authorized read and discards late rows after revocation.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
+        await RejectAsync<InvalidOperationException>(() => capability.GetCatalogAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
         await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerChangeAsync(commit));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 24 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 27 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 24 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 27 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -275,6 +301,18 @@ internal static class DockerInventoryCapabilityChecks
                     new ComposePreview("review", DateTimeOffset.UtcNow.AddMinutes(1), new string('C', 64),
                         [new("api", "create", 0, 0, 0)], []), options: RelaxKonOsJsonOptions.Default) };
             }
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath ==
+                DockerApiRoutes.ContainerStats.Replace("{id}", new string('a', 64)))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new DockerContainerStatsDto(new string('b', 64), "0", "0", "0", "0"))
+                };
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == DockerApiRoutes.Catalog)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new DockerResourceCatalog(
+                        [new(new string('a', 64), "catalog", "demo", "running", "Up")], [], [], []))
+                };
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == DockerApiRoutes.Inventory)
             {
                 var summary = ObservationSummary.Create(DateTimeOffset.UtcNow,

@@ -1,0 +1,47 @@
+2027-01-01 Windows x64，HEAD 8672536f5 加工作区修改。PowerShell，从仓库根目录执行。
+SCM 只读查询，沙箱内 CIM 拒绝访问。沙箱外复查成功，未改动现有服务。
+Get-CimInstance Win32_Service -Filter "Name='docker' OR Name='com.docker.service' OR Name='RelaxKonOSTunnelWatch'"
+docker installed=False running=False
+com.docker.service installed=True running=False
+RelaxKonOSTunnelWatch installed=False running=False
+
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+10 warnings, 0 errors
+SHA256
+f7c92c6f8b0fbeea0bc0228bab95480f472137690266a9b9d0d4e5b4955bb633  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+ba8d0a815c3eb5e2f85999ff60985f685ab9112a82e974aeaac3612560d9e1b3  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.dll
+1e9e616b02f630df90d05e8a8499f13bb606c56c8c869b726ad222d6eb85367a  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.runtimeconfig.json
+60180a3f42e236d539f4b13eeccb08d5f317c140f37a3d19b0d8998b03d6cccc  deployment/windows/RelaxKonOSDatabaseRecovery.ps1
+1de84ab5afe4d4974c62f9d4a04fd278bd58d8bca29ba3886ac2462f07efc2c9  deployment/windows/Install-RelaxKonOSServices.ps1
+5967518d36c0b4492fa0fb194ccd5b3b4e793fecbcbbc49a15af34f89fa14914  deployment/bootstrap/Install-RelaxKonOS.ps1
+
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --event-alerts-only
+exit 0, selected output
+PASS Docker standby SQLite contention returned in 1088 ms.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS Windows SCM missing-service query and stopped, running, pending, shared and inconsistent status classification.
+PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.
+PASS two processes, eleven Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+& ./Tests/Deployment/WindowsServicePayloadChecks.ps1
+exit 0, selected output
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS personal runtime verified a Unicode executable path and rejected a different path
+PASS: 182 Windows deployment payload checks. No live services changed.
+
+python -X utf8 Tests/Deployment/windows_purge_checks.py
+exit 0, selected output
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS Docker and firewall require ordinary tables for purge, retention unaffected
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+
+System.Management.Automation.Language.Parser.ParseFile
+deployment/bootstrap/Install-RelaxKonOS.ps1 errors=0
+deployment/windows/Install-RelaxKonOSServices.ps1 errors=0
+deployment/windows/RelaxKonOSDatabaseRecovery.ps1 errors=0
+Tests/Deployment/WindowsTunnelWatchActivation.ps1 errors=0
+
+两进程使用独立的监测器、同一临时 SQLite 文件及受控的服务状态与 API 输入。SCM 缺失服务查询使用本机随机不存在的服务名。
+未在此机执行需要空白管理员环境的 WindowsTunnelWatchActivation.ps1 -ExerciseDockerWatch。
+未实际启停 docker、Core 或独立服务，未连接 Docker Desktop 或生产管道。

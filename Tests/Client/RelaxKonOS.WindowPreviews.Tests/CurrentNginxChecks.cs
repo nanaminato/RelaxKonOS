@@ -53,7 +53,7 @@ internal static class CurrentNginxChecks
         var settings = new ShellSettings(null!);
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "web-entry-memory.json"));
         using var http = new HttpClient();
-        var client = DispatchProxy.Create<IServerWebServers, CurrentNginxClient>();
+        var client = DispatchProxy.Create<IHostWebServers, CurrentNginxClient>();
         var calls = (CurrentNginxClient)(object)client;
         var navigation = new PackageNavigationProbe(permissions) { Accept = true };
         var factory = new ExternalAppContextFactory(permissions, navigation, Language, settings, null!, auth,
@@ -110,7 +110,7 @@ internal static class CurrentNginxChecks
 
     private static void VerifyWorkspace()
     {
-        var client = DispatchProxy.Create<IServerWebServers, CurrentNginxClient>();
+        var client = DispatchProxy.Create<IHostWebServers, CurrentNginxClient>();
         var host = (CurrentNginxClient)(object)client;
         var session = DispatchProxy.Create<IAuthSession, SiteEditorSession>();
         var auth = (SiteEditorSession)(object)session;
@@ -209,7 +209,7 @@ internal static class CurrentNginxChecks
 
     private static void VerifyManagedUninstall()
     {
-        var client = DispatchProxy.Create<IServerWebServers, CurrentNginxClient>();
+        var client = DispatchProxy.Create<IHostWebServers, CurrentNginxClient>();
         var host = (CurrentNginxClient)(object)client;
         var session = DispatchProxy.Create<IAuthSession, SiteEditorSession>();
         var model = new ComponentNginxSelection(client, new WebServerWindowConnection(session),
@@ -234,10 +234,10 @@ internal static class CurrentNginxChecks
     {
         var app = new AppId("relaxkonos.webservers");
         var permissions = new CertificateCapabilityChecks.Permission(app.Value);
-        var client = DispatchProxy.Create<IServerWebServers, CurrentNginxClient>();
+        var client = DispatchProxy.Create<IHostWebServers, CurrentNginxClient>();
         var host = (CurrentNginxClient)(object)client;
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
-        var session = (EventAlertsAuthFixture)(object)auth;
+        var auth = DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>();
+        var session = (ProxyServerScopeAuthFixture)(object)auth;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "web-server-memory.json"));
         var broker = DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>();
         var elevation = (SiteEditorElevation)(object)broker;
@@ -253,8 +253,17 @@ internal static class CurrentNginxChecks
             Check(grant is HostElevationCapability.NginxConfigurationWrite && target is "external",
                 "SDK integration requests the existing candidate-scoped host authorization.");
         capability.IntegrateCandidateAsync("external", null!, default).GetAwaiter().GetResult();
-        Reject<UnauthorizedAccessException>(() => capability.SelectCurrentNginxAsync(new("second"), default).GetAwaiter().GetResult());
+        Check(typeof(IServerWebServers).GetMethod("SelectCurrentNginxAsync") == null, "The app SDK excludes host selection.");
+        elevation.BeforeDispatch = (_, _) => session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+        Reject<UnauthorizedAccessException>(() => capability.IntegrateCandidateAsync("external", null!, default).GetAwaiter().GetResult());
+        Reject<UnauthorizedAccessException>(() => capability.ListRetainedNginxAsync(default).GetAwaiter().GetResult());
+        Reject<UnauthorizedAccessException>(() => capability.TestConfigurationAsync("first", default).GetAwaiter().GetResult());
+        Check(capability.ListAsync(default).GetAwaiter().GetResult().Count == 2, "Observers retain read access after control transfer.");
+        session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
         Check(host.IntegrationCalls == 1 && host.Current == "first", "SDK management leaves current Nginx selection with Component Center.");
+        elevation.BeforeDispatch = (_, _) => permissions.Revision++;
+        Reject<UnauthorizedAccessException>(() => capability.IntegrateCandidateAsync("external", null!, default).GetAwaiter().GetResult());
+        Check(host.IntegrationCalls == 1, "Regrant during elevation invalidates the previous Nginx authorization.");
         elevation.BeforeDispatch = (_, _) => session.ServiceId = "http://replacement.invalid";
         Reject<InvalidOperationException>(() => capability.IntegrateCandidateAsync("external", null!, default).GetAwaiter().GetResult());
         Check(host.IntegrationCalls == 1, "Switching servers during SDK authorization prevents the write.");
@@ -269,7 +278,7 @@ internal static class CurrentNginxChecks
     }
     private static void RunPlatform(HostPlatformKind platform)
     {
-        var client = DispatchProxy.Create<IServerWebServers, CurrentNginxClient>();
+        var client = DispatchProxy.Create<IHostWebServers, CurrentNginxClient>();
         var host = (CurrentNginxClient)(object)client;
         var session = DispatchProxy.Create<IAuthSession, SiteEditorSession>();
         ((SiteEditorSession)(object)session).Platform = platform;

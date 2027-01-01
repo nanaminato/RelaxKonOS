@@ -14,6 +14,10 @@ Linux 上，普通和受管项目的 `compose up`、普通项目的 `compose dow
 
 Docker 管理模块启用时，`GET /api/v1.0/docker/inventory` 使用当前主机 Docker CLI 选定的本机端点。Linux 支持 `unix:///var/run/docker.sock`，Windows 支持 `npipe:////./pipe/docker_engine`。远程上下文、未知引擎和主机权限不足时拒绝提供清单。每次读取在同一连接上核对引擎 ID，返回前再核对会话与端点。资源或项目覆盖不全时保留可信子集，禁止推断其余资源已删除。
 
+资源管理页通过 GET /api/v1.0/docker/inventory/catalog 一次读取四类显示行。该入口要求 DockerRead 并使用同一套本机授权与引擎身份检查。容器和网络使用完整 ID，镜像按仓库与标签展开，大小以字节显示，创建时间使用 UTC。卷显示名称、驱动和挂载点。四类响应全部有效才返回结果，拒绝替换连接、卷警告、重复身份和不完整数据。标签字典、命令和 Compose 源路径不进入显示行。桌面端从同一次返回更新四组列表。引擎状态、单项详情和写入前的评审仍单独读取。原先四个列表 GET 已移除，失败后不回退到 CLI 列表。
+
+状态、统计、详情和日志查询在命令前后重验工作区权限与本机端点。除可在守护进程停机时读取的状态外，还要核对 Engine ID。查询子进程显式固定本机端点，不继承覆盖它的 DOCKER_CONTEXT。桌面 SDK 对容器、网络和卷详情、日志、代理状态、Compose 草稿预览、原始定义和操作诊断同时要求读取权与管理权。容器和网络只接受完整小写 ID，统计也须返回相同 ID。卷按精确名称核对。
+
 在 `/api/v1.0/docker/compose` 下，`POST /source` 绑定用户显式选择的文件，`POST /review` 以捕获的原始字节生成评审，`POST /apply` 要求同一项目修订、评审和操作级提权，`GET /operations/{operationId}` 查询回执。部署需要 SQLite 日志。管理员须配置 `DockerCompose:ReviewedExecutablePath` 为受保护的独立 Compose 可执行文件绝对路径，并通过 `DockerCompose:ReviewedExecutableSha256` 指定已独立核实的摘要。缺少固定版本或摘要不匹配时禁止渲染和发布，不搜索 PATH。内联草稿仅用于新建或更新归属明确的本地项目。外部项目须独立选源。
 
 未登录时，登录提示窗口提供“重新打开”和“关闭”。登录服务器后选择“重新打开”，旧窗口关闭后由宿主按当前连接重新启动 Docker 管理器。Esc 或“关闭”仅关闭提示窗口。
@@ -227,7 +231,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/resolutions/pending` | manage | 列出原设备未确认的资源类型和操作号 |
 | POST | `/api/v1.0/docker/resolutions/review` | manage | 按原号核对当前原生效果 |
 | POST | `/api/v1.0/docker/resolutions/apply` | manage | 明确接受现状，原操作成功标志保持为假 |
-| GET | `/api/v1.0/docker/containers` | read | 容器列表 |
+| GET | `/api/v1.0/docker/inventory/catalog` | read | 同一 Engine 上的完整容器、镜像、网络和卷显示清单 |
 | GET | `/api/v1.0/docker/containers/{id}` | manage | 容器详情，托管容器不返回环境变量 |
 | GET | `/api/v1.0/docker/containers/{id}/stats` | read | 容器资源使用情况 |
 | POST | `/api/v1.0/docker/container-creations/review` | manage | 评审本地镜像、网络和卷，不回显命令或环境变量 |
@@ -252,7 +256,6 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/stack-operations/by-request` | read | 按当前发起者及请求键查询 |
 | GET | `/api/v1.0/docker/stack-operations/{id}/diagnostics` | manage | 脱敏、限长并标记截断的诊断输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
-| GET | `/api/v1.0/docker/images` | read | 镜像列表 |
 | GET | `/api/v1.0/docker/image-exports/{imageId}` | manage | 以完整镜像 ID 导出可评审的无标签归档 |
 | POST | `/api/v1.0/docker/image-builds/review` | manage | 核对上传内容、基础镜像与输出标签 |
 | POST | `/api/v1.0/docker/image-builds/apply` | manage | 在本机引擎构建已评审上下文 |
@@ -266,7 +269,6 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | POST | `/api/v1.0/docker/image-removals/review` | manage | 检查完整镜像 ID、引用和归属 |
 | POST | `/api/v1.0/docker/image-removals/apply` | manage | 确认后按 ID 删除，保留父层 |
 | GET | `/api/v1.0/docker/image-removals/operations/{operationId}` | manage | 按原操作号核实结果 |
-| GET | `/api/v1.0/docker/networks` | read | 网络列表 |
 | POST | `/api/v1.0/docker/network-creations/review` | manage | 核对名称和驱动，签发五分钟评审 |
 | POST | `/api/v1.0/docker/network-creations/apply` | manage | 提交评审并核对引擎分配的 ID |
 | GET | `/api/v1.0/docker/network-creations/operations/{operationId}` | manage | 同设备按原号查询创建回执 |
@@ -274,7 +276,6 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | POST | `/api/v1.0/docker/network-removals/review` | manage | 核对本地独立网络和引用，签发五分钟评审 |
 | POST | `/api/v1.0/docker/network-removals/apply` | manage | 确认后按完整 ID 删除并验证 |
 | GET | `/api/v1.0/docker/network-removals/operations/{operationId}` | manage | 回查同一设备的删除回执 |
-| GET | `/api/v1.0/docker/volumes` | read | 卷列表 |
 | GET | `/api/v1.0/docker/volumes/{name}` | manage | 卷详情和占用情况 |
 | POST | `/api/v1.0/docker/volume-changes/review` | manage | 核对卷和容器引用，签发五分钟评审 |
 | POST | `/api/v1.0/docker/volume-changes/apply` | manage | 确认后创建或删除独立卷 |
@@ -481,14 +482,18 @@ Linux 系统版支持六项独立的本机目标检查，默认均不设置。�
 
 ---
 
+Windows 系统版可通过 [Docker 服务监测](RelaxKonOS.EventAlertCenter.md#84-docker) 独立记录原生引擎停服与恢复。只检查服务状态时不打开管道。独立服务使用与 Core 一致的监测配置，支持跨进程去重。[部署参数与验收条件](../../deployment/README.md#docker-watch-windows)
+
 ## 4. 安全、权限与审计
+
+桌面包 0.3.7 声明 Docker 读取、管理、组件读取及服务器文件读取四项权限。Compose 来源选择、审阅和提交同时检查 Docker 读取、管理和文件读取。组件读取用于依赖设置。运行时安装权限不在该应用包的清单中。桌面 SDK 对管理调用在发出前、授权返回后和接收结果时检查控制端角色及授权版本。连接失效时关闭管理窗口，取消窗口所属的交互，不向引擎或已受理的后台操作发送停止命令。
 
 Docker daemon 的控制权相当于宿主机高权限。故默认原则是“只读可见、按操作授权、明确确认、审计可查”。新增目录权限：
 
 | 权限 | 允许内容 |
 |---|---|
-| `server.docker.read` | 状态、资源元数据、脱敏配置、日志与事件读取 |
-| `server.docker.manage` | 创建和改变容器/Stack/镜像/网络/卷、终端与导入导出、整机引擎启停与重启 |
+| `server.docker.read` | 状态、资源清单、容器统计、项目服务和一般操作记录 |
+| `server.docker.manage` | 配合读取权查看详情、日志、代理、定义与诊断，预览草稿，执行受审变更、导入导出及引擎启停与重启 |
 | `server.docker.install` | 生成并执行 Docker 运行时安装、启动、升级计划 |
 
 - `manage` 不蕴含 `install`；任何删除、强制停止、主机网络/特权容器、Docker socket 挂载、host PID/IPC、`--privileged` 或高危端口发布均须二次确认并说明风险。
@@ -586,7 +591,7 @@ Linux 私有 Engine 已实测在 `docker stop` 仍运行时取消。CLI 退出�
 
 Compose 命令退出但进程或输出清理仍无法确认时，原操作保留活动回执和项目写入门禁。Server 重启后仍可按原键及原 ID 查看回执。即使此前未请求取消，原变更或原观察清理缺证据时也会继续保留门禁。Engine 的容器快照不足以证明原 CLI 和输出已排空。见[原观察输出中断实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-容器应用平台的受管 Compose 派发复用操作账本。受管回执按应用实例和原操作键查询，管理器禁止取消。受管容器的检查响应省略环境值，日志入口在读取前拦截，包括通过容器 ID 或别名访问。双服务目录安装及应用账本的关联恢复进度见[容器应用平台进度](../platform/RelaxKonOS.ContainerApplications.Design.md)。
+容器应用平台的受管 Compose 派发复用操作账本。受管回执按应用实例和原操作键查询，管理器禁止取消。受管容器的检查响应省略环境值，日志入口在读取前拦截，只接受完整容器 ID，拒绝别名和缩写。双服务目录安装及应用账本的关联恢复进度见[容器应用平台进度](../platform/RelaxKonOS.ContainerApplications.Design.md)。
 
 恢复观察再次中断时，同一原回执与恢复租约跨第三代 Server 保持。同项目新写入继续被拒绝，直至可按原 ID 核对排空证明。见[恢复观察再次中断实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 

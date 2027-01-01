@@ -944,9 +944,6 @@ public class DockerSubmissionStub : DispatchProxy
             return Task.FromResult<IReadOnlyList<DockerStackServiceDto>>(EmptyServices ? [] : [new((string)args![0]!, "app", "image", "running", "ok")]);
         if (method.Name == "GetStackOperationByRequestAsync") return Task.FromResult(Lookup((string)args![0]!));
         if (method.Name == "ListStackOperationsAsync") return History((string)args![0]!);
-        if (method.Name == "ListImagesAsync") return Task.FromResult(Images);
-        if (method.Name == "ListNetworksAsync") return Task.FromResult(Networks);
-        if (method.Name == "ListVolumesAsync") return Task.FromResult(Volumes);
         if (method.Name == "GetNetworkAsync")
         {
             Inspected.Add((string)args![0]!);
@@ -957,8 +954,9 @@ public class DockerSubmissionStub : DispatchProxy
             Inspected.Add((string)args![0]!);
             return Task.FromResult<DockerVolumeDetailsDto?>(null);
         }
-        if (method.Name == "ListContainersAsync")
-            return FailInventory ? Task.FromException<IReadOnlyList<DockerContainerDto>>(new IOException("offline")) : Task.FromResult(Inventory);
+        if (method.Name == "GetCatalogAsync")
+            return FailInventory ? Task.FromException<DockerResourceCatalog>(new IOException("offline")) :
+                Task.FromResult(new DockerResourceCatalog(Inventory, Images, Networks, Volumes));
         if (method.Name == "GetContainerAsync")
         {
             Inspected.Add((string)args![0]!);

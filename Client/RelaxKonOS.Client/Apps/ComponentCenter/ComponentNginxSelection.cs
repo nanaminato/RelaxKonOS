@@ -13,7 +13,7 @@ using RelaxKonOS.Protocol.WebServers;
 
 namespace RelaxKonOS.Client.Apps.ComponentCenter;
 
-internal sealed partial class ComponentNginxSelection(IServerWebServers client, IExternalServerConnection connection,
+internal sealed partial class ComponentNginxSelection(IHostWebServers client, IExternalServerConnection connection,
     HostPlatformKind? platform, IAppPermissionScope permissions, IWebServerAuthorization authorization) : ObservableObject, IComponentNginxSelection
 {
     public ISystemLanguage Language => App.Services.GetRequiredService<Services.LocalizationService>();
@@ -63,7 +63,7 @@ internal sealed partial class ComponentNginxSelection(IServerWebServers client, 
     }
 
     private bool CanRead => connection.IsCurrent && permissions.IsGranted(AppPermissions.ServerWebServersRead);
-    private bool CanManage => CanRead && permissions.IsGranted(AppPermissions.ServerWebServersManage);
+    private bool CanManage => CanRead && connection.IsController && permissions.IsGranted(AppPermissions.ServerWebServersManage);
     private bool CanRefresh => CanRead && !IsBusy;
     private bool CanSelect => CanManage && !IsBusy && SelectedServer is not null;
     private bool CanIntegrate => CanManage && !IsBusy && SelectedIntegrationCandidate is { } selected

@@ -101,7 +101,7 @@ internal static class DockerInventoryWireChecks
         var container = new
         {
             Id = new string('a', 64), Names = new[] { "/web", "/other/link" }, State = "exited", ImageID = image[7..],
-            Command = "secret-command",
+            Image = "demo:1", Status = "Exited (0)", Command = "secret-command",
             Ports = new[] { new { Type = "tcp", PrivatePort = 80, PublicPort = 8080, IP = "127.0.0.1" } },
             Labels = new Dictionary<string, string>
             {
@@ -186,11 +186,11 @@ internal static class DockerInventoryWireChecks
                 "/v1.47/containers/json?all=1" when mode == "duplicates" => JsonSerializer.Serialize(new[] { container, container }),
                 "/v1.47/info" => mode == "duplicate" ? """{"ID":"hidden","ID":"engine-a"}""" : """{"ID":"engine-a"}""",
                 "/v1.47/containers/json?all=1" => JsonSerializer.Serialize(new[] { container }),
-                "/v1.47/images/json?all=1" => JsonSerializer.Serialize(new[] { new { Id = image, RepoTags = new[] { "b:1", "a:1" } } }),
+                "/v1.47/images/json?all=1" => JsonSerializer.Serialize(new[] { new { Id = image, Size = 123, Created = 1, RepoTags = new[] { "b:1", "a:1" } } }),
                 "/v1.47/networks" => JsonSerializer.Serialize(new[] { new { Id = new string('b', 64), Name = "test", Driver = "bridge", Scope = "local" } }),
                 "/v1.47/volumes" => mode == "warnings" ? """{"Volumes":null,"Warnings":["secret-warning"]}""" :
                     JsonSerializer.Serialize(new { Volumes = new[] { new { Name = "db", CreatedAt = "2025-01-01T00:00:00Z",
-                        Driver = "local", Scope = "local", Labels = volumeLabels, Options = options } }, Warnings = (string[]?)null }),
+                        Driver = "local", Scope = "local", Mountpoint = "/data/db", Labels = volumeLabels, Options = options } }, Warnings = (string[]?)null }),
                 _ => throw new InvalidOperationException()
             });
         });
@@ -229,6 +229,24 @@ internal static class DockerInventoryWireChecks
             full.Items.Single(i => i.Value.Name == "db").Value.VolumeConsumers.Count == 1 &&
             full.Items.Any(i => i.Value.Name == "a:1, b:1") && !JsonSerializer.Serialize(full).Contains("secret"),
             "Engine API request, label projection, volume identity or redaction failed");
+        var expectedRequests = calls.ToArray();
+        foreach (var scenario in new[] { "ok", "restart", "warnings", "duplicates", "disconnect" })
+        {
+            mode = scenario;
+            var priorConnections = connections;
+            calls.Clear();
+            using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            var display = await reader.ReadCatalogAsync(grant, null, default);
+            TestAssert.Assert(connections == priorConnections + 1, "Catalog opened a replacement connection.");
+            if (scenario != "ok")
+                TestAssert.Assert(display == null, "Catalog returned rows after " + scenario);
+            else
+                TestAssert.Assert(display != null && calls.SequenceEqual(expectedRequests) &&
+                    display.Containers.Single().Image == "demo:1" && display.Images.Count == 2 &&
+                    display.Networks.Single().Id.Length == 64 && display.Volumes.Single().Mountpoint == "/data/db" &&
+                    !JsonSerializer.Serialize(display).Contains("secret"), "Catalog lost fields or exposed private Engine data.");
+        }
+        Console.WriteLine("PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.");
         var repeated = await Read("ok");
         TestAssert.Assert(repeated.Items.Select(i => (i.ResourceKey, i.Revision))
             .SequenceEqual(full.Items.Select(i => (i.ResourceKey, i.Revision))),

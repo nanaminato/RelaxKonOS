@@ -64,8 +64,10 @@ class DockerResourceCancellationFlowTest {
                 if (cancelRead) throw CancellationException("private cancelled read")
                 return ApiResult.Success(DockerStatus(true, "", "28", "linux", "amd64"))
             }
-            override suspend fun dockerContainers(serverUrl: String, accessToken: String): ApiResult<List<DockerContainer>> = ApiResult.Success(
-                if (resourceKind == DockerResourceKind.Containers) listOf(DockerContainer(containerId, "review-container", "image", "running", "running")) else emptyList())
+            override suspend fun dockerCatalog(serverUrl: String, accessToken: String) = ApiResult.Success(DockerResourceCatalog(
+                if (resourceKind == DockerResourceKind.Containers) listOf(DockerContainer(containerId, "review-container", "image", "running", "running")) else emptyList(),
+                emptyList(), emptyList(),
+                (if (includeVolume) listOf(DockerVolume("review-volume", "local", "/review-volume")) else emptyList()) + createdVolumes))
             override suspend fun dockerContainerDetails(serverUrl: String, accessToken: String, id: String): ApiResult<DockerContainerDetails> =
                 ApiResult.Success(DockerContainerDetails(id, "review-container", "image", "", "running", "running", "", "", "",
                     emptyList(), emptyList(), emptyList(), emptyList(), emptyMap()))
@@ -73,10 +75,6 @@ class DockerResourceCancellationFlowTest {
                 statsReads.incrementAndGet()
                 return ApiResult.Success(DockerContainerStats(id, "0", "0", "0", "0"))
             }
-            override suspend fun dockerImages(serverUrl: String, accessToken: String): ApiResult<List<DockerImage>> = ApiResult.Success(emptyList())
-            override suspend fun dockerNetworks(serverUrl: String, accessToken: String): ApiResult<List<DockerNetwork>> = ApiResult.Success(emptyList())
-            override suspend fun dockerVolumes(serverUrl: String, accessToken: String): ApiResult<List<DockerVolume>> = ApiResult.Success(
-                (if (includeVolume) listOf(DockerVolume("review-volume", "local", "/review-volume")) else emptyList()) + createdVolumes)
             override suspend fun dockerVolumeDetails(serverUrl: String, accessToken: String, name: String): ApiResult<DockerVolumeDetails> =
                 ApiResult.Success(DockerVolumeDetails(name, "local", "/review-volume", emptyList(), mapOf("review-label" to "private-review-value")))
             override suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails) =

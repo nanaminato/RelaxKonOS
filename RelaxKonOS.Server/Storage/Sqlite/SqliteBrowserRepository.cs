@@ -27,7 +27,7 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
         _db.Bookmarks.AsNoTracking().Where(b => b.UserId == userId)
             .Take(BrowserBackup.MaximumBookmarks + 1).ToList();
 
-    public int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries)
+    public int? MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries, Func<bool> mayCommit)
     {
         using var transaction = _db.Database.BeginTransaction();
         var added = 0;
@@ -36,18 +36,26 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
             var urls = chunk.Select(b => b.Url).ToArray();
             var existing = _db.Bookmarks.Where(b => b.UserId == userId && urls.Contains(b.Url))
                 .Select(b => b.Url).ToHashSet(StringComparer.Ordinal);
+            var batch = new List<Bookmark>();
             foreach (var item in chunk)
             {
                 if (!existing.Add(item.Url)) continue;
-                _db.Bookmarks.Add(new Bookmark
+                batch.Add(new Bookmark
                 {
                     Id = Guid.NewGuid(), UserId = userId, Title = item.Title, Url = item.Url,
                     CreatedAt = DateTimeOffset.UtcNow
                 });
                 added++;
             }
-            _db.SaveChanges();
+            _db.Bookmarks.AddRange(batch);
+            try { _db.SaveChanges(); }
+            finally
+            {
+                // A refused commit must not leave staged rows attached to this request.
+                foreach (var row in batch) _db.Entry(row).State = EntityState.Detached;
+            }
         }
+        if (!mayCommit()) return null;
         transaction.Commit();
         return added;
     }

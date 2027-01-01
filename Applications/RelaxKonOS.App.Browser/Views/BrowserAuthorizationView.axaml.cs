@@ -13,7 +13,7 @@ public partial class BrowserAuthorizationView : UserControl
 
     public BrowserAuthorizationView() => InitializeComponent();
 
-    public BrowserAuthorizationView(IBrowserUninstallAuthorization approval, Action closeDialog) : this()
+    public BrowserAuthorizationView(IBrowserUninstallAuthorization approval, Action closeDialog, Func<bool> canManage) : this()
     {
         var history = approval is HistoryUninstallAuthorization;
         LinuxOption.Text = history ? "--history-authorization" : "--bookmark-authorization";
@@ -23,13 +23,18 @@ public partial class BrowserAuthorizationView : UserControl
         Deadline.Text = approval.ExpiresAt.ToLocalTime().ToString("T");
         Reveal.IsCheckedChanged += (_, _) =>
         {
-            var visible = !closing && Reveal.IsChecked == true && approval.ExpiresAt > DateTimeOffset.UtcNow;
+            if (!canManage() || approval.ExpiresAt <= DateTimeOffset.UtcNow)
+            {
+                CloseDialog();
+                return;
+            }
+            var visible = !closing && Reveal.IsChecked == true;
             Code.Text = visible ? approval.AuthorizationId : "";
             Code.IsVisible = visible;
         };
         timer.Tick += (_, _) =>
         {
-            if (DateTimeOffset.UtcNow >= approval.ExpiresAt) CloseDialog();
+            if (!canManage() || DateTimeOffset.UtcNow >= approval.ExpiresAt) CloseDialog();
         };
         AttachedToVisualTree += (_, _) => timer.Start();
         DetachedFromVisualTree += (_, _) =>
@@ -48,6 +53,7 @@ public partial class BrowserAuthorizationView : UserControl
         closing = true;
         timer.Stop();
         Code.Text = "";
+        Code.IsVisible = false;
         close?.Invoke();
     }
 }

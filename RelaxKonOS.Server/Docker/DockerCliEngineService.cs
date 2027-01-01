@@ -15,6 +15,14 @@ namespace RelaxKonOS.Server.Docker;
 /// </summary>
 public sealed partial class DockerCliEngineService(DockerCliEngineOptions options, IDockerProxyResolver proxyResolver, ILogger<DockerCliEngineService> logger) : IDockerEngineService
 {
+    private string? ReadEndpoint { get; init; }
+
+    internal DockerCliEngineService PinRead(string endpoint)
+    {
+        if (!LocalDockerInventoryReader.Supports(endpoint)) throw new DockerReadException("docker.endpoint_unsupported");
+        return new(options, proxyResolver, logger) { ReadEndpoint = endpoint };
+    }
+
     internal async Task<string?> SelectedLocalEndpointAsync(CancellationToken ct)
     {
         // Resolve the same context the host CLI would use. Never redirect a remote context to a local daemon.
@@ -23,7 +31,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         {
             var context = await RunAsync(writing: false, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], ct, CommandTimeout.Status);
             ct.ThrowIfCancellationRequested();
-            if (!context.Success) throw new DockerReadException("docker.connection_failed");
+            if (!context.Success) throw new DockerReadException(ToProblemCode(context));
             selected = context.Output.Trim();
         }
         return LocalDockerInventoryReader.Supports(selected) ? selected : null;
@@ -311,7 +319,7 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
     public async Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default)
     {
         if (!IsContainerId(id)) return null;
-        var rows = await RunTableAsync(["stats", "--no-stream", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.NetIO}}\t{{.BlockIO}}", id], cancellationToken, 5);
+        var rows = await RunTableAsync(["stats", "--no-stream", "--no-trunc", "--format", "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.NetIO}}\t{{.BlockIO}}", id], cancellationToken, 5);
         var row = rows.FirstOrDefault();
         return row is null ? null : new DockerContainerStatsDto(row[0], row[1], row[2], row[3], row[4]);
     }
@@ -366,6 +374,12 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         try
         {
             using var process = new Process { StartInfo = new ProcessStartInfo(options.ExecutablePath) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true } };
+            if (ReadEndpoint != null)
+            {
+                if (writing) throw new InvalidOperationException("An observation cannot run a write command.");
+                process.StartInfo.Environment.Remove("DOCKER_CONTEXT");
+                process.StartInfo.Environment["DOCKER_HOST"] = ReadEndpoint;
+            }
             // Only a build consumes the proxy, so the preference is read for a build command alone;
             // every other command keeps running with the environment it inherited.
             var proxy = carriesBuildProxy ? await proxyResolver.ResolveAsync(cancellationToken) : null;

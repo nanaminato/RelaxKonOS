@@ -13,9 +13,6 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
 {
     private IServerWebServers Client => client ?? throw new InvalidOperationException("The web server client is unavailable.");
 
-    public Task<CurrentNginxDto> SelectCurrentNginxAsync(CurrentNginxDto request, CancellationToken token) =>
-        throw new UnauthorizedAccessException("Current Nginx selection belongs to Component Center.");
-
     public Task<IReadOnlyList<NginxRetainedInventory>> ListRetainedNginxAsync(CancellationToken token) =>
         RunAsync(() => Client.ListRetainedNginxAsync(token), manage: true, token);
 
@@ -47,7 +44,7 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
         RunAsync(() => Client.GetStatusAsync(id, token), manage: false, token);
 
     public Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string id, CancellationToken token) =>
-        RunAsync(() => Client.TestConfigurationAsync(id, token), manage: false, token);
+        RunAsync(() => Client.TestConfigurationAsync(id, token), manage: true, token);
 
     public Task<WebServerInstallCatalogDto?> GetManagedInstallCatalogAsync(CancellationToken token) =>
         RunAsync(() => Client.GetManagedInstallCatalogAsync(token), manage: false, token);
@@ -89,16 +86,26 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
     {
         CheckAccess(manage: true, token);
         var broker = elevation ?? throw new InvalidOperationException("Host authorization is unavailable.");
-        return broker.ExecuteAsync(capability, target, () => RunAsync(operation, manage: true, token), token);
+        var revision = Revision(true);
+        return broker.ExecuteAsync(capability, target,
+            () => RunAsync(operation, manage: true, token, revision), token);
     }
 
-    private async Task<T> RunAsync<T>(Func<Task<T>> operation, bool manage, CancellationToken token)
+    private async Task<T> RunAsync<T>(Func<Task<T>> operation, bool manage, CancellationToken token,
+        (long Read, long Manage)? authorizedRevision = null)
     {
+        var revision = Revision(manage);
         CheckAccess(manage, token);
+        if (authorizedRevision.HasValue && authorizedRevision.Value != revision) throw new UnauthorizedAccessException();
         var result = await operation();
         CheckAccess(manage, token);
+        if (revision != Revision(manage)) throw new UnauthorizedAccessException();
         return result;
     }
+
+    private (long Read, long Manage) Revision(bool manage) =>
+        (permissions.GetRevision(appId, CoreAppPermissions.ServerWebServersRead),
+            manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerWebServersManage) : 0);
 
     private void CheckAccess(bool manage, CancellationToken token)
     {
@@ -108,5 +115,6 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
             throw new UnauthorizedAccessException();
         if (!connection.IsCurrent)
             throw new InvalidOperationException("The application's web server context has changed.");
+        if (manage && !connection.IsController) throw new UnauthorizedAccessException();
     }
 }

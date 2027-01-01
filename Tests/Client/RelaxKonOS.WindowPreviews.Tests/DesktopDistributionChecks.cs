@@ -308,7 +308,7 @@ internal static class DesktopDistributionChecks
     }
 }
 
-public class DesktopDistributionAuth : EventAlertsAuthFixture
+public class DesktopDistributionAuth : ProxyServerScopeAuthFixture
 {
     public ServerDescriptorDto? Server { get; set; }
 

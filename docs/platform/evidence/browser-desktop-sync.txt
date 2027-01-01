@@ -1,0 +1,69 @@
+2027-01-01 Windows 本机，8672536f5 加工作区改动。PowerShell，从仓库根目录执行。
+测试使用隔离的浏览器数据，不接触已有账号、密钥或书签。下列输出节选自本机运行。
+
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+dotnet build Tests/Client/RelaxKonOS.ApplicationLayout.Tests --no-restore -v:q
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v:q
+dotnet run --no-build --project Tests/Client/RelaxKonOS.ApplicationLayout.Tests -- --browser-only
+PASS Browser reactivation, stale refresh, cursor reset, picker handoff, file preservation and owner closure.
+PASS Browser uninstall dialog confirmation, masked disclosure, revocation and offline uncertainty.
+PASS: Browser malformed-address regression and URL/search normalization.
+PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.
+PASS: Browser pagination, tab state and 24 language/theme/width layouts.
+
+$peer=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path
+& $peer --browser-capability-only
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+
+& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --browser-desktop-sync $peer
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+两端均在同一 Windows 主机，由测试进程创建短期 JWT 和两组会话、设备编号。动态控制权由测试策略提供。
+使用生产 BrowserClient、ExternalBrowserData、BrowserViewModel、Kestrel 路由和 SQLite 收藏及历史仓库。
+测试直接调用窗口重新激活的刷新方法，设置保存在内存注册表中。未登录物理设备，未测试生产控制权分配服务。
+最初的测试主机缺少枚举转换器导致 400，客户端测试进程缺少本地化服务导致拒绝操作时报错，按生产配置修复后重跑。
+
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.Browser --configuration Release --output artifacts/relaxkonos.browser.roapp
+(Get-FileHash artifacts/relaxkonos.browser.roapp -Algorithm SHA256).Hash | Set-Content artifacts/relaxkonos.browser.roapp.sha256 -Encoding ascii
+relaxkonos.browser 1.0.11, ZIP CRC and entry assembly verified
+SHA256 690BE3DA1B1BD30DCC3F8DC0355B31A257B6EC1AA4D6884094E598E08F7FAA6C
+第一次独立打包未生成伴随文件，按发布流程生成后运行安装测试。首次登出关闭失败，错误为
+MissingMethodException: CommunityToolkit.Mvvm.Input.IRelayCommand RelaxKonOS.WindowManager.ManagedWindow.get_CloseCommand()
+已将 CommunityToolkit.Mvvm 纳入宿主共享清单，并添加程序集身份断言。以上摘要为重打包后的测试制品。
+
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -c Release -v:q
+81 warnings, 0 errors
+$peer=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path
+& $peer --official-roapp-only (Resolve-Path artifacts/relaxkonos.browser.roapp).Path
+Installed Browser settings restored the toolbar menu focus.
+Installed Browser closed on session invalidation.
+relaxkonos.browser: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+python -X utf8 Tests/Client/verify-browser-native.py Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe artifacts/relaxkonos.browser.roapp
+Native window acceptance on Windows X64, process X64.
+127.0.0.1 - - [01/Jan/2027 13:43:04] "GET / HTTP/1.1" 200 -
+127.0.0.1 - - [01/Jan/2027 13:43:04] "GET /complete HTTP/1.1" 200 -
+127.0.0.1 - - [01/Jan/2027 13:43:04] code 404, message Not Found
+127.0.0.1 - - [01/Jan/2027 13:43:04] "GET /favicon.ico HTTP/1.1" 404 -
+Installed Browser preserved its page and draft beneath overlapping desktop layers.
+Installed Browser handled routed tab shortcuts and restored the original WebView.
+The installed Browser completed native WebView navigation and collection resizing.
+Installed Browser closed on session invalidation.
+relaxkonos.browser: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+& $peer --browser-capability-only
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+
+& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --browser-desktop-sync $peer
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+最终各命令退出码为 0。原生页面没有站点图标，favicon.ico 返回 404，页面和跳转请求均为 200。
+Windows X64 原生 WebView 使用临时配置，测试窗口运行真实安装包，账号与数据源来自测试夹具。
+两端同步测试使用两个桌面测试进程，未将它与原生窗口测试合并计算。
+没有连接已安装的四类 Server，也未进行任何平台卸载、生产账号登录或发布操作。

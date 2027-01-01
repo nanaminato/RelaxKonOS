@@ -1146,7 +1146,7 @@ internal static class SettingsWindowChecks
                     .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
                     .AddSingleton(session)
                     .AddSingleton(DispatchProxy.Create<IRuntimeCatalogClient, DisplayOnlyRuntime>())
-                    .AddSingleton(DispatchProxy.Create<IServerWebServers, UnusedPreviewServices>())
+                    .AddSingleton(DispatchProxy.Create<RelaxKonOS.Client.Apps.WebServers.IHostWebServers, UnusedPreviewServices>())
                     .AddSingleton(DispatchProxy.Create<RelaxKonOS.Client.Services.Privileged.IHostElevationBroker, UnusedPreviewServices>())
                     .AddSingleton(new ComponentDraftStore())
                     .AddSingleton(componentSources)

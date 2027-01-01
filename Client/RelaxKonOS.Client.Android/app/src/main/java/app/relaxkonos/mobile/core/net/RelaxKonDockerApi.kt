@@ -39,10 +39,7 @@ interface RelaxKonDockerGateway {
         ticket: DockerSourceTicket): ApiResult<DockerSourceReport>
     suspend fun dockerInventory(serverUrl: String, accessToken: String): ApiResult<DockerInventory>
     suspend fun dockerStatus(serverUrl: String, accessToken: String): ApiResult<DockerStatus> = ApiResult.Transport("Docker is unavailable.")
-    suspend fun dockerContainers(serverUrl: String, accessToken: String): ApiResult<List<DockerContainer>> = ApiResult.Transport("Docker is unavailable.")
-    suspend fun dockerImages(serverUrl: String, accessToken: String): ApiResult<List<DockerImage>> = ApiResult.Transport("Docker is unavailable.")
-    suspend fun dockerNetworks(serverUrl: String, accessToken: String): ApiResult<List<DockerNetwork>> = ApiResult.Transport("Docker is unavailable.")
-    suspend fun dockerVolumes(serverUrl: String, accessToken: String): ApiResult<List<DockerVolume>> = ApiResult.Transport("Docker is unavailable.")
+    suspend fun dockerCatalog(serverUrl: String, accessToken: String): ApiResult<DockerResourceCatalog> = ApiResult.Transport("Docker is unavailable.")
     suspend fun dockerVolumeDetails(serverUrl: String, accessToken: String, name: String): ApiResult<DockerVolumeDetails> = ApiResult.Transport("Docker is unavailable.")
     /** Releases a volume's data. The server refuses while a container still references it. */
     suspend fun dockerStacks(serverUrl: String, accessToken: String): ApiResult<List<DockerStack>> = ApiResult.Transport("Docker is unavailable.")
@@ -175,17 +172,8 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
     override suspend fun dockerStatus(serverUrl: String, accessToken: String): ApiResult<DockerStatus> =
         dockerRead(serverUrl, accessToken, DockerRoutes.STATUS, DockerWire::status)
 
-    override suspend fun dockerContainers(serverUrl: String, accessToken: String): ApiResult<List<DockerContainer>> =
-        dockerRead(serverUrl, accessToken, DockerRoutes.CONTAINERS, DockerWire::containers)
-
-    override suspend fun dockerImages(serverUrl: String, accessToken: String): ApiResult<List<DockerImage>> =
-        dockerRead(serverUrl, accessToken, DockerRoutes.IMAGES, DockerWire::images)
-
-    override suspend fun dockerNetworks(serverUrl: String, accessToken: String): ApiResult<List<DockerNetwork>> =
-        dockerRead(serverUrl, accessToken, DockerRoutes.NETWORKS, DockerWire::networks)
-
-    override suspend fun dockerVolumes(serverUrl: String, accessToken: String): ApiResult<List<DockerVolume>> =
-        dockerRead(serverUrl, accessToken, DockerRoutes.VOLUMES, DockerWire::volumes)
+    override suspend fun dockerCatalog(serverUrl: String, accessToken: String): ApiResult<DockerResourceCatalog> =
+        dockerRead(serverUrl, accessToken, DockerRoutes.CATALOG, DockerWire::catalog)
 
     override suspend fun dockerVolumeDetails(serverUrl: String, accessToken: String, name: String): ApiResult<DockerVolumeDetails> =
         dockerRead(serverUrl, accessToken, DockerRoutes.volumeDetails(name), DockerWire::volumeDetails)
