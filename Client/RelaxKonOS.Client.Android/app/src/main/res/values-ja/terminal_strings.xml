@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
+    <string name="scripts_exit_unverified_reason">Agent はプロセスの終了を確認できませんでした。再試行前にホストのプロセスを確認してください。</string>
     <string name="scripts_agent_restart_reason">実行中に Agent が再起動しました。再試行前にホストのプロセスを確認してください。</string>
     <string name="scripts_arguments_invalid">引数は最大 64 件、各 4096 文字までで NUL を含められません。空の値、空白、引数内の改行は保持されます。</string>
     <string name="scripts_cancel">タスクをキャンセル</string>

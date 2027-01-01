@@ -64,8 +64,10 @@ internal sealed partial class WorkloadJournal
         queue.CommandText = """
             SELECT (SELECT count(*) FROM queue WHERE singleton=1 AND generation>0 AND length(executor)>0)=1
               AND NOT EXISTS (SELECT 1 FROM claims NOT INDEXED
-                              WHERE state IS NULL OR state NOT IN ('settled','retired'))
+                              WHERE state IS NULL OR state NOT IN ('settled','retired')
+                                 OR (state='retired' AND (boot=$boot OR boot IS NULL)))
             """;
+        queue.Parameters.AddWithValue("$boot", BootId().ToString("N"));
         if (queue.ExecuteScalar() is not 1L) throw new InvalidDataException();
         command.CommandText = "SELECT executor FROM supervisor WHERE singleton=1 AND generation>0";
         if (command.ExecuteScalar() is not string { Length: > 0 } executor) throw new InvalidDataException();

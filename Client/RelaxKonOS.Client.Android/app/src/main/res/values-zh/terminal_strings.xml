@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
+    <string name="scripts_exit_unverified_reason">Agent 无法确认进程已退出。重试前请核对服务器进程。</string>
     <string name="scripts_agent_restart_reason">任务运行时 Agent 重启。重试前请核对服务器进程。</string>
     <string name="scripts_arguments_invalid">最多 64 个参数，每项最长 4096 字符，不允许 NUL。空值、空格及参数内换行会保留。</string>
     <string name="scripts_cancel">取消任务</string>

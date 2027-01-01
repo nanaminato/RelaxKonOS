@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
+    <string name="scripts_exit_unverified_reason">The Agent could not confirm process exit. Check host processes before retrying.</string>
     <string name="scripts_agent_restart_reason">The Agent restarted while this task was active. Check host processes before retrying.</string>
     <string name="scripts_arguments_invalid">Use up to 64 arguments, each with at most 4096 characters and no NUL. Empty values, spaces and line breaks are preserved.</string>
     <string name="scripts_cancel">Cancel task</string>

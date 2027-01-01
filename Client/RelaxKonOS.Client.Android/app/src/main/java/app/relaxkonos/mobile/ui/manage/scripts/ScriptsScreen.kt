@@ -83,6 +83,7 @@ private fun scriptProblemLabel(code: String?): Int = when (code) {
     "guardian.agent_unavailable", "guardian.agent_timeout", "guardian.agent_not_configured" -> R.string.guardian_agent_failed
     "guardian.script_timeout" -> R.string.scripts_timeout_reason
     "guardian.script_agent_restarted" -> R.string.scripts_agent_restart_reason
+    "guardian.script_exit_unverified" -> R.string.scripts_exit_unverified_reason
     "guardian.script_launch_failed", "guardian.run_as_launch_failed", "guardian.run_as_platform_not_supported" -> R.string.scripts_launch_reason
     else -> R.string.scripts_failed
 }

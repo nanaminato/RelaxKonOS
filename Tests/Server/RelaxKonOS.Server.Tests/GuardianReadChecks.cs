@@ -35,8 +35,97 @@ public static class GuardianReadChecks
         return (start, new GuardianAgentOptions { PipeName = pipe, SharedSecret = secret });
     }
 
+    private static async Task CheckScriptUninstallAsync(string executable)
+    {
+        var root = Directory.CreateTempSubdirectory("rk-guardian-script-uninstall-");
+        var (start, options) = AgentStart(executable, root);
+        var service = new NamedPipeProcessGuardianService(options);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = timeout.Token;
+        var owner = RelaxKonOS.Server.UserExecution.ServerProcessIdentity.CurrentStableIdentity()!;
+        var script = new ScriptTaskDefinitionDto(Guid.NewGuid().ToString("D"), owner,
+            OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "ping.exe") : "/usr/bin/sleep",
+            OperatingSystem.IsWindows() ? ["-n", "5", "127.0.0.1"] : ["4"],
+            OperatingSystem.IsWindows() ? Environment.SystemDirectory : "/usr/bin",
+            new Dictionary<string, string>(), 30, Environment.UserName, owner);
+
+        async Task RunAsync(bool submit)
+        {
+            using var agent = System.Diagnostics.Process.Start(start) ?? throw new InvalidOperationException();
+            try
+            {
+                while (!(await service.GetStatusAsync(ct)).IsRunning)
+                {
+                    if (agent.HasExited) throw new InvalidOperationException("Script test Agent exited.");
+                    await Task.Delay(80, ct);
+                }
+                if (!submit) return;
+                if (!(await service.SubmitScriptAsync(script, ct)).Success) throw new InvalidOperationException("Admission failed.");
+                while ((await service.GetScriptAsync(owner, script.Id, ct)).ScriptTask?.State != "running")
+                    await Task.Delay(30, ct);
+            }
+            finally
+            {
+                if (!agent.HasExited) agent.Kill();
+                await agent.WaitForExitAsync();
+            }
+        }
+
+        async Task CheckAsync(bool allowed)
+        {
+            foreach (var mode in new[] { "keep", "remove" })
+            {
+                var probe = new System.Diagnostics.ProcessStartInfo(start.FileName)
+                {
+                    WorkingDirectory = root.FullName, UseShellExecute = false, CreateNoWindow = true,
+                    RedirectStandardOutput = true, RedirectStandardError = true,
+                    ArgumentList = { "--check-uninstall", mode, root.FullName }
+                };
+                using var child = System.Diagnostics.Process.Start(probe) ?? throw new InvalidOperationException();
+                var stdout = child.StandardOutput.ReadToEndAsync(ct);
+                var stderr = child.StandardError.ReadToEndAsync(ct);
+                await child.WaitForExitAsync(ct);
+                var result = (await stdout + await stderr).Trim();
+                if (child.ExitCode != (allowed ? 0 : 66) ||
+                    result != (allowed ? "guardian-uninstall-ok" : "guardian.uninstall_unverified"))
+                    throw new InvalidOperationException($"Unexpected uninstall {mode} result {child.ExitCode}: {result}");
+            }
+        }
+
+        try
+        {
+            await RunAsync(false);
+            await CheckAsync(true);
+            await RunAsync(true);
+            await CheckAsync(false);
+            await File.WriteAllTextAsync(Path.Combine(root.FullName, "scripts.json"), "[]", ct);
+            await RunAsync(false);
+            using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(root.FullName, "script-claims.db"), Pooling = false,
+                Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly
+            }.ToString());
+            db.Open();
+            using var check = db.CreateCommand();
+            check.CommandText = "SELECT state FROM claims WHERE id=$id";
+            check.Parameters.AddWithValue("$id", script.Id);
+            if (check.ExecuteScalar() is not "interrupted") throw new InvalidOperationException("Missing interrupted claim.");
+            db.Close();
+            await CheckAsync(false);
+            var ledger = Path.Combine(root.FullName, "script-claims.db");
+            File.Move(ledger, ledger + ".held");
+            await RunAsync(false);
+            if (File.Exists(ledger)) throw new InvalidOperationException("Empty history reset the missing script ledger.");
+            await CheckAsync(false);
+            Console.WriteLine("PASS Guardian missing claim ledger with empty history stayed missing and blocked keep/remove.");
+            Console.WriteLine("PASS Guardian --check-uninstall keep/remove: empty 0/0, hard exit during script 66/66, empty history and same-boot Agent takeover 66/66.");
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     public static async Task RunAgentAsync(string executable, string[] desktopArgs)
     {
+        await CheckScriptUninstallAsync(executable);
         if (desktopArgs.Length is not (0 or 2)) throw new ArgumentException("Expected a desktop test runner and an official .roapp.");
         var root = Directory.CreateTempSubdirectory("rk-guardian-agent-");
         var (start, options) = AgentStart(executable, root);
@@ -203,6 +292,7 @@ public static class GuardianReadChecks
                     throw new InvalidOperationException("Replacement lost or duplicated the workload.");
                 var after = DateTimeOffset.UtcNow;
                 while (!(await service.ListLogsAsync(continuous.Id, ct)).Any(x => x.Timestamp > after)) await Task.Delay(100, ct);
+                await LogsTimelineChecks.RunAsync(new(service, continuous.Id, firstLine, after));
                 if ((await service.ListLogsAsync(continuous.Id, ct))[0] != firstLine ||
                     !(await service.DeleteAsync(continuous.Id, ct)).Success)
                     throw new InvalidOperationException("Workload logs or control did not survive handoff.");
@@ -567,6 +657,9 @@ public static class GuardianReadChecks
                 replacement.Claim(other);
                 replacement.Finish(other.Id, false);
                 Check(!Ready() && !Ready(true), "Unverified process exit remains an uninstall blocker");
+                QueueChange("UPDATE claims SET state='retired' WHERE state='interrupted'");
+                Check(!Ready() && !Ready(true), "Retirement during the admitting boot cannot authorize uninstall");
+                QueueChange("UPDATE claims SET state='interrupted' WHERE state='retired'");
                 var priorBoot = Guid.NewGuid().ToString("N");
                 QueueChange($"UPDATE claims SET boot='{priorBoot}' WHERE state='interrupted'");
                 var rebooted = new GuardianRuntime.ScriptClaimJournal(options);

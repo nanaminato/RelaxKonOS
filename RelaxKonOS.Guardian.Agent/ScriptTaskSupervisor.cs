@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.ProcessGuardian;
@@ -15,8 +14,7 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
     private readonly SemaphoreSlim _persistence = new(1, 1);
     private readonly ScriptClaimJournal _journal = new(options);
     private volatile bool _available;
-    private static bool StorageFailure(Exception e) =>
-        e is SqliteException or IOException or UnauthorizedAccessException or InvalidDataException or JsonException;
+    private static bool StorageFailure(Exception e) => WorkloadJournal.Failed(e);
 
     private GuardianAgentResponse Unavailable()
     {
@@ -35,6 +33,9 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
         {
             if (File.Exists(TasksPath))
             {
+                // Even an empty projection can follow an interrupted or pruned job.
+                if (!File.Exists(Path.Combine(options.DataDirectory, "script-claims.db")))
+                    throw new InvalidDataException();
                 var snapshots = JsonSerializer.Deserialize<ScriptTaskDto[]>(
                     await File.ReadAllTextAsync(TasksPath, cancellationToken), RelaxKonOsJsonOptions.Default)
                     ?? throw new InvalidDataException();
@@ -248,11 +249,21 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
         {
             Directory.CreateDirectory(options.DataDirectory);
             ProtectDataDirectory();
-            var file = TasksPath + ".tmp";
+            var file = TasksPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             var snapshots = _tasks.Values.Select(run => run.Snapshot()).OrderByDescending(task => task.CreatedAt).ToArray();
-            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(snapshots, RelaxKonOsJsonOptions.Default), cancellationToken);
-            if (OperatingSystem.IsLinux()) File.SetUnixFileMode(file, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            File.Move(file, TasksPath, overwrite: true);
+            var settings = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Options = FileOptions.Asynchronous };
+            if (OperatingSystem.IsLinux()) settings.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            var stream = new FileStream(file, settings);
+            try
+            {
+                await using (stream)
+                {
+                    await JsonSerializer.SerializeAsync(stream, snapshots, RelaxKonOsJsonOptions.Default, cancellationToken);
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(file, TasksPath, overwrite: true);
+            }
+            finally { File.Delete(file); }
         }
         finally { _persistence.Release(); }
     }
