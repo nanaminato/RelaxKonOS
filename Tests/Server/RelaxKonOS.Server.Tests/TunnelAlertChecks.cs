@@ -96,7 +96,18 @@ internal static class TunnelAlertChecks
             ["Storage:DatabasePath"] = Path.Combine(data, "relaxkonos.db")
         }).Build();
         bool Valid() => WindowsTunnelWatchService.ValidConfiguration(root, config);
+        TestAssert.Assert(!Valid(), "Missing Guardian policy accepted.");
+        config["GuardianHeartbeat"] = "false";
         TestAssert.Assert(Valid(), "Unconfigured standby should be idle.");
+        config["EventAlerts:DockerServiceProbeEnabled"] = "true";
+        config["EventAlerts:DockerStoppedSamples"] = "4";
+        TestAssert.Assert(Valid(), "SCM-only monitoring required tunnel credentials.");
+        config["EventAlerts:DockerApiProbeEnabled"] = "true";
+        config["EventAlerts:DockerContainerLogsId"] = new string('a', 64);
+        config["EventAlerts:DockerSampleSeconds"] = "5";
+        TestAssert.Assert(Valid(), "Docker-only standby required tunnel credentials.");
+        config["GuardianHeartbeat"] = "true";
+        TestAssert.Assert(Valid(), "Guardian-only standby required tunnel credentials.");
         config["EventAlerts:TunnelServiceId"] = Guid.NewGuid().ToString();
         TestAssert.Assert(!Valid(), "Missing definition allowed.");
         config["EventAlerts:TunnelDefinitionId"] = Guid.NewGuid().ToString();
@@ -114,6 +125,14 @@ internal static class TunnelAlertChecks
             ["EventAlerts:TunnelServiceId"] = Guid.Empty.ToString(),
             ["EventAlerts:DatabasePath"] = "data/other.db",
             ["Storage:DatabasePath"] = Path.Combine(root, "other.db"),
+            ["GuardianHeartbeat"] = "1",
+            ["EventAlerts:DockerHost"] = "tcp://example.invalid",
+            ["EventAlerts:DockerContainerLogsId"] = "short",
+            ["EventAlerts:DockerServiceProbeEnabled"] = "1",
+            ["EventAlerts:DockerStoppedSamples"] = "11",
+            ["EventAlerts:DockerApiProbeEnabled"] = "1",
+            ["EventAlerts:DockerSampleSeconds"] = "4",
+            ["GuardianAgent:SharedSecret"] = "forbidden",
             ["Jwt:Secret"] = "unnecessary"
         })
         {
@@ -123,6 +142,107 @@ internal static class TunnelAlertChecks
             config[key] = previous;
         }
         Console.WriteLine("PASS Windows tunnel standby rejects interactive startup, foreign storage and elevated channels.");
+    }
+
+    private static async Task DockerStandbyAsync(string root, ObservabilitySanitizer sanitizer)
+    {
+        var host = Directory.CreateDirectory(Path.Combine(root, "docker-watch-host")).FullName;
+        var config = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment(host));
+        services.AddSingleton<IConfiguration>(config);
+        services.AddSingleton<IObservabilitySanitizer>(sanitizer);
+        services.AddSingleton(new EventAlertsOptions
+        {
+            DockerVersionProbeEnabled = true, DockerContainerStatsId = new string('b', 64)
+        });
+        services.AddSingleton<OfflineGeneration>();
+        services.AddStandbyEventStore();
+        DockerWatchHost.AddWindowsStandby(services, Guid.NewGuid());
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions
+        {
+            ValidateScopes = true, ValidateOnBuild = true
+        });
+        var standby = provider.GetServices<IHostedService>().OfType<DockerWatchHost.Standby>().Single();
+        using var scope = provider.CreateScope();
+        var monitor = scope.ServiceProvider.GetRequiredService<DockerAvailabilityMonitor>();
+        TestAssert.Assert(monitor.Version.Enabled && monitor.Resources.Count == 1 && !monitor.Ping.Enabled,
+            "Windows Docker observer changed the configured sources.");
+        object? observed = null;
+        Task Record(object generation, CancellationToken token)
+        {
+            observed = generation;
+            return Task.CompletedTask;
+        }
+        using (var core = new ModuleManagementStore(config, host))
+            TestAssert.Assert(!await standby.WithOwnershipAsync(Record, default) && observed == null,
+                "Docker standby entered during Core ownership.");
+        TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed != null,
+            "Docker standby did not take ownership.");
+        var first = observed;
+        TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed == first,
+            "Docker standby lost a stable generation.");
+        using (var core = new ModuleManagementStore(config, host)) { }
+        TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed != first,
+            "Docker standby accepted a generation across a Core restart.");
+        Console.WriteLine("PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.");
+    }
+
+    private static async Task GuardianStandbyAsync(string root, ObservabilitySanitizer sanitizer)
+    {
+        var host = Directory.CreateDirectory(Path.Combine(root, "guardian-host")).FullName;
+        var env = new TestHostEnvironment(host);
+        var config = new ConfigurationBuilder().Build();
+        var store = new EventAlertStore(env, new EventAlertsOptions { DatabasePath = "heartbeat.db" }, sanitizer);
+        var calls = 0;
+        bool restart = false, healthy = true;
+        Task<bool> Probe(CancellationToken ct)
+        {
+            calls++;
+            if (restart) { using var takeover = new ModuleManagementStore(config, host); }
+            return Task.FromResult(healthy);
+        }
+        using var watcher = new GuardianWatchHost.Standby(env, config, Guid.NewGuid(), Probe, store,
+            NullLogger<GuardianWatchHost.Standby>.Instance);
+        using (var live = new ModuleManagementStore(config, host))
+            TestAssert.Assert(!await watcher.SampleAsync(default) && calls == 0, "Guardian sampled under Core.");
+        async Task Pair()
+        {
+            TestAssert.Assert(await watcher.SampleAsync(default) && await watcher.SampleAsync(default), "Lost ownership.");
+        }
+        await Pair();
+        healthy = false;
+        await Pair();
+        restart = true;
+        TestAssert.Assert(!await watcher.SampleAsync(default), "Guardian accepted a late result after Core took over.");
+        restart = false;
+        await Pair();
+        async Task<int> Count() => (await store.ListEventsAsync(10, null, null, null, null, default)).Items.Count;
+        TestAssert.Assert(await Count() == 0, "Guardian inherited failure count across owners.");
+        TestAssert.Assert(await watcher.SampleAsync(default) && await Count() == 1, "Lost confirmed outage.");
+        healthy = true;
+        await Pair();
+        TestAssert.Assert(await Count() == 2, "Lost recovery.");
+        Console.WriteLine("PASS Guardian standby excludes Core, drops late sample, resets debounce, opens and resolves once.");
+
+        if (!OperatingSystem.IsWindows()) return;
+        using (var restricted = RelaxKonOS.Guardian.Agent.WindowsHeartbeatServer.Listen("test-acl-" + Guid.NewGuid().ToString("N")))
+            TestAssert.Assert(restricted.CanWrite && !restricted.CanRead, "Guardian heartbeat accepted inbound data.");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        foreach (var (value, changed, expected) in new[] { (1, false, true), (0, false, false), (2, false, false), (1, true, false) })
+        {
+            var name = "test-heartbeat-" + Guid.NewGuid().ToString("N");
+            using var server = new System.IO.Pipes.NamedPipeServerStream(name, System.IO.Pipes.PipeDirection.Out, 1,
+                System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous);
+            var reads = 0;
+            var result = RelaxKonOS.Server.ProcessGuardian.WindowsGuardianHeartbeat.ReadAsync(name,
+                () => changed && ++reads > 1 ? 0 : Environment.ProcessId, deadline.Token);
+            await server.WaitForConnectionAsync(deadline.Token);
+            await server.WriteAsync(new byte[] { (byte)value }, deadline.Token);
+            TestAssert.Assert(await result == expected, "Windows Guardian response or service identity mismatch.");
+        }
+        Console.WriteLine("PASS Windows one-way Guardian pipe validates status byte and rejects service PID turnover.");
     }
 
     internal static async Task RunAsync(string root, ObservabilitySanitizer sanitizer)
@@ -208,6 +328,8 @@ internal static class TunnelAlertChecks
         {
             // The last failure is in flight when a new Core takes ownership.
             // Launch real module stores at identical revisions while the Helper is pending.
+            if (OperatingSystem.IsWindows()) await DockerStandbyAsync(root, sanitizer);
+            await GuardianStandbyAsync(root, sanitizer);
             var host = Directory.CreateDirectory(Path.Combine(root, "tunnel-host")).FullName;
             var config = new ConfigurationBuilder().Build();
             using var generations = new OfflineGeneration();

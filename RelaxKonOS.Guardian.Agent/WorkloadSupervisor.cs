@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Net.Sockets;
@@ -56,12 +57,12 @@ internal sealed partial class WorkloadSupervisor
         IReadOnlyList<ProcessDefinitionDto> definitions;
         try
         {
-            definitions = JsonSerializer.Deserialize<IReadOnlyList<ProcessDefinitionDto>>(
-                await File.ReadAllTextAsync(DefinitionsPath, cancellationToken), RelaxKonOsJsonOptions.Default)
-                ?? throw new JsonException();
+            var (stamp, bytes) = await ReadDefinitionsAsync(DefinitionsPath, cancellationToken);
+            _loadedDefinitions = stamp;
+            definitions = stamp == null ? [] : JsonSerializer.Deserialize<IReadOnlyList<ProcessDefinitionDto>>(
+                bytes, RelaxKonOsJsonOptions.Default) ?? throw new JsonException();
         }
-        catch (FileNotFoundException) { definitions = []; }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (WorkloadJournal.Failed(ex))
         {
             _definitionProblem = "guardian.definitions_unavailable";
             return;
@@ -89,8 +90,18 @@ internal sealed partial class WorkloadSupervisor
         foreach (var definition in definitions)
         {
             if (!TryNormalizeExecutablePath(definition, out var normalizedDefinition, out _)
-                || !Validate(normalizedDefinition, out _)) continue;
-            var workload = new ManagedWorkload(normalizedDefinition) { DesiredState = normalizedDefinition.EnabledOnBoot ? "Running" : "Stopped" };
+                || !ValidateDefinition(normalizedDefinition, out _))
+            {
+                _definitionProblem = "guardian.definitions_unavailable";
+                return;
+            }
+            // A missing mount does not remove a definition or free its ID. Keep
+            // journal ownership and recheck the actual resources on every start.
+            var workload = new ManagedWorkload(normalizedDefinition)
+            {
+                DesiredState = normalizedDefinition.EnabledOnBoot ? "Running" : "Stopped",
+                LastProblemCode = MissingResource(normalizedDefinition)
+            };
             _workloads[normalizedDefinition.Id] = workload;
             requiresPersist |= !string.Equals(normalizedDefinition.ExecutablePath, definition.ExecutablePath, StringComparison.Ordinal);
         }
@@ -145,6 +156,10 @@ internal sealed partial class WorkloadSupervisor
                 "status" => new GuardianAgentResponse(true, string.Empty, new GuardianStatusDto(true, true, _definitionProblem ?? string.Empty, "0.1.0")),
                 "audit" => await ReadAuditAsync(cancellationToken),
                 _ when _definitionProblem is not null => new(false, _definitionProblem),
+                // A stale snapshot cannot authorize export, launch or a destructive stop
+                // as part of restart/delete. Explicit stop remains available.
+                "definition" or "list" or "upsert" or "restore" or "restart" or "delete"
+                    when !await DefinitionsCurrentAsync(cancellationToken) => new(false, "guardian.definitions_unavailable"),
                 "list" => new GuardianAgentResponse(true, string.Empty, Workloads: _workloads.Values.Select(ToDto).ToArray()),
                 "definition" => Definition(request.WorkloadId),
                 "upsert" => await UpsertAsync(request.Definition, cancellationToken),
@@ -185,7 +200,9 @@ internal sealed partial class WorkloadSupervisor
         if (_options.UserMode && !IsCurrentUnixAccount(definition.RunAs))
             return new GuardianAgentResponse(false, "guardian.cross_user_unavailable");
         if (!TryNormalizeExecutablePath(definition, out var normalizedDefinition, out var problem)
-            || !Validate(normalizedDefinition, out problem))
+            || !ValidateDefinition(normalizedDefinition, out problem)
+            || (problem = MissingResource(normalizedDefinition)) != null
+            || restoring && normalizedDefinition.ExecutablePath != definition.ExecutablePath)
             return new GuardianAgentResponse(false, problem ?? "guardian.validation_failed");
         if (_workloads.TryGetValue(normalizedDefinition.Id, out var existing) && existing.Run != null)
             return new GuardianAgentResponse(false, "guardian.workload_running");
@@ -253,12 +270,19 @@ internal sealed partial class WorkloadSupervisor
                 return;
             }
         }
+        if (!await DefinitionsCurrentAsync(cancellationToken))
+        {
+            workload.RestartAfter = null;
+            workload.LastProblemCode = "guardian.definitions_unavailable";
+            return;
+        }
         workload.LastProblemCode = null;
         workload.RestartAfter = null;
         workload.DesiredState = "Running";
         workload.ActualState = "Starting";
         workload.ExitCode = null;
-        if (!ValidateStableRunAsIdentity(workload.Definition, out var problem) ||
+        if (!ValidateDefinition(workload.Definition, out var problem) ||
+            (problem = MissingResource(workload.Definition)) != null ||
             CreateStartInfo(workload.Definition, out problem) is null)
         {
             workload.LastProblemCode = problem ?? "guardian.run_as_launch_failed";
@@ -549,14 +573,18 @@ internal sealed partial class WorkloadSupervisor
     [GeneratedRegex("(?<key>(?:password|passwd|token|secret|api[_-]?key)\\s*)=\\s*[^\\s,;]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveValuePattern();
 
-    private bool Validate(ProcessDefinitionDto definition, out string? problem)
+    private static string? MissingResource(ProcessDefinitionDto definition) =>
+        !File.Exists(definition.ExecutablePath) ? "guardian.validation_executable" :
+        !Directory.Exists(definition.WorkingDirectory) ? "guardian.validation_working_directory" : null;
+
+    private static bool ValidateDefinition(ProcessDefinitionDto definition, out string? problem)
     {
         problem = null;
         if (string.IsNullOrWhiteSpace(definition.RunAs)) { problem = "guardian.run_as_migration_required"; return false; }
         if (definition.RunAs.IndexOf('\0') >= 0 || definition.RunAs.StartsWith('-')) { problem = "guardian.run_as_invalid_account"; return false; }
         if (!ValidateStableRunAsIdentity(definition, out problem)) return false;
-        if (string.IsNullOrWhiteSpace(definition.Id) || string.IsNullOrWhiteSpace(definition.Name) || !Path.IsPathFullyQualified(definition.ExecutablePath) || !File.Exists(definition.ExecutablePath)) { problem = "guardian.validation_executable"; return false; }
-        if (!Path.IsPathFullyQualified(definition.WorkingDirectory) || !Directory.Exists(definition.WorkingDirectory)) { problem = "guardian.validation_working_directory"; return false; }
+        if (string.IsNullOrWhiteSpace(definition.Id) || string.IsNullOrWhiteSpace(definition.Name) || !Path.IsPathFullyQualified(definition.ExecutablePath)) { problem = "guardian.validation_executable"; return false; }
+        if (string.IsNullOrWhiteSpace(definition.WorkingDirectory) || definition.WorkingDirectory.Contains('\0') || !Path.IsPathFullyQualified(definition.WorkingDirectory)) { problem = "guardian.validation_working_directory"; return false; }
         var executableName = Path.GetFileNameWithoutExtension(definition.ExecutablePath);
         if (executableName.Equals("cmd", StringComparison.OrdinalIgnoreCase) || executableName.Equals("powershell", StringComparison.OrdinalIgnoreCase) || executableName is "sh" or "bash") { problem = "guardian.validation_shell_not_allowed"; return false; }
         if (definition.Arguments.Any(argument => argument.Contains('\0')) || definition.StopTimeoutSeconds is < 1 or > 300 || definition.MaxRestartAttempts is < 0 or > 100 || !ValidateHealthCheck(definition.HealthCheck)) { problem = "guardian.validation_failed"; return false; }
@@ -733,11 +761,40 @@ internal sealed partial class WorkloadSupervisor
     private static bool ValidateHealthCheck(GuardianHealthCheckDto? check)
     {
         if (check is null) return true;
-        if (check.IntervalSeconds is < 1 or > 3600 || check.TimeoutSeconds is < 1 or > 60 || check.FailureThreshold is < 1 or > 100) return false;
+        if (string.IsNullOrWhiteSpace(check.Type) || check.IntervalSeconds is < 1 or > 3600 || check.TimeoutSeconds is < 1 or > 60 || check.FailureThreshold is < 1 or > 100) return false;
         if (check.Type.Equals("process", StringComparison.OrdinalIgnoreCase)) return string.IsNullOrWhiteSpace(check.Target);
         if (check.Type.Equals("http", StringComparison.OrdinalIgnoreCase))
             return Uri.TryCreate(check.Target, UriKind.Absolute, out var uri) && uri.UserInfo.Length == 0 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
         return check.Type.Equals("tcp", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(check.Target, UriKind.Absolute, out var tcpUri) && tcpUri.UserInfo.Length == 0 && tcpUri.Scheme == "tcp" && tcpUri.Port is > 0 and <= 65535;
+    }
+
+    // WorkloadJournal's retained-run check uses the same 16 MiB limit.
+    private const int MaximumDefinitionBytes = 16 * 1024 * 1024;
+    private sealed record DefinitionStamp((ulong Device, ulong Id) File, string Digest);
+    private DefinitionStamp? _loadedDefinitions;
+
+    private static async Task<(DefinitionStamp? Stamp, byte[] Bytes)> ReadDefinitionsAsync(string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        try { _ = File.GetAttributes(path); }
+        catch (FileNotFoundException) when (new FileInfo(path).LinkTarget == null) { return (null, []); }
+
+        var identity = WorkloadJournal.JournalIdentity(path);
+        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var length = input.Length;
+        if (WorkloadJournal.JournalIdentity(path, input.SafeFileHandle) != identity ||
+            length is <= 0 or > MaximumDefinitionBytes) throw new InvalidDataException();
+        var bytes = new byte[checked((int)length)];
+        await input.ReadExactlyAsync(bytes, ct);
+        if (input.ReadByte() != -1 || WorkloadJournal.JournalIdentity(path) != identity)
+            throw new InvalidDataException();
+        return (new(identity, Convert.ToHexString(SHA256.HashData(bytes))), bytes);
+    }
+
+    private async Task<bool> DefinitionsCurrentAsync(CancellationToken ct)
+    {
+        try { return (await ReadDefinitionsAsync(DefinitionsPath, ct)).Stamp == _loadedDefinitions; }
+        catch (Exception ex) when (WorkloadJournal.Failed(ex)) { return false; }
     }
 
     private async Task PersistAsync(CancellationToken cancellationToken, IEnumerable<ProcessDefinitionDto>? snapshot = null)
@@ -746,15 +803,25 @@ internal sealed partial class WorkloadSupervisor
         var temp = DefinitionsPath + "." + Guid.NewGuid().ToString("N");
         try
         {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot ?? _workloads.Values.Select(item => item.Definition),
+                RelaxKonOsJsonOptions.Default);
+            if (bytes.Length > MaximumDefinitionBytes) throw new InvalidDataException();
             await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 if (!OperatingSystem.IsWindows())
                     File.SetUnixFileMode(file.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                await JsonSerializer.SerializeAsync(file, snapshot ?? _workloads.Values.Select(item => item.Definition),
-                    RelaxKonOsJsonOptions.Default, cancellationToken);
+                await file.WriteAsync(bytes, cancellationToken);
                 file.Flush(flushToDisk: true);
             }
-            File.Move(temp, DefinitionsPath, overwrite: true);
+            var proposed = new DefinitionStamp(WorkloadJournal.JournalIdentity(temp), Convert.ToHexString(SHA256.HashData(bytes)));
+            if ((await ReadDefinitionsAsync(DefinitionsPath, cancellationToken)).Stamp != _loadedDefinitions)
+                throw new InvalidDataException();
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temp, DefinitionsPath, overwrite: _loadedDefinitions != null);
+            // After publication the caller cannot cancel verification of the committed state.
+            if ((await ReadDefinitionsAsync(DefinitionsPath, CancellationToken.None)).Stamp != proposed)
+                throw new InvalidDataException();
+            _loadedDefinitions = proposed;
         }
         finally { File.Delete(temp); }
     }

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
@@ -145,7 +146,9 @@ public static class ProcessGuardianEndpoints
         {
             if (!Guid.TryParse(id, out var key) || key == Guid.Empty) return Results.BadRequest();
             var read = await agent.GetDefinitionAsync(id, ct);
-            if (!read.Success || read.Definition?.Id != id) return Results.NotFound();
+            if (!read.Success && read.ProblemCode == "guardian.workload_not_found") return Results.NotFound();
+            if (!read.Success || read.Definition?.Id != id)
+                return Results.Problem(statusCode: 503, title: "guardian.definitions_unavailable");
             definition = read.Definition;
         }
         else
@@ -166,17 +169,27 @@ public static class ProcessGuardianEndpoints
         if (definition.RunAsIdentity != owner.Stable || definition.RunAs != account.RunAs ||
             ResolveScriptIdentity(http, contexts) != owner) return Results.Forbid();
         definition = definition with { EnabledOnBoot = false };
-        if (id != null)
-        {
-            var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
-                DefinitionDomain, scope.HostId, scope.SubjectId, 0, scope.Key, definition));
+        var data = id == null ? null : EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
+            DefinitionDomain, scope.HostId, scope.SubjectId, 0, scope.Key, definition));
+        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+        if (!(await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded) return Results.Forbid();
+        if (!scope.StillBound(http.RequestServices.GetRequiredService<IConfiguration>(),
+            http.RequestServices.GetRequiredService<IUserRepository>().FindById(userId)))
+            return Results.Problem(statusCode: 409, title: "KeyUnavailable");
+        ct.ThrowIfCancellationRequested();
+        if (data != null)
             return data.Length > GuardianBackup.MaximumBytes ? Results.StatusCode(413) : Results.Ok(new GuardianBackup(data));
-        }
         var saved = await agent.RestoreAsync(definition, ct);
-        if (!saved.Success || saved.Definition?.Id != definition.Id || saved.Definition.EnabledOnBoot)
+        if (!MatchesRestore(saved, definition))
             return Results.Problem(statusCode: 409, title: "guardian.restore_refused");
         return Results.Ok(new GuardianRestoreReceipt(definition.Id));
     }
+
+    internal static bool MatchesRestore(GuardianAgentResponse saved, ProcessDefinitionDto expected) =>
+        saved.Success && string.IsNullOrEmpty(saved.ProblemCode) && !expected.EnabledOnBoot &&
+        saved.Definition is { Arguments: not null } actual && expected.Arguments != null &&
+        actual.Arguments.SequenceEqual(expected.Arguments, StringComparer.Ordinal) &&
+        (actual with { Arguments = expected.Arguments }) == expected;
 
     private static (string Account, string Stable)? ResolveScriptIdentity(HttpContext http, IUserExecutionContextResolver contexts)
     {

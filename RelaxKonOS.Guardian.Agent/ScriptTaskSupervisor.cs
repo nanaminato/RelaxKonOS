@@ -144,6 +144,7 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
 
     private async Task ExecuteAsync(ScriptRun run, ProcessStartInfo start, int timeoutSeconds)
     {
+        var exitVerified = true;
         try
         {
             if (run.Cancel.IsCancellationRequested)
@@ -152,6 +153,7 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
                 return;
             }
             using var process = Process.Start(start) ?? throw new InvalidOperationException();
+            exitVerified = false;
             run.Process = process;
             run.Update(snapshot => snapshot with { State = run.Cancel.IsCancellationRequested ? "cancelling" : "running" });
             // Once launched, a failed checkpoint cannot release supervision of a live process.
@@ -167,6 +169,7 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
                 if (!process.HasExited) process.Kill(entireProcessTree: true);
                 await process.WaitForExitAsync();
             }
+            exitVerified = true;
             await Task.WhenAll(stdout, stderr);
             var state = run.Cancel.IsCancellationRequested ? "cancelled" : timeout.IsCancellationRequested ? "timedOut" :
                 process.ExitCode == 0 ? "succeeded" : "failed";
@@ -175,8 +178,8 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
         }
         catch
         {
-            run.Update(snapshot => snapshot with { State = "failed", FinishedAt = DateTimeOffset.UtcNow,
-                ProblemCode = "guardian.script_launch_failed" });
+            run.Update(snapshot => snapshot with { State = exitVerified ? "failed" : "interrupted", FinishedAt = DateTimeOffset.UtcNow,
+                ProblemCode = exitVerified ? "guardian.script_launch_failed" : "guardian.script_exit_unverified" });
         }
         finally
         {
@@ -184,7 +187,7 @@ internal sealed class ScriptTaskSupervisor(GuardianAgentOptions options, ILogger
             try
             {
                 await PersistAsync(CancellationToken.None);
-                _journal.Settle(run.Snapshot().Id);
+                _journal.Finish(run.Snapshot().Id, exitVerified);
             }
             catch (Exception ex) when (StorageFailure(ex)) { Unavailable(); }
         }

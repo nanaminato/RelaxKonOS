@@ -39,13 +39,14 @@ internal static class GuardianDeviceRecoveryChecks
         var subject = Guid.NewGuid();
         var review = Guid.NewGuid().ToString("N");
         var id = Guid.NewGuid().ToString("D");
+        var work = root.CreateSubdirectory("work").FullName;
         var definition = new ProcessDefinitionDto(id, "Review " + id, Path.Combine(Environment.SystemDirectory, "whoami.exe"),
-            ["/user"], root.FullName, EnabledOnBoot: false, RunAs: owner, RunAsIdentity: sid);
+            ["/user"], work, EnabledOnBoot: false, RunAs: owner, RunAsIdentity: sid);
         var backupRoute = ProcessGuardianApiRoutes.Backup.Replace("{id}", id);
-        int exports = 0, imports = 0, reads = 0;
+        int exports = 0, imports = 0, reads = 0, revokeAfter = 0;
         try
         {
-            await File.WriteAllBytesAsync(keyFile, RandomNumberGenerator.GetBytes(32), ct);
+            BusinessRecoveryKeyChecks.Create(keyFile, RandomNumberGenerator.GetBytes(32));
             var original = await AgentAsync("original", true);
             var fresh = await AgentAsync("fresh", false);
             if ((await fresh.ListWorkloadsAsync(ct)).Count != 0) throw new InvalidOperationException("Target is not empty.");
@@ -66,9 +67,17 @@ internal static class GuardianDeviceRecoveryChecks
                 using var forbidden = await client.PostAsync(new Uri(from, backupRoute), null, ct);
                 if (forbidden.StatusCode != HttpStatusCode.Forbidden) throw new InvalidOperationException("Missing bearer accepted.");
                 client.DefaultRequestHeaders.Authorization = new("Bearer", "review-" + review);
+                revokeAfter = 2;
+                using (var stale = await client.PostAsync(new Uri(from, backupRoute), null, ct))
+                    if (stale.StatusCode != HttpStatusCode.Forbidden) throw new InvalidOperationException("Late export accepted.");
                 using var export = await client.PostAsync(new Uri(from, backupRoute), null, ct);
                 var backup = await export.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<GuardianBackup>(ct);
                 var restore = new Uri(to, ProcessGuardianApiRoutes.Restore);
+                revokeAfter = 2;
+                using (var stale = await client.PostAsJsonAsync(restore, backup, ct))
+                    if (stale.StatusCode != HttpStatusCode.Forbidden || (await fresh.ListWorkloadsAsync(ct)).Count != 0)
+                        throw new InvalidOperationException("Late restore reached the Agent.");
+                Console.WriteLine("PASS Guardian denied late export and restore before writing target Agent.");
                 using var imported = await client.PostAsJsonAsync(restore, backup, ct);
                 if ((await imported.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<GuardianRestoreReceipt>(ct))?.WorkloadId != id)
                     throw new InvalidOperationException("Unexpected receipt.");
@@ -76,16 +85,104 @@ internal static class GuardianDeviceRecoveryChecks
                 if (repeated.StatusCode != HttpStatusCode.Conflict) throw new InvalidOperationException("Duplicate restore accepted.");
                 using var read = await client.GetAsync(new Uri(to, ProcessGuardianApiRoutes.Workloads), ct);
                 read.EnsureSuccessStatusCode();
+                var originalPath = Path.Combine(root.FullName, "original", "workloads.json");
+                await File.WriteAllBytesAsync(originalPath, JsonSerializer.SerializeToUtf8Bytes(
+                    new[] { definition with { Name = "Externally changed" } }, RelaxKonOsJsonOptions.Default), ct);
+                using var staleSource = await client.PostAsync(new Uri(from, backupRoute), null, ct);
+                if (staleSource.StatusCode != HttpStatusCode.ServiceUnavailable ||
+                    staleSource.Headers.CacheControl?.NoStore != true)
+                    throw new InvalidOperationException("Stale Agent exported an obsolete definition or claimed absence.");
+                Console.WriteLine("PASS Guardian changed source snapshot returned HTTP 503 and no-store on backup.");
             }
             await source.StopAsync(ct);
             await target.StopAsync(ct);
             var persisted = await fresh.GetDefinitionAsync(id, ct);
-            if (exports != 1 || imports != (device ? 1 : 2) || reads < 1 ||
+            if (exports != (device ? 1 : 3) || imports != (device ? 1 : 3) || reads < 1 ||
                 !persisted.Success || JsonSerializer.Serialize(persisted.Definition) != JsonSerializer.Serialize(definition) ||
                 await fresh.ListWorkloadsAsync(ct) is not [{ DesiredState: "Stopped", ActualState: "Stopped",
                     ProcessId: null, EnabledOnBoot: false, RestartCount: 0 } workload] || workload.Id != id)
                 throw new InvalidOperationException("Guardian recovery definition, request count or stopped state mismatch.");
             Console.WriteLine($"PASS {(device ? "device" : "loopback")} guardian recovery across two isolated Agents, restored once and stopped.");
+            if (!device)
+            {
+                foreach (var changed in new[] { definition with { Arguments = ["/groups"] },
+                    definition with { EnabledOnBoot = true }, definition with { ExecutablePath = "other" },
+                    definition with { WorkingDirectory = root.FullName }, definition with { RunAsIdentity = "other" },
+                    definition with { HealthCheck = new("process") }, definition with { MaxRestartAttempts = 9 } })
+                    if (ProcessGuardianEndpoints.MatchesRestore(new(true, "", Definition: changed), definition))
+                        throw new InvalidOperationException("A different saved definition acknowledged recovery.");
+                Console.WriteLine("PASS Guardian restore receipt requires the complete stopped definition.");
+
+                async Task RestartTargetAsync()
+                {
+                    var child = children[^1];
+                    child.Kill();
+                    await child.WaitForExitAsync(ct);
+                    fresh = await AgentAsync("fresh", false);
+                }
+
+                // Both paths are fixed children of this test's unique temporary directory.
+                var offline = Path.Combine(root.FullName, "offline");
+                Directory.Move(work, offline);
+                await RestartTargetAsync();
+                if (await fresh.ListWorkloadsAsync(ct) is not [{ Id: var retained, ProcessId: null,
+                        LastProblemCode: "guardian.validation_working_directory" }] || retained != id ||
+                    (await fresh.ApplyActionAsync(id, "start", ct)).ProblemCode != "guardian.validation_working_directory" ||
+                    (await fresh.RestoreAsync(definition, ct)).ProblemCode != "guardian.definition_conflict")
+                    throw new InvalidOperationException("Unavailable directory released the restored ID or allowed launch.");
+                var other = definition with { Id = Guid.NewGuid().ToString("D"), Name = "Other",
+                    WorkingDirectory = root.FullName };
+                if (!(await fresh.UpsertAsync(other, ct)).Success) throw new InvalidOperationException("Unrelated save failed.");
+                Directory.Move(offline, work);
+                await RestartTargetAsync();
+                if (!ProcessGuardianEndpoints.MatchesRestore(await fresh.GetDefinitionAsync(id, ct), definition) ||
+                    (await fresh.ListWorkloadsAsync(ct)).Count != 2 ||
+                    (await fresh.RestoreAsync(definition, ct)).ProblemCode != "guardian.definition_conflict")
+                    throw new InvalidOperationException("A second save or restart lost the restored definition.");
+                Console.WriteLine("PASS Guardian encrypted restore survived missing working directory, unrelated save and two target Agent restarts.");
+
+                var snapshot = Path.Combine(root.FullName, "fresh", "workloads.json");
+                var bytes = await File.ReadAllBytesAsync(snapshot, ct);
+                var third = other with { Id = Guid.NewGuid().ToString("D"), Name = "Third" };
+                async Task RejectStaleAsync(byte[] expected)
+                {
+                    if ((await fresh.GetDefinitionAsync(id, ct)).Success ||
+                        (await fresh.ApplyActionAsync(id, "start", ct)).ProblemCode != "guardian.definitions_unavailable" ||
+                        (await fresh.ApplyActionAsync(id, "restart", ct)).ProblemCode != "guardian.definitions_unavailable" ||
+                        (await fresh.RestoreAsync(third, ct)).Success ||
+                        (await fresh.UpsertAsync(third, ct)).Success ||
+                        (await fresh.DeleteAsync(other.Id, ct)).Success ||
+                        !(await File.ReadAllBytesAsync(snapshot, ct)).SequenceEqual(expected))
+                        throw new InvalidOperationException("Stale definition write replaced a different snapshot.");
+                }
+                var modified = JsonSerializer.SerializeToUtf8Bytes(new[] { definition, other with { Name = "Changed" } },
+                    RelaxKonOsJsonOptions.Default);
+                await File.WriteAllBytesAsync(snapshot, modified, ct);
+                await RejectStaleAsync(modified);
+                var replacement = Path.Combine(root.FullName, "replacement.json");
+                await File.WriteAllBytesAsync(replacement, bytes, ct);
+                File.Move(replacement, snapshot, overwrite: true);
+                await RejectStaleAsync(bytes);
+                await RestartTargetAsync();
+                if (!ProcessGuardianEndpoints.MatchesRestore(await fresh.RestoreAsync(third, ct), third))
+                    throw new InvalidOperationException("A fresh Agent could not load the verified replacement.");
+                Console.WriteLine("PASS Guardian refused stale reads, launches, restore, upsert and delete after in-place changes and byte-identical file replacement.");
+
+                var missing = third with { ExecutablePath = Path.Combine(work, "not-installed.exe"), EnabledOnBoot = true };
+                await File.WriteAllBytesAsync(snapshot, JsonSerializer.SerializeToUtf8Bytes(
+                    new[] { definition, other, missing }, RelaxKonOsJsonOptions.Default), ct);
+                await RestartTargetAsync();
+                var rows = await fresh.ListWorkloadsAsync(ct);
+                if (rows.Single(w => w.Id == missing.Id) is not { ActualState: "Failed", ProcessId: null,
+                        LastProblemCode: "guardian.validation_executable" } ||
+                    !(await fresh.DeleteAsync(other.Id, ct)).Success)
+                    throw new InvalidOperationException("Missing executable was dropped or affected independent definitions.");
+                await RestartTargetAsync();
+                if ((await fresh.GetDefinitionAsync(missing.Id, ct)).Definition?.ExecutablePath != missing.ExecutablePath ||
+                    (await fresh.ListWorkloadsAsync(ct)).Count != 2)
+                    throw new InvalidOperationException("Missing executable was lost on unrelated delete.");
+                Console.WriteLine("PASS Guardian missing executable stayed visible and failed without a PID across unrelated delete and restart.");
+            }
         }
         finally
         {
@@ -135,7 +232,7 @@ internal static class GuardianDeviceRecoveryChecks
             builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>(
                 "test", settings => settings.ClaimsIssuer = user.ToString("D"));
             builder.Services.AddAuthorization(options =>
-                AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+                AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => revokeAfter == 0 || --revokeAfter > 0));
             builder.Services.AddSingleton(service);
             builder.Services.AddSingleton<IUserExecutionContextResolver>(new ArchiveContexts(new UserExecutionContext(
                 user, new(HostPlatformKind.Windows, sid, owner, root.FullName))));

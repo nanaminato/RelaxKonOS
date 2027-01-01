@@ -42,29 +42,45 @@ internal static class GuardianWatchHost
         builder.Services.AddSingleton<Observability.IObservabilitySanitizer>(
             new Observability.ObservabilitySanitizer(new() { InstanceId = id.ToString() }));
         builder.Services.AddSingleton(options);
-        builder.Services.AddSingleton<OfflineGeneration>();
         builder.Services.AddStandbyEventStore();
-        builder.Services.AddSingleton(new NamedPipeProcessGuardianService(agent));
-        if (agent.Enabled && options.Enabled) builder.Services.AddHostedService<Standby>();
+        if (agent.Enabled && options.Enabled)
+        {
+            var client = new NamedPipeProcessGuardianService(agent);
+            AddStandby(builder.Services, client.AgentResourceId, client.ProbeInstalledAgentAsync);
+        }
         using var host = builder.Build();
         await host.RunAsync();
         return 0;
     }
 
-    private sealed class Standby(IHostEnvironment environment, IConfiguration config,
-        NamedPipeProcessGuardianService agent, EventAlertStore store, OfflineGeneration generations, ILogger<Standby> log)
+    internal static void AddStandby(IServiceCollection services, Guid id, Func<CancellationToken, Task<bool>> probe) =>
+        services.AddHostedService(provider => new Standby(provider.GetRequiredService<IHostEnvironment>(),
+            provider.GetRequiredService<IConfiguration>(), id, probe, provider.GetRequiredService<EventAlertStore>(),
+            provider.GetRequiredService<ILogger<Standby>>()));
+
+    internal sealed class Standby(IHostEnvironment environment, IConfiguration config,
+        Guid id, Func<CancellationToken, Task<bool>> probe, EventAlertStore store, ILogger<Standby> log)
         : BackgroundService
     {
+        private readonly OfflineGeneration generations = new();
+
+        public override void Dispose()
+        {
+            base.Dispose();
+            generations.Dispose();
+        }
+
         private GuardianAvailabilityState? _monitor;
         private object? _generation;
 
         private object? Generation(ModuleManagementStore.OfflineOwnership? ownership)
         {
             if (ownership == null || (config["ModuleManagement:Mode"] ?? "normal") != "normal") return null;
-            return generations.Observe(environment.ContentRootPath);
+            return OperatingSystem.IsWindows() ? generations.ObserveWindows(environment.ContentRootPath, ownership)
+                : generations.Observe(environment.ContentRootPath);
         }
 
-        private async Task<bool> SampleAsync(CancellationToken ct)
+        internal async Task<bool> SampleAsync(CancellationToken ct)
         {
             // Every Core startup replaces state.json, even at an unchanged module revision.
             // Never hold host.lock over the pipe connection or the agent response.
@@ -73,7 +89,7 @@ internal static class GuardianWatchHost
             using (var ownership = ModuleManagementStore.AcquireOfflineOwnership(root))
                 before = Generation(ownership);
             if (before == null) return false;
-            var healthy = await agent.ProbeInstalledAgentAsync(ct);
+            var healthy = await probe(ct);
             using var commit = ModuleManagementStore.AcquireOfflineOwnership(root);
             if (Generation(commit) != before) return false;
             if (_monitor == null || _generation != before)
@@ -83,7 +99,7 @@ internal static class GuardianWatchHost
             }
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
             budget.CancelAfter(TimeSpan.FromSeconds(2));
-            await _monitor.ObserveAsync(agent.AgentResourceId, healthy, budget.Token);
+            await _monitor.ObserveAsync(id, healthy, budget.Token);
             return true;
         }
 

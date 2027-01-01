@@ -1,6 +1,14 @@
 namespace RelaxKonOS.Protocol.ProcessGuardian;
 using RelaxKonOS.Protocol.Observability;
 
+/// <summary>Local Windows service endpoint. Agent sends one byte and accepts no input.</summary>
+public static class GuardianHeartbeat
+{
+    public const string Pipe = "relaxkonos-guardian-heartbeat";
+    public const byte Healthy = 1;
+    public const byte Unhealthy = 0;
+}
+
 /// <summary>Reports only the independently installed Guardian Agent, never an in-process substitute.</summary>
 public sealed record GuardianStatusDto(bool IsInstalled, bool IsRunning, string ProblemCode, string? Version);
 

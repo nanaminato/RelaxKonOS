@@ -276,6 +276,10 @@ public static class GuardianReadChecks
                 (Duplicates(duplicate.Id), "guardian.definition_conflict"),
                 (Duplicates(workloadKey.ToString("N")), "guardian.definition_conflict"),
                 ("[{"u8.ToArray(), "guardian.definitions_unavailable"),
+                (JsonSerializer.SerializeToUtf8Bytes(new[] { definition, duplicate with { StopTimeoutSeconds = 0 } },
+                    RelaxKonOsJsonOptions.Default), "guardian.definitions_unavailable"),
+                (JsonSerializer.SerializeToUtf8Bytes(new[] { definition, duplicate with { HealthCheck = new(null!) } },
+                    RelaxKonOsJsonOptions.Default), "guardian.definitions_unavailable"),
                 (JsonSerializer.SerializeToUtf8Bytes(new[] { definition, duplicate }, RelaxKonOsJsonOptions.Default),
                     "guardian.workload_ledger_unavailable")
             })
@@ -300,7 +304,8 @@ public static class GuardianReadChecks
                         throw new InvalidOperationException("Ambiguous workload snapshot appeared healthy.");
                     }
                     catch (GuardianReadException ex) when (ex.ProblemCode == problem) { }
-                    if ((await service.UpsertAsync(definition, ct)).ProblemCode != problem ||
+                    if ((await service.RestoreAsync(duplicate, ct)).ProblemCode != problem ||
+                        (await service.UpsertAsync(definition, ct)).ProblemCode != problem ||
                         (await service.ApplyActionAsync(duplicate.Id, "start", ct)).ProblemCode != problem ||
                         (await service.DeleteAsync(duplicate.Id, ct)).ProblemCode != problem ||
                         (await service.GetScriptAsync(script.OwnerIdentity, script.Id, ct)).ScriptTask?.FinishedAt != completed.FinishedAt ||
@@ -544,10 +549,60 @@ public static class GuardianReadChecks
                     cmd.CommandText = sql;
                     cmd.ExecuteNonQuery();
                 }
-                QueueChange("INSERT INTO claims SELECT 'job',zeroblob(32),executor,'claimed' FROM queue");
-                Check(!Ready() && !Ready(true), "Admission before script snapshot blocks both uninstall selections");
-                QueueChange("UPDATE claims SET state='settled'");
-                Check(Ready(), "Settled claim can outlive the bounded result history");
+                var script = new ScriptTaskDefinitionDto(Guid.NewGuid().ToString("D"), identity.User!.Value,
+                    receipt.ExecutablePath, [], root, new Dictionary<string, string>(), 30, identity.Name, identity.User.Value);
+                Check(scriptJournal.Claim(script) == GuardianRuntime.ScriptClaimJournal.Admission.New &&
+                    !Ready() && !Ready(true), "Admission before script snapshot blocks both uninstall selections");
+                scriptJournal.Finish(script.Id, true);
+                Check(Ready() && Ready(true), "Settled claim can outlive the bounded result history");
+                var lost = script with { Id = Guid.NewGuid().ToString("D") };
+                Check(scriptJournal.Claim(lost) == GuardianRuntime.ScriptClaimJournal.Admission.New,
+                    "Independent script admission recorded");
+                var replacement = new GuardianRuntime.ScriptClaimJournal(options);
+                await replacement.TakeOverAsync([], ct);
+                Check(!Ready() && !Ready(true) &&
+                    replacement.Claim(lost) == GuardianRuntime.ScriptClaimJournal.Admission.Replay,
+                    "Same-boot Agent replacement cannot authorize removal or replay an interrupted script");
+                var other = script with { Id = Guid.NewGuid().ToString("D") };
+                replacement.Claim(other);
+                replacement.Finish(other.Id, false);
+                Check(!Ready() && !Ready(true), "Unverified process exit remains an uninstall blocker");
+                var priorBoot = Guid.NewGuid().ToString("N");
+                QueueChange($"UPDATE claims SET boot='{priorBoot}' WHERE state='interrupted'");
+                var rebooted = new GuardianRuntime.ScriptClaimJournal(options);
+                try
+                {
+                    await rebooted.TakeOverAsync([], ct);
+                    throw new InvalidOperationException("Unverified boot change accepted.");
+                }
+                catch (InvalidDataException)
+                {
+                    Check(!Ready() && !Ready(true) && replacement.Claim(lost) == GuardianRuntime.ScriptClaimJournal.Admission.Replay,
+                        "Changed boot without proof rolls back script takeover and keeps both uninstall choices blocked");
+                }
+                using (var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                    { DataSource = claimsPath, Pooling = false }.ToString()))
+                {
+                    db.Open();
+                    foreach (var job in new[] { lost, other })
+                    {
+                        using var cmd = db.CreateCommand();
+                        cmd.CommandText = "SELECT q.id,c.signature,c.executor FROM claims c CROSS JOIN queue q WHERE c.id=$id";
+                        cmd.Parameters.AddWithValue("$id", job.Id);
+                        using var row = cmd.ExecuteReader();
+                        if (!row.Read()) throw new InvalidDataException();
+                        var proof = GuardianRuntime.ScriptClaimJournal.BootProof(options.SharedSecret, Guid.Parse(row.GetString(0)),
+                            job.Id, (byte[])row[1], row.GetString(2), priorBoot);
+                        row.Close();
+                        cmd.CommandText = "UPDATE claims SET boot_proof=$proof WHERE id=$id";
+                        cmd.Parameters.AddWithValue("$proof", proof);
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                await rebooted.TakeOverAsync([], ct);
+                Check(Ready() && Ready(true) && rebooted.Claim(lost) == GuardianRuntime.ScriptClaimJournal.Admission.Replay &&
+                    rebooted.Claim(other with { TimeoutSeconds = 12 }) == GuardianRuntime.ScriptClaimJournal.Admission.Conflict,
+                    "Simulated verified boot change retires interrupted scripts without freeing task IDs");
                 File.Move(claimsPath, claimsPath + ".saved");
                 Check(!Ready() && !File.Exists(claimsPath), "Missing queue is never recreated by uninstall");
                 File.Move(claimsPath + ".saved", claimsPath);

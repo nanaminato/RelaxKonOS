@@ -67,6 +67,40 @@ $function = $recovery.Find({ param($n) $n -is [Management.Automation.Language.Fu
     $selected = Get-TunnelWatchPolicy $inputSettings
     Check ($selected.Enabled -and $selected.TunnelServiceId -ceq ([guid]$alerts.TunnelServiceId).ToString('D') -and
         $selected.TunnelDefinitionId -ceq $alerts.TunnelDefinitionId -and $selected.TunnelSampleSeconds -eq 5) 'Watch target lost.'
+    $dockerOnly = [pscustomobject]@{ EventAlerts = [pscustomobject]@{
+        DockerServiceProbeEnabled = $true; DockerStoppedSamples = 4
+        DockerSampleSeconds = 5; DockerApiProbeEnabled = $true; DockerInventoryProbeEnabled = $false
+        DockerContainerLogsId = ('a' * 64); DockerImageInspectId = ('sha256:' + 'c' * 64)
+        DockerVolumeInspectName = 'test_vol'; DockerHost = 'not-allowed'
+    } }
+    $activation = $installer.Find({ param($n)
+        $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$dockerWatchActive'
+    }, $true)
+    $selectWorker = [scriptblock]::Create($activation.Extent.Text)
+    $watchPolicy = Get-TunnelWatchPolicy ([pscustomobject]@{ EventAlerts = [pscustomobject]@{
+        DockerSampleSeconds = 5; DockerStoppedSamples = 4; DockerServiceProbeEnabled = $false
+    } })
+    . $selectWorker
+    Check (!$dockerWatchActive) 'Timing options alone activated the Docker standby worker.'
+    $watchPolicy.DockerServiceProbeEnabled = $true
+    . $selectWorker
+    Check ($dockerWatchActive) 'SCM-only policy did not activate the Docker standby worker.'
+    $watchPolicy.Enabled = $false
+    . $selectWorker
+    Check (!$dockerWatchActive) 'Disabled event alerts activated the Docker standby worker.'
+    $policy = Get-TunnelWatchPolicy $dockerOnly
+    Check ($policy.Count -eq 9 -and $policy.DockerServiceProbeEnabled -and $policy.DockerStoppedSamples -eq 4 -and
+        $policy.DockerApiProbeEnabled -and !$policy.DockerInventoryProbeEnabled -and
+        $policy.DockerContainerLogsId -ceq ('a' * 64) -and !$policy.ContainsKey('DockerHost') -and
+        !$policy.ContainsKey('TunnelServiceId')) 'Docker standby settings lost or expanded.'
+    foreach ($bad in @{'DockerStoppedSamples'=11; 'DockerServiceProbeEnabled'=1; 'DockerSampleSeconds'=4; 'DockerApiProbeEnabled'='true'; 'DockerContainerLogsId'=('A' * 64);
+        'DockerVolumeInspectName'='../unsafe'; 'DockerImageInspectId'=('a' * 64)}.GetEnumerator()) {
+        $key = $bad.Key
+        $saved = $dockerOnly.EventAlerts.$key
+        $dockerOnly.EventAlerts.$key = $bad.Value
+        Reject { Get-TunnelWatchPolicy $dockerOnly } 'Invalid Docker policy accepted.'
+        $dockerOnly.EventAlerts.$key = $saved
+    }
     $alerts.TunnelSampleSeconds = 1
     Reject { Get-TunnelWatchPolicy $inputSettings } 'Invalid interval accepted.'
     $alerts.TunnelSampleSeconds = 60
@@ -190,12 +224,16 @@ $retain = $removeAst.Find({ param($n) $n -is [Management.Automation.Language.Fun
 $policy | Add-Member NoteProperty EventAlerts ([pscustomobject]@{
     Enabled = $true; TunnelDefinitionId = [guid]::NewGuid().ToString(); TunnelServiceId = [guid]::NewGuid().ToString()
     TunnelSampleSeconds = 17; SharedSecret = 'private'
+    DockerServiceProbeEnabled = $true; DockerStoppedSamples = 6
+    DockerContainerStatsId = ('b' * 64); DockerVersionProbeEnabled = $true; DockerSampleSeconds = 9
 })
 $retained = New-RetainedHostIdentity $policy 'windowsSystem'
 $restored = Get-TunnelWatchPolicy ($retained | ConvertTo-Json -Depth 5 | ConvertFrom-Json)
 Check ($restored.Enabled -and $restored.TunnelDefinitionId -ceq $policy.EventAlerts.TunnelDefinitionId -and
     $restored.TunnelServiceId -ceq $policy.EventAlerts.TunnelServiceId -and $restored.TunnelSampleSeconds -eq 17 -and
     !$retained.EventAlerts.SharedSecret) 'Reinstalled tunnel watch target drifted or retained a key.'
+Check ($restored.DockerContainerStatsId -ceq ('b' * 64) -and $restored.DockerVersionProbeEnabled -and
+    $restored.DockerServiceProbeEnabled -and $restored.DockerStoppedSamples -eq 6 -and $restored.DockerSampleSeconds -eq 9) 'Reinstalled Docker targets changed.'
 Check (!(New-RetainedHostIdentity $policy 'windowsUser').EventAlerts) 'Personal install inherited system watch policy.'
 $reinstalled = New-OfflineWorkerSettings 'C:\Data\server' ($retained | ConvertTo-Json -Depth 4 | ConvertFrom-Json)
 Check ($retained.Certificate.Count -eq 6 -and ($retained | ConvertTo-Json -Depth 4) -notmatch 'private|StorageRoot' -and
@@ -356,17 +394,23 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
         . ([scriptblock]::Create($node.Extent.Text))
     }
     $Mode = 'windowsSystem'
+    $GuardianSelected = $true
     $existingState = [pscustomobject]@{ version = 'active' }
     function Get-VersionRoot([string] $v) { "C:\versions\$v" }
     function Get-Content {
         [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw, [string] $Encoding)
+        if ($LiteralPath -in @('C:\guardian\RelaxKonOS.Guardian.Agent.runtimeconfig.json',
+            'C:\versions\active\guardian\RelaxKonOS.Guardian.Agent.runtimeconfig.json')) {
+            return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.GuardianHeartbeat":' + $agentMarker + '}}}'
+        }
         $value = switch ($LiteralPath) {
             'C:\candidate\RelaxKonOS.Server.runtimeconfig.json' { $targetMarker }
             'C:\versions\active\server\RelaxKonOS.Server.runtimeconfig.json' { $activeMarker }
             default { throw 'Unexpected runtime path.' }
         }
-        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.TunnelWatchService":' + $watchMarker + ',"RelaxKonOS.SubscriptionRefreshService":' + $subscriptionMarker + ',"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
+        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.DockerServiceAndApiWatch":' + $dockerMarker + ',"RelaxKonOS.GuardianHeartbeat":' + $heartbeatMarker + ',"RelaxKonOS.TunnelWatchService":' + $watchMarker + ',"RelaxKonOS.SubscriptionRefreshService":' + $subscriptionMarker + ',"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
     }
+    $dockerMarker = $heartbeatMarker = $agentMarker = 'true'
     $watchMarker = 'true'
     $subscriptionMarker = 'true'
     foreach ($Action in @('upgrade', 'rollback')) {
@@ -374,6 +418,18 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
         $activeMarker = 'true'
         Assert-ActivationPayloads 'C:\candidate'
         foreach ($bad in @('false','null','1','"true"','[true]')) {
+            $dockerMarker = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid Docker watch capability accepted.'
+            $dockerMarker = 'true'
+            $heartbeatMarker = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid heartbeat service capability accepted.'
+            $heartbeatMarker = 'true'
+            $agentMarker = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid Guardian heartbeat accepted.'
+            $GuardianSelected = $false
+            Assert-ActivationPayloads 'C:\candidate'
+            $GuardianSelected = $true
+            $agentMarker = 'true'
             $watchMarker = $bad
             Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid tunnel watch capability accepted.'
             $watchMarker = 'true'

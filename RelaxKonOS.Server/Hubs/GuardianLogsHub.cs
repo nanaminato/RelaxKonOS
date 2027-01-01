@@ -16,11 +16,13 @@ public sealed class GuardianLogsHub(
     public async Task<IReadOnlyList<GuardianLogEntryDto>> Subscribe(string workloadId)
     {
         if (string.IsNullOrWhiteSpace(workloadId)) throw new HubException("A workload ID is required.");
+        if (Context.User is not { } viewer || !subscriptions.CanObserve(viewer))
+            throw new HubException("Workspace session expired.");
         IReadOnlyList<GuardianLogEntryDto> logs;
         try { logs = await guardian.ListLogsAsync(workloadId, Context.ConnectionAborted); }
         catch (GuardianReadException exception) { throw new HubException(exception.ProblemCode); }
         Context.ConnectionAborted.ThrowIfCancellationRequested();
-        if (Context.User is not { } viewer || !subscriptions.Subscribe(Context.ConnectionId, workloadId, viewer))
+        if (!subscriptions.Subscribe(Context.ConnectionId, workloadId, viewer))
             throw new HubException("Workspace session expired.");
         return logs;
     }

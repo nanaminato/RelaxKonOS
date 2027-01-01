@@ -55,6 +55,12 @@ internal static class TunnelWatchHost
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton<OfflineGeneration>();
         builder.Services.AddStandbyEventStore();
+        if (OperatingSystem.IsWindows() && options.Enabled && options.HasDockerProbes && mode.Supports(ServerHostFeature.Docker))
+            DockerWatchHost.AddWindowsStandby(builder.Services, id);
+        if (OperatingSystem.IsWindows() && options.Enabled && builder.Configuration.GetValue<bool>("GuardianHeartbeat"))
+            GuardianWatchHost.AddStandby(builder.Services,
+                ProcessGuardian.NamedPipeProcessGuardianService.ResourceIdForPipe("relaxkonos-guardian"),
+                ProcessGuardian.WindowsGuardianHeartbeat.ProbeAsync);
         if (options.Enabled && options.TunnelDefinitionId.HasValue &&
             mode.Supports(ServerHostFeature.Tunnels) && mode.Supports(ServerHostFeature.PrivilegedOperations) &&
             StorageOptions.ResolveProvider(storage.Provider) == "sqlite")

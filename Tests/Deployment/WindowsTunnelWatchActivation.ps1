@@ -3,7 +3,8 @@
 # Empty Windows test VM only. No FRP binary, network peer, or real tunnel is required.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$PreviousBundle,
-    [Parameter(Mandatory)][string]$Bundle, [switch]$ConfirmMachineChanges, [switch]$ExerciseFailedActivation, [switch]$ExerciseRecordLock)
+    [Parameter(Mandatory)][string]$Bundle, [switch]$ConfirmMachineChanges, [switch]$ExerciseFailedActivation, [switch]$ExerciseRecordLock,
+    [switch]$ExerciseDockerWatch)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $program = Join-Path $env:ProgramFiles 'RelaxKonOS'
@@ -74,8 +75,19 @@ function Test-ActiveRelease([string]$Stage,[string]$Version,[string]$Previous) {
     $current = @($record.installationId,$core.Observability.InstanceId,$core.Observability.AuditHmacKey,$core.Jwt.Secret)
     if (!$identity) { $script:identity = $current }
     foreach ($i in 0..3) { if (!$current[$i] -or $current[$i] -cne $identity[$i]) { throw 'Host identity changed.' } }
-    if ($watch.Observability.InstanceId -cne $identity[1] -or $watch.Jwt -or $watch.Observability.AuditHmacKey) {
+    if ($watch.GuardianHeartbeat -isnot [bool] -or $watch.GuardianHeartbeat -or $watch.GuardianAgent -or
+        $watch.Observability.InstanceId -cne $identity[1] -or $watch.Jwt -or $watch.Observability.AuditHmacKey) {
         throw 'Worker configuration isolation failed.'
+    }
+    foreach ($config in $watch,$core) {
+        if ($dockerOnly) {
+            if ($config.EventAlerts.DockerServiceProbeEnabled -isnot [bool] -or
+                !$config.EventAlerts.DockerServiceProbeEnabled -or $config.EventAlerts.DockerStoppedSamples -ne 4 -or
+                $config.EventAlerts.DockerPingProbeEnabled -isnot [bool] -or
+                !$config.EventAlerts.DockerPingProbeEnabled -or $config.EventAlerts.DockerSampleSeconds -ne 5) {
+                throw 'Missing Docker watch policy.'
+            }
+        } elseif ($config.EventAlerts.DockerPingProbeEnabled -or $config.EventAlerts.DockerServiceProbeEnabled) { throw 'Stale Docker watch policy.' }
     }
     if ($target) {
         foreach ($config in $watch,$core) {
@@ -97,7 +109,9 @@ function Set-FixtureSelection([string] $Version, [int] $Seconds) {
     $doc = Get-Content $path -Raw | ConvertFrom-Json
     $doc.PSObject.Properties.Remove('EventAlerts')
     $script:target = $null
-    if ($Seconds) {
+    if ($dockerOnly) {
+        $doc | Add-Member NoteProperty EventAlerts @{ DockerServiceProbeEnabled=$true; DockerStoppedSamples=4; DockerPingProbeEnabled=$true; DockerSampleSeconds=5 }
+    } elseif ($Seconds) {
         $script:target = @{ TunnelDefinitionId=[guid]::NewGuid().ToString('D')
             TunnelServiceId=[guid]::NewGuid().ToString('D'); TunnelSampleSeconds=$Seconds }
         $doc | Add-Member NoteProperty EventAlerts $target
@@ -174,6 +188,13 @@ if ($ExerciseFailedActivation) {
     $expectedKeys = if ($ExerciseRecordLock) { 5 } else { 4 }
     if ($keys.Count -ne $expectedKeys) { throw 'Unexpected number of independent watch keys.' }
     "PASS $expectedKeys different watch keys and current selection on both active versions"
+    if ($ExerciseDockerWatch) {
+        $script:dockerOnly = $true
+        Set-FixtureSelection $new 0
+        & $installed @options -Action configure | Out-Null
+        Test-ActiveRelease 'docker-only' $new $old
+        $script:dockerOnly = $false
+    }
     Set-FixtureSelection $new 0
     & $installed @options -Action configure | Out-Null
     Test-ActiveRelease 'disable' $new $old

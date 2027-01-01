@@ -26,6 +26,9 @@ internal sealed class GuardianWorker(
             await scripts.RestoreAsync(stoppingToken);
             await Task.WhenAll(
                 pipeServer.RunAsync(stoppingToken),
+                OperatingSystem.IsWindows() && !options.UserMode && options.PipeName == "relaxkonos-guardian" &&
+                    Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService()
+                    ? WindowsHeartbeatServer.RunAsync(supervisor, logger, stoppingToken) : Task.CompletedTask,
                 supervisor.RunHealthChecksAsync(stoppingToken),
                 options.UserMode ? Task.CompletedTask : protectedServerMonitor.RunAsync(stoppingToken));
         }

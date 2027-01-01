@@ -27,6 +27,13 @@ public sealed class GuardianLogBroadcastService(
             {
                 try
                 {
+                    // A previous workload could have blocked for the full IPC timeout.
+                    // Validate immediately before this read, even if logs never change.
+                    if (!subscriptions.CanPoll(workloadId))
+                    {
+                        _lastSnapshots.TryRemove(workloadId, out _);
+                        continue;
+                    }
                     var logs = await guardian.ListLogsAsync(workloadId, stoppingToken);
                     var fingerprint = CreateFingerprint(logs);
                     if (_lastSnapshots.TryGetValue(workloadId, out var prior) && prior == fingerprint) continue;
@@ -44,6 +51,8 @@ public sealed class GuardianLogBroadcastService(
         }
     }
 
-    private static string CreateFingerprint(IReadOnlyList<GuardianLogEntryDto> logs) => string.Join('\u001e',
-        logs.Select(log => $"{log.Timestamp.UtcTicks}\u001f{log.Stream}\u001f{log.Message}"));
+    // The cache must neither retain log text nor confuse delimiters in messages with record boundaries.
+    internal static string CreateFingerprint(IReadOnlyList<GuardianLogEntryDto> logs) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(logs)));
 }

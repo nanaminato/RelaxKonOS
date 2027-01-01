@@ -78,8 +78,10 @@ public sealed class NamedPipeProcessGuardianService(GuardianAgentOptions options
             ?? new GuardianAgentResponse(false, "guardian.agent_unavailable");
 
     internal bool EventsEnabled => options.Enabled && !string.IsNullOrWhiteSpace(options.SharedSecret);
-    internal Guid AgentResourceId => new(System.Security.Cryptography.SHA256.HashData(
-        System.Text.Encoding.UTF8.GetBytes("guardian-agent\n" + options.PipeName)).AsSpan(0, 16));
+    internal Guid AgentResourceId => ResourceIdForPipe(options.PipeName);
+
+    internal static Guid ResourceIdForPipe(string pipeName) => new(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes("guardian-agent\n" + pipeName)).AsSpan(0, 16));
 
     internal async Task<GuardianEventBatch> ReadEventsAsync(GuardianEventCursor cursor, CancellationToken ct)
     {

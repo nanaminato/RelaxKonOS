@@ -64,7 +64,7 @@ internal sealed partial class WorkloadJournal
         queue.CommandText = """
             SELECT (SELECT count(*) FROM queue WHERE singleton=1 AND generation>0 AND length(executor)>0)=1
               AND NOT EXISTS (SELECT 1 FROM claims NOT INDEXED
-                              WHERE state IS NULL OR state NOT IN ('settled','interrupted'))
+                              WHERE state IS NULL OR state NOT IN ('settled','retired'))
             """;
         if (queue.ExecuteScalar() is not 1L) throw new InvalidDataException();
         command.CommandText = "SELECT executor FROM supervisor WHERE singleton=1 AND generation>0";
@@ -151,7 +151,7 @@ internal sealed partial class WorkloadJournal
         catch { db.Dispose(); throw; }
     }
 
-    private static void RequireSchema(SqliteCommand command, string name, string schema)
+    internal static void RequireSchema(SqliteCommand command, string name, string schema)
     {
         command.CommandText = "SELECT sql FROM main.sqlite_schema WHERE type='table' AND name=$name";
         command.Parameters.AddWithValue("$name", name);

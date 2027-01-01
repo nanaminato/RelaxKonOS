@@ -41,7 +41,8 @@ internal sealed class ScriptClaimJournal(GuardianAgentOptions options)
 
     internal const string ClaimsSchema = """
         CREATE TABLE claims (id TEXT PRIMARY KEY, signature BLOB NOT NULL CHECK(length(signature)=32),
-            executor TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('claimed','settled','interrupted')))
+            executor TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('claimed','settled','interrupted','retired')),
+            boot TEXT NOT NULL CHECK(length(boot)=32), boot_proof BLOB NOT NULL CHECK(length(boot_proof)=32))
         """;
 
     // Program has already taken .owner.lock. Do not open the IPC endpoint until
@@ -66,6 +67,8 @@ internal sealed class ScriptClaimJournal(GuardianAgentOptions options)
             command.ExecuteNonQuery();
             command.Parameters.Clear();
         }
+        WorkloadJournal.RequireSchema(command, "queue", QueueSchema);
+        WorkloadJournal.RequireSchema(command, "claims", ClaimsSchema);
         command.CommandText = "SELECT id,executor FROM queue WHERE singleton=1";
         string previous;
         using (var row = command.ExecuteReader())
@@ -93,8 +96,41 @@ internal sealed class ScriptClaimJournal(GuardianAgentOptions options)
             if (receipt is not { Stage: TaskHandoffStage.Activated, Disposition: TaskHandoffDisposition.HandedOff }
                 || receipt.ActiveExecutorId != _executor) throw new InvalidDataException();
         }
+        RetirePreviousBoot(command, ct);
         ct.ThrowIfCancellationRequested();
         tx.Commit();
+    }
+
+    // A controller change cannot prove that the script and its descendants
+    // exited. Bind the kernel boot at admission, before the first possible launch.
+    internal static byte[] BootProof(string secret, Guid queue, string id, byte[] signature, string executor, string boot) =>
+        HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "guardian.script.boot.v1", queue, id, signature, executor, boot
+        }));
+
+    private void RetirePreviousBoot(SqliteCommand command, CancellationToken ct)
+    {
+        command.Parameters.Clear();
+        command.CommandText = "SELECT id, signature, executor, boot, boot_proof FROM claims NOT INDEXED WHERE state='interrupted'";
+        var current = WorkloadJournal.BootId().ToString("N");
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                ct.ThrowIfCancellationRequested();
+                if (reader[0] is not string id || !Guid.TryParseExact(id, "D", out var task) || task == Guid.Empty ||
+                    id != task.ToString("D") || reader[1] is not byte[] { Length: 32 } signature ||
+                    reader[2] is not string { Length: > 0 } executor || reader[3] is not string boot ||
+                    !Guid.TryParseExact(boot, "N", out var bootId) || bootId == Guid.Empty || boot != bootId.ToString("N") ||
+                    reader[4] is not byte[] proof || !CryptographicOperations.FixedTimeEquals(proof,
+                        BootProof(options.SharedSecret, _queue, id, signature, executor, boot)))
+                    throw new InvalidDataException();
+            }
+        }
+        command.CommandText = "UPDATE claims SET state='retired' WHERE state='interrupted' AND boot<>$current";
+        command.Parameters.AddWithValue("$current", current);
+        command.ExecuteNonQuery();
     }
 
     internal Admission Claim(ScriptTaskDefinitionDto task)
@@ -118,18 +154,22 @@ internal sealed class ScriptClaimJournal(GuardianAgentOptions options)
         command.Parameters.AddWithValue("$id", task.Id);
         if (command.ExecuteScalar() is byte[] previous)
             return CryptographicOperations.FixedTimeEquals(signature, previous) ? Admission.Replay : Admission.Conflict;
-        command.CommandText = "INSERT INTO claims VALUES($id,$signature,$executor,'claimed')";
+        var boot = WorkloadJournal.BootId().ToString("N");
+        command.CommandText = "INSERT INTO claims VALUES($id,$signature,$executor,'claimed',$boot,$proof)";
+        command.Parameters.AddWithValue("$boot", boot);
+        command.Parameters.AddWithValue("$proof", BootProof(options.SharedSecret, _queue, task.Id, signature, _executor, boot));
         command.Parameters.AddWithValue("$signature", signature);
         if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();
         tx.Commit();
         return Admission.New;
     }
 
-    internal void Settle(string id)
+    internal void Finish(string id, bool exitVerified)
     {
         using var db = Open();
         using var command = db.CreateCommand();
-        command.CommandText = "UPDATE claims SET state='settled' WHERE id=$id AND executor=$executor AND state='claimed'";
+        command.CommandText = "UPDATE claims SET state=$state WHERE id=$id AND executor=$executor AND state='claimed'";
+        command.Parameters.AddWithValue("$state", exitVerified ? "settled" : "interrupted");
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$executor", _executor);
         if (command.ExecuteNonQuery() != 1) throw new InvalidDataException();

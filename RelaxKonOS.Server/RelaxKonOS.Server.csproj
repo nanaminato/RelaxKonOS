@@ -28,6 +28,8 @@
         <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
         <RuntimeHostConfigurationOption Include="RelaxKonOS.CertificateRenewalService" Value="true" />
         <RuntimeHostConfigurationOption Include="RelaxKonOS.SubscriptionRefreshService" Value="true" />
+        <RuntimeHostConfigurationOption Include="RelaxKonOS.DockerServiceAndApiWatch" Value="true" />
+        <RuntimeHostConfigurationOption Include="RelaxKonOS.GuardianHeartbeat" Value="true" />
         <RuntimeHostConfigurationOption Include="RelaxKonOS.TunnelWatchService" Value="true" />
         <PackageReference Include="System.Management" />
         <PackageReference Include="RoyalApps.RoyalTerminal.Terminal.Pty.Platform"/>

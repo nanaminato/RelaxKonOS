@@ -42,16 +42,23 @@ internal static class WindowsTunnelWatchService
 
     internal static bool ValidConfiguration(string root, IConfiguration config)
     {
-        if (config["Server:Mode"] != "system" || config["Storage:Provider"] != "sqlite" ||
+        if (!bool.TryParse(config["GuardianHeartbeat"], out _) || config["Server:Mode"] != "system" || config["Storage:Provider"] != "sqlite" ||
             config["PrivilegedHelper:UserExecutionBackend"] != "disabled" ||
             !Guid.TryParse(config["Observability:InstanceId"], out var instance) || instance == Guid.Empty ||
             config.AsEnumerable().Any(pair => pair.Value != null && !Allowed(pair.Key, pair.Value))) return false;
 
         static bool Allowed(string key, string value) => key switch
         {
-            "Server:Mode" or "Storage:Provider" or "Storage:DatabasePath" or "Observability:InstanceId" or
+            "GuardianHeartbeat" or "Server:Mode" or "Storage:Provider" or "Storage:DatabasePath" or "Observability:InstanceId" or
             "PrivilegedHelper:UserExecutionBackend" or "PrivilegedHelper:PipeName" or "PrivilegedHelper:SharedSecret" or
             "ModuleManagement:Authority" or "ModuleManagement:Mode" or "EventAlerts:Enabled" or
+            "EventAlerts:DockerServiceProbeEnabled" or "EventAlerts:DockerStoppedSamples" or
+            "EventAlerts:DockerApiProbeEnabled" or "EventAlerts:DockerInventoryProbeEnabled" or
+            "EventAlerts:DockerPingProbeEnabled" or "EventAlerts:DockerVersionProbeEnabled" or
+            "EventAlerts:DockerNetworkInspectProbeEnabled" or "EventAlerts:DockerContainerInspectId" or
+            "EventAlerts:DockerContainerLogsId" or "EventAlerts:DockerContainerStatsId" or
+            "EventAlerts:DockerTargetNetworkInspectId" or "EventAlerts:DockerImageInspectId" or
+            "EventAlerts:DockerVolumeInspectName" or "EventAlerts:DockerSampleSeconds" or
             "EventAlerts:TunnelServiceId" or "EventAlerts:TunnelDefinitionId" or "EventAlerts:TunnelSampleSeconds" => true,
             _ => key.Split(':') is ["Modules", { Length: > 0 }, "Enabled"] && bool.TryParse(value, out _)
         };

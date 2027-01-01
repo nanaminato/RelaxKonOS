@@ -1,0 +1,48 @@
+2027-01-01 Windows x64，HEAD 8672536f5 加工作区改动，PowerShell 仓库根目录。
+本机实际启动独立 Guardian Agent 可执行文件，私有临时目录和随机命名管道，未注册、替换或中断现有服务。
+HTTP 测试宿主在回环上加载生产端点。测试身份和控制权限由夹具提供，源和目标使用同一恢复宿主 ID、主体和密钥。
+未使用外部服务器、真实生产登录或物理断电。
+
+dotnet build RelaxKonOS.Guardian.Agent --no-restore -v:q
+exit 0, incremental build 0 warnings, 0 errors
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+exit 0, 16 warnings, 0 errors
+$runner = 'Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+$agent = (Resolve-Path RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe).Path
+
+SHA256
+ea323a292840e2cbe732e0ac4f3153c4da95b639e159136050c12fa19cd0acb2  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe
+d87efc06ec875b2b68e021ff0d29f55c71010e4545e7834fb7d54202d815fd6c  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+63204583edbc25abecafd698ea281351050185a61f72a8c03ba2321b665ebbc0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3a740ce653b9083e0585110a117f2cfa2877aef5758edadf2fc12aff287ba8e0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+
+& $runner --guardian-recovery-review $agent
+exit 0, selected output
+PASS Guardian denied late export and restore before writing target Agent.
+PASS Guardian changed source snapshot returned HTTP 503 and no-store on backup.
+PASS loopback guardian recovery across two isolated Agents, restored once and stopped.
+PASS Guardian restore receipt requires the complete stopped definition.
+PASS Guardian encrypted restore survived missing working directory, unrelated save and two target Agent restarts.
+PASS Guardian refused stale reads, launches, restore, upsert and delete after in-place changes and byte-identical file replacement.
+PASS Guardian missing executable stayed visible and failed without a PID across unrelated delete and restart.
+
+& $runner --guardian-agent-live $agent
+exit 0, selected output
+PASS: Guardian health requires the selected endpoint and authenticated response.
+PASS: Guardian continued serving 64 overlapping status reads after an abandoned connection.
+PASS: Guardian Agent 0.1.0 returned live status, workload and audit reads through Core IPC.
+PASS: Live Guardian recorded one failed workload, replayed it and processed acknowledgement.
+PASS controller hard exit, stable PID and creation time, continuous output, idempotent start and verified delete.
+PASS Guardian script receipt across Agent replacement, reordered environment, owner and intent conflicts.
+PASS consumed authorization reverted to pending blocks Agent boot launches and writes, preserving both runs and original controller.
+PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.
+PASS missing script ledger blocks old and new submissions without replacing state or disabling workload reads.
+
+& $runner --guardian-read-only
+exit 0, selected output
+PASS GUARDIAN 66: Unmatched execution intent rolls back controller transfer
+PASS GUARDIAN 67: Unacknowledged launch blocks start
+PASS GUARDIAN 68: Unacknowledged launch blocks restart
+PASS GUARDIAN 69: Unacknowledged launch blocks delete
+PASS GUARDIAN 70: Unknown run remains visible and cannot be replaced
+Guardian read and desktop definition checks passed: 70.

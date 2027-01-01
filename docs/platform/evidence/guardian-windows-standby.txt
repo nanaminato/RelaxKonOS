@@ -1,0 +1,47 @@
+2027-01-01 Windows 本机，工作区基线 8672536f5 加未提交改动
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --event-alerts-only
+两项退出码均为 0。选取原始输出如下。
+
+PASS Guardian standby SQLite contention returned in 1084 ms.
+PASS Windows tunnel standby rejects interactive startup, foreign storage and elevated channels.
+PASS Guardian standby excludes Core, drops late sample, resets debounce, opens and resolves once.
+PASS Windows one-way Guardian pipe validates status byte and rejects service PID turnover.
+PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+复核范围
+Tests/Server/RelaxKonOS.Server.Tests/TunnelAlertChecks.cs 创建生产 ACL 的只出管道，另用随机名称进行真实本机管道读写。测试注入服务 PID，覆盖健康、异常、非法字节和读后 PID 改变。未验证 SCM 服务令牌。
+使用实际 ModuleManagementStore 在采样期间接管同一临时根，确认同修订重启丢弃第三个失败样本。接管后两次失败无事件，第三次故障、两次成功后共两条事件。
+PowerShell Parser 验证 Install-RelaxKonOSServices.ps1、WindowsStatelessAcceptance.ps1、WindowsLauncherRemovalAcceptance.ps1、WindowsTunnelWatchActivation.ps1 语法。
+Server 与 Agent 的 Debug runtimeconfig.json 均含布尔标记 RelaxKonOS.GuardianHeartbeat=true。
+& ./Tests/Deployment/WindowsServicePayloadChecks.ps1
+PASS: 160 Windows deployment payload checks. No live services changed.
+其中升级、回滚拒绝缺少有效心跳标记的候选包，关闭 Guardian 时无需检查 Agent 包。
+
+P1 共享服务端测试，使用内存会话仓库与两个独立会话，不是两台设备的 SignalR 实测
+RelaxKonOS.Server.Tests.exe --session-valid-only
+PASS sessionValid: Guardian deduplication retains no plaintext and preserves entry boundaries
+PASS sessionValid: takeover preserves existing log observation
+PASS sessionValid: two distinct logins can observe the same Guardian workload
+PASS sessionValid: revocation during a Guardian read only removes the expired login
+PASS sessionValid: expired login cannot trigger an initial or idle Guardian read
+PASS sessionValid: revoked log viewers cannot receive changed snapshots or resubscribe
+PASS sessionValid: reactivation cannot restore an expired subscription
+
+RelaxKonOS.Server.Tests.exe --observations-only
+RelaxKonOS.Server.Tests.exe --p5-uninstall-only
+python -X utf8 Tests/Deployment/windows_purge_checks.py
+三项退出码均为 0。最后一项使用临时目录和实际 Windows 程序，30 行 PASS，未运行卸载器。摘录如下。
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS platform purge uses recorded module ledger and preserves startup evidence
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS both retained database locations rejected purge and retained their original bytes
+PASS firewall responsibility retained independently of pending operations
+PASS Docker and firewall require ordinary tables for purge, retention unaffected
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+
+未执行的实机步骤
+仅在空白管理员 Windows 测试机，用当前完整包运行 Tests/Deployment/WindowsStatelessAcceptance.ps1 -Mode windowsSystem -Bundle <解压目录> -ExerciseGuardianHandoff -ConfirmMachineChanges。该流程涉及安装、停服与清除测试数据。
+Assert-OfflineGuardianHeartbeat 检查 Core 停止、独立服务 PID 不变、Guardian 停启后检查点和事件数各增二、Core 恢复不重复。继续核对保留 Agent 的卸载与重装。
+本机只读枚举发现个人 Helper，管理员检查为 False。Ubuntu 连接配置缺失。以上均未计入整机通过。

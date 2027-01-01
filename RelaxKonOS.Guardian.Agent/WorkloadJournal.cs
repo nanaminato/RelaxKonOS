@@ -32,7 +32,7 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
     private static extern int NtQuerySystemInformation(int informationClass, out BootEnvironment environment,
         int size, out int written);
 
-    private static Guid BootId()
+    internal static Guid BootId()
     {
         if (OperatingSystem.IsLinux() &&
             Guid.TryParseExact(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim(), "D", out var boot) &&

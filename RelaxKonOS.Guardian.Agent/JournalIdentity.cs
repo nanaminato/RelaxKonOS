@@ -33,20 +33,24 @@ internal sealed partial class WorkloadJournal
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern bool GetFileInformationByHandle(SafeFileHandle file, out WindowsJournalFile info);
 
-    private static (ulong Device, ulong Id) JournalIdentity(string path)
+    internal static (ulong Device, ulong Id) JournalIdentity(string path, SafeFileHandle? opened = null)
     {
         if (OperatingSystem.IsLinux())
         {
             const uint fields = 0x10f;
-            if (JournalStat(-100, path, 0x100, fields, out var info) != 0 || (info.Mask & fields) != fields ||
+            var result = opened == null
+                ? JournalStat(-100, path, 0x100, fields, out var info) // AT_SYMLINK_NOFOLLOW
+                : JournalStat(opened.DangerousGetHandle().ToInt32(), "", 0x1000, fields, out info); // AT_EMPTY_PATH
+            GC.KeepAlive(opened);
+            if (result != 0 || (info.Mask & fields) != fields ||
                 info.Owner != geteuid() || info.Links != 1 || (info.Mode & 0xf000) != 0x8000 ||
                 (info.Mode & 0x12) != 0) throw new InvalidDataException();
             return (((ulong)info.DeviceMajor << 32) | info.DeviceMinor, info.Inode);
         }
         if (!OperatingSystem.IsWindows() || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException();
-        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        if (!GetFileInformationByHandle(handle, out var item) || item.Links != 1 ||
+        using var handle = opened == null ? File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) : null;
+        if (!GetFileInformationByHandle(opened ?? handle!, out var item) || item.Links != 1 ||
             (item.Attributes & (uint)(FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
             throw new InvalidDataException();
         return (item.Volume, ((ulong)item.High << 32) | item.Low);

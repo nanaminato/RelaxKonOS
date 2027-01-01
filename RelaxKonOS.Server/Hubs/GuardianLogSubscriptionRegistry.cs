@@ -3,15 +3,17 @@ using RelaxKonOS.Server.Identity;
 
 namespace RelaxKonOS.Server.Hubs;
 
-/// <summary>Validate each viewer at subscription and when a changed snapshot is ready to send.</summary>
+/// <summary>Validate each viewer before polling and again before delivering logs.</summary>
 public sealed class GuardianLogSubscriptionRegistry(SessionValidityService validity)
 {
     private readonly Dictionary<string, Dictionary<string, ClaimsPrincipal>> viewers = new(StringComparer.Ordinal);
     private readonly object gate = new();
 
+    internal bool CanObserve(ClaimsPrincipal viewer) => validity.HasWorkspaceAccess(viewer, false);
+
     public bool Subscribe(string connectionId, string workloadId, ClaimsPrincipal principal)
     {
-        if (!validity.HasWorkspaceAccess(principal, false)) return false;
+        if (!CanObserve(principal)) return false;
         lock (gate)
         {
             if (!viewers.TryGetValue(workloadId, out var subscribers))
@@ -52,7 +54,7 @@ public sealed class GuardianLogSubscriptionRegistry(SessionValidityService valid
         var active = new List<string>();
         foreach (var (id, principal) in candidates)
         {
-            var allowed = validity.HasWorkspaceAccess(principal, false);
+            var allowed = CanObserve(principal);
             lock (gate)
             {
                 if (!viewers.TryGetValue(workloadId, out var subscribers) ||
@@ -67,6 +69,8 @@ public sealed class GuardianLogSubscriptionRegistry(SessionValidityService valid
         }
         return active;
     }
+
+    internal bool CanPoll(string workloadId) => Recipients(workloadId).Count != 0;
 
     public IReadOnlyList<string> WorkloadIds
     {
