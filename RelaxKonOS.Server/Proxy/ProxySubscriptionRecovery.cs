@@ -31,7 +31,7 @@ internal sealed class ProxySubscriptionRecovery(IProxySubscriptionRepository sub
     }
 
     internal async Task<ProxySubscriptionDto> RestoreAsync(RestoreProxySubscriptionRequest request,
-        BusinessRecovery scope, CancellationToken ct)
+        BusinessRecovery scope, Func<Task> requireCurrent, CancellationToken ct)
     {
         if (!request.Confirmed || request.Data is not { Length: > 0 and <= ProxySubscriptionBackup.MaximumBytes })
             throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
@@ -48,7 +48,7 @@ internal sealed class ProxySubscriptionRecovery(IProxySubscriptionRepository sub
         if (result.Outcome != StateRestoreOutcome.Restored || result.Value is not { } intent ||
             uri.IdnHost != intent.Host || uri.Port != intent.Port || !ValidIntent(intent))
             throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
-        return await subscriptions.RestoreInactiveAsync(intent.Name, intent.ProfileName, uri.AbsoluteUri, intent.Route, ct);
+        return await subscriptions.RestoreInactiveAsync(intent.Name, intent.ProfileName, uri.AbsoluteUri, intent.Route, requireCurrent, ct);
     }
 
     internal static bool ValidIntent(Intent intent) =>

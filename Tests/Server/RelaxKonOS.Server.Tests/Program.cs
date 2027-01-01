@@ -52,6 +52,11 @@ if (args is ["--smb-testparm-only"])
     await SmbNativeSamples.CheckTestparmAsync();
     return;
 }
+if (args is ["--smb-windows-inventory", var inventoryHelper] && OperatingSystem.IsWindows())
+{
+    await SmbReadChecks.ReadWindowsAsync(inventoryHelper);
+    return;
+}
 if (args is ["--smb-windows-access", var accessHelper, var accessName, var accessPath] && OperatingSystem.IsWindows())
 {
     await WindowsShareAccessLiveChecks.RunAsync(accessHelper, accessName, accessPath);
@@ -1142,9 +1147,14 @@ if (args is ["--postgresql-transfer-only"])
     PostgreSqlTransferChecks.Run();
     return;
 }
+if (args is ["--browser-desktop-sync", var browserPeer])
+{
+    await BrowserDesktopSyncChecks.RunAsync(browserPeer);
+    return;
+}
 if (args is ["--business-transfer-only"])
 {
-    BusinessTransferChecks.Run();
+    await BusinessTransferChecks.RunAsync();
     await SubscriptionRecoveryChecks.RunAsync(crossHost: true);
     return;
 }

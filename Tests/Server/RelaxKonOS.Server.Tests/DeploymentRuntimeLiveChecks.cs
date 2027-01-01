@@ -202,8 +202,7 @@ internal static class DeploymentRuntimeLiveChecks
             var host = Guid.NewGuid().ToString("D");
             var subject = Guid.NewGuid().ToString("D");
             const string binding = "BusinessRecovery:Subjects:Linux:10001:";
-            await File.WriteAllBytesAsync(keyFile, RandomNumberGenerator.GetBytes(32), ct);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(keyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            BusinessRecoveryKeyChecks.Create(keyFile, RandomNumberGenerator.GetBytes(32));
             WebApplication NewHost(DirectoryInfo hostRoot)
             {
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = hostRoot.FullName });

@@ -154,10 +154,24 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             // 2. Encrypted business state vault: export/restore, wrong key -> KeyUnavailable, older watermark -> RevocationConflict
             var key = RandomNumberGenerator.GetBytes(32);
             var wrongKey = RandomNumberGenerator.GetBytes(32);
+            foreach (var invalidKey in new[] { new byte[32], RandomNumberGenerator.GetBytes(31), RandomNumberGenerator.GetBytes(33) })
+            {
+                try
+                {
+                    EncryptedBusinessStateVault.Export("proxy-server", "host-1", Guid.NewGuid(), 0, invalidKey,
+                        new SampleBusinessPayload("prod", []));
+                    throw new Exception("Invalid key allowed a business state export");
+                }
+                catch (ArgumentException error) when (error.ParamName == "recoveryKey") { }
+            }
             var subject = Guid.NewGuid();
             var credId = Guid.NewGuid();
             var bundle = EncryptedBusinessStateVault.Export("proxy-server", "host-1", subject, revocationWatermark: 5,
                 key, new SampleBusinessPayload("prod", [credId]));
+            if (EncryptedBusinessStateVault.Restore<SampleBusinessPayload>(bundle, "proxy-server", "host-1", subject, 5, new byte[32]).Outcome
+                != StateRestoreOutcome.KeyUnavailable)
+                throw new Exception("Uninitialized key accepted during restore");
+            Console.WriteLine("PASS vault rejects zero, short and oversized export keys and refuses zero-key recovery.");
             if (EncryptedBusinessStateVault.Restore<SampleBusinessPayload>(bundle, "proxy-server", "host-1", subject, 5, wrongKey).Outcome
                 != StateRestoreOutcome.KeyUnavailable)
                 throw new Exception("P4 vault accepted wrong key");

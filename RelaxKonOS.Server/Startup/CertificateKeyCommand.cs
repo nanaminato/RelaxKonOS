@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Certificate;
 using RelaxKonOS.Server.HostMode;
@@ -25,6 +26,8 @@ internal static class CertificateKeyCommand
         {
             using var input = Console.OpenStandardInput();
             input.ReadExactly(key);
+            if (!EncryptedBusinessStateVault.ValidKey(key) || transfer != null &&
+                EncryptedBusinessStateVault.KeyFingerprint(key) != transfer.KeyFingerprint) return 66;
             var bundle = new byte[transfer == null ? 65537 : 2 * 1024 * 1024 + 1];
             var length = input.ReadAtLeast(bundle, bundle.Length, throwOnEndOfStream: false);
             if (length == bundle.Length || (length == 0) != exporting) return 64;

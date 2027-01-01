@@ -65,7 +65,7 @@ internal static class PostgreSqlTransferCommand
             var receiving = args[1] == "receive";
             var local = sending ? from : to;
             input.ReadExactly(key);
-            if (key.All(b => b == 0) || EncryptedBusinessStateVault.KeyFingerprint(key) != fingerprint) return 66;
+            if (!EncryptedBusinessStateVault.ValidKey(key) || EncryptedBusinessStateVault.KeyFingerprint(key) != fingerprint) return 66;
             var count = input.ReadByte();
             if (count is < 1 or > 128) return 66;
             input.ReadExactly(password.AsSpan(0, count));

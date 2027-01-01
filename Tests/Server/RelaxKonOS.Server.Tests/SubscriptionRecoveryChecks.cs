@@ -100,6 +100,8 @@ internal static class SubscriptionRecoveryChecks
         var key = RandomNumberGenerator.GetBytes(32);
         var reviewId = Guid.NewGuid().ToString("N");
         var failAuditOn = 0;
+        int revokeAfter = 0;
+        Action? beforeCommit = null;
         var exports = 0;
         var imports = 0;
         var platform = OperatingSystem.IsWindows() ? RelaxKonOS.Protocol.Common.HostPlatformKind.Windows
@@ -112,8 +114,7 @@ internal static class SubscriptionRecoveryChecks
         {
             Check(await WindowsSubscriptionService.RunAsync() == 64, "interactive Windows worker refused");
             if (OperatingSystem.IsWindows()) WindowsPolicy(root.FullName);
-            await File.WriteAllBytesAsync(keyFile, key);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(keyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            BusinessRecoveryKeyChecks.Create(keyFile, key);
             ProxySubscriptionBackup backup;
             ProxySubscriptionDto before;
             await using (var original = await StartAsync("original"))
@@ -160,6 +161,20 @@ internal static class SubscriptionRecoveryChecks
                     Check(blocked.StatusCode == HttpStatusCode.Conflict &&
                         (await subscriptions.GetAsync(before.Id, default))?.Url == source,
                         "deleting an inactive profile detached a subscription");
+                BusinessRecoveryKeyChecks.ExposeTestKey(keyFile);
+                using (var shared = await http.PostAsync(export, null))
+                    Check(shared.StatusCode == HttpStatusCode.Conflict &&
+                        (await shared.Content.ReadAsStringAsync()).Contains(ProxyProblemCodes.SubscriptionRecoveryUnavailable),
+                        "Shared recovery key permitted an export.");
+                File.Delete(keyFile);
+                BusinessRecoveryKeyChecks.Create(keyFile, new byte[32]);
+                Console.WriteLine("PASS subscription HTTP export refused shared key permissions.");
+                using (var unavailable = await http.PostAsync(export, null))
+                    Check(unavailable.StatusCode == HttpStatusCode.Conflict &&
+                        (await unavailable.Content.ReadAsStringAsync()).Contains(ProxyProblemCodes.SubscriptionRecoveryUnavailable),
+                        "Uninitialized recovery key permitted an export.");
+                await File.WriteAllBytesAsync(keyFile, key);
+                Console.WriteLine("PASS subscription export refused a zero recovery key without issuing a backup.");
                 using var result = await http.PostAsync(export, null);
                 Check(result.StatusCode == HttpStatusCode.OK && result.Headers.CacheControl?.NoStore == true, "export");
                 backup = (await result.Content.ReadFromJsonAsync<ProxySubscriptionBackup>())!;
@@ -191,10 +206,11 @@ internal static class SubscriptionRecoveryChecks
                 destinationSubject = Guid.NewGuid();
                 var destinationKey = RandomNumberGenerator.GetBytes(32);
                 var transit = RandomNumberGenerator.GetBytes(32);
-                transferred = BusinessTransferChecks.Transfer("subscription", true, Guid.Parse(host), subject,
+                transferred = await BusinessTransferChecks.TransferProcessAsync("subscription", true, Guid.Parse(host), subject,
                     destinationHost, destinationSubject, key, transit, backup.Data);
-                rebound = BusinessTransferChecks.Transfer("subscription", false, Guid.Parse(host), subject,
+                rebound = await BusinessTransferChecks.TransferProcessAsync("subscription", false, Guid.Parse(host), subject,
                     destinationHost, destinationSubject, transit, destinationKey, transferred);
+                Console.WriteLine("PASS separate Server send/receive processes for inactive subscription intent.");
                 CryptographicOperations.ZeroMemory(transit);
                 fresh.Configuration["BusinessRecovery:HostId"] = destinationHost.ToString("D");
                 fresh.Configuration[binding + "SubjectId"] = destinationSubject.ToString("D");
@@ -223,6 +239,16 @@ internal static class SubscriptionRecoveryChecks
             await Restore(request, HttpStatusCode.Conflict);
             fresh.Configuration[binding + "KeyFile"] = keyFile;
             Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1, "rejected import left data");
+            revokeAfter = 2;
+            await Restore(request, HttpStatusCode.Forbidden);
+            beforeCommit = () => fresh.Configuration[binding + "KeyFile"] = keyFile + ".absent";
+            revokeAfter = 2;
+            await Restore(request, HttpStatusCode.Conflict, ProxyProblemCodes.SubscriptionRecoveryUnavailable);
+            beforeCommit = null;
+            fresh.Configuration[binding + "KeyFile"] = keyFile;
+            Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1,
+                "Late revocation left a subscription or profile.");
+            Console.WriteLine("PASS subscription restore rolled back both rows on late role loss and recovery binding change.");
             Volatile.Write(ref failAuditOn, 1);
             await Restore(request, HttpStatusCode.ServiceUnavailable, ProxyProblemCodes.SubscriptionAuditUnavailable);
             Check((await store.ListAsync(default)).Count == 0 && (await drafts.ListAsync(default)).Count == 1,
@@ -282,7 +308,7 @@ internal static class SubscriptionRecoveryChecks
             Volatile.Write(ref failAuditOn, 1);
             Check(await Apply(plan) == HttpStatusCode.ServiceUnavailable && await store.GetAsync(item.Id, default) != null,
                 "audit failure not closed");
-            var orphan = await store.RestoreInactiveAsync("Lost", "Missing", renewed, ProxySubscriptionDownloadRoute.SystemProxy, default);
+            var orphan = await store.RestoreInactiveAsync("Lost", "Missing", renewed, ProxySubscriptionDownloadRoute.SystemProxy, () => Task.CompletedTask, default);
             using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(root.FullName, "fresh", "subscriptions.db")}"))
             {
                 await db.OpenAsync();
@@ -467,7 +493,13 @@ internal static class SubscriptionRecoveryChecks
             builder.Configuration[binding + "KeyFile"] = keyFile;
             builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>(
                 "test", options => options.ClaimsIssuer = user.ToString("D"));
-            builder.Services.AddAuthorization(options => options.AddPolicy("ProxyManage", p => p.RequireRole("manager")));
+            builder.Services.AddAuthorization(options => options.AddPolicy("ProxyManage", p => p.RequireRole("manager").RequireAssertion(_ =>
+            {
+                if (revokeAfter == 0 || --revokeAfter > 0) return true;
+                if (beforeCommit == null) return false;
+                beforeCommit();
+                return true;
+            })));
             var ids = new HashSet<string> { ServerModules.ProxyId };
             var module = ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite");
             builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([new ProxyWorkRuntimeFactory()],

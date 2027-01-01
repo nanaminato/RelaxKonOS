@@ -61,7 +61,7 @@ internal static class DatabaseClusterCommand
                 return 66;
             using var input = Console.OpenStandardInput();
             input.ReadExactly(key);
-            if (key.All(b => b == 0) || EncryptedBusinessStateVault.KeyFingerprint(key) != fingerprint) return 66;
+            if (!EncryptedBusinessStateVault.ValidKey(key) || EncryptedBusinessStateVault.KeyFingerprint(key) != fingerprint) return 66;
             var archive = new DatabaseClusterArchive(layout,
                 $"transfer.{layout.Engine}.cluster.linux-x64.{layout.Version}/{source}/{control}/{tools}", target, batch, key);
             if (sending)

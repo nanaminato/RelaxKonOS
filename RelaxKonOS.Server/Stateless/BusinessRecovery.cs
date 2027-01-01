@@ -12,6 +12,13 @@ internal sealed class BusinessRecovery(string hostId, Guid subjectId, byte[] key
     public ReadOnlySpan<byte> Key => key;
     public void Dispose() => CryptographicOperations.ZeroMemory(key);
 
+    internal bool StillBound(IConfiguration config, User? user)
+    {
+        using var current = Open(config, user);
+        return current != null && current.HostId == HostId && current.SubjectId == SubjectId &&
+            CryptographicOperations.FixedTimeEquals(Key, current.Key);
+    }
+
     public static BusinessRecovery? Open(IConfiguration config, User? user)
     {
         if (user is null || user.IdentityReviewRequired || string.IsNullOrWhiteSpace(user.Username) ||
@@ -24,22 +31,29 @@ internal sealed class BusinessRecovery(string hostId, Guid subjectId, byte[] key
             !Guid.TryParseExact(binding["SubjectId"], "D", out var subject) || subject == Guid.Empty ||
             string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return null;
 
+        // The vault binds the subject, not the UID/SID. Even a stale second binding
+        // must not let another login decrypt this subject's artifacts.
+        if (root.GetSection("Subjects").GetChildren().SelectMany(platform => platform.GetChildren())
+            .Any(entry => !string.Equals(entry.Path, binding.Path, StringComparison.OrdinalIgnoreCase) &&
+                Guid.TryParseExact(entry["SubjectId"], "D", out var other) && other == subject)) return null;
+
         var bytes = new byte[32];
+        var accepted = false;
         try
         {
-            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                return null;
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-            if (!OperatingSystem.IsWindows() && (File.GetUnixFileMode(file.SafeFileHandle) &
-                ~(UnixFileMode.UserRead | UnixFileMode.UserWrite)) != 0) return null;
-            if (file.Length != bytes.Length) return null;
-            file.ReadExactly(bytes);
+            new BusinessRecoveryKeyFile(Path.GetDirectoryName(path)!).Read(path, bytes);
+            if (!EncryptedBusinessStateVault.ValidKey(bytes)) return null;
+            accepted = true;
             return new BusinessRecovery(host.ToString("D"), subject, bytes);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or
+            NotSupportedException or System.Security.SecurityException or System.Security.Principal.IdentityNotMappedException)
         {
-            CryptographicOperations.ZeroMemory(bytes);
             return null;
+        }
+        finally
+        {
+            if (!accepted) CryptographicOperations.ZeroMemory(bytes);
         }
     }
 }

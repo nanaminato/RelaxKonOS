@@ -31,11 +31,8 @@ switch (args)
         Environment.ExitCode = PostgreSqlTransferCommand.Run(args); return;
     case ["business-transfer", ..]:
         Environment.ExitCode = BusinessTransferCommand.Run(args); return;
-    case ["check-business-uninstall", var businessDirectory, var selection, "retain" or "delete"]:
-        var records = new RelaxKonOS.Server.Stateless.OfflineBusinessRemoval(businessDirectory, selection, args[3] == "delete");
-        var allowed = records.Inspect(false) != null && (args[3] == "retain" || records.ReviewPurge() != null);
-        Console.WriteLine(allowed ? "business-check-ok" : "business-check-blocked");
-        Environment.ExitCode = allowed ? 0 : 66;
+    case ["check-business-uninstall", ..]:
+        Environment.ExitCode = PlatformUninstallDriver.CheckBusiness(args, Console.Out);
         return;
     case ["check-data-purge", var directory]:
         var purge = RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.CheckPlatformPurge(directory);

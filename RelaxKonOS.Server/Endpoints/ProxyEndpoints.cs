@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Storage;
@@ -298,6 +299,16 @@ public static partial class ProxyEndpoints
                 var recovery = services.GetService<ProxySubscriptionRecovery>();
                 if (scope is null || recovery is null)
                     throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionRecoveryUnavailable);
+                async Task RequireCurrent()
+                {
+                    var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
+                    if (!(await authorization.AuthorizeAsync(context.User, context, "ProxyManage")).Succeeded)
+                        throw new ProxySubscriptionException(ProxyProblemCodes.PermissionDenied);
+                    if (!scope.StillBound(context.RequestServices.GetRequiredService<IConfiguration>(),
+                            context.RequestServices.GetRequiredService<IUserRepository>().FindById(userId)))
+                        throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionRecoveryUnavailable);
+                    ct.ThrowIfCancellationRequested();
+                }
                 IResult result;
                 if (subscriptionId is { } id)
                 {
@@ -308,11 +319,12 @@ public static partial class ProxyEndpoints
                             return Problem(ProxyProblemCodes.SubscriptionAuditUnavailable, 503);
                         return Results.NotFound();
                     }
+                    await RequireCurrent();
                     result = Results.Ok(backup);
                 }
                 else
                 {
-                    var subscription = await recovery.RestoreAsync(request!, scope, ct);
+                    var subscription = await recovery.RestoreAsync(request!, scope, RequireCurrent, ct);
                     result = Results.Created(ProxyApiRoutes.Subscriptions + "/" + subscription.Id, subscription);
                 }
                 if (!await Record("succeeded", null, CancellationToken.None))
@@ -325,6 +337,7 @@ public static partial class ProxyEndpoints
             {
                 if (!await Record("failed", error.ProblemCode, ct))
                     return Problem(ProxyProblemCodes.SubscriptionAuditUnavailable, 503);
+                if (error.ProblemCode == ProxyProblemCodes.PermissionDenied) return Results.Forbid();
                 return Problem(error.ProblemCode, error.ProblemCode == ProxyProblemCodes.SubscriptionInvalid ? 400 : 409);
             }
         });

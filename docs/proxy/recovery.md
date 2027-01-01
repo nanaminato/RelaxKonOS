@@ -30,6 +30,8 @@ Linux 直连设置的宿主策略变更在收到运行时确认后，可按原 I
 
 ## 跨安装恢复订阅定义
 
+[外部密钥文件和主体绑定](../applications/RelaxKonOS.Browser.md#独立书签恢复)与书签共用检查。导出加密定义后和导入事务提交前复核当前控制权与密钥绑定。导入检查失败会同时回滚订阅和新建的非活动档案。
+
 备份与恢复在执行业务操作前先写审计开始记录。HTTP 503 的 `proxy.subscription_audit_unavailable` 表示无法完成审计，未交付备份或写入新订阅。请先检查代理状态目录的写入权限和剩余空间。若收到 `proxy.subscription_restore_audit_incomplete`，订阅及停用的配置已经提交，但完成审计失败。刷新列表核对，勿重复导入。网络中断或未知错误仍需先核对现场，不能据此推断是否写入。
 
 跨宿主迁移可先使用[离线转交](../platform/RelaxKonOS.BusinessTransfer.md)将订阅定义转为目标主体的加密备份。转交文件本身不能被恢复接口接受。

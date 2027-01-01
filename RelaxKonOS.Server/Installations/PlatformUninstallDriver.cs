@@ -42,6 +42,26 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         this.output = output;
     }
 
+    internal static int CheckBusiness(string[] args, TextWriter output)
+    {
+        if (args is not ["check-business-uninstall", var directory, var selection, "retain" or "delete", var name])
+            return 64;
+        ServerInstallMode? mode = name switch
+        {
+            "windowsSystem" when OperatingSystem.IsWindows() => ServerInstallMode.WindowsSystem,
+            "windowsUser" when OperatingSystem.IsWindows() => ServerInstallMode.WindowsUser,
+            "linuxSystem" when OperatingSystem.IsLinux() => ServerInstallMode.LinuxSystem,
+            "linuxUser" when OperatingSystem.IsLinux() => ServerInstallMode.LinuxUser,
+            _ => null
+        };
+        if (!mode.HasValue || !Path.IsPathFullyQualified(directory)) return 64;
+        var purge = args[3] == "delete";
+        var records = new OfflineBusinessRemoval(directory, selection, purge);
+        var allowed = records.InspectForMode(mode.Value) != null && (!purge || records.ReviewPurge() != null);
+        output.WriteLine(allowed ? "business-check-ok" : "business-check-blocked");
+        return allowed ? 0 : 66;
+    }
+
     internal static async Task<int> RunAsync(string[] args, TextReader input, TextWriter output, ServerInstallMode mode,
         Func<string, string?>? review = null, bool resumePlan = false)
     {
@@ -60,10 +80,8 @@ internal sealed class PlatformUninstallDriver : IUninstallExecutionDriver
         var directory = state + (windows ? @"\server" : "/server");
         var removal = authorizations == "none" ? null :
             new OfflineBusinessRemoval(directory, authorizations, retention == "delete");
-        var grants = removal?.Inspect(false);
-        if (removal != null && grants == null ||
-            grants?.Any(g => g.Nginx is { } tree && tree.Personal != (mode == ServerInstallMode.WindowsUser)) == true)
-            return 66;
+        var grants = removal?.InspectForMode(mode);
+        if (removal != null && grants == null) return 66;
         var business = grants?.Select(g => g.Resource).ToArray() ?? [];
         var coordinator = new UninstallPlanCoordinator();
         var selection = new DecoupledUninstallSelection(true, retention == "delete",

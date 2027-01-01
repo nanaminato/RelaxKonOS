@@ -1144,7 +1144,8 @@ private static async Task VerifyPurgeSafetyAsync(string root)
 
 internal static async Task VerifyHostGlobalMigrationAsync(string root)
 {
-    await VerifyPurgeSafetyAsync(Path.Combine(root, "purge"));
+    // Purge also inspects sibling Compose and deployment roots. Give it a separate installation.
+    await VerifyPurgeSafetyAsync(Path.Combine(root, "purge-installation", "server"));
     var databasePath = Path.Combine(root, "host-global.db");
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     var smbConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

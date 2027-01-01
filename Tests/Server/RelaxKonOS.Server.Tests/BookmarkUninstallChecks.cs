@@ -592,6 +592,19 @@ internal static class BookmarkUninstallChecks
         var first = await Review(definitions[0].Id);
         var code = unavailable.AuthorizeTunnel(principal, first, Lease, default)!.AuthorizationId;
         var unsealed = new OfflineBusinessRemoval(directory, code, false);
+        TestAssert.True(unsealed.InspectForMode(ServerInstallMode.LinuxUser) == null,
+            "A personal Linux preflight accepted a system tunnel approval.");
+        var mode = OperatingSystem.IsWindows() ? "windowsSystem" : "linuxSystem";
+        string[] probe = ["check-business-uninstall", directory, code, "retain"];
+        using var reply = new StringWriter();
+        int CheckMode(params string[] args) =>
+            RelaxKonOS.Server.Installations.PlatformUninstallDriver.CheckBusiness(args, reply);
+        TestAssert.True(CheckMode(probe) == 64 && CheckMode([..probe, "unknown"]) == 64 &&
+            CheckMode([..probe, OperatingSystem.IsWindows() ? "linuxSystem" : "windowsSystem"]) == 64 &&
+            CheckMode([..probe, mode, "extra"]) == 64 && reply.ToString().Length == 0 &&
+            CheckMode([..probe, mode]) == 0 && reply.ToString().Trim() == "business-check-ok",
+            "Business preflight accepted an old, malformed or foreign mode or lost a current grant.");
+        Console.WriteLine("PASS mode-bound FRPC preflight, old syntax, foreign host and Linux personal refusal.");
         stopped = false;
         await unavailable.StoppedAsync(default);
         TestAssert.True(unsealed.Inspect(false) != null && unsealed.Inspect(true) == null, "Missing stop evidence must not seal.");

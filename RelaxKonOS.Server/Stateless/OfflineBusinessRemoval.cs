@@ -100,7 +100,7 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
 
     private RelaxKonOsDbContext Open(bool writable)
     {
-        // The read-only preflight is shared by both modes. The driver enforces the actual mode before planning.
+        // Check the host format again on every database open. InspectForMode narrows it before planning.
         if (!ValidSelection(authorizations, OperatingSystem.IsWindows() ? ServerInstallMode.WindowsSystem : ServerInstallMode.LinuxSystem))
             throw new InvalidDataException();
         var reader = new PinnedDirectoryReader([directory]);
@@ -186,6 +186,14 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
         }
         grants ??= current;
         return true;
+    }
+
+    internal BusinessUninstall.Grant[]? InspectForMode(ServerInstallMode mode)
+    {
+        if (!ValidSelection(authorizations, mode)) return null;
+        var snapshot = Inspect(false);
+        return snapshot?.Any(g => g.Nginx is { } tree && tree.Personal != (mode == ServerInstallMode.WindowsUser)) == true
+            ? null : snapshot;
     }
 
     internal BusinessUninstall.Grant[]? Inspect(bool requireSealed)

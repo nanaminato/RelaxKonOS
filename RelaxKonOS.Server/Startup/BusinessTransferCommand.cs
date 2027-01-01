@@ -44,7 +44,7 @@ internal static class BusinessTransferCommand
         {
             input.ReadExactly(inputKey);
             input.ReadExactly(outputKey);
-            if (inputKey.All(b => b == 0) || outputKey.All(b => b == 0) ||
+            if (!EncryptedBusinessStateVault.ValidKey(inputKey) || !EncryptedBusinessStateVault.ValidKey(outputKey) ||
                 CryptographicOperations.FixedTimeEquals(inputKey, outputKey) ||
                 EncryptedBusinessStateVault.KeyFingerprint(outputKey) != fingerprint)
                 return 66;

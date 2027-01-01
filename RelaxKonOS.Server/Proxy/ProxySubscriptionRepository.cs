@@ -14,7 +14,7 @@ public interface IProxySubscriptionRepository
     Task<ProxySubscriptionRecord?> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, CancellationToken cancellationToken);
     Task<ProxySubscriptionDto> RestoreInactiveAsync(string name, string profileName, string url,
-        ProxySubscriptionDownloadRoute route, CancellationToken ct);
+        ProxySubscriptionDownloadRoute route, Func<Task> requireCurrent, CancellationToken ct);
     Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, bool? scheduledOffline, CancellationToken ct);
     Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> BeginDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
@@ -99,7 +99,7 @@ public sealed class SqliteProxySubscriptionRepository(
     }
 
     public async Task<ProxySubscriptionDto> RestoreInactiveAsync(string name, string profileName, string url,
-        ProxySubscriptionDownloadRoute route, CancellationToken ct)
+        ProxySubscriptionDownloadRoute route, Func<Task> requireCurrent, CancellationToken ct)
     {
         // Fresh IDs prevent old files and publication receipts from attaching to a restored draft.
         var now = DateTimeOffset.UtcNow;
@@ -126,6 +126,8 @@ public sealed class SqliteProxySubscriptionRepository(
         try
         {
             await command.ExecuteNonQueryAsync(ct);
+            await requireCurrent();
+            ct.ThrowIfCancellationRequested();
             transaction.Commit();
         }
         catch (SqliteException error) when (error.SqliteErrorCode == 19)

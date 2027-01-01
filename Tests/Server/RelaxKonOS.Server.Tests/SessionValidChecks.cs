@@ -123,6 +123,13 @@ internal static class SessionValidChecks
         var viewers = new RelaxKonOS.Server.Hubs.GuardianLogSubscriptionRegistry(validity);
         Verify(viewers.Subscribe("first", "test", controller) && viewers.Subscribe("second", "test", controller),
             "live workspace can subscribe to guardian logs");
+        var time = DateTimeOffset.UtcNow;
+        var single = RelaxKonOS.Server.Hubs.GuardianLogBroadcastService.CreateFingerprint(
+            [new(time, "out", $"private-message\u001e{time.UtcTicks}\u001fout\u001fnext")]);
+        var pair = RelaxKonOS.Server.Hubs.GuardianLogBroadcastService.CreateFingerprint(
+            [new(time, "out", "private-message"), new(time, "out", "next")]);
+        Verify(single != pair && !single.Contains("private-message") && !pair.Contains("private-message"),
+            "Guardian deduplication retains no plaintext and preserves entry boundaries");
         viewers.Unsubscribe("second", "test");
         workspace.ControllerDeviceId = Guid.NewGuid();
         workspaces.Update(workspace);
@@ -147,17 +154,32 @@ internal static class SessionValidChecks
         var checkedStore = new HostElevationSessionStore(privilege, new UploadSessionChecks.SystemMode(), checkedState);
         checkedStore.Grant(principal, original, "host/processes", false, "linux-pam-administrator");
         Verify(checkedStore.IsGranted(principal, other, target), "persisted live session can reuse verification");
+        var peer = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user.Id, WorkspaceId = workspace.Id,
+            DeviceId = Guid.NewGuid(), AuthenticatedAt = DateTimeOffset.UtcNow,
+            AuthenticationMethod = "alias", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
+        var observer = new ClaimsIdentity(Principal(session: peer.Id.ToString()).Identity!);
+        observer.AddClaim(new("device_id", peer.DeviceId.ToString()));
+        observer.AddClaim(new("workspace_id", workspace.Id.ToString()));
+        Verify(viewers.Subscribe("primary", "shared", controller) &&
+            viewers.Subscribe("peer", "shared", new ClaimsPrincipal(observer)) && viewers.CanPoll("shared"),
+            "two distinct logins can observe the same Guardian workload");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Expired;
         sessions.Update(login);
         VerifyPolicies("role", "controller", false, false);
         VerifyPolicies("role", "observer", false, false);
         Verify(!validity.HasWorkspaceAccess(controller, false), "expired sessions lose observation access");
+        Verify(viewers.Recipients("shared").SequenceEqual(["peer"]) && viewers.CanPoll("shared"),
+            "revocation during a Guardian read only removes the expired login");
+        viewers.RemoveConnection("peer");
+        Verify(!viewers.CanObserve(controller) && !viewers.CanPoll("test") && viewers.WorkloadIds.Count == 0,
+            "expired login cannot trigger an initial or idle Guardian read");
         Verify(!viewers.Subscribe("third", "test", controller) && viewers.Recipients("test").Count == 0 &&
             viewers.WorkloadIds.Count == 0, "revoked log viewers cannot receive changed snapshots or resubscribe");
         Verify(!checkedStore.IsGranted(principal, other, target) && !checkedStore.IsGranted(principal, original, "host/processes"),
             "persisted session revocation blocks remembered and scoped authorization");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active;
         sessions.Update(login);
+        Verify(viewers.WorkloadIds.Count == 0, "reactivation cannot restore an expired subscription");
         Verify(!checkedStore.IsGranted(principal, other, target), "reactivating a session does not resurrect rejected token memory");
         checkedStore.Grant(principal, original, "host/processes", false, "linux-pam-administrator");
         user.SecurityVersion++;

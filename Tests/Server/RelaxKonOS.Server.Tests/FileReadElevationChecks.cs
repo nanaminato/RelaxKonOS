@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Files;
 
@@ -9,15 +10,17 @@ internal static class FileReadElevationChecks
         VerifyDirectoryFailureContract();
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim("sub", "reader"), new Claim("jti", "read-session"), new Claim("name", "testuser")], "test"));
+        var state = new HostElevationSessionState();
+        using var services = new ServiceCollection().AddSingleton(state).BuildServiceProvider();
         var host = new HostElevationSessionStore(new TestHostAccountPrivilegeService(),
-            new UploadSessionChecks.SystemMode(), new HostElevationSessionState());
+            new UploadSessionChecks.SystemMode(), state);
         var grants = new FileElevationSessionStore(host);
         var files = DispatchProxy.Create<IFileService, ProtectedMetadata>();
         var metadata = (ProtectedMetadata)(object)files;
         metadata.CanRead = path => grants.IsElevated(principal, FileElevationCapability.Read, path);
         var directory = Path.Combine(root, "protected");
         var image = Path.Combine(directory, "nested", "image.png");
-        var http = new DefaultHttpContext { User = principal };
+        var http = new DefaultHttpContext { User = principal, RequestServices = services };
         var grant = typeof(FileEndpoints).GetMethod("GrantElevation", BindingFlags.NonPublic | BindingFlags.Static)!;
         metadata.EntryType = FileSystemEntryType.Directory;
         grant.Invoke(null, [new FileElevationRequest(directory, "password", Capability: FileElevationCapability.Read),

@@ -28,28 +28,11 @@ internal static class BusinessTransferChecks
         try
         {
             if (next.Length != 32 || key.Length != 32) throw new InvalidOperationException();
-            var executable = Path.Combine(AppContext.BaseDirectory,
-                OperatingSystem.IsWindows() ? "RelaxKonOS.Server.exe" : "RelaxKonOS.Server");
-            using var sender = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
-            {
-                ArgumentList = { "business-transfer", "send", kind, manifest.HostId, manifest.SubjectId.ToString("D"),
-                    destination.ToString("D"), recipient.ToString("D"), EncryptedBusinessStateVault.KeyFingerprint(next) },
-                UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
-            }) ?? throw new InvalidOperationException();
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-            await using (var input = sender.StandardInput.BaseStream)
-            {
-                await input.WriteAsync(key, timeout.Token);
-                await input.WriteAsync(next, timeout.Token);
-                await input.WriteAsync(backup, timeout.Token);
-            }
-            using var wire = new MemoryStream();
-            await sender.StandardOutput.BaseStream.CopyToAsync(wire, timeout.Token);
-            await sender.WaitForExitAsync(timeout.Token);
-            if (sender.ExitCode != 0 || wire.Length == 0) throw new InvalidOperationException("Sender failed.");
+            var wire = await TransferProcessAsync(kind, true, Guid.Parse(manifest.HostId), manifest.SubjectId,
+                destination, recipient, key, next, backup);
             Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
             {
-                source = manifest.HostId, owner = manifest.SubjectId, destination, recipient, backup, transfer = wire.ToArray()
+                source = manifest.HostId, owner = manifest.SubjectId, destination, recipient, backup, transfer = wire
             }));
         }
         finally
@@ -59,8 +42,43 @@ internal static class BusinessTransferChecks
         }
     }
 
-    internal static void Run()
+    internal static async Task<byte[]> TransferProcessAsync(string kind, bool send, Guid source, Guid owner,
+        Guid destination, Guid recipient, byte[] key, byte[] next, byte[] data, bool refuse = false)
     {
+        var executable = Path.Combine(AppContext.BaseDirectory,
+            OperatingSystem.IsWindows() ? "RelaxKonOS.Server.exe" : "RelaxKonOS.Server");
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(executable)
+        {
+            ArgumentList = { "business-transfer", send ? "send" : "receive", kind, source.ToString("D"),
+                owner.ToString("D"), destination.ToString("D"), recipient.ToString("D"),
+                EncryptedBusinessStateVault.KeyFingerprint(next) },
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
+        }) ?? throw new InvalidOperationException();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var wire = new MemoryStream();
+        try
+        {
+            await using (var input = process.StandardInput.BaseStream)
+            {
+                await input.WriteAsync(key, timeout.Token);
+                await input.WriteAsync(next, timeout.Token);
+                await input.WriteAsync(data, timeout.Token);
+            }
+            await process.StandardOutput.BaseStream.CopyToAsync(wire, timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+            TestAssert.True(refuse ? process.ExitCode == 66 && wire.Length == 0 : process.ExitCode == 0 && wire.Length > 0,
+                $"Transfer process {kind} send={send} returned {process.ExitCode}, refuse={refuse}.");
+            return wire.ToArray();
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill(entireProcessTree: true);
+        }
+    }
+
+    internal static async Task RunAsync()
+    {
+        BusinessRecoveryKeyChecks.Run();
         var source = Guid.NewGuid();
         var owner = Guid.NewGuid();
         var destination = Guid.NewGuid();
@@ -76,8 +94,8 @@ internal static class BusinessTransferChecks
         byte[] Send(byte[] bytes, bool refuse = true) =>
             Transfer("bookmarks", true, source, owner, destination, recipient, a, transit, bytes, refuse);
         var backup = Native(content);
-        var sent = Send(backup, false);
-        var final = Transfer("bookmarks", false, source, owner, destination, recipient, transit, b, sent);
+        var sent = await TransferProcessAsync("bookmarks", true, source, owner, destination, recipient, a, transit, backup);
+        var final = await TransferProcessAsync("bookmarks", false, source, owner, destination, recipient, transit, b, sent);
         foreach (var bytes in new[] { sent, final })
             TestAssert.True(bytes.AsSpan().IndexOf("Private title"u8) < 0 && bytes.AsSpan().IndexOf("transfer.example"u8) < 0,
                 "Cleartext in transferred file.");
@@ -111,8 +129,8 @@ internal static class BusinessTransferChecks
         Send(backup[..^1]);
         var damaged = EncryptedBusinessStateVault.Decode(sent);
         damaged.Tag[0] ^= 1;
-        Transfer("bookmarks", false, source, owner, destination, recipient, transit, b,
+        await TransferProcessAsync("bookmarks", false, source, owner, destination, recipient, transit, b,
             EncryptedBusinessStateVault.Encode(damaged), true);
-        Console.WriteLine("PASS cross-host bookmarks, sender and recipient binding, key checks, limits and tamper refusal.");
+        Console.WriteLine("PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.");
     }
 }

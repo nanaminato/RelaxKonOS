@@ -76,6 +76,13 @@ internal static class OptimizationChecks
         {
             var subject = Guid.NewGuid();
             var foreign = Guid.NewGuid();
+            var restoreId = Guid.NewGuid();
+            var entries = Enumerable.Range(0, 501).Select(i => new CreateBookmarkRequest("Page", $"https://restore.test/{i}")).ToArray();
+            TestAssert.True(data.MergeBookmarks(restoreId, entries, () => false) == null &&
+                data.SnapshotBookmarks(restoreId).Count == 0, "Rejected restore left partial rows.");
+            TestAssert.True(data.MergeBookmarks(restoreId, entries, () => true) == 501 &&
+                data.MergeBookmarks(restoreId, entries, () => true) == 0, "Retry after canceled restore lost rows.");
+            Console.WriteLine($"PASS {data.GetType().Name} rollback at final restore check, 501-row retry and replay.");
             var scope = new BusinessRemovalScope(subject, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
             data.UpsertHistory(subject, "one", "https://one.example/");
             data.UpsertHistory(foreign, "other", "https://one.example/");
@@ -302,8 +309,7 @@ internal static class OptimizationChecks
         var users = new InMemoryUserRepository();
         var workspaces = new InMemoryWorkspaceRepository();
         var recoveryFile = Path.Combine(root, "recovery.key");
-        File.WriteAllBytes(recoveryFile, RandomNumberGenerator.GetBytes(32));
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(recoveryFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        BusinessRecoveryKeyChecks.Create(recoveryFile, RandomNumberGenerator.GetBytes(32));
         builder.Configuration["BusinessRecovery:HostId"] = Guid.NewGuid().ToString();
         foreach (var id in new[] { owner, other })
         {
@@ -329,9 +335,11 @@ internal static class OptimizationChecks
         });
         var current = true;
         var control = true;
+        int revokeAfter = 0;
         builder.Services.AddAuthorization(options =>
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(
-                options, (_, write) => current && (!write || control)));
+                options, (_, write) => current && (!write || control) &&
+                    (revokeAfter == 0 || --revokeAfter > 0)));
         await using var app = builder.Build();
         app.UseAuthentication(); app.UseAuthorization(); app.MapBrowserEndpoints();
         await app.StartAsync();
@@ -390,6 +398,16 @@ internal static class OptimizationChecks
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         using var visit = await http.PostAsJsonAsync(BrowserApiRoutes.History, new CreateHistoryEntryRequest("private", "https://private.example/"));
         TestAssert.True(visit.StatusCode == HttpStatusCode.Conflict && repo.ListHistory(owner, 0, 1).Count == 0, "Disabled history rejected server side");
+        foreach (var route in new[] { BrowserApiRoutes.Bookmarks, BrowserApiRoutes.History, BrowserApiRoutes.Settings })
+        {
+            revokeAfter = 2;
+            using var revoked = await http.GetAsync(route);
+            TestAssert.True(revoked.StatusCode == HttpStatusCode.Forbidden && revoked.Headers.CacheControl?.NoStore == true,
+                "Browser returned stale data after revocation.");
+        }
+        revokeAfter = 2;
+        using (var revoked = await http.PostAsync(BrowserApiRoutes.Backup, null))
+            TestAssert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode, "Revoked export returned backup.");
         using var backup = await http.PostAsync(BrowserApiRoutes.Backup, null);
         backup.EnsureSuccessStatusCode();
         var file = (await backup.Content.ReadFromJsonAsync<BrowserBackup>())!;
@@ -448,6 +466,20 @@ internal static class OptimizationChecks
         using var foreign = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
         TestAssert.True(foreign.StatusCode == HttpStatusCode.Conflict && repo.SnapshotBookmarks(other).Count == 0, "Cross-user restore blocked even with matching key");
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        var platform = users.FindById(owner)!.Platform;
+        var ownerKey = $"BusinessRecovery:Subjects:{platform}:{owner}:SubjectId";
+        var otherKey = $"BusinessRecovery:Subjects:{platform}:{other}:SubjectId";
+        var previous = builder.Configuration[otherKey];
+        builder.Configuration[otherKey] = builder.Configuration[ownerKey];
+        using (var ambiguous = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file))
+            TestAssert.True(ambiguous.StatusCode == HttpStatusCode.Conflict && repo.SnapshotBookmarks(owner).Count == 0,
+                "Duplicate recovery subject binding accepted.");
+        builder.Configuration[otherKey] = previous;
+        revokeAfter = 2;
+        using (var revoked = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file))
+            TestAssert.True(revoked.StatusCode == HttpStatusCode.Forbidden && repo.SnapshotBookmarks(owner).Count == 0,
+                "Revoked restore modified the account.");
+        Console.WriteLine("PASS browser late read, export and restore revocation, duplicate recovery subject refusal.");
         using var recovered = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
         TestAssert.Equal(new BrowserRestoreResult(549, 0), (await recovered.Content.ReadFromJsonAsync<BrowserRestoreResult>())!, "Restore spans multiple pages");
         using var replay = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);

@@ -1,0 +1,54 @@
+2027-01-01 Windows 当前账号，8672536f5 加工作区修改。PowerShell，仓库根目录。
+测试文件均在隔离临时目录，服务使用回环与独立管道。未修改已安装的 Core、用户密钥或 Agent。
+以下命令退出码均为 0。先构建测试项目并运行前三组，再构建 Agent 和含新增 Guardian 用例的测试项目。
+
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+$runner='Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+
+& $runner --optimization-only
+PASS SqliteBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS InMemoryBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.
+PASS browser late read, export and restore revocation, duplicate recovery subject refusal.
+Optimization ownership, capacity, sanitization and event checks passed.
+
+& $runner --business-transfer-only
+PASS recovery key handle, hard link, directory replacement, permissions, length and duplicate subject.
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS subscription HTTP export refused shared key permissions.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+
+& $runner --subscription-recovery-only
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+dotnet build RelaxKonOS.Guardian.Agent --no-restore -v:q
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+& $runner --guardian-recovery-review (Resolve-Path RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe).Path
+PASS Guardian denied late export and restore before writing target Agent.
+PASS loopback guardian recovery across two isolated Agents, restored once and stopped.
+
+& $runner --backup-recovery-only
+PASS backup recovery, retention and orphan preservation
+
+& $runner --deployment-definition-only
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+& ./Tests/Deployment/WindowsServicePayloadChecks.ps1
+PASS: 177 Windows deployment payload checks. No live services changed.
+
+SHA256 最后一次构建
+e724f7fd87fd5dae2290fecf16396ffca7a43a056fb745634088ca16519168dd  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+84ec66aa0fc7c5abe68069c49a9b8989c7f255d187bc0ab0b57822a8db47fe5f  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+4215a40c655fd4433d0ce645d805a16aab2b75f2b25e3715c4c8a3a170ed9a88  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+
+复核范围
+书签和订阅使用测试授权回调模拟第二次授权失败，HTTP 入口、恢复逻辑及 SQLite 使用生产实现。
+Guardian 使用两个真实 Agent，私有命名管道，回环测试登录。目标进程号为空、重启数为零、未设开机启动。
+部署定义回归只覆盖常规契约和备份生命周期，未验真实 Docker 容器接回时的密钥轮换。
+WindowsBusinessTransfer.ps1 改用 Server 服务 SID，PowerShell 语法分析 0 错误，未运行管理员安装流程。
+部署载荷测试通过内存中的保留身份 JSON 往返验证 Docker 探测目标及周期，未执行实际卸载。
+当前未提供 Ubuntu 连接文件，未复验 Linux statx、服务身份、真实用户登录或另一台物理机。

@@ -474,7 +474,7 @@ def verify_handoff(api, docker, restart, route, immediate, aid, image, check_det
                     cwd='/', env={'PATH': '/usr/bin:/bin'}, capture_output=True, text=True)
 
     def check(code, allowed, retention='retain'):
-        result = subprocess.run([server, 'check-business-uninstall', root.parent, code, retention], timeout=20, **settings)
+        result = subprocess.run([server, 'check-business-uninstall', root.parent, code, retention, 'linuxSystem'], timeout=20, **settings)
         assert result.returncode == (0 if allowed else 66)
         assert result.stdout.strip() == ('business-check-ok' if allowed else 'business-check-blocked')
 

@@ -22,9 +22,10 @@ public static class BackupRecoveryEndpoints
         group.MapPost(BackupRecoveryApiRoutes.ExportDeploymentPattern, (Guid applicationId, HttpContext http,
             DeploymentCatalogRecovery recovery, CancellationToken ct) => HandleAsync(async () =>
             {
-                using var scope = OpenScope(http, out _);
+                using var scope = OpenScope(http, out var actor);
                 var descriptor = await recovery.ExportAsync(applicationId, scope, ct);
                 await ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                RequireBinding(http, actor, scope);
                 return Results.Ok(descriptor);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         group.MapPost(BackupRecoveryApiRoutes.RestoreDeploymentPattern, (Guid applicationId, HttpContext http,
@@ -41,10 +42,14 @@ public static class BackupRecoveryEndpoints
                     applicationId, scope.HostId, scope.SubjectId, Key = EncryptedBusinessStateVault.KeyFingerprint(scope.Key),
                     Digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(request.Data)),
                 }));
-                Task RequireControl() => ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                async Task RequireControl()
+                {
+                    await ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                    RequireBinding(http, actor, scope);
+                }
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(),
                     "rebind", fingerprint, RequireControl, write => recovery.RestoreAsync(applicationId, request.Data, actor, scope, RequireControl, write, ct), ct);
-                await RequireControl();
+                await ApplicationDeploymentEndpoints.RequireControlAsync(http);
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(3 * 1024 * 1024));
@@ -170,6 +175,14 @@ public static class BackupRecoveryEndpoints
             }))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         return app;
+    }
+
+    private static void RequireBinding(HttpContext http, string actor, BusinessRecovery scope)
+    {
+        if (!scope.StillBound(http.RequestServices.GetRequiredService<IConfiguration>(),
+            http.RequestServices.GetRequiredService<IUserRepository>().FindById(Guid.Parse(actor))))
+            throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
+        http.RequestAborted.ThrowIfCancellationRequested();
     }
 
     private static BusinessRecovery OpenScope(HttpContext http, out string actor)

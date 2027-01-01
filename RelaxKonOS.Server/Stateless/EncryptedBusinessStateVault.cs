@@ -22,6 +22,9 @@ internal static class EncryptedBusinessStateVault
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
+    internal static bool ValidKey(ReadOnlySpan<byte> key) =>
+        key.Length == 32 && key.IndexOfAnyExcept((byte)0) >= 0;
+
     internal static string KeyFingerprint(ReadOnlySpan<byte> key)
     {
         if (key.Length != 32) throw new ArgumentException(nameof(key));
@@ -40,7 +43,8 @@ internal static class EncryptedBusinessStateVault
         string domain, string hostId, Guid subjectId, long revocationWatermark,
         ReadOnlySpan<byte> recoveryKey, T payload, DateTimeOffset? now = null) where T : class
     {
-        if (recoveryKey.Length != 32) throw new ArgumentException(nameof(recoveryKey));
+        if (!ValidKey(recoveryKey))
+            throw new ArgumentException("Expected a nonzero 32-byte recovery key.", nameof(recoveryKey));
         var plain = JsonSerializer.SerializeToUtf8Bytes(payload, Json);
         try
         {
@@ -71,7 +75,7 @@ internal static class EncryptedBusinessStateVault
         var m = bundle.Manifest;
         if (m.Domain != expectedDomain || m.HostId != expectedHostId || m.SubjectId != expectedSubjectId)
             return new(StateRestoreOutcome.ScopeMismatch, null);
-        if (recoveryKey.Length != 32 || KeyFingerprint(recoveryKey) != m.KeyFingerprint)
+        if (!ValidKey(recoveryKey) || KeyFingerprint(recoveryKey) != m.KeyFingerprint)
             return new(StateRestoreOutcome.KeyUnavailable, null);
         if (m.RevocationWatermark < currentRevocationWatermark)
             return new(StateRestoreOutcome.RevocationConflict, null);
