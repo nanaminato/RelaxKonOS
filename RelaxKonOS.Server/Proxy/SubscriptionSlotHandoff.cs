@@ -59,7 +59,7 @@ internal sealed class SubscriptionSlotHandoff : ITaskHandoffHost
         {
             var host = new SubscriptionSlotHandoff(db, claims, prior, target, ready, transaction);
             var task = new ContinuousTaskDescriptor(id, ContinuousTaskDomain.SubscriptionUpdate, prior.ExecutorId,
-                Environment.UserName, "hourly UTC", slot, null, null, null, false, TaskHandoffDisposition.Continue);
+                UserExecution.ServerProcessIdentity.RequireTaskIdentity(), "hourly UTC", slot, null, null, null, false, TaskHandoffDisposition.Continue);
             var result = await new ContinuousTaskHandoffCoordinator(host).HandoffAsync(task,
                 new(id, prior.ExecutorId, target.ExecutorId, TaskHandoffDisposition.HandedOff), ct);
             if (result is not { Stage: TaskHandoffStage.Activated, Disposition: TaskHandoffDisposition.HandedOff }

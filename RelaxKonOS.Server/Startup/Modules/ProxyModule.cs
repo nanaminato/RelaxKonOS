@@ -285,11 +285,7 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
                 return [unverified];
             switch (observed.Installation.Ownership)
             {
-                case RuntimeOwnership.Managed
-                    when observed.MihomoTunPublicationId == publication && observed.MihomoTunRunning.HasValue
-                                                                        && observed.ActiveRevisionId is not null && observed.CommitWitness is { } proof
-                                                                        && proof.OperationId == publication && proof.ActiveRevisionId == observed.ActiveRevisionId
-                                                                        && proof.ConfigurationIdentity == state.Identity:
+                case RuntimeOwnership.Managed when MihomoManagedPublicationVerification.MatchesTunPublication(state, observed):
                     return [];
                 // A keep-data removal retains the descriptor YAML and the original publication ID.
                 case RuntimeOwnership.Absent when state.LastRemoval is { Confirmed: true } removal:

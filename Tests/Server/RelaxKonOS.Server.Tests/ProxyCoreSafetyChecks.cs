@@ -258,11 +258,38 @@ internal static class ProxyCoreSafetyChecks
                     new(Guid.NewGuid(), "host", "mihomo", 1, RuntimeOwnership.Managed,
                         new("linux", "x64", null, null, RuntimeInstallMode.Archive, "systemd"), "release", false),
                     "1.19.33", Guid.NewGuid(), identity, null, null, null, MihomoTunPublicationId: publishedId, MihomoTunRunning: true);
+                var mirror = Path.Combine(Directory.CreateDirectory(managedPaths.GetProtectedConfigurationDirectory()).FullName, "active.yaml");
+                await File.WriteAllTextAsync(mirror, material.Yaml);
+                observation = observation with
+                {
+                    Receipt = new(publishedId, RuntimeSwitchOutcome.Succeeded, null),
+                    CommitWitness = new(publishedId, observation.Installation, observation.ActiveRevisionId, identity, observation.MeasuredVersion)
+                };
                 helper.ManagedTun = observation;
                 var managedSafety = new ProxyTunSafetyService(managedPaths, network, publication: authority,
                     managedReceipts: services.GetRequiredService<IMihomoRuntimeReceiptReader>());
                 Check(!(await managedSafety.GetStatusAsync(default)).RecoveryRequired,
                     "Core TUN status reads the matching managed publication without constructing the mutation service");
+                foreach (var invalid in new[] {
+                    observation with { CommitWitness = null },
+                    observation with { ActiveRevisionId = Guid.NewGuid() },
+                    observation with { MeasuredVersion = "1.19.34" },
+                    observation with { Installation = observation.Installation with { ActiveReleaseId = "other" } }
+                })
+                {
+                    helper.ManagedTun = invalid;
+                    Check((await managedSafety.GetStatusAsync(default)).RecoveryRequired,
+                        "Core TUN status rejects missing or stale commit evidence");
+                }
+                helper.ManagedTun = observation with
+                {
+                    Installation = observation.Installation with { StateRevision = 2 }, MihomoTunRunning = false
+                };
+                Check(!(await managedSafety.GetStatusAsync(default)).RecoveryRequired,
+                    "Core TUN status permits a stopped publication with the same verified binary");
+                await File.WriteAllTextAsync(mirror, "mode: direct");
+                Check((await managedSafety.GetStatusAsync(default)).RecoveryRequired, "Core TUN status detects mirror drift");
+                await File.WriteAllTextAsync(mirror, material.Yaml);
                 helper.ManagedTun = observation with { MihomoTunPublicationId = Guid.NewGuid() };
                 Check((await managedSafety.GetStatusAsync(default)).RecoveryRequired,
                     "Core TUN status fails closed on a different published operation");
@@ -324,7 +351,11 @@ internal static class ProxyCoreSafetyChecks
         public TaskCompletionSource Applied = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken ct = default)
         {
-            if (request.Operation == PrivilegedOperationKind.MihomoRuntimeQuery && ManagedTun is { } managed)
+            if (request == new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery))
+                return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(
+                    JsonSerializer.SerializeToUtf8Bytes(new MihomoRuntimeResponsibility(null, null)))));
+            if (request.Operation == PrivilegedOperationKind.MihomoRuntimeQuery && ManagedTun is { } managed &&
+                request.OperationId == managed.Receipt?.OperationId)
                 return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(managed))));
             if (request.Operation == PrivilegedOperationKind.ProxyServerApply)
             {

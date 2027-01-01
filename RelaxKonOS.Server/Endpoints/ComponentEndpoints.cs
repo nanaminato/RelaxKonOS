@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Server.Components;
@@ -18,47 +20,64 @@ public static class ComponentEndpoints
     public static IEndpointRouteBuilder MapComponentEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("").RequireHostFeature(ServerHostFeature.PrivilegedOperations).WithTags("Components");
-        group.MapGet(ComponentRoutes.ReleasesPattern, async (string componentId, bool? refresh, IRuntimeDownloadProxyProvider downloadProxy, CancellationToken ct) =>
-        {
-            try
-            {
-                var architecture = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture switch
-                {
-                    System.Runtime.InteropServices.Architecture.X64 => "x64",
-                    System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
-                    _ => null
-                };
-                if (architecture is null || !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
-                    return Problem(ComponentProblemCodes.PlatformUnsupported,409);
-                var rid = (OperatingSystem.IsWindows() ? "win-" : "linux-") + architecture;
-                var proxy = componentId == ComponentIds.Tailscale ? await downloadProxy.ResolveAsync(ct) : null;
-                return Results.Ok(await new RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases().ListAsync(componentId, rid, refresh == true, ct, proxy));
-            }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or System.Text.Json.JsonException)
-            { return Problem(ComponentProblemCodes.PackageIndexUnavailable, 503); }
-            catch (RelaxKonOS.ManagedRuntimes.RuntimePolicyException ex)
-            { return ex.ProblemCode.StartsWith("runtime.", StringComparison.Ordinal) ? Problem(ComponentProblemCodes.PackageIndexUnavailable,503) : Problem(ex.ProblemCode,400); }
-            catch (RuntimeLifecycleException ex) { return Problem(ex.ProblemCode,503); }
-        }).RequireAuthorization(RuntimeCatalogEndpoints.ReadPolicy);
-        group.MapGet(ComponentRoutes.StatePattern, (string componentId,
-            [Microsoft.AspNetCore.Mvc.FromServices] ComponentObservationService observations,
-            HttpContext http, [Microsoft.AspNetCore.Mvc.FromServices] ObservationScopeFactory scopes, CancellationToken ct) =>
-            RespondAsync(() => scopes.ReadAsync(http.User, ObservationPolicy.Components,
-                (scope, token) => observations.ReadAsync(componentId, http.User, scope, token), ct)))
+        group.MapGet(ComponentRoutes.ReleasesPattern, (string componentId, bool? refresh,
+            IRuntimeDownloadProxyProvider downloadProxy, HttpContext http, [FromServices] ObservationScopeFactory scopes, CancellationToken ct) =>
+            scopes.ReadAsync(http, ObservationPolicy.Components, (_, _, token) =>
+                ReleasesAsync(componentId, refresh, downloadProxy, token), ct))
             .RequireAuthorization(RuntimeCatalogEndpoints.ReadPolicy);
-        group.MapPost(ComponentRoutes.PlanPattern, async (string componentId, ComponentPlanRequest request, HttpContext http,
-            ComponentLifecycleRegistry registry, CancellationToken ct) =>
-            await RespondAsync(async () =>
+        group.MapGet(ComponentRoutes.StatePattern, (string componentId, [FromServices] ComponentObservationService observations,
+            HttpContext http, [FromServices] ObservationScopeFactory scopes, CancellationToken ct) =>
+            ObserveAsync(http, scopes, componentId, false, async (actor, scope, manage) =>
+                Results.Ok(await observations.ReadAsync(componentId, actor, scope, manage, ct)), ct))
+            .RequireAuthorization(RuntimeCatalogEndpoints.ReadPolicy);
+        group.MapPost(ComponentRoutes.PlanPattern, (string componentId, ComponentPlanRequest request, HttpContext http,
+            ComponentLifecycleRegistry registry, [FromServices] ObservationScopeFactory scopes, CancellationToken ct) =>
+            ObserveAsync(http, scopes, componentId, true, async (_, _, _) =>
             {
-                // A request for another component must not be answered under this path.
                 if (!string.Equals(request.ComponentId, componentId, StringComparison.Ordinal))
                     return Problem(ComponentProblemCodes.RequestInvalid, 400);
-                if (!CanManage(http.User, componentId)) return Results.Forbid();
-                // Resolving the adapter is inside the response scope so an unregistered component
-                // answers `component.unknown` (404) instead of escaping as an unhandled 500.
                 return Results.Ok(await registry.PlanAsync(request, ct));
-            })).RequireAuthorization(RuntimeCatalogEndpoints.ManagePolicy);
+            }, ct)).RequireAuthorization(RuntimeCatalogEndpoints.ManagePolicy);
         return app;
+    }
+
+    private static Task<IResult> ObserveAsync(HttpContext http, ObservationScopeFactory scopes, string componentId,
+        bool requireControl, Func<ClaimsPrincipal, ObservationScope, bool, Task<IResult>> read, CancellationToken ct) =>
+        scopes.ReadAsync(http, ObservationPolicy.Components, async (actor, scope, token) =>
+        {
+            var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+            async Task<bool> Control() => CanManage(actor, componentId) &&
+                (await authorization.AuthorizeAsync(actor, null, RuntimeCatalogEndpoints.ManagePolicy)).Succeeded;
+
+            var manage = await Control();
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(actor, http.User) || requireControl && !manage) return Results.Forbid();
+            var result = await RespondAsync(() => read(actor, scope, manage));
+            return await Control() == manage ? result : Results.Forbid();
+        }, ct);
+
+    private static async Task<IResult> ReleasesAsync(string componentId, bool? refresh,
+        IRuntimeDownloadProxyProvider downloadProxy, CancellationToken ct)
+    {
+        try
+        {
+            var architecture = System.Runtime.InteropServices.RuntimeInformation.OSArchitecture switch
+            {
+                System.Runtime.InteropServices.Architecture.X64 => "x64",
+                System.Runtime.InteropServices.Architecture.Arm64 => "arm64",
+                _ => null
+            };
+            if (architecture is null || !OperatingSystem.IsWindows() && !OperatingSystem.IsLinux())
+                return Problem(ComponentProblemCodes.PlatformUnsupported,409);
+            var rid = (OperatingSystem.IsWindows() ? "win-" : "linux-") + architecture;
+            var proxy = componentId == ComponentIds.Tailscale ? await downloadProxy.ResolveAsync(ct) : null;
+            return Results.Ok(await new RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases().ListAsync(componentId, rid, refresh == true, ct, proxy));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or System.Text.Json.JsonException)
+        { return Problem(ComponentProblemCodes.PackageIndexUnavailable, 503); }
+        catch (RelaxKonOS.ManagedRuntimes.RuntimePolicyException ex)
+        { return ex.ProblemCode.StartsWith("runtime.", StringComparison.Ordinal) ? Problem(ComponentProblemCodes.PackageIndexUnavailable,503) : Problem(ex.ProblemCode,400); }
+        catch (RuntimeLifecycleException ex) { return Problem(ex.ProblemCode,503); }
     }
 
     /// <summary>

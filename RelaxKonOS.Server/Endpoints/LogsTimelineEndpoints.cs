@@ -215,8 +215,9 @@ internal static class LogsTimelineEndpoints
             case LogsTimelineSource.Website:
             case LogsTimelineSource.WebsiteSite:
                 var publicationStore = services.GetRequiredService<WebsitePublicationStore>();
+                var owner = ObservationRequestAccess.Owner(scope);
                 var publications = sample.Target.Source == LogsTimelineSource.Website
-                    ? publicationStore.History(Guid.Parse(id), Tail) : publicationStore.HistoryForSite(id, Tail);
+                    ? publicationStore.History(Guid.Parse(id), Tail, owner) : publicationStore.HistoryForSite(id, Tail, owner);
                 foreach (var row in publications)
                     sample.AddOperation(row.OperationId, row.CreatedAt, row.StartedAt, row.CompletedAt,
                         "Publication", row.State.ToString(), row.ProblemCode);

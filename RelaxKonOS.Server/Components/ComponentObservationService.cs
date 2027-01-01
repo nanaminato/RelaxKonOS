@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.ManagedRuntimes;
@@ -10,18 +9,15 @@ using RelaxKonOS.Protocol.Installations;
 
 namespace RelaxKonOS.Server.Components;
 
-internal sealed class ComponentObservationService(ComponentLifecycleRegistry registry, IAuthorizationService authorization,
+internal sealed class ComponentObservationService(ComponentLifecycleRegistry registry,
     InstallationCoordinator coordinator, TimeProvider? clock = null)
 {
-    public async Task<ComponentStateView> ReadAsync(string id, ClaimsPrincipal principal, ObservationScope scope, CancellationToken ct)
+    public async Task<ComponentStateView> ReadAsync(string id, ClaimsPrincipal principal, ObservationScope scope, bool manage, CancellationToken ct)
     {
         if (scope.Policy != ObservationPolicy.Components) throw new InvalidOperationException("Wrong observation scope.");
         var facts = await registry.Require(id).ReadFactsAsync(ct);
         ct.ThrowIfCancellationRequested();
         var observedAt = (clock ?? TimeProvider.System).GetUtcNow();
-        var manage = ComponentEndpoints.CanManage(principal, id)
-            && (await authorization.AuthorizeAsync(principal, null, RuntimeCatalogEndpoints.ManagePolicy)).Succeeded;
-        ct.ThrowIfCancellationRequested();
         try
         {
             facts = Verify(facts, coordinator.Inspect(ComponentEndpoints.ManageRights[id]), principal, manage);

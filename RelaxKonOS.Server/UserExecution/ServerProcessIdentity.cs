@@ -53,6 +53,11 @@ public static class ServerProcessIdentity
         return null;
     }
 
+    // Handoffs run under service accounts. A display name can be missing
+    // for numeric UIDs, and is not a stable identity on either platform.
+    internal static string RequireTaskIdentity() =>
+        CurrentStableIdentity() ?? throw new UnauthorizedAccessException("Task execution identity unavailable.");
+
     /// <summary>
     /// A Linux host rejects <c>root</c> outright: the debugging backend exists so that a developer
     /// can work as themselves, never so that the whole Server runs privileged.

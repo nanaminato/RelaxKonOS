@@ -189,6 +189,8 @@ internal static class TailscaleObservationEndpoints
             catch (JsonException) { return Results.BadRequest(); }
             catch (TailscaleControlException error)
             {
+                // A failed operation can also disclose login, recovery or node state.
+                if (!await Current(grant, ct)) return Results.Forbid();
                 return Results.Problem(statusCode: error.StatusCode, title: error.ProblemCode,
                     extensions: new Dictionary<string, object?> { ["problemCode"] = error.ProblemCode });
             }

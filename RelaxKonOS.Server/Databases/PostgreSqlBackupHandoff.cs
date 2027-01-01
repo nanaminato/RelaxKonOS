@@ -57,7 +57,7 @@ internal sealed class PostgreSqlBackupHandoff : ITaskHandoffHost
         else
         {
             var task = new ContinuousTaskDescriptor(instance, ContinuousTaskDomain.DatabaseBackup, prior.ExecutorId,
-                Environment.UserName, $"every {schedule.IntervalHours} hours", schedule.NextDueAt,
+                UserExecution.ServerProcessIdentity.RequireTaskIdentity(), $"every {schedule.IntervalHours} hours", schedule.NextDueAt,
                 null, null, null, false, TaskHandoffDisposition.Continue);
             // OperationStore invokes this reservation synchronously under its admission lock.
             // All six callbacks only use this SQLite transaction and complete inline.

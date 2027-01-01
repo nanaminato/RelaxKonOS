@@ -111,10 +111,10 @@ public sealed class ProxyTunSafetyService(
             if (state.Published?.NetworkTransitionRequired != true) return new ProxyRecoveryStatusDto(false, false, null);
             if (managedReceipts is null || state.LastOperationId is null || state.Identity is null)
                 return new ProxyRecoveryStatusDto(true, false, null, ProxyProblemCodes.RecoveryRequired);
-            var observed = await managedReceipts.QueryHelperAsync(cancellationToken);
-            if (observed.PendingOperationId is not null || observed.Installation.RecoveryRequired
-                || observed.MihomoTunPublicationId != state.LastOperationId || observed.ConfigurationIdentity != state.Identity
-                || observed.MihomoTunRunning is null || observed.ProblemCode is not null)
+            var observed = await managedReceipts.QueryHelperAsync(cancellationToken, state.LastOperationId);
+            if (!MihomoManagedPublicationVerification.MatchesTunPublication(state, observed)
+                || await new MihomoPublicationFiles(paths).IdentityAsync(cancellationToken) != state.Identity
+                || (await publication.ReadAsync(cancellationToken)).Revision != state.Revision)
                 return new ProxyRecoveryStatusDto(true, false, null, ProxyProblemCodes.RecoveryRequired);
             return new ProxyRecoveryStatusDto(false, false, null);
         }

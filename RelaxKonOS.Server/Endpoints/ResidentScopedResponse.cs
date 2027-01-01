@@ -38,6 +38,9 @@ internal static class ResidentScopedResponse
             {
                 var result = await execute(scope.ServiceProvider, AcceptLease, cancellation);
                 cancellation.ThrowIfCancellationRequested();
+                // This response completes inside the endpoint filter, so validate before writing any bytes.
+                if (context.Features.Get<ObservationRequestAccess>() is { } access && !await access.CurrentAsync())
+                    result = Results.StatusCode(StatusCodes.Status403Forbidden);
                 await result.ExecuteAsync(context);
                 await context.Response.CompleteAsync();
             }

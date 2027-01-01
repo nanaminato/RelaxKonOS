@@ -9,6 +9,7 @@ using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Installations;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -66,23 +67,22 @@ public static class InstallationEndpoints
             }
             catch (InvalidDataException) { return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400); }
         });
-        reads.MapGet(InstallationApiRoutes.ActivePattern, async (string service, HttpContext http,
-            InstallationCoordinator coordinator, IAuthorizationService authorization) =>
-        {
-            if (!TryEnum(service, out InstallationServiceId id)) return ProblemMapping.Create(InstallationProblemCodes.InvalidRequest, 400);
-            var manage = CanInstall(http.User, id) &&
-                (await authorization.AuthorizeAsync(http.User, null, RuntimeCatalogEndpoints.ManagePolicy)).Succeeded;
-            var entry = coordinator.GetActive(id, Actor(http.User), manage);
-            return entry is null ? Results.NotFound() : Results.Ok(entry.Operation);
-        });
-        reads.MapGet(InstallationApiRoutes.OperationPattern, async (Guid operationId, HttpContext http,
-            InstallationCoordinator coordinator, IAuthorizationService authorization) =>
-        {
-            var entry = coordinator.Get(operationId);
-            if (entry is null) return Results.NotFound();
-            var control = (await authorization.AuthorizeAsync(http.User, null, RuntimeCatalogEndpoints.ManagePolicy)).Succeeded;
-            return CanObserve(http.User, entry, control) ? Results.Ok(entry.Operation) : Results.NotFound();
-        });
+        reads.MapGet(InstallationApiRoutes.ActivePattern, (string service, HttpContext http,
+            InstallationCoordinator coordinator, [Microsoft.AspNetCore.Mvc.FromServices] ObservationScopeFactory scopes) =>
+            ReadReceiptAsync(http, scopes, (actor, control) =>
+            {
+                if (!TryEnum(service, out InstallationServiceId id))
+                    return ProblemMapping.Create(InstallationProblemCodes.InvalidRequest, 400);
+                var entry = coordinator.GetActive(id, Actor(actor), control && CanInstall(actor, id));
+                return entry is null ? Results.NotFound() : Results.Ok(entry.Operation);
+            }));
+        reads.MapGet(InstallationApiRoutes.OperationPattern, (Guid operationId, HttpContext http,
+            InstallationCoordinator coordinator, [Microsoft.AspNetCore.Mvc.FromServices] ObservationScopeFactory scopes) =>
+            ReadReceiptAsync(http, scopes, (actor, control) =>
+            {
+                var entry = coordinator.Get(operationId);
+                return entry != null && CanObserve(actor, entry, control) ? Results.Ok(entry.Operation) : Results.NotFound();
+            }));
         changes.MapPost(InstallationApiRoutes.CancelPattern, async (Guid operationId, HttpContext http, InstallationCoordinator coordinator) =>
         {
             var key = http.Request.Headers["Idempotency-Key"].ToString();
@@ -93,6 +93,20 @@ public static class InstallationEndpoints
         });
         return app;
     }
+
+    private static Task<IResult> ReadReceiptAsync(HttpContext http, ObservationScopeFactory scopes,
+        Func<ClaimsPrincipal, bool, IResult> read) =>
+        scopes.ReadAsync(http, ObservationPolicy.Components, async (actor, _, token) =>
+        {
+            var auth = http.RequestServices.GetRequiredService<IAuthorizationService>();
+            async Task<bool> Control() =>
+                (await auth.AuthorizeAsync(actor, null, RuntimeCatalogEndpoints.ManagePolicy)).Succeeded;
+            var control = await Control();
+            token.ThrowIfCancellationRequested();
+            if (!ReferenceEquals(actor, http.User)) return Results.Forbid();
+            var result = read(actor, control);
+            return await Control() == control ? result : Results.Forbid();
+        }, http.RequestAborted);
 
     // A service-specific install claim can restrict future administrator roles. Ordinary app grants are never consulted.
     public static bool CanInstall(ClaimsPrincipal user, InstallationServiceId service) =>

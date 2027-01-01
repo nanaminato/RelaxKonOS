@@ -32,6 +32,20 @@ internal static class MihomoManagedPublicationVerification
         return observed;
     }
 
+    // A subsequent TUN start/stop can advance the runtime state revision.
+    // The committed publication, active binary and configuration must still agree.
+    internal static bool MatchesTunPublication(MihomoPublicationState state, RuntimeInstallationSnapshot observed) =>
+        state.Published?.NetworkTransitionRequired == true && state.Pending is null &&
+        state.LastOperationId is Guid publication && observed.Installation is
+            { RuntimeId: "mihomo", Ownership: RuntimeOwnership.Managed, RecoveryRequired: false } &&
+        observed.PendingOperationId is null && observed.PendingStage is null && observed.ProblemCode is null &&
+        observed.MihomoTunPublicationId == publication && observed.MihomoTunRunning.HasValue &&
+        observed.CommitWitness is { } proof && RuntimeCommitWitnessRules.BoundToSnapshot(proof, observed) &&
+        proof.OperationId == publication && proof.ActiveRevisionId == observed.ActiveRevisionId &&
+        proof.Installation.ActiveReleaseId == observed.Installation.ActiveReleaseId &&
+        proof.MeasuredVersion == observed.MeasuredVersion &&
+        proof.ConfigurationIdentity == state.Identity && observed.ConfigurationIdentity == state.Identity;
+
     internal static bool MatchesRetainedRemoval(MihomoPublicationState state, Guid operationId,
         RuntimeInstallationSnapshot removed) => removed.Installation.RuntimeId == "mihomo"
         && removed.Installation.Ownership == RuntimeOwnership.Absent && removed.PendingOperationId is null

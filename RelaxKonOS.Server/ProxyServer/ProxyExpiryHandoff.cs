@@ -33,7 +33,7 @@ internal sealed class ProxyExpiryHandoff(ProxyServerStore store, ProxyServerStat
         if (_claim.PreviousExecutorId is { } from && from != _claim.ExecutorId)
         {
             var descriptor = new ContinuousTaskDescriptor(_claim.TaskId, ContinuousTaskDomain.ProxyCredentialExpiry,
-                from, Environment.UserName, "due published credential", due, null, null, null,
+                from, UserExecution.ServerProcessIdentity.RequireTaskIdentity(), "due published credential", due, null, null, null,
                 true, TaskHandoffDisposition.Continue);
             var result = await new ContinuousTaskHandoffCoordinator(this).HandoffAsync(descriptor,
                 new(_claim.TaskId, from, _claim.ExecutorId, TaskHandoffDisposition.HandedOff), ct);

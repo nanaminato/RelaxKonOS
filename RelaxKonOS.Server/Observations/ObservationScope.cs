@@ -35,6 +35,7 @@ internal sealed record ObservationPolicy
         new(ApplicationDeploymentEndpoints.ReadPolicy, ServerHostFeature.WebServer, false);
     public static ObservationPolicy Docker { get; } = new("DockerRead", ServerHostFeature.Docker, false);
     public static ObservationPolicy Smb { get; } = new("FileServicesRead", ServerHostFeature.FileServices, false);
+    public static ObservationPolicy WebServers { get; } = new(WebServerEndpoints.ReadPolicy, ServerHostFeature.WebServer, false);
     public static ObservationPolicy Nginx { get; } = new(FileAuthorizationPolicies.Read, ServerHostFeature.WebServer, true);
 }
 
@@ -65,24 +66,32 @@ internal sealed class ObservationScopeFactory(IAuthorizationService authorizatio
         if (capability && (policy == ObservationPolicy.Nginx || !policy.EffectiveUser || string.IsNullOrWhiteSpace(app))) return null;
         if (!(await authorization.AuthorizeAsync(principal, null, policy.ReadPolicy)).Succeeded) return null;
         ct.ThrowIfCancellationRequested();
-        if (!validity.IsValid(principal)) return null;
         Guid? session = Guid.TryParse(principal.FindFirstValue("sid"), out var sid) ? sid : null;
+        if (policy == ObservationPolicy.Deployment || policy == ObservationPolicy.Publication || policy == ObservationPolicy.WebServers)
+        {
+            if (user == Guid.Empty || workspace == Guid.Empty || device == Guid.Empty || session == null
+                || session == Guid.Empty || !validity.IsLiveSession(principal)) return null;
+        }
+        else if (!validity.IsValid(principal)) return null;
         var execution = policy.EffectiveUser ? users.Resolve(principal) : null;
         if (execution is not null && execution.RelaxKonOsUserId != user) return null;
         return new(Environment.MachineName, user, workspace, device, session, app, policy, execution);
     }
 
     // Revalidate after potentially slow provider I/O, before disclosing any data.
-    public async Task<IResult> ReadAsync<T>(ClaimsPrincipal principal, ObservationPolicy policy,
-        Func<ObservationScope, CancellationToken, Task<T>> read, CancellationToken ct)
+    public async Task<IResult> ReadAsync(HttpContext http, ObservationPolicy policy,
+        Func<ClaimsPrincipal, ObservationScope, CancellationToken, Task<IResult>> read, CancellationToken ct)
     {
+        http.Response.Headers.CacheControl = "no-store";
+        var principal = http.User;
         if (principal.Identity?.IsAuthenticated != true) return Results.Unauthorized();
         var scope = await CreateAsync(principal, policy, ct);
-        if (scope is null) return Results.Forbid();
-        var value = await read(scope, ct);
+        if (scope is null || !ReferenceEquals(principal, http.User)) return Results.Forbid();
+        var result = await read(principal, scope, ct);
         ct.ThrowIfCancellationRequested();
-        if (await CreateAsync(principal, policy, ct) != scope) return Results.Forbid();
+        if (!ReferenceEquals(principal, http.User) || await CreateAsync(principal, policy, ct) != scope ||
+            !ReferenceEquals(principal, http.User)) return Results.Forbid();
         ct.ThrowIfCancellationRequested();
-        return Results.Ok(value);
+        return result;
     }
 }

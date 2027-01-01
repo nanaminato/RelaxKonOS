@@ -100,9 +100,16 @@ static class ManagedComponentCleanupChecks
         }
         await Write("PRAGMA journal_mode=WAL;");
         TestAssert.Assert(Empty(), "Freshly migrated SMB ledgers were refused.");
-        await Write("INSERT INTO smb_share_operations VALUES('id','owner','target',1,0,X'01')");
+        await Write($"INSERT INTO smb_share_operations VALUES('{Guid.NewGuid():N}','{new string('A',64)}','{new string('B',64)}',1,0,X'01')");
         TestAssert.Assert(!Empty(), "Pending SMB work did not block component selection.");
         await Write("UPDATE smb_share_operations SET pending=0");
+        TestAssert.Assert(!Empty(), "Clearing a prepared operation flag allowed cleanup.");
+        await Write("UPDATE smb_share_operations SET generation=4");
+        TestAssert.Assert(!Empty(), "Impossible terminal generation allowed cleanup.");
+        await Write("UPDATE smb_share_operations SET generation=3, protected_record=X''");
+        TestAssert.Assert(!Empty(), "Empty SMB receipt allowed cleanup.");
+        await Write("DELETE FROM smb_share_operations");
+        await ShareJournalChecks.WriteSettledAsync(path);
         TestAssert.Assert(Empty(), "A completed external edit was mistaken for ownership.");
         await Write("INSERT INTO smb_windows_server_security_ledger VALUES(1,'hash',0,'now')");
         TestAssert.Assert(!Empty(), "Foreign SMB security state was ignored.");

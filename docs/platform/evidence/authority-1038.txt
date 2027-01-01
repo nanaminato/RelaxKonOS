@@ -1,0 +1,108 @@
+1038 · 2027-01-01 +08:00 · 6e4f5107f 加工作区改动
+初次组件样本未声明来源，状态接口返回 503。为测试探针添加显式来源后 200。
+Linux 初次 observations-only 在数据库备份交接报 ContinuousTaskDescriptor.OnDeserialized JsonException。改用有效 UID/SID。
+Linux 初次 proxy-core-safety-only 报 Unexpected Core Helper action。测试替身补精确只读责任查询，并更新受管 TUN 提交证明测试。
+Windows x64 · dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q  # exit 0, 17 warnings
+$runner="Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe"
+& $runner --proxy-core-safety-only  # exit 0
+Proxy lifecycle/TUN scope checks passed: 37
+& $runner --proxy-residency-only  # exit 0
+Proxy residency and independent assembly checks passed: 33
+& $runner --proxy-tun-boundary-only  # exit 0
+TUN execution boundary checks passed: 38
+& $runner --observations-only  # exit 0
+PASS component HTTP state, plan and release error: late principal replacement, revocation and controller handoff.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS subscription handoff rejects invalid history before executor readiness.
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+Component permissions, identity, busy and partial-source checks passed.
+& $runner --components-only  # exit 0
+PASS Pinned archive transport refuses unapproved source or limits before connecting
+& $runner --tailscale-observation-only  # exit 0
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+& $runner --tailscale-boundary-only  # exit 0
+Tailscale boundary checks passed: 47
+& $runner --offline-renewal-only  # exit 0
+PASS offline renewal service admission, isolated configuration, host lock and one durable scan
+& $runner --backup-recovery-only  # exit 0
+PASS backup recovery, retention and orphan preservation
+& $runner --subscription-recovery-only  # exit 0
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+& $runner --p5-uninstall-only  # exit 0
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+& $runner --tailscale-service-sample-only  # exit 0
+PASS Tailscale service samples agree: Running.
+& $runner --tailscale-node-live-only  # exit 0
+Tailscale native read: service=Running, state=Connected, peersComplete=True.
+PASS native Tailscale sample through in-memory status endpoint: redacted, authorized, late grant lost (403 empty).
+Linux x64 · 无网络，临时卷，下面为 PowerShell 命令
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --tmpfs /work:rw,exec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=256m -e HOME=/work -e TMPDIR=/work -w /work -v "${runner}:/test:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -c 'id -u; if getent passwd 1656 >/dev/null; then echo user-mapped; else echo user-unmapped; fi; for t in proxy-core-safety-only proxy-residency-only proxy-tun-boundary-only observations-only components-only tailscale-observation-only tailscale-boundary-only offline-renewal-only backup-recovery-only subscription-recovery-only; do dotnet /test/RelaxKonOS.Server.Tests.dll --$t; echo "$t=$?"; done' *> artifacts/auth-1038-linux-verified.log;rg 'only=|Unhandled exception|component HTTP|Tailscale scoped recovery' artifacts/auth-1038-linux-verified.log
+1656
+user-unmapped
+PASS CORE PROXY 28: Core TUN status reads the matching managed publication without constructing the mutation service
+PASS CORE PROXY 29: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 30: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 31: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 32: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 33: Core TUN status permits a stopped publication with the same verified binary
+PASS CORE PROXY 34: Core TUN status detects mirror drift
+PASS CORE PROXY 35: Core TUN status fails closed on a different published operation
+PASS CORE PROXY 36: Core TUN status fails closed on a different configuration identity
+PASS CORE PROXY 64: Core TUN status reads the matching managed publication without constructing the mutation service
+PASS CORE PROXY 65: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 66: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 67: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 68: Core TUN status rejects missing or stale commit evidence
+PASS CORE PROXY 69: Core TUN status permits a stopped publication with the same verified binary
+PASS CORE PROXY 70: Core TUN status detects mirror drift
+PASS CORE PROXY 71: Core TUN status fails closed on a different published operation
+PASS CORE PROXY 72: Core TUN status fails closed on a different configuration identity
+proxy-core-safety-only=0
+proxy-residency-only=0
+proxy-tun-boundary-only=0
+PASS component HTTP state, plan and release error: late principal replacement, revocation and controller handoff.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS subscription handoff rejects invalid history before executor readiness.
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+observations-only=0
+components-only=0
+tailscale-observation-only=0
+tailscale-boundary-only=0
+PASS offline renewal service admission, isolated configuration, host lock and one durable scan
+offline-renewal-only=0
+PASS backup recovery, retention and orphan preservation
+backup-recovery-only=0
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+subscription-recovery-only=0
+SHA256
+B80D60527D325A5E0566E21D762A47BD26B3C6A1CE5F17B9EFD786340D778058  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+B56388A495E3FC796720E2CDBBA580C57A00F8F115AA67BAA057757C42F6B0B8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+211C13D712DE644D5D81827E28885DC8CA65FBAE083C61EC62F44A637591FA7B  Tests/Server/RelaxKonOS.Server.Tests/ComponentAuthorizationChecks.cs
+C1436376004F6BE64B0C35FB4B8D76D607F1E0B8D894DA30DEDC280627BB6A5E  Tests/Server/RelaxKonOS.Server.Tests/ProxyCoreSafetyChecks.cs
+E2EA5B6801B7C96BC94CE6768100E5E9702171051BD220F970FD6DE583B8CDB5  Tests/Server/RelaxKonOS.Server.Tests/TailscaleObservationHttpChecks.cs
+A13360DB81D4CF720574C4F029613D28CEDC1F81044E02B9C8E9E21714A26991  RelaxKonOS.Server/Endpoints/ComponentEndpoints.cs
+7098B8C0068ABE9137DDE9BBA651CBBFD19B1413DA7C05F51F18A019BDBDF8E8  RelaxKonOS.Server/Endpoints/InstallationEndpoints.cs
+7A366351D2724E789083A6A321B27F25EBE729A0B336B153F853A0F238038B6B  RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs
+CCDAB006046721190E19C9B05E0960613FF4542D25386175627B583A159EA5F0  RelaxKonOS.Server/Observations/ObservationScope.cs
+48495205BAADCA11A39A4EA915975D7D57E4B628660D3580FE42FCB47DB5289C  RelaxKonOS.Server/Proxy/ProxyTunSafetyService.cs
+49DCF0BDEE302BBEA83818755167C800A691F44A4EEF693310AE0275FB1F333F  RelaxKonOS.Server/Proxy/Mihomo/MihomoManagedPublicationVerification.cs
+230A45756523FF5A9DD37A1BD81341F9DD5D2F853EF2DA294A1B60845B4B5BE8  RelaxKonOS.Server/UserExecution/ServerProcessIdentity.cs
+BA458C52E58A7167A258DF3821D3143F0ACC9464C1AE0293F87221E518137F28  artifacts/auth-1038-proxy-core-safety-only.log
+ADA69A9920E78E75FA3B069B68E513C2253F602F413B963E50C27F505549CC94  artifacts/auth-1038-proxy-residency-only.log
+2901277A0D5011E8FBD9ACA6C8F7C13F0BE865AD6FDFE3FA95EEB77454800D82  artifacts/auth-1038-proxy-tun-boundary-only.log
+CF9F0782D2122E448462BE4C20351267FBBA2393E82CAC464F2EA8CFEF572E82  artifacts/auth-1038-observations-only.log
+6AFA1EAEBAFCECDE8A5C0A6BA30347380E7A79285B9F548CAE78210940BED63C  artifacts/auth-1038-components-only.log
+513DB9F0FCC570E9F3228953E98B207E8435B0F05EF1ABD9B7775AE15116D367  artifacts/auth-1038-tailscale-observation-only.log
+491ACC64CFFE6F07172AEFD1844E3E787335853FD8918736D2931C5501520E40  artifacts/auth-1038-tailscale-boundary-only.log
+3D2075A4698EC1F73823172304F0750CC6AA97501A32A804391C4160951E7B62  artifacts/auth-1038-offline-renewal-only.log
+6F569D96D5104B982B54FFE548431961D2477E7C2E49F86F6A67A719BBE41333  artifacts/auth-1038-backup-recovery-only.log
+AA6EB8FF1101E1ED60B32421580D3248E949A7525F9D38CE09E6761BD0ACACAE  artifacts/auth-1038-subscription-recovery-only.log
+DBEEE1377552A4A423676F49CD81D94B7333DC06FCAAA750FAC9485EC3157025  artifacts/auth-1038-p5-uninstall-only.log
+60631ADF731D068B96CEBF28E42B83A6A7074C7BA352D9BEDCFC7BE80917F0F5  artifacts/auth-1038-tailscale-service-sample-only.log
+FF1890B3516F3307838D503B93ED132CD347848D35288AF6E9EECE705F39DA1F  artifacts/auth-1038-tailscale-node-live-only.log
+C01159AC7B73367A83ED03EEFA7D697CC393194834F718600FD79DDD9BA7D668  artifacts/auth-1038-linux-verified.log
+DFD1261C9491D33F6965FD8418EB8A9177D27232EB201ED7327CC4503B734856  artifacts/auth-1038-build.log

@@ -18,7 +18,7 @@ internal sealed partial class CertificateRenewalRunRepository
             if (previous?.ExecutorId is { } from && from != target.ExecutorId)
             {
                 var task = new ContinuousTaskDescriptor(target.Id, ContinuousTaskDomain.CertificateRenewal, from,
-                    Environment.UserName, "daily after scan completion", target.StartedAt,
+                    UserExecution.ServerProcessIdentity.RequireTaskIdentity(), "daily after scan completion", target.StartedAt,
                     null, null, null, false, TaskHandoffDisposition.Continue);
                 var result = await new ContinuousTaskHandoffCoordinator(this).HandoffAsync(task,
                     new(target.Id, from, target.ExecutorId!, TaskHandoffDisposition.HandedOff), stopping);

@@ -472,7 +472,8 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
             host.recoveryRevision = 'E';
             var prior = generation;
             host.duringPreview = () => generation = Guid.NewGuid();
-            await Send(close, HttpStatusCode.Conflict);
+            TestAssert.Assert((await Send(close, HttpStatusCode.Forbidden)).Length == 0,
+                "Revoked recovery disclosed the prior generation's conflict.");
             host.duringPreview = null;
             TestAssert.Assert(host.closes == count, "Rejected recovery dispatched a closure");
             generation = prior;

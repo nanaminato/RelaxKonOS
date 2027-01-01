@@ -51,6 +51,8 @@ case "$4" in
     if [[ $2 == relaxkonos-subscription-refresh.service ]]; then arg=subscription-refresh-once; fi
     echo "{ path=$exe ; argv[]=$exe $arg ; }" ;;
   ActiveState) if [[ -f /case/running && $2 == relaxkonos-certificate-renewal.service ]]; then echo activating; elif [[ -f /case/subscription && $2 == relaxkonos-subscription-refresh.service ]]; then echo activating; elif [[ -f /case/backup && $2 == relaxkonos-postgresql-backup.service ]]; then echo activating; else echo inactive; fi ;;
+  Environment,PassEnvironment)
+    if [[ -f /case/$2.policy ]]; then echo 'Environment=RELAXKONOS_INBOUND_RECOVERY_URL=private-fixture'; fi ;;
   DropInPaths) if [[ -f /case/override && $2 == relaxkonos-server.service ]]; then echo /unexpected.conf; fi ;;
   NeedDaemonReload) if [[ -f /case/reload && $2 == relaxkonos-privileged-helper.service ]]; then echo yes; else echo no; fi ;;
   *) exit 92 ;;
@@ -473,6 +475,22 @@ DOCKER_ACCESS_SET=false
         path.write_text(json.dumps(dict(Pending=None, BackupSchedule={"Enabled": False})))
         self.uninstall()
         self.assertTrue(path.is_file())
+
+    def test_inbound_policy_blocks_removal_before_stop(self):
+        for path in (self.root / "relaxkonos-server.service.policy",
+                     self.root / "relaxkonos-proxy-expiry.service.policy",
+                     self.root / "etc/relaxkonos/server.env"):
+            previous = path.read_bytes() if path.exists() else None
+            with path.open("a") as stream:
+                stream.write(" RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=private-fixture\n")
+            for flags in ([], ["--remove-data"]):
+                self.uninstall(*flags, expected=66)
+                self.assertNotIn("stop ", (self.root / "calls").read_text())
+            if previous is None:
+                path.unlink()
+            else:
+                path.write_bytes(previous)
+        self.uninstall()
 
     def test_subscription_grant_and_worker_block_removal_before_stop(self):
         grant = self.root / "etc/relaxkonos/subscription-refresh.json"

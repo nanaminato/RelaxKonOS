@@ -46,13 +46,13 @@ internal static class ObservationAuthorizationChecks
             new("device_id", Guid.NewGuid().ToString()), new("security_version", "1")]);
         var reads = 0;
         Task<IResult> Read(ObservationPolicy policy, bool revoke = false, CancellationToken ct = default) =>
-            factory.ReadAsync(principal, policy, (scope, _) =>
+            factory.ReadAsync(new DefaultHttpContext { User = principal }, policy, (_, scope, _) =>
             {
                 reads++;
                 if (scope.Policy != policy || scope.SubjectId != user.Id || policy.EffectiveUser != (scope.Execution is not null))
                     throw new Exception("Wrong read scope");
                 if (revoke) { user.SecurityVersion++; users.Update(user); }
-                return Task.FromResult(42);
+                return Task.FromResult(Results.Ok(42));
             }, ct);
 
         identity.AddClaims([new(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType),
@@ -89,6 +89,7 @@ internal static class ObservationAuthorizationChecks
         await FirewallRuleObservationChecks.RunAsync(firewallScope);
         await FirewallObservationHttpChecks.RunAsync(factory, principal);
         await FrpcHttpChecks.RunAsync(factory, principal);
+        await ComponentAuthorizationChecks.RunAsync(principal, provider.GetRequiredService<SessionValidityService>(), new Resolver(user.Id));
         await InstallationAuthorizationChecks.RunAsync();
         await DatabaseObservationChecks.RunAsync();
         await DatabaseHttpChecks.RunAsync(factory, principal);
