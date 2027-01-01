@@ -77,6 +77,8 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
+        if route.startswith("file-services/smb/") and resp.status in (200, 403):
+            assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if ("/uninstall/" in route or route.startswith(("browser/history/removal/", "proxy-server/ledger/retirement/"))) and 200 <= resp.status < 300:
             assert "no-store" in resp.getheader("Cache-Control", "").lower().split(",")
             assert resp.getheader("Referrer-Policy", "").lower() == "no-referrer"
@@ -115,6 +117,77 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None, *
         return json.loads(raw)
     finally:
         client.close()
+
+
+if sys.argv[3:] == ["--samba-host"]:
+    import socket
+    assert Path("/run/systemd/container").read_text().strip() == "systemd-nspawn"
+    assert {item[1] for item in socket.if_nameindex()} == {"lo"}
+    assert Path("/opt/linux_system_samba_live.py").is_file()
+    route = "file-services/smb/"
+    reads = ("status", "capabilities", "connection", "users")
+    for path in reads:
+        api(route + path, expected=401)
+    password = sys.stdin.readline().strip()
+    login = api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
+                                   deviceName="Private Samba", clientVersion="1.0"))["tokens"]
+    del password
+    token = login["accessToken"]
+    assert api(route + "status")["serviceActive"]
+    capabilities = api(route + "capabilities")
+    assert capabilities["serviceControlSupported"] and capabilities["sambaCredentialsSupported"]
+    assert api(route + "connection")["port"] == 445
+    assert any(item["username"] == user and item["enabled"] for item in api(route + "users"))
+
+    def samba_pid():
+        return int(subprocess.check_output(["systemctl", "show", "smbd.service", "-p", "MainPID", "--value"]))
+
+    old = samba_pid()
+    for path in ("stop", "start", "restart", "users/" + user + "/disable"):
+        api(route + path, method="POST", expected=403, expected_problem="file-services.smb.elevation_required")
+    assert old > 1 and samba_pid() == old
+    print("PASS LinuxSystem Samba PAM four uncached reads, anonymous denied and four operations require elevation")
+    helper = Path("/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper")
+    assert helper.is_file() and user == "rktest"
+    rule = Path("/etc/sudoers.d/rk-samba-fixture")
+
+    def allow_helper():
+        with rule.open("x") as policy:
+            os.fchmod(policy.fileno(), 0o440)
+            policy.write(f"rktest ALL=(root) {helper}\n")
+
+    # System administrators get automatic SMB authorization, recomputed on every request.
+    allow_helper()
+    for action in ("stop", "start", "restart"):
+        assert api(route + action, method="POST")["succeeded"]
+        active = action != "stop"
+        assert api(route + "status")["serviceActive"] == active
+        current = samba_pid()
+        assert (current > 1 and current != old) if active else current == 0
+        old = current
+    for action in ("disable", "enable"):
+        assert api(route + "users/" + user + "/" + action, method="POST")["succeeded"]
+        entry, = [item for item in api(route + "users") if item["username"] == user]
+        assert entry["enabled"] == (action == "enable")
+        test = subprocess.run(["smbclient", "//127.0.0.1/External$", "-m", "SMB3", "-A", "/opt/smb.auth", "-c", "ls"],
+                              capture_output=True, timeout=10)
+        if action == "enable":
+            assert test.returncode == 0
+        else:
+            assert test.returncode != 0 and b"NT_STATUS_ACCOUNT_DISABLED" in test.stdout + test.stderr
+    rule.unlink()
+    api(route + "stop", method="POST", expected=403, expected_problem="file-services.smb.elevation_required")
+    assert samba_pid() == old and api(route + "status")["serviceActive"]
+    print("PASS LinuxSystem Samba account disable and enable matched SMB3, revoked Helper permission blocked stop")
+    allow_helper()
+    api("auth/logout", dict(refreshToken=login["refreshToken"]), expected=204)
+    for path in reads:
+        api(route + path, expected=401)
+    api(route + "stop", method="POST", expected=401)
+    assert samba_pid() == old
+    rule.unlink()
+    print("PASS LinuxSystem Samba elevated stop, start and restart matched systemd, logout blocked four reads and stop")
+    sys.exit(0)
 
 
 if sys.argv[3:] in (["--git-store"], ["--git-reset"], ["--git-remove"], ["--git-receipt"],

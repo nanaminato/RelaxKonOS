@@ -339,6 +339,8 @@ Windows API 的共享权限与 NTFS ACL 分别检查、分别显示，share ACL 
 
 ## 4. 验证与平台边界
 
+Linux 系统版整包可用 [隔离启动脚本](../../../Tests/Deployment/linux_system_guardian_boot.sh) 的 `--samba` 场景复验。传入 systemd-nspawn、整包、SHA-256、`--samba` 和解包后的 Samba 目录，在独立挂载命名空间中运行。客机只启用回环网络。真实 PAM 会话在普通账号下可读取状态、能力、连接信息与 Samba 用户列表。仅为测试账号授予执行指定 Helper 的 sudo 权限后，系统按请求重新判定自动授权。服务操作核对 systemd 主进程，账号启停另用 SMB3 客户端验证。移除权限后，同一会话仍可读取状态，停服返回 403。注销后旧令牌读写均返回 401。后续卸载检查继续验证外部共享与数据保留。
+
 自动化测试至少覆盖：
 
 - Protocol JSON、路由与 problem-code 稳定性；任何响应序列化都不包含密码、Samba-native 类型、Windows CIM/registry 类型或安全 descriptor。

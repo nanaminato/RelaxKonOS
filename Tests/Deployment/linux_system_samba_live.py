@@ -49,6 +49,24 @@ assert (outside/'before').read_bytes() == probe.read_bytes()
 services = {name: pid(name) for name in ('server', 'privileged-helper', 'guardian')}
 assert all(services.values())
 
+# The disposable boot has its own account database and loopback-only Samba.
+with Path('/etc/sudoers').open('x') as policy:
+    os.fchmod(policy.fileno(), 0o440)
+    policy.write('@includedir /etc/sudoers.d\n')
+password = secrets.token_hex(32)
+subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+version = Path(f'/proc/{services["server"]}/exe').resolve(strict=True).parent.parent.name
+subprocess.run(['python3', '-IBu', '/opt/samba-host.py', version, 'rktest', '--samba-host'],
+               input=password + '\n', text=True, check=True, timeout=110)
+del password
+master = subprocess.check_output(['systemctl', 'show', 'smbd.service', '-p', 'MainPID', '--value'])
+assert int(master) > 1 and source.read_text() == original
+assert all(pid(name) == old for name, old in services.items())
+# Start a new systemd rate-limit window for the three mount-namespace fixtures.
+subprocess.run(['systemctl', 'is-active', '--quiet', 'smbd.service'], check=True, timeout=10)
+subprocess.run(['systemctl', 'reset-failed', 'smbd.service'], check=True, timeout=10)
+
+
 def unchanged():
     assert all(pid(name) == old for name, old in services.items())
     assert not marker.exists() and program.is_dir() and data.is_dir()

@@ -149,6 +149,9 @@ echo "$3  $bundle" | sha256sum -c --status
 work=$(mktemp -d /var/tmp/rk-guardian-boot.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 root=$work/root
+# Guest system paths must be traversable by the installed service user.
+# The enclosing mktemp directory remains private.
+if [[ ${4:-} == --samba ]]; then umask 022; fi
 mkdir -p "$root"/{usr,tmp,dev,run,sys,proc,root,var/{lib,log,tmp,spool},opt/{local,bundle},etc/{alternatives,systemd/system,pam.d,sudoers.d},home/rktest}
 chmod 1777 "$root"/{tmp,var/tmp}
 for dir in lib lib64 bin sbin; do ln -s "usr/$dir" "$root/$dir"; done
@@ -269,6 +272,11 @@ if [[ ${4:-} == --samba ]]; then
     chown 1100:1100 "$root"/{srv/fixture,home/rktest}
     chmod 0700 "$root/var/lib/samba/private"
     cp "$(dirname "$0")/linux_system_samba_live.py" "$root/opt/"
+    cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/samba-host.py"
+    echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
+    echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
+    echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
+    printf '@include common-auth\n@include common-account\n' >"$root/etc/pam.d/sudo"
     cat >"$root/etc/systemd/system/smbd.service.d/private.conf" <<'UNIT'
 [Unit]
 DefaultDependencies=no
