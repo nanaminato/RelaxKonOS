@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.manage.websites
 
 import androidx.compose.foundation.verticalScroll
+import app.relaxkonos.mobile.testing.finishReviewHost
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.Lifecycle
@@ -57,7 +58,7 @@ class WebsitePublicationRecoveryFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.WEB_SERVER, ServerCapabilities.APPLICATION_DEPLOYMENTS), true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun webServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> {
                 failure?.let { throw it }
                 return ApiResult.Success(emptyList())
@@ -105,7 +106,7 @@ class WebsitePublicationRecoveryFlowTest {
         rule.waitUntil(5_000) { !model.state.loading && model.state.servers is ApiResult.Success }
 
     }
-    @After fun cleanup() { rule.runOnUiThread { store.clear() } }
+    @After fun cleanup() = rule.activityRule.scenario.finishReviewHost(store)
     @Test fun hiddenPublicationRecordsStopQueriesAndResumeSameTaskWhenShown() {
         recordsPage = true; keepRunning = true; show()
         rule.runOnIdle { model.refreshPublication(operation.operationId) }

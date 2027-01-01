@@ -62,6 +62,19 @@ class WebsitePublicationRequestsTest {
         assertEquals(1, historyReads)
         assertNull(journal.pending(owner))
     }
+    @Test fun `same name and different workspace cannot adopt a pending publication`() = runTest {
+        val owner = login()
+        val original = journal.begin(owner, request)
+        val other = owner.copy(workspaceId = "other-workspace")
+        assertNull(journal.pending(other))
+        assertNull(journal.pending(owner.copy(userId = "other-account")))
+        assertEquals(original, journal.pending(owner.copy(userName = "renamed")))
+        val separate = journal.begin(other, request)
+        assertNotEquals(original.key, separate.key)
+        val reopened = WebsitePublicationJournal(storage)
+        reopened.complete(original)
+        assertEquals(separate, reopened.pending(other))
+    }
     @Test fun `changed draft never sends a second publication`() = runTest {
         val owner = login()
         requests.submit(owner, request, ElevationAnswerProvider.Declines)

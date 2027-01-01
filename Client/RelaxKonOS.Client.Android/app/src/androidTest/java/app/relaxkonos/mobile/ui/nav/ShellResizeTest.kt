@@ -35,7 +35,7 @@ class ShellResizeTest {
 
     @Test fun resizingNavigationKeepsTheSameWorkspace() {
         val owner = SessionState.Active("test", "https://host", "review", "workspace", setOf(ServerCapabilities.FILES), "linux",
-            ExecutionEligibility.Available, workspaceId = "11111111-1111-1111-1111-111111111111")
+            ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
         val navigator = MobileNavigator(Routes.FILES)
         val width = mutableStateOf(400)
         var contentWidth = 0f

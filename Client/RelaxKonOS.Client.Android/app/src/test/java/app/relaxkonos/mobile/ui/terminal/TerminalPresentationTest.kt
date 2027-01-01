@@ -11,7 +11,7 @@ import kotlinx.coroutines.test.runTest
 
 class TerminalPresentationTest {
     private fun owner() = SessionState.Active("host", "https://host", "alice", "work", emptySet(), "linux", ExecutionEligibility.Available,
-        workspaceId = "11111111-1111-1111-1111-111111111111")
+        userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
     @Test fun `same session reconnect invalidates in-flight clipboard and modifiers but retains draft`() = runTest {
         val active = owner(); val p = TerminalPresentation(); p.bindOwner(active); p.bindSession("a", 1)
         p.edit("keep"); p.ctrlNext = true; p.altNext = true

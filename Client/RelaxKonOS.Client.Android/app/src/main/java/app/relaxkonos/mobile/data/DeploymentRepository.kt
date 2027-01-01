@@ -330,7 +330,7 @@ class DeploymentRepository(
         try {
             verifyOwner(owner)
             if (controlJournal.pending(owner, applicationId) != null) return@withLock ApiResult.Transport(null)
-            val request = PendingDeploymentControl(owner.serviceId, owner.userName, applicationId, kind, argument, key)
+            val request = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, applicationId, kind, argument, key)
             controlJournal.begin(request) // Durable before any side effect; failure prevents sending.
             sendControl(owner, request, retry = false)
         } catch (cancelled: CancellationException) { throw cancelled }

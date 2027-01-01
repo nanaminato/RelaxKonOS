@@ -57,7 +57,7 @@ class DeploymentRevisionFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS), privilegedOperations = true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = actual.id))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = actual.id))
             override suspend fun deploymentSnapshot(serverUrl: String, accessToken: String, applicationId: String): ApiResult<DeploymentSnapshot> {
                 assertEquals(actual.id, applicationId); reads++; return onSnapshot(actual)
             }

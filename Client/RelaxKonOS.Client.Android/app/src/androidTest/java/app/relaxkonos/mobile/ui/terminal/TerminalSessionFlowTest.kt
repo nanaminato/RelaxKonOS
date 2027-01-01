@@ -23,7 +23,7 @@ class TerminalSessionFlowTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private fun label(id: Int) = context.getString(id)
     private val owner = SessionState.Active("server", "https://host", "review", "work", emptySet(), "linux",
-        ExecutionEligibility.Available, workspaceId = "11111111-1111-1111-1111-111111111111")
+        ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
     private val initial = ServerTerminalState(connected = true, sessionId = "first",
         sessions = listOf("first", "second").map { id -> TerminalSessionSummary().also { it.sessionId = id } })
 

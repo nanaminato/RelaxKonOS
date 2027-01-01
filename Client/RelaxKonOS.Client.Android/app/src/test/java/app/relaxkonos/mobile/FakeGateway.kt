@@ -913,7 +913,7 @@ fun loginSession(
         accessTokenExpiresAtMillis = null,
         refreshTokenExpiresAtMillis = null,
     ),
- workspaceId = "11111111-1111-1111-1111-111111111111")
+ userId = java.util.UUID.nameUUIDFromBytes(userName.toByteArray()).toString(), workspaceId = "11111111-1111-1111-1111-111111111111")
 
 fun engineProof(action: DockerEngineAction) = DockerEngineReview(java.util.UUID.randomUUID().toString(), action,
     "a".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))

@@ -672,7 +672,9 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 在已有客户端的平板上使用 `-PrelaxkonIsolatedReview=true` 构建独立 Debug 客户端和测试 APK。检查输出包名为 `app.relaxkonos.mobile.statelesscheck` 和对应的 `.test` 后再安装。运行脚本时指定 `-IsolatedReview`。窗口归属使用目标应用包名，测试不得清空或覆盖原有客户端。此选项不改变 Release 包名。
 
-维护进程恢复专项须另外启用 `-PrelaxkonProcessReview=true`，确认测试 APK 包含 `MaintenanceProcessRecoveryTest`。使用 `tools/Run-MaintenanceProcessReview.ps1 -Device <序列号> -IsolatedReview`。准备进程写完检查点后会被刻意终止。只计入新进程的恢复结果，核对原操作、零重复提交和测试文件清理。请勿对日常客户端执行中断测试。
+进程中断和文件选择器恢复专项使用独立包 `app.relaxkonos.mobile.statelesscheck.recovery` 与对应的 `.test`。构建时同时指定 `-PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true`，不与组件验收或平板交接构建混用。安装前检查两个 APK 的 output-metadata.json 和设备上目标用户的包清单，签名不符时保留已有数据。运行脚本按用例类选择恢复包，禁止在一次调用中混入普通仪器用例。
+
+维护进程恢复须确认测试 APK 包含 `MaintenanceProcessRecoveryTest`。使用 `tools/Run-MaintenanceProcessReview.ps1 -Device <序列号> -IsolatedReview`。准备进程写完检查点后会被刻意终止。只计入新进程的恢复结果，核对原操作、零重复提交和测试文件清理。请勿对日常客户端执行中断测试。
 
 部署定义、Guardian 工作负载与订阅的文件选择器专项使用上述独立包与进程测试源集。单独执行 `tools/Run-Instrumentation.ps1 -Device <序列号> -IsolatedReview -Classes app.relaxkonos.mobile.testing.DescriptorPickerReviewTest -ExpectedTests 3`。需要已解锁设备和本地 DocumentsUI 下载目录。核对随机命名的合成文件经系统选择器保存、重新选择、确认前零提交、确认后仅一次提交、内容逐字节相同。订阅未提供新的来源前恢复按钮须禁用。Guardian 必须回读到停用且无进程的工作负载。下载目录首屏没有测试文件时，按随机标识搜索，仅选择完整同名文件。用例只删除本次创建并核对过内容的文件，并等待宿主 Activity 销毁。测试使用生产界面、存储访问框架和模拟网关，不核验服务端密文认证。
 

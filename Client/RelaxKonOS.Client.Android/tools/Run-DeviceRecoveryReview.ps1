@@ -79,7 +79,7 @@ try {
         if ($remaining.TotalSeconds -le 0) { throw 'Recovery fixture readiness timed out.' }
         $ready = $fixture.StandardOutput.ReadLineAsync().WaitAsync($remaining).GetAwaiter().GetResult()
         if ($null -eq $ready) { throw 'Recovery fixture exited before readiness.' }
-    } while ($DeploymentImageId -and !$ready.StartsWith('READY ', [StringComparison]::Ordinal))
+    } while (!$ready.StartsWith('READY ', [StringComparison]::Ordinal))
     Invoke-RecoveryPicker $ready $test
     $fixture.StandardInput.WriteLine('DONE')
     $tail = $fixture.StandardOutput.ReadToEndAsync()

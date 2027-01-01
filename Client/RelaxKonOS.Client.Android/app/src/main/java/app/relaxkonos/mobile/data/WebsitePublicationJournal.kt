@@ -6,7 +6,7 @@ import java.io.*
 import java.security.MessageDigest
 import java.util.UUID
 
-data class PendingWebsitePublication(val serviceId: String, val account: String, val applicationId: String,
+data class PendingWebsitePublication(val serviceId: String, val userId: String, val workspaceId: String, val applicationId: String,
     val serverId: String, val digest: String, val key: String, val attempted: Boolean = false, val operationId: String? = null)
 
 class FileWebsitePublicationStorage(private val directory: File) : InstallationRequestStorage {
@@ -22,24 +22,24 @@ class FileWebsitePublicationStorage(private val directory: File) : InstallationR
 
 /** Stores identifiers and a request hash; domain, contact details and certificate contents stay out of the journal. */
 class WebsitePublicationJournal(private val storage: InstallationRequestStorage) {
-    @Synchronized fun pending(owner: SessionState.Active) = read().singleOrNull { it.serviceId == owner.serviceId && it.account == owner.userName }
+    @Synchronized fun pending(owner: SessionState.Active) = read().singleOrNull { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId }
     @Synchronized fun begin(owner: SessionState.Active, request: WebsitePublishRequest): PendingWebsitePublication {
         val entries = read()
         val digest = digest(request)
-        val existing = entries.singleOrNull { it.serviceId == owner.serviceId && it.account == owner.userName }
+        val existing = entries.singleOrNull { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId }
         if (existing != null) {
             require(existing.digest == digest && existing.applicationId == request.applicationId && existing.serverId == request.webServerId)
             return existing
         }
         require(entries.size < 100)
-        val entry = PendingWebsitePublication(owner.serviceId, owner.userName, request.applicationId, request.webServerId, digest, UUID.randomUUID().toString())
+        val entry = PendingWebsitePublication(owner.serviceId, owner.userId, owner.workspaceId, request.applicationId, request.webServerId, digest, UUID.randomUUID().toString())
         validate(entry); write(entries + entry)
         return entry
     }
     @Synchronized fun update(entry: PendingWebsitePublication) {
         validate(entry)
         val entries = read()
-        require(entries.any { it.key == entry.key && it.serviceId == entry.serviceId && it.account == entry.account &&
+        require(entries.any { it.key == entry.key && it.serviceId == entry.serviceId && it.userId == entry.userId && it.workspaceId == entry.workspaceId &&
             it.digest == entry.digest && it.applicationId == entry.applicationId && it.serverId == entry.serverId })
         write(entries.map { if (it.key == entry.key) entry else it })
     }
@@ -61,7 +61,7 @@ class WebsitePublicationJournal(private val storage: InstallationRequestStorage)
         return MessageDigest.getInstance("SHA-256").digest(buffer.toByteArray()).joinToString("") { "%02x".format(it) }
     }
     private fun validate(entry: PendingWebsitePublication) {
-        require(listOf(entry.serviceId, entry.account, entry.applicationId, entry.serverId).all { it.isNotBlank() && it.length <= 512 && it.none { c -> c.code < 32 } })
+        require(listOf(entry.serviceId, entry.userId, entry.workspaceId, entry.applicationId, entry.serverId).all { it.isNotBlank() && it.length <= 512 && it.none { c -> c.code < 32 } })
         require(entry.digest.matches(Regex("[0-9a-f]{64}")))
         require(UUID.fromString(entry.key).toString() == entry.key)
         require(entry.operationId == null || entry.attempted && entry.operationId.isNotBlank() && entry.operationId.length <= 512 && entry.operationId.none { it.code < 32 })
@@ -70,12 +70,12 @@ class WebsitePublicationJournal(private val storage: InstallationRequestStorage)
         val bytes = storage.read() ?: return emptyList()
         require(bytes.size <= 256 * 1024)
         return DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-            require(input.readInt() == 0x524B5031)
+            require(input.readInt() == 0x524B5032)
             val count = input.readInt().also { require(it in 0..100) }
-            val entries = List(count) { PendingWebsitePublication(input.readUTF(), input.readUTF(), input.readUTF(), input.readUTF(),
+            val entries = List(count) { PendingWebsitePublication(input.readUTF(), input.readUTF(), input.readUTF(), input.readUTF(), input.readUTF(),
                 input.readUTF(), input.readUTF(), input.readBoolean(), if (input.readBoolean()) input.readUTF() else null).also(::validate) }
             require(input.available() == 0)
-            require(entries.map { it.serviceId to it.account }.distinct().size == entries.size)
+            require(entries.map { Triple(it.serviceId, it.userId, it.workspaceId) }.distinct().size == entries.size)
             require(entries.map { it.key }.distinct().size == entries.size)
             entries
         }
@@ -83,10 +83,10 @@ class WebsitePublicationJournal(private val storage: InstallationRequestStorage)
     private fun write(entries: List<PendingWebsitePublication>) {
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { out ->
-            out.writeInt(0x524B5031); out.writeInt(entries.size)
+            out.writeInt(0x524B5032); out.writeInt(entries.size)
             entries.forEach { entry ->
                 validate(entry)
-                out.writeUTF(entry.serviceId); out.writeUTF(entry.account); out.writeUTF(entry.applicationId); out.writeUTF(entry.serverId)
+                out.writeUTF(entry.serviceId); out.writeUTF(entry.userId); out.writeUTF(entry.workspaceId); out.writeUTF(entry.applicationId); out.writeUTF(entry.serverId)
                 out.writeUTF(entry.digest); out.writeUTF(entry.key); out.writeBoolean(entry.attempted)
                 out.writeBoolean(entry.operationId != null); entry.operationId?.let(out::writeUTF)
             }

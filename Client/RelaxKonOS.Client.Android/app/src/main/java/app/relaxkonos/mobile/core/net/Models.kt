@@ -49,6 +49,7 @@ data class LoginSession(
     val server: ServerDescriptor,
     val tokens: AuthTokens,
     val executionEligibility: ExecutionEligibility = ExecutionEligibility.Available,
+    val userId: String,
     val workspaceId: String,
     val controller: Boolean = false,
 )

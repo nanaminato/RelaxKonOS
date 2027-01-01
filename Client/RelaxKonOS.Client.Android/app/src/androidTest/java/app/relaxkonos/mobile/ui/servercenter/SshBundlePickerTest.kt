@@ -25,7 +25,7 @@ class SshBundlePickerTest {
 
     @Test fun idlePickerStopsAndClosesWhenAccountChanges() {
         val owner = SessionState.Active("test-server", "https://test", "alice", "main", emptySet(),
-            "linux", ExecutionEligibility.Available, workspaceId = "test-workspace")
+            "linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "test-workspace")
         val session = mutableStateOf<SessionState>(owner)
         val memory = UsageMemoryStore(InMemoryUsageMemoryStorage()).capture(owner) {
             session.value as? SessionState.Active
@@ -52,7 +52,7 @@ class SshBundlePickerTest {
         rule.runOnIdle {
             assertFalse(stopped); assertFalse(dismissed)
             session.value = SessionState.Active("test-server", "https://test", "alice", "main", emptySet(),
-                "linux", ExecutionEligibility.Available, workspaceId = "test-workspace")
+                "linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "test-workspace")
         }
         rule.waitForIdle()
         rule.runOnIdle { assertTrue(stopped); assertTrue(dismissed); assertFalse(memory.isCurrent) }

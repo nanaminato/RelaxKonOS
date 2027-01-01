@@ -76,7 +76,7 @@ class HomeFeedbackFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.METRICS, ServerCapabilities.FILES, ServerCapabilities.DOCKER, ServerCapabilities.WEB_SERVER, ServerCapabilities.APPLICATION_DEPLOYMENTS, ServerCapabilities.TUNNELS, ServerCapabilities.PROXY, ServerCapabilities.TERMINAL, ServerCapabilities.CERTIFICATES, ServerCapabilities.FIREWALL, ServerCapabilities.GUARDIAN)),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun performanceSnapshot(serverUrl: String, accessToken: String): ApiResult<PerformanceSnapshot> {
                 reads++
                 pendingRead?.await()

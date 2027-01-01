@@ -6,7 +6,8 @@ param(
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '../.tmp/maintenance-process-review')
 )
 $ErrorActionPreference = 'Stop'
-$package = if ($IsolatedReview) { 'app.relaxkonos.mobile.statelesscheck' } else { 'app.relaxkonos.mobile' }
+if (!$IsolatedReview) { throw 'Process interruption requires -IsolatedReview.' }
+$package = 'app.relaxkonos.mobile.statelesscheck.recovery'
 $fixture = 'no_backup/maintenance-process-review-v1'
 $testClass = 'app.relaxkonos.mobile.testing.MaintenanceProcessRecoveryTest'
 $outputRoot = [IO.Path]::GetFullPath($OutputDirectory)

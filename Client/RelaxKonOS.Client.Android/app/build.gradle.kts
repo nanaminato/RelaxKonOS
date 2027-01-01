@@ -17,7 +17,9 @@ require(!tabletReview || isolatedReview) { "Tablet handoff requires an isolated 
 
 val processReview = providers.gradleProperty("relaxkonProcessReview")
     .map { it.toBooleanStrict() }.getOrElse(false)
-require(!processReview || !componentReview) { "Process recovery review requires the full application runner." }
+require(!processReview || (isolatedReview && !tabletReview && !componentReview)) {
+    "Process recovery requires a dedicated isolated full application runner."
+}
 
 val releaseSigningPropertiesPath = providers.gradleProperty("relaxkonSigningProperties").orNull
 val releaseSigningProperties = releaseSigningPropertiesPath?.let { path ->
@@ -104,7 +106,11 @@ android {
 
     buildTypes {
         debug {
-            if (isolatedReview) applicationIdSuffix = if (tabletReview) ".statelesscheck.tablet" else ".statelesscheck"
+            if (isolatedReview) applicationIdSuffix = when {
+                processReview -> ".statelesscheck.recovery"
+                tabletReview -> ".statelesscheck.tablet"
+                else -> ".statelesscheck"
+            }
         }
         release {
             isMinifyEnabled = false

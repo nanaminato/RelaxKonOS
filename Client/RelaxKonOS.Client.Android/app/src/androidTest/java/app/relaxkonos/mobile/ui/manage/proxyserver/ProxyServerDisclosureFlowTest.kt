@@ -39,7 +39,7 @@ class ProxyServerDisclosureFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.PROXY_SERVER), true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = id))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = id))
             override suspend fun reviewInboundUninstall(serverUrl: String, accessToken: String, target: InboundRemovalTarget) =
                 ApiResult.Success(InboundUninstallReview(target, "uplan-" + "a".repeat(32),
                     java.time.Instant.now().plusSeconds(180), "{}"))

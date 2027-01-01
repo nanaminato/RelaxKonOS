@@ -21,7 +21,7 @@ class ScriptEditorNavigationTest {
     @get:Rule(order = 0) val diagnostics = app.relaxkonos.mobile.testing.ReviewWaitDiagnostics()
     @get:Rule(order = 1) val rule = createComposeRule()
     private val owner = SessionState.Active("https://example.com", "https://example.com", "user", "Workspace",
-        emptySet(), "linux", ExecutionEligibility(true, null, false), workspaceId = "workspace")
+        emptySet(), "linux", ExecutionEligibility(true, null, false), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "workspace")
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
     @Composable private fun Editor(state: ScriptsUiState, onBack: () -> Unit,
         onSubmit: (app.relaxkonos.mobile.core.net.ScriptRequest) -> Unit) {

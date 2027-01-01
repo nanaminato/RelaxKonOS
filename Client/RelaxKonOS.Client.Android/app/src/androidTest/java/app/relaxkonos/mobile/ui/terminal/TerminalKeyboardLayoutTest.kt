@@ -59,7 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Exercises the actual terminal UI under deterministic keyboard and shell inset budgets. */
 class TerminalKeyboardLayoutTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-    private val owner = SessionState.Active("server", "https://host:5090", "nana", "studio", emptySet(), "linux", ExecutionEligibility.Available, workspaceId = "11111111-1111-1111-1111-111111111111")
+    private val owner = SessionState.Active("server", "https://host:5090", "nana", "studio", emptySet(), "linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
     private val state = ServerTerminalState(
         connected = true, sessionId = "first", output = "nana@server:~$ ps\nprompt-visible",
         sessions = listOf("first", "second").map { id -> TerminalSessionSummary().also { it.sessionId = id } },

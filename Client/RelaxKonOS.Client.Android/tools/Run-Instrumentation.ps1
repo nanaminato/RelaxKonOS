@@ -39,10 +39,16 @@ try {
     }
 
     $lines = [System.Collections.Generic.List[string]]::new()
-    $package = if ($IsolatedReview) { 'app.relaxkonos.mobile.statelesscheck' } else { 'app.relaxkonos.mobile' }
-    if (!$IsolatedReview -and $Classes.Contains('app.relaxkonos.mobile.testing.DescriptorPickerReviewTest')) {
-        throw 'Run the document picker in the isolated application.'
+    $targets = $Classes.Split(',')
+    $processTests = @($targets | Where-Object {
+        $_ -cmatch '^app[.]relaxkonos[.]mobile[.]testing[.](DescriptorPickerReviewTest|MaintenanceProcessRecoveryTest)(#|$)'
+    })
+    if ($processTests.Count -gt 0 -and (!$IsolatedReview -or $processTests.Count -ne $targets.Count)) {
+        throw 'Run recovery tests separately in the isolated recovery application.'
     }
+    $package = if ($processTests.Count) { 'app.relaxkonos.mobile.statelesscheck.recovery' }
+        elseif ($IsolatedReview) { 'app.relaxkonos.mobile.statelesscheck' }
+        else { 'app.relaxkonos.mobile' }
     $extras = @()
     if ($RecoveryReview) {
         if (!$IsolatedReview -or $Classes -cnotin @(

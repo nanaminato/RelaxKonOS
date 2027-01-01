@@ -9,7 +9,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 enum class DeploymentControlKind { Rollback, Delete, Start, Stop, Restart, Cancel, Reinstall }
-data class PendingDeploymentControl(val serviceId: String, val account: String, val applicationId: String,
+data class PendingDeploymentControl(val serviceId: String, val userId: String, val workspaceId: String, val applicationId: String,
     val kind: DeploymentControlKind, val argument: String, val key: String)
 
 interface DeploymentControlStorage {
@@ -39,14 +39,14 @@ class FileDeploymentControlStorage(private val directory: File) : DeploymentCont
 /** Only references and exact request keys; unreadable storage fails closed, never inventing a new key. */
 class DeploymentControlJournal(private val storage: DeploymentControlStorage) {
     @Synchronized fun pending(owner: SessionState.Active): List<PendingDeploymentControl> =
-        entries().filter { it.serviceId == owner.serviceId && it.account == owner.userName }
+        entries().filter { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId }
     @Synchronized fun pending(owner: SessionState.Active, applicationId: String): PendingDeploymentControl? =
         pending(owner).singleOrNull { it.applicationId == applicationId }
 
     @Synchronized fun begin(request: PendingDeploymentControl) {
         validate(request)
         val entries = entries()
-        check(entries.none { it.serviceId == request.serviceId && it.account == request.account && it.applicationId == request.applicationId })
+        check(entries.none { it.serviceId == request.serviceId && it.userId == request.userId && it.workspaceId == request.workspaceId && it.applicationId == request.applicationId })
         check(entries.size < 100) // Unresolved requests must never be evicted to make room.
         write(entries + request)
     }
@@ -57,19 +57,20 @@ class DeploymentControlJournal(private val storage: DeploymentControlStorage) {
         val bytes = storage.read() ?: return emptyList()
         require(bytes.size <= 262_144)
         val root = JSONObject(Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes)).toString())
-        require(root.getInt("version") == 1)
+        require(root.getInt("version") == 2)
         val array = root.getJSONArray("requests")
         require(array.length() <= 100)
         val result = (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
-            PendingDeploymentControl(item.getString("serviceId"), item.getString("account"), item.getString("applicationId"),
+            PendingDeploymentControl(item.getString("serviceId"), item.getString("userId"), item.getString("workspaceId"), item.getString("applicationId"),
                 DeploymentControlKind.valueOf(item.getString("kind")), item.getString("argument"), item.getString("key")).also(::validate)
         }
-        require(result.distinctBy { Triple(it.serviceId, it.account, it.applicationId) }.size == result.size)
+        require(result.distinctBy { listOf(it.serviceId, it.userId, it.workspaceId, it.applicationId) }.size == result.size)
         return result
     }
     private fun validate(request: PendingDeploymentControl) {
-        require(request.serviceId.length in 1..128 && request.account.length in 1..256 && request.applicationId.length in 1..128 &&
+        require(request.serviceId.length in 1..128 && request.userId.isNotBlank() && request.userId.length <= 128 &&
+            request.workspaceId.isNotBlank() && request.workspaceId.length <= 128 && request.applicationId.length in 1..128 &&
             request.argument.length <= 128 && request.key.length in 1..128 && request.key.all { it.code in 33..126 })
         require(when (request.kind) {
             DeploymentControlKind.Rollback, DeploymentControlKind.Cancel, DeploymentControlKind.Reinstall -> request.argument.isNotBlank()
@@ -79,9 +80,9 @@ class DeploymentControlJournal(private val storage: DeploymentControlStorage) {
     }
     private fun write(entries: List<PendingDeploymentControl>) {
         val array = JSONArray()
-        entries.forEach { array.put(JSONObject().put("serviceId", it.serviceId).put("account", it.account)
+        entries.forEach { array.put(JSONObject().put("serviceId", it.serviceId).put("userId", it.userId).put("workspaceId", it.workspaceId)
             .put("applicationId", it.applicationId).put("kind", it.kind.name).put("argument", it.argument).put("key", it.key)) }
-        val bytes = JSONObject().put("version", 1).put("requests", array).toString().toByteArray(Charsets.UTF_8)
+        val bytes = JSONObject().put("version", 2).put("requests", array).toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= 262_144)
         storage.write(bytes)
     }

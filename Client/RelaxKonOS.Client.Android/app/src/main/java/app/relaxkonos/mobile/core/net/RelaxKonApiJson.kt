@@ -25,6 +25,13 @@ internal fun parseAuthTokens(response: JSONObject): AuthTokens {
     )
 }
 
+private fun JSONObject.identity(): String {
+    val value = getString("id")
+    val id = java.util.UUID.fromString(value)
+    require(id != java.util.UUID(0, 0) && id.toString().equals(value, ignoreCase = true))
+    return id.toString()
+}
+
 internal fun parseLogin(payload: String): ApiResult<LoginSession> = runCatching {
     val json = JSONObject(payload)
     val server = json.getJSONObject("server")
@@ -33,11 +40,11 @@ internal fun parseLogin(payload: String): ApiResult<LoginSession> = runCatching 
     // open, and a missing one is a contract break rather than "assume usable".
     val eligibility = json.getJSONObject("executionEligibility")
     LoginSession(
-        // `UserDto` names the field `username`; reading `name` left the account blank on the home page.
+        userId = json.getJSONObject("user").identity(),
         userName = json.getJSONObject("user").optString("username"),
         workspaceName = json.getJSONObject("workspace").getString("name"),
         controller = json.getString("assignedRole").let { require(it in setOf("controller", "observer")); it == "controller" },
-        workspaceId = json.getJSONObject("workspace").getString("id").also { require(java.util.UUID.fromString(it).toString().equals(it, ignoreCase = true)) },
+        workspaceId = json.getJSONObject("workspace").identity(),
         server = ServerDescriptor(
             platform = server.optString("platform"),
             capabilities = (0 until capabilities.length()).map { capabilities.getString(it) }.toSet(),

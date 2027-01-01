@@ -38,6 +38,7 @@ sealed interface SessionState {
          */
         val executionEligibility: ExecutionEligibility,
         val privilegedOperations: Boolean = false,
+        val userId: String,
         val workspaceId: String,
         /** Distinguishes new logins even when StateFlow conflates their intermediate Authenticating state. */
         val sessionInstanceId: String = java.util.UUID.randomUUID().toString(),
@@ -291,6 +292,7 @@ class AuthSession(
             effectiveBaseUrl = connection.effectiveBaseUrl,
             userName = session.userName,
             workspaceName = session.workspaceName,
+            userId = session.userId,
             workspaceId = session.workspaceId,
             capabilities = session.server.capabilities,
             serverPlatform = session.server.platform,

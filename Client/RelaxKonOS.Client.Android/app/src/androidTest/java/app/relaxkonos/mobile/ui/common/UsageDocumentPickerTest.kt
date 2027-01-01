@@ -20,7 +20,7 @@ import java.util.UUID
 
 @RunWith(AndroidJUnit4::class)
 class UsageDocumentPickerTest {
-    private fun owner() = SessionState.Active("test-server", "https://test", "alice", "main", emptySet(), "linux", ExecutionEligibility.Available, workspaceId = "test-workspace")
+    private fun owner() = SessionState.Active("test-server", "https://test", "alice", "main", emptySet(), "linux", ExecutionEligibility.Available, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "test-workspace")
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test fun selectionRestoresHintAndCancellationKeepsIt() {

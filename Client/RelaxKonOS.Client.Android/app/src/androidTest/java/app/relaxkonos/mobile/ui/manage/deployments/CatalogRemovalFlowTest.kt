@@ -38,7 +38,7 @@ class CatalogRemovalFlowTest {
         val gateway = object : RelaxKonGateway by application.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("test", "test", ServerDescriptor("linux", setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS)),
-                    AuthTokens("test", "test", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
+                    AuthTokens("test", "test", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
             override suspend fun deploymentApplications(serverUrl: String, accessToken: String) =
                 ApiResult.Success(if (writes == 0) listOf(app) else emptyList())
             override suspend fun deploymentTemplates(serverUrl: String, accessToken: String) =

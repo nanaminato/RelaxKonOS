@@ -409,7 +409,7 @@ class DeploymentBrowserTest {
         signIn(); reads()
         val owner = session.state.value as SessionState.Active
         val journal = DeploymentControlJournal(MemoryDeploymentControlStorage())
-        val pending = PendingDeploymentControl(owner.serviceId, owner.userName, "removed-app", DeploymentControlKind.Delete, "2026-10-01T00:00:00.1234567Z", "original-key")
+        val pending = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, "removed-app", DeploymentControlKind.Delete, "2026-10-01T00:00:00.1234567Z", "original-key")
         journal.begin(pending)
         gateway.onDeploymentApplications = { _, _ -> ApiResult.Success(emptyList()) }
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Problem(404, "missing", null) }

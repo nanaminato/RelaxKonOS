@@ -125,7 +125,7 @@ class DescriptorPickerReviewTest {
         val gateway = object : RelaxKonGateway by container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS), true),
-                    AuthTokens("test-access", "test-refresh", null, null), controller = true, workspaceId = UUID.randomUUID().toString()))
+                    AuthTokens("test-access", "test-refresh", null, null), controller = true, userId = "22222222-2222-2222-2222-222222222222", workspaceId = UUID.randomUUID().toString()))
             override suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String): ApiResult<DeploymentDescriptor> {
                 assertEquals(applicationId, id)
                 if (review == null) return ApiResult.Success(DeploymentDescriptor.read(bytes))
@@ -178,12 +178,12 @@ class DescriptorPickerReviewTest {
     }
     private fun signedIn(controller: Boolean) = ApiResult.Success(LoginSession("review", "review",
         ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
-        AuthTokens("test-access", "test-refresh", null, null), controller = controller, workspaceId = UUID.randomUUID().toString()))
+        AuthTokens("test-access", "test-refresh", null, null), controller = controller, userId = "22222222-2222-2222-2222-222222222222", workspaceId = UUID.randomUUID().toString()))
 
     private fun reviewRoute(): List<String>? {
         val name = InstrumentationRegistry.getArguments().getString("recoveryInput") ?: return null
         require(name.matches(Regex("review-[a-f0-9]{32}")))
-        require(instrumentation.targetContext.packageName == "app.relaxkonos.mobile.statelesscheck")
+        require(instrumentation.targetContext.packageName == "app.relaxkonos.mobile.statelesscheck.recovery")
         val input = java.io.File(instrumentation.targetContext.noBackupFilesDir, name)
         val route = try { input.readText().trim() } finally { check(input.delete()) }
         return route.split(',').also {
@@ -355,7 +355,7 @@ class DescriptorPickerReviewTest {
 
     private fun exercise(fileName: String, restores: AtomicInteger, saveLabel: Int, restoreLabel: Int,
         afterSaving: () -> Unit = {}, beforeConfirm: () -> Unit = {}) {
-        require(instrumentation.targetContext.packageName == "app.relaxkonos.mobile.statelesscheck")
+        require(instrumentation.targetContext.packageName == "app.relaxkonos.mobile.statelesscheck.recovery")
         fun label(key: Int) = instrumentation.targetContext.getString(key)
         rule.onNodeWithText(label(saveLabel)).performClick()
         picker { root ->

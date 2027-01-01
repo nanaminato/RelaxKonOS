@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.websites
 
+import app.relaxkonos.mobile.testing.finishReviewHost
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -102,7 +103,7 @@ class NginxTaskFlowTest {
         rule.runOnIdle { assertEquals(listOf(WebServerAction.Restart), submitted) }
     }
 
-    @After fun cleanup() { rule.runOnUiThread { store.clear() } }
+    @After fun cleanup() = rule.activityRule.scenario.finishReviewHost(store)
     private val latestSite = WebServerSite("portal", "east", "Latest portal",
         listOf(WebServerBinding("example.org", 80)), emptyList(), null, false, null,
         "2026-01-02T00:00:00Z", "/srv/www", false, false, false, null, null)
@@ -112,7 +113,7 @@ class NginxTaskFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.WEB_SERVER), true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun webServerPublications(serverUrl: String, accessToken: String, instanceId: String) =
                 ApiResult.Success(NginxPublicationRecords(listOf(latestSite,
                     latestSite.copy(id = "other", bindings = listOf(WebServerBinding("other.example.org", 443)))), "a".repeat(64), null))

@@ -45,7 +45,7 @@ class DeploymentSubmissionFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS)),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun deploymentTemplates(serverUrl: String, accessToken: String): ApiResult<List<DeploymentTemplate>> = ApiResult.Success(emptyList())
             override suspend fun applicationCatalog(serverUrl: String, accessToken: String): ApiResult<List<CatalogTemplate>> = ApiResult.Success(emptyList())
             override suspend fun deploymentApplications(serverUrl: String, accessToken: String) = ApiResult.Success(listedApplications)
@@ -133,7 +133,7 @@ class DeploymentSubmissionFlowTest {
     @Test fun atomicRequestJournalRestoresExactReferenceOnAndroidFilesystem() {
         show()
         val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "deployment-control-review-${UUID.randomUUID()}")
-        val request = PendingDeploymentControl(owner.serviceId, owner.userName, first.id, DeploymentControlKind.Rollback, older.id, "synthetic-original-key")
+        val request = PendingDeploymentControl(owner.serviceId, owner.userId, owner.workspaceId, first.id, DeploymentControlKind.Rollback, older.id, "synthetic-original-key")
         try {
             DeploymentControlJournal(FileDeploymentControlStorage(directory)).begin(request)
             val restored = DeploymentControlJournal(FileDeploymentControlStorage(directory))

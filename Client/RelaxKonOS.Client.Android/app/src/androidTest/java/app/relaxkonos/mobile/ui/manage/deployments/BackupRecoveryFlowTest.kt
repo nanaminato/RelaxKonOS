@@ -50,7 +50,7 @@ class BackupRecoveryFlowTest {
         val base = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.BACKUP_RECOVERY, ServerCapabilities.APPLICATION_DEPLOYMENTS), privilegedOperations = true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111", controller = true))
             override suspend fun reviewBackupUninstall(serverUrl: String, accessToken: String, application: String, id: String) =
                 ApiResult.Success(BackupRemovalReview("uplan-" + (if (id == manifest.backupId) "7" else "8").repeat(32), id, application,
                     "2026-12-01T00:00:00Z", 128, java.time.Instant.now().plusSeconds(115).toString(), "private-review"))

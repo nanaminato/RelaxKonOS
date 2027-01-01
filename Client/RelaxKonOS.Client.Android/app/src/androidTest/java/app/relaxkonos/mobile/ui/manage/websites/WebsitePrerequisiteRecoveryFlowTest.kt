@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.websites
 
+import app.relaxkonos.mobile.testing.finishReviewHost
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.ViewModelStore
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +35,7 @@ class WebsitePrerequisiteRecoveryFlowTest {
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.WEB_SERVER, ServerCapabilities.APPLICATION_DEPLOYMENTS), true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun webServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> {
                 reads++; failure?.let { throw it }
                 return ApiResult.Success(emptyList())
@@ -60,7 +61,7 @@ class WebsitePrerequisiteRecoveryFlowTest {
         rule.waitUntil(5_000) { !model.state.loading && model.state.servers is ApiResult.Success }
         rule.onNodeWithText(text(R.string.websites_publish_no_eligible_server)).assertIsDisplayed()
     }
-    @After fun cleanup() { rule.runOnUiThread { store.clear() } }
+    @After fun cleanup() = rule.activityRule.scenario.finishReviewHost(store)
     private fun verifyRecovery(exception: Exception) {
         show()
         rule.runOnIdle { failure = exception }
