@@ -24,19 +24,31 @@ PASS idle local deployment grant replacement withdraws the tail once without any
 PASS: The deployment wizard clears the tail and rejects queued callbacks after withdrawal.
 PASS: A missing operation clears the live tail without a hub withdrawal and rejects late output.
 PASS deployment observation target checks complete.
-914168092045f3a6c32a1fda7aef4201e2408179843a4ac10361577c1eda208b  artifacts/logs-1051-joint-build.log
-25 个警告
+8feea8a1cc4af840bbaa50284d44756e64f2540f82ea212d044202059d60336f  artifacts/logs-1051-joint-build.log
+35 个警告
 0 个错误
-fb0e624990c537fb6c20c59454641a2283b617ba989751d04e7f3356f6bde703  artifacts/logs-1051-joint.log
-254 PASS lines
+11d5955c55661f8401cb4cd813352913d9e9a229a35000f213b7dd3fb9b49c6f  artifacts/logs-1051-joint.log
+255 PASS lines
+PASS deployment withdrawal timeout retries only withdrawal after scope restoration and preserves a replacement.
 PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
 PASS idle deployment tail withdrawn once with the subscribed operation ID before any new output.
 PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.
-4bf13dd5104a10163f47053aaea84d2e541839a34d40cae1efd1bd84fddc96c4  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
-57f901dc9a8d91a9868fcd312aeb4926942d596f4a5d699412431c6372dd8e92  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+fa4b17d82bbebcb9faa64f94e6bb3f149683c46fdce58545e8cad7198bdda68e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+b067203ee8d4df7c5ffcb9290705f75c1da1b33235514a43b3d4a06a36f11934  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
 0397c2a07ef0a71cfca9d329602b0b7d268b6cf3ab6dacc4f804a55cef4337bf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
 f25cf57c48c93bb7c6d46fa2687534daa847fadc579005cfb5abcbaa1cf374b8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
 f2f0d6cac7b9e90088dfbe80d44ffc90c2417c719f0d8a274068b2b3c6041a5c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
 d1e177d8780cdbe1653b14e65891107c2bb257f975f4ed3b11ab220a1f6c4b69  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ApplicationDeployments.dll
 b48c5fe00634f3b0ccc027b2cb9711abe2d28526b9294959f6fd72850665944d  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.SDK.dll
 0397c2a07ef0a71cfca9d329602b0b7d268b6cf3ab6dacc4f804a55cef4337bf  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+
+WindowsUser | 2027-01-01 23:08 +08:00 | personal installation 0.2.4 | existing process, no restart
+RelaxKonOS.Server.exe ProductVersion 1.0.0+ab7ddf912e2d4d461658f2fba7db8c3b3d3a82de
+Get-Process RelaxKonOS.Server | Select-Object ProductVersion,StartTime
+Get-NetTCPConnection -State Listen -OwningProcess (Get-Process RelaxKonOS.Server).Id
+Loopback http://127.0.0.1:5000, curl.exe --noproxy * --max-time 4 -o NUL -w %{http_code} -X METHOD URL, no credentials
+GET /healthz 200
+GET /ready 200
+GET /api/v1.0/application-deployments/catalog 401
+POST /hubs/application-deployment-logs/negotiate?negotiateVersion=1 401
+Baseline only. Old installed binary does not verify new withdrawal behavior.
