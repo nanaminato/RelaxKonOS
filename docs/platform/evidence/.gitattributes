@@ -1467,3 +1467,4 @@ smb-819-checks.txt -text whitespace=cr-at-eol
 smb-819-live.txt -text whitespace=cr-at-eol
 smb-820-windows.txt -text whitespace=cr-at-eol
 smb-820-linux.txt -text whitespace=cr-at-eol
+smb-821-system.txt -text whitespace=cr-at-eol
