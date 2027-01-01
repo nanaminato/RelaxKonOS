@@ -42,6 +42,8 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
         content = response.read(4194304)
         if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
+        if path.startswith(("/api/v1.0/git/worktrees/", "/api/v1.0/git/credential-accounts", "/api/v1.0/git/engine/status")) and 200 <= response.status < 300:
+            assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
         if ("/uninstall/" in path or "/browser/history/removal/" in path or
                 "/git/builds/" in path and "/removal/" in path) and 200 <= response.status < 300:
             assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
@@ -472,8 +474,11 @@ for path, body in (
 ):
     refusal = json.loads(api(path, "GET" if body is None else "POST", body, expected=403))
     assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
-api(native + "/discover", "POST", {}, expected=405)
-print("PASS LinuxUser retired discovery POST rejected and host mode refused eight Nginx observation, certificate and receipt requests", flush=True)
+# The User Mode guard precedes method matching. Only the enabled module route
+# checks can prove removal of the discovery handler.
+refusal = json.loads(api(native + "/discover", "POST", {}, expected=403))
+assert refusal["type"] == "https://relaxkonos.app/problems/privileged-feature-unavailable"
+print("PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests", flush=True)
 
 draft = str(uuid.uuid4())
 for route, method, payload in (
@@ -764,6 +769,16 @@ if restoring:
 
     first_token = token
     first_route = "git/worktrees/" + fresh["worktreeRef"]
+    api("git/repositories", expected=404)
+    api("git/worktrees/" + str(uuid.uuid4()) + "/status", expected=404)
+    assert api("git/engine/status")["isAvailable"]
+    assert api("git/credential-accounts") == []
+    revision = api(first_route + "/status")["workspaceRevision"]
+    tag = "scope-" + uuid.uuid4().hex
+    assert api(first_route + "/tags?expectedRevision=" + revision, "POST", dict(name=tag))["success"]
+    assert subprocess.check_output(["git", "-C", str(folder), "rev-parse", "--verify", "refs/tags/" + tag]).strip()
+    assert sum(tag in entry["command"] for entry in api(first_route + "/console")) == 1
+    print("PASS installed Git tag, native ref, uncached console and rejection of legacy registration and ID", flush=True)
     check_control(404)
     token = None
     second = authenticate("Acceptance-Second")
@@ -775,6 +790,9 @@ if restoring:
     peer = api("git/worktrees/resolve", "POST", {"path": str(folder)})["worktree"]
     peer_route = "git/worktrees/" + peer["worktreeRef"]
     assert peer_route != first_route and api(peer_route)["rootPath"] == str(folder)
+    assert not any(tag in entry["command"] for entry in api(peer_route + "/console"))
+    assert any(row["name"] == tag for row in api(peer_route + "/tags"))
+    print("PASS second login observes the native tag without inheriting command history", flush=True)
     browser_path = r"Workspace\Browser"
     browser_values = registry + "?" + urllib.parse.urlencode(dict(scope="workspace", path=browser_path))
     def history_field():

@@ -7,6 +7,8 @@ namespace RelaxKonOS.ServerModule.Git.Contracts;
 /// <summary>Validated host target passed across a module lease. Never a request-body contract.</summary>
 public sealed record GitWorktreeTarget(Guid SubjectId, string Root, string RootId, string AdminId, string CommonId);
 
+public sealed record GitConsoleScope(string Id);
+
 public sealed record GitCredentialSetting(string Key, string ValueJson);
 
 /// <summary>Short Host-owned credential edit; acquired only during a leased module call.</summary>
@@ -30,6 +32,7 @@ public interface IGitRepositoryHost
 {
     bool UsesHelper { get; }
     Guid? CurrentUserId { get; }
+    GitConsoleScope? ConsoleScope { get; }
     string UserHomeDirectory { get; }
     bool IsPathWithin(string root, string candidate);
     Task<GitDirectoryPage> SearchDirectoryAsync(string path, string expected, int? offset, CancellationToken ct);

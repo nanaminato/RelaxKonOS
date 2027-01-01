@@ -22,7 +22,9 @@ public static class GitWorkspaceEndpoints
 
     public static void MapGitWorkspaceEndpoints(this IEndpointRouteBuilder app)
     {
-        var reads = app.MapWorktreeReads();
+        var reads = app.MapGitScope();
+        var writes = app.MapWorktreeWrites();
+        var management = app.MapWorktreeWrites(manage: true);
         reads.MapGet(GitApiRoutes.Graph, async (string id, [FromServices] GitWorktreeResolver resolver, string? reference, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
@@ -49,7 +51,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.CreateTag, async (string id, [FromServices] GitWorktreeResolver resolver, GitTagCreateRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapPost(GitApiRoutes.CreateTag, async (string id, [FromServices] GitWorktreeResolver resolver, GitTagCreateRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -58,7 +60,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.Rebase, async (string id, [FromServices] GitWorktreeResolver resolver, GitReferenceRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapPost(GitApiRoutes.Rebase, async (string id, [FromServices] GitWorktreeResolver resolver, GitReferenceRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -67,7 +69,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.CherryPick, async (string id, [FromServices] GitWorktreeResolver resolver, GitReferenceRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapPost(GitApiRoutes.CherryPick, async (string id, [FromServices] GitWorktreeResolver resolver, GitReferenceRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -85,7 +87,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.Stash, async (string id, [FromServices] GitWorktreeResolver resolver, GitStashRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapPost(GitApiRoutes.Stash, async (string id, [FromServices] GitWorktreeResolver resolver, GitStashRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -103,7 +105,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.CreateWorktree, async (string id, [FromServices] GitWorktreeResolver resolver, GitWorktreeCreateRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        management.MapPost(GitApiRoutes.CreateWorktree, async (string id, [FromServices] GitWorktreeResolver resolver, GitWorktreeCreateRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -113,7 +115,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.RemoveWorktree, async (string id, [FromServices] GitWorktreeResolver resolver, GitWorktreeRemoveRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        management.MapPost(GitApiRoutes.RemoveWorktree, async (string id, [FromServices] GitWorktreeResolver resolver, GitWorktreeRemoveRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -132,7 +134,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.ApplyPatch, async (string id, [FromServices] GitWorktreeResolver resolver, GitPatchApplyRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapPost(GitApiRoutes.ApplyPatch, async (string id, [FromServices] GitWorktreeResolver resolver, GitPatchApplyRequest request, string? expectedRevision, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -141,7 +143,7 @@ public static class GitWorkspaceEndpoints
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }
             catch (InvalidOperationException ex) { return Results.Problem(statusCode: 409, title: "Git operation failed", type: "https://relaxkonos.app/problems/git-workspace-failed", detail: ex.Message); }
         }).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.Clone, async (GitCloneRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        management.MapPost(GitApiRoutes.Clone, async (GitCloneRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             try { return Results.Ok(await service.CloneAsync(request, UserId(principal), ct)); }
             catch (ArgumentException ex) { return Results.Problem(statusCode: 400, title: "Invalid Git request", type: "https://relaxkonos.app/problems/git-workspace-invalid", detail: ex.Message); }

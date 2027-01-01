@@ -9,9 +9,10 @@ internal static class GitFavoriteEndpoints
 {
     internal static void MapGitFavorites(this IEndpointRouteBuilder app)
     {
-        app.MapWorktreeReads().MapGet(GitApiRoutes.Favorites, ListAsync).RequireAuthorization().WithTags("Git");
-        app.MapPost(GitApiRoutes.Favorites, AddAsync).RequireAuthorization().WithTags("Git");
-        app.MapDelete(GitApiRoutes.Favorite, RemoveAsync).RequireAuthorization().WithTags("Git");
+        var scoped = app.MapGitScope();
+        scoped.MapGet(GitApiRoutes.Favorites, ListAsync).RequireAuthorization().WithTags("Git");
+        scoped.MapPost(GitApiRoutes.Favorites, AddAsync).RequireAuthorization().WithTags("Git");
+        scoped.MapDelete(GitApiRoutes.Favorite, RemoveAsync).RequireAuthorization().WithTags("Git");
     }
 
     internal static async Task<IResult> ListAsync(ClaimsPrincipal principal, [FromServices] GitWorktreeAuthorization auth,

@@ -14,8 +14,7 @@ using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.Server.UserExecution;
 
-var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N")));
-Directory.CreateDirectory(root);
+var root = Directory.CreateTempSubdirectory("rk-git-workspace-").FullName;
 var git = new HostGitCli().ResolveGitPath() ?? throw new Exception("Git is required.");
 var factory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={Path.Combine(root, "git.sqlite")};Pooling=False").Options);
 await using (var db = factory.CreateDbContext())
@@ -30,6 +29,8 @@ var service = new LocalGitRepositoryService(new(() => new HostGitCredentialStore
             new HostGitRepositoryAccess(scopes.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new UserMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
 var user = Guid.NewGuid();
 http.HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", user.ToString())], "test")) };
+var consoleScope = new GitConsoleScope(Guid.NewGuid().ToString());
+http.HttpContext.Features.Set(consoleScope);
 var count = 0;
 void Check(bool result, string message) { if (!result) throw new Exception(message); Console.WriteLine($"PASS GIT WORKSPACE {++count}: {message}"); }
 async Task<string> Run(string dir, params string[] args)
@@ -319,6 +320,14 @@ await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceR
 var safe = await service.GetConsoleAsync(id, user);
 Check(safe.Any(item => item.Command.Contains("https://example.invalid/repo")) && safe.All(item => !(item.Command + item.Output + item.Error).Contains("trace-secret") && !(item.Command + item.Output + item.Error).Contains("private-token")), "Console removes URL passwords and query tokens from real command records");
 Check((await service.GetConsoleAsync(await GitRegistrationChecks.BindAsync(service, clonePath, user), user)).Any(item => item.Command.StartsWith("git clone --")), "Successful clone transcript follows the native destination");
+http.HttpContext.Features.Set(new GitConsoleScope(Guid.NewGuid().ToString()));
+Check((await service.GetConsoleAsync(graphId, user)).Count == 0, "Console isolates different observation scopes for the same account");
+http.HttpContext.Features.Set(consoleScope);
+Directory.Move(Path.Combine(graphPath, ".git"), graphPath + "-old-admin");
+await Run(graphPath, "init");
+var replacement = await GitRegistrationChecks.BindAsync(service, graphPath, user);
+Check((await service.GetConsoleAsync(replacement, user)).Count == 0 && (await service.GetConsoleAsync(graphId, user)).Count == 0,
+    "Console rejects prior history after same-root admin replacement, including a stale target");
 await GitRegistrationChecks.RunAsync(root);
 Console.WriteLine($"Git workspace integration checks passed: {count}. Temporary repositories: {root}");
 

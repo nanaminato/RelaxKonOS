@@ -45,7 +45,9 @@ internal static class ModuleBaselineWorkload
         builder.Services.AddSingleton<IServerModeResolver, UserMode>();
         builder.Services.AddSingleton(new UserExecutionBackendSelection(UserExecutionBackend.Helper));
         builder.Services.AddSingleton(DispatchProxy.Create<IUserExecutionTransport, RejectTransport>());
-        builder.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", owner.ToString())], "fixture")) } });
+        var request = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", owner.ToString())], "fixture")) };
+        request.Features.Set(new GitConsoleScope(Guid.NewGuid().ToString()));
+        builder.Services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = request });
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite");
         var factory = new GitModuleRuntimeFactory();
         var ids = new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.GitId, RelaxKonOS.Server.Startup.ServerModules.TerminalId };

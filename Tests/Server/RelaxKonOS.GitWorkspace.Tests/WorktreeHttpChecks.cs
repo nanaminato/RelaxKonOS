@@ -31,13 +31,13 @@ internal static class WorktreeHttpChecks
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddAuthorization(o =>
         {
-            o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireAuthenticatedUser());
+            o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireClaim("write"));
             o.AddPolicy(FileAuthorizationPolicies.Manage, p => p.RequireAuthenticatedUser());
         });
         builder.Services.AddSingleton(host);
         builder.Services.AddSingleton(new GitWorktreeSearch(TimeProvider.System));
-        var instrumented = DispatchProxy.Create<IGitRepositoryService, GitReadProbe>();
-        var probe = (GitReadProbe)instrumented;
+        var instrumented = DispatchProxy.Create<IGitRepositoryService, GitOperationProbe>();
+        var probe = (GitOperationProbe)instrumented;
         probe.Service = git;
         builder.Services.AddSingleton(instrumented);
         builder.Services.AddSingleton(resolver);
@@ -59,6 +59,7 @@ internal static class WorktreeHttpChecks
         var list = new Claim("list", "true");
         var identity = (ClaimsIdentity)principal.Identity!;
         identity.AddClaim(list);
+        identity.AddClaim(new Claim("write", "true"));
         async Task<GitDiscoveryPage> DiscoverAsync(GitDiscoverRequest query, int status = 200)
         {
             using var response = await client.PostAsJsonAsync(GitApiRoutes.DiscoverWorktrees, query, json);
@@ -170,7 +171,7 @@ internal static class WorktreeHttpChecks
         {
             var previous = identity.FindFirst(claim)!;
             var completed = false;
-            probe.AfterRead = () =>
+            probe.AfterOperation = () =>
             {
                 completed = true;
                 identity.RemoveClaim(previous);
@@ -185,7 +186,7 @@ internal static class WorktreeHttpChecks
             }
             finally
             {
-                probe.AfterRead = null;
+                probe.AfterOperation = null;
                 if (completed)
                 {
                     if (identity.FindFirst(claim) is { } replacement) identity.RemoveClaim(replacement);
@@ -196,10 +197,39 @@ internal static class WorktreeHttpChecks
             check(restored.IsSuccessStatusCode && restored.Headers.CacheControl?.NoStore == true,
                 $"HTTP {name} recovers under original scope without caching");
         }
+        await CheckReadBoundaryAsync("engine", () => client.GetAsync(GitApiRoutes.EngineStatus), "read");
+        using var savedAccount = await client.PutAsJsonAsync(GitApiRoutes.CredentialAccounts,
+            new GitCredentialAccountRequest("example.invalid", "fixture", Guid.NewGuid().ToString("N")), json);
+        savedAccount.EnsureSuccessStatusCode();
+        var account = (await savedAccount.Content.ReadFromJsonAsync<GitCredentialAccountDto>(json))!;
+        await CheckReadBoundaryAsync("credential accounts", () => client.GetAsync(GitApiRoutes.CredentialAccounts), "workspace_id");
+        using var removedAccount = await client.DeleteAsync(GitApiRoutes.CredentialAccount.Replace("{accountId}", Uri.EscapeDataString(account.Id)));
+        check(savedAccount.Headers.CacheControl?.NoStore == true && removedAccount.Headers.CacheControl?.NoStore == true
+            && removedAccount.StatusCode == HttpStatusCode.NoContent &&
+            (await client.GetFromJsonAsync<GitCredentialAccountDto[]>(GitApiRoutes.CredentialAccounts, json))!.Length == 0,
+            "HTTP account write and deletion are uncached and remove only the test account");
         await CheckReadBoundaryAsync("status", () => client.GetAsync(Route(GitApiRoutes.Status)), "workspace_id");
         await CheckReadBoundaryAsync("tags", () => client.GetAsync(Route(GitApiRoutes.ListTags)), "read");
         await CheckReadBoundaryAsync("export", () => client.PostAsJsonAsync(Route(GitApiRoutes.ExportPatch),
             new GitPatchRequest(), json), "workspace_id");
+        var admin = Path.Combine(root, ".git");
+        var displaced = root + "-original-admin";
+        probe.AfterOperation = () => Directory.Move(admin, displaced);
+        try
+        {
+            using var replaced = await client.GetAsync(Route(GitApiRoutes.Status));
+            check(Directory.Exists(displaced) && replaced.StatusCode == HttpStatusCode.NotFound &&
+                (await replaced.Content.ReadAsByteArrayAsync()).Length == 0,
+                "HTTP native status withheld when admin directory disappears before response");
+        }
+        finally
+        {
+            probe.AfterOperation = null;
+            if (Directory.Exists(displaced)) Directory.Move(displaced, admin);
+        }
+        check((await client.GetAsync(Route(GitApiRoutes.Status))).StatusCode == HttpStatusCode.NotFound,
+            "HTTP restored directory cannot revive an invalidated reference");
+        tree = (await InspectAsync(sub)).Worktree!;
         var temporaryIdentity = identity.Clone();
         temporaryIdentity.RemoveClaim(temporaryIdentity.FindFirst("sid")!);
         temporaryIdentity.AddClaim(new Claim("sid", otherSession.ToString()));
@@ -211,7 +241,7 @@ internal static class WorktreeHttpChecks
             var other = (await opened.Content.ReadFromJsonAsync<GitResolveResult>(json))!.Worktree!;
             var otherStatus = GitApiRoutes.Status.Replace("{id}", other.WorktreeRef);
             var reads = 0;
-            probe.AfterRead = () => { reads++; expireCurrent(activePrincipal); };
+            probe.AfterOperation = () => { reads++; expireCurrent(activePrincipal); };
             using var denied = await client.GetAsync(otherStatus);
             using var retry = await client.GetAsync(otherStatus);
             check(reads == 1 && denied.StatusCode == HttpStatusCode.Forbidden &&
@@ -220,7 +250,7 @@ internal static class WorktreeHttpChecks
         }
         finally
         {
-            probe.AfterRead = null;
+            probe.AfterOperation = null;
             activePrincipal = principal;
         }
         using var survivor = await client.GetAsync(Route(GitApiRoutes.Status));
@@ -285,6 +315,21 @@ internal static class WorktreeHttpChecks
         var status = await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json);
         check((await stage.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
             && status!.Staged.Any(x => x.Path == "http-file.txt"), "HTTP stages and reads through the original reference after unfavoriting");
+        var console = (await client.GetFromJsonAsync<GitConsoleEntryDto[]>(Route(GitApiRoutes.Console), json))!;
+        check(console.Any(x => x.Command.Contains("http-file.txt", StringComparison.Ordinal)),
+            "HTTP console receives native stage output from the current scope");
+        var otherWorkspace = identity.Clone();
+        otherWorkspace.RemoveClaim(otherWorkspace.FindFirst("workspace_id")!);
+        otherWorkspace.AddClaim(new Claim("workspace_id", Guid.NewGuid().ToString()));
+        activePrincipal = new ClaimsPrincipal(otherWorkspace);
+        try
+        {
+            var independent = (await InspectAsync(root)).Worktree!;
+            var isolated = GitApiRoutes.Console.Replace("{id}", independent.WorktreeRef);
+            check((await client.GetFromJsonAsync<GitConsoleEntryDto[]>(isolated, json))!.Length == 0,
+                "HTTP console excludes other workspace history even for same user, login and worktree");
+        }
+        finally { activePrincipal = principal; }
         const string literal = "http-[a].txt";
         const string neighbor = "http-a.txt";
         await File.WriteAllTextAsync(Path.Combine(root, literal), "selected");
@@ -349,12 +394,33 @@ internal static class WorktreeHttpChecks
         check((int)tagMissing.StatusCode == 428 && tagObsolete.StatusCode == HttpStatusCode.Conflict,
             "HTTP tag creation rejects missing and stale workspace revisions");
         var tagReview = (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!;
+        var priorCalls = probe.TagCalls;
+        var write = identity.FindFirst("write")!;
+        var tagPath = Path.Combine(root, ".git", "refs", "tags", "test-review");
+        Task<HttpResponseMessage> TagAsync() => client.PostAsJsonAsync(tags + "?expectedRevision=" + tagReview.WorkspaceRevision,
+            new GitTagCreateRequest("test-review"), json);
+        identity.RemoveClaim(write);
+        using var readOnly = await TagAsync();
+        check(readOnly.StatusCode == HttpStatusCode.Forbidden && probe.TagCalls == priorCalls && !File.Exists(tagPath),
+            "HTTP read-only login cannot dispatch tag creation");
+        identity.AddClaim(write);
+        probe.BeforeTag = () => identity.RemoveClaim(write);
+        using var revoked = await TagAsync();
+        check(revoked.StatusCode == HttpStatusCode.Forbidden && probe.TagCalls == priorCalls + 1 && !File.Exists(tagPath),
+            "HTTP write revoked before native lock prevents tag creation");
+        probe.BeforeTag = null;
+        identity.AddClaim(write);
+        probe.AfterOperation = () => identity.RemoveClaim(write);
         using var tagCreated = await client.PostAsJsonAsync(tags + "?expectedRevision=" + tagReview.WorkspaceRevision,
             new GitTagCreateRequest("test-review"), json);
+        probe.AfterOperation = null;
+        identity.AddClaim(write);
+        check(probe.TagCalls == priorCalls + 2 && tagCreated.StatusCode == HttpStatusCode.Forbidden && File.Exists(tagPath)
+            && tagCreated.Headers.CacheControl?.NoStore == true && (await tagCreated.Content.ReadAsByteArrayAsync()).Length == 0,
+            "HTTP write revoked after native tag creation suppresses response without replay");
         using var outdatedBranch = await client.PostAsJsonAsync(Route(GitApiRoutes.Branches) + "?expectedRevision=" + tagReview.WorkspaceRevision,
             new GitBranchCreateRequest("outdated"), json);
-        check(tagCreated.IsSuccessStatusCode && (await tagCreated.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
-            && outdatedBranch.StatusCode == HttpStatusCode.Conflict && !File.Exists(Path.Combine(root, ".git", "refs", "heads", "outdated")),
+        check(outdatedBranch.StatusCode == HttpStatusCode.Conflict && !File.Exists(Path.Combine(root, ".git", "refs", "heads", "outdated")),
             "HTTP changed refs invalidate old branch creation even with unchanged HEAD and files");
         var remotes = Route(GitApiRoutes.Remotes);
         var byName = Route(GitApiRoutes.RemoteByName).Replace("{name}", "review");
@@ -383,16 +449,26 @@ internal static class WorktreeHttpChecks
     }
 }
 
-internal class GitReadProbe : DispatchProxy
+internal class GitOperationProbe : DispatchProxy
 {
     internal IGitRepositoryService Service { get; set; } = null!;
-    internal Action? AfterRead { get; set; }
+    internal Action? BeforeTag { get; set; }
+    internal int TagCalls { get; private set; }
+    internal Action? AfterOperation { get; set; }
 
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
-        var result = targetMethod!.Invoke(Service, args);
+        if (targetMethod!.Name == nameof(IGitRepositoryService.CreateTagAsync))
+        {
+            TagCalls++;
+            BeforeTag?.Invoke();
+        }
+        var result = targetMethod.Invoke(Service, args);
         return result switch
         {
+            Task<GitOperationResult> operation => ObserveAsync(operation),
+            Task<GitEngineStatusDto> engine => ObserveAsync(engine),
+            Task<IReadOnlyList<GitCredentialAccountDto>> accounts => ObserveAsync(accounts),
             Task<GitStatusDto> status => ObserveAsync(status),
             Task<IReadOnlyList<GitTagDto>> tags => ObserveAsync(tags),
             Task<GitPatchDto> patch => ObserveAsync(patch),
@@ -403,7 +479,7 @@ internal class GitReadProbe : DispatchProxy
     private async Task<T> ObserveAsync<T>(Task<T> read)
     {
         var value = await read;
-        AfterRead?.Invoke();
+        AfterOperation?.Invoke();
         return value;
     }
 }

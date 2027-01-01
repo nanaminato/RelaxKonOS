@@ -1,0 +1,60 @@
+2027-01-01 +08:00 | 0682b41b0 + working tree | local Docker Desktop Linux Engine
+Image sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 (dotnet SDK 10.0.404, Git 2.43.0)
+Separate ephemeral container per invocation. No network, host socket, user settings or service installation.
+From bin/Debug/net10.0 stage *.dll, *Tests.deps.json, *Tests.runtimeconfig.json and runtimes into a fresh directory BIN.
+docker run --rm --pull=never --network none --cap-drop=ALL --security-opt no-new-privileges --user 1654:1654 -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp -e GIT_CONFIG_NOSYSTEM=1 -w /tmp --mount type=bind,source=BIN,target=/app,readonly IMAGE dotnet /app/TEST.dll [selector]
+SHA-256 of tested assemblies
+7a9802ed73ec204431ed1f7c348ee45cfc59f58f9bb2b149d3164ea0d651d1f4  RelaxKonOS.GitWorkspace.Tests.dll
+72828d953f9f46d04ed8229429b59fdf391cf600c7fce2a4143f9b8a7ba52ab5  RelaxKonOS.Server.dll
+4b3f7c898f6f10e60b357790dce3b0f9373c7e0272167db3c59a0b5fd3029039  RelaxKonOS.ServerModule.Git.dll
+dcfe2148f6d1890dfc9cc8d677ea034d0c0eebae3d38fe5041f70e7c3ad424a0  RelaxKonOS.ServerModule.Git.Contracts.dll
+dotnet build Tests/Server/RelaxKonOS.GitWorkspace.Tests --no-restore -v:q (11 warnings, 0 errors)
+TEST=RelaxKonOS.GitWorkspace.Tests. No selector. Windows Git 2.56.0.2, run the matching .exe.
+Real CLI and local Kestrel. In-memory sessions, test policies and personal mode. No formal installation.
+Initial Windows/Linux assertion included an earlier stale tag dispatch. Compare the per-request increment. One Linux staging attempt without dependencies omitted Git.Contracts, repeated with complete build output.
+
+windows exit 0, 189 checks
+PASS GIT WORKSPACE 43: HTTP rejects old registration identifiers and routes
+PASS GIT WORKSPACE 44: HTTP engine withholds completed native read after read changes
+PASS GIT WORKSPACE 45: HTTP engine recovers under original scope without caching
+PASS GIT WORKSPACE 46: HTTP credential accounts withholds completed native read after workspace_id changes
+PASS GIT WORKSPACE 47: HTTP credential accounts recovers under original scope without caching
+PASS GIT WORKSPACE 48: HTTP account write and deletion are uncached and remove only the test account
+PASS GIT WORKSPACE 55: HTTP native status withheld when admin directory disappears before response
+PASS GIT WORKSPACE 56: HTTP restored directory cannot revive an invalidated reference
+PASS GIT WORKSPACE 73: HTTP console receives native stage output from the current scope
+PASS GIT WORKSPACE 74: HTTP console excludes other workspace history even for same user, login and worktree
+PASS GIT WORKSPACE 83: HTTP read-only login cannot dispatch tag creation
+PASS GIT WORKSPACE 84: HTTP write revoked before native lock prevents tag creation
+PASS GIT WORKSPACE 85: HTTP write revoked after native tag creation suppresses response without replay
+PASS GIT WORKSPACE 188: Console isolates different observation scopes for the same account
+PASS GIT WORKSPACE 189: Console rejects prior history after same-root admin replacement, including a stale target
+
+linux exit 0, 189 checks
+PASS GIT WORKSPACE 43: HTTP rejects old registration identifiers and routes
+PASS GIT WORKSPACE 44: HTTP engine withholds completed native read after read changes
+PASS GIT WORKSPACE 45: HTTP engine recovers under original scope without caching
+PASS GIT WORKSPACE 46: HTTP credential accounts withholds completed native read after workspace_id changes
+PASS GIT WORKSPACE 47: HTTP credential accounts recovers under original scope without caching
+PASS GIT WORKSPACE 48: HTTP account write and deletion are uncached and remove only the test account
+PASS GIT WORKSPACE 55: HTTP native status withheld when admin directory disappears before response
+PASS GIT WORKSPACE 56: HTTP restored directory cannot revive an invalidated reference
+PASS GIT WORKSPACE 73: HTTP console receives native stage output from the current scope
+PASS GIT WORKSPACE 74: HTTP console excludes other workspace history even for same user, login and worktree
+PASS GIT WORKSPACE 83: HTTP read-only login cannot dispatch tag creation
+PASS GIT WORKSPACE 84: HTTP write revoked before native lock prevents tag creation
+PASS GIT WORKSPACE 85: HTTP write revoked after native tag creation suppresses response without replay
+PASS GIT WORKSPACE 188: Console isolates different observation scopes for the same account
+PASS GIT WORKSPACE 189: Console rejects prior history after same-root admin replacement, including a stale target
+
+Windows module checks (before final account/engine route edits)
+dotnet build Tests/ServerModules/RelaxKonOS.ServerModules.Tests.csproj --no-restore -v:q (179 warnings, 0 errors)
+Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.exe --module-residency-checks (exit 0)
+796343227851e96884c23c15c866e4e8155e8d0bf9b56a55f82dc713e77265cb  RelaxKonOS.ServerModules.Tests.dll
+987ec0bc4beafa42c74de63e391886193ca09e0a05c595f314ad6814757faa70  RelaxKonOS.Server.dll
+PASS: real repository console records remain caller scoped inside the module
+PASS: 100 repository generations reopen the same native worktree and protected accounts and run real Git status
+PASS: 100 repository ALCs are collected even while callers retain their completed credential request tasks
+PASS: Git atomic removal receipt survives later writes and module release without deleting a replacement
+PASS: Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS: Git history receipt survives module release

@@ -9,7 +9,7 @@ namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
-    private sealed record ConsoleRecord(Guid User, string Root, GitConsoleEntryDto Entry);
+    private sealed record ConsoleRecord(Guid User, GitConsoleScope Scope, WriteTarget Target, GitConsoleEntryDto Entry);
     private readonly ConcurrentQueue<ConsoleRecord> _consoleRecords = new();
     private long _consoleSequence;
     private static readonly HashSet<string> ConsoleCommands = ["clone", "add", "apply", "branch", "checkout", "cherry-pick", "commit", "fetch", "merge", "pull", "push", "rebase", "reset", "restore", "revert", "stash", "tag", "worktree"];
@@ -26,17 +26,27 @@ public sealed partial class LocalGitRepositoryService
     private async Task<CommandResult> RunGitAsync(string gitPath, string workingDir, IReadOnlyList<string> arguments,
         CancellationToken cancellationToken, GitCredentialRequest? credentials = null)
     {
-        var result = await RunGitCoreAsync(gitPath, workingDir, arguments, cancellationToken, credentials);
         var commandIndex = arguments.FirstOrDefault() == "--literal-pathspecs" ? 1 : 0;
         var identity = host.CurrentUserId;
-        if (commandIndex < arguments.Count && ConsoleCommands.Contains(arguments[commandIndex]) && identity is { } user)
+        if (commandIndex >= arguments.Count || !ConsoleCommands.Contains(arguments[commandIndex])
+            || identity is not { } user || host.ConsoleScope is not { } scope)
+            return await RunGitCoreAsync(gitPath, workingDir, arguments, cancellationToken, credentials);
+
+        var clone = arguments[commandIndex] == "clone";
+        var path = clone ? arguments[^1] : workingDir;
+        var before = clone ? null : await ResolveWriteTargetAsync(path, user, cancellationToken);
+        var result = await RunGitCoreAsync(gitPath, workingDir, arguments, cancellationToken, credentials);
+        // A failed clone may point at an unrelated, already occupied directory.
+        if (clone && !result.Success) return result;
+        var target = await ResolveWriteTargetAsync(path, user, cancellationToken);
+        if (target != null && target.Selected == target.Root && (clone || before == target) && host.ConsoleScope == scope)
         {
             var command = "git " + string.Join(' ', arguments.Select(arg => arg.Any(char.IsWhiteSpace) ? JsonSerializer.Serialize(arg, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) : arg));
             var safeCommand = SafeConsoleText(command, credentials); var output = SafeConsoleText(result.Output, credentials); var error = SafeConsoleText(result.Error, credentials);
             lock (_consoleRecords)
             {
                 var entry = new GitConsoleEntryDto(++_consoleSequence, DateTimeOffset.UtcNow, safeCommand, output, error, result.ExitCode);
-                _consoleRecords.Enqueue(new ConsoleRecord(user, Path.GetFullPath(arguments[commandIndex] == "clone" ? arguments[^1] : workingDir), entry));
+                _consoleRecords.Enqueue(new ConsoleRecord(user, scope, target, entry));
                 while (_consoleRecords.Count > 500) _consoleRecords.TryDequeue(out _);
             }
         }
@@ -45,9 +55,11 @@ public sealed partial class LocalGitRepositoryService
     public async Task<IReadOnlyList<GitConsoleEntryDto>> GetConsoleAsync(GitWorktreeTarget target, Guid userId, long after = 0, CancellationToken cancellationToken = default)
     {
         var repo = RequireTarget(target, userId, cancellationToken);
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var root = Path.GetFullPath(repo.Root);
-        return _consoleRecords.Where(record => record.User == userId && record.Entry.Sequence > after && string.Equals(record.Root, root, comparison))
+        var expected = new WriteTarget(repo.CommonId, repo.RootId, repo.AdminId, repo.RootId);
+        if (host.ConsoleScope is not { } scope || expected != await ResolveWriteTargetAsync(repo.Root, userId, cancellationToken)
+            || host.ConsoleScope != scope) return [];
+        return _consoleRecords.Where(record => record.User == userId && record.Scope == scope
+            && record.Target == expected && record.Entry.Sequence > after)
             .Select(record => record.Entry).OrderBy(entry => entry.Sequence).ToArray();
     }
     public async Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(GitWorktreeTarget target, Guid userId, string? reference = null, CancellationToken cancellationToken = default)

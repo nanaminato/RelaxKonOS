@@ -16,6 +16,7 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     IServerModeResolver mode, UserExecutionBackendSelection backend, IHttpContextAccessor http) : IGitRepositoryHost
 {
     public bool UsesHelper => mode.Mode == ServerMode.System && backend.Backend == UserExecutionBackend.Helper;
+    public GitConsoleScope? ConsoleScope => http.HttpContext?.Features.Get<GitConsoleScope>();
     public Guid? CurrentUserId => Guid.TryParse(http.HttpContext?.User.FindFirstValue("sub")
         ?? http.HttpContext?.User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
     private UserExecutionContext CurrentContext()
@@ -32,8 +33,23 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
         FileCallAsync<string>(UserExecutionOperationKind.GitPlainRevision, path, null, null, null, ct);
     public Task<string> DirectoryIdentityAsync(string path, CancellationToken cancellationToken) =>
         FileCallAsync<string>(UserExecutionOperationKind.GitDirectoryIdentity, path, null, null, null, cancellationToken);
-    public Task<IDisposable?> AcquireWriteAsync(string common, string root, string admin, CancellationToken cancellationToken) =>
-        GitWriteCoordinator.AcquireAsync(common, root, admin, cancellationToken);
+    public async Task<IDisposable?> AcquireWriteAsync(string common, string root, string admin, CancellationToken cancellationToken)
+    {
+        var lease = await GitWriteCoordinator.AcquireAsync(common, root, admin, cancellationToken);
+        if (lease is null) return null;
+        try
+        {
+            var guard = http.HttpContext?.Features.Get<Endpoints.GitWorktreeEndpoints.WriteGuard>();
+            if (guard is null || await guard.IsCurrent()) return lease;
+        }
+        catch
+        {
+            lease.Dispose();
+            throw;
+        }
+        lease.Dispose();
+        return null;
+    }
 
     public async Task<GitHostCommandResult> ExecuteHelperAsync(string root, IReadOnlyList<string> arguments,
         GitCredentialRequest? credentials, CancellationToken cancellationToken)
