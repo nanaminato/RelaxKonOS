@@ -1,0 +1,8 @@
+PASS SMB HTTP 4 host reads, service elevation and revocation during Helper read.
+PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.
+PASS SMB read, queued control, account actions and post-dispatch audit isolated by caller and grant.
+PASS SMB audit preflight lost elevation or caller without reserving an operation.
+PASS SMB changed reservation before dispatch and after native audit, no repeated write.
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+PASS SMB creation references, scope separation, expiry and inventory revisions.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.
