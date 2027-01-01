@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Server.Observations;
@@ -10,8 +9,8 @@ internal sealed partial class ShareReadSession
     internal async Task<IResult> CreationContextAsync(HttpContext context, ShareCreationLocation location, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var scope = await CaptureAsync(context.User, ct);
-        if (scope == null || !await CreationAuthorizedAsync(context, scope, ct)) return Results.Forbid();
+        var scope = await CaptureManagementAsync(context, ct);
+        if (scope == null) return Results.Forbid();
         if (!SmbValidators.ValidCreationLocation(location)) return Results.BadRequest();
         return await CheckCreationAsync(context, scope, location, null, null, ct);
     }
@@ -47,8 +46,6 @@ internal sealed partial class ShareReadSession
     private async Task<bool> CreationAuthorizedAsync(HttpContext context, ObservationScope scope, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        return scope == await CaptureAsync(context.User, ct) &&
-            (await authorization.AuthorizeAsync(context.User, context, "FileServicesRead")).Succeeded &&
-            (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
+        return scope == await CaptureManagementAsync(context, ct);
     }
 }

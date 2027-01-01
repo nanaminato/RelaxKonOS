@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
@@ -32,7 +31,7 @@ internal interface ISharePatchPublisher
 }
 
 internal sealed partial class ShareChangeExecution(ShareReadSession reads, ShareChangeReview reviews,
-    ShareOperationJournal journal, IAuthorizationService authorization, IHostElevationSessionStore elevations,
+    ShareOperationJournal journal, IHostElevationSessionStore elevations,
     IFileServiceAudit audit, IFileServiceManager manager, IShareDirectoryReader directories, ShareReferences references, IWindowsSmbOwnershipLedger? ledger = null)
 {
     private abstract record Submission(ShareRecovery Recovery);
@@ -100,12 +99,12 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
     private async Task<IResult> ApplyReviewedAsync(HttpContext context, Guid operationId, string digest,
         Func<Task<(IResult? Error, Submission? Plan)>> evaluate, CancellationToken ct)
     {
-        var scope = await reads.CaptureAsync(context.User, ct);
-        if (scope == null || !await ManageAsync(context)) return Results.Forbid();
+        var scope = await reads.CaptureManagementAsync(context, ct);
+        if (scope == null) return Results.Forbid();
         await FileServiceManager.SmbGate.WaitAsync(ct);
         try
         {
-            if (scope != await reads.CaptureAsync(context.User, ct) || !await ManageAsync(context)) return Results.Forbid();
+            if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             var existing = await journal.FindAsync(scope, operationId, ct);
             if (existing != null)
             {
@@ -116,14 +115,14 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             var (error, plan) = await evaluate();
             if (error != null) return error;
             if (plan == null) return Results.Conflict();
-            if (scope != await reads.CaptureAsync(context.User, ct) || !await ManageAsync(context)) return Results.Forbid();
+            if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             if (!Elevated(context.User)) return ElevationRequired();
             if (!await audit.AvailableAsync(ct))
                 return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
                     { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
             // Opening the audit store can block. A refused caller must not
             // consume the operation ID or freeze the target with a reservation.
-            if (scope != await reads.CaptureAsync(context.User, ct) || !await ManageAsync(context)) return Results.Forbid();
+            if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             if (!Elevated(context.User)) return ElevationRequired();
             ct.ThrowIfCancellationRequested();
             var reservation = await journal.ReserveReviewedAsync(scope, operationId, digest, plan.Recovery, ct);
@@ -138,7 +137,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 Publication publish => await ExecuteAsync(context, scope, reservation.Entry!, publish),
                 _ => throw new InvalidOperationException()
             };
-            if (scope != await reads.CaptureAsync(context.User, CancellationToken.None) || !await ManageAsync(context))
+            if (scope != await reads.CaptureManagementAsync(context, CancellationToken.None))
                 return Results.Forbid();
             return Results.Ok(entry.Result);
         }
@@ -166,7 +165,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         string? publishedRevision = null;
         try
         {
-            var authorized = scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
+            var authorized = scope == await reads.CaptureManagementAsync(context, ct) &&
                 Elevated(context.User) && references.Valid(scope, plan.ShareRef);
             if (!authorized)
             {
@@ -181,11 +180,11 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             else
             {
                 // The durable ownership reservation may have waited on SQLite.
-                var stillAuthorized = scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
+                var stillAuthorized = scope == await reads.CaptureManagementAsync(context, ct) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef) &&
                     await directories.ReadAsync(context.User, scope, plan.Target.Resource.Value.Path, ct) == plan.Directory &&
                     (pending == null || await ledger!.GetAsync(pending.Id, ct) == pending) &&
-                    scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
+                    scope == await reads.CaptureManagementAsync(context, ct) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef);
                 var receipt = stillAuthorized ? await plan.Publish(id) : new SharePatchReceipt(ShareWriteOutcome.Rejected);
                 outcome = receipt.Outcome;
@@ -303,9 +302,6 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         }, ct);
     }
 
-    private async Task<bool> ManageAsync(HttpContext context) =>
-        (await authorization.AuthorizeAsync(context.User, context, "FileServicesRead")).Succeeded &&
-        (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
     private bool Elevated(ClaimsPrincipal principal) => elevations.IsGranted(principal, HostElevationCapability.SmbManage, "smb:managed");
     private static IResult ElevationRequired() => Results.Problem(statusCode: 403,
         extensions: new Dictionary<string, object?> { ["problemCode"] = FileServiceProblemCodes.ElevationRequired });

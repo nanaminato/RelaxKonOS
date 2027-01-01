@@ -1,0 +1,30 @@
+Windows 当前非提升账号，0682b41b0 加工作区改动。仅独立 stdio Helper。
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (17 warnings, 0 errors)
+SHA-256
+490d010626ac0a8412c427067735962d713cd78cafd973087b36e3762cc7adbf  Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.dll
+29891d858c6d999b580a9efba3632acafc1328e59d0d58fbd506d518c4d79327  Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.dll
+7f374c9b0601c13fce8bb0137b4261daa66e0c49bbe7f6041dca00692c32de19  RelaxKonOS.PrivilegedHelper\bin\Debug\net10.0\RelaxKonOS.PrivilegedHelper.exe
+b895b6676931dfc6a2ced87613a55f39b5eb4a5c2bbdcb08675e6eb4271c678c  RelaxKonOS.PrivilegedHelper\bin\Debug\net10.0\RelaxKonOS.PrivilegedHelper.dll
+
+2027-01-01T15:56:34.050956+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --file-services-only (exit 0)
+PASS SMB rejects principal replacement during management authorization before disclosing share references.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.
+
+2027-01-01T15:56:56.035925+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --smb-samples-only (exit 0)
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+
+2027-01-01T15:56:57.536188+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --smb-windows-inventory RelaxKonOS.PrivilegedHelper\bin\Debug\net10.0\RelaxKonOS.PrivilegedHelper.exe (exit 0)
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0

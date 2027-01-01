@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
@@ -13,7 +12,7 @@ internal sealed record ShareReviewResult(ShareChangePreview Preview, SharePatchP
 }
 
 internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
-    IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization, IEnumerable<ISharePatchPublisher> publishers,
+    IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IEnumerable<ISharePatchPublisher> publishers,
     IEnumerable<ISharePermissionPublisher> permissionPublishers, IWindowsSmbOwnershipLedger? ledger = null,
     IWindowsSmbPlatformAdapter? windows = null)
 {
@@ -26,8 +25,8 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
     internal async Task<IResult> EvaluateAsync(HttpContext context, ShareChangeIntent intent, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var scope = await reads.CaptureAsync(context.User, ct);
-        if (scope == null || !await CanManage()) return Results.Forbid();
+        var scope = await reads.CaptureManagementAsync(context, ct);
+        if (scope == null) return Results.Forbid();
         if (!intent.ValidShape()) return Results.BadRequest();
         if (string.IsNullOrWhiteSpace(intent.ExpectedRevision)) return Results.StatusCode(428);
         if (intent.Kind == ShareChangeKind.Create)
@@ -176,12 +175,10 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
                 : new("apply", ActionAvailability.Denied, blockers[0]));
         return new ShareReviewResult(preview, plan, publisher);
 
-        async Task<bool> CanManage() =>
-            (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
         async Task<bool> Current()
         {
             ct.ThrowIfCancellationRequested();
-            return scope == await reads.CaptureAsync(context.User, ct) && await CanManage();
+            return scope == await reads.CaptureManagementAsync(context, ct);
         }
     }
 

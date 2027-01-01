@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
@@ -62,8 +61,8 @@ internal sealed partial class ShareChangeReview
         SharePermissionIntent intent, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var scope = await reads.CaptureAsync(context.User, ct);
-        if (scope == null || !await Authorized()) return Results.Forbid();
+        var scope = await reads.CaptureManagementAsync(context, ct);
+        if (scope == null) return Results.Forbid();
         if (!SmbWindowsPermissionsQuery.ValidChanges(intent.Changes)) return Results.BadRequest();
         if (string.IsNullOrWhiteSpace(intent.ExpectedRevision) || string.IsNullOrWhiteSpace(intent.PermissionRevision))
             return Results.StatusCode(428);
@@ -139,13 +138,10 @@ internal sealed partial class ShareChangeReview
             && item.Resource.Revision == intent.ExpectedRevision &&
             item.Resource.Actions.Any(a => a.Action == "edit" && a.Availability == ActionAvailability.RequiresConfirmation);
 
-        async Task<bool> Authorized() =>
-            (await authorization.AuthorizeAsync(context.User, context, "FileServicesRead")).Succeeded &&
-            (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
         async Task<bool> Current()
         {
             ct.ThrowIfCancellationRequested();
-            return scope == await reads.CaptureAsync(context.User, ct) && await Authorized();
+            return scope == await reads.CaptureManagementAsync(context, ct);
         }
     }
 }

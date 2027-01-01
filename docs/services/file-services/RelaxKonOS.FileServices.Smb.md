@@ -6,6 +6,8 @@
 
 ## 1. 应用范围与边界
 
+共享列表在管理能力查询完成后再次核对请求身份与活动会话，再签发共享引用。创建、字段与权限评审、派发和回执查询统一经 `CaptureManagementAsync` 核对读写策略、观察范围与活动会话。等待授权期间更换请求身份会拒绝本次访问。已接收任务的独立收尾与结果披露分开处理。[验收记录](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#smb-authorization)
+
 打开文件服务时若尚未登录或连接已失效，连接服务器后可在提示窗口选择“重新打开”，由宿主按当前会话启动文件服务。SSH 会话不提供 SMB 管理入口，提示窗口只提供关闭。按 Esc 关闭提示不会重新启动应用。
 
 `relaxkonos.file-services` 通过官方桌面包安装，Developer 配置提供交互式安装入口。该应用发现、配置和管理**由 Samba 或 Windows SMB Server 实际提供**的宿主机 SMB 服务，并呈现状态、共享、账户能力和连接信息。归档要求服务器公布 `server.file-services` 宿主能力。

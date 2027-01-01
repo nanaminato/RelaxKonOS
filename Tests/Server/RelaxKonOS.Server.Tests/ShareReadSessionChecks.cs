@@ -145,11 +145,16 @@ internal static class ShareReadSessionChecks
         CheckIntentWire();
         var services = new ServiceCollection();
         services.AddLogging();
+        Action? onManage = null;
         services.AddAuthorization(o =>
         {
             o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read-directory"));
             o.AddPolicy("FileServicesRead", p => p.RequireRole("reader"));
-            o.AddPolicy("FileServicesManage", p => p.RequireRole("manager"));
+            o.AddPolicy("FileServicesManage", p => p.RequireRole("manager").RequireAssertion(_ =>
+            {
+                onManage?.Invoke();
+                return true;
+            }));
         });
         services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         FileServicesLiveChecks.RegisterShareSession(services);
@@ -233,6 +238,16 @@ internal static class ShareReadSessionChecks
         TestAssert.Assert(await session.ReadAsync(http, key, default) is NotFound &&
             await review.PreviewAsync(http, intent, default) is NotFound && calls == priorReads,
             "Expired share reference reached the provider.");
+        var manager = http.User;
+        onManage = () => http.User = new ClaimsPrincipal();
+        TestAssert.Assert(await session.ReadAsync(http, null, default) is ForbidHttpResult,
+            "Replacing the actor during management authorization disclosed a listing.");
+        http.User = manager;
+        TestAssert.Assert(await session.CaptureManagementAsync(http, default) == null,
+            "A management scope survived principal replacement.");
+        http.User = manager;
+        onManage = null;
+        Console.WriteLine("PASS SMB rejects principal replacement during management authorization before disclosing share references.");
         intercept(() => resolve.GetRequiredService<SessionValidityService>().ExpireSession(http.User));
         TestAssert.Assert(await session.ReadAsync(http, null, default) is ForbidHttpResult,
             "Session revoked during observation received share data.");

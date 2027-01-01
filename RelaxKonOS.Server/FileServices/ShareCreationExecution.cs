@@ -25,8 +25,8 @@ internal sealed partial class ShareChangeExecution
             Stage = ShareOperationStage.Dispatching, NativeCommitted = null
         }, ct);
 
-        async Task<bool> Authorized() => scope == await reads.CaptureAsync(context.User, ct) &&
-            await ManageAsync(context) && Elevated(context.User) &&
+        async Task<bool> Authorized() => scope == await reads.CaptureManagementAsync(context, ct) &&
+            Elevated(context.User) &&
             references.ResolveCreation(scope, plan.Intent.ShareRef, revision, plan.Intent.Creation!.DirectoryRef) == plan.Target;
 
         async Task<ShareWriteOutcome> Dispatch()

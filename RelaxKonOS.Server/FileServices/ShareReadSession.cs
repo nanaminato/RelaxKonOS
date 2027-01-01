@@ -26,7 +26,8 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
     internal async Task<ObservationScope?> CaptureManagementAsync(HttpContext context, CancellationToken ct)
     {
         var actor = context.User;
-        if (!(await authorization.AuthorizeAsync(actor, context, "FileServicesManage")).Succeeded)
+        if (!(await authorization.AuthorizeAsync(actor, context, "FileServicesRead")).Succeeded ||
+            !(await authorization.AuthorizeAsync(actor, context, "FileServicesManage")).Succeeded)
             return null;
         var scope = await CaptureAsync(actor, ct);
         return ReferenceEquals(actor, context.User) ? scope : null;
@@ -36,8 +37,8 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
         Guid? after, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var scope = await CaptureAsync(context.User, ct);
-        if (scope == null || !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+        var scope = await CaptureManagementAsync(context, ct);
+        if (scope == null)
             return Results.Forbid();
         if (after == Guid.Empty) return Results.BadRequest();
         IReadOnlyList<Guid> ids;
@@ -47,8 +48,7 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
         {
             return Results.StatusCode(503);
         }
-        if (scope != await CaptureAsync(context.User, ct) ||
-            !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+        if (scope != await CaptureManagementAsync(context, ct))
             return Results.Forbid();
         return Results.Ok(ids);
     }
@@ -57,8 +57,8 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
         Guid operationId, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var scope = await CaptureAsync(context.User, ct);
-        if (scope == null || !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+        var scope = await CaptureManagementAsync(context, ct);
+        if (scope == null)
             return Results.Forbid();
         if (operationId == Guid.Empty) return Results.BadRequest();
         ShareChangeResult? result;
@@ -72,8 +72,7 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
         {
             return Results.StatusCode(503);
         }
-        if (scope != await CaptureAsync(context.User, ct) ||
-            !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
+        if (scope != await CaptureManagementAsync(context, ct))
             return Results.Forbid();
         if (result == null) return Results.NotFound();
         return result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching or ShareOperationStage.NativeCommitted
@@ -92,7 +91,9 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
         if (scope != await CaptureAsync(context.User, ct)) return Results.Forbid();
         if (shareRef == null)
         {
-            var canManage = (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
+            var actor = context.User;
+            var canManage = (await authorization.AuthorizeAsync(actor, context, "FileServicesManage")).Succeeded;
+            if (scope != await CaptureAsync(actor, ct) || !ReferenceEquals(actor, context.User)) return Results.Forbid();
             return Results.Ok(references.Bind(scope, FileServiceEndpoints.RestrictShareActions(live, canManage)));
         }
 
