@@ -1,7 +1,6 @@
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 using RelaxKonOS.ServerModule.WebServer.Contracts;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -77,7 +76,7 @@ internal static class NginxProcessRecoveryChecks
                 }
 
                 using var store = await OpenStoreAsync(root);
-                var restored = await store.GetAsync(operationId, default);
+                var restored = await store.GetAsync(operationId, NginxManagementChecks.Owner, default);
                 var transport = new IsolatedReloadTransport(executable, root, allowReload: false);
                 var recoveryScopes = 0;
                 var provider = CreateProvider(root, store, transport, executionCreated: () => Interlocked.Increment(ref recoveryScopes));
@@ -86,7 +85,7 @@ internal static class NginxProcessRecoveryChecks
                 TestAssert.Assert(!(await provider.DiscoverAsync(default)).Any(instance => instance.Id == restored!.InstanceId),
                     "The original instance must be absent from discovery when retrying.");
                 var manager = new WebServerManager([provider]);
-                var replay = await manager.ApplyLifecycleAsync(restored!.InstanceId, WebServerLifecycleAction.Reload, Key, Actor, default);
+                var replay = await manager.ApplyLifecycleAsync(restored!.InstanceId, WebServerLifecycleAction.Reload, Key, new(NginxManagementChecks.Owner, static () => Task.FromResult(true)), default);
                 var reloadReplay = await ReplayOverHttpAsync<WebServerOperationDto>(services =>
                 {
                     services.AddSingleton<IWebServerManager>(manager);
@@ -96,7 +95,7 @@ internal static class NginxProcessRecoveryChecks
                 }, app => app.MapWebServerEndpoints(), WebServerApiRoutes.Reload.Replace("{id}", restored.InstanceId),
                     Key, HostElevationCapability.NginxLifecycle, restored.InstanceId, null, CancellationToken.None);
                 using var reopenedStore = await OpenStoreAsync(root);
-                var reopened = await reopenedStore.GetAsync(operationId, default);
+                var reopened = await reopenedStore.GetAsync(operationId, NginxManagementChecks.Owner, default);
                 TestAssert.Assert(restored is { State: WebServerOperationState.Running, Stage: "native-recovery-required",
                         ProblemCode: WebServerOperationStore.NativeRecoveryRequired }
                     && replay == restored && reloadReplay == restored && reopened == restored && CountReloads(root) == 1
@@ -218,6 +217,10 @@ internal static class NginxProcessRecoveryChecks
         }
     }
 
+    private static WebsitePublicationStore OpenPublications(TestHostEnvironment environment) =>
+        new(environment, DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(environment.ContentRootPath, "test-keys")),
+            options => options.SetApplicationName(HostDataProtection.ApplicationName)));
+
     private const string PublicationKey = "publish-crash";
     private const string PublicationDomain = "localhost";
     private const int UpstreamPort = 18080;
@@ -226,10 +229,18 @@ internal static class NginxProcessRecoveryChecks
         WebServerDto instance, bool configuring, CancellationToken cancellationToken)
     {
         // Give the new publication a separate SNI name and a real loopback upstream.
-        using var upstream = new HttpListener();
-        upstream.Prefixes.Add($"http://localhost:{UpstreamPort}/");
-        upstream.Start();
-        var responseTask = ReplyOnceAsync();
+        // Production routes target IPv4 even when localhost resolves to IPv6 first.
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls($"http://127.0.0.1:{UpstreamPort}");
+        await using var upstream = builder.Build();
+        var hits = 0;
+        upstream.MapGet("/", () =>
+        {
+            Interlocked.Increment(ref hits);
+            return "published upstream";
+        });
+        await upstream.StartAsync(cancellationToken);
         using var worker = DockerProcessRecoveryChecks.StartWorker("--nginx-publication-worker", root, nginx.Id.ToString(), configuring.ToString());
         try
         {
@@ -242,7 +253,7 @@ internal static class NginxProcessRecoveryChecks
             var options = new ApplicationDeploymentOptions();
             var catalog = new ApplicationDeploymentCatalogStore(environment, options);
             var app = catalog.ReadApplications().Single();
-            var store = new WebsitePublicationStore(environment);
+            var store = OpenPublications(environment);
             var running = store.Get(operationId);
             TestAssert.Assert(running is not null && running.Stage == stage && WebsitePublicationStore.Active(running)
                 && app.SiteId == (configuring ? null : running.SiteId) && running.CertificateId is not null,
@@ -259,20 +270,20 @@ internal static class NginxProcessRecoveryChecks
             var before = CountReloads(root);
             TestAssert.Assert(before == 3,
                 "The published site must proxy actual TLS traffic after a single publication reload.");
-            await responseTask;
+            TestAssert.Assert(Volatile.Read(ref hits) == 1, "Expected 1 upstream request(s).");
 
             worker.Kill();
             await worker.WaitForExitAsync(cancellationToken);
             TestAssert.Assert(worker.ExitCode != 0, "The publication worker must exit abnormally.");
 
             catalog = new ApplicationDeploymentCatalogStore(environment, options);
-            var recoveredStore = new WebsitePublicationStore(environment);
+            var recoveredStore = OpenPublications(environment);
             var recoveryExecutions = 0;
             using var restarted = WebsitePublicationTestScopes.Create(recoveredStore, null!, catalog, null!, null!, null!, null!,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, new TestResidentBackgroundLeases(),
                 executionCreated: () => Interlocked.Increment(ref recoveryExecutions));
             await restarted.StartAsync(cancellationToken);
-            var restored = restarted.Get(operationId)
+            var restored = restarted.Get(operationId, NginxManagementChecks.Owner)
                 ?? throw new InvalidOperationException("The original publication receipt is missing.");
             var ledgerPath = Path.Combine(root, "data", "website-publications.json");
             var ledgerBefore = await File.ReadAllBytesAsync(ledgerPath, cancellationToken);
@@ -286,11 +297,10 @@ internal static class NginxProcessRecoveryChecks
                 && diskOnly.Findings.Contains("live_route_unverified") && !diskOnly.Findings.Contains("live_site_unregistered"),
                 "The generated configuration alone must not be reported as live.");
 
-            responseTask = ReplyOnceAsync();
             using var afterClient = CreatePinnedClient(certificate);
             TestAssert.Assert(await afterClient.GetStringAsync(address, cancellationToken) == "published upstream",
                 "The isolated Nginx master must still proxy HTTPS to the fixture upstream.");
-            await responseTask;
+            TestAssert.Assert(Volatile.Read(ref hits) == 2, "Expected 2 upstream request(s).");
             var observation = new WebsitePublicationInspection.HttpsObservation(address.Host, running.CertificateId!.Value, certificate.Thumbprint);
             var inspection = await WebsitePublicationInspection.InspectAsync(operationId, recoveredStore, catalog,
                 provider, instance, observation, cancellationToken);
@@ -320,10 +330,9 @@ internal static class NginxProcessRecoveryChecks
                 && (await File.ReadAllBytesAsync(catalogPath, cancellationToken)).SequenceEqual(catalogBefore)
                 && (await File.ReadAllBytesAsync(ledgerPath, cancellationToken)).SequenceEqual(ledgerBefore),
                 "Inspection and replay must preserve the configuration, metadata, catalog, receipt and reload count.");
-            responseTask = ReplyOnceAsync();
             TestAssert.Assert(await afterClient.GetStringAsync(address, cancellationToken) == "published upstream",
                 "The isolated Nginx route must remain live after inspection and replay.");
-            await responseTask;
+            TestAssert.Assert(Volatile.Read(ref hits) == 3, "Expected 3 upstream request(s).");
             await restarted.StopAsync(cancellationToken);
             TestAssert.Assert(recoveryExecutions == 0, "Recovery and HTTP replay must leave the native execution graph absent.");
             Console.WriteLine($"PASS NGINX LIVE PUBLICATION CRASH: operation={operationId}; stage={stage}; recovery={restored.RecoveryProblemCode}; publication reloads=1; recovery scopes=0; HTTP response drained after disconnect");
@@ -331,19 +340,7 @@ internal static class NginxProcessRecoveryChecks
         finally
         {
             await DockerProcessRecoveryChecks.StopWorkerAsync(worker);
-            upstream.Stop();
-            try { await responseTask; }
-            catch (HttpListenerException) { }
-            catch (ObjectDisposedException) { }
-        }
-
-        async Task ReplyOnceAsync()
-        {
-            var context = await upstream.GetContextAsync();
-            using var response = context.Response;
-            var bytes = "published upstream"u8.ToArray();
-            response.ContentLength64 = bytes.Length;
-            await response.OutputStream.WriteAsync(bytes, cancellationToken);
+            await upstream.StopAsync();
         }
     }
 
@@ -354,8 +351,6 @@ internal static class NginxProcessRecoveryChecks
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(Budget);
         var ct = deadline.Token;
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", Actor),
-            new Claim("name", Actor), new Claim("role", "controller"), new Claim("jti", "publication-fixture"), new Claim("amr", "alias")], "Fixture"));
         var elevations = new HostElevationSessionStore(new TestHostAccountPrivilegeService(), new ProgressTestMode(), new HostElevationSessionState());
         var leases = new TestResidentBackgroundLeases();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -367,6 +362,7 @@ internal static class NginxProcessRecoveryChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthorization(options =>
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        var principal = new NginxManagementChecks().Register(builder.Services);
         configure(builder.Services);
         builder.Services.AddSingleton<IHostElevationSessionStore>(elevations);
         builder.Services.AddSingleton<RelaxKonOS.Server.HostMode.IServerModeResolver, ProgressTestMode>();
@@ -465,12 +461,13 @@ internal static class NginxProcessRecoveryChecks
         var certificateManager = DispatchProxy.Create<ICertificateManager, BackgroundWebsiteCertificate>();
         ((BackgroundWebsiteCertificate)(object)certificateManager).Domain = PublicationDomain;
         var executions = 0;
-        using var coordinator = WebsitePublicationTestScopes.Create(new WebsitePublicationStore(environment), observation, catalog,
+        using var coordinator = WebsitePublicationTestScopes.Create(OpenPublications(environment), observation, catalog,
             new WebServerManager([provider]), certificateManager, null!, verification, new TestApplicationLifetime(),
             NullLogger<WebsitePublicationCoordinator>.Instance, new TestResidentBackgroundLeases(),
             executionCreated: () => Interlocked.Increment(ref executions));
         await coordinator.StartAsync(default);
-        var receipt = await coordinator.StartAsync(new(app.Id, instance.Id, PublicationDomain, certificateId, Confirmed: true), Actor, PublicationKey);
+        var receipt = await coordinator.StartAsync(new(app.Id, instance.Id, PublicationDomain, certificateId, Confirmed: true),
+            new(NginxManagementChecks.Owner, static () => Task.FromResult(true)), PublicationKey);
         Console.WriteLine(receipt.OperationId);
         await (configuring ? transport.Reloaded.Task : verification.Entered.Task).WaitAsync(Budget);
         TestAssert.Assert(executions == 1 && coordinator.HasResponsibility, "The live publication must own one execution scope and lease.");
@@ -502,7 +499,10 @@ internal static class NginxProcessRecoveryChecks
                 case PrivilegedOperationKind.NginxRuntimeStatus:
                     return new(true, NginxRunning: !nginx.HasExited);
                 case PrivilegedOperationKind.NginxWriteManagedFile:
-                    await File.WriteAllBytesAsync(OwnedPath(request.Path), Convert.FromBase64String(request.ContentBase64!), cancellationToken);
+                    var path = OwnedPath(request.Path);
+                    if (path.EndsWith(".conf", StringComparison.Ordinal) && path.Contains("/relaxkonos.d/relaxkonos.", StringComparison.Ordinal))
+                        throw new InvalidOperationException("An uncommitted candidate would enter the live include glob.");
+                    await File.WriteAllBytesAsync(path, Convert.FromBase64String(request.ContentBase64!), cancellationToken);
                     return new(true);
                 case PrivilegedOperationKind.NginxMoveManagedFile:
                     File.Move(OwnedPath(request.Path), OwnedPath(request.DestinationPath), request.Overwrite);
@@ -548,7 +548,7 @@ internal static class NginxProcessRecoveryChecks
         var executions = 0;
         var provider = CreateProvider(root, store, transport, executionCreated: () => Interlocked.Increment(ref executions));
         var instance = await FindManagedInstanceAsync(provider);
-        var receipt = await new WebServerManager([provider]).ApplyLifecycleAsync(instance.Id, WebServerLifecycleAction.Reload, Key, Actor, default)
+        var receipt = await new WebServerManager([provider]).ApplyLifecycleAsync(instance.Id, WebServerLifecycleAction.Reload, Key, new(NginxManagementChecks.Owner, static () => Task.FromResult(true)), default)
             ?? throw new InvalidOperationException("The production provider refused the isolated reload.");
         await transport.Accepted.Task.WaitAsync(Budget);
         TestAssert.Assert(executions == 1, "The original reload must own one direct execution scope.");

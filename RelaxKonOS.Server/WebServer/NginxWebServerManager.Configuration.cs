@@ -48,8 +48,8 @@ internal sealed partial class NginxWebServerManager
             return "webserver.site_save_failed";
         }
         var protect = publication != null && ProtectsPublication(instance);
-        var stage = protect ? PublicationConfigStage(directory, publication!.Id)
-            : Path.Combine(directory, $"relaxkonos.{Guid.NewGuid():N}.conf");
+        // Preflight reads the existing graph. Only the final path may enter *.conf.
+        var stage = SiteConfigStage(directory, protect ? publication!.Id : Guid.NewGuid());
         if (!IsAbsent(stage)) return "webserver.site_save_failed";
         var backup = config + ".rollback";
         var acmeChallengeRoot = site.AcmeHttp01 || IsAcmeHttp01Enabled(directory) ? webRootChallenges.RootPath : null;

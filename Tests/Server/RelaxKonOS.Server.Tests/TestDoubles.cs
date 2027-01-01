@@ -310,20 +310,29 @@ sealed class FakeWebServerProvider : IWebServerProvider
     public string? IntegratedCandidateId { get; private set; }
     public bool CandidateVisible { get; set; } = true;
 
-    public Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<WebServerDto>>([Instance]);
+    internal Action? DuringDiscovery { get; set; }
+    public Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken cancellationToken)
+    {
+        DuringDiscovery?.Invoke();
+        return Task.FromResult<IReadOnlyList<WebServerDto>>([Instance]);
+    }
     public Task<IReadOnlyList<WebServerIntegrationCandidateDto>> ListIntegrationCandidatesAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<WebServerIntegrationCandidateDto>>(CandidateVisible ? [Candidate] : []);
     public Task<WebServerStatusDto?> GetStatusAsync(string instanceId, CancellationToken cancellationToken) => Task.FromResult<WebServerStatusDto?>(instanceId == Instance.Id ? new WebServerStatusDto(instanceId, WebServerRuntimeState.Running) : null);
-    public Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, CancellationToken cancellationToken) => Task.FromResult<WebServerConfigTestResultDto?>(null);
-    public Task<WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, string idempotencyKey, IntegrateWebServerRequest request, string? actor, CancellationToken cancellationToken)
+    public Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, Func<Task<bool>> current, CancellationToken cancellationToken)
+    {
+        ConfigurationTests++;
+        return Task.FromResult<WebServerConfigTestResultDto?>(new(true, ""));
+    }
+    internal int ConfigurationTests { get; private set; }
+    public Task<WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, string idempotencyKey, IntegrateWebServerRequest request, WebServerAdmission admission, CancellationToken cancellationToken)
     {
         if (candidateId != Candidate.Id) return Task.FromResult<WebServerOperationDto?>(null);
         IntegratedCandidateId = candidateId;
         return Task.FromResult<WebServerOperationDto?>(new(Guid.NewGuid(), candidateId, "integrate", WebServerOperationState.Succeeded,
             "completed", string.Empty, null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
     }
-    public Task<WebServerOperationDto?> ApplyLifecycleAsync(string instanceId, WebServerLifecycleAction action, string idempotencyKey, string? actor, CancellationToken cancellationToken) => Task.FromResult<WebServerOperationDto?>(null);
-    public Task<WebServerOperationDto?> UninstallManagedAsync(string instanceId, string idempotencyKey, UninstallManagedWebServerRequest request, string? actor, CancellationToken cancellationToken) => Task.FromResult<WebServerOperationDto?>(null);
-    public Task<WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, string? actor, CancellationToken cancellationToken) => Task.FromResult<WebServerOperationDto?>(null);
+    public Task<WebServerOperationDto?> ApplyLifecycleAsync(string instanceId, WebServerLifecycleAction action, string idempotencyKey, WebServerAdmission admission, CancellationToken cancellationToken) => Task.FromResult<WebServerOperationDto?>(null);
+    public Task<WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, WebServerAdmission admission, CancellationToken cancellationToken) => Task.FromResult<WebServerOperationDto?>(null);
     public Task<IReadOnlyList<WebServerSiteDto>?> ListSitesAsync(string instanceId, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<WebServerSiteDto>?>([]);
     public Task<WebServerSiteDto?> UpsertSiteAsync(string instanceId, UpsertWebServerSiteRequest request, CancellationToken cancellationToken) => Task.FromResult<WebServerSiteDto?>(null);
     public Task<bool?> DeleteSiteAsync(string instanceId, string siteId, DeleteWebServerSiteRequest request, CancellationToken cancellationToken) => Task.FromResult<bool?>(false);

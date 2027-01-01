@@ -1,0 +1,142 @@
+2027-01-01 Windows x64 / Linux isolated Docker, no installed service changed
+PowerShell from repository root, offline fixtures required.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q *> artifacts/nginx-1045-build.log;Write-Output "build $LASTEXITCODE";rg 'error ' artifacts/nginx-1045-build.log | Select-Object -First 9;Get-Content artifacts/nginx-1045-build.log -Tail 4
+foreach ($case in 'nginx-management','webserver','host-operation-authorization','nginx-native','logs-timeline','module-background-ownership'){& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case-only" *> "artifacts/nginx-1045-$case.log";Write-Output "$case $LASTEXITCODE";Get-Content "artifacts/nginx-1045-$case.log" -Tail 6}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --nginx-management-only *> artifacts/nginx-1045-linux.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1045-linux.log -Tail 9
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-recovery-only /usr/sbin/nginx' *> artifacts/nginx-1045-live.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1045-live.log -Tail 2
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-site-only /tmp/site-test configuring' *> artifacts/nginx-1045-configuring.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1045-configuring.log -Tail 2
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-site-only /tmp/site-test verifying' *> artifacts/nginx-1045-verifying.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1045-verifying.log -Tail 2
+
+SHA-256
+de56297d8b47be0324cf699be438cb58902a26ed1307d129fc4f32aa5e4a5994  .codex-scratch/external-five-removal/nginx.deb
+b82e05843bd2a77fb19879d6415440d39e481ce1d4f5ec85a21cf9e53977676f  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+e7c569216490980723a8fc77172e92025b2e0896f10d57cced3fa4f1fc0b8e56  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+bb0a3d7a0c54b5482249da9429624f9db7923ad15832a76a6bb476b925fa712a  RelaxKonOS.Server/Endpoints/WebServerAccess.cs
+903d39b922f38c4ce0a04918e37446b48fa85d6490874e5f00ed3e7fa59180f8  RelaxKonOS.Server/Endpoints/WebsitePublicationEndpoints.cs
+d1c267c9ef407f20d333118560c90a036cb307e3a370d31fce04842d7a65ac14  RelaxKonOS.Server/Endpoints/LogsTimelineEndpoints.cs
+336937ffd6d0f37abd05452f90cdcaaaa68ff67316afe101b432974a389f7bc1  RelaxKonOS.Server/WebsitePublishing/WebsitePublicationStore.cs
+1dc9cafd18c6524b5c4f9477f5e1ac53d50e218cfebbec4589f237c701aa06e9  RelaxKonOS.Server/WebsitePublishing/WebsitePublicationCoordinator.cs
+a63b6ba32af7f454321c49eb778c28a2ae606771a60d39f06edadd0f1428f725  RelaxKonOS.Server/Startup/Modules/WebServerModule.cs
+466b6e130077bd737e1b530bfb53edfc46860aecd5150a2faf6f15c1088d86d4  RelaxKonOS.Server/WebServer/NginxWebServerManager.Configuration.cs
+301db10d441f44984cf155088abc6b9a59d656f9a83bca63730f72d610efecb9  RelaxKonOS.Server/WebServer/NginxWebServerManager.WebRootReceipts.cs
+c057f53adc0033f279825beb035c621c817c9d4e1815153d7262eb81250503c5  Tests/Server/RelaxKonOS.Server.Tests/NginxManagementChecks.cs
+b5d9e8358594e0ea9e84f0f08968852d8ea6923acd2a86e189741881b2db1f16  Tests/Server/RelaxKonOS.Server.Tests/NginxProcessRecoveryChecks.cs
+
+nginx-1045-build.log exit 0 sha256=86895223bde6bf77a1ac71bc3530f77ddf164c073853bb50131f8751cb12b445
+17 个警告
+0 个错误
+
+nginx-1045-nginx-management.log exit 0 sha256=ef30e69f37c09663138b09849d094c6dd23004de44a92c64f3651fdd398ff16c
+PASS NGINX RETIREMENT WORK: original 1f287934-c26f-4d07-8e05-d78aaee6066e, two retirement attempts, durable terminal and cleanup
+Web-server operation cancellation drain checks passed.
+PASS disabled WebServer inspection retains encrypted pending work, redacts domain and blocks damaged ledger
+PASS protected publication ledger, pending inspection, wrong key, corruption, plaintext and stale writer rejection
+PASS publication owner, history, timeline, cleanup, resume, revocation and reconnect
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+nginx-1045-webserver.log exit 0 sha256=325f3efa9686d7fbe858a8876d0c4a77bf5c3ff29419f926955ba7c516345082
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Current Nginx selection and certificate deployment checks passed.
+PASS missing or rejected Nginx runtime evidence never reports stopped
+Web-server checks passed.
+
+nginx-1045-host-operation-authorization.log exit 0 sha256=4b8109c0203023bd5cc019cc6fc219b3d87159cafea8e62066c1fb3788ca3cd3
+Host operation authorization checks passed.
+Host file authorization source checks passed.
+PASS critical suppression grant binds the reviewed alert, version, expiry and UTF-8 reason.
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+nginx-1045-nginx-native.log exit 0 sha256=05429f0f78c61ddca313943f2e76a36c777f39c8c1202019daa9736da632e8c6
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS Windows Nginx TLS reload pins nested includes, content and identity, blocks writers and unapproved paths.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks
+PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed
+PASS Windows publication recovery rechecks reload proof after graph recovery, rejects worker replacement and timeout, retries without reload
+PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint
+PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss
+PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup
+PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart
+PASS 38 native site checkpoints, invalid stage, refresh and probe evidence refused for each.
+PASS Nginx missing evidence before and after graph read, late membership revocation and 503 semantics.
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+nginx-1045-logs-timeline.log exit 0 sha256=382b19016e7be86e15588292889c4a170969bba60e2e27b57e71a499a4d0fc5b
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+
+nginx-1045-module-background-ownership.log exit 0 sha256=a312ecf02113bce8c50eb4a8d4e827feeed41b594f32595f1dd18c88edee7eb1
+PASS MB05 OWNER 8: Website startup isolates an unavailable certificate dependency and refuses publication before invoking its application port
+PASS MB05 OWNER 34: Website startup opens the durable ledger without constructing the execution graph
+PASS MB05 OWNER 35: Website publication retains a real lease during application observation
+PASS MB05 OWNER 37: Website Stop timeout retains its actual observation task
+PASS MB05 OWNER 38: Website Stop holds the original work lease through asynchronous execution scope cleanup
+PASS MB05 OWNER 39: Website stopping leaves a durable active record after actual observation ends
+PASS MB05 OWNER 40: Website restart marks the original publication interrupted without replaying its observation or side effects
+PASS MB05 OWNER 41: Website stop retains work while the site provider returns its committed result
+PASS MB05 OWNER 42: Website shutdown finishes catalog association for the already applied site before releasing its lease
+PASS MB05 OWNER 44: A mismatched draft prevents publication before a new receipt but still allows exact replay
+PASS MB05 OWNER 45: Website startup and same-key retry preserve the original receipt after the application record disappears
+PASS MB05 OWNER 47: Website recovery, receipt replay and a rejected request never construct another execution scope
+PASS MB05 OWNER 48: Website HTTPS verification owns its lease while real TLS response headers are pending
+PASS MB05 OWNER 49: Website execution retains its generation across real in-flight TLS work
+PASS MB05 OWNER 51: Drained website execution is collected and never loads into the default context
+PASS MB05 OWNER 52: Website recovery does not repeat real HTTPS verification or the site application
+PASS MB05 OWNER 53: Website association failure keeps its lease while compensation is still running
+PASS MB05 OWNER 54: Unknown website compensation survives restart and remains visible to the disable guard
+PASS MB05 OWNER 55: Unknown website compensation blocks a conflicting publication without replaying the original effect
+PASS MB05 OWNER 56: Website cancellation during site application preserves the last durable configuring stage
+PASS MB05 OWNER 57: Website recovery keeps an interrupted configuring receipt visible to the disable guard
+PASS MB05 OWNER 58: Website recovery blocks conflicts without replaying or compensating an unverified site application
+Module background ownership checks passed: 58
+
+nginx-1045-linux.log exit 0 sha256=a8c4988f3bfc0d08dad41cb281a8a8319696ed1d56958f131a8564561ea67ace
+PASS NGINX RETIREMENT WORK: original 8a67f449-51bb-4489-87a6-bb71d123ad1f, two retirement attempts, durable terminal and cleanup
+Web-server operation cancellation drain checks passed.
+PASS disabled WebServer inspection retains encrypted pending work, redacts domain and blocks damaged ledger
+PASS protected publication ledger, pending inspection, wrong key, corruption, plaintext and stale writer rejection
+PASS publication owner, history, timeline, cleanup, resume, revocation and reconnect
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+nginx-1045-live.log exit 0 sha256=15e6105c3532c071d67a368dfe2a979d486a6286ad87302fb7b8698acd7ab900
+nginx version: nginx/1.24.0 (Ubuntu)
+PASS NGINX LIVE CRASH RECOVERY: operation=9799cb4d-74ae-4bcb-b4a2-3f3c5640e043; unconfirmed receipt persisted, reloads=1, recovery scopes=0, original Nginx still serving; HTTP response drained after disconnect
+
+nginx-1045-configuring.log exit 0 sha256=212ddc7486afd127e2192d04a4951992cdedb4b3eed2189fbbee75a74a9363aa
+conflicting server name count 1044=1, 1045=0
+nginx version: nginx/1.24.0 (Ubuntu)
+PASS NGINX LIVE PUBLICATION CRASH: operation=f0ca5146-d382-490e-922c-4922d4b00ba0; stage=Configuring; recovery=website.site_application_unverified; publication reloads=1; recovery scopes=0; HTTP response drained after disconnect
+PASS NGINX LIVE SITE TLS: local and managed certificate bindings applied, certificate=0ed636e9-c91f-43e5-b04c-1dff3e3fbdc2; binding reloads=2
+
+nginx-1045-verifying.log exit 0 sha256=aac7f5d3618822d9134a7ee12366c625030de3e1fd3d2c476b5050b01872a0d8
+conflicting server name count 1044=1, 1045=0
+nginx version: nginx/1.24.0 (Ubuntu)
+PASS NGINX LIVE PUBLICATION CRASH: operation=5f4889a1-1b4c-42f7-af38-b6630f98fdbb; stage=Verifying; recovery=website.recheck_required; publication reloads=1; recovery scopes=0; HTTP response drained after disconnect
+PASS NGINX LIVE SITE TLS: local and managed certificate bindings applied, certificate=6a15f79e-b7cd-4bf2-aa63-559f296d4d6b; binding reloads=2

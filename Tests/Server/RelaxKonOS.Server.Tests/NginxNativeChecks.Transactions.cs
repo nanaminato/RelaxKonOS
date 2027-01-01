@@ -106,7 +106,7 @@ internal static partial class NginxNativeChecks
                     && checks == (fault == "prepare" ? 1 : 2) && string.Join(",", execution.Calls) == sequence,
                     $"Unexpected site transaction {fault}: {result.Stage} {string.Join(",", execution.Calls)}");
                 TestAssert.Assert(await store.ReadSiteChangeAsync(id, "other", default) == null
-                    && await store.GetAsync(id, default) == null && await store.CancelAsync(id, default) == null,
+                    && await store.GetAsync(id, actor, default) == null && await store.CancelAsync(id, actor, () => Task.FromResult(true), default) == null,
                     "Only scoped operation queries may read a native site checkpoint.");
                 try
                 {

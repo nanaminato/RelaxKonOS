@@ -163,10 +163,11 @@ internal sealed partial class NginxWebServerManager(
         });
     }
 
-    public async Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, CancellationToken cancellationToken)
+    public async Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, Func<Task<bool>> current, CancellationToken cancellationToken)
     {
         var detected = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (detected is null || detected.Id != instanceId) return null;
+        if (!await current()) return null;
         var result = UsesSystemPackageNginx(detected)
             ? await RunSystemPackageConfigurationTestAsync(cancellationToken)
             : await RunNginxAsync(detected.ExecutablePath, detected.ManagementMode == WebServerManagementMode.Managed
@@ -177,10 +178,10 @@ internal sealed partial class NginxWebServerManager(
         return new WebServerConfigTestResultDto(result.Success, result.Success ? "" : "webserver.config_test_failed");
     }
 
-    public async Task<WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, string idempotencyKey, IntegrateWebServerRequest request, string? actor, CancellationToken cancellationToken)
+    public async Task<WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, string idempotencyKey, IntegrateWebServerRequest request, WebServerAdmission admission, CancellationToken cancellationToken)
     {
         // A successful integration removes the candidate. Recover the original request before rediscovery.
-        if (request.Confirmed && await operations.FindRequestAsync(idempotencyKey, candidateId, "integrate", actor, cancellationToken) is { } original)
+        if (request.Confirmed && await operations.FindRequestAsync(idempotencyKey, candidateId, "integrate", admission.Owner, cancellationToken) is { } original)
             return original;
         var candidate = (await ListIntegrationCandidatesAsync(cancellationToken)).FirstOrDefault(item => item.Id == candidateId);
         if (candidate is null)
@@ -195,20 +196,20 @@ internal sealed partial class NginxWebServerManager(
         }
         var instance = ToIntegratedInstance(candidate);
         logger.LogInformation("Nginx integration was requested. CandidateId={CandidateId}, Executable={Executable}, Configuration={Configuration}, Actor={Actor}",
-            candidateId, candidate.ExecutablePath, candidate.ConfigurationPath, actor ?? "<anonymous>");
-        return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, candidateId, "integrate", actor, scopes,
+            candidateId, candidate.ExecutablePath, candidate.ConfigurationPath, admission.Owner);
+        return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, candidateId, "integrate", admission, scopes,
             (execution, progress, ct) => execution.IntegrateAsync(instance, progress, ct), lifetime.ApplicationStopping);
     }
 
-    public async Task<WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, string? actor, CancellationToken cancellationToken)
+    public async Task<WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, WebServerAdmission admission, CancellationToken cancellationToken)
     {
-        var original = await operations.FindRequestAsync(idempotencyKey, instanceId, "reload", actor, cancellationToken);
+        var original = await operations.FindRequestAsync(idempotencyKey, instanceId, "reload", admission.Owner, cancellationToken);
         if (original is not null) return original;
         var detected = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (detected is null || detected.Id != instanceId) return null;
         if (detected.ManagementMode != WebServerManagementMode.Integrated)
             return new WebServerOperationDto(Guid.Empty, instanceId, "reload", WebServerOperationState.Failed, "authorization", "webserver.reload_not_permitted", null, null, DateTimeOffset.UtcNow);
-        return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "reload", actor, scopes,
+        return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "reload", admission, scopes,
             (execution, progress, ct) => execution.ReloadAsync(detected, progress, ct), lifetime.ApplicationStopping);
     }
 
@@ -255,10 +256,10 @@ internal sealed partial class NginxWebServerManager(
         }, Cancellable: stage is "downloading" or "copying"), ct);
     }
 
-    public async Task<WebServerOperationDto?> ApplyLifecycleAsync(string instanceId, WebServerLifecycleAction action, string idempotencyKey, string? actor, CancellationToken cancellationToken)
+    public async Task<WebServerOperationDto?> ApplyLifecycleAsync(string instanceId, WebServerLifecycleAction action, string idempotencyKey, WebServerAdmission admission, CancellationToken cancellationToken)
     {
         var kind = action == WebServerLifecycleAction.EnableAcmeHttp01 ? "enable-acme-http01" : action.ToString().ToLowerInvariant();
-        var original = await operations.FindRequestAsync(idempotencyKey, instanceId, kind, actor, cancellationToken);
+        var original = await operations.FindRequestAsync(idempotencyKey, instanceId, kind, admission.Owner, cancellationToken);
         if (original is not null) return original;
         var instance = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (instance is null) return null;
@@ -270,14 +271,14 @@ internal sealed partial class NginxWebServerManager(
             {
                 if (instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed))
                     return Rejected(instanceId, "reload", "webserver.reload_not_permitted");
-                return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "reload", actor, scopes,
+                return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "reload", admission, scopes,
                     (execution, progress, ct) => execution.ReloadAsync(instance, progress, ct), lifetime.ApplicationStopping);
             }
             case WebServerLifecycleAction.EnableAcmeHttp01:
             {
                 if (instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed))
                     return Rejected(instanceId, "enable-acme-http01", "webserver.acme_integration_required");
-                return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "enable-acme-http01", actor, scopes,
+                return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, "enable-acme-http01", admission, scopes,
                     (execution, progress, ct) => execution.EnableAcmeHttp01Async(instance, progress, ct), lifetime.ApplicationStopping);
             }
         }
@@ -290,11 +291,11 @@ internal sealed partial class NginxWebServerManager(
         {
             if (!UsesSystemPackageNginx(instance) || WebServerOperationStore.NativeLifecycleAction(kind) is not { } nativeAction)
                 return Rejected(instanceId, kind, $"webserver.{kind}_failed");
-            return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, kind, actor, scopes,
+            return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, kind, admission, scopes,
                 (execution, progress, ct) => execution.ApplyTrackedLifecycleAsync(layout, nativeAction, kind, progress, ct), lifetime.ApplicationStopping);
         }
 
-        return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, kind, actor, scopes,
+        return await operations.StartScopedAsync<DirectExecution>(idempotencyKey, instanceId, kind, admission, scopes,
             (execution, _, ct) => execution.ApplyManagedLifecycleAsync(layout, action, ct), lifetime.ApplicationStopping);
     }
 

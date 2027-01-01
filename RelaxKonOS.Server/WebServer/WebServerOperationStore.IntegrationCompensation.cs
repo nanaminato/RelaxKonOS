@@ -9,9 +9,10 @@ internal sealed partial class WebServerOperationStore
 
     private sealed record NamedCompensation(Guid Id, string? Actor);
 
-    internal async Task<WebServerOperationDto?> CompensateIntegrationAsync(Guid id, string? actor, CancellationToken ct)
+    internal async Task<WebServerOperationDto?> CompensateIntegrationAsync(Guid id, string actor, Func<Task<bool>> authorized, CancellationToken ct)
     {
         var original = await ReadOperationAsync(id, ct);
+        if (string.IsNullOrEmpty(actor) || original.Actor != actor) return null;
         if (original.Compensation is not null) return original.ToDto();
         if (original is not { Kind: "integrate", State: WebServerOperationState.Running,
                 ProblemCode: NativeRecoveryRequired, Integration: { } integration }
@@ -26,6 +27,7 @@ internal sealed partial class WebServerOperationStore
         {
             RequireReady();
             var current = _operations[id];
+            if (current.Actor != actor || !await authorized()) return null;
             if (current.Compensation is not null) return current.ToDto();
             if (current != original) return null;
             work.Token.ThrowIfCancellationRequested();

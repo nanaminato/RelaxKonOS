@@ -41,7 +41,7 @@ internal sealed partial class NginxWebServerManager
         if (previousHash is null) return "webserver.site_save_failed";
         var step = new NginxWebRootStep(site.Id, Guid.NewGuid(), previousHash,
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate))));
-        var stage = WebRootStage(directory, step.ReloadId);
+        var stage = SiteConfigStage(directory, step.ReloadId);
         if (!IsAbsent(stage)) return "webserver.ownership_conflict";
         await progress.BeginWebRootStepAsync(step, ct);
         try
@@ -124,8 +124,8 @@ internal sealed partial class NginxWebServerManager
     {
         var config = Path.Combine(directory, step.SiteId + ".conf");
         var backup = config + ".rollback";
-        if (!IsAbsent(WebRootStage(directory, step.ReloadId))
-            || step.CompensationId is { } compensation && !IsAbsent(WebRootStage(directory, compensation))
+        if (!IsAbsent(SiteConfigStage(directory, step.ReloadId))
+            || step.CompensationId is { } compensation && !IsAbsent(SiteConfigStage(directory, compensation))
             || await ReadWebRootHashAsync(config, ct) != step.CandidateHash
             || await ReadWebRootHashAsync(backup, ct) != step.PreviousHash)
             return null;
@@ -137,7 +137,7 @@ internal sealed partial class NginxWebServerManager
         NginxWebRootStep step, byte[] previous)
     {
         if (step.CompensationId is not { } compensation) return false;
-        var stage = WebRootStage(directory, compensation);
+        var stage = SiteConfigStage(directory, compensation);
         var config = Path.Combine(directory, step.SiteId + ".conf");
         var completion = CancellationToken.None;
         if (!(await native.WriteManagedFileAsync(stage, previous, completion)).Success
@@ -174,12 +174,12 @@ internal sealed partial class NginxWebServerManager
         if (GetTrackedWebRootDirectory(instance, step) is not { } directory) return false;
         var config = Path.Combine(directory, step.SiteId + ".conf");
         var backup = config + ".rollback";
-        var stage = WebRootStage(directory, step.ReloadId);
+        var stage = SiteConfigStage(directory, step.ReloadId);
         var expected = step.Dispatched && step.CompensationId is null ? step.CandidateHash : step.PreviousHash;
         if (await ReadWebRootHashAsync(config, ct) != expected) return false;
         if (!step.Dispatched)
             return IsAbsent(backup) && await DeleteMatchingWebRootFileAsync(native, stage, step.CandidateHash, ct);
-        if (!IsAbsent(stage) || step.CompensationId is { } compensation && !IsAbsent(WebRootStage(directory, compensation)))
+        if (!IsAbsent(stage) || step.CompensationId is { } compensation && !IsAbsent(SiteConfigStage(directory, compensation)))
             return false;
         return await DeleteMatchingWebRootFileAsync(native, backup, step.PreviousHash, ct);
     }
@@ -190,7 +190,6 @@ internal sealed partial class NginxWebServerManager
             && GetSitesDirectory(instance) is "/etc/nginx/conf.d/relaxkonos.d" and var directory
             && !IsSymbolicLink(directory) && IsAcmeHttp01Enabled(directory) ? directory : null;
 
-    private static string WebRootStage(string directory, Guid id) => Path.Combine(directory, $"relaxkonos.{id:N}.conf");
 
     private static async Task<bool> DeleteMatchingWebRootFileAsync(IPrivilegedNginxOperations native, string path, string expectedHash, CancellationToken ct)
     {

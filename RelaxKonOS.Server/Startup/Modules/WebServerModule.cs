@@ -71,7 +71,8 @@ internal class WebServerModule : IServerModule, IServerModuleDeactivationGuard, 
         {
             // The module's own registration is absent while it is disabled, so the ledger is opened
             // directly at the same path the coordinator uses.
-            pending = new WebsitePublicationStore(context.Environment).Pending();
+            pending = new WebsitePublicationStore(context.Environment,
+                services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>()).Pending();
             operations = RelaxKonOS.Server.WebServer.WebServerOperationStore.ReadPending(context.Environment);
         }
         catch (Exception exception)
@@ -85,7 +86,7 @@ internal class WebServerModule : IServerModule, IServerModuleDeactivationGuard, 
 
         return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>(
             pending.Select(operation => new ServerModuleOrphanedWork(Id,
-                $"website publication {operation.OperationId} for domain \"{operation.Domain}\" is still {operation.State} "
+                $"website publication {operation.OperationId} is still {operation.State} "
                 + $"({operation.Stage})."))
                 .Concat(operations.Select(operation => new ServerModuleOrphanedWork(Id,
                     $"Web server operation {operation.OperationId} for instance {operation.InstanceId} still owns execution or native receipt cleanup.")))

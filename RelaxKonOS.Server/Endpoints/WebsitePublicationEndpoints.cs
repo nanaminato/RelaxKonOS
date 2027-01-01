@@ -1,5 +1,4 @@
 using RelaxKonOS.Server.Startup;
-using System.Security.Claims;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.WebsitePublishing;
 using RelaxKonOS.Server.ApplicationDeployments;
@@ -17,6 +16,7 @@ public static class WebsitePublicationEndpoints
     {
         var group = app.MapGroup(WebsitePublicationApiRoutes.Root).RequireAuthorization().WithTags("WebsitePublishing")
             .RequireHostFeature(ServerHostFeature.WebServer);
+        group.AddEndpointFilter(ObservationRequestAccess.PublicationFilterAsync);
 
         group.MapPost(WebsitePublicationApiRoutes.CollectionPattern, (PublishWebsiteRequest request, HttpContext context,
             IHostElevationSessionStore elevations, WebsitePublicationCoordinator coordinator, CancellationToken ct) => HandleAsync(async () =>
@@ -25,16 +25,21 @@ public static class WebsitePublicationEndpoints
                 return ElevationRequired();
             if (request.CertificateId is null && !elevations.IsGranted(context.User, HostElevationCapability.CertificateIssue, "certificates/issue"))
                 return ElevationRequired("website.certificate_elevation_required");
-            var operation = await coordinator.StartAsync(request, Actor(context.User), Key(context), ct);
+            var access = ObservationRequestAccess.For(context);
+            var operation = await coordinator.StartAsync(request, new(access.Actor, async () =>
+                await access.CurrentAsync()
+                && elevations.IsGranted(context.User, HostElevationCapability.NginxConfigurationWrite, request.WebServerId.Trim())
+                && (request.CertificateId != null || elevations.IsGranted(context.User, HostElevationCapability.CertificateIssue, "certificates/issue"))),
+                Key(context), ct);
             return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.WebServerId, Results.Accepted(WebsitePublicationApiRoutes.Operation.Replace("{operationId}", operation.OperationId.ToString("D")), operation));
         })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
 
-        group.MapGet(WebsitePublicationApiRoutes.ByApplicationPattern, (Guid applicationId, int? limit, WebsitePublicationCoordinator coordinator) =>
-            Handle(() => Results.Ok(coordinator.History(applicationId, limit ?? 20))))
+        group.MapGet(WebsitePublicationApiRoutes.ByApplicationPattern, (Guid applicationId, int? limit, HttpContext context, WebsitePublicationCoordinator coordinator) =>
+            Handle(() => Results.Ok(coordinator.History(applicationId, limit ?? 20, ObservationRequestAccess.For(context).Actor))))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
 
-        group.MapGet(WebsitePublicationApiRoutes.OperationPattern, (Guid operationId, WebsitePublicationCoordinator coordinator) =>
-            Handle(() => coordinator.Get(operationId) is { } operation ? Results.Ok(operation) : Results.NotFound()))
+        group.MapGet(WebsitePublicationApiRoutes.OperationPattern, (Guid operationId, HttpContext context, WebsitePublicationCoordinator coordinator) =>
+            Handle(() => coordinator.Get(operationId, ObservationRequestAccess.For(context).Actor) is { } operation ? Results.Ok(operation) : Results.NotFound()))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
         group.MapPost(WebsitePublicationApiRoutes.CleanupBootstrapPattern, (Guid operationId, HttpContext context,
             IHostElevationSessionStore elevations, WebsitePublicationCoordinator coordinator, CancellationToken ct) => HandleAsync(async () =>
@@ -50,15 +55,16 @@ public static class WebsitePublicationEndpoints
     private static async Task<IResult> RecoverBootstrapAsync(Guid operationId, HttpContext context,
         IHostElevationSessionStore elevations, WebsitePublicationCoordinator coordinator, bool resume, CancellationToken ct)
     {
-        if (coordinator.Get(operationId) is not { } operation) return Results.NotFound();
+        if (coordinator.Get(operationId, ObservationRequestAccess.For(context).Actor) is not { } operation) return Results.NotFound();
         if (!elevations.IsGranted(context.User, HostElevationCapability.NginxConfigurationWrite, operation.WebServerId))
             return ElevationRequired();
-        var receipt = await coordinator.RecoverBootstrapAsync(operationId, resume, ct);
+        var access = ObservationRequestAccess.For(context);
+        var receipt = await coordinator.RecoverBootstrapAsync(operationId, resume, new(access.Actor, async () =>
+            await access.CurrentAsync() && elevations.IsGranted(context.User, HostElevationCapability.NginxConfigurationWrite, operation.WebServerId)), ct);
         return new ResidentOperationResult(RelaxKonOS.Server.Startup.ServerModules.WebServerId, Results.Ok(receipt));
     }
 
     private static string Key(HttpContext context) => context.Request.Headers["Idempotency-Key"].ToString();
-    private static string Actor(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
     private static IResult ElevationRequired(string code = "elevation-required") => Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: code,
         type: "https://relaxkonos.app/problems/" + code, extensions: new Dictionary<string, object?> { ["problemCode"] = code });
     private static IResult Handle(Func<IResult> action)

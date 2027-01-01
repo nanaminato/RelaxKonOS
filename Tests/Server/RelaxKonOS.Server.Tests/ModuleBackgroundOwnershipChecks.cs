@@ -22,6 +22,7 @@ internal static class ModuleBackgroundOwnershipChecks
     internal static async Task RunAsync(string root)
     {
         Directory.CreateDirectory(root);
+        var publicationKeys = new EphemeralDataProtectionProvider();
         var count = 0;
         void Check(bool ok, string text)
         { if (!ok) throw new Exception(text); Console.WriteLine($"PASS MB05 OWNER {++count}: {text}"); }
@@ -75,10 +76,10 @@ internal static class ModuleBackgroundOwnershipChecks
             var f = await Fixture.CreateAsync(directory);
             Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) is { State: ModuleResidencyState.Faulted, ActiveLeases: 1 },
                 "Certificate Hosted startup returns with a quarantined module instead of failing the unrelated host lifecycle");
-            using var website = WebsitePublicationTestScopes.Create(new WebsitePublicationStore(f.Environment), null!, null!, null!, null!, f.Certificates, null!,
+            using var website = WebsitePublicationTestScopes.Create(new WebsitePublicationStore(f.Environment, publicationKeys), null!, null!, null!, null!, f.Certificates, null!,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await website.StartAsync(default);
-            try { await website.StartAsync(new PublishWebsiteRequest(Guid.NewGuid(), "nginx", "example.test", Guid.NewGuid(), Confirmed: true), "actor", "blocked"); throw new Exception("Blocked dependency published"); }
+            try { await website.StartAsync(new PublishWebsiteRequest(Guid.NewGuid(), "nginx", "example.test", Guid.NewGuid(), Confirmed: true), new("actor", static () => Task.FromResult(true)), "blocked"); throw new Exception("Blocked dependency published"); }
             catch (WebsitePublicationException error) when (error.ProblemCode == "website.operation_store_unavailable") { }
             Check(!website.HasResponsibility && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Website startup isolates an unavailable certificate dependency and refuses publication before invoking its application port");
@@ -249,7 +250,7 @@ internal static class ModuleBackgroundOwnershipChecks
                 new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance));
             var app = await applications.CreateAsync(new CreateApplicationRequest("owned-site", ApplicationSourceKind.Image, HostPort: 9080), "actor", default);
             var competingApp = await applications.CreateAsync(new CreateApplicationRequest("competing-site", ApplicationSourceKind.Image, HostPort: 9085), "actor", default);
-            var store = new WebsitePublicationStore(f.Environment);
+            var store = new WebsitePublicationStore(f.Environment, publicationKeys);
             var executions = 0;
             var cleanupEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var releaseCleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -260,18 +261,18 @@ internal static class ModuleBackgroundOwnershipChecks
             await coordinator.StartAsync(default); controlled.Pause();
             Check(executions == 0, "Website startup opens the durable ledger without constructing the execution graph");
             var request = new PublishWebsiteRequest(app.Id, "nginx", "example.test", Guid.NewGuid(), Confirmed: true);
-            var operation = await coordinator.StartAsync(request, "actor", "once");
+            var operation = await coordinator.StartAsync(request, new("actor", static () => Task.FromResult(true)), "once");
             await controlled.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var observationCalls = controlled.Calls;
             Check(f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1, "Website publication retains a real lease during application observation");
             try
             {
-                await coordinator.StartAsync(request with { ApplicationId = competingApp.Id, Domain = "EXAMPLE.TEST." }, "actor", "competing-domain");
+                await coordinator.StartAsync(request with { ApplicationId = competingApp.Id, Domain = "EXAMPLE.TEST." }, new("actor", static () => Task.FromResult(true)), "competing-domain");
                 throw new InvalidOperationException("An active website publication admitted another application on its domain.");
             }
             catch (WebsitePublicationException error) when (error.ProblemCode == "website.operation_conflict") { }
-            Check(await coordinator.StartAsync(request, "actor", "once") == store.Get(operation.OperationId)
-                && store.History(competingApp.Id, 10).Count == 0 && executions == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1,
+            Check(await coordinator.StartAsync(request, new("actor", static () => Task.FromResult(true)), "once") == store.Get(operation.OperationId)
+                && store.History(competingApp.Id, 10, "actor").Count == 0 && executions == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 1,
                 "Same-domain admission rejects competing applications before opening another execution and preserves the original receipt");
             using var budget = new CancellationTokenSource(); var stop = coordinator.StopAsync(budget.Token); budget.Cancel();
             try { await stop; throw new Exception("Website stop detached"); } catch (OperationCanceledException) { }
@@ -302,7 +303,7 @@ internal static class ModuleBackgroundOwnershipChecks
             using var associating = WebsitePublicationTestScopes.Create(store, observation, catalog, web, cert, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await associating.StartAsync(default);
-            var association = await associating.StartAsync(request, "actor", "association");
+            var association = await associating.StartAsync(request, new("actor", static () => Task.FromResult(true)), "association");
             await applied.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var draining = associating.StopAsync(default);
             try
@@ -315,7 +316,7 @@ internal static class ModuleBackgroundOwnershipChecks
             Check(catalog.Find(app.Id)?.SiteId == $"app{app.Id:N}"
                 && WebsitePublicationStore.Active(store.Get(association.OperationId)!) && f.Active(RelaxKonOS.Server.Startup.ServerModules.WebServerId) == 0,
                 "Website shutdown finishes catalog association for the already applied site before releasing its lease");
-            var reopened = new WebsitePublicationStore(f.Environment);
+            var reopened = new WebsitePublicationStore(f.Environment, publicationKeys);
             using var afterAssociation = WebsitePublicationTestScopes.Create(reopened, observation, catalog, web, cert, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source,
                 executionCreated: () => Interlocked.Increment(ref executions));
@@ -335,25 +336,25 @@ internal static class ModuleBackgroundOwnershipChecks
                 "A draft cannot release a published site or its loopback port for descriptor recovery");
             try
             {
-                await afterAssociation.StartAsync(request, "actor", "changed-port");
+                await afterAssociation.StartAsync(request, new("actor", static () => Task.FromResult(true)), "changed-port");
                 throw new InvalidOperationException("A website publication used the pending port.");
             }
             catch (WebsitePublicationException error) when (error.ProblemCode == "website.recheck_required") { }
-            Check((await afterAssociation.StartAsync(request, "actor", "association")).OperationId == association.OperationId
-                && reopened.History(app.Id, 20).Count == 2 && applied.Calls == 1,
+            Check((await afterAssociation.StartAsync(request, new("actor", static () => Task.FromResult(true)), "association")).OperationId == association.OperationId
+                && reopened.History(app.Id, 20, "actor").Count == 2 && applied.Calls == 1,
                 "A mismatched draft prevents publication before a new receipt but still allows exact replay");
             secrets.RemoveApplication(catalog.Find(app.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"),
                 new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), purge: false);
-            var original = await afterAssociation.StartAsync(request, "actor", "association");
+            var original = await afterAssociation.StartAsync(request, new("actor", static () => Task.FromResult(true)), "association");
             Check(original.OperationId == association.OperationId && original.State == WebsitePublicationState.Interrupted && applied.Calls == 1,
                 "Website startup and same-key retry preserve the original receipt after the application record disappears");
             try
             {
-                await afterAssociation.StartAsync(request, "actor", "new-missing-app");
+                await afterAssociation.StartAsync(request, new("actor", static () => Task.FromResult(true)), "new-missing-app");
                 throw new InvalidOperationException("A fresh publication admitted a missing application.");
             }
             catch (WebsitePublicationException error) when (error.StatusCode == 404) { }
-            Check(reopened.History(app.Id, 20).Count == 2 && applied.Calls == 1,
+            Check(reopened.History(app.Id, 20, "actor").Count == 2 && applied.Calls == 1,
                 "A fresh request for the missing application creates neither a receipt nor a site action");
             await afterAssociation.StopAsync(default);
             Check(executions == 1, "Website recovery, receipt replay and a rejected request never construct another execution scope");
@@ -394,7 +395,7 @@ internal static class ModuleBackgroundOwnershipChecks
             using var verifying = WebsitePublicationTestScopes.Create(reopened, observation, catalog, web, cert, f.Certificates, verification,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source, code: verifyingCode);
             await verifying.StartAsync(default);
-            var verifyingReceipt = await verifying.StartAsync(httpsRequest, "actor", "https-drain");
+            var verifyingReceipt = await verifying.StartAsync(httpsRequest, new("actor", static () => Task.FromResult(true)), "https-drain");
             try { await enteredHttps.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
             catch (TimeoutException error)
             {
@@ -424,11 +425,11 @@ internal static class ModuleBackgroundOwnershipChecks
             }
             Check(!System.Runtime.Loader.AssemblyLoadContext.Default.Assemblies.Any(assembly => assembly.GetName().Name == "RelaxKonOS.ServerModule.WebServer"),
                 "Drained website execution is collected and never loads into the default context");
-            var httpsRecovery = new WebsitePublicationStore(f.Environment);
+            var httpsRecovery = new WebsitePublicationStore(f.Environment, publicationKeys);
             using var recoveredHttps = WebsitePublicationTestScopes.Create(httpsRecovery, observation, catalog, web, cert, f.Certificates, verification,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await recoveredHttps.StartAsync(default);
-            var httpsReplay = await recoveredHttps.StartAsync(httpsRequest, "actor", "https-drain");
+            var httpsReplay = await recoveredHttps.StartAsync(httpsRequest, new("actor", static () => Task.FromResult(true)), "https-drain");
             Check(httpsReplay.OperationId == verifyingReceipt.OperationId && httpsReplay.State == WebsitePublicationState.Interrupted
                 && verification.Calls == 1 && applied.Calls == 2,
                 "Website recovery does not repeat real HTTPS verification or the site application");
@@ -444,7 +445,7 @@ internal static class ModuleBackgroundOwnershipChecks
             using var failing = WebsitePublicationTestScopes.Create(httpsRecovery, observation, catalog, failingWeb, cert, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await failing.StartAsync(default);
-            var failedReceipt = await failing.StartAsync(failedRequest, "actor", "unknown-rollback");
+            var failedReceipt = await failing.StartAsync(failedRequest, new("actor", static () => Task.FromResult(true)), "unknown-rollback");
             await failedApply.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             secrets.RemoveApplication(catalog.Find(failedApp.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"),
                 new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), purge: false);
@@ -456,11 +457,11 @@ internal static class ModuleBackgroundOwnershipChecks
             failedApply.CompensationResult.TrySetResult(false);
             await failedDrain.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var unknownStore = new WebsitePublicationStore(f.Environment);
+            var unknownStore = new WebsitePublicationStore(f.Environment, publicationKeys);
             using var unknownRecovery = WebsitePublicationTestScopes.Create(unknownStore, observation, catalog, failingWeb, cert, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await unknownRecovery.StartAsync(default);
-            var unknownReplay = await unknownRecovery.StartAsync(failedRequest, "actor", "unknown-rollback");
+            var unknownReplay = await unknownRecovery.StartAsync(failedRequest, new("actor", static () => Task.FromResult(true)), "unknown-rollback");
             Check(unknownReplay.OperationId == failedReceipt.OperationId && unknownReplay.State == WebsitePublicationState.Failed
                 && unknownReplay.ProblemCode == WebsitePublicationProblems.AssociationRecoveryFailed
                 && unknownReplay.RecoveryProblemCode == "website.recheck_required"
@@ -469,7 +470,7 @@ internal static class ModuleBackgroundOwnershipChecks
             var contender = await applications.CreateAsync(new CreateApplicationRequest("rollback-conflict", ApplicationSourceKind.Image, HostPort: 9083), "actor", default);
             try
             {
-                await unknownRecovery.StartAsync(failedRequest with { ApplicationId = contender.Id }, "actor", "competing-publication");
+                await unknownRecovery.StartAsync(failedRequest with { ApplicationId = contender.Id }, new("actor", static () => Task.FromResult(true)), "competing-publication");
                 throw new InvalidOperationException("Unconfirmed compensation admitted another publication on the same target.");
             }
             catch (WebsitePublicationException error) when (error.ProblemCode == "website.recheck_required") { }
@@ -487,7 +488,7 @@ internal static class ModuleBackgroundOwnershipChecks
             using var configuring = WebsitePublicationTestScopes.Create(unknownStore, observation, catalog, interruptedWeb, cert, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await configuring.StartAsync(default);
-            var configuringReceipt = await configuring.StartAsync(interruptedRequest, "actor", "interrupted-configure");
+            var configuringReceipt = await configuring.StartAsync(interruptedRequest, new("actor", static () => Task.FromResult(true)), "interrupted-configure");
             await interruptedApply.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var configureDrain = configuring.StopAsync(default);
             interruptedApply.Release.TrySetResult();
@@ -496,18 +497,18 @@ internal static class ModuleBackgroundOwnershipChecks
                 { State: WebsitePublicationState.Running, Stage: WebsitePublicationStage.Configuring },
                 "Website cancellation during site application preserves the last durable configuring stage");
 
-            var configureRecovery = new WebsitePublicationStore(f.Environment);
+            var configureRecovery = new WebsitePublicationStore(f.Environment, publicationKeys);
             using var recoveredConfigure = WebsitePublicationTestScopes.Create(configureRecovery, observation, catalog, interruptedWeb, cert, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await recoveredConfigure.StartAsync(default);
-            var configureReplay = await recoveredConfigure.StartAsync(interruptedRequest, "actor", "interrupted-configure");
+            var configureReplay = await recoveredConfigure.StartAsync(interruptedRequest, new("actor", static () => Task.FromResult(true)), "interrupted-configure");
             Check(configureReplay.OperationId == configuringReceipt.OperationId && configureReplay.State == WebsitePublicationState.Interrupted
                 && configureReplay.RecoveryProblemCode == WebsitePublicationProblems.SiteApplicationUnverified
                 && configureRecovery.Pending().Any(operation => operation.OperationId == configuringReceipt.OperationId),
                 "Website recovery keeps an interrupted configuring receipt visible to the disable guard");
             try
             {
-                await recoveredConfigure.StartAsync(interruptedRequest, "actor", "conflicting-configure");
+                await recoveredConfigure.StartAsync(interruptedRequest, new("actor", static () => Task.FromResult(true)), "conflicting-configure");
                 throw new InvalidOperationException("An unverified site application admitted a conflicting operation.");
             }
             catch (WebsitePublicationException error) when (error.ProblemCode == "website.recheck_required") { }

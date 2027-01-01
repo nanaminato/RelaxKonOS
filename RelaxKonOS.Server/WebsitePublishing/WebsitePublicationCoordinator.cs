@@ -2,6 +2,7 @@ using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.WebsitePublishing;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ServerModule.WebServer.Contracts;
@@ -27,7 +28,7 @@ internal sealed class WebsitePublicationCoordinator(
     private bool _ready;
     internal bool HasResponsibility => _workOwner.HasResponsibility;
 
-    public async Task<WebsitePublicationOperationDto> StartAsync(PublishWebsiteRequest request, string actor, string idempotencyKey, CancellationToken ct = default)
+    public async Task<WebsitePublicationOperationDto> StartAsync(PublishWebsiteRequest request, WebServerAdmission admission, string idempotencyKey, CancellationToken ct = default)
     {
         if (request is null) throw new WebsitePublicationException("website.request_invalid", 400);
         request = request with
@@ -41,6 +42,8 @@ internal sealed class WebsitePublicationCoordinator(
             if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
                 throw new WebsitePublicationException("website.operation_store_unavailable", 503);
         using var work = await _workOwner.AdmitAsync(ct);
+        if (!await admission.CurrentAsync()) throw new WebsitePublicationException("website.admission_denied", 403);
+        var actor = admission.Owner;
         lock (_gate)
         {
             if (!_ready || lifetime.ApplicationStopping.IsCancellationRequested)
@@ -65,12 +68,14 @@ internal sealed class WebsitePublicationCoordinator(
         }
     }
 
-    public WebsitePublicationOperationDto? Get(Guid operationId) => store.Get(operationId);
-    public IReadOnlyList<WebsitePublicationOperationDto> History(Guid applicationId, int limit) => store.History(applicationId, limit);
+    public WebsitePublicationOperationDto? Get(Guid operationId, string actor) => store.GetOwned(operationId, actor);
+    public IReadOnlyList<WebsitePublicationOperationDto> History(Guid applicationId, int limit, string actor) => store.History(applicationId, limit, actor);
 
-    internal async Task<WebsitePublicationOperationDto> RecoverBootstrapAsync(Guid operationId, bool resume, CancellationToken ct)
+    internal async Task<WebsitePublicationOperationDto> RecoverBootstrapAsync(Guid operationId, bool resume, WebServerAdmission admission, CancellationToken ct)
     {
         using var work = await _workOwner.AdmitAsync(ct);
+        if (!await admission.CurrentAsync()) throw new WebsitePublicationException("website.admission_denied", 403);
+        if (Get(operationId, admission.Owner) is null) throw new WebsitePublicationException("website.operation_not_found", 404);
         WebsitePublicationOperationDto? receipt = null;
         WebsitePublicationException? rejected = null;
         lock (_gate)

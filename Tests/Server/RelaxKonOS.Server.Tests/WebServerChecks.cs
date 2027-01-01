@@ -385,14 +385,14 @@ internal static async Task VerifyOperationIdempotencyAsync(string root)
 
     var webOperations = new WebServerOperationStore(environment, journal, Microsoft.Extensions.Logging.Abstractions.NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases());
     await webOperations.StartAsync(default);
-    var webFirst = await webOperations.StartAsync("same-key", "nginx-test", "reload", "test", _ => Task.FromResult(WebServerOperationResult.Success), CancellationToken.None);
-    var webDuplicate = await webOperations.StartAsync("same-key", "nginx-test", "reload", "test", _ => Task.FromResult(new WebServerOperationResult("webserver.should_not_run")), CancellationToken.None);
+    var webFirst = await webOperations.StartAsync("same-key", "nginx-test", "reload", new("test", static () => Task.FromResult(true)), _ => Task.FromResult(WebServerOperationResult.Success), CancellationToken.None);
+    var webDuplicate = await webOperations.StartAsync("same-key", "nginx-test", "reload", new("test", static () => Task.FromResult(true)), _ => Task.FromResult(new WebServerOperationResult("webserver.should_not_run")), CancellationToken.None);
     TestAssert.Assert(webFirst.OperationId == webDuplicate.OperationId, "WebServer idempotency key created duplicate work.");
     TestAssert.Assert((await webOperations.FindRequestAsync("same-key", "nginx-test", "reload", "test", CancellationToken.None))?.OperationId == webFirst.OperationId,
         "Original web-server request could not be recovered without rediscovery.");
     TestAssert.Assert(await webOperations.FindRequestAsync("same-key", "nginx-test", "reload", "another-user", CancellationToken.None) is null,
         "Web-server request recovery exposed another actor's operation.");
-    var conflictingActor = await webOperations.StartAsync("same-key", "nginx-test", "reload", "another-user",
+    var conflictingActor = await webOperations.StartAsync("same-key", "nginx-test", "reload", new("another-user", static () => Task.FromResult(true)),
         _ => throw new InvalidOperationException("A conflicting actor ran the operation."), default);
     TestAssert.Assert(conflictingActor.OperationId == Guid.Empty && conflictingActor.ProblemCode == "webserver.idempotency_conflict",
         "The atomic admission check must also refuse another actor's receipt.");
@@ -419,7 +419,12 @@ internal static async Task VerifyOperationCancellationDrainAsync(string root)
     var scopes = new OperationTestScopeFactory<object>(() => new object(),
         async () => { cleanupEntered.SetResult(); await cleanupReleased.Task; });
     var budget = TimeSpan.FromSeconds(10);
-    var receipt = await store.StartScopedAsync<object>("drain", "nginx", "reload", "test", scopes, async (_, _, ct) =>
+    var denied = await store.StartScopedAsync<object>("drain", "nginx", "reload",
+        new("test", static () => Task.FromResult(false)), scopes, (_, _, _) => throw new InvalidOperationException(), default);
+    TestAssert.Assert(denied.OperationId == Guid.Empty && denied.ProblemCode == "webserver.admission_denied"
+        && await store.FindRequestAsync("drain", "nginx", "reload", "test", default) == null,
+        "Revoked admission must neither dispatch work nor consume the idempotency key.");
+    var receipt = await store.StartScopedAsync<object>("drain", "nginx", "reload", new("test", static () => Task.FromResult(true)), scopes, async (_, _, ct) =>
     {
         using var notification = ct.Register(() => cancelled.TrySetResult());
         entered.TrySetResult();
@@ -429,11 +434,15 @@ internal static async Task VerifyOperationCancellationDrainAsync(string root)
     try
     {
         await entered.Task.WaitAsync(budget);
-        var conflict = await store.StartScopedAsync<object>("drain", "nginx", "reload", "other-actor", scopes,
+        var conflict = await store.StartScopedAsync<object>("drain", "nginx", "reload", new("other-actor", static () => Task.FromResult(true)), scopes,
             (_, _, _) => throw new InvalidOperationException("Another actor ran a conflicting operation."), default);
         TestAssert.Assert(conflict.OperationId == Guid.Empty && conflict.ProblemCode == "webserver.idempotency_conflict",
             "Concurrent admission must preserve the original actor's receipt.");
-        var result = await store.CancelAsync(receipt.OperationId, default);
+        TestAssert.Assert(await store.GetAsync(receipt.OperationId, "foreign", default) == null
+            && await store.CancelAsync(receipt.OperationId, "foreign", () => throw new InvalidOperationException(), default) == null
+            && await store.CancelAsync(receipt.OperationId, "test", () => Task.FromResult(false), default) == null,
+            "A foreign or revoked controller must not read or cancel a queued operation.");
+        var result = await store.CancelAsync(receipt.OperationId, "test", () => Task.FromResult(true), default);
         await cancelled.Task.WaitAsync(budget);
         TestAssert.Assert(result?.State == WebServerOperationState.Running
             && Volatile.Read(ref leases.Active) == 1
@@ -464,7 +473,7 @@ internal static async Task VerifyOperationCancellationDrainAsync(string root)
             throw new IOException("Fixture scope cleanup failed.");
         });
         await unresolved.StartAsync(default);
-        var uncertain = await unresolved.StartScopedAsync<object>("unknown-cleanup", "nginx", "reload", "test", failedScope,
+        var uncertain = await unresolved.StartScopedAsync<object>("unknown-cleanup", "nginx", "reload", new("test", static () => Task.FromResult(true)), failedScope,
             (_, _, _) => Task.FromResult(WebServerOperationResult.Success), default);
         await cleanupFailed.Task.WaitAsync(budget);
         try
@@ -502,7 +511,7 @@ internal static async Task VerifyOperationCancellationDrainAsync(string root)
         retirementLeases, new PrivilegedNginxOperations(transport)))
     {
         await retirement.StartAsync(default);
-        var original = await retirement.StartAsync("retirement", "nginx", "reload", "test",
+        var original = await retirement.StartAsync("retirement", "nginx", "reload", new("test", static () => Task.FromResult(true)),
             _ => Task.FromResult(new WebServerOperationResult(WebServerOperationStore.NativeRecoveryRequired)), default);
         try
         {
@@ -511,7 +520,7 @@ internal static async Task VerifyOperationCancellationDrainAsync(string root)
                 && WebServerOperationStore.ReadPending(retirementEnvironment).Single() is { State: WebServerOperationState.Succeeded } pending
                 && pending.OperationId == original.OperationId,
                 "The original terminal receipt and lease must remain visible while native retirement is retried.");
-            var later = await retirement.StartAsync("independent", "nginx", "reload", "test",
+            var later = await retirement.StartAsync("independent", "nginx", "reload", new("test", static () => Task.FromResult(true)),
                 _ => Task.FromResult(WebServerOperationResult.Success), default);
             TestAssert.Assert((await TestOperations.WaitForWebOperationAsync(retirement, later.OperationId)).State == WebServerOperationState.Succeeded,
                 "Receipt retirement must not retain the Nginx execution lock after original native reconciliation.");
@@ -520,7 +529,7 @@ internal static async Task VerifyOperationCancellationDrainAsync(string root)
         using var deadline = new CancellationTokenSource(budget);
         while (Volatile.Read(ref retirementLeases.Active) != 0) await Task.Delay(20, deadline.Token);
         TestAssert.Assert(queries == 1 && attempts == 2 && WebServerOperationStore.ReadPending(retirementEnvironment).Count == 0
-            && (await retirement.GetAsync(original.OperationId, default))?.State == WebServerOperationState.Succeeded,
+            && (await retirement.GetAsync(original.OperationId, "test", default))?.State == WebServerOperationState.Succeeded,
             "Confirmed retirement must persist before the lease ends and preserve the original terminal outcome.");
         await retirement.StopAsync(default);
         Console.WriteLine($"PASS NGINX RETIREMENT WORK: original {original.OperationId}, two retirement attempts, durable terminal and cleanup");
@@ -533,7 +542,7 @@ internal static async Task VerifyOperationCancellationDrainAsync(string root)
     await failedStore.StartAsync(default);
     try
     {
-        await failedStore.StartAsync("unsafe", "nginx", "reload", "test",
+        await failedStore.StartAsync("unsafe", "nginx", "reload", new("test", static () => Task.FromResult(true)),
             _ => throw new InvalidOperationException("Corrupt ledger admitted a side effect."), default);
         throw new InvalidOperationException("Corrupt ledger admitted a new operation.");
     }
@@ -581,13 +590,13 @@ internal static async Task VerifyWebServerProviderRoutingAsync()
     TestAssert.Assert(discovered.Count == 1 && discovered[0].ProviderId == provider.ProviderId, "Web Server Manager did not aggregate provider discovery.");
     var candidates = await manager.ListIntegrationCandidatesAsync(CancellationToken.None);
     TestAssert.Assert(candidates.Single().Id == provider.Candidate.Id, "Web Server Manager did not aggregate integration candidates.");
-    var integrated = await manager.IntegrateCandidateAsync(provider.Candidate.Id, "candidate-routing", new IntegrateWebServerRequest(true), "test", CancellationToken.None);
+    var integrated = await manager.IntegrateCandidateAsync(provider.Candidate.Id, "candidate-routing", new IntegrateWebServerRequest(true), new("test", static () => Task.FromResult(true)), CancellationToken.None);
     TestAssert.Assert(integrated?.State == WebServerOperationState.Succeeded && provider.IntegratedCandidateId == provider.Candidate.Id,
         "Web Server Manager did not route candidate integration to its provider.");
     provider.CandidateVisible = false;
-    TestAssert.Assert((await manager.IntegrateCandidateAsync(provider.Candidate.Id, "candidate-routing", new IntegrateWebServerRequest(true), "test", CancellationToken.None))?.InstanceId == provider.Candidate.Id,
+    TestAssert.Assert((await manager.IntegrateCandidateAsync(provider.Candidate.Id, "candidate-routing", new IntegrateWebServerRequest(true), new("test", static () => Task.FromResult(true)), CancellationToken.None))?.InstanceId == provider.Candidate.Id,
         "Web Server Manager blocked provider recovery after a candidate disappeared.");
-    TestAssert.Assert(await manager.IntegrateCandidateAsync("unknown", "candidate-routing-unknown", new IntegrateWebServerRequest(true), "test", CancellationToken.None) is null,
+    TestAssert.Assert(await manager.IntegrateCandidateAsync("unknown", "candidate-routing-unknown", new IntegrateWebServerRequest(true), new("test", static () => Task.FromResult(true)), CancellationToken.None) is null,
         "Web Server Manager routed an unknown integration candidate.");
     var status = await manager.GetStatusAsync(provider.Instance.Id, CancellationToken.None);
     TestAssert.Assert(status?.RuntimeState == WebServerRuntimeState.Running, "Web Server Manager did not route the instance to its provider.");

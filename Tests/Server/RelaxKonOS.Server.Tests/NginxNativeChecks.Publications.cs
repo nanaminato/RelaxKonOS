@@ -79,7 +79,7 @@ internal static partial class NginxNativeChecks
         {
             await store.StartAsync(default);
             await store.BeginPublicationAsync("instance", actor, review, default);
-            TestAssert.Assert(await store.GetAsync(id, default) == null &&
+            TestAssert.Assert(await store.GetAsync(id, actor, default) == null &&
                 await store.PublicationAsync("instance", id, foreign, default) == null &&
                 await store.PublicationAsync("other", id, actor, default) == null &&
                 await store.PublicationAsync("instance", id, actor, default) is { Outcome: "inProgress" } &&

@@ -126,14 +126,14 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
     public Task StopAsync(CancellationToken cancellationToken) => _workOwner.StopAsync(cancellationToken);
     public void Dispose() => _workOwner.Dispose();
 
-    public async Task<WebServerOperationDto> StartAsync(string idempotencyKey, string instanceId, string kind, string? actor,
+    public async Task<WebServerOperationDto> StartAsync(string idempotencyKey, string instanceId, string kind, WebServerAdmission admission,
         Func<CancellationToken, Task<WebServerOperationResult>> action, CancellationToken applicationStopping)
-        => await StartAsync(idempotencyKey, instanceId, kind, actor, (_, cancellationToken) => action(cancellationToken), applicationStopping);
+        => await StartAsync(idempotencyKey, instanceId, kind, admission, (_, cancellationToken) => action(cancellationToken), applicationStopping);
 
-    internal Task<WebServerOperationDto> StartScopedAsync<TExecution>(string idempotencyKey, string instanceId, string kind, string? actor,
+    internal Task<WebServerOperationDto> StartScopedAsync<TExecution>(string idempotencyKey, string instanceId, string kind, WebServerAdmission admission,
         IServiceScopeFactory scopes, Func<TExecution, OperationProgress, CancellationToken, Task<WebServerOperationResult>> action, CancellationToken applicationStopping)
         where TExecution : notnull =>
-        StartAsync(idempotencyKey, instanceId, kind, actor, async (progress, ct) =>
+        StartAsync(idempotencyKey, instanceId, kind, admission, async (progress, ct) =>
         {
             var scope = scopes.CreateAsyncScope();
             try { return await action(scope.ServiceProvider.GetRequiredService<TExecution>(), progress, ct); }
@@ -144,7 +144,7 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
             }
         }, applicationStopping);
 
-    private async Task<WebServerOperationDto> StartAsync(string idempotencyKey, string instanceId, string kind, string? actor,
+    private async Task<WebServerOperationDto> StartAsync(string idempotencyKey, string instanceId, string kind, WebServerAdmission admission,
         Func<OperationProgress, CancellationToken, Task<WebServerOperationResult>> action, CancellationToken applicationStopping)
     {
         var key = $"{kind}:{instanceId}:{idempotencyKey}";
@@ -153,6 +153,10 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         try
         {
             RequireReady();
+            var actor = admission.Owner;
+            if (string.IsNullOrWhiteSpace(actor) || !await admission.CurrentAsync())
+                return new WebServerOperationDto(Guid.Empty, instanceId, kind, WebServerOperationState.Failed, "validation",
+                    "webserver.admission_denied", null, null, DateTimeOffset.UtcNow);
             if (_byIdempotency.TryGetValue(key, out var existingId))
             {
                 var existing = _operations[existingId];
@@ -200,20 +204,22 @@ internal sealed partial class WebServerOperationStore : IHostedService, IDisposa
         finally { _gate.Release(); }
     }
 
-    public async Task<WebServerOperationDto?> GetAsync(Guid operationId, CancellationToken cancellationToken)
+    public async Task<WebServerOperationDto?> GetAsync(Guid operationId, string actor, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
-        try { RequireReady(); return _operations.GetValueOrDefault(operationId) is { SiteChange: null, Publication: null } item ? item.ToDto() : null; }
+        try { RequireReady(); return _operations.GetValueOrDefault(operationId) is { SiteChange: null, Publication: null } item
+            && item.Actor == actor && !string.IsNullOrEmpty(actor) ? item.ToDto() : null; }
         finally { _gate.Release(); }
     }
 
-    public async Task<WebServerOperationDto?> CancelAsync(Guid operationId, CancellationToken cancellationToken)
+    public async Task<WebServerOperationDto?> CancelAsync(Guid operationId, string actor, Func<Task<bool>> current, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             RequireReady();
-            if (!_operations.TryGetValue(operationId, out var operation) || operation.SiteChange != null || operation.Publication != null) return null;
+            if (!_operations.TryGetValue(operationId, out var operation) || operation.SiteChange != null || operation.Publication != null
+                || string.IsNullOrEmpty(actor) || operation.Actor != actor || !await current()) return null;
             if (_cancellations.TryGetValue(operationId, out var source))
                 _ = source.CancelAsync();
             return operation.ToDto();

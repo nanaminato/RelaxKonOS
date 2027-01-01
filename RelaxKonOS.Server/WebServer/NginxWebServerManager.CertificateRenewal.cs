@@ -35,7 +35,7 @@ internal sealed partial class NginxWebServerManager
         const string actor = CertificateOperationStore.AutomaticRenewalActor;
         ct.ThrowIfCancellationRequested();
         return await operations.FindRequestAsync(key, instanceId, "reload", actor, ct)
-            ?? await operations.StartScopedAsync<DirectExecution>(key, instanceId, "reload", actor, scopes,
+            ?? await operations.StartScopedAsync<DirectExecution>(key, instanceId, "reload", new(actor, static () => Task.FromResult(true)), scopes,
                 (execution, progress, token) => execution.ReloadRenewedCertificateAsync(renewal, instanceId, certificateOperations, progress, token),
                 lifetime.ApplicationStopping);
     }

@@ -7,7 +7,7 @@ namespace RelaxKonOS.Server.WebServer;
 
 internal sealed partial class NginxWebServerManager
 {
-    private static string PublicationConfigStage(string directory, Guid id) =>
+    private static string SiteConfigStage(string directory, Guid id) =>
         Path.Combine(directory, OperatingSystem.IsWindows()
             ? $"relaxkonos.{id:N}.conf.stage" // Helper validates .conf content, *.conf excludes the stage.
             : $"relaxkonos.{id:N}.stage");
@@ -20,7 +20,7 @@ internal sealed partial class NginxWebServerManager
         var directory = draft.Directory;
         var source = new NginxDirectorySource([directory]);
         var config = Path.Combine(directory, draft.SiteId + ".conf");
-        var stage = PublicationConfigStage(directory, draft.Id);
+        var stage = SiteConfigStage(directory, draft.Id);
         var metadataStage = MetadataStage(directory, draft.Id);
         var previous = await ReadSiteMetadataAsync(instance, ct);
         var revision = await PublicationRevisionAsync(instance, previous, ct, observeOnly: true);
@@ -96,7 +96,7 @@ internal sealed partial class NginxWebServerManager
         var source = new NginxDirectorySource([directory]);
         var config = Path.Combine(directory, checkpoint.SiteId + ".conf");
         var backup = config + ".rollback";
-        var stage = PublicationConfigStage(directory, id);
+        var stage = SiteConfigStage(directory, id);
         var metadataStage = MetadataStage(directory, id);
         var metadataPath = Path.Combine(directory, "sites.json");
         var candidate = checkpoint.Undo!.CandidateConfig;

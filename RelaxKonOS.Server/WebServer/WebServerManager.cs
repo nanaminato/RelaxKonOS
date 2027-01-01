@@ -43,17 +43,18 @@ internal sealed class WebServerManager(IEnumerable<IWebServerProvider> providers
     public async Task<WebServerStatusDto?> GetStatusAsync(string instanceId, CancellationToken cancellationToken)
         => await WithProviderAsync(instanceId, (provider, ct) => provider.GetStatusAsync(instanceId, ct), cancellationToken);
 
-    public async Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, CancellationToken cancellationToken)
-        => await WithProviderAsync(instanceId, (provider, ct) => provider.TestConfigurationAsync(instanceId, ct), cancellationToken);
+    public async Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string instanceId, Func<Task<bool>> current, CancellationToken cancellationToken)
+        => await WithProviderAsync(instanceId, async (provider, ct) =>
+            await current() ? await provider.TestConfigurationAsync(instanceId, current, ct) : null, cancellationToken);
 
-    public Task<WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, string idempotencyKey, IntegrateWebServerRequest request, string? actor, CancellationToken cancellationToken)
-        => WithOperationProviderAsync((provider, ct) => provider.IntegrateCandidateAsync(candidateId, idempotencyKey, request, actor, ct), cancellationToken);
+    public Task<WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, string idempotencyKey, IntegrateWebServerRequest request, WebServerAdmission admission, CancellationToken cancellationToken)
+        => WithOperationProviderAsync((provider, ct) => provider.IntegrateCandidateAsync(candidateId, idempotencyKey, request, admission, ct), cancellationToken);
 
-    public Task<WebServerOperationDto?> ApplyLifecycleAsync(string instanceId, WebServerLifecycleAction action, string idempotencyKey, string? actor, CancellationToken cancellationToken)
-        => WithOperationProviderAsync((provider, ct) => provider.ApplyLifecycleAsync(instanceId, action, idempotencyKey, actor, ct), cancellationToken);
+    public Task<WebServerOperationDto?> ApplyLifecycleAsync(string instanceId, WebServerLifecycleAction action, string idempotencyKey, WebServerAdmission admission, CancellationToken cancellationToken)
+        => WithOperationProviderAsync((provider, ct) => provider.ApplyLifecycleAsync(instanceId, action, idempotencyKey, admission, ct), cancellationToken);
 
-    public Task<WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, string? actor, CancellationToken cancellationToken)
-        => WithOperationProviderAsync((provider, ct) => provider.ReloadAsync(instanceId, idempotencyKey, actor, ct), cancellationToken);
+    public Task<WebServerOperationDto?> ReloadAsync(string instanceId, string idempotencyKey, WebServerAdmission admission, CancellationToken cancellationToken)
+        => WithOperationProviderAsync((provider, ct) => provider.ReloadAsync(instanceId, idempotencyKey, admission, ct), cancellationToken);
 
     private async Task<WebServerOperationDto?> WithOperationProviderAsync(
         Func<IWebServerProvider, CancellationToken, Task<WebServerOperationDto?>> operation, CancellationToken cancellationToken)

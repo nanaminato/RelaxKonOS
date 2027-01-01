@@ -1,0 +1,95 @@
+2027-01-01 Windows x64 / Docker Linux, detached from installed services
+PowerShell from repository root. Offline fixtures must already exist.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q *> artifacts/nginx-1044-build.log;Write-Output "build $LASTEXITCODE";rg 'error ' artifacts/nginx-1044-build.log | Select-Object -First 9;Get-Content artifacts/nginx-1044-build.log -Tail 4
+foreach ($case in 'nginx-management','webserver','host-operation-authorization','nginx-native'){& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case-only" *> "artifacts/nginx-1044-$case.log";Write-Output "$case $LASTEXITCODE";Get-Content "artifacts/nginx-1044-$case.log" -Tail 6}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --nginx-management-only *> artifacts/nginx-1044-linux.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1044-linux.log -Tail 9
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-recovery-only /usr/sbin/nginx' *> artifacts/nginx-1044-live.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1044-live.log -Tail 12
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-site-only /tmp/site-test configuring' *> artifacts/nginx-1044-configuring.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1044-configuring.log -Tail 12
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$deb=(Resolve-Path .codex-scratch/external-five-removal/nginx.deb).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/nginx:rw,nosuid,nodev,mode=0755 -e HOME=/tmp -v "${runner}:/test:ro" -v "${deb}:/nginx.deb:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -ec 'dpkg-deb -x /nginx.deb /tmp/pkg; cp /tmp/pkg/usr/sbin/nginx /usr/sbin/nginx; mkdir -p /var/log/nginx /var/lib/nginx; nginx -v; dotnet /test/RelaxKonOS.Server.Tests.dll --nginx-live-site-only /tmp/site-test verifying' *> artifacts/nginx-1044-verifying.log;Write-Output $LASTEXITCODE;Get-Content artifacts/nginx-1044-verifying.log -Tail 12
+
+SHA-256
+de56297d8b47be0324cf699be438cb58902a26ed1307d129fc4f32aa5e4a5994  .codex-scratch/external-five-removal/nginx.deb
+7cb00dd0ced44da7d96149ba37e9c7e3c2ad4da310c7e996f83ae65161eaca7e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+0c54466962b1939822512654c6f7c5a000f1fdedbae302ee13d803b83be1869c  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+dc504dc70c610dc7b0582d38a091a20d1f5c79f1701ff588a909c91455875c77  RelaxKonOS.Server/Endpoints/WebServerAccess.cs
+3c534acc7fe744c4ab6333e41efc0f76af2f596c47e61c9aa1374fb36dfc0dee  RelaxKonOS.Server/Endpoints/WebServerEndpoints.cs
+2e14f2b7356d4591687fbe139dbef4044ef51891729615fa7b02166e3d75f78b  RelaxKonOS.Server/WebServer/WebServerOperationStore.cs
+46bd436c82a54363b5c3c2a72d0a2c96a4b2401f66914d16d934ab51c011c094  Tests/Server/RelaxKonOS.Server.Tests/NginxManagementChecks.cs
+bdc6d1128a230ed4756af93c1cb679da0f0a973125bc04b6eddba09f636676e5  Tests/Server/RelaxKonOS.Server.Tests/NginxProcessRecoveryChecks.cs
+
+Initial publication probe failed at ObserveAsync line 258. Both stages timed out.
+IPv4 upstream diagnostic from the isolated container:
+2027/01/01 13:42:52 [error] 76#76: *3 connect() failed (111: Connection refused) while connecting to upstream, client: 127.0.0.1, server: localhost, request: "GET / HTTP/1.1", upstream: "http://127.0.0.1:18080/", host: "localhost"
+Retest with Kestrel bound to 127.0.0.1 and three counted requests per site.
+
+nginx-1044-build.log exit 0 sha256=daedbde33f706291bf212c93860087ce0bbcad0e5ea0cd8d9f4e25cb817974cd
+7 个警告
+0 个错误
+
+nginx-1044-nginx-management.log exit 0 sha256=d364cfa60f79e572f6313be1e5dd441d6b8c139f217f77d692e702cc0b4912eb
+PASS NGINX RETIREMENT WORK: original 7898954a-410a-49ba-a25a-4192764ff466, two retirement attempts, durable terminal and cleanup
+Web-server operation cancellation drain checks passed.
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+nginx-1044-webserver.log exit 0 sha256=325f3efa9686d7fbe858a8876d0c4a77bf5c3ff29419f926955ba7c516345082
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+Current Nginx selection and certificate deployment checks passed.
+PASS missing or rejected Nginx runtime evidence never reports stopped
+Web-server checks passed.
+
+nginx-1044-host-operation-authorization.log exit 0 sha256=4b8109c0203023bd5cc019cc6fc219b3d87159cafea8e62066c1fb3788ca3cd3
+Host operation authorization checks passed.
+Host file authorization source checks passed.
+PASS critical suppression grant binds the reviewed alert, version, expiry and UTF-8 reason.
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+nginx-1044-nginx-native.log exit 0 sha256=05429f0f78c61ddca313943f2e76a36c777f39c8c1202019daa9736da632e8c6
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS Windows Nginx TLS reload pins nested includes, content and identity, blocks writers and unapproved paths.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks
+PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed
+PASS Windows publication recovery rechecks reload proof after graph recovery, rejects worker replacement and timeout, retries without reload
+PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint
+PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss
+PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup
+PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart
+PASS 38 native site checkpoints, invalid stage, refresh and probe evidence refused for each.
+PASS Nginx missing evidence before and after graph read, late membership revocation and 503 semantics.
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+nginx-1044-linux.log exit 0 sha256=4539efb210bdbb097909449e5bacdddf05a64a3f14e3c6db321621fde139a121
+PASS NGINX RETIREMENT WORK: original 6893f3d8-d6d6-4579-9fdc-8d9c75ba5054, two retirement attempts, durable terminal and cleanup
+Web-server operation cancellation drain checks passed.
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+nginx-1044-live.log exit 0 sha256=ae925fc0f6eb3258d72a7a28bd5ced079fdb33970260a8895177fb737a6b6a28
+nginx version: nginx/1.24.0 (Ubuntu)
+PASS NGINX LIVE CRASH RECOVERY: operation=e5f51df9-8e81-4b4a-b682-2f87e497c6f1; unconfirmed receipt persisted, reloads=1, recovery scopes=0, original Nginx still serving; HTTP response drained after disconnect
+
+nginx-1044-configuring.log exit 0 sha256=4eb6d7d6b704b07def7491380cd70db2137383cafd945d3765b39ada0a9bc218
+nginx version: nginx/1.24.0 (Ubuntu)
+2027/01/01 13:43:34 [warn] 43#43: conflicting server name "127.0.0.1" on 0.0.0.0:443, ignored
+PASS NGINX LIVE PUBLICATION CRASH: operation=71ea6ceb-20b4-485c-bf9f-01bad2eaa64c; stage=Configuring; recovery=website.site_application_unverified; publication reloads=1; recovery scopes=0; HTTP response drained after disconnect
+PASS NGINX LIVE SITE TLS: local and managed certificate bindings applied, certificate=5bebaf09-1059-4443-a80e-ce6f5672782a; binding reloads=2
+
+nginx-1044-verifying.log exit 0 sha256=29ceb171ef5f2689d1e437b5a7c98b89e473b85d5750c6aed611e39a78c0d70c
+nginx version: nginx/1.24.0 (Ubuntu)
+2027/01/01 13:43:35 [warn] 43#43: conflicting server name "127.0.0.1" on 0.0.0.0:443, ignored
+PASS NGINX LIVE PUBLICATION CRASH: operation=fec3cba8-53ac-408b-bf01-fce01daa52e0; stage=Verifying; recovery=website.recheck_required; publication reloads=1; recovery scopes=0; HTTP response drained after disconnect
+PASS NGINX LIVE SITE TLS: local and managed certificate bindings applied, certificate=f771401f-c4b9-4e1a-be89-a67a4bb8bb9b; binding reloads=2

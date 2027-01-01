@@ -117,7 +117,7 @@ internal sealed class ApplicationDeploymentProxyIntegration(
             }
         }
 
-        if (await manager.TestConfigurationAsync(binding.InstanceId, ct) is not { Valid: true })
+        if (await manager.TestConfigurationAsync(binding.InstanceId, () => Task.FromResult(!ct.IsCancellationRequested), ct) is not { Valid: true })
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ProxyValidationFailed);
         // Hold the native publication lock across the final check and removal so a concurrent
         // site edit cannot restore the upstream between verification and stopping the worker.

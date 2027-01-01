@@ -62,9 +62,10 @@ internal sealed partial class WebServerOperationStore
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
     }
 
-    internal async Task<WebServerOperationDto?> CompensateWebRootAsync(Guid id, string? actor, CancellationToken ct)
+    internal async Task<WebServerOperationDto?> CompensateWebRootAsync(Guid id, string actor, Func<Task<bool>> authorized, CancellationToken ct)
     {
         var original = await ReadOperationAsync(id, ct);
+        if (string.IsNullOrEmpty(actor) || original.Actor != actor) return null;
         if (original.Compensation is not null) return original.ToDto();
         if (original is not { Kind: "enable-acme-http01", State: WebServerOperationState.Running,
                 ProblemCode: NativeRecoveryRequired, WebRoot: { Current: { Dispatched: true, CompensationId: null } step } plan }
@@ -78,6 +79,7 @@ internal sealed partial class WebServerOperationStore
         {
             RequireReady();
             var current = _operations[id];
+            if (current.Actor != actor || !await authorized()) return null;
             if (current.Compensation is not null) return current.ToDto();
             if (current != original) return null;
             work.Token.ThrowIfCancellationRequested();
