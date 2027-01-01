@@ -58,6 +58,14 @@
 
 [SMB 管理授权后复核](RelaxKonOS.StatelessApplications.Acceptance.md#smb-authorization)覆盖列表、评审、执行和操作回执的会话边界。Windows 本机只读清单为空，未验真实写入。
 
+[部署日志撤回 1051](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-1051)已联测生产桌面传输和服务端 Hub。登录失效和本地授权更替均可在没有新输出时撤回。操作消失或归属错配也会清空向导日志。正式安装与双端实机仍待验。
+
+[桌面部署与操作归属 1050](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-1050)核对授权更替、令牌刷新期间换会话、队列中日志、错配终态和迟到取消回执。无头宿主测试已通过，真实登录和双端联测另列。
+
+[运维中心与应用记录隔离 1048–1049](RelaxKonOS.StatelessApplications.Acceptance.md#device-1049)核对服务、账号 ID 和工作区共同限定的请求引用、运维中心入口、原生资源与任务停用保护。正式安装、真实登录与跨物理机验收仍按应用分列。
+
+[平板文件恢复与两种部署模式 1047](RelaxKonOS.StatelessApplications.Acceptance.md#device-1047)覆盖部署、网站和 Docker 待处理请求的稳定身份。平板与 Windows 两种模式临时宿主核对源端停服续跑、密文接回、回滚与带卷删除。正式服务与平台卸载仍待验。
+
 [应用部署登录与归档 1046](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-1046)核对原会话失效、目录预览期间换主体和跨工作区归档隔离。Windows 两种临时模式完成真实 Docker 挂载续跑、加密接回与删除复测，正式安装仍单列。
 
 [网站发布与停用检查 1045](RelaxKonOS.StatelessApplications.Acceptance.md#publication-1045)覆盖按账号、工作区和应用隔离发布历史，使用主机密钥环恢复加密账本。两轮真实 Nginx 发布中断复测均未再出现站点暂存文件引起的同名警告。停用检查与正式卸载分别计证。
