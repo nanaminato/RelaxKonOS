@@ -31,8 +31,8 @@ internal static class WindowsTailscalePipeAcceptance
 
     internal static Task RunAsync() => WithHelperAsync(async transport =>
     {
-        var status = await new HelperTailscaleManager(transport).GetStatusAsync(default);
-        Console.WriteLine($"Tailscale cross-process authenticated pipe status: {status.State}");
+        var status = (await new HelperTailscaleNodeReader(transport).ReadAsync(default)).Status;
+        Console.WriteLine($"Tailscale cross-process authenticated pipe status: {status?.State}");
         if (status is not { State: "observed", BackendState.Length: > 0 })
             throw new InvalidOperationException("The production pipe did not return a live Tailscale backend state.");
     });

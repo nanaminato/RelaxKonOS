@@ -46,7 +46,7 @@ internal sealed class TailscaleControlReviewChecks : ITailscaleNodeReader
         async Task<string> Require(TailscaleScopedPrepare r)
         {
             var prepared = await review.PrepareAsync(grant, r, default);
-            return await review.RevalidateAsync(grant, prepared, default);
+            return (await review.RevalidateAsync(grant, prepared, default)).Revision;
         }
         async Task Stale(TailscaleScopedPlan plan)
         {
@@ -122,6 +122,11 @@ internal sealed class TailscaleControlReviewChecks : ITailscaleNodeReader
         reader.node = original with { Status = status with { Peers = [exit] } };
         var preference = request with { Action = "preferences", Preferences = baseline.Preferences! with { ExitNode = "100.64.1.2" } };
         var edit = await review.PrepareAsync(grant, preference, default);
+        var approval = await review.RevalidateAsync(grant, edit, default);
+        TestAssert.Assert(approval.ExitNodeFingerprint is { Length: 64 } &&
+            approval.ExitNodeFingerprint == TailscaleExitNodeBinding.Resolve(reader.node, "100.64.1.2", DateTimeOffset.UtcNow) &&
+            !System.Text.Json.JsonSerializer.Serialize(edit).Contains(approval.ExitNodeFingerprint),
+            "Exit peer proof must remain private through revalidation");
         TestAssert.Assert(edit.PreviousPreferences == baseline.Preferences, "Missing previous preferences");
         await Stale(edit with { Request = preference with { Preferences = preference.Preferences! with { ShieldsUp = true } } });
         reader.node = original with { Status = status with { Peers = [exit with { Id = "new-owner" }] } };

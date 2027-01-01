@@ -147,7 +147,7 @@ internal static class TailscaleObservationEndpoints
                     if (execute && (execution?.Plan?.Request.OperationId != id || !execution.Confirmed ||
                         (execution.Plan.Request.Action == "login") != login.Value)) return Results.BadRequest();
 
-                    async Task<string> Verify(CancellationToken token)
+                    async Task<TailscaleControlApproval> Verify(CancellationToken token)
                     {
                         try { return await review.RevalidateAsync(grant, execution!.Plan, token); }
                         catch (UnauthorizedAccessException)
@@ -162,7 +162,7 @@ internal static class TailscaleObservationEndpoints
                     {
                         var service = http.RequestServices.GetRequiredService<ITailscaleLogin>();
                         var operation = execution == null ? await service.GetAsync(http.User, id, ct)
-                            : await service.ExecuteReviewedAsync(http.User, execution, Verify, ct);
+                            : await service.ExecuteReviewedAsync(http.User, execution, async token => (await Verify(token)).Revision, ct);
                         result = Results.Ok(new TailscaleScopedLoginReceipt(id, operation.State, operation.Closure != null));
                     }
                     else

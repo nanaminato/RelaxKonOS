@@ -268,6 +268,7 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
 
     private static bool Valid(TailscalePrepareRequest change) => Enum.IsDefined(change.Action)
         && change.ExpectedRevision is { Length: 64 } && change.ExpectedRevision.All(Uri.IsHexDigit)
+        && change.HasValidExitNodeBinding()
         && (change.Action == TailscaleAction.ConfigurePreferences) == (change.Preferences is not null)
         && (change.Preferences is not { } preferences || Valid(preferences));
     private static bool Valid(TailscalePreferences preferences) => preferences.ExitNode is null or "" or "auto:any"

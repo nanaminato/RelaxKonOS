@@ -76,9 +76,12 @@ internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
         var id = Guid.NewGuid();
         var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleObserveNode,
             OperationId: id, Correlation: CorrelationContext.Create(id, "privileged.operation"));
-        foreach (var bad in new[] { request with { OperationId = Guid.NewGuid() }, request with { Version = "unknown" },
+        TestAssert.Assert(!Enum.IsDefined((PrivilegedOperationKind)101) &&
+            !Enum.TryParse<PrivilegedOperationKind>("TailscaleStatus", out _), "Retired status operation restored");
+        foreach (var bad in new[] { request with { Path = "arbitrary" }, request with { ExpectedRevision = "unexpected" },
+            request with { OperationId = Guid.NewGuid() }, request with { Version = "unknown" },
             request with { FirewallNumberedStatus = true }, request with { Correlation = null },
-            request with { Operation = PrivilegedOperationKind.TailscaleStatus } })
+            request with { Operation = (PrivilegedOperationKind)101 } })
             TestAssert.Assert(await TailscaleServiceProbe.ExecuteAsync(bad, command, _ => throw new Exception("Service sampled")) is
                 { Success: false, ProblemCode: PrivilegedProblemCode.InvalidRequest } && command.calls == 0,
                 "Mixed or uncorrelated read reached native status");
@@ -154,7 +157,12 @@ internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
         TestAssert.Assert(await Expect(Connected, withPeer) is { PeersComplete: true, Status.Peers.Count: 1 },
             "Valid offline peer was lost");
         foreach (var partial in new[] { connected.Replace("Peer", "Other"), connected.Replace("{}", "null"),
-            connected.Replace("{}", """{"key":0}"""), withPeer.Replace("sensitive-peer", "sensitive-node") })
+            connected.Replace("{}", """{"key":0}"""), withPeer.Replace("sensitive-peer", "sensitive-node"),
+            withPeer.Replace("\"Online\":false", "\"Online\":false,\"Expired\":\"true\""),
+            withPeer.Replace("\"Online\":false", "\"Online\":false,\"ExitNodeOption\":1"),
+            withPeer.Replace("\"Online\":false", "\"Online\":false,\"KeyExpiry\":false"),
+            withPeer.Replace("\"Online\":false", "\"Online\":false,\"TailscaleIPs\":[42]"),
+            withPeer.Replace("\"Online\":false", "\"Online\":false,\"ExitNode\":null") })
             TestAssert.Assert(await Expect(Connected, partial) is { PeersComplete: false,
                 Status: { Self.Id: "sensitive-node", Peers: null } }, "Peer gap erased identity or became an empty list");
         await TransportAsync(connected);

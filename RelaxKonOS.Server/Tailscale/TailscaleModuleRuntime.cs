@@ -38,7 +38,6 @@ internal sealed class TailscaleModuleRuntime : IServerModuleRuntime
             () => root.GetRequiredService<ServerRuntimeSettingsStore>().Current.InstanceId));
         _services.AddSingleton<ITailscaleNodeReader>(_ => new HelperTailscaleNodeReader(
             root.GetRequiredService<RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport>()));
-        _services.AddSingleton<ITailscaleManager>(_ => new HelperTailscaleManager(root.GetRequiredService<RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport>()));
     }
     public object Resolve(Type serviceType) => _services.GetRequired(serviceType);
     public ValueTask<ModuleUnloadBlocker?> CanUnloadAsync(CancellationToken cancellationToken)

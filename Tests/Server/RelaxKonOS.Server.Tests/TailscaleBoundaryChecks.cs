@@ -49,8 +49,8 @@ internal static class TailscaleBoundaryChecks
             var graph = await CaptureGraphAsync(co);
             using (var cancellation = new CancellationTokenSource())
             {
-                var gate = f.Transport.Block(PrivilegedOperationKind.TailscaleStatus);
-                var pending = f.Manager.GetStatusAsync(cancellation.Token); kept.Add(pending);
+                var gate = f.Transport.Block(PrivilegedOperationKind.TailscaleObserveNode);
+                var pending = f.Reader.ReadAsync(cancellation.Token); kept.Add(pending);
                 await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); cancellation.Cancel();
                 Check(!pending.IsCompleted && co.Describe(ModuleId)!.ActiveLeases == 1
                     && await co.TrySleepAsync(ModuleId, default) == "module-active-work",
@@ -65,7 +65,7 @@ internal static class TailscaleBoundaryChecks
 
             for (var cycle = 0; cycle < 16; cycle++)
             {
-                var status = f.Manager.GetStatusAsync(default); kept.Add(status); await status;
+                var status = f.Reader.ReadAsync(default); kept.Add(status); await status;
                 graph = await CaptureGraphAsync(co);
                 await SleepAndCollectAsync(co, graph);
             }
@@ -73,7 +73,7 @@ internal static class TailscaleBoundaryChecks
                 && graph.All(reference => !reference.IsAlive), "Sixteen real graph wake/release cycles leave no graph or active lease behind; no ALC/code-unload claim");
 
             var controlRequest = Reviewed("connect", TailscaleNodeState.Offline);
-            Task<string> ControlBaseline(CancellationToken _) => Task.FromResult(f.Transport.Control.Revision);
+            Task<TailscaleControlApproval> ControlBaseline(CancellationToken _) => Task.FromResult(new TailscaleControlApproval(f.Transport.Control.Revision));
             Task<string> LoginBaseline(CancellationToken _) => Task.FromResult(f.Transport.LoginObservation.Revision);
             using (var cancellation = new CancellationTokenSource())
             {
@@ -167,7 +167,7 @@ internal static class TailscaleBoundaryChecks
                 && f.Transport.Begins == 2, "Only the original login receipt resolves Unknown; later daemon state never upgrades Issued to Completed or replays Begin");
             f.Grants.Allowed = false;
             var calls = f.Transport.Calls;
-            var deniedControl = f.Control.ExecuteReviewedAsync(f.Principal, Reviewed("connect", TailscaleNodeState.Offline), NoRetry, default);
+            var deniedControl = f.Control.ExecuteReviewedAsync(f.Principal, Reviewed("connect", TailscaleNodeState.Offline), NoControlRetry, default);
             kept.Add(deniedControl);
             try { await deniedControl; throw new Exception("Grant bypass"); }
             catch (TailscaleControlException failure) when (failure.StatusCode == 403) { }
@@ -180,6 +180,7 @@ internal static class TailscaleBoundaryChecks
             static TailscaleScopedExecution Reviewed(string action, TailscaleNodeState before) =>
                 new(new(new(Guid.NewGuid(), new('A', 64), new('B', 64), action), before, null,
                     DateTimeOffset.UtcNow.AddMinutes(1), new('C', 64)), true);
+            static Task<TailscaleControlApproval> NoControlRetry(CancellationToken _) => throw new Exception("Reviewed control was repeated");
             static Task<string> NoRetry(CancellationToken _) => throw new Exception("Reviewed operation was repeated");
             static async Task Reject(Task task, int status)
             {
@@ -194,8 +195,8 @@ internal static class TailscaleBoundaryChecks
             var login = Reviewed("login", TailscaleNodeState.NeedsLogin);
             var executions = f.Transport.Executions;
             var begins = f.Transport.Begins;
-            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect with { Confirmed = false }, NoRetry, default), 400);
-            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect, _ => Task.FromResult(new string('0', 64)), default), 409);
+            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect with { Confirmed = false }, NoControlRetry, default), 400);
+            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect, _ => Task.FromResult(new TailscaleControlApproval(new string('0', 64))), default), 409);
             await Reject(f.Login.ExecuteReviewedAsync(f.Principal, login, _ =>
             {
                 f.Grants.Allowed = false;
@@ -207,10 +208,10 @@ internal static class TailscaleBoundaryChecks
 
             f.Transport.DropControlReply = f.Transport.DropLoginReply = true;
             f.Transport.ExposeControlReceipt = f.Transport.ExposeLoginReceipt = false;
-            Check((await f.Control.ExecuteReviewedAsync(f.Principal, connect, _ => Task.FromResult(f.Transport.Control.Revision), default)).State == TailscaleOperationState.Unknown
+            Check((await f.Control.ExecuteReviewedAsync(f.Principal, connect, ControlBaseline, default)).State == TailscaleOperationState.Unknown
                 && (await f.Login.ExecuteReviewedAsync(f.Principal, login, _ => Task.FromResult(f.Transport.LoginObservation.Revision), default)).State == TailscaleLoginState.Unknown,
                 "Lost reviewed control and login replies remain unknown");
-            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect with { Plan = connect.Plan with { ReviewId = new('D', 64) } }, NoRetry, default), 409);
+            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect with { Plan = connect.Plan with { ReviewId = new('D', 64) } }, NoControlRetry, default), 409);
             await Reject(f.Login.ExecuteReviewedAsync(reconnected, login, NoRetry, default), 404);
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
             var priorCloses = f.Transport.Closes;
@@ -238,7 +239,7 @@ internal static class TailscaleBoundaryChecks
             Check(await updated.DescribeAsync() is { EffectiveVersion: "2.0.0", RestartRequired: false }
                 && (await updated.Control.GetAsync(f.Principal, controlRequest.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied,
                 "The next Core generation runs version two and reads the original control receipt");
-            Check((await updated.Control.ExecuteReviewedAsync(f.Principal, connect, NoRetry, default)).State == TailscaleOperationState.Applied
+            Check((await updated.Control.ExecuteReviewedAsync(f.Principal, connect, NoControlRetry, default)).State == TailscaleOperationState.Applied
                 && (await updated.Login.ExecuteReviewedAsync(f.Principal, login, NoRetry, default)).State == TailscaleLoginState.Issued
                 && updated.Transport.Executions == 0 && updated.Transport.Begins == 0,
                 "A new Core generation returns both reviewed receipts without repeating the actions");
@@ -305,7 +306,7 @@ internal static class TailscaleBoundaryChecks
         var context = AssemblyLoadContext.GetLoadContext(control.GetType().Assembly);
         if (context?.IsCollectible != true || context != AssemblyLoadContext.GetLoadContext(login.GetType().Assembly))
             throw new Exception("Tailscale coordinators did not load in the same collectible generation.");
-        return new[] { runtime, runtime.Resolve(typeof(ITailscaleManager)), control, login, context,
+        return new[] { runtime, runtime.Resolve(typeof(ITailscaleNodeReader)), control, login, context,
             runtime.Resolve(typeof(ITailscaleControlHost)), runtime.Resolve(typeof(ITailscaleLoginHost)), runtime.Resolve(typeof(ITailscaleControlAuthorization)) }
             .Select(instance => new WeakReference(instance)).ToArray();
     }
@@ -370,7 +371,7 @@ internal static class TailscaleBoundaryChecks
         internal readonly Guid Actor = Guid.NewGuid(), Session = Guid.NewGuid();
         internal ClaimsPrincipal Principal => TailscaleBoundaryChecks.Principal(Actor, Session);
         internal ModuleResidencyCoordinator Coordinator => App.Services.GetRequiredService<ModuleResidencyCoordinator>();
-        internal ITailscaleManager Manager { get; }
+        internal ITailscaleNodeReader Reader { get; }
         internal ITailscaleControl Control { get; }
         internal ITailscaleLogin Login { get; }
         internal Guid HostId => App.Services.GetRequiredService<ServerRuntimeSettingsStore>().Current.InstanceId;
@@ -405,7 +406,7 @@ internal static class TailscaleBoundaryChecks
             _modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { ModuleId }, InstalledModuleCatalog.Load(root));
             _context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
             _modules.ConfigureServices(builder, _context);
-            App = builder.Build(); Manager = App.Services.GetRequiredService<ITailscaleManager>(); Control = App.Services.GetRequiredService<ITailscaleControl>(); Login = App.Services.GetRequiredService<ITailscaleLogin>();
+            App = builder.Build(); Reader = App.Services.GetRequiredService<ITailscaleNodeReader>(); Control = App.Services.GetRequiredService<ITailscaleControl>(); Login = App.Services.GetRequiredService<ITailscaleLogin>();
         }
         public ValueTask DisposeAsync() => App.DisposeAsync();
     }
@@ -447,7 +448,7 @@ internal static class TailscaleBoundaryChecks
             { _gate = null; gate.Token = cancellationToken; gate.Entered.TrySetResult(); await gate.Release.Task; }
             switch (request.Operation)
             {
-                case PrivilegedOperationKind.TailscaleStatus: return new(true, TailscaleStatus: new("observed"));
+                case PrivilegedOperationKind.TailscaleObserveNode: return new(true, TailscaleNode: new(TailscaleNodeState.Unreachable, TailscaleServiceState.Unknown, null, null, false, false));
                 case PrivilegedOperationKind.TailscaleControlRead: return new(true, TailscaleControl: Control);
                 case PrivilegedOperationKind.TailscaleControlExecute:
                     Executions++; Control = Control with { Connected = request.TailscaleChange!.Action == TailscaleAction.Connect, Revision = new(Executions == 1 ? 'B' : 'E', 64) };

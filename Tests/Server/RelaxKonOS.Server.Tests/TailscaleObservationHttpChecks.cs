@@ -22,6 +22,7 @@ using RelaxKonOS.Server.Tailscale;
 internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTransport, IHostElevationSessionStore
 {
     private int calls, dispatches, challenges;
+    private string? dispatchedFingerprint;
     private Guid? issuedId;
     private int closes;
     private TailscaleRecoveryClosure? closure;
@@ -77,6 +78,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         if (request.Operation is PrivilegedOperationKind.TailscaleControlExecute or PrivilegedOperationKind.TailscaleLoginBegin)
         {
             dispatches++;
+            dispatchedFingerprint = request.TailscaleChange?.ExitNodeFingerprint;
             return Task.FromResult(new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable));
         }
         if (request.Operation is PrivilegedOperationKind.TailscaleControlReceipt or PrivilegedOperationKind.TailscaleLoginReceipt
@@ -255,7 +257,9 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
                     ? JsonSerializer.Deserialize<TailscaleScopedLoginReceipt>(body, RelaxKonOsJsonOptions.Default)
                         == new TailscaleScopedLoginReceipt(plan.Request.OperationId, TailscaleLoginState.Unknown, false)
                     : JsonSerializer.Deserialize<TailscaleScopedReceipt>(body, RelaxKonOsJsonOptions.Default)
-                        == new TailscaleScopedReceipt(plan.Request.OperationId, TailscaleAction.Disconnect, TailscaleOperationState.Unknown, false)),
+                        == new TailscaleScopedReceipt(plan.Request.OperationId,
+                            plan.Request.Action == "preferences" ? TailscaleAction.ConfigurePreferences : TailscaleAction.Disconnect,
+                            TailscaleOperationState.Unknown, false)),
                     "Unexpected reviewed receipt");
             }
             var execution = new TailscaleScopedExecution(plan, true);
@@ -297,10 +301,20 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         var prepared = await Prepare(url, change, HttpStatusCode.OK);
         TestAssert.Assert(prepared?.Request == change && prepared.Before == TailscaleNodeState.Connected, "Lost reviewed control intent");
         await CheckDispatch(prepared!, false);
+        var exit = new TailscalePeerDto("private-exit", "", "", ["100.64.0.9"], true, false, ExitNodeOption: true);
+        host.node = host.node with { PeersComplete = true, Status = host.node.Status! with { Peers = [exit] } };
+        var preference = change with { OperationId = Guid.NewGuid(), Action = "preferences",
+            Preferences = fresh.Preferences! with { ExitNode = "100.64.0.9" } };
+        var edit = await Prepare(url, preference, HttpStatusCode.OK);
+        await CheckDispatch(edit!, false);
+        TestAssert.Assert(host.dispatchedFingerprint is { Length: 64 } &&
+            host.dispatchedFingerprint == TailscaleExitNodeBinding.Resolve(host.node, "100.64.0.9", DateTimeOffset.UtcNow) &&
+            !JsonSerializer.Serialize(edit).Contains(host.dispatchedFingerprint), "Missing or public exit node fingerprint");
+        Console.WriteLine("PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.");
         host.during = () => generation = Guid.NewGuid();
         await Prepare(url, change, HttpStatusCode.Forbidden);
         host.during = null;
-        host.node = host.node with { State = TailscaleNodeState.NeedsLogin, Status = new("observed", "1.0", "NeedsLogin") };
+        host.node = host.node with { PeersComplete = false, State = TailscaleNodeState.NeedsLogin, Status = new("observed", "1.0", "NeedsLogin") };
         var service = await Control("controller");
         var signIn = new TailscaleScopedPrepare(Guid.NewGuid(), service.ScopeRef!, service.Revision!, "login");
         await Prepare(url, signIn, HttpStatusCode.BadRequest);

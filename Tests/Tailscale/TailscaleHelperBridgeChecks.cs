@@ -34,11 +34,11 @@ internal static class TailscaleHelperBridgeChecks
             var request = new TailscalePrepareRequest(Guid.NewGuid(), native.Snapshot.Revision, TailscaleAction.Connect);
             var connect = TailscaleReviewedFixture.Plan("connect", request.OperationId);
             transport.DropReply = true;
-            Check((await coordinator.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(request.ExpectedRevision), default)).State == TailscaleOperationState.Unknown && native.Executions == 1);
+            Check((await coordinator.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(new TailscaleControlApproval(request.ExpectedRevision)), default)).State == TailscaleOperationState.Unknown && native.Executions == 1);
             var reopened = new TailscaleOperationCoordinator(new(environment, protection), host, grants);
             var recovered = await reopened.GetAsync(principal, request.OperationId, default);
             Check(recovered.State == TailscaleOperationState.Applied && recovered.ObservedRevision == native.Snapshot.Revision && native.Executions == 1);
-            Check((await reopened.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(request.ExpectedRevision), default)) == recovered && native.Executions == 1);
+            Check((await reopened.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(new TailscaleControlApproval(request.ExpectedRevision)), default)) == recovered && native.Executions == 1);
             Check((await host.GetResultAsync(request.OperationId, default))?.Completed == true);
             Check(await host.GetResultAsync(Guid.NewGuid(), default) is null);
             // An incompatible IPC response is never accepted as a control snapshot or receipt.
@@ -50,7 +50,7 @@ internal static class TailscaleHelperBridgeChecks
             var next = new TailscalePrepareRequest(Guid.NewGuid(), native.Snapshot.Revision, TailscaleAction.Disconnect);
             var nextPlan = TailscaleReviewedFixture.Plan("disconnect", next.OperationId);
             native.Fail = true;
-            Check((await coordinator.ExecuteReviewedAsync(principal, nextPlan, _ => Task.FromResult(next.ExpectedRevision), default)).State == TailscaleOperationState.Unknown);
+            Check((await coordinator.ExecuteReviewedAsync(principal, nextPlan, _ => Task.FromResult(new TailscaleControlApproval(next.ExpectedRevision)), default)).State == TailscaleOperationState.Unknown);
             // A new matching live snapshot cannot turn a failed original operation into success.
             native.Snapshot = native.Snapshot with { Connected = false };
             Check((await reopened.GetAsync(principal, next.OperationId, default)).State == TailscaleOperationState.Unknown);

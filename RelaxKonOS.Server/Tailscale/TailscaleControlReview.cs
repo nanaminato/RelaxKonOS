@@ -80,7 +80,7 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
     internal async Task<TailscaleScopedPlan> PrepareAsync(TailscaleReadGrant grant, TailscaleScopedPrepare request,
         CancellationToken ct) => (await BindAsync(grant, request, null, ct)).Plan;
 
-    internal async Task<string> RevalidateAsync(TailscaleReadGrant grant, TailscaleScopedPlan plan, CancellationToken ct)
+    internal async Task<TailscaleControlApproval> RevalidateAsync(TailscaleReadGrant grant, TailscaleScopedPlan plan, CancellationToken ct)
     {
         plan.OnDeserialized();
         if (plan.ExpiresAt <= clock.GetUtcNow()) throw new TailscaleControlException(409, "tailscale.plan_expired");
@@ -89,7 +89,7 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
         return verified.Native;
     }
 
-    private async Task<(TailscaleScopedPlan Plan, string Native)> BindAsync(TailscaleReadGrant grant,
+    private async Task<(TailscaleScopedPlan Plan, TailscaleControlApproval Native)> BindAsync(TailscaleReadGrant grant,
         TailscaleScopedPrepare request, DateTimeOffset? originalExpiry, CancellationToken ct)
     {
         if (!grant.Manage) throw new UnauthorizedAccessException();
@@ -107,7 +107,7 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
         if (expires <= clock.GetUtcNow()) throw new TailscaleControlException(409, "tailscale.plan_expired");
         var previous = request.Action == "preferences" ? view.Preferences : null;
         var ticket = Digest(new { request, view.State, previous, expires, peer });
-        return (new(request, view.State, previous, expires, ticket), native);
+        return (new(request, view.State, previous, expires, ticket), new(native, peer));
     }
 
     private sealed record Evaluation(TailscaleControlView View, string? Native = null,
@@ -185,11 +185,8 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
             {
                 if (!System.Net.IPAddress.TryParse(target, out var address) || address.ToString() != target ||
                     target.Contains('%')) throw new TailscaleControlException(400, "tailscale.invalid_request");
-                string? Candidate(TailscaleNodeSample sample)
-                {
-                    var candidates = sample.Status?.Peers?.Where(p => p.Addresses?.Contains(target) == true).ToArray();
-                    return candidates is [{ ExitNodeOption: true, Expired: false } candidate] ? candidate.Id : null;
-                }
+                string? Candidate(TailscaleNodeSample sample) =>
+                    TailscaleExitNodeBinding.Resolve(sample, target, clock.GetUtcNow());
                 peer = Candidate(first);
                 if (peer == null || Candidate(last) != peer) return Block("exit_node_unavailable");
             }

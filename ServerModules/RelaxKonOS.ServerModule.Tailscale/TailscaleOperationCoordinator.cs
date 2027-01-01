@@ -10,7 +10,7 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
 {
     private DateTimeOffset Now => (timeProvider ?? TimeProvider.System).GetUtcNow();
     public async Task<TailscaleOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
-        Func<CancellationToken, Task<string>> revalidate, CancellationToken ct)
+        Func<CancellationToken, Task<TailscaleControlApproval>> revalidate, CancellationToken ct)
     {
         var (owner, session) = TailscaleOperationOwner.Read(principal);
         if (!execution.Confirmed || execution.Plan == null)
@@ -37,8 +37,10 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         }
         if (plan.ExpiresAt <= Now) throw new TailscaleControlException(409, "tailscale.plan_expired");
         var baseline = await host.ReadAsync(ct);
-        var revision = await revalidate(ct);
-        var request = new TailscalePrepareRequest(intent.OperationId, revision, action, Preferences: intent.Preferences);
+        var (revision, fingerprint) = await revalidate(ct);
+        var request = new TailscalePrepareRequest(intent.OperationId, revision, action, intent.Preferences, fingerprint);
+        if (!request.HasValidExitNodeBinding())
+            throw new TailscaleControlException(409, "tailscale.revision_conflict");
         ValidateBaseline(baseline, request);
         if (intent.Preferences is { } desired && (!ValidPreferences(desired) || plan.PreviousPreferences != baseline.Preferences))
             throw new TailscaleControlException(409, "tailscale.revision_conflict");

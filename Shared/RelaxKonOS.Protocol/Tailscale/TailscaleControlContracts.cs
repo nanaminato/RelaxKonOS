@@ -16,7 +16,13 @@ public sealed record TailscaleControlSnapshot(string Revision, bool Connected, b
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TailscalePrepareRequest(Guid OperationId, string ExpectedRevision, TailscaleAction Action,
-    TailscalePreferences? Preferences = null);
+    TailscalePreferences? Preferences = null, string? ExitNodeFingerprint = null)
+{
+    public bool HasValidExitNodeBinding() =>
+        Preferences?.ExitNode is null or "" or "auto:any"
+            ? ExitNodeFingerprint is null
+            : ExitNodeFingerprint is { Length: 64 } && ExitNodeFingerprint.All(char.IsAsciiHexDigitUpper);
+}
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TailscaleOperation(Guid OperationId, TailscaleAction Action, TailscaleOperationState State,

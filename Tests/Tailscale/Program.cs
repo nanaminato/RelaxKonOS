@@ -45,11 +45,13 @@ if (args is ["--tailscale-live-control-read"])
 }
 if (args is ["--tailscale-live-status"])
 {
-    var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleStatus,
-        OperationId: Guid.NewGuid(), Correlation: CorrelationContext.Create(Guid.NewGuid(), "privileged.operation"));
-    var result = await RelaxKonOS.PrivilegedHelper.TailscaleOperations.ExecuteAsync(request);
-    Console.WriteLine($"Tailscale protected status: {result.TailscaleStatus?.State ?? "no-response"}");
-    Check(result.Success && result.TailscaleStatus is { State: "observed", BackendState.Length: > 0 });
+    var id = Guid.NewGuid();
+    var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleObserveNode,
+        OperationId: id, Correlation: CorrelationContext.Create(id, "privileged.operation"));
+    var result = await TailscaleServiceProbe.ExecuteAsync(request, new TailscaleOperations.ProtectedStatusCommand(),
+        TailscaleServiceProbe.ReadAsync);
+    Check(result.Success && result.TailscaleNode?.Status is { State: "observed", BackendState.Length: > 0 });
+    Console.WriteLine($"Tailscale protected observation: {result.TailscaleNode!.State}");
     return;
 }
 if (args.Length == 1 && args[0] == "--tailscale-installation-probe")
@@ -158,10 +160,10 @@ await using var coordinator = new ModuleResidencyCoordinator([module.RuntimeFact
     ServerModuleContext.Create(builder.Configuration, builder.Environment, "Sqlite"),
     NullLogger<ModuleResidencyCoordinator>.Instance);
 Check(coordinator.Describe(module.Id)!.State == ModuleResidencyState.Dormant);
-ITailscaleManager previous;
+ITailscaleNodeReader previous;
 using (var lease = await coordinator.AcquireAsync(module.Id))
 {
-    previous = (ITailscaleManager)lease.Runtime.Resolve(typeof(ITailscaleManager));
+    previous = (ITailscaleNodeReader)lease.Runtime.Resolve(typeof(ITailscaleNodeReader));
     await coordinator.SweepAsync();
     Check(coordinator.Describe(module.Id)!.State == ModuleResidencyState.Active);
     Check(coordinator.Describe(module.Id)!.ActiveLeases == 1);
@@ -169,7 +171,7 @@ using (var lease = await coordinator.AcquireAsync(module.Id))
 await coordinator.SweepAsync();
 Check(coordinator.Describe(module.Id)!.State == ModuleResidencyState.Dormant);
 using (var lease = await coordinator.AcquireAsync(module.Id))
-    Check(!ReferenceEquals(previous, lease.Runtime.Resolve(typeof(ITailscaleManager))));
+    Check(!ReferenceEquals(previous, lease.Runtime.Resolve(typeof(ITailscaleNodeReader))));
 using var cancellation = new CancellationTokenSource();
 cancellation.Cancel();
 try
@@ -200,7 +202,7 @@ try
     var loginProxy = residentRoot.GetRequiredService<ITailscaleLogin>();
     Check(residentCoordinator.Describe(module.Id)!.State == ModuleResidencyState.Dormant);
     try { await controlProxy.ExecuteReviewedAsync(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-        [.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test")), TailscaleReviewedFixture.Plan("connect"), _ => Task.FromResult(new string('A',64)), default); throw new Exception("Missing Helper was accepted"); }
+        [.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test")), TailscaleReviewedFixture.Plan("connect"), _ => Task.FromResult(new TailscaleControlApproval(new string('A',64))), default); throw new Exception("Missing Helper was accepted"); }
     catch (TailscaleControlException ex) { Check(ex.ProblemCode == "tailscale.control_unavailable"); }
     try
     {
@@ -215,17 +217,24 @@ try
 finally { residencyFolder.Delete(true); }
 Console.WriteLine("4 Tailscale production control/login residency/scope checks passed.");
 
-// Command outcomes never expose native diagnostics or malformed JSON.
+async Task<TailscaleNodeSample> ObserveAsync(TailscaleCommandResult result)
+{
+    var id = Guid.NewGuid();
+    var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleObserveNode,
+        OperationId: id, Correlation: CorrelationContext.Create(id, "privileged.operation"));
+    var response = await TailscaleServiceProbe.ExecuteAsync(request, new StubStatusCommand(result),
+        _ => Task.FromResult(new TailscaleServiceSample(TailscaleServiceState.Running, "fixture")));
+    Check(response.Success && !JsonSerializer.Serialize(response).Contains("private diagnostic"));
+    return response.TailscaleNode!;
+}
 foreach (var state in new[] { "not-installed", "unavailable", "timeout", "unsupported" })
 {
-    var observed = await new TailscaleManager(new StubStatusCommand(new(state, "private diagnostic"))).GetStatusAsync(default);
-    Check(observed.State == state && observed.Version is null && observed.Peers is null && observed.ProblemCode is not null);
+    var observed = await ObserveAsync(new(state, "private diagnostic"));
+    Check(observed.State == (state == "timeout" ? TailscaleNodeState.TimedOut : TailscaleNodeState.Unreachable)
+        && observed.Status is null);
 }
 foreach (var json in new[] { "null", "[]", "{", "{\"BackendState\":false}" })
-{
-    var observed = await new TailscaleManager(new StubStatusCommand(new("observed", json))).GetStatusAsync(default);
-    Check(observed.State == "invalid-response" && observed.ProblemCode == "tailscale.invalid_response");
-}
+    Check((await ObserveAsync(new("observed", json))).State == TailscaleNodeState.InvalidResponse);
 using (var limit = new CancellationTokenSource())
 {
     var bytes = await TailscaleStatusCommand.ReadBoundedAsync(new MemoryStream(new byte[1024 * 1024]), limit);
@@ -248,36 +257,8 @@ using (var cancelled = new CancellationTokenSource())
 }
 Console.WriteLine("11 Tailscale command/failure checks passed.");
 
-// Verify the exact IPC shape before the injected command is allowed to run.
-var helperRequest = new RelaxKonOS.Protocol.Privileged.PrivilegedOperationRequest(
-    RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.TailscaleStatus,
-    OperationId: Guid.NewGuid(), Correlation: RelaxKonOS.Protocol.Observability.CorrelationContext.Create(Guid.NewGuid(), "privileged.operation"));
-var helperCommand = new StubStatusCommand(new("observed", document.RootElement.GetRawText()));
-var helperResult = await RelaxKonOS.PrivilegedHelper.TailscaleOperations.ExecuteAsync(helperRequest, helperCommand);
-Check(helperResult.Success && helperResult.TailscaleStatus?.Peers?.Count == 2 && helperCommand.Calls == 1);
-Check(!JsonSerializer.Serialize(helperResult).Contains("secret"));
-foreach (var malformed in new[] {
-    helperRequest with { Path = "arbitrary" }, helperRequest with { ExpectedRevision = "unexpected" },
-    helperRequest with { OperationId = Guid.Empty }, helperRequest with { Correlation = null },
-    helperRequest with { Version = "old" }, helperRequest with { Operation = RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.HostNetworkRead } })
-{
-    var rejected = await RelaxKonOS.PrivilegedHelper.TailscaleOperations.ExecuteAsync(malformed, helperCommand);
-    Check(!rejected.Success && rejected.ProblemCode == RelaxKonOS.Protocol.Privileged.PrivilegedProblemCode.InvalidRequest);
-}
-Check(helperCommand.Calls == 1);
-var transport = new StubTransport { Result = helperResult };
-var manager = new HelperTailscaleManager(transport);
-Check((await manager.GetStatusAsync(default)).Peers?.Count == 2);
-Check(transport.Request?.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.TailscaleStatus
-    && transport.Request.OperationId != Guid.Empty && transport.Request.Path is null);
-transport.Result = new(false, Error: "private diagnostic");
-var failed = await manager.GetStatusAsync(default);
-Check(failed.State == "unavailable" && !JsonSerializer.Serialize(failed).Contains("private"));
-transport.Result = new(true, TailscaleStatus: status, Version: "old");
-Check((await manager.GetStatusAsync(default)).State == "unavailable");
-transport.Result = new(true);
-Check((await manager.GetStatusAsync(default)).State == "unavailable");
-Console.WriteLine("14 Tailscale Helper boundary checks passed.");
+// Mixed requests and transport failures are exercised by TailscaleNodeProbeChecks.
+Check((await ObserveAsync(new("observed", document.RootElement.GetRawText()))).Status?.Peers?.Count == 2);
 
 // Exercise the real mapped route and authorization middleware over loopback HTTP.
 await TailscaleControlChecks.RunAsync();

@@ -6,6 +6,12 @@
 
 写请求沿用路径，报文须符合[当前契约](../../Shared/RelaxKonOS.Protocol/Tailscale/TailscaleControlView.cs)。准备须包含范围和修订，执行须提交完整计划，结案须引用恢复预览的 ReviewId。只有操作号的登录准备、缺少范围的控制准备、只有确认标志的执行和按原生修订直接结案均返回 400。观察端在载荷校验前就被拒绝。[桌面客户端](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs)使用当前契约。
 
+### 显式出口节点复核
+
+偏好变更指定具体 IP 时，Server 在准备和执行复核中各读取两次节点。只有地址唯一归属同一对端、该对端提供出口能力并且密钥仍有效时才生成内部指纹。指纹绑定服务实例、版本、本机节点、网络、账号、地址和对端 ID。HTTP 客户端只提交原评审，不传指纹。模块将复核结果随私有请求传到 Helper。自动选择和清空出口不接受指定对端指纹。
+
+Helper 在写入意图前拒绝缺失或格式错误的绑定，并在运行原生命令前后重新读取同一服务的状态。归属变化、重复地址、过期、待登录或清单不完整均不能确认成功。写入意图后的异常保留待核实结果，客户端应按原操作号回查。两次采样之间的原生变更仍可能发生，不能将此检查解释为守护进程支持原子条件写入。升级需同步部署 Server、模块契约、执行程序集和 Helper。
+
 ## 控制和登录未结案时的模块停用
 
 [Tailscale 模块](../../RelaxKonOS.Server/Startup/Modules/TailscaleModule.cs)通过 Core 的停用检查读取控制和登录台账。两份库都独立于主库存储提供程序。无台账时直接放行，已有台账出现未决记录、文件缺失、链接异常或内容不可读时，模块清单报告需要恢复。禁用该模块的 Core 启动也会被拒绝。检查不会创建台账、载入休眠的执行程序集或调用 Helper。
@@ -221,7 +227,7 @@ Server 与桌面客户端构建通过（使用 -m:1）；独立 Tests/Tailscale 
 
 ## 按需驻留接入（2026-10-28）
 
-已实现：TailscaleModule 实现 IServerModuleResidency；Host 仅持有 ITailscaleManager 的租约代理，由 TailscaleModuleRuntimeFactory 在首次业务调用创建领域对象。查询执行期间持有租约；空闲释放仅销毁模块对象，不停止 tailscaled、不删除配置、不卸载程序集。释放后下次调用创建新实例；宿主的模块状态查询不触发加载。沿用 ModuleResidency 的策略、空闲宽限和唤醒超时配置，不另建生命周期开关。
+已实现：TailscaleModule 实现 IServerModuleResidency；Host 持有 ITailscaleNodeReader、ITailscaleControl 和 ITailscaleLogin 的租约代理，由 TailscaleModuleRuntimeFactory 在首次业务调用创建领域对象。查询执行期间持有租约；空闲释放仅销毁模块对象，不停止 tailscaled、不删除配置、不卸载程序集。释放后下次调用创建新实例；宿主的模块状态查询不触发加载。沿用 ModuleResidency 的策略、空闲宽限和唤醒超时配置，不另建生命周期开关。
 
 验证：Server 与专项工程构建通过；6 项契约/解析和 7 项驻留检查通过，覆盖初始休眠、持租约时不可释放、租约计数、空闲释放、重新创建实例与取消创建。NuGet 漏洞元数据不可达及既有代码警告未消除。尚未执行真实 daemon 控制或双平台验收。
 
@@ -236,7 +242,7 @@ Server 与桌面客户端构建通过（使用 -m:1）；独立 Tests/Tailscale 
 
 ## Helper 状态边界与设备授权（2026-10-28）
 
-已实现：生产驻留对象改用 HelperTailscaleManager，经现有认证、关联与安全审计通道调用封闭的 TailscaleStatus 动词。Helper 只接受 operationId、当前协议版本和有效关联元数据；拒绝路径、任意参数、修订及其他领域字段。CLI 输出在 Helper 内转换为结构化状态，原始 JSON 和底层诊断不跨 IPC。Helper 失败、缺少结构化响应或协议不一致只显示不可用，不回退为 Server 直接执行。Windows 状态响应读取限定 15 秒并可停止等待；Helper 内命令仍独立限定 10 秒。
+生产读取通过 HelperTailscaleNodeReader 发出 TailscaleObserveNode。已删除 TailscaleStatus 命令及其独立响应字段，编号 101 留空。服务实例前后不一致时丢弃结果。对端 Expired、ExitNodeOption、ExitNode 字段如存在必须为布尔值，异常时保留本机观察，撤回对端清单和出口节点信息，禁止偏好写入。只有结构化结果可以跨 IPC。部署须同步更新 Server 和 Helper。
 
 状态路由仍要求认证；设备列表另核对 HostNetworkChange 能力和精确资源 host/tailscale，每次请求重新判断。无授权时保留本机状态，移除 Peers 并设置 PeersRestricted；桌面用三语言说明该限制。授权沿用当前宿主身份和会话策略，本次未引入新的授权缓存。没有可用 Helper 的宿主会报告不可用，不能将其误报为未安装。外部安装仍不被取得所有权。
 

@@ -1,4 +1,5 @@
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Server.Tailscale;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tailscale;
 using RelaxKonOS.Protocol.Observability;
@@ -73,9 +74,33 @@ internal static class TailscaleHelperControlChecks
             var preferenceNative = new Native { Snapshot = full };
             var preferenceEngine = new TailscaleControlOperations(preferenceFolder.FullName, _ => { }, _ => { }, preferenceNative);
             var id = Guid.NewGuid();
-            var plan = new TailscalePrepareRequest(id, full.Revision, TailscaleAction.ConfigurePreferences, Preferences: preferences);
+            var peer = new TailscalePeerDto("first", "", "", ["100.64.0.9"], true, false, ExitNodeOption: true);
+            var status = new TailscaleStatusDto("observed", "1.test", "Running",
+                new("self", "", "", [], true, false), [peer], TailnetName: "test");
+            var sample = new TailscaleNodeSample(TailscaleNodeState.Connected, TailscaleServiceState.Running,
+                new string('A', 64), status, true, false);
+            var binding = TailscaleExitNodeBinding.Resolve(sample, preferences.ExitNode!, DateTimeOffset.UtcNow);
+            var plan = new TailscalePrepareRequest(id, full.Revision, TailscaleAction.ConfigurePreferences, preferences, binding);
+            TailscaleNativeControl.RequireExitNode(plan, sample);
+            foreach (var changed in new[] {
+                sample with { Instance = new string('B', 64) },
+                sample with { PendingChallenge = true },
+                sample with { Status = status with { Peers = [peer with { Id = "replacement" }] } },
+                sample with { Status = status with { Peers = [peer, peer with { Id = "second", ExitNodeOption = false }] } },
+                sample with { Status = status with { Peers = [peer with { Expired = true }] } },
+                sample with { Status = status with { Peers = [peer with { KeyExpiry = DateTimeOffset.UtcNow.AddMinutes(-1) }] } },
+                sample with { Status = status with { Peers = [peer with { ExitNodeOption = false }] } } })
+            {
+                try { TailscaleNativeControl.RequireExitNode(plan, changed); throw new Exception("Stale exit accepted"); }
+                catch (IOException) { Check(true); }
+            }
             var envelope = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleControlExecute, OperationId: id,
                 Correlation: CorrelationContext.Create(id, "privileged.operation")) { TailscaleChange = plan };
+            foreach (var invalidBinding in new[] { null, "bad", new string('a', 64) })
+                Check(!(await preferenceEngine.HandleAsync(envelope with {
+                    TailscaleChange = plan with { ExitNodeFingerprint = invalidBinding }
+                })).Success && preferenceNative.Executions == 0);
+            Console.WriteLine("PASS exit node binding: owner replacement, duplicate, service, challenge, expiry and missing proof refused.");
             var outcome = await preferenceEngine.HandleAsync(envelope);
             Check(outcome.Success && outcome.TailscaleResult?.Completed == true && preferenceNative.Executions == 1);
             Check(preferenceNative.Snapshot.Preferences == preferences);

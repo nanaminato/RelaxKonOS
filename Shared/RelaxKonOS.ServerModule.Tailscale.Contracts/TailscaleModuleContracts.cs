@@ -20,15 +20,12 @@ public interface ITailscaleNodeReader
     Task<TailscaleLoginObservation> ReadLoginAsync(CancellationToken ct);
 }
 
-public interface ITailscaleManager
-{
-    Task<TailscaleStatusDto> GetStatusAsync(CancellationToken cancellationToken);
-}
+public sealed record TailscaleControlApproval(string Revision, string? ExitNodeFingerprint = null);
 
 public interface ITailscaleControl
 {
     Task<TailscaleOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
-        Func<CancellationToken, Task<string>> revalidate, CancellationToken ct);
+        Func<CancellationToken, Task<TailscaleControlApproval>> revalidate, CancellationToken ct);
     Task<TailscaleOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,

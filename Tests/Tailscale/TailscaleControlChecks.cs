@@ -36,9 +36,10 @@ internal static class TailscaleControlChecks
             var plan = TailscaleReviewedFixture.Plan("connect");
             var id = plan.Plan.Request.OperationId;
             var original = host.Snapshot.Revision;
-            Task<string> Verify(CancellationToken _) => Task.FromResult(original);
+            Task<TailscaleControlApproval> Verify(CancellationToken _) => Task.FromResult(new TailscaleControlApproval(original));
             Task<TailscaleOperation> Submit(TailscaleScopedExecution reviewed, CancellationToken ct = default) =>
-                coordinator.ExecuteReviewedAsync(principal,reviewed,_ => Task.FromResult(host.Snapshot.Revision),ct);
+                coordinator.ExecuteReviewedAsync(principal,reviewed,_ => Task.FromResult(new TailscaleControlApproval(
+                    host.Snapshot.Revision, reviewed.Plan.Request.Preferences?.ExitNode == "100.64.0.9" ? new string('F', 64) : null)),ct);
             var duplicate = new ClaimsIdentity(principal.Identity!);
             duplicate.AddClaim(new Claim("device_id", Guid.NewGuid().ToString()));
             foreach (var invalid in new[] { new ClaimsPrincipal(duplicate), new ClaimsPrincipal() })
@@ -100,7 +101,7 @@ internal static class TailscaleControlChecks
             // Two equal concurrent submissions share one mutation and one immutable result.
             var concurrent = TailscaleReviewedFixture.Plan("disconnect");
             var results = await Task.WhenAll(Submit(concurrent),reopened.ExecuteReviewedAsync(principal,concurrent,
-                _ => Task.FromResult(host.Snapshot.Revision),default));
+                _ => Task.FromResult(new TailscaleControlApproval(host.Snapshot.Revision)),default));
             Check(results[0] == results[1] && host.Executions == 2);
             var unknown = TailscaleReviewedFixture.Plan("connect");
             host.Throw = true;
@@ -134,7 +135,7 @@ internal static class TailscaleControlChecks
             var expiring = TailscaleReviewedFixture.Plan("connect");
             var executionsBeforeExpiry = host.Executions;
             host.OnRead = () => clock.UtcNow = expiring.Plan.ExpiresAt;
-            await Reject(() => timed.ExecuteReviewedAsync(principal,expiring,_ => Task.FromResult(host.Snapshot.Revision),default),409,"tailscale.plan_expired");
+            await Reject(() => timed.ExecuteReviewedAsync(principal,expiring,_ => Task.FromResult(new TailscaleControlApproval(host.Snapshot.Revision)),default),409,"tailscale.plan_expired");
             host.OnRead = null;
             Check(host.Executions == executionsBeforeExpiry && journal.Read(expiring.Plan.Request.OperationId) == null);
             var loggedOut = await Submit(TailscaleReviewedFixture.Plan("logout"));
@@ -161,6 +162,8 @@ internal static class TailscaleControlChecks
         { Reads++; OnRead?.Invoke(); return Task.FromResult(Snapshot); }
         public Task<TailscaleControlResult> ExecuteAsync(TailscalePrepareRequest request, CancellationToken cancellationToken)
         {
+            if (request.Preferences?.ExitNode == "100.64.0.9" && request.ExitNodeFingerprint != new string('F', 64))
+                throw new Exception("Lost approved peer binding");
             Executions++; LastToken = cancellationToken; OnExecute?.Invoke();
             if (Throw) throw new IOException("private native diagnostic");
             if (!WrongReadback) Snapshot = Snapshot with {

@@ -22,13 +22,19 @@ internal static class TailscaleServiceProbe
             request.Correlation.OperationId != id || request.Correlation.Action != "privileged.operation")
             return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
 
-        var observed = await new TailscaleNodeProbe(command, service).ReadAsync(CancellationToken.None);
+        return new(true, TailscaleNode: await ObserveAsync(command, service, CancellationToken.None));
+    }
+
+    internal static async Task<TailscaleNodeSample> ObserveAsync(ITailscaleStatusCommand command,
+        Func<CancellationToken, Task<TailscaleServiceSample>> service, CancellationToken ct)
+    {
+        var observed = await new TailscaleNodeProbe(command, service).ReadAsync(ct);
         var fingerprint = observed.Service.Instance is { } instance
             ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(instance))) : null;
         var sample = new TailscaleNodeSample(observed.State, observed.Service.State, fingerprint, observed.Status,
             observed.PeersComplete, observed.PendingChallenge);
         sample.OnDeserialized();
-        return new(true, TailscaleNode: sample);
+        return sample;
     }
 
     internal static async Task<TailscaleServiceSample> ReadAsync(CancellationToken ct)

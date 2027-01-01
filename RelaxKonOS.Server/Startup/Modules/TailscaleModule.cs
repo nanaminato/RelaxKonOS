@@ -68,8 +68,6 @@ internal class TailscaleModule : IServerModule, IServerModuleResidency, IServerM
     {
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddTailscaleObservation();
-        builder.Services.AddSingleton<ITailscaleManager>(services =>
-            ModuleServiceProxy<ITailscaleManager>.Create(services.GetRequiredService<ModuleResidencyCoordinator>(), Id));
         builder.Services.AddSingleton<ITailscaleControl>(services =>
             new TailscaleServiceBoundary.Control(ModuleServiceProxy<ITailscaleControl>.Create(
                 services.GetRequiredService<ModuleResidencyCoordinator>(), Id)));

@@ -45,7 +45,7 @@ internal static class TailscaleRecoveryChecks
             var request=new TailscalePrepareRequest(Guid.NewGuid(),native.Snapshot.Revision,TailscaleAction.Connect);
             var connect = TailscaleReviewedFixture.Plan("connect", request.OperationId);
             native.Fail=true;
-            var unknown=await coordinator.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(request.ExpectedRevision), default);
+            var unknown=await coordinator.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(new TailscaleControlApproval(request.ExpectedRevision)), default);
             Check(!Settled());
             Check(unknown.State==TailscaleOperationState.Unknown && unknown.Closure is null && native.Executions==1);
             string Evidence(string suffix)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(helperRoot,request.OperationId.ToString("N")+"."+suffix+".json"))));
@@ -114,7 +114,7 @@ internal static class TailscaleRecoveryChecks
             native.Fail=false;
             var next=new TailscalePrepareRequest(Guid.NewGuid(),native.Snapshot.Revision,TailscaleAction.Connect);
             var nextPlan = TailscaleReviewedFixture.Plan("connect", next.OperationId);
-            Check((await reopened.ExecuteReviewedAsync(principal, nextPlan, _ => Task.FromResult(next.ExpectedRevision), default)).State==TailscaleOperationState.Applied && native.Executions==2);
+            Check((await reopened.ExecuteReviewedAsync(principal, nextPlan, _ => Task.FromResult(new TailscaleControlApproval(next.ExpectedRevision)), default)).State==TailscaleOperationState.Applied && native.Executions==2);
             await Reject(()=>reopened.ReadRecoveryAsync(principal,next.OperationId,default),409,"tailscale.recovery.state_invalid");
             Check((await reopened.GetAsync(principal,request.OperationId,default)).State==TailscaleOperationState.Unknown);
             transport.BeforeClose=null;

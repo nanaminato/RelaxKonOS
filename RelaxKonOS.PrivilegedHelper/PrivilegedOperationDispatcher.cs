@@ -278,8 +278,6 @@ public static partial class PrivilegedOperationExecutor
             case PrivilegedOperationKind.TailscaleObserveNode:
                 return await TailscaleServiceProbe.ExecuteAsync(request, new TailscaleOperations.ProtectedStatusCommand(),
                     TailscaleServiceProbe.ReadAsync);
-            case PrivilegedOperationKind.TailscaleStatus:
-                return await TailscaleOperations.ExecuteAsync(request);
             case PrivilegedOperationKind.HostNetworkRead or PrivilegedOperationKind.HostNetworkApply or PrivilegedOperationKind.HostNetworkConfirm:
                 return await RelaxKonOS.PrivilegedHelper.HostNetworkOperations.ExecuteAsync(request);
         }

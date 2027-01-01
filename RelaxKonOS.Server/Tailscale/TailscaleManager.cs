@@ -1,23 +1,11 @@
 using System.Text.Json;
 using RelaxKonOS.Protocol.Tailscale;
-using RelaxKonOS.ServerModule.Tailscale.Contracts;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Read-only observation of an externally owned local daemon.</summary>
-public sealed class TailscaleManager(ITailscaleStatusCommand command) : ITailscaleManager
+internal static class TailscaleManager
 {
-    public async Task<TailscaleStatusDto> GetStatusAsync(CancellationToken cancellationToken)
-    {
-        var result = await command.ReadAsync(cancellationToken);
-        if (result.State != "observed") return new TailscaleStatusDto(result.State, ProblemCode: "tailscale." + result.State.Replace('-', '_'));
-        try
-        {
-            using var json = JsonDocument.Parse(result.Json ?? "");
-            return ParseStatus(json.RootElement);
-        }
-        catch (JsonException) { return new TailscaleStatusDto("invalid-response", ProblemCode: "tailscale.invalid_response"); }
-    }
     public static TailscaleStatusDto ParseStatus(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object ||

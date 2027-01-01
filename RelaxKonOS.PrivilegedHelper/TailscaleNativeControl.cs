@@ -1,4 +1,5 @@
 using System.Net;
+using RelaxKonOS.Server.Tailscale;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Tailscale;
@@ -139,34 +140,24 @@ internal sealed class TailscaleNativeControl : ITailscaleNativeControl
     public async Task<bool> ApplyAsync(TailscalePrepareRequest request, CancellationToken ct)
     {
         TailscaleControlProtection.RequireExecutable();
-        if (request.Action == TailscaleAction.ConfigurePreferences && request.Preferences is { } preferences)
-            await RequireExitNodeAsync(preferences, ct);
-        return (await TailscaleStatusCommand.RunFixedAsync(Arguments(request), ct)).State == "observed";
+        async Task VerifyOwnerAsync()
+        {
+            if (!request.HasValidExitNodeBinding()) throw new IOException("tailscale.invalid_request");
+            if (request.ExitNodeFingerprint == null) return;
+            var sample = await TailscaleServiceProbe.ObserveAsync(new TailscaleOperations.ProtectedStatusCommand(),
+                TailscaleServiceProbe.ReadAsync, ct);
+            RequireExitNode(request, sample);
+        }
+        await VerifyOwnerAsync();
+        if ((await TailscaleStatusCommand.RunFixedAsync(Arguments(request), ct)).State != "observed") return false;
+        await VerifyOwnerAsync();
+        return true;
     }
 
-    /// <summary>The client may only choose a peer the daemon currently offers as an exit node.</summary>
-    private static async Task RequireExitNodeAsync(TailscalePreferences preferences, CancellationToken ct)
+    internal static void RequireExitNode(TailscalePrepareRequest request, TailscaleNodeSample sample)
     {
-        var exitNode = preferences.ExitNode;
-        if (string.IsNullOrEmpty(exitNode)) return;
-        // Official automatic selection is resolved by the daemon against the tailnet's suggestions.
-        if (exitNode == "auto:any") return;
-        if (!IPAddress.TryParse(exitNode, out var requested))
-            throw new IOException("tailscale.invalid_request");
-        var status = await TailscaleStatusCommand.RunFixedAsync(["status", "--json"], ct);
-        if (status.State != "observed") throw new IOException("tailscale.control_unavailable");
-        using var document = JsonDocument.Parse(status.Json!);
-        if (!document.RootElement.TryGetProperty("Peer", out var peers) || peers.ValueKind != JsonValueKind.Object)
+        if (request.ExitNodeFingerprint is null || request.Preferences?.ExitNode is not { } target ||
+            TailscaleExitNodeBinding.Resolve(sample, target, DateTimeOffset.UtcNow) != request.ExitNodeFingerprint)
             throw new IOException("tailscale.exit_node_unavailable");
-        foreach (var peer in peers.EnumerateObject())
-        {
-            if (peer.Value.ValueKind != JsonValueKind.Object) continue;
-            if (!peer.Value.TryGetProperty("ExitNodeOption", out var option) || option.ValueKind != JsonValueKind.True) continue;
-            if (!peer.Value.TryGetProperty("TailscaleIPs", out var ips) || ips.ValueKind != JsonValueKind.Array) continue;
-            foreach (var ip in ips.EnumerateArray())
-                if (ip.ValueKind == JsonValueKind.String && IPAddress.TryParse(ip.GetString(), out var address)
-                    && address.Equals(requested)) return;
-        }
-        throw new IOException("tailscale.exit_node_unavailable");
     }
 }

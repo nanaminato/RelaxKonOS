@@ -29,7 +29,7 @@ internal static class TailscaleServiceBoundary
     internal sealed class Control(ITailscaleControl gate) : ITailscaleControl
     {
         public Task<TailscaleOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
-            Func<CancellationToken, Task<string>> revalidate, CancellationToken ct) =>
+            Func<CancellationToken, Task<TailscaleControlApproval>> revalidate, CancellationToken ct) =>
             Call(() => gate.ExecuteReviewedAsync(principal, execution, revalidate, ct), ct);
         public Task<TailscaleOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>
             Call(() => gate.GetAsync(principal, operationId, ct), ct);

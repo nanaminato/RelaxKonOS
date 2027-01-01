@@ -156,8 +156,8 @@ public enum PrivilegedOperationKind
     GitPackageInstall,
     DockerEngineInstall,
     HostTimeRead,
-    TailscaleStatus,
-    TailscaleControlRead,
+    // Retired operation 101 must never dispatch as a different command.
+    TailscaleControlRead = 102,
     TailscaleControlExecute,
     TailscaleControlReceipt,
     TailscaleRecoveryRead,
@@ -684,7 +684,6 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("nginxInventory")] RelaxKonOS.Protocol.WebServers.NginxNativeSample? NginxInventory = null,
     [property: JsonPropertyName("squidNative")] RelaxKonOS.Protocol.GatewayProxy.SquidNativeSample? SquidNative = null,
     [property: JsonPropertyName("tailscaleNode")] RelaxKonOS.Protocol.Tailscale.TailscaleNodeSample? TailscaleNode = null,
-    [property: JsonPropertyName("tailscaleStatus")] RelaxKonOS.Protocol.Tailscale.TailscaleStatusDto? TailscaleStatus = null,
     [property: JsonPropertyName("hostNetwork")] HostNetworkSnapshot? HostNetwork = null,
     [property: JsonPropertyName("networkCheckpoint")] string? NetworkCheckpoint = null,
     [property: JsonPropertyName("hostIdentity")] HostIdentityState? HostIdentity = null,
