@@ -1,0 +1,191 @@
+2027-01-01 +08:00 / LinuxUser / 0682b41b0 + working tree
+Local Docker Desktop Linux Engine on Windows x64. Real Server release and deployment/user/relaxkon install, not a standalone Linux host or systemd. No external network. Separate disposable userspace per case.
+./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1012 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-git-linux-1012
+17b54e98446e91af850028915c6bf06fda545dcfb8f9ae8754c8c2f84edb0cfe  RelaxKonOS-0.3.0-dev.stateless1012-linux-x64-server.zip
+Image IDs (sha256)
+bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 Ubuntu 24.04 dotnet/sdk:10.0
+5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b python:3.12-slim
+a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec busybox:1.37
+2fad35f02384cfa4df4a522d8c7cfbf4e652d7a55f4a5b2579902c724e871d81 test environment, SDK + Python /usr/local, libsqlite3, matching OpenSSL in Python wrapper, BusyBox unzip
+b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f same plus /usr/bin/python3 symlink for heartbeat (Guardian and storage cases)
+
+Reproduction on a disposable LinuxUser test machine:
+Use a private home, standard /etc/machine-id, Python 3 with sqlite3, Git, curl, PAM login and unzip. Run each case as a non-root account. Provide private PAM input on stdin for each prompt. Do not run these purge fixtures against production.
+bash Tests/Deployment/linux_user_stateless_acceptance.sh ZIP SHA256 GUARDIAN [CASE]
+Local container parameters: --rm --init --network none --tmpfs /var/tmp:rw,exec,nosuid,nodev,mode=1777,size=2600m. Read-only ZIP, tests and random machine-id mounts. No Docker socket. UID/GID 1654, no capabilities during test. Login cases initialized a random container-only app password before dropping groups and privileges. The fixture supplied it on stdin after each private input prompt.
+Script SHA-256 (LF, final reruns)
+856ffb3ce475ca551ad12fcefe2891a580170434ef2ad278ad23e1280972e023  linux_user_stateless_acceptance.sh
+cb48075a2e57fa4b2b5f5e6cb490ebc4bf685b23cb821b959ce8606868cab880  linux_user_authenticated.py
+6ac5523ea2ceeff435dc623903e0095f0ddc7511eee4067cb014a96806f3b591  linux_purge_sqlite_probe.py
+
+Attempts that did not pass:
+Initial image lacked /etc/machine-id, readiness exit 70 twice (Host identity unavailable). Supplied a distinct random ID per container.
+First authenticated attempt expected 405 for the retired Nginx discovery POST. Personal host guard actually rejected the prefix with 403. Assert the precise problem type, not route removal.
+Guardian initial heartbeat failure (missing /usr/bin/python3). Retried with standard interpreter path. Old test claim INSERT supplied four values for the current six-column schema. Updated fixture to include boot identity and proof. Earlier cases ran before Guardian fixture and additional cross-login checks, without exercising those changed lines.
+Some starts logged transient connection refusal before readiness retries succeeded.
+Selected output follows. Identifiers are test-only. Port, credentials and full application logs omitted.
+
+false (exit 0)
+PASS pending module startup blocked user purge before shutdown
+PASS firewall responsibility alone blocked user purge before stop
+PASS retained ACME material blocked user purge before shutdown
+PASS orphan tunnel credential blocked purge before shutdown
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS user uninstall receipt uplan-d5908716c45241d0b035d380225cce11 retain guardian false 4
+PASS user uninstall receipt uplan-7836f0777c474956ac60a21f38ee4575 delete guardian false 5
+PASS manifest replacement during stop prevented removal uplan-85e23c472a9947f691e42ff6d7d0b870
+PASS change after program removal prevented data purge operation uplan-150637fea3f947989c48e16474b5e668
+PASS repaired installation after incomplete purge preserved identity
+PASS change after program removal prevented data purge directory uplan-525cbb974836479f8e549029e5b01f75
+PASS change after program removal prevented data purge content uplan-67e1fbc5779c4a5bbb410c2d9c4e2c18
+PASS change after program removal prevented data purge sqlite uplan-20e320498ee749ec88a723cd7aede5b8
+
+false --authenticated (exit 0)
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS Settings and Registry share conditional revisions and reject stale writes
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS LinuxUser denies Docker, native Squid and Firewall
+PASS LinuxUser denies Docker build review, apply and receipt before reading the archive
+PASS LinuxUser denies Docker pending list, review and resolution before resource access
+PASS Terminal PTY disconnect, reattach, output replay, resize, input and close
+PASS Explorer list and bytes, text and byte editor writes and stale HTTP 409
+PASS Explorer directory, copy, rename, move and deletion preserve source
+PASS linked Git worktree, stale creation, dirty removal refusal and clean removal
+PASS TaskManager refuses stale identity then terminates own confirmed test process
+PASS single user bookmark recorded before retention
+PASS bookmark blocked platform data removal before stopping Core
+PASS stale bookmark review refused after title-only change
+PASS same bookmark after retained reinstall, explicitly removed by current controller
+PASS old access token and workspace rejected, preferences and registry reset
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS new installation rejects old Git reference and reopens native edited file and repository
+PASS previous controller retained three browser reads and lost twelve management actions
+PASS takeover preserves authorized reads, denies former control and isolates Git references
+PASS browser session revocation also blocks settings, bookmarks and history
+
+false --git-uninstall (exit 0)
+PASS LinuxUser Git stale review, wrong ID or target, tampering and extra query rejected without ledger change
+PASS LinuxUser three reviewed Git credential removals, preserved sibling and same-name replacement on replay
+PASS LinuxUser seeded Git history blocked purge before shutdown
+PASS LinuxUser Git stale ledger and tampering refused, history then credential authorized
+PASS LinuxUser Git reverse-order two stage 6 receipts, retained sibling receipts and private ledger
+PASS LinuxUser Git build credential receipts reopened after retained reinstall
+PASS LinuxUser history receipt reopened and original key rejected after retained reinstall
+PASS LinuxUser Git receipts alone allowed confirmed purge with no manual file transfer
+
+false --tailscale-disable (exit 0)
+PASS LinuxUser Tailscale seven GET and six POST routes, HTTP 404
+PASS LinuxUser Tailscale seven GET and six POST routes, HTTP 401
+PASS LinuxUser control missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS LinuxUser login missing and pending ledger refused disabled startup, enabled HTTP 401 with unchanged ledger, settled disabled HTTP 404
+PASS LinuxUser Tailscale disabled startup checks and final purge
+
+false --nginx-storage (exit 0)
+PASS LinuxUser registered custom Nginx directory blocked purge with unchanged PID and site after configuration reset
+PASS LinuxUser original registered Nginx root, identity, keys and site survived reinstall
+PASS LinuxUser confirmed purge after transferring custom Nginx storage, external copy intact
+
+false --compose-storage (exit 0)
+PASS LinuxUser custom Compose source retained before stopping Core after switching to default directory
+PASS LinuxUser original registered Compose root blocked purge after same-identity reinstall
+PASS LinuxUser confirmed purge after transferring custom Compose source, external copy intact
+
+false --backup-orphans (exit 0)
+PASS LinuxUser missing ledger, orphan and staging intact after restart, backup route 401, purge refused before shutdown
+PASS LinuxUser retained uninstall and reinstall preserved orphan, staging, identity and purge blocker
+PASS LinuxUser confirmed purge after separate fixture transfer left independent copy unchanged
+
+false --bookmark-uninstall (exit 0)
+PASS LinuxUser unmarked Nginx file blocked purge before Core stopped
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS LinuxUser same URL visit invalidated history review at unchanged count
+PASS reviewed history removal, retired bulk DELETE, wrong target, replay and receipt 1
+PASS LinuxUser history alone blocked purge before Core stopped
+PASS LinuxUser history purpose separation, wrong revoke route, revocation and replay refusal
+PASS LinuxUser bookmark POST revoke, query rejected and approval replay refused
+PASS LinuxUser logout blocked the stopped plan before destruction
+PASS LinuxUser stage six committed bookmarks then history
+PASS LinuxUser bookmark-retain uplan-7e67cced091d48b6a4705455d6755c73 6 steps
+PASS reinstalled LinuxUser read the account history receipt and empty history
+PASS reinstalled LinuxUser read the account bookmark receipt
+PASS LinuxUser bookmark-purge uplan-59721f83a6fd460a9703d4118c115332 7 steps
+PASS LinuxUser bookmark uninstall and cleanup
+
+false --git-storage (exit 0)
+PASS LinuxUser authenticated Git build credential git-create
+PASS LinuxUser authenticated Git build credential git-reset
+PASS LinuxUser previous Git ledger blocked purge before shutdown after configuration reset
+PASS LinuxUser authenticated Git build credential git-reopen
+PASS LinuxUser same installation identity, keys, owner, credential ID and ledger bytes after reinstall
+PASS LinuxUser confirmed purge only after moving the fixture ledger outside the data tree
+
+true --authenticated (exit 0)
+PASS Browser history disabled, tampering, missing/wrong key, restore and conflict preservation
+PASS Terminal PTY disconnect, reattach, output replay, resize, input and close
+PASS linked Git worktree, stale creation, dirty removal refusal and clean removal
+PASS Guardian owner export, tamper and overwrite rejection
+PASS Guardian production status, idempotent script, empty key and changed requests refused
+PASS Guardian retained its listener after peer disconnect and 64 overlapping reads
+PASS Guardian blocked hidden and changed live workload and unpublished script claim before stopping services
+PASS Guardian closed workload failure and recovery recorded while Core was offline
+PASS Core consumed both Guardian events and acknowledged the committed sequence
+PASS script identity survived 201 real completions and bounded result eviction without another execution 966d8e51-e13f-4a1e-a117-f3b2b398c1d5
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS Guardian exclusive lock, two pre-stop blockers, heartbeat and one-shot completion across Server outage, same worker after restart
+PASS LinuxUser controller SIGKILL, continuous PID and logs, redacted encrypted output, delete d5701a266f8244f0a6b00cde1e96ffa1 1 2 2449 481741
+PASS LinuxUser observer restart retained committed cursor and evicted claim e5d17b40cf0f487a95e3b96acd4e9119 190 2580 1 2 2
+PASS LinuxUser partial restore blocked five actions and both uninstall paths without transfer or launch 2 bf3f9881087948c1af788b5e088e49b6
+PASS LinuxUser offline fixture removed, one new executor generation and one new launch 3 92801e7ee6284f51900d27a48aa0017b
+PASS two Guardian signals produced exactly one resolved alert after reconnect
+PASS single Guardian availability incident and confirmed recovery
+PASS Guardian alert projection retained after reinstall
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS fresh identity after explicit purge and independent data retained
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start
+PASS new installation rejects old Git reference and reopens native edited file and repository
+PASS installed Git tag, native ref, uncached console and rejection of legacy registration and ID
+PASS second login observes the native tag without inheriting command history
+PASS Registry blocked old controller, current revision committed and visible through both settings paths
+PASS Guardian logs, observer reads, takeover write denial and session revocation
+PASS same-device login grants only the new session control, peer logout revokes named reads
+
+Windows x64 loopback fixtures to two distinct LinuxUser installations (same physical machine).
+Use fresh destination and recipient GUIDs. Pass a fresh random 32-byte transport key in base64 to the sender on private stdin.
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --send-bookmarks DESTINATION RECIPIENT
+Repeat with --send-subscription. Pass only the emitted JSON packet to each receiver in a private temporary file. Supply the transfer key separately on stdin at the private input prompt.
+false --receive-bookmarks PACKET
+false --receive-subscription PACKET
+2ae97672e11f87bd713a0192f293466c664bb3570ad968340d96543a5a90ca8b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe
+7939a93a6ad7c5fa158b25975617a3ecbb8a633eb86b0d6a004092f7f36a0f2b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+72828d953f9f46d04ed8229429b59fdf391cf600c7fce2a4143f9b8a7ba52ab5  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+c031cf317c66bd2a3ec6b641a7c6c5e3ab3b9bf91fcffc511548bd67a5924c8c  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe
+72828d953f9f46d04ed8229429b59fdf391cf600c7fce2a4143f9b8a7ba52ab5  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.dll
+bookmarks Windows send exit 0
+Encrypted transfer SHA-256 e7f0ca8cbbc341e473d51b3fab7d4494ed11c8c59af61a7cba2621253543fdd4
+bookmarks Linux receive exit 0
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS foreign host backup, transit file and wrong transfer key refused
+PASS transferred 549 bookmarks across hosts, conflict preserved, replay and history isolation
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 549
+PASS transfer target purged
+subscription Windows send exit 0
+Encrypted transfer SHA-256 7aacf65737ba000651b774dc834f5d5800e324642ba304a5d460f61bfb8246ad
+subscription Linux receive exit 0
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS LinuxUser refused subscription restore with valid destination envelope and seven related requests including removal
+PASS transfer target purged
+
+python Tests/Deployment/stateless_evidence_checks.py (4 passed)
+python Tests/Deployment/stateless_preflight_checks.py RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe (exit 0)
+PASS windowsSystem missing approval blocked, no database created
+PASS windowsUser missing approval blocked, no database created
+PASS retired preflight syntax, foreign platform and trailing fields rejected
+PASS certificate material and revocation transfer reject zero and mismatched keys before host access

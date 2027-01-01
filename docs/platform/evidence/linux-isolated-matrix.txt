@@ -1,0 +1,110 @@
+2027-01-01 +08:00 | 0682b41b0 + working tree | local Docker Desktop Linux Engine
+Image sha256:bef136a371963aaa46ec97882845ef6f54dec15728bb4b128b1c2a400ffbc9b4 (dotnet SDK 10.0.404, Git 2.43.0)
+Separate ephemeral container per invocation. No network, host socket, user settings or service installation.
+From bin/Debug/net10.0 stage *.dll, *Tests.deps.json, *Tests.runtimeconfig.json and runtimes into a fresh directory BIN.
+docker run --rm --pull=never --network none --cap-drop=ALL --security-opt no-new-privileges --user 1654:1654 -e HOME=/tmp -e DOTNET_CLI_HOME=/tmp -e GIT_CONFIG_NOSYSTEM=1 -w /tmp --mount type=bind,source=BIN,target=/app,readonly IMAGE dotnet /app/TEST.dll [selector]
+SHA-256 of tested assemblies
+7939a93a6ad7c5fa158b25975617a3ecbb8a633eb86b0d6a004092f7f36a0f2b  RelaxKonOS.Server.Tests.dll
+72828d953f9f46d04ed8229429b59fdf391cf600c7fce2a4143f9b8a7ba52ab5  RelaxKonOS.Server.dll
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (7 warnings, 0 errors)
+TEST=RelaxKonOS.Server.Tests. Include Modules in BIN. Nonzero exits and rerun changes:
+--nginx-native-only exit 139 IOException: Cannot stage anonymous journal file. Default container filesystem failed. Rerun with --tmpfs /tmp:rw,nosuid,nodev,mode=1777
+--deployment-definition-only exit 1 missing /app/Assets/ApplicationCatalog. Rerun with same tmpfs and Assets/ApplicationCatalog from build.
+--database-control-only exit 139 UnauthorizedAccessException creating /run/rk-control-* as uid 1654. Rerun requires uid 0 in isolated container with capabilities still dropped, /tmp tmpfs, --read-only --tmpfs /run:rw,nosuid,nodev,mode=0755 and a read-only file mounted at /etc/machine-id with a new random 32-digit hex GUID. Synthetic database identity only.
+Final exit codes and selected output, not installed service tests:
+
+--smb-samples-only exit 0
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+
+--nginx-native-only exit 0 (rerun)
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+
+--docker-resources-only exit 0
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+
+--docker-reviewed-recovery-only exit 0
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.
+
+--tailscale-observation-only exit 0
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+--firewall-read-only exit 0
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+
+--guardian-read-only exit 0
+PASS GUARDIAN 1: list failure does not become an empty collection
+PASS GUARDIAN 19: Unselected Guardian does not return a fabricated workload list
+PASS GUARDIAN 20: Missing IPC configuration remains explicit
+
+--proxy-subscription-boundary-only exit 0
+PASS PROXY RESPONSIBILITY 1: Disabled-host inspection of missing ledgers is read-only and does not create state
+PASS SUBSCRIPTION BOUNDARY 43: A quarantined recovery owner leaves the original ledger unchanged after storage becomes writable
+PASS SUBSCRIPTION BOUNDARY 44: A fresh recovery owner reports interruption without replaying or inferring publication success
+
+--subscription-recovery-only exit 0
+PASS subscription HTTP export refused shared key permissions.
+PASS profile removal review, audit, stale edit, session, concurrent replay and receipt.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+--backup-recovery-only exit 0
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+--deployment-definition-only exit 0 (rerun)
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+
+--p5-uninstall-only exit 0
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS mode-bound FRPC preflight, old syntax, foreign host and Linux personal refusal.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS inbound external checkpoint accepts sealed retirement without reactivation.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS Linux pinned marker creation refuses overwrites, inode reuse and dangling links.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+--database-control-only exit 0 (rerun)
+PASS protected extra ledger loss blocks ordinary reads and mutations, busy lock and existing destination rejected
+PASS changed data directory, lock, engine, key generation and ciphertext refused before synthetic native probe
+PASS native identity drift refused, exact private record restored and subsequent ledger mutation revoked archived authority
+
+--event-alerts-only exit 0
+PASS Linux private child exited behind SQLite writer, timeout withheld after /proc start-time recheck.
+PASS Docker generation changed during SQLite writer waits: baseline, timeout and recovery rolled back, two valid edges notified once.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS two processes, eleven Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
