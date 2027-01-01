@@ -1,0 +1,35 @@
+1036 · 2027-01-01 +08:00 · 3924062cb 加工作区修改 · 入站代理
+Windows 实机只读检查：SCM 仅个人版 Helper 正在运行，未安装系统版两服务，机器策略不存在。ADB 在线设备 0。未改 HKLM 和服务。
+WindowsStatelessAcceptance.ps1 PowerShell AST parse errors=0。未执行安装脚本。
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+初次构建 CS0104，已限定 Microsoft.Win32.RegistryKey。复跑 exit 0，7 warnings，0 errors。
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --proxy-core-safety-only  exit 0
+PASS Windows inbound recovery HKCU Registry64 policy changes, two handles, invalid inputs
+Proxy lifecycle/TUN scope checks passed: 37
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --observations-only  exit 0
+Component permissions, identity, busy and partial-source checks passed.
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --p5-uninstall-only  exit 0
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+LinuxSystem 断网容器，Debug 构建，独立保管端按 1035 发布。exit 0
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$server=(Resolve-Path RelaxKonOS.Server/bin/Debug/net10.0).Path;$app=(Resolve-Path artifacts/keeper-1035).Path;$tool=(Resolve-Path deployment/linux/InboundCheckpointKeeper/custody.py).Path;$test=(Resolve-Path Tests/Deployment/inbound_custody_linux.py).Path;docker run --rm --network none --pull never --user 0 --tmpfs /fixture:rw,noexec,nosuid,nodev,mode=0755,size=4m --tmpfs /work:rw,exec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=16m --tmpfs /var/lib/relaxkonos/proxy:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=4m --tmpfs /etc/relaxkonos/proxy:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=4m -v "${runner}:/test:ro" -v "${server}:/server:ro" -v "${app}:/keeper:ro" -v "${tool}:/custody.py:ro" -v "${test}:/test.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /test.py *> artifacts/inbound-1036-linux.log;Write-Output $LASTEXITCODE;Get-Content artifacts/inbound-1036-linux.log -Tail 14
+PASS isolated Server exported distinct encrypted generations for one installation
+PASS separate UIDs, no registry access by custodian, no digest access by registry, stale and replay denied
+PASS broad permissions, symlink and hard link refused; exact custody receipt recovered
+PASS keeper refuses bare digest, foreign instance, invalid ordinal, digest and framing before listening
+PASS actual Server and Unix relay: latest accepted, pre-revocation verify, Core and expiry refused, latest restored
+PASS relay outage refused by CLI, Core and standalone expiry without cached fallback
+PASS TLS 200/503/503/200 for current, same digest wrong revision, same revision wrong digest, restored
+PASS one concurrent custody advance, stale ordinal, gap and interrupted append refused without repair
+SHA256
+2C9D753A39FC4BB3DE87FC6DD63E0D2668EE22DEEFE2C8726C6EE103ED18CAB4  RelaxKonOS.Server/Startup/InboundCheckpointCommand.cs
+84007D0558D47BDB924BB7BB4348B3E5A1B1AE6412C5A3B06BEB7BCF91EF62AA  RelaxKonOS.Server/Startup/WindowsInboundRecovery.cs
+6A2EC9333217BDB732D4C900A3C104702E6A2A2E49FDBA2BFC0B2D936AAE1420  Tests/Server/RelaxKonOS.Server.Tests/InboundCheckpointChecks.cs
+51BA919B1773E59FB65B3F56F7E8FA3E6866B559605D8B2E1E5F3BE1B6C56DAC  Tests/Deployment/WindowsStatelessAcceptance.ps1
+E9BA1FA08278E57252CED7FCC25BEBA3D51C9553584F0FAF087E6917EF974653  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.dll
+94CD8E94454E1C1C517A037AF1A4F264C6C18EE36A4C1787FA32A7C863DBEEF6  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+B9E0A3B720348ECC3E4061938EDB7F7BB0F1BB2BFC7E18F4B80E9DE3356D127B  Tests/Deployment/inbound_custody_linux.py
+ABA2121DEDCC4934D99AD3F1152274D31CFCBF4F293699C51D4744499D6C5EE1  artifacts/inbound-1036-build.log
+4D67096C3186E74BB6E6D829C6F3485C8ADF6DFEF64F4B717BE41B171BE90566  artifacts/inbound-1036-linux.log
+71233D61A47BE765DA81EF9BFF75B2E4E1860D7B0ED58A505314ECA7F8C2FB29  artifacts/inbound-1036-observations-only.log
+DBEEE1377552A4A423676F49CD81D94B7333DC06FCAAA750FAC9485EC3157025  artifacts/inbound-1036-p5-uninstall-only.log
+E0CAB13B2E517424ECB8619A1EDB1E13AEBDD46AB5CCE3FD659D14586D9ED849  artifacts/inbound-1036-proxy-core-safety-only.log

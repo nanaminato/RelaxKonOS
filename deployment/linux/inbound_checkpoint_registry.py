@@ -48,10 +48,13 @@ def read_head(db, instance):
 
 def register(action, path, instance, data):
     validate(path, instance)
-    if action not in ('enroll', 'advance', 'latest'):
+    if action not in ('enroll', 'advance', 'latest', 'at-head'):
         raise ValueError()
     if action == 'latest':
         if data:
+            raise ValueError()
+    elif action == 'at-head':
+        if not re.fullmatch(rb'[0-9]{19}\n', data) or int(data) == 0:
             raise ValueError()
     elif (len(data) != (156 if action == 'advance' else 78) or not REFERENCE.fullmatch(data[-78:])
           or (action == 'advance' and not REFERENCE.fullmatch(data[:78]))):
@@ -64,12 +67,15 @@ def register(action, path, instance, data):
     if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
             or stat.S_IMODE(info.st_mode) != 0o600):
         raise PermissionError()
-    mode = 'ro' if action == 'latest' else 'rw'
+    mode = 'ro' if action in ('latest', 'at-head') else 'rw'
     with closing(sqlite3.connect(path.as_uri() + '?mode=' + mode, uri=True, isolation_level=None)) as db:
         db.execute('PRAGMA trusted_schema=OFF')
-        if action == 'latest':
+        if action in ('latest', 'at-head'):
             db.execute('BEGIN')
-            return read_head(db, instance)[1]
+            revision, reference = read_head(db, instance)
+            if action == 'at-head' and revision != int(data):
+                raise ValueError()
+            return reference
         db.execute('PRAGMA synchronous=EXTRA')
         db.execute('BEGIN IMMEDIATE')
         if action == 'enroll':
@@ -88,7 +94,7 @@ def register(action, path, instance, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['enroll', 'advance', 'latest'])
+    parser.add_argument('action', choices=['enroll', 'advance', 'latest', 'at-head'])
     parser.add_argument('path', type=Path)
     parser.add_argument('instance')
     args = parser.parse_args()

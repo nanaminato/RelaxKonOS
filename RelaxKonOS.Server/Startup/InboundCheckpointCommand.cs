@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Server.Proxy.Platform;
 using RelaxKonOS.Server.ProxyServer;
@@ -44,10 +45,20 @@ internal static class InboundCheckpointCommand
         var url = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_URL");
         var pin = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256");
         var ca = Environment.GetEnvironmentVariable("RELAXKONOS_INBOUND_RECOVERY_CA_DER");
-        if (url is null && pin is null && ca is null && expected is null) return !requireSource;
-        if (!TryGetIdentity(configuration, environment, out var id)) return false;
         try
         {
+            var supplied = url != null || pin != null || ca != null || expected != null;
+            WindowsInboundRecovery.Source? policy = null;
+            if (OperatingSystem.IsWindows() && WindowsServiceHelpers.IsWindowsService())
+            {
+                if (supplied) return false;
+                policy = WindowsInboundRecovery.Read();
+                if (policy is null) return !requireSource;
+                (_, expected, url, pin, ca) = policy;
+            }
+            else if (!supplied) return !requireSource;
+            if (!TryGetIdentity(configuration, environment, out var id) ||
+                policy != null && policy.Instance != id) return false;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             if (requireSource || url != null || pin != null || ca != null)
             {
@@ -62,7 +73,9 @@ internal static class InboundCheckpointCommand
             var store = new ProxyServerStore(new ProxyPlatformPaths(configuration),
                 provider.GetRequiredService<IDataProtectionProvider>(), id);
             var current = await store.RecoveryCheckpointAsync(timeout.Token);
-            return !timeout.IsCancellationRequested && expected == current;
+            return expected == current &&
+                (policy is null || OperatingSystem.IsWindows() && policy == WindowsInboundRecovery.Read()) &&
+                !timeout.IsCancellationRequested;
         }
         catch (Exception) { return false; }
     }

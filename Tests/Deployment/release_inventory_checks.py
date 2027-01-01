@@ -254,7 +254,7 @@ class ReleaseInventoryChecks(unittest.TestCase):
             (source / name).write_bytes(content)
         for name in ('InboundCheckpointKeeper/bin/Release/app.dll',
                      'InboundCheckpointKeeper/obj/.NETCoreApp,Version=v10.0.AssemblyAttributes.cs',
-                     'InboundCheckpointKeeper/Program.cs', 'local.env'):
+                     'InboundCheckpointKeeper/Program.cs', 'InboundCheckpointKeeper/custody.py', 'local.env'):
             target = source / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b'local only')

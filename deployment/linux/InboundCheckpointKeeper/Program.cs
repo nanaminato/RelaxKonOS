@@ -18,10 +18,16 @@ if (!OperatingSystem.IsLinux() || args.Length != 7 ||
 
 try
 {
-    var receipt = new byte[66];
-    if (await Console.OpenStandardInput().ReadAtLeastAsync(receipt, receipt.Length, false) != 65 ||
-        receipt[64] != '\n' || receipt.Take(64).Any(b => !char.IsAsciiHexDigit((char)b))) return 64;
-    var trusted = Convert.FromHexString(receipt.AsSpan(0, 64));
+    // Canonical installation ID, 19 decimal digits and the digest of the exact export.
+    var receipt = new byte[123];
+    if (await Console.OpenStandardInput().ReadAtLeastAsync(receipt, receipt.Length, false) != 122 ||
+        receipt[121] != '\n' || receipt[36] != ' ' || receipt[56] != ' ' ||
+        !receipt.AsSpan(0, 36).SequenceEqual(System.Text.Encoding.ASCII.GetBytes(instance.ToString("D"))) ||
+        !long.TryParse(receipt.AsSpan(37, 19), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var revision) || revision <= 0 ||
+        receipt.Skip(37).Take(19).Any(b => !char.IsAsciiDigit((char)b)) ||
+        receipt.Skip(57).Take(64).Any(b => !char.IsAsciiHexDigitLower((char)b))) return 64;
+    var trusted = Convert.FromHexString(receipt.AsSpan(57, 64));
     var route = $"/v1/inbound/{instance:D}/latest";
     var database = args[4];
     using var certificate = X509Certificate2.CreateFromPemFile(args[5], args[6]);
@@ -72,7 +78,7 @@ try
         if (!slots.Wait(0)) return;
         try
         {
-            var value = await ReadLatestAsync(database, instance, context.RequestAborted);
+            var value = await ReadLatestAsync(database, instance, revision, context.RequestAborted);
             if (value == null || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(value), trusted))
             {
                 Console.WriteLine("registry refused");
@@ -98,7 +104,7 @@ static bool Address(string input, out IPAddress address) =>
     IPAddress.TryParse(input, out address!) && address.AddressFamily == AddressFamily.InterNetwork &&
     address.ToString() == input && address.GetAddressBytes()[0] is > 0 and < 224;
 
-static async Task<byte[]?> ReadLatestAsync(string database, Guid instance, CancellationToken cancellation)
+static async Task<byte[]?> ReadLatestAsync(string database, Guid instance, long revision, CancellationToken cancellation)
 {
     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
     timeout.CancelAfter(TimeSpan.FromSeconds(7));
@@ -109,13 +115,14 @@ static async Task<byte[]?> ReadLatestAsync(string database, Guid instance, Cance
         RedirectStandardError = true,
         RedirectStandardInput = true,
         ArgumentList = { "-IB", Path.Join(AppContext.BaseDirectory, "inbound_checkpoint_registry.py"),
-            "latest", database, instance.ToString("D") }
+            "at-head", database, instance.ToString("D") }
     };
     start.Environment.Clear();
     using var read = new Process { StartInfo = start };
     if (!read.Start()) return null;
     try
     {
+        await read.StandardInput.WriteLineAsync(revision.ToString("D19", System.Globalization.CultureInfo.InvariantCulture));
         read.StandardInput.Close();
         var output = new byte[79];
         var count = await read.StandardOutput.BaseStream.ReadAtLeastAsync(output, output.Length, false, timeout.Token);

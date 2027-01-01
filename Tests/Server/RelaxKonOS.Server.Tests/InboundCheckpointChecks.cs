@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Win32;
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Server.Secrets;
 using Microsoft.AspNetCore.DataProtection;
@@ -43,8 +44,57 @@ internal static class InboundCheckpointChecks
         }
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckMachinePolicy()
+    {
+        const string name = "InboundRecovery";
+        var instance = Guid.NewGuid();
+        var path = @"Software\RelaxKonOS.Tests." + instance.ToString("N");
+        using var root = Microsoft.Win32.RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64);
+        using var key = root.CreateSubKey(path);
+        try
+        {
+            void Reject(object value, RegistryValueKind kind = RegistryValueKind.MultiString)
+            {
+                key.SetValue(name, value, kind);
+                try { WindowsInboundRecovery.Read(key); }
+                catch (InvalidDataException) { return; }
+                throw new InvalidOperationException("Invalid recovery policy accepted.");
+            }
+
+            key.SetValue("Other", 1);
+            TestAssert.Assert(WindowsInboundRecovery.Read(key) is null, "Missing policy.");
+            var id = instance.ToString("D");
+            var pin = new string('A', 64);
+            var checkpoint = "RK-INBOUND-1-" + pin;
+            Reject(checkpoint, RegistryValueKind.String);
+            Reject(new[] { id });
+            Reject(new[] { Guid.Empty.ToString("D"), checkpoint });
+            Reject(new[] { id, checkpoint, pin });
+            Reject(new[] { id, checkpoint, checkpoint });
+            var url = $"https://keeper.example.org/v1/inbound/{id}/latest";
+            Reject(new[] { id, url, pin.ToLowerInvariant() });
+            key.SetValue(name, new[] { id, checkpoint });
+            var manual = WindowsInboundRecovery.Read(key);
+            TestAssert.Assert(manual == new WindowsInboundRecovery.Source(instance, checkpoint, null, null, null),
+                "Manual policy.");
+            key.SetValue(name, new[] { id, url, pin });
+            using var peer = root.OpenSubKey(path)!;
+            var source = WindowsInboundRecovery.Read(peer);
+            TestAssert.Assert(source != manual && source == WindowsInboundRecovery.Read(key) &&
+                source == new WindowsInboundRecovery.Source(instance, null, url, pin, null), "Source changed.");
+            key.SetValue(name, new[] { id, url, pin, "AQ==" });
+            TestAssert.Assert(WindowsInboundRecovery.Read(peer)?.Authority == "AQ==", "CA change.");
+            key.DeleteValue(name);
+            TestAssert.Assert(WindowsInboundRecovery.Read(peer) is null, "Unexpected retained policy.");
+            Console.WriteLine("PASS Windows inbound recovery HKCU Registry64 policy changes, two handles, invalid inputs");
+        }
+        finally { root.DeleteSubKey(path); }
+    }
+
     internal static async Task RunAsync()
     {
+        if (OperatingSystem.IsWindows()) CheckMachinePolicy();
         var root = Directory.CreateTempSubdirectory();
         try
         {

@@ -63,14 +63,17 @@ def keeper(address, peer, instance, current, *, startup_checks=False):
                '--chdir', '/keeper', '--setenv', 'HOME', '/tmp', '--setenv', 'DOTNET_PROCESSOR_COUNT', '1',
                '/usr/bin/dotnet', '/keeper/InboundCheckpointKeeper.dll', address, '0', peer,
                instance, '/operator/history.db', '/operator/cert.pem', '/operator/key.pem']
+    digest = hashlib.sha256(current).hexdigest().encode()
+    receipt = f'{instance} {2:019d} '.encode() + digest + b'\n'
     if startup_checks:
-        digest = hashlib.sha256(current).hexdigest().encode()
-        for bad in (b'', digest, digest + b'\r\n', b'z' * 64 + b'\n', digest + b'\n\n'):
+        for bad in (b'', digest + b'\n', receipt[:-1], receipt[:-1] + b'\r\n',
+                    receipt[:57] + b'z' * 64 + b'\n', receipt + b'\n',
+                    str(uuid.uuid4()).encode() + receipt[36:], receipt[:37] + b'0' * 19 + receipt[56:]):
             refuse_bad_receipt(command, bad)
         print('PASS empty, truncated, CRLF, non-hexadecimal and surplus receipts rejected before listening')
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as process:
         try:
-            process.stdin.write(hashlib.sha256(current).hexdigest().encode() + b'\n')
+            process.stdin.write(receipt)
             process.stdin.close()
             ready = line(process)
             assert re.fullmatch('ready [0-9]{1,5}', ready)

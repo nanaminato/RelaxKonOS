@@ -21,7 +21,7 @@ def exercise(script):
             assert result.returncode in (0, 66) and not result.stderr
             if expected is not None:
                 assert result.returncode == expected
-            if action != 'latest' or result.returncode:
+            if action not in ('latest', 'at-head') or result.returncode:
                 assert not result.stdout
             return result.returncode if expected is None else result.stdout
 
@@ -31,6 +31,9 @@ def exercise(script):
             call('enroll', data, expected=66)
         assert not path.exists()
         call('enroll', a)
+        assert call('at-head', b'0000000000000000001\n') == a
+        for invalid in (b'', b'1\n', b'0000000000000000002\n', b'0000000000000000001\r\n'):
+            call('at-head', invalid, expected=66)
         call('enroll', b, expected=66)
         call('latest', identity=str(uuid.uuid4()), expected=66)
         call('advance', a + b, identity=str(uuid.uuid4()), expected=66)

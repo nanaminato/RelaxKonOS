@@ -669,7 +669,7 @@ function Invoke-RetainedRowFixture([ValidateSet('seed','check','release')][strin
         } elseif ($Subscription) {
             $table = 'proxy_subscriptions'
             $stamp = '2026-01-01T00:00:00.0000000+00:00'
-            $row = "subscription_id='$subscriptionId' AND name='$subscriptionId' AND profile_id='$subscriptionId' AND protected_url='fixture' AND created_at='$stamp' AND updated_at='$stamp' AND download_route=0 AND last_updated_at IS NULL AND last_draft_refresh_operation_id IS NULL AND pending_draft_operation_id IS NULL AND pending_draft_identity IS NULL AND pending_draft_previous_identity IS NULL AND pending_draft_retrieved_at IS NULL AND pending_draft_abandoning=0 AND last_draft_not_applied_at IS NULL"
+            $row = "subscription_id='$subscriptionId' AND name='$subscriptionId' AND profile_id='$subscriptionId' AND protected_url='fixture' AND created_at='$stamp' AND updated_at='$stamp' AND download_route=0 AND last_updated_at IS NULL AND last_draft_refresh_operation_id IS NULL AND pending_draft_operation_id IS NULL AND pending_draft_identity IS NULL AND pending_draft_previous_identity IS NULL AND pending_draft_retrieved_at IS NULL AND pending_draft_abandoning=0 AND pending_draft_slot IS NULL AND pending_draft_executor IS NULL AND last_draft_slot IS NULL AND last_draft_executor IS NULL AND last_draft_not_applied_at IS NULL"
             $insert = "INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at) VALUES('$subscriptionId','$subscriptionId','$subscriptionId','fixture','$stamp','$stamp')"
         } else {
             $table = 'bookmarks'
@@ -4360,11 +4360,6 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
     Stop-Service -Name $units
     $latest = Get-InboundFixtureReference
     if ($Earlier -cnotmatch '^RK-INBOUND-1-[0-9A-F]{64}$' -or $Earlier -ceq $latest) { throw 'Expected a different reference.' }
-    Test-InboundCheckpointPair
-    Stop-Service RelaxKonOSGuardian
-    Stop-Service -Name $units
-    $latest = Get-InboundFixtureReference
-    if ($Earlier -ceq $latest) { throw 'Missing earlier generation.' }
     $folder = Join-Path $program ('versions\' + (Read-Record).version + '\server')
     $core = Get-Content -Raw -LiteralPath (Join-Path $folder 'appsettings.host.json') | ConvertFrom-Json
     $expiry = Get-Content -Raw -LiteralPath (Join-Path $folder 'appsettings.proxy-expiry.json') | ConvertFrom-Json
@@ -4372,6 +4367,11 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
     if ($instance -eq [guid]::Empty -or $instance -ne [guid]$expiry.Observability.InstanceId) {
         throw 'The two services must have the same instance ID.'
     }
+    Test-InboundCheckpointPair
+    Stop-Service RelaxKonOSGuardian
+    Stop-Service -Name $units
+    $latest = Get-InboundFixtureReference
+    if ($Earlier -ceq $latest) { throw 'Missing earlier generation.' }
     if ($RemoteInboundCheckpoint) {
         # Synthetic exports only. Send through the controller's private
         # channel, never in test logs, service environment or HTTP requests.
@@ -4395,17 +4395,35 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
 
 # Called only with Guardian and both service processes stopped.
 function Test-InboundCheckpointPair($Keeper = $null, [switch]$CrossHost) {
-    if ($Keeper) {
-        $kind = if ($CrossHost) { 'remote HTTPS' } else { 'HTTPS' }
-        $settings = @(
-            "RELAXKONOS_INBOUND_RECOVERY_URL=$($Keeper.Url)"
-            "RELAXKONOS_INBOUND_RECOVERY_TLS_SHA256=$($Keeper.Pin)"
-            "RELAXKONOS_INBOUND_RECOVERY_CA_DER=$($Keeper.Authority)"
-        )
-    } else {
-        $kind = 'manual'
-        $settings = @("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$Earlier")
+    $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
+    $policy = $machine.CreateSubKey('SOFTWARE\RelaxKonOS')
+    $id = $instance.ToString('D')
+    try {
+        if ($policy.GetValueNames() -contains 'InboundRecovery') { throw 'Existing machine recovery policy.' }
+        $settings = [string[]]@($id, $Earlier)
+        if ($Keeper) { $settings = [string[]]@($id, $Keeper.Url, $Keeper.Pin, $Keeper.Authority) }
+        $policy.SetValue('InboundRecovery', $settings, 'MultiString')
+        try {
+            # Dot-source so manual rotation also changes the cleanup expectation.
+            . Invoke-InboundCheckpointPair
+        } finally {
+            Assert-InboundFixturePolicy
+            $policy.DeleteValue('InboundRecovery')
+        }
+    } finally {
+        $policy.Dispose()
+        $machine.Dispose()
     }
+}
+
+function Assert-InboundFixturePolicy {
+    $current = $policy.GetValue('InboundRecovery')
+    if ($current -isnot [string[]] -or ![string]::Equals(($current -join "`0"), ($settings -join "`0"),
+        [StringComparison]::Ordinal)) { throw 'Machine policy changed during test. Inspect before cleanup.' }
+}
+
+function Invoke-InboundCheckpointPair {
+    $kind = if ($CrossHost) { 'remote HTTPS' } elseif ($Keeper) { 'HTTPS' } else { 'manual' }
     $localKeeper = $Keeper -and !$CrossHost
     $before = if ($localKeeper) { $Keeper.Count } else { 0 }
     $scm = (Get-Process -Name services).Id
@@ -4419,19 +4437,17 @@ function Test-InboundCheckpointPair($Keeper = $null, [switch]$CrossHost) {
         try {
             $null = Register-CimIndicationEvent -SourceIdentifier "$source-start" -Query (
                 "SELECT * FROM Win32_ProcessStartTrace WHERE $filter AND ParentProcessID=$scm")
-            New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value $settings | Out-Null
-            try {
-                try { Start-Service $unit -ErrorAction Stop } catch [Microsoft.PowerShell.Commands.ServiceCommandException] {}
-                $spawn = Wait-Event -SourceIdentifier "$source-start" -Timeout 12
-                $stopped = Wait-Event -SourceIdentifier $source -Timeout 12
-                if (!$spawn -or !$stopped -or $stopped.SourceEventArgs.NewEvent.ExitStatus -ne 66 -or
-                    $stopped.SourceEventArgs.NewEvent.ProcessID -ne $spawn.SourceEventArgs.NewEvent.ProcessID -or
-                    (Get-Service $unit).Status -ne 'Stopped' -or (Get-InboundFixtureReference) -cne $latest) {
-                    throw 'Service did not refuse the earlier generation.'
-                }
-                if ($localKeeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
-                Write-Output "PASS WindowsSystem $kind $unit refused stale recovery reference with exit 66 and preserved current files"
-            } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
+            Assert-InboundFixturePolicy
+            try { Start-Service $unit -ErrorAction Stop } catch [Microsoft.PowerShell.Commands.ServiceCommandException] {}
+            $spawn = Wait-Event -SourceIdentifier "$source-start" -Timeout 12
+            $stopped = Wait-Event -SourceIdentifier $source -Timeout 12
+            if (!$spawn -or !$stopped -or $stopped.SourceEventArgs.NewEvent.ExitStatus -ne 66 -or
+                $stopped.SourceEventArgs.NewEvent.ProcessID -ne $spawn.SourceEventArgs.NewEvent.ProcessID -or
+                (Get-Service $unit).Status -ne 'Stopped' -or (Get-InboundFixtureReference) -cne $latest) {
+                throw 'Service did not refuse the earlier generation.'
+            }
+            if ($localKeeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
+            Write-Output "PASS WindowsSystem $kind $unit refused stale recovery reference with exit 66 and preserved current files"
         } finally {
             Unregister-Event -SourceIdentifier "$source-start" -ErrorAction SilentlyContinue
             Remove-Event -SourceIdentifier "$source-start" -ErrorAction SilentlyContinue
@@ -4443,15 +4459,18 @@ function Test-InboundCheckpointPair($Keeper = $null, [switch]$CrossHost) {
         [Console]::WriteLine('KEEPER RESTORE')
         if ([Console]::ReadLine() -cne 'RESTORED') { throw 'Remote registry not restored.' }
     } elseif ($Keeper) { $Keeper.Publish($latest) }
-    else { $settings = @("RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=$latest") }
+    else {
+        Assert-InboundFixturePolicy
+        $replacement = [string[]]@($id, $latest)
+        $policy.SetValue('InboundRecovery', $replacement, 'MultiString')
+        $settings = $replacement
+    }
     $running = @{}
     foreach ($unit in $units) {
-        New-ItemProperty -LiteralPath $keys[$unit] -Name Environment -PropertyType MultiString -Value $settings | Out-Null
-        try {
-            Start-Service $unit
-            $running[$unit] = (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId
-            if ($localKeeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
-        } finally { Remove-ItemProperty -LiteralPath $keys[$unit] -Name Environment }
+        Assert-InboundFixturePolicy
+        Start-Service $unit
+        $running[$unit] = (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId
+        if ($localKeeper -and $Keeper.Count -ne (++$before)) { throw 'Missing or repeated HTTPS request.' }
     }
     if ($localKeeper -and $Keeper.Count -ne 4) { throw 'Expected four independent HTTPS challenges.' }
     Start-Service RelaxKonOSGuardian

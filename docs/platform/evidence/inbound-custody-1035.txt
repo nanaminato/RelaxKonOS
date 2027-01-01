@@ -1,0 +1,45 @@
+1035 · 2027-01-01 +08:00 · 3924062cb 加工作区修改 · 入站授权摘要保管
+本轮改动在独立保管工具及配套登记脚本。Server 的核验协议和实际执行代码未修改。复用 1034 Linux x64 Server 已解压发布包。
+dotnet publish deployment/linux/InboundCheckpointKeeper -c Release --no-restore --self-contained false -p:UseAppHost=false -o artifacts/keeper-1035
+python -IBu Tests/Deployment/release_inventory_checks.py
+& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --proxy-core-safety-only
+分别 exit 0。Windows 构建、发布清单和代理核心测试，未部署 Windows 服务。
+.............
+----------------------------------------------------------------------
+Ran 13 tests in 4.777s
+
+OK
+PASS inbound external checkpoint rejects coherent pre-revocation rollback and foreign identity or keys.
+PASS inbound checkpoint refuses missing, pending, staged and inconsistent generations without repair.
+Proxy lifecycle/TUN scope checks passed: 37
+
+Linux 隔离容器 · 无外网、无真实授权。首轮 Python ssl 依赖 OpenSSL 3.3，镜像只有 3.0.13，未进入验收。改用 curl 核对证书和回显。
+登记进程 UID 1654，摘要保管 UID 1655，测试账本、Core 及独立到期执行器 UID 1656。临时 TLS 证书、合成账本、测试中继均限容器。
+以下两条 PowerShell 命令各自 docker exit 0。
+$dbtool=(Resolve-Path deployment/linux/inbound_checkpoint_registry.py).Path;$checks=(Resolve-Path Tests/Deployment/inbound_checkpoint_registry_checks.py).Path;docker run --rm --network none --pull never --user 1654:1654 --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=8m -v "${dbtool}:/source/deployment/linux/inbound_checkpoint_registry.py:ro" -v "${checks}:/source/Tests/Deployment/inbound_checkpoint_registry_checks.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /source/Tests/Deployment/inbound_checkpoint_registry_checks.py
+PASS registry requires explicit enrollment, exact framing and original instance
+PASS competing updates have one winner, stale, repeated and previously registered values refused
+PASS wrong permissions, aliases, history gap and empty register blocked across process restarts
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$server=(Get-Item artifacts/stateless-db-linux-1034/*-server/payload/linux/server).FullName;$app=(Resolve-Path artifacts/keeper-1035).Path;$tool=(Resolve-Path deployment/linux/InboundCheckpointKeeper/custody.py).Path;$test=(Resolve-Path Tests/Deployment/inbound_custody_linux.py).Path;docker run --rm --network none --pull never --user 0 --tmpfs /fixture:rw,noexec,nosuid,nodev,mode=0755,size=4m --tmpfs /work:rw,exec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=16m --tmpfs /var/lib/relaxkonos/proxy:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=4m --tmpfs /etc/relaxkonos/proxy:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=4m -v "${runner}:/test:ro" -v "${server}:/server:ro" -v "${app}:/keeper:ro" -v "${tool}:/custody.py:ro" -v "${test}:/test.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /test.py
+PASS isolated Server exported distinct encrypted generations for one installation
+PASS separate UIDs, no registry access by custodian, no digest access by registry, stale and replay denied
+PASS broad permissions, symlink and hard link refused; exact custody receipt recovered
+PASS keeper refuses bare digest, foreign instance, invalid ordinal, digest and framing before listening
+PASS actual Server and Unix relay: latest accepted, pre-revocation verify, Core and expiry refused, latest restored
+PASS relay outage refused by CLI, Core and standalone expiry without cached fallback
+PASS TLS 200/503/503/200 for current, same digest wrong revision, same revision wrong digest, restored
+PASS one concurrent custody advance, stale ordinal, gap and interrupted append refused without repair
+
+SHA256
+12670334de0575d6125d4f15fda804cf1c09d9b17711e2862f1a3686029db07d  artifacts/keeper-1035/InboundCheckpointKeeper.dll
+97c5174136bf1f57a60b807216fa6c897cb7870df31519dd8097e7b5bcf655ea  artifacts/keeper-1035/inbound_checkpoint_registry.py
+d21823ef517c443a87c842a0fdf47ce7d22b00cecabdfdb41b08503406e28a6d  deployment/linux/InboundCheckpointKeeper/custody.py
+b9e0a3b720348ecc3e4061938edb7f7bb0f1bb2bfc7e18f4b80e9de3356d127b  Tests/Deployment/inbound_custody_linux.py
+34cdc5ea613c48cd83a6b3a7bc0785a674fb45fc714d31c43761c0dfc6b44e7f  Tests/Deployment/inbound_checkpoint_registry_checks.py
+e285ce463042387409857ac7841ced05c21e6c10999df2227408bb2ef5fd36ab  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+11562c8d3437e2a5d0fe01272be8a6b26abd765bfe6ce9b430cb9c03a8911fbd  artifacts/stateless-db-linux-1034/RelaxKonOS-0.3.0-dev.stateless1034-linux-x64-server/payload/linux/server/RelaxKonOS.Server.dll
+15e9eecb7f78a8df439eb4113ba695fd254f54e007295b396ab72410744ad270  artifacts/keeper-1035-build.log
+7a9877505d846ee571f9547212bd493739b21b106db3ac67b4ebe17d0139db83  artifacts/keeper-1035-inventory.log
+d2223407bf26949a1ff1c552f3001b2b8fbb255f844e6a1f846d39cc71134847  artifacts/keeper-1035-core.log
+1c321d6a79fef622c4db2ee3099af6392226cb3707a365768f0d4bb90e451ec4  artifacts/keeper-1035-registry.log
+4d67096c3186e74bb6e6d829c6f3485c8adf6dfef64f4b717be41b171be90566  artifacts/keeper-1035-end.log

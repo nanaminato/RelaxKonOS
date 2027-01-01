@@ -443,16 +443,33 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 
 ### 恢复期间在两个服务启动前核对
 
-恢复窗口内可要求系统版 Core 和独立到期服务各自验证同一个参照。此时仍需隔离引擎流量，保持 Guardian 和其他自动拉起程序停用。先完成离线核对，再从独立保管的文件读取已验证的单行内容，去掉末尾的一个 LF，把剩下的 77 个 ASCII 字符作为进程环境变量 `RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT` 的值。不要将参照写进随业务备份一同恢复的配置。
+恢复窗口内可要求系统版 Core 和独立到期服务各自验证同一个参照。此时仍需隔离引擎流量，保持 Guardian 和其他自动拉起程序停用。先完成离线核对，再从独立保管的文件读取已验证的单行内容，去掉末尾的一个 LF，Linux 单元和离线命令把剩下的 77 个 ASCII 字符作为进程环境变量 `RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT` 的值。不要将参照写进随业务备份一同恢复的配置。
 
 [Linux 两个单元已实测](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#inbound-startup-673)。可在 `/run/systemd/system/relaxkonos-server.service.d/` 和 `/run/systemd/system/relaxkonos-proxy-expiry.service.d/` 下分别创建专用临时配置，内容为 `[Service]` 段的 `Environment=RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=…`，将省略号替换为同一份核对值。仅用管理员所有的文件。执行 `systemctl daemon-reload` 后再启动两个单元。应同时核实 Core 的 HTTPS 健康状态和独立到期进程。若核对失败，先停止两者和自动重启，再核实各自的配置、密钥和授权记录。切勿单纯取消核对以恢复流量。
 
 - 环境变量存在时，内容为空、格式错误、账本不一致或不能确认密钥和实例身份均拒绝启动。退出码为 66。每个进程只核对自己启动时读到的文件，不会等待另一个进程通过。若其中一个先处理了到期事件，另一个可能因账本更新而拒绝启动，必须重新核实最新状态。
 - 两者启动成功并核实授权、到期和引擎状态后，移除本次添加的临时配置并重新加载单元。正常运行期间不要长期固定同一个参照。环境变量未设置时按原有方式启动，临时配置也不会跨重启保留。外部保管方和恢复流程仍需保证最新参照可用并在每次恢复时注入。
 
+#### Windows 系统服务共享恢复策略
+
+Windows SCM 下的 Core 与独立到期服务只读 64 位视图 `HKLM\SOFTWARE\RelaxKonOS` 的 `InboundRecovery` 值。请在两个服务及 Guardian 停止、业务流量隔离时由管理员独占配置。确认键仅可信管理员与 SYSTEM 可写，两个服务账号可读。此值不随业务数据恢复。禁止在 SCM 服务或机器环境保留下述四个恢复变量，检测到任意一个均退出 66。先将两个进程一同更新到支持共享策略的版本，旧版不会读取此值。
+
+在 64 位管理员 PowerShell 中，先通过可信渠道取得原安装的规范小写实例 ID 和已核实的参照或 HTTPS 来源。只选一种 `REG_MULTI_SZ` 顺序写入，HTTPS 各字段要求见下表。不要通过命令行实参或日志传递参照。
+
+```powershell
+$path = 'HKLM:\SOFTWARE\RelaxKonOS'
+if (!(Test-Path -LiteralPath $path)) { New-Item -Path $path -ErrorAction Stop | Out-Null }
+$rows = [string[]]@($instanceId, $checkpoint)
+# 在线核对时改用以下顺序，系统信任库模式省略第四项
+# $rows = [string[]]@($instanceId, $url, $pin, $caDer)
+New-ItemProperty -LiteralPath $path -Name InboundRecovery -PropertyType MultiString -Value $rows -ErrorAction Stop | Out-Null
+```
+
+不要覆盖已有策略。两个服务每次启动各自读取同一个值，核对安装身份及账本后再次读取，发现变化即拒绝。注册表值跨服务和机器重启保留。核实两个服务、引擎和当前授权后，在解除隔离前复核值仍属于本次操作，用 `Remove-ItemProperty -LiteralPath $path -Name InboundRecovery -ErrorAction Stop` 撤下策略。值缺失表示正常启动，故必须独立保管配置并防止整机恢复同时撤掉策略。检查失败时保留隔离和策略。此检查不替代保管方对最新代次的独立确认。
+
 ### 从独立保管方获取最新入站参照
 
-Linux 和 Windows 系统版可在恢复窗口内自动查询保管方。管理员仍须在可信源完成导出和登记，由独立保管方按实例保存最新值、防止登记回退，并提供下述 HTTPS 接口。请先隔离引擎流量并停用自动拉起，在业务备份之外向服务进程提供以下两项必填环境变量。
+Linux 和 Windows 系统版可在恢复窗口内自动查询保管方。管理员仍须在可信源完成导出和登记，由独立保管方按实例保存最新值、防止登记回退，并提供下述 HTTPS 接口。请先隔离引擎流量并停用自动拉起，在业务备份之外配置以下两项必填字段。Linux 单元和离线命令使用环境变量，Windows 服务使用上节的共享策略。
 
 | 环境变量 | 要求 |
 | --- | --- |
@@ -461,7 +478,7 @@ Linux 和 Windows 系统版可在恢复窗口内自动查询保管方。管理�
 
 默认使用服务账号的系统信任库。内网保管方可另设可选变量 `RELAXKONOS_INBOUND_RECOVERY_CA_DER`，仅为这次请求指定唯一受信任根。值为单张根证书公有 DER 的标准单行 Base64，最多 8192 字符。根的颁发者和主体名称须相同，须有关键 CA 基本约束及证书签名用途。不要传入私钥、PEM 或证书包。此时只信任指定根，服务端应提供完整中间链。客户端不下载证书、不查询吊销列表，仍核验有效期、服务器用途、主机名和预登记的叶证书指纹。请使用短期证书，疑似泄露时立即停用旧指纹并通过独立渠道换证。该变量不能单独配置，恢复结束时与地址和指纹一起移除。
 
-在与服务相同的安装身份、配置和密钥环境中执行 `RelaxKonOS.Server inbound-checkpoint verify-latest`。退出 0 表示当前本地状态与这次在线读取一致。来源缺失、只配置一项、同时设置手工参照、请求失败或比对不符均返回 66。核对命令不会写入文件或打印参照。两个服务都必须单独注入上述环境变量，不能放在随备份恢复的应用配置里。服务以各自的安装身份在启动前独立读取，每次核对共用 15 秒时限。未配置任何恢复变量时仍按正常模式启动。保持流量隔离，直到两项服务和运行引擎均通过核实。
+在与服务相同的安装身份、配置和密钥环境中执行 `RelaxKonOS.Server inbound-checkpoint verify-latest`。退出 0 表示当前本地状态与这次在线读取一致。来源缺失、只配置一项、同时设置手工参照、请求失败或比对不符均返回 66。核对命令不会写入文件或打印参照。Linux 两个服务都必须单独注入上述环境变量。Windows 离线命令不读取 SCM 策略。服务以各自的安装身份在启动前独立读取，每次核对共用 15 秒时限。未配置恢复来源时仍按正常模式启动。保持流量隔离，直到两项服务和运行引擎均通过核实。
 
 保管方接口需满足以下要求。
 
@@ -487,20 +504,39 @@ python3 -I "$registry" latest "$db" "$instance" | cmp - second.ref
 
 - `enroll` 仅在首次登记时执行。文件已存在时拒绝，首次创建中断需人工核查。缺库、空库或实例不符时，读和更新均不会重新登记。
 - `advance` 要求按原始字节依次提供预期前值与新值。只有库中最新值与预期前值相同、且新值从未登记时，才在同一事务中追加。保留全历史。并发冲突或结果不明时，先重新核实最新登记和源端变更顺序，不能自动替换前值重试。
-- `latest` 每次打开只读连接，在同一快照核实连续序号和实例，向管道或文件写出含 LF 的 78 字节。仅在退出码为 0 且已收到完整输出时提供给 HTTPS 读取端。其他情况应拒绝读取，不返回上一次结果。命令拒绝时返回非零且不打印核对值。
+- `latest` 每次打开只读连接，在同一快照核实连续序号和实例，向管道或文件写出含 LF 的 78 字节。操作员用它复核登记结果。`at-head` 另从标准输入读取左补零到 19 位的预期登记序号和 LF，在同一读取事务中核对最新序号。只有退出码为 0 且收到完整输出才可使用。其他情况应拒绝读取，不返回上一次结果。命令拒绝时返回非零且不打印核对值。
 - 这项检查能拒绝已登记旧值和基于过期前值的写入。核对值本身不含顺序，保管方仍须验证新值来源和时序。未登记过的旧备份、整库回退、历史尾部被删除及保管账号失陷，均需在工具之外防护。请独立保留不可覆盖的登记记录并核实存储代次。严禁将保管库与应用副本一起还原。
 
 #### 使用独立 HTTPS 读取端核对登记库
 
-[InboundCheckpointKeeper](linux/InboundCheckpointKeeper/Program.cs)供 Linux 保管机在受控恢复窗口内单独运行。它仅为固定的安装实例提供上述 GET 接口。读取端只调用随发布目录携带的 `inbound_checkpoint_registry.py latest`。每次请求都重新核对登记库，并将返回的完整 78 字节与启动时由独立渠道提供的 SHA-256 比较。即使数据库被换成结构完整的旧副本，当前摘要仍能阻止旧值被发出。
+[InboundCheckpointKeeper](linux/InboundCheckpointKeeper/Program.cs)供 Linux 保管机在受控恢复窗口内单独运行。它仅为固定的安装实例提供上述 GET 接口。读取端调用随发布目录携带的 `inbound_checkpoint_registry.py at-head`。每次请求都核对实例和最新登记序号，并对返回的完整 78 字节计算 SHA-256，与启动时的独立凭据比较。即使数据库被换成结构完整的旧副本，当前摘要仍能阻止旧值被发出。
 
-**先保护独立摘要。** 在可信源导出成功、登记完成并逐字节复核一致后，为这次导出计算摘要。保留与安装身份及登记顺序的关联，将摘要放在登记库和恢复目标之外、由独立权限控制且能确认最新性的存储中。不要在恢复时从待验证的登记库重新生成。以下示例中的 `new_receipt` 必须是新文件名。
+**分离登记与摘要保管。** 从可信安装导出并核实登记顺序后，在可信源对每份导出计算摘要，分别通过独立渠道交给摘要保管员。禁止从待验证的登记库补算。以下示例使用两个新文件，内容各为 64 个小写十六进制字符和一个 LF。
 
 ```bash
 set -euo pipefail
 umask 077
 set -C
-sha256sum < second.ref | cut -d' ' -f1 > "$new_receipt"
+sha256sum < first.ref | cut -d' ' -f1 > first.sha256
+sha256sum < second.ref | cut -d' ' -f1 > second.sha256
+```
+
+将 [custody.py](linux/InboundCheckpointKeeper/custody.py) 单独放在摘要保管机的只读程序目录。用独立非 root 账号运行，登记账号和恢复目标均不得访问其存储。每个实例使用预先创建的 0700 私有目录，路径必须绝对且无符号链接，各级目录只能归 root 或摘要账号所有，组及其他用户不可写。使用支持文件锁和目录同步的本地文件系统。按已在外部确认的登记序号依次执行，首次登记和后续追加都不会覆盖已有文件。
+
+```bash
+set -euo pipefail
+umask 077
+tool=/opt/custody/custody.py
+history=/srv/custody/private/"$instance"
+python3 -IB "$tool" enroll "$history" "$instance" 1 < first.sha256
+cat first.sha256 second.sha256 | python3 -IB "$tool" advance "$history" "$instance" 2
+```
+
+`advance` 只接受当前摘要和未使用的新摘要。并发更新通过目录锁串行化，按序独占创建 0400 文件并同步。遇到中断、空洞、重复、权限错误或多余文件，先核实独立存档，勿清空历史重新登记。启动本次恢复窗口前，从外部可信记录取得最新序号，用 `deliver` 输出一次凭据。通过受保护的单向渠道直接交给读取端标准输入，不开放保管目录。以下命令中的 `verified_receipt` 是本次窗口专用的新文件，传送后按保管流程处理。
+
+```bash
+set -C
+python3 -IB "$tool" deliver "$history" "$instance" 2 > "$verified_receipt"
 ```
 
 Linux Server 包仅携带登记工具 `inbound_checkpoint_registry.py` 和部署脚本、配置样例。独立保管服务从仓库单独发布，项目源码、`bin` 和 `obj` 目录不进入 Server 包。使用 .NET 10 SDK 在仓库根目录运行以下发布命令。保管机需要 ASP.NET Core 10 运行时、`/usr/bin/python3` 和前述 SQLite 版本。将完整发布目录部署到保管方管理的只读路径。读取进程按登记账号运行，建议在独立挂载命名空间内将登记目录、程序和 TLS 材料全部只读挂载。私钥只供该服务使用。仅在隔离管理网对明确指定的恢复主机开放，避免代理或共享出口地址冒充客户端。IP 限制不验证用户身份。
@@ -510,14 +546,14 @@ dotnet publish deployment/linux/InboundCheckpointKeeper -c Release --self-contai
     -p:UseAppHost=false -o artifacts/keeper
 ```
 
-在保管机通过可信渠道核实本次恢复所用的实例 ID、允许读取的来源 IPv4、证书和独立摘要后启动。参数依次为监听 IPv4、端口、允许来源 IPv4、实例 ID、数据库绝对路径、服务器 PEM 证书绝对路径和对应的 PEM 私钥绝对路径。标准输入只接收 64 位十六进制摘要及单个 LF，随后必须关闭。下面的地址仅供示例。叶证书需匹配 URL 的主机名或 IP，应用侧登记的证书指纹与此处的导出摘要用途不同。
+在保管机通过可信渠道核实本次恢复所用的实例 ID、允许读取的来源 IPv4、证书和独立摘要后启动。参数依次为监听 IPv4、端口、允许来源 IPv4、实例 ID、数据库绝对路径、服务器 PEM 证书绝对路径和对应的 PEM 私钥绝对路径。标准输入必须是 122 字节，依次为小写带连字符的实例 UUID、空格、19 位左补零的正十进制序号、空格、64 位小写十六进制摘要和一个 LF，随后关闭。原裸摘要输入已下线。读取端和配套登记脚本必须一起更新。下面的地址仅供示例。叶证书需匹配 URL 的主机名或 IP，应用侧登记的证书指纹与此处的导出摘要用途不同。
 
 ```bash
 dotnet /opt/keeper/InboundCheckpointKeeper.dll 192.0.2.10 8443 192.0.2.20 \
     "$instance" "$db" /etc/keeper/server.pem /etc/keeper/server.key < "$verified_receipt"
 ```
 
-启动后输出 `ready` 和实际端口。缺库、读取失败、登记值与独立摘要不符时返回 HTTP 503，不返回核对值。日志中 `registry refused` 表示核对未通过，`registry served` 表示已写出匹配值。服务没有 HTTP 写入接口。恢复完成后停止监听。变更登记后要重新独立核实并携带新摘要启动。若旧库与独立摘要同时回退，或可信源未及时登记最新撤销，该机制无法发现。此时须保持隔离并人工核实。
+启动后输出 `ready` 和实际端口。缺库、读取失败、登记值与独立摘要不符时返回 HTTP 503，不返回核对值。日志中 `registry refused` 表示核对未通过，`registry served` 表示已写出匹配值。服务没有 HTTP 写入接口。恢复完成后停止监听。变更登记前先停用旧窗口。更新后重新独立核实并携带新凭据启动。凭据在启动时读取，不会自动轮换。目录权限不能防止摘要账号或管理员恶意覆盖，最新序号仍须在独立渠道核实。若旧库与独立摘要同时回退，或可信源未及时登记最新撤销，该机制无法发现。此时须保持隔离并人工核实。
 
 #### Linux 系统版的套接字中继
 
