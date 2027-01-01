@@ -285,8 +285,9 @@ internal static class PurgeSafety
 
     // Reject views, virtual tables, missing ledgers and noncanonical names before reading
     // any state. The scheduler ledgers and FRPC module tables are provisioned lazily.
-    private static bool LedgersPresentAndSchedulesSettled(SqliteCommand check, out bool bound)
+    private static bool LedgersPresentAndBackupsSettled(SqliteCommand check, out bool bound, out bool subscriptions)
     {
+        subscriptions = false;
         var tables = ReadTables(check);
         if (!FrpcSettled(check, tables, out bound)) return false;
         string[] required =
@@ -299,25 +300,13 @@ internal static class PurgeSafety
         ];
         if (required.Any(name => tables.GetValueOrDefault(name) != name) ||
             DockerLedgers.Any(row => tables.GetValueOrDefault(row.Name) != row.Name)) return false;
-        var subscriptions = tables.TryGetValue("p4_task_claims", out var subscriptionTable);
+        subscriptions = tables.TryGetValue("p4_task_claims", out var subscriptionTable);
         var backups = tables.TryGetValue("db_backup_claims", out var backupTable);
         if ((subscriptions && subscriptionTable != "p4_task_claims") ||
             (backups && backupTable != "db_backup_claims")) return false;
-        if (subscriptions)
-        {
-            check.CommandText = """
-                SELECT NOT EXISTS (SELECT 1 FROM p4_task_claims
-                    WHERE State IS NULL OR State COLLATE BINARY NOT IN ('Completed', 'Failed'))
-                """;
-            if (check.ExecuteScalar() is not 1L) return false;
-        }
         if (!backups) return true;
-        check.CommandText = """
-            SELECT NOT EXISTS (SELECT 1 FROM db_backup_claims
-                WHERE State IS NULL OR State COLLATE BINARY NOT IN ('Completed', 'Failed')
-                   OR (State='Completed' AND (typeof(ManifestDigest) != 'text' OR length(ManifestDigest) != 64
-                                            OR ManifestDigest GLOB '*[^0-9A-F]*')))
-            """;
+        check.CommandText = "SELECT NOT EXISTS (SELECT 1 FROM db_backup_claims WHERE " +
+            Databases.PostgreSqlBackupClaimLedger.Unsettled + ")";
         return check.ExecuteScalar() is 1L;
     }
 
@@ -336,22 +325,22 @@ internal static class PurgeSafety
             // Use one snapshot, including committed WAL frames while Core is still running.
             using var snapshot = db.BeginTransaction(deferred: true);
             check.Transaction = snapshot;
-            if (!LedgersPresentAndSchedulesSettled(check, out var bound)) return default;
+            if (!LedgersPresentAndBackupsSettled(check, out var bound, out var subscriptions)) return default;
             check.CommandText = $"""
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = {HostGlobalMigrationRunner.LatestVersion}
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
-                  AND NOT EXISTS (SELECT 1 FROM smb_windows_ownership_ledger
-                                  WHERE pending_operation IS NOT NULL OR reconciliation_required IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_windows_server_security_ledger WHERE reconciliation_required IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions WHERE pending_draft_operation_id IS NOT NULL
                                   OR pending_draft_identity IS NOT NULL OR pending_draft_retrieved_at IS NOT NULL
-                                  OR pending_draft_previous_identity IS NOT NULL OR pending_draft_abandoning IS NOT 0)
+                                  OR pending_draft_previous_identity IS NOT NULL OR pending_draft_abandoning IS NOT 0
+                                  OR pending_draft_executor IS NOT NULL OR pending_draft_slot IS NOT NULL)
                   AND NOT EXISTS (SELECT 1 FROM certificate_operations WHERE completed_at IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM webserver_operations WHERE completed_at IS NULL)
                 """;
-            var settled = check.ExecuteScalar() is 1L;
+            var settled = check.ExecuteScalar() is 1L && FileServices.WindowsSmbOwnershipLedger.Settled(check) &&
+                Proxy.SubscriptionClaimEvidence.Settled(snapshot, subscriptions);
             // Read bounded relative names in the same snapshot. A stable string also
             // permits value comparison when the first cold SQLite read creates a WAL.
             var deployments = ReadRoots(check, "application_deployment_roots");

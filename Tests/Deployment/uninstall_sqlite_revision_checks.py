@@ -16,7 +16,7 @@ def seed_ledger(db):
     db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE relaxkonos_host_schema_migrations(version);
-        INSERT INTO relaxkonos_host_schema_migrations VALUES(45);
+        INSERT INTO relaxkonos_host_schema_migrations VALUES(46);
         CREATE TABLE git_build_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE nginx_storage_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
         CREATE TABLE docker_compose_roots(relative_path TEXT PRIMARY KEY NOT NULL) STRICT;
@@ -37,7 +37,8 @@ def seed_ledger(db):
         CREATE TABLE firewall_rule_operations(pending);
         CREATE TABLE firewall_rule_responsibilities(binding_hash,receipt_id,generation,protected_record);
         CREATE TABLE smb_share_operations(pending);
-        CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
+        CREATE TABLE smb_windows_ownership_ledger(share_id, share_name, path_hash, snapshot_hash,
+            reconciliation_required, updated_at, creation_operation, creation_snapshot, pending_operation, normalized_name);
         CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
         CREATE TABLE bookmarks(value);
         CREATE TABLE history_entries(value);
@@ -47,7 +48,8 @@ def seed_ledger(db):
         CREATE TABLE tunnel_definitions(value);
         CREATE TABLE tunnel_secrets(value);
         CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning,
-            pending_draft_identity,pending_draft_previous_identity,pending_draft_retrieved_at);
+            pending_draft_identity,pending_draft_previous_identity,pending_draft_retrieved_at,pending_draft_executor,pending_draft_slot,
+            subscription_id,last_draft_refresh_operation_id,last_draft_executor,last_draft_slot,last_draft_not_applied_at);
         CREATE TABLE certificate_operations(completed_at);
         CREATE TABLE certificate_records(value);
         CREATE TABLE acme_account_records(value);
@@ -83,11 +85,23 @@ def exercise(binary, mode, change, stage):
             if change == "journal":
                 assert db.execute("PRAGMA journal_mode=PERSIST").fetchone() == ("persist",)
             db.execute("INSERT INTO firewall_rule_operations VALUES(0)")
+            if change == "smb-receipt":
+                db.execute("INSERT INTO smb_windows_ownership_ledger VALUES ('fixture','fixture',?,?,0,'now',?,?,NULL,'FIXTURE')",
+                           ('A'*64, 'B'*64, uuid.uuid4().hex, 'C'*64))
+            if change == "subscription-claim":
+                db.execute("CREATE TABLE p4_task_claims(TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT)")
+                db.execute("INSERT INTO p4_task_claims VALUES (?,3600,'mihomo.fetch.offline',?,'Failed')",
+                           (str(uuid.uuid4()).upper(), str(uuid.uuid4()).upper()))
             sidecar = journal if change == "journal" else wal
             if change != "journal":
                 db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
                 if change == "wal":
                     db.execute("UPDATE firewall_rule_operations SET rowid=2")
+                elif change == "smb-receipt":
+                    db.execute("UPDATE smb_windows_ownership_ledger SET snapshot_hash=?", ('D'*64,))
+                elif change == "subscription-claim":
+                    db.execute("UPDATE p4_task_claims SET SlotUtc=7200")
+                if change in ("wal", "smb-receipt", "subscription-claim"):
                     assert db.execute("PRAGMA wal_checkpoint(RESTART)").fetchone()[0] == 0
             table = {"tailscale-operations": "operations", "tailscale-login": "login_operations"}.get(change)
             if table:
@@ -142,6 +156,11 @@ def exercise(binary, mode, change, stage):
                                     assert index.execute(f"UPDATE {table} SET document=randomblob(120) "
                                                          "WHERE pending=0").rowcount == 1
                                 assert list(ledger.parent.iterdir()) == [ledger]
+                            elif change == "subscription-claim":
+                                assert db.execute("UPDATE p4_task_claims SET SlotUtc=10800 WHERE SlotUtc=7200").rowcount == 1
+                            elif change == "smb-receipt":
+                                assert db.execute("UPDATE smb_windows_ownership_ledger SET snapshot_hash=?",
+                                                  ('E'*64,)).rowcount == 1
                             elif change == "journal":
                                 # A PERSIST commit zeros the header. Change one inactive
                                 # trailing byte only in this disposable, non-hot journal.
@@ -156,7 +175,7 @@ def exercise(binary, mode, change, stage):
                             for stamp, file in zip(stamps, files):
                                 assert os.path.samestat(stamp, file.stat()) and stamp.st_size == file.stat().st_size
                             changed = [old != f.read_bytes() for old, f in zip(original, files)]
-                            expected = [False, False, True] if table or change == "git-ledger" else [change == "main", change in ("wal", "journal")]
+                            expected = [False, False, True] if table or change == "git-ledger" else [change == "main", change in ("wal", "journal", "smb-receipt", "subscription-claim")]
                             assert changed == expected, changed
                             # A fresh plan can proceed. Only the old approval must fail.
                             result = subprocess.run([binary, "check-data-purge", server], cwd=root,
@@ -194,5 +213,5 @@ if __name__ == "__main__":
     for mode in ("user", "system"):
         exercise(binary, mode, None, None)
         for target in ("programs", "data"):
-            for variant in ("wal", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root", "nginx-root", "git-root", "git-ledger"):
+            for variant in ("wal", "smb-receipt", "subscription-claim", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root", "nginx-root", "git-root", "git-ledger"):
                 exercise(binary, mode, variant, target)

@@ -1668,6 +1668,30 @@ with sqlite3.connect(sys.argv[1]) as db:
     import json
     from pathlib import Path
     data = Path(sys.argv[1]).parents[1]
+    server_pid = data / "run/server.pid"
+    original_pid = server_pid.read_bytes()
+    created = not db.execute("SELECT 1 FROM sqlite_schema WHERE name='db_backup_claims'").fetchone()
+    if created:
+        db.execute("CREATE TABLE db_backup_claims(ScheduleId TEXT,InstanceId TEXT,DueAtUtc INTEGER,"
+                   "OperationId TEXT,State TEXT,ManifestDigest TEXT)")
+    for state, digest in (("Completed", "A"*64 + "\0suffix"), ("Failed", "A"*64)):
+        op = str(uuid.uuid4()).upper()
+        db.execute("INSERT INTO db_backup_claims VALUES (?,?,?,?,?,?)",
+                   (str(uuid.uuid4()).upper(), str(uuid.uuid4()).upper(), 1, op, state, digest))
+        db.commit()
+        result = subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"],
+                                capture_output=True, timeout=75)
+        assert result.returncode == 66 and b"purge-blocked unresolved=platform.database. Data was preserved." in result.stderr
+        assert server_pid.read_bytes() == original_pid
+        subprocess.run([sys.argv[2], "status"], check=True, timeout=30)
+        assert db.execute("SELECT State, ManifestDigest FROM db_backup_claims WHERE OperationId=?", (op,)).fetchall() == [(state, digest)]
+        assert db.execute("DELETE FROM db_backup_claims WHERE OperationId=?", (op,)).rowcount == 1
+        db.commit()
+    if created:
+        assert not db.execute("SELECT 1 FROM db_backup_claims").fetchone()
+        db.execute("DROP TABLE db_backup_claims")
+        db.commit()
+    print("PASS LinuxUser PostgreSQL embedded NUL and failed-with-digest claims blocked purge before shutdown", flush=True)
     db.execute("INSERT INTO proxy_profiles VALUES (?,?,'mihomo',0,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (record, record))
     db.commit()
     refused_proxy_purge()
@@ -1701,18 +1725,60 @@ with sqlite3.connect(sys.argv[1]) as db:
         subprocess.run([sys.argv[2], "status"], check=True)
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
-    record = uuid.uuid4().hex
+    record = str(uuid.uuid4())
     db.execute("""INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,
                 updated_at,pending_draft_previous_identity)
                 VALUES(?,?,?,'fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'orphan')""", (record, record, record))
     db.commit()
     assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
     subprocess.run([sys.argv[2], "status"], check=True)
+    for column, value in (("pending_draft_executor", "mihomo.draft.offline"), ("pending_draft_slot", 3600)):
+        assert db.execute(f"UPDATE proxy_subscriptions SET pending_draft_previous_identity=NULL,{column}=? "
+                          "WHERE subscription_id=?", (value, record)).rowcount == 1
+        db.commit()
+        blocked = subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"],
+                                 capture_output=True, timeout=75)
+        assert blocked.returncode == 66 and blocked.stderr.startswith(b"purge-blocked ")
+        assert set(blocked.stderr.removesuffix(b". Data was preserved.\n").split()[1:]) == {
+            b"unresolved=platform.database", b"retained=proxy.subscriptions"}, blocked.stderr
+        assert server_pid.read_bytes() == original_pid
+        subprocess.run([sys.argv[2], "status"], check=True, timeout=30)
+        assert db.execute(f"UPDATE proxy_subscriptions SET pending_draft_previous_identity='orphan',{column}=NULL "
+                          f"WHERE subscription_id=? AND {column}=?", (record, value)).rowcount == 1
+        db.commit()
+    print("PASS LinuxUser orphan subscription writer and slot blocked purge before shutdown", flush=True)
     assert db.execute("UPDATE proxy_subscriptions SET pending_draft_previous_identity=NULL "
                       "WHERE subscription_id=? AND pending_draft_previous_identity='orphan'", (record,)).rowcount == 1
     db.commit()
     assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
     subprocess.run([sys.argv[2], "status"], check=True)
+    created = not db.execute("SELECT 1 FROM sqlite_schema WHERE name='p4_task_claims'").fetchone()
+    if created:
+        db.execute("CREATE TABLE p4_task_claims(TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT)")
+    operation = str(uuid.uuid4())
+    db.execute("INSERT INTO p4_task_claims VALUES (?,3600,'mihomo.draft.core',?,'Completed')",
+               (record.upper(), operation.upper()))
+    for writer, slot, expected in (("mihomo.draft.offline", 3600, False), ("mihomo.draft.core", 7200, False),
+                                   ("mihomo.draft.core", 3600, True)):
+        assert db.execute("""UPDATE proxy_subscriptions SET last_draft_executor=?,last_draft_slot=?,
+                           last_draft_refresh_operation_id=? WHERE subscription_id=?""",
+                          (writer, slot, operation, record)).rowcount == 1
+        db.commit()
+        blocked = subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"],
+                                 capture_output=True, timeout=75)
+        reasons = {b"retained=proxy.subscriptions"}
+        if not expected:
+            reasons.add(b"unresolved=platform.database")
+        assert blocked.returncode == 66 and blocked.stderr.startswith(b"purge-blocked ")
+        assert set(blocked.stderr.removesuffix(b". Data was preserved.\n").split()[1:]) == reasons, blocked.stderr
+        assert server_pid.read_bytes() == original_pid
+        subprocess.run([sys.argv[2], "status"], check=True, timeout=30)
+    assert db.execute("DELETE FROM p4_task_claims WHERE OperationId=?", (operation.upper(),)).rowcount == 1
+    if created:
+        db.execute("DROP TABLE p4_task_claims")
+    db.execute("""UPDATE proxy_subscriptions SET last_draft_executor=NULL,last_draft_slot=NULL,
+                  last_draft_refresh_operation_id=NULL WHERE subscription_id=?""", (record,))
+    print("PASS LinuxUser subscription writer and slot conflicts distinguished from settled retention before shutdown", flush=True)
     db.execute("INSERT INTO proxy_profiles VALUES (?,?,'mihomo',0,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)", (record, record))
     db.commit()
     blocked = subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"], capture_output=True, timeout=75)

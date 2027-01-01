@@ -93,7 +93,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
                 new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = tempDb, Pooling = false }.ToString()).Options;
             await using (var init = new RelaxKonOsDbContext(options))
             {
-                await init.Database.EnsureCreatedAsync();
+                await HostGlobalMigrationRunner.MigrateAsync(init.Database.GetConnectionString()!, default);
                 await new ContinuousTaskClaims(init).ProvisionAsync(default);
             }
 

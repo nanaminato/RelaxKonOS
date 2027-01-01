@@ -81,6 +81,10 @@ switch (args)
         Environment.ExitCode = await LinuxTerminalWorker.RunLocalAsync(RelaxKonOS.PrivilegedHelper.TerminalUserEnvironment.Linux); return;
     case ["mihomo-version-worker"]:
         Environment.ExitCode = await RelaxKonOS.Server.Proxy.Mihomo.MihomoVersionWorker.RunAsync(); return;
+    // Malformed maintenance and worker invocations must never start the web host.
+    case ["postgresql-backup-once" or "proxy-expiry-worker" or "terminal-worker" or
+          "mihomo-version-worker" or "check-data-purge" or "tailscale-recovery-console", ..]:
+        Environment.ExitCode = 64; return;
 }
 
 switch (args.FirstOrDefault())
