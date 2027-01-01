@@ -88,6 +88,8 @@ Avalonia File Services App
 
 只有平台适配器和 Helper 可以了解固定的 Samba/systemd/package-manager 或 Windows SMB/service/API 细节。
 
+SMB 状态、能力、连接信息和 Linux 用户列表按当前会话、设备、账号与工作区读取。Server 在读取前和返回成功或错误结果前分别核对作用域，响应禁止缓存。服务启停、重启及 Samba 账号变更在审计预检后、等待协议锁并取得能力后分别复查管理权和提权。派发前撤权会阻止调用。已经派发的操作仍以原调用人写审计，返回前再次核对管理作用域，失权后不返回原生操作结果。
+
 首轮仍建立窄的 Provider 边界，避免未来协议进入 Manager 的 `if (protocol == ...)` 分支；仅注册 `Smb` 协议，Resolver 在支持的平台选择 Linux Samba 或 Windows SMB Provider。SFTP/FTP 类型在各自协议设计明确前不创建。
 
 建议落点：

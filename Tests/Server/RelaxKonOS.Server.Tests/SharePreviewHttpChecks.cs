@@ -30,11 +30,17 @@ internal static class SharePreviewHttpChecks
         private readonly SambaServiceEntry _entry = new("/etc/samba/smb.conf", 12, "generation", "fixture");
         internal int Reads;
         internal int Previews;
+        internal Action? BeforeReply;
 
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
             object response;
-            if (request.Operation == PrivilegedOperationKind.SmbObserveLinuxShares)
+            if (request.Operation == PrivilegedOperationKind.SmbDetect)
+                response = new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running,
+                    "fixture", true, true);
+            else if (request.Operation == PrivilegedOperationKind.SmbReadUsers)
+                response = Array.Empty<FileServiceUserDto>();
+            else if (request.Operation == PrivilegedOperationKind.SmbObserveLinuxShares)
             {
                 Reads++;
                 response = SambaNativeObservation.Project(_graph, cancellationToken, _entry);
@@ -45,6 +51,7 @@ internal static class SharePreviewHttpChecks
                 response = SambaNativeObservation.Preview(_graph, _entry, patch, cancellationToken);
             }
             else throw new Exception("Unexpected operation during a read-only preview.");
+            BeforeReply?.Invoke();
             return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(response))));
         }
     }
@@ -92,6 +99,20 @@ internal static class SharePreviewHttpChecks
         app.MapFileServiceEndpoints();
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        async Task<HttpResponseMessage> ReadHost(string path)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, path);
+            message.Headers.Add("X-Test-Role", "reader");
+            return await client.SendAsync(message);
+        }
+        List<string> hostRoutes = [FileServiceApiRoutes.Status, FileServiceApiRoutes.Capabilities, FileServiceApiRoutes.Connection];
+        if (OperatingSystem.IsLinux()) hostRoutes.Add(FileServiceApiRoutes.Users);
+        foreach (var route in hostRoutes)
+        {
+            using var current = await ReadHost(route);
+            TestAssert.Assert(current.StatusCode == HttpStatusCode.OK && current.Headers.CacheControl?.NoStore == true,
+                "SMB host read lost the session or allowed caching.");
+        }
         using (var create = new HttpRequestMessage(HttpMethod.Post, FileServiceApiRoutes.Shares))
         {
             create.Headers.Add("X-Test-Role", "manager");
@@ -254,6 +275,24 @@ internal static class SharePreviewHttpChecks
         TestAssert.Assert(blocked.StatusCode == HttpStatusCode.Conflict && helper.Previews == 2 &&
             audit.CompletedAction == null && await journal.FindAsync(owner, submission.OperationId, default) == null,
             "Unverified candidate was dispatched or recorded as accepted.");
+        grant.Revoke(principal);
+        foreach (var control in new[] { FileServiceApiRoutes.Start, FileServiceApiRoutes.Stop, FileServiceApiRoutes.Restart })
+        {
+            using var refused = await Preview("manager", "{}", control);
+            TestAssert.Assert(refused.StatusCode == HttpStatusCode.Forbidden && refused.Headers.CacheControl?.NoStore == true,
+                "SMB service control lost its elevation requirement.");
+        }
+        helper.BeforeReply = () => services.ServiceProvider.GetRequiredService<RelaxKonOS.Server.Identity.SessionValidityService>()
+            .ExpireSession(principal);
+        using var revoked = await ReadHost(OperatingSystem.IsLinux() ? FileServiceApiRoutes.Users : FileServiceApiRoutes.Shares);
+        TestAssert.Assert(revoked.StatusCode == HttpStatusCode.Forbidden, "Late SMB response survived session revocation.");
+        foreach (var route in hostRoutes)
+        {
+            using var expired = await ReadHost(route);
+            TestAssert.Assert(expired.StatusCode == HttpStatusCode.Forbidden,
+                "Expired SMB session retained access to a host read.");
+        }
+        Console.WriteLine($"PASS SMB HTTP {hostRoutes.Count} host reads, service elevation and revocation during Helper read.");
         await app.StopAsync();
         Console.WriteLine("PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.");
     }

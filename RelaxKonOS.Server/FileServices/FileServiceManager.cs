@@ -13,9 +13,22 @@ public sealed class FileServiceManager(IFileServiceProviderResolver resolver) : 
     public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => Provider?.ObserveSharesAsync(ct) ?? Task.FromResult(ShareObservations.Missing("smb", unsupported: true));
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Provider?.ListUsersAsync(ct) ?? Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> InstallAsync(CancellationToken ct) => Mutate(c => c.InstallSupported, p => p.InstallAsync(Guid.NewGuid(), ct), ct);
-    public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct) => Mutate(c => c.ServiceControlSupported, p => p.LifecycleAsync(action, Guid.NewGuid(), ct), ct);
-    public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, CancellationToken ct) => Mutate(c => c.SambaCredentialsSupported, p => p.SetUserEnabledAsync(username, enabled, Guid.NewGuid(), ct), ct);
-    public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, CancellationToken ct) => Mutate(c => c.SambaCredentialsSupported, p => p.SetUserPasswordAsync(username, password, Guid.NewGuid(), ct), ct);
+    public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Func<Task> demandAccess, CancellationToken ct) =>
+        MutateAuthorized(c => c.ServiceControlSupported, demandAccess, p => p.LifecycleAsync(action, Guid.NewGuid(), ct), ct);
+    public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Func<Task> demandAccess, CancellationToken ct) =>
+        MutateAuthorized(c => c.SambaCredentialsSupported, demandAccess, p => p.SetUserEnabledAsync(username, enabled, Guid.NewGuid(), ct), ct);
+    public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Func<Task> demandAccess, CancellationToken ct) =>
+        MutateAuthorized(c => c.SambaCredentialsSupported, demandAccess, p => p.SetUserPasswordAsync(username, password, Guid.NewGuid(), ct), ct);
+
+    private Task<FileServiceOperationResultDto> MutateAuthorized(Func<FileServiceCapabilitiesDto, bool> allowed,
+        Func<Task> demandAccess, Func<IFileServiceProvider, Task<FileServiceOperationResultDto>> action, CancellationToken ct) =>
+        Mutate(allowed, async provider =>
+        {
+            await demandAccess();
+            ct.ThrowIfCancellationRequested();
+            return await action(provider);
+        }, ct);
+
     public FileServiceConnectionInfoDto GetConnectionInfo()
     {
         var host = Environment.MachineName;

@@ -5,6 +5,7 @@ using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.FileServices;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -14,8 +15,12 @@ public static class FileServiceEndpoints
     public static IEndpointRouteBuilder MapFileServiceEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(FileServiceApiRoutes.Smb).RequireAuthorization().WithTags("File Services").RequireHostFeature(ServerHostFeature.FileServices);
-        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Status), (IFileServiceManager manager, CancellationToken ct) => manager.GetStatusAsync(ct)).RequireAuthorization("FileServicesRead");
-        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Capabilities), (IFileServiceManager manager, CancellationToken ct) => manager.GetCapabilitiesAsync(ct)).RequireAuthorization("FileServicesRead");
+        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Status), (HttpContext context,
+            [FromServices] ShareReadSession reads, IFileServiceManager manager, CancellationToken ct) =>
+            ReadAsync(context, reads, () => manager.GetStatusAsync(ct), ct)).RequireAuthorization("FileServicesRead");
+        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Capabilities), (HttpContext context,
+            [FromServices] ShareReadSession reads, IFileServiceManager manager, CancellationToken ct) =>
+            ReadAsync(context, reads, () => manager.GetCapabilitiesAsync(ct), ct)).RequireAuthorization("FileServicesRead");
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Shares), (HttpContext context,
             [FromServices] ShareReadSession reads, CancellationToken ct) => reads.ReadAsync(context, null, ct))
             .RequireAuthorization("FileServicesRead");
@@ -50,46 +55,102 @@ public static class FileServiceEndpoints
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.SharePermissions), (HttpContext context,
             string shareRef, [FromServices] ShareReadSession reads, CancellationToken ct) => reads.ReadAsync(context, shareRef, ct))
             .RequireAuthorization("FileServicesRead");
-        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Connection), (IFileServiceManager manager) => Results.Ok(manager.GetConnectionInfo())).RequireAuthorization("FileServicesRead");
-        group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Start), (HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "start", ElevationTarget, () => manager.LifecycleAsync(SmbLifecycleAction.Start, ct))).RequireAuthorization("FileServicesManage");
-        group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Stop), (HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "stop", ElevationTarget, () => manager.LifecycleAsync(SmbLifecycleAction.Stop, ct))).RequireAuthorization("FileServicesManage");
-        group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Restart), (HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "restart", ElevationTarget, () => manager.LifecycleAsync(SmbLifecycleAction.Restart, ct))).RequireAuthorization("FileServicesManage");
+        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Connection), (HttpContext context,
+            [FromServices] ShareReadSession reads, IFileServiceManager manager, CancellationToken ct) =>
+            ReadAsync(context, reads, () => Task.FromResult(manager.GetConnectionInfo()), ct)).RequireAuthorization("FileServicesRead");
+        group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Start), (HttpContext context,
+            [FromServices] ShareReadSession reads, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) =>
+            RunAsync(context, elevations, audit, "start", ElevationTarget, token => reads.CaptureManagementAsync(context, token),
+                demand => manager.LifecycleAsync(SmbLifecycleAction.Start, demand, ct))).RequireAuthorization("FileServicesManage");
+        group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Stop), (HttpContext context,
+            [FromServices] ShareReadSession reads, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) =>
+            RunAsync(context, elevations, audit, "stop", ElevationTarget, token => reads.CaptureManagementAsync(context, token),
+                demand => manager.LifecycleAsync(SmbLifecycleAction.Stop, demand, ct))).RequireAuthorization("FileServicesManage");
+        group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Restart), (HttpContext context,
+            [FromServices] ShareReadSession reads, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) =>
+            RunAsync(context, elevations, audit, "restart", ElevationTarget, token => reads.CaptureManagementAsync(context, token),
+                demand => manager.LifecycleAsync(SmbLifecycleAction.Restart, demand, ct))).RequireAuthorization("FileServicesManage");
         // Samba credentials are Linux-only. Windows deliberately exposes neither credential
         // state nor a password endpoint because it never manages Windows host accounts.
         if (OperatingSystem.IsLinux())
         {
-            group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Users), (IFileServiceManager manager, CancellationToken ct) => ReadAsync(() => manager.ListUsersAsync(ct))).RequireAuthorization("FileServicesRead");
-            group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.EnableUser), (string username, HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "user-enable", username, () => manager.SetUserEnabledAsync(username, true, ct))).RequireAuthorization("FileServicesManage");
-            group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.DisableUser), (string username, HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "user-disable", username, () => manager.SetUserEnabledAsync(username, false, ct))).RequireAuthorization("FileServicesManage");
-            group.MapPut(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.UserPassword), (string username, SetSambaPasswordRequest request, HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "user-password", username, () => manager.SetUserPasswordAsync(username, request.Password, ct))).RequireAuthorization("FileServicesManage");
+            group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Users), (HttpContext context,
+                [FromServices] ShareReadSession reads, IFileServiceManager manager, CancellationToken ct) =>
+                ReadAsync(context, reads, () => manager.ListUsersAsync(ct), ct)).RequireAuthorization("FileServicesRead");
+            group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.EnableUser), (string username, HttpContext context,
+                [FromServices] ShareReadSession reads, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) =>
+                RunAsync(context, elevations, audit, "user-enable", username, token => reads.CaptureManagementAsync(context, token),
+                    demand => manager.SetUserEnabledAsync(username, true, demand, ct))).RequireAuthorization("FileServicesManage");
+            group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.DisableUser), (string username, HttpContext context,
+                [FromServices] ShareReadSession reads, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) =>
+                RunAsync(context, elevations, audit, "user-disable", username, token => reads.CaptureManagementAsync(context, token),
+                    demand => manager.SetUserEnabledAsync(username, false, demand, ct))).RequireAuthorization("FileServicesManage");
+            group.MapPut(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.UserPassword), (string username, SetSambaPasswordRequest request, HttpContext context,
+                [FromServices] ShareReadSession reads, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) =>
+                RunAsync(context, elevations, audit, "user-password", username, token => reads.CaptureManagementAsync(context, token),
+                    demand => manager.SetUserPasswordAsync(username, request.Password, demand, ct))).RequireAuthorization("FileServicesManage");
         }
         return app;
     }
-    internal static async Task<IResult> RunAsync(HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, string action, string resource, Func<Task<FileServiceOperationResultDto>> operation)
+    internal delegate Task<FileServiceOperationResultDto> SmbMutation(Func<Task> demandAccess);
+    private sealed class DispatchDenied(IResult refusal) : Exception
     {
-        if (!elevations.IsGranted(context.User, HostElevationCapability.SmbManage, ElevationTarget))
-            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, extensions: new Dictionary<string, object?> { ["problemCode"] = FileServiceProblemCodes.ElevationRequired });
-        if (!await audit.AvailableAsync(context.RequestAborted))
+        internal IResult Refusal { get; } = refusal;
+    }
+
+    internal static async Task<IResult> RunAsync(HttpContext context, IHostElevationSessionStore elevations,
+        IFileServiceAudit audit, string action, string resource, Func<CancellationToken, Task<ObservationScope?>> capture,
+        SmbMutation operation)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var ct = context.RequestAborted;
+        var actor = context.User;
+        var scope = await capture(ct);
+        if (scope == null) return Results.Forbid();
+        static IResult ElevationRequired() => Results.Problem(statusCode: 403, extensions: new Dictionary<string, object?>
+            { ["problemCode"] = FileServiceProblemCodes.ElevationRequired });
+        bool Elevated() => elevations.IsGranted(actor, HostElevationCapability.SmbManage, ElevationTarget);
+        async Task DemandAccess()
+        {
+            if (scope != await capture(ct)) throw new DispatchDenied(Results.Forbid());
+            if (!Elevated()) throw new DispatchDenied(ElevationRequired());
+            ct.ThrowIfCancellationRequested();
+        }
+
+        if (!Elevated()) return ElevationRequired();
+        if (!await audit.AvailableAsync(ct))
             return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
                 { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
-        if (!elevations.IsGranted(context.User, HostElevationCapability.SmbManage, ElevationTarget))
-            return Results.Problem(statusCode: 403, extensions: new Dictionary<string, object?>
-                { ["problemCode"] = FileServiceProblemCodes.ElevationRequired });
         FileServiceOperationResultDto result;
-        try { result = await operation(); }
-        catch (FileServiceReadException error) { return ReadProblem(error); }
-        // The mutation has completed; audit is part of its durable outcome and must not be
-        // dropped merely because the originating HTTP request disconnected.
-        try { await audit.WriteAsync(context.User, action, resource, result.Succeeded, result.ProblemCode, result.OperationId, CancellationToken.None); }
+        try
+        {
+            await DemandAccess();
+            // The manager checks again under SmbGate after provider detection.
+            result = await operation(DemandAccess);
+        }
+        catch (DispatchDenied error) { return error.Refusal; }
+        catch (FileServiceReadException error)
+        {
+            return scope == await capture(ct) ? ReadProblem(error) : Results.Forbid();
+        }
+
+        // Always audit the original caller after dispatch, even on disconnect.
+        IResult response;
+        try
+        {
+            await audit.WriteAsync(actor, action, resource, result.Succeeded, result.ProblemCode, result.OperationId, CancellationToken.None);
+            response = result.Succeeded ? Results.Ok(result) : Results.Problem(statusCode: Status(result.ProblemCode),
+                extensions: new Dictionary<string, object?> { ["problemCode"] = result.ProblemCode, ["operationId"] = result.OperationId });
+        }
         catch (Exception)
         {
-            return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
+            response = Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
             {
                 ["problemCode"] = FileServiceProblemCodes.AuditIncomplete, ["operationId"] = result.OperationId,
                 ["operationSucceeded"] = result.Succeeded, ["operationProblemCode"] = result.ProblemCode
             });
         }
-        return result.Succeeded ? Results.Ok(result) : Results.Problem(statusCode: Status(result.ProblemCode), extensions: new Dictionary<string, object?> { ["problemCode"] = result.ProblemCode, ["operationId"] = result.OperationId });
+        return scope == await capture(CancellationToken.None) ? response : Results.Forbid();
     }
     private static int Status(string? code) => code is FileServiceProblemCodes.ShareConflict ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
     internal static Observation<FileShareItem> RestrictShareActions(Observation<FileShareItem> observation, bool canManage)
@@ -108,10 +169,16 @@ public static class FileServiceEndpoints
         };
     }
 
-    private static async Task<IResult> ReadAsync<T>(Func<Task<T>> read)
+    internal static async Task<IResult> ReadAsync<T>(HttpContext context, ShareReadSession reads,
+        Func<Task<T>> read, CancellationToken ct)
     {
-        try { return Results.Ok(await read()); }
-        catch (FileServiceReadException error) { return ReadProblem(error); }
+        context.Response.Headers.CacheControl = "no-store";
+        var scope = await reads.CaptureAsync(context.User, ct);
+        if (scope == null) return Results.Forbid();
+        IResult response;
+        try { response = Results.Ok(await read()); }
+        catch (FileServiceReadException error) { response = ReadProblem(error); }
+        return scope == await reads.CaptureAsync(context.User, ct) ? response : Results.Forbid();
     }
     private static IResult ReadProblem(FileServiceReadException error) => Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
         extensions: new Dictionary<string, object?> { ["problemCode"] = error.ProblemCode });

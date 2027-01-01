@@ -23,6 +23,15 @@ internal sealed partial class ShareReadSession(ObservationScopeFactory scopes, S
         return scope;
     }
 
+    internal async Task<ObservationScope?> CaptureManagementAsync(HttpContext context, CancellationToken ct)
+    {
+        var actor = context.User;
+        if (!(await authorization.AuthorizeAsync(actor, context, "FileServicesManage")).Succeeded)
+            return null;
+        var scope = await CaptureAsync(actor, ct);
+        return ReferenceEquals(actor, context.User) ? scope : null;
+    }
+
     internal async Task<IResult> PendingAsync(HttpContext context, ShareOperationJournal journal,
         Guid? after, CancellationToken ct)
     {

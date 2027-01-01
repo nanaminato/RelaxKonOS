@@ -8,6 +8,7 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Server.FileServices;
+using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Privileged;
@@ -26,6 +27,7 @@ public static partial class FileServiceChecks
         internal int PermissionWrites;
         internal int Writes;
         internal int Audits;
+        internal ClaimsPrincipal? LastActor;
         internal bool FailAudit;
         internal Action? OnAuditProbe;
         internal Action? AfterNativeAudit;
@@ -91,6 +93,7 @@ public static partial class FileServiceChecks
             Check(!ct.CanBeCanceled && !resource.Contains("/fixture") && !resource.Contains(Description),
                 "Audit retained client cancellation or raw target.");
             Audits++;
+            LastActor = actor;
             if (FailAudit) throw new IOException("audit unavailable");
             if (action.EndsWith("-native", StringComparison.Ordinal)) AfterNativeAudit?.Invoke();
             return Task.CompletedTask;
@@ -149,6 +152,7 @@ public static partial class FileServiceChecks
             var reviews = sp.GetRequiredService<ShareChangeReview>();
             var execution = sp.GetRequiredService<ShareChangeExecution>();
             DefaultHttpContext Context() => new() { User = user };
+            await CheckHostAccessAsync(Context, reads, grant);
             async Task<ApplyShareChange> Prepare(string description)
             {
                 var list = (Ok<Observation<FileShareItem>>)await reads.ReadAsync(Context(), null, default);
@@ -415,5 +419,62 @@ public static partial class FileServiceChecks
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             root.Delete(true);
         }
+    }
+
+    private static async Task CheckHostAccessAsync(Func<DefaultHttpContext> context, ShareReadSession reads,
+        FileServicesLiveChecks.ManagementGrant grant)
+    {
+        var caller = context();
+        var actor = caller.User;
+        var audit = new PublicationFixture();
+        var provider = new FakeProvider();
+        provider.Capabilities = provider.Capabilities with { SambaCredentialsSupported = true };
+        var manager = new FileServiceManager(new FileServiceProviderResolver([provider]));
+        provider.OnCapabilities = () => caller.User = new ClaimsPrincipal();
+        Check(await FileServiceEndpoints.ReadAsync(caller, reads, () => manager.GetCapabilitiesAsync(default), default)
+            is ForbidHttpResult && caller.Response.Headers.CacheControl == "no-store",
+            "An SMB capability response survived caller replacement.");
+
+        Task<IResult> Run(FileServiceEndpoints.SmbMutation operation) =>
+            FileServiceEndpoints.RunAsync(caller, grant, audit, "start", "smb:managed",
+                ct => reads.CaptureManagementAsync(caller, ct), operation);
+        foreach (var operation in new FileServiceEndpoints.SmbMutation[]
+        {
+            demand => manager.LifecycleAsync(SmbLifecycleAction.Start, demand, default),
+            demand => manager.SetUserEnabledAsync("fixture", true, demand, default),
+            demand => manager.SetUserPasswordAsync("fixture", "fixture", demand, default)
+        })
+        {
+            caller = context();
+            grant.Grant(actor, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+            provider.OnCapabilities = () => grant.Revoke(actor);
+            Check(await Run(operation) is IStatusCodeHttpResult { StatusCode: 403 } &&
+                provider.LifecycleCalls == 0 && audit.Audits == 0, "SMB dispatched after elevation expired during detection.");
+        }
+        caller = context();
+        grant.Grant(actor, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+        provider.OnCapabilities = null;
+        await FileServiceManager.SmbGate.WaitAsync();
+        Task<IResult> blocked;
+        try
+        {
+            blocked = Run(demand => manager.LifecycleAsync(SmbLifecycleAction.Stop, demand, default));
+            Check(!blocked.IsCompleted, "Expected the SMB gate to delay dispatch.");
+            caller.User = new ClaimsPrincipal();
+        }
+        finally { FileServiceManager.SmbGate.Release(); }
+        Check(await blocked is ForbidHttpResult && provider.LifecycleCalls == 0 && audit.Audits == 0,
+            "SMB dispatched for a different caller after the gate opened.");
+
+        caller = context();
+        Check(await Run(async demand =>
+        {
+            await demand();
+            caller.User = new ClaimsPrincipal();
+            return new(Guid.NewGuid(), true);
+        }) is ForbidHttpResult && audit.Audits == 1 && audit.LastActor == actor,
+            "An SMB outcome leaked to another caller or lost the original audit actor.");
+        grant.Revoke(actor);
+        Console.WriteLine("PASS SMB read, queued control, account actions and post-dispatch audit isolated by caller and grant.");
     }
 }

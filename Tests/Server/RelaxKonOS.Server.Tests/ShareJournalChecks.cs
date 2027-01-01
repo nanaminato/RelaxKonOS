@@ -33,7 +33,7 @@ internal static class ShareJournalChecks
         grant.Grant(actor, HostElevationCapability.SmbManage, "smb:managed", false, "system");
         int writes = 0;
         Task<IResult> Run() => RelaxKonOS.Server.Endpoints.FileServiceEndpoints.RunAsync(
-            new DefaultHttpContext { User = actor }, grant, audit, "fixture", "private-path", () =>
+            new DefaultHttpContext { User = actor }, grant, audit, "fixture", "private-path", _ => Task.FromResult<ObservationScope?>(owner), _ =>
             {
                 writes++;
                 return Task.FromResult(new FileServiceOperationResultDto(operation, true));

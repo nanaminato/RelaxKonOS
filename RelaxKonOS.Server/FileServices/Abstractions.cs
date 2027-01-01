@@ -23,10 +23,10 @@ public interface IFileServiceManager
     Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct);
     Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> InstallAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct);
+    Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Func<Task> demandAccess, CancellationToken ct);
     Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct);
     Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, CancellationToken ct);
-    Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, CancellationToken ct);
+    Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Func<Task> demandAccess, CancellationToken ct);
+    Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Func<Task> demandAccess, CancellationToken ct);
     FileServiceConnectionInfoDto GetConnectionInfo();
 }

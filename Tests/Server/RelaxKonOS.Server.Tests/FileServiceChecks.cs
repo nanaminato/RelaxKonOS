@@ -124,9 +124,9 @@ public static partial class FileServiceChecks
         var manager = new FileServiceManager(new FileServiceProviderResolver([provider]));
         var full = provider.Capabilities;
         provider.Capabilities = full with { ServiceControlSupported = false, SambaCredentialsSupported = false };
-        Check(!(await manager.LifecycleAsync(SmbLifecycleAction.Restart, default)).Succeeded && provider.LifecycleCalls == 0 &&
-            !(await manager.SetUserEnabledAsync("fixture", true, default)).Succeeded &&
-            !(await manager.SetUserPasswordAsync("fixture", "fixture", default)).Succeeded, "Unavailable actions never reach the provider");
+        Check(!(await manager.LifecycleAsync(SmbLifecycleAction.Restart, static () => Task.CompletedTask, default)).Succeeded && provider.LifecycleCalls == 0 &&
+            !(await manager.SetUserEnabledAsync("fixture", true, static () => Task.CompletedTask, default)).Succeeded &&
+            !(await manager.SetUserPasswordAsync("fixture", "fixture", static () => Task.CompletedTask, default)).Succeeded, "Unavailable actions never reach the provider");
         provider.Capabilities = full;
         var status = await manager.GetStatusAsync(CancellationToken.None);
         Check(status.Protocol == FileServiceProtocol.Smb && status.State == FileServiceRuntimeState.Running, "SMB resolver selects the applicable provider");
@@ -142,11 +142,11 @@ public static partial class FileServiceChecks
         var unsupportedLinux = new LinuxSambaFileServiceProvider(new FakeLinuxPlatform(new(FileServiceProtocol.Smb, FileServiceRuntimeState.Unsupported, null, false, false, FileServiceProblemCodes.UnsupportedPlatform)));
         Check(!(await unsupportedLinux.GetCapabilitiesAsync(CancellationToken.None)).Supported,
             "An unsupported Linux platform still withholds Samba capabilities");
-        var result = await manager.LifecycleAsync(SmbLifecycleAction.Restart, CancellationToken.None);
+        var result = await manager.LifecycleAsync(SmbLifecycleAction.Restart, static () => Task.CompletedTask, CancellationToken.None);
         Check(result.Succeeded && provider.LifecycleCalls == 1, "Manager dispatches lifecycle through provider abstraction");
         await Task.WhenAll(
-            manager.LifecycleAsync(SmbLifecycleAction.Start, CancellationToken.None),
-            manager.LifecycleAsync(SmbLifecycleAction.Restart, CancellationToken.None));
+            manager.LifecycleAsync(SmbLifecycleAction.Start, static () => Task.CompletedTask, CancellationToken.None),
+            manager.LifecycleAsync(SmbLifecycleAction.Restart, static () => Task.CompletedTask, CancellationToken.None));
         Check(provider.MaximumConcurrentLifecycleCalls == 1, "Manager serializes concurrent SMB mutations");
         var windows = new FakeWindowsPlatform(); var windowsLedger = new FakeWindowsLedger();
         var windowsProvider = new WindowsSmbFileServiceProvider(windows, windowsLedger);
@@ -336,7 +336,12 @@ public static partial class FileServiceChecks
         public bool IsApplicable => true;
         public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct) => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "fake", true, true));
         public FileServiceCapabilitiesDto Capabilities { get; set; } = new(true, true, true, false, true, true, true, true, true, true, true, null);
-        public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(Capabilities);
+        public Action? OnCapabilities;
+        public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct)
+        {
+            OnCapabilities?.Invoke();
+            return Task.FromResult(Capabilities);
+        }
         public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public async Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct)
         {
