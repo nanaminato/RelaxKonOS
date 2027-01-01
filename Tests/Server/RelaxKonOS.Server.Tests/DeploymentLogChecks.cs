@@ -1,3 +1,6 @@
+extern alias desktopclient;
+
+using ClientAuth = desktopclient::RelaxKonOS.Client.Services.Auth;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
@@ -21,6 +24,55 @@ internal sealed class DeploymentLogChecks
     private readonly InMemorySessionRepository _sessions = new();
     private readonly Guid _device = Guid.NewGuid();
     private readonly Guid _workspace = Guid.NewGuid();
+
+    private readonly string _desktopCredential = Guid.NewGuid().ToString("N");
+
+    // This loopback fixture authenticates the actual desktop SignalR transport as the
+    // same reader used by the revocation test. It is scoped to this host and hub.
+    internal void AttachDesktopReader(WebApplication app) => app.Use(async (http, next) =>
+    {
+        if (http.Request.Path.StartsWithSegments(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath) &&
+            http.Request.Headers.Authorization.ToString() == "Bearer " + _desktopCredential)
+            http.Request.Headers["X-Test-Role"] = "reader";
+        await next();
+    });
+
+    internal RelaxKonOS.AppSDK.IServerApplicationDeployments DesktopClient(HttpClient http, string address)
+    {
+        var auth = DispatchProxy.Create<ClientAuth.IAuthSession, DesktopLogLogin>();
+        ((DesktopLogLogin)(object)auth).Initialize(this, address);
+        return new desktopclient::RelaxKonOS.Client.Apps.ApplicationDeployments.RemoteApplicationDeploymentClient(http, auth);
+    }
+
+    public class DesktopLogLogin : DispatchProxy
+    {
+        private string _url = "";
+        private string _credential = "";
+        private SessionDto _login = null!;
+        private WorkspaceDto _workspace = null!;
+        private RelaxKonOS.Protocol.Identity.UserDto _user = null!;
+
+        internal void Initialize(DeploymentLogChecks host, string address)
+        {
+            _url = address;
+            _credential = host._desktopCredential;
+            var now = DateTimeOffset.UtcNow;
+            _user = new(host._subject, "test", HostPlatformKind.Windows, "test", now, null);
+            _login = new(host._session, host._workspace, host._device, now, now, SessionStatus.Active, host._subject, "system", now);
+            _workspace = new(host._workspace, host._subject, "test", WorkspaceState.Running, now, null);
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+        {
+            "get_State" => ClientAuth.AuthSessionState.Authenticated,
+            "get_ServiceId" or "get_EffectiveBaseUrl" => _url,
+            "get_CurrentSession" => _login,
+            "get_CurrentWorkspace" => _workspace,
+            "get_CurrentUser" => _user,
+            "GetAccessTokenAsync" => Task.FromResult<string?>(_credential),
+            _ => throw new NotSupportedException(method?.Name)
+        };
+    }
 
     internal void Configure(IServiceCollection services, InMemoryUserRepository? existing = null)
     {

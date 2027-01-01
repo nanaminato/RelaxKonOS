@@ -813,6 +813,8 @@ Hub 路径 `/hubs/workspace`。Server 端实现 `WorkspaceHub : Hub<IWorkspaceHu
 
 - Client → Server：`ApplicationDeploymentLogsHubMethods.Subscribe(Guid operationId)`，每连接观察一个操作，返回 `DeploymentLiveLogSnapshot`；不存在的操作拒绝订阅。
 - Server → Client：`IApplicationDeploymentLogsClient.OnDeploymentLogs(DeploymentLiveLogSnapshot)`，快照包含 `OperationId`、递增 `Version`、`Lines` 和 `Truncated`。每行含 UTC 时间、脱敏消息、可选 `DeploymentStage`。
+- 服务器通过 `IApplicationDeploymentLogsClient.OnDeploymentLogAccessEnded(Guid operationId)` 撤回失权订阅。每轮先核对原观察作用域，即使没有新输出也检查。通知只包含已订阅的操作 ID。发送失败后只重试撤回通知，直到交付、连接断开或订阅被替换。收到匹配通知的客户端清空日志与截断标记，停止重订和结束时补读，忽略迟到的快照。其他操作的通知不影响当前观察。
+- 协商收到 HTTP 401、403，或 Subscribe 返回 HubException 时，此次观察终止。新的授权需要重新建立观察。日志不可见不改变部署操作状态。
 - 最近 300 行有界快照，最多每秒推送两次有变化的尾部；客户端以版本去重，重连时重新 Subscribe 补回内存尾部。尾部不跨服务端重启保存；REST 持久操作记录仍是状态真相源，终态诊断通过原有操作日志端点读取。
 - 断开连接移除订阅，不取消部署；token 到期关闭连接，客户端刷新 token 后重连。此 Hub 不承载归档数据，归档仍走 HTTP 流式 multipart 上传。
 

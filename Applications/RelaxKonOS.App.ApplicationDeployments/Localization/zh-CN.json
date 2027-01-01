@@ -225,6 +225,7 @@
     "application_deployments.upload_cancelled": "上传已取消，可以重新选择文件。",
     "application_deployments.logs_connecting": "正在连接部署日志（断线后自动重连）…",
     "application_deployments.logs_live": "实时部署日志 · 镜像拉取显示各层状态，构建显示步骤和传输量",
+    "application_deployments.logs_access_ended": "部署日志访问已结束，已清空显示内容。",
     "application_deployments.logs_finished": "部署日志",
     "application_deployments.progress_unknown": "进度未知",
     "application_deployments.progress_unavailable": "进度不可用",

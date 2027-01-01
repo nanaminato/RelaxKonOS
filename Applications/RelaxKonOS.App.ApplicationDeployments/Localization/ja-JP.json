@@ -225,6 +225,7 @@
     "application_deployments.upload_cancelled": "アップロードをキャンセルしました。",
     "application_deployments.logs_connecting": "デプロイログに接続しています（切断後は自動再接続）…",
     "application_deployments.logs_live": "リアルタイムログ · イメージ層の状態、ビルド手順と転送量",
+    "application_deployments.logs_access_ended": "デプロイログへのアクセスが終了したため、表示内容を消去しました。",
     "application_deployments.logs_finished": "デプロイログ",
     "application_deployments.progress_unknown": "進捗不明",
     "application_deployments.progress_unavailable": "進捗を取得できません",

@@ -10,6 +10,8 @@ public static class ApplicationDeploymentLogsHubMethods
 public interface IApplicationDeploymentLogsClient
 {
     Task OnDeploymentLogs(DeploymentLiveLogSnapshot snapshot);
+    /// <summary>Withdraw the previously authorized tail. No log data or user identity is sent.</summary>
+    Task OnDeploymentLogAccessEnded(Guid operationId);
 }
 
 public sealed record DeploymentLiveLogLine(DateTimeOffset Timestamp, string Message, DeploymentStage? Stage = null);

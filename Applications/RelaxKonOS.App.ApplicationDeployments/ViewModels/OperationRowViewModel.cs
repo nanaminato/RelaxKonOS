@@ -91,7 +91,9 @@ public sealed partial class OperationRowViewModel(
         try
         {
             var diagnostics = await loadDiagnostics(Model.OperationId, _loading.Token);
-            if (diagnostics is not { Lines.Count: > 0 }) return;
+            if (_loading.IsCancellationRequested || diagnostics is not { Lines.Count: > 0 } ||
+                diagnostics.OperationId != Model.OperationId || diagnostics.ApplicationId != Model.ApplicationId ||
+                diagnostics.Kind != Model.Kind) return;
             // The server already sanitized and length-limited every line; the client adds no framing.
             DiagnosticsText = string.Join(Environment.NewLine, diagnostics.Lines);
             IsDiagnosticsTruncated = diagnostics.Truncated;

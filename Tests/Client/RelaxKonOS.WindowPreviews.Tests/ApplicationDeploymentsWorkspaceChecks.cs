@@ -20,6 +20,8 @@ using RelaxKonOS.Client.Services;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Protocol.BackupRecovery;
+using RelaxKonOS.Protocol.Hubs;
+using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Desktop;
 using RelaxKonOS.WindowManager;
@@ -29,6 +31,19 @@ internal static class ApplicationDeploymentsWorkspaceChecks
 {
     private static string DeploymentLabel(string key) => ApplicationDeploymentsLocalization.Resolve(
         RelaxKonOS.Client.App.Services.GetRequiredService<RelaxKonOS.Client.Services.LocalizationService>(), key, key);
+
+    private sealed class SdkUploadProgress : IProgress<DeploymentUploadProgress>
+    {
+        public int Count { get; private set; }
+        public void Report(DeploymentUploadProgress value) => Count++;
+    }
+
+    private sealed class CallbackQueue : SynchronizationContext
+    {
+        private readonly Queue<Action> _pending = new();
+        public override void Post(SendOrPostCallback callback, object? state) => _pending.Enqueue(() => callback(state));
+        public void Drain() { while (_pending.TryDequeue(out var callback)) callback(); }
+    }
 
     public static async Task CheckSdkAsync()
     {
@@ -103,10 +118,121 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         session.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
         await sdk.ExportDescriptorAsync(Guid.NewGuid());
         await sdk.InstallCatalogAsync(null!, "fixture");
+        stub.Seed(busy: true);
+        var active = stub.ActiveOperation!;
+        var snapshot = stub.Snapshots[active.ApplicationId];
+        var wrong = Guid.NewGuid();
+        foreach (var invalid in new[]
+        {
+            snapshot with { Application = snapshot.Application with { Id = wrong } },
+            snapshot with { Revisions = [snapshot.Revisions[0] with { ApplicationId = wrong }] },
+            snapshot with { Operations = [active with { ApplicationId = wrong }] },
+            snapshot with { ActiveOperation = active with { ApplicationId = wrong } }
+        })
+        {
+            stub.NextSnapshot = Task.FromResult<ApplicationDeploymentSnapshotDto?>(invalid);
+            await RejectAsync<InvalidOperationException>(() => sdk.GetSnapshotAsync(active.ApplicationId));
+        }
+        await sdk.GetSnapshotAsync(active.ApplicationId);
+        await RejectAsync<InvalidOperationException>(() => sdk.GetOperationAsync(wrong));
+        await RejectAsync<InvalidOperationException>(() => sdk.GetActiveOperationAsync(wrong));
+        await RejectAsync<InvalidOperationException>(() => sdk.CancelOperationAsync(wrong, "fixture"));
+        await RejectAsync<InvalidOperationException>(() => sdk.GetOperationDiagnosticsAsync(wrong));
+        await sdk.GetOperationAsync(active.OperationId);
+        await sdk.CancelOperationAsync(active.OperationId, "fixture");
+        await sdk.GetOperationDiagnosticsAsync(active.OperationId);
+        Console.WriteLine("PASS deployment aggregate, operation, diagnostic and cancel reply targets.");
+
+        var liveAuth = DispatchProxy.Create<IAuthSession, DeploymentRefreshFixture>();
+        var refresh = (DeploymentRefreshFixture)(object)liveAuth;
+        refresh.Login = new SessionDto(Guid.NewGuid(), liveAuth.CurrentWorkspace!.Id, Guid.NewGuid(),
+            DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, SessionStatus.Active, liveAuth.CurrentUser!.Id, "fixture", DateTimeOffset.UtcNow);
+        var originalLogin = new DeploymentLogSession(liveAuth, CancellationToken.None);
+        var waiting = originalLogin.AccessTokenAsync();
+        if (waiting.IsCompleted) throw new InvalidOperationException("Expected pending token refresh.");
+        refresh.Login = refresh.Login with { Id = Guid.NewGuid() };
+        refresh.Refresh.SetResult("synthetic");
+        if (await waiting is not null || await originalLogin.AccessTokenAsync() is not null || refresh.Requests != 1)
+            throw new InvalidOperationException("A replacement login supplied credentials to an old hub.");
+        var freshLogin = new DeploymentLogSession(liveAuth, CancellationToken.None);
+        if (await freshLogin.AccessTokenAsync() != "synthetic") throw new InvalidOperationException("New login blocked.");
+        refresh.ServiceId = "https://replacement.invalid";
+        if (await freshLogin.AccessTokenAsync() is not null || refresh.Requests != 2)
+            throw new InvalidOperationException("A replacement endpoint supplied credentials to an old hub.");
+        refresh.ServiceId = "http://fixture.invalid";
+        refresh.Refresh = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using (var stop = new CancellationTokenSource())
+        {
+            var cancelling = new DeploymentLogSession(liveAuth, stop.Token).AccessTokenAsync();
+            stop.Cancel();
+            await RejectAsync<OperationCanceledException>(() => cancelling.WaitAsync(TimeSpan.FromSeconds(2)));
+            if (!refresh.Refresh.TrySetResult("synthetic")) throw new InvalidOperationException("Shared refresh was cancelled.");
+        }
+        Console.WriteLine("PASS deployment token refresh rejects replacement session and endpoint, cancellation detaches the waiter.");
+
+        var upload = new TaskCompletionSource<DeploymentStagedFileDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        stub.Upload = upload.Task;
+        var progress = new SdkUploadProgress();
+        var staged = sdk.UploadArchiveAsync("fixture.zip", Stream.Null, progress);
+        stub.UploadProgress!.Report(new(0, 1, TimeSpan.Zero));
+        if (progress.Count != 1) throw new InvalidOperationException("Missing initial upload progress.");
+        permissions.Granted.Remove(AppPermissions.ServerApplicationDeploymentsManage);
+        permissions.Revision++;
+        permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsManage);
+        permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() =>
+        {
+            stub.UploadProgress.Report(new(1, 1, TimeSpan.Zero));
+            return Task.CompletedTask;
+        });
+        upload.SetResult(new("ref", "fixture.zip", 1, DateTimeOffset.UtcNow.AddMinutes(1)));
+        await RejectAsync<UnauthorizedAccessException>(() => staged);
+        if (progress.Count != 1) throw new InvalidOperationException("Stale upload progress escaped.");
+        await sdk.UploadArchiveAsync("fixture.zip", Stream.Null);
+
+        var operation = Guid.NewGuid();
+        var received = 0;
+        var connected = 0;
+        var ended = 0;
+        var queue = new CallbackQueue();
+        var previous = SynchronizationContext.Current;
+        IAsyncDisposable subscription;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(queue);
+            subscription = sdk.WatchLogs(operation, _ => received++, state =>
+            {
+                if (state == DeploymentLogConnectionState.AccessEnded) ended++;
+                else connected++;
+            });
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+        stub.Receive!(new(Guid.NewGuid(), 1, [], false));
+        stub.Receive(new(operation, 2, [], false));
+        stub.ConnectionChanged!(DeploymentLogConnectionState.Live);
+        queue.Drain();
+        if (received != 1 || connected != 1) throw new InvalidOperationException("Bad deployment log target.");
+        stub.Receive(new(operation, 3, [], false));
+        stub.ConnectionChanged(DeploymentLogConnectionState.Connecting);
+        permissions.Granted.Remove(AppPermissions.ServerApplicationDeploymentsRead);
+        permissions.Revision++;
+        permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
+        permissions.Revision++;
+        queue.Drain();
+        stub.Receive(new(operation, 4, [], false));
+        if (!stub.LogToken.IsCancellationRequested || received != 1 || connected != 1 || ended != 1)
+            throw new InvalidOperationException("Old deployment stream survived permission replacement.");
+        await subscription.DisposeAsync();
+        await using (sdk.WatchLogs(operation, _ => received++, _ => connected++))
+            stub.Receive!(new(operation, 5, [], false));
+        stub.Receive!(new(operation, 6, [], false));
+        if (received != 2) throw new InvalidOperationException("Disposed stream remained live.");
+        Console.WriteLine("PASS deployment grant replacement rejects upload result, progress, queued and late log callbacks.");
         session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => sdk.ListApplicationsAsync());
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => sdk.ListApplicationsAsync());
+        await DeploymentReconnectChecks.RunAsync();
         Console.WriteLine("Application deployment SDK scope checks passed.");
 
         static async Task RejectAsync<T>(Func<Task> call) where T : Exception
@@ -203,6 +329,8 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             }
             Narrow(settings, output);
             VerifyDeploymentLogs();
+            VerifyObservationTargets();
+            Console.WriteLine("PASS deployment observation target checks complete.");
             VerifyDeleteConfirmation();
             var switching = Model(out var host);
             var late = new TaskCompletionSource<ApplicationDeploymentSnapshotDto?>();
@@ -233,6 +361,75 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
         }
         Console.WriteLine("Application deployment workspace checks passed (" + output + ").");
+    }
+
+    private static void VerifyObservationTargets()
+    {
+        var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+        var host = (DeploymentHostStub)(object)client;
+        host.Seed(busy: true);
+        var requested = host.ActiveOperation!;
+        host.AcceptedDeployment = requested;
+        host.ActiveOperation = null;
+        var wizard = new DeploymentWizardViewModel(client, DeploymentWizardIntent.DeployNewRevision, [],
+            DeploymentLabel, host.Applications.Single(item => item.Id == requested.ApplicationId))
+        {
+            ImageReference = "nginx:1.27"
+        };
+        wizard.NextCommand.Execute(null);
+        var submitting = wizard.SubmitCommand.ExecuteAsync(null);
+        host.Receive!(new(requested.OperationId, 1, [new(DateTimeOffset.UtcNow, "before withdrawal")], true));
+        Check(wizard.LiveLogText.Contains("before withdrawal") && wizard.IsLiveLogTruncated,
+            "The deployment wizard shows an authorized tail.");
+        host.ConnectionChanged!(DeploymentLogConnectionState.AccessEnded);
+        host.Receive(new(requested.OperationId, 2, [new(DateTimeOffset.UtcNow, "stale")], true));
+        host.ConnectionChanged(DeploymentLogConnectionState.Live);
+        Check(wizard.LiveLogText.Length == 0 && !wizard.IsLiveLogTruncated &&
+            wizard.LiveLogStatus.Resolve() == DeploymentLabel("application_deployments.logs_access_ended"),
+            "The deployment wizard clears the tail and rejects queued callbacks after withdrawal.");
+        var missing = new DeploymentWizardViewModel(client, DeploymentWizardIntent.DeployNewRevision, [],
+            DeploymentLabel, host.Applications.Single(item => item.Id == requested.ApplicationId))
+        {
+            ImageReference = "nginx:1.27"
+        };
+        missing.NextCommand.Execute(null);
+        var polling = missing.SubmitCommand.ExecuteAsync(null);
+        host.Receive!(new(requested.OperationId, 1, [new(DateTimeOffset.UtcNow, "visible")], true));
+        Check(missing.LiveLogText.Contains("visible"), "The second observer has its own live log.");
+        var observing = Model(out var other, busy: true);
+        var original = observing.ActiveOperation!.Id;
+        other.ActiveOperation = other.ActiveOperation! with { ApplicationId = Guid.NewGuid(), State = DeploymentOperationState.Succeeded };
+
+        var changing = Model(out var cancelling, busy: true);
+        var response = new TaskCompletionSource<DeploymentOperationDto>();
+        cancelling.Cancellation = response.Task;
+        var pending = changing.CancelOperationCommand.ExecuteAsync(null);
+        Check(!pending.IsCompleted, "Cancellation awaits its original operation receipt.");
+        changing.SelectedApplication = changing.Applications[1];
+        response.SetResult(cancelling.ActiveOperation!);
+        var limit = System.Diagnostics.Stopwatch.StartNew();
+        while ((!pending.IsCompleted || !submitting.IsCompleted || !polling.IsCompleted || observing.CanCancelActiveOperation)
+            && limit.Elapsed < TimeSpan.FromSeconds(8))
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(10);
+        }
+        Check(pending.IsCompletedSuccessfully && changing.ActiveOperation is null,
+            "A late cancellation receipt does not restore the previous application's operation.");
+        Check(submitting.IsCompletedSuccessfully && wizard.Submitted && !wizard.IsFinished &&
+            wizard.Operation is { Cancellable: false } current && current.OperationId == requested.OperationId,
+            "A missing operation cannot finish the wizard or authorize cancellation.");
+        Check(observing.ActiveOperation?.Id == original && observing.IsOperationRunning &&
+            !observing.CanCancelActiveOperation && !observing.CanAct,
+            "A foreign application terminal reply cannot finish the original operation or authorize another action.");
+        host.Receive!(new(requested.OperationId, 2, [new(DateTimeOffset.UtcNow, "late")], true));
+        Check(polling.IsCompletedSuccessfully && missing.LiveLogText.Length == 0 && !missing.IsLiveLogTruncated &&
+            missing.LiveLogStatus.Resolve() == DeploymentLabel("application_deployments.logs_access_ended"),
+            "A missing operation clears the live tail without a hub withdrawal and rejects late output.");
+        missing.StopObserving();
+        observing.StopObserving();
+        changing.StopObserving();
+        wizard.StopObserving();
     }
 
     private static void DefinitionRemoval()
@@ -1184,6 +1381,21 @@ internal static class ApplicationDeploymentsWorkspaceChecks
 
 /// <summary>A server-side fixture with two deployments, two revisions, one succeeded and one failed
 /// operation, and an optional running operation for the busy state.</summary>
+public class DeploymentRefreshFixture : EventAlertsAuthFixture
+{
+    public SessionDto? Login { get; set; }
+    public TaskCompletionSource<string?> Refresh { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public int Requests { get; private set; }
+
+    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    {
+        if (method?.Name == "get_CurrentSession") return Login;
+        if (method?.Name != nameof(IAuthSession.GetAccessTokenAsync)) return base.Invoke(method, args);
+        Requests++;
+        return Refresh.Task;
+    }
+}
+
 public class DeploymentHostStub : DispatchProxy
 {
     public IReadOnlyList<ApplicationCatalogTemplateDto> Catalog { get; set; } = [];
@@ -1317,9 +1529,29 @@ public class DeploymentHostStub : DispatchProxy
     }
     public Dictionary<Guid, ApplicationDeploymentSnapshotDto> Snapshots { get; } = [];
     public DeploymentOperationDto? ActiveOperation { get; set; }
+    public DeploymentOperationDto? AcceptedDeployment { get; set; }
+    public Task<DeploymentOperationDto>? Cancellation { get; set; }
     public Task<ApplicationDeploymentSnapshotDto?>? NextSnapshot { get; set; }
     public Task<ApplicationImageTagsDto>? TagLookup { get; set; }
     public Task<DeploymentStagedFileDto>? Upload { get; set; }
+    public IProgress<DeploymentUploadProgress>? UploadProgress { get; private set; }
+    public Action<DeploymentLiveLogSnapshot>? Receive { get; private set; }
+    public Action<DeploymentLogConnectionState>? ConnectionChanged { get; private set; }
+    public CancellationToken LogToken { get; private set; }
+
+    private IAsyncDisposable Watch(object?[] args)
+    {
+        Receive = (Action<DeploymentLiveLogSnapshot>)args[1]!;
+        ConnectionChanged = (Action<DeploymentLogConnectionState>)args[2]!;
+        LogToken = (CancellationToken)args[3]!;
+        return new MemoryStream();
+    }
+
+    private Task<DeploymentStagedFileDto> StartUpload(object?[] args)
+    {
+        UploadProgress = (IProgress<DeploymentUploadProgress>?)args[2];
+        return Upload!;
+    }
     public int FileRequests { get; private set; }
     public bool FailSnapshots { get; set; }
     public CatalogApplicationTopologyDto? Topology { get; set; }
@@ -1433,13 +1665,18 @@ public class DeploymentHostStub : DispatchProxy
         "ExportDescriptorAsync" => Export(),
         "RestoreDescriptorAsync" => Rebind((Guid)args![0]!, (RestoreDeploymentDescriptorRequest)args[1]!, (string)args[2]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
+        "DeployAsync" when AcceptedDeployment is { } accepted => Task.FromResult(accepted),
         "DeployAsync" => RejectDeployment((Guid)args![0]!, (DeployApplicationRequest)args[1]!),
         "CreateApplicationAsync" or "UpdateApplicationAsync" => Task.FromResult(Applications[0]),
-        "UploadArchiveAsync" => Upload!,
+        "UploadArchiveAsync" => StartUpload(args!),
+        "WatchLogs" => Watch(args!),
         "CreateFileReferenceAsync" => StageFile(),
         "ListImageTagsAsync" => TagLookup!,
         "GetSnapshotAsync" => Snapshot((Guid)args![0]!),
         "GetOperationAsync" => Task.FromResult(ActiveOperation),
+        "CancelOperationAsync" => Cancellation ?? Task.FromResult(ActiveOperation!),
+        "GetOperationDiagnosticsAsync" => Task.FromResult<DeploymentOperationDiagnosticsDto?>(
+            new(ActiveOperation!.OperationId, ActiveOperation.ApplicationId, ActiveOperation.Kind, ActiveOperation.Stage, null, ["fixture"], false)),
         "DeleteAsync" => RejectDelete((DeleteApplicationRequest)args![1]!),
         "GetLogsAsync" => LogResult ?? Task.FromResult(new DeploymentLogDto((Guid)args![0]!,
             Applications.Single(a => a.Id == (Guid)args[0]!).ContainerId,

@@ -71,6 +71,7 @@ internal static class ApplicationDeploymentProgressVerification
             return files;
         });
         await using var app = builder.Build();
+        viewers.AttachDesktopReader(app);
         app.UseAuthentication();
         viewers.Attach(app);
         app.UseAuthorization();
@@ -156,10 +157,17 @@ internal static class ApplicationDeploymentProgressVerification
             "progress-test", "key", ApplicationDeploymentValidation.Reference("request"), [], out _).Operation;
         var logs = app.Services.GetRequiredService<ApplicationDeploymentLiveLogs>();
         logs.Append(operation.OperationId, "password=do-not-send", DeploymentStage.Building);
+        var ended = new TaskCompletionSource<Guid>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var withdrawals = 0;
         var leaked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var received = new TaskCompletionSource<DeploymentLiveLogSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var hub = new HubConnectionBuilder().WithUrl(address + RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath,
             options => options.Headers["X-Test-Role"] = "reader").Build();
+        hub.On<Guid>(nameof(IApplicationDeploymentLogsClient.OnDeploymentLogAccessEnded), id =>
+        {
+            Interlocked.Increment(ref withdrawals);
+            ended.TrySetResult(id);
+        });
         hub.On<DeploymentLiveLogSnapshot>(nameof(IApplicationDeploymentLogsClient.OnDeploymentLogs), snapshot =>
         {
             if (snapshot.Lines.Any(x => x.Message.Contains("after-revocation"))) leaked.TrySetResult();
@@ -185,7 +193,31 @@ internal static class ApplicationDeploymentProgressVerification
         catch (Microsoft.AspNetCore.SignalR.HubException) { }
         var active = app.Services.GetRequiredService<ApplicationDeploymentLogSubscriptions>().Connections;
         Check(active.Count == 1, "Expected one active deployment log reader.");
+        await VerifyWithdrawalRetryAsync(active.Values.Single(), logs);
+        var desktopReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktopEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktopSnapshots = 0;
+        var desktopWithdrawals = 0;
+        await using var desktop = viewers.DesktopClient(http, address).WatchLogs(operation.OperationId,
+            snapshot =>
+            {
+                Interlocked.Increment(ref desktopSnapshots);
+                if (snapshot.Truncated && snapshot.Lines.Count == 300 && snapshot.Lines[^1].Message == "line 499")
+                    desktopReady.TrySetResult();
+            },
+            state =>
+            {
+                if (state != DeploymentLogConnectionState.AccessEnded) return;
+                Interlocked.Increment(ref desktopWithdrawals);
+                desktopEnded.TrySetResult();
+            });
+        await desktopReady.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        Check(active.Count == 2 && !desktopEnded.Task.IsCompleted && !ended.Task.IsCompleted,
+            "Both authorized log transports must receive the tail before revocation.");
         viewers.Revoke();
+        Check(await ended.Task.WaitAsync(TimeSpan.FromSeconds(5)) == operation.OperationId,
+            "Revocation must withdraw the idle authorized tail without waiting for a new line.");
+        await desktopEnded.Task.WaitAsync(TimeSpan.FromSeconds(5));
         using (var otherDevice = await http.GetAsync(ApplicationDeploymentApiRoutes.Catalog))
             Check(otherDevice.IsSuccessStatusCode && otherDevice.Headers.CacheControl?.NoStore == true,
                 "Logout revoked another active login on the same account.");
@@ -198,6 +230,12 @@ internal static class ApplicationDeploymentProgressVerification
             throw new InvalidOperationException("Revoked deployment reader resubscribed.");
         }
         catch (Microsoft.AspNetCore.SignalR.HubException) { }
+        await Task.Delay(1100);
+        Check(Volatile.Read(ref desktopSnapshots) == 1 && Volatile.Read(ref desktopWithdrawals) == 1,
+            "The production desktop observer missed withdrawal or received a stale tail.");
+        Console.WriteLine("PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.");
+        Check(Volatile.Read(ref withdrawals) == 1, "Withdrawal was not scoped to the removed subscription.");
+        Console.WriteLine("PASS idle deployment tail withdrawn once with the subscribed operation ID before any new output.");
         Check(!leaked.Task.IsCompleted && active.IsEmpty && hub.State == HubConnectionState.Connected,
             "An open but revoked deployment connection received new output.");
         Console.WriteLine("PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.");
@@ -286,6 +324,43 @@ internal static class ApplicationDeploymentProgressVerification
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
+    private static async Task VerifyWithdrawalRetryAsync(ApplicationDeploymentLogSubscriptions.Subscription source,
+        ApplicationDeploymentLiveLogs logs)
+    {
+        var readers = new ApplicationDeploymentLogSubscriptions();
+        var reader = new ApplicationDeploymentLogSubscriptions.Subscription(source.Operation, source.Viewer, source.Scope);
+        readers.Connections["test"] = reader;
+        var client = new DelayedWithdrawal();
+        try
+        {
+            await readers.DeliverAsync("test", reader, null, logs, client, default);
+            throw new InvalidOperationException("Expected withdrawal timeout.");
+        }
+        catch (TimeoutException) { }
+        Check(reader.AccessEnded && readers.Connections.Count == 1, "Failed withdrawal must remain pending.");
+        var retry = readers.DeliverAsync("test", reader, source.Scope, logs, client, default);
+        Check(client.Withdrawals == 2 && client.Logs == 0 && !retry.IsCompleted,
+            "Restoring the original scope must never resume a withdrawn tail.");
+        readers.Connections["test"] = source;
+        client.Complete.TrySetResult();
+        await retry;
+        Check(readers.Connections["test"] == source, "A late withdrawal must not remove a replacement subscription.");
+        Console.WriteLine("PASS deployment withdrawal timeout retries only withdrawal after scope restoration and preserves a replacement.");
+    }
+
+    private sealed class DelayedWithdrawal : IApplicationDeploymentLogsClient
+    {
+        public int Withdrawals, Logs;
+        public TaskCompletionSource Complete { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task OnDeploymentLogAccessEnded(Guid operationId)
+            => ++Withdrawals == 1 ? Task.FromException(new TimeoutException()) : Complete.Task;
+        public Task OnDeploymentLogs(DeploymentLiveLogSnapshot snapshot)
+        {
+            Logs++;
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class ImmediateProgress(Action<DeploymentUploadProgress> report) : IProgress<DeploymentUploadProgress>
     { public void Report(DeploymentUploadProgress value) => report(value); }
 

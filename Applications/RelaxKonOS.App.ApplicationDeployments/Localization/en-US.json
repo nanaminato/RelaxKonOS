@@ -225,6 +225,7 @@
     "application_deployments.upload_cancelled": "Upload cancelled. You can select a file again.",
     "application_deployments.logs_connecting": "Connecting to deployment logs (automatically reconnects)…",
     "application_deployments.logs_live": "Live deployment logs · image layer status, build steps and transfer sizes",
+    "application_deployments.logs_access_ended": "Deployment log access ended. The log was cleared.",
     "application_deployments.logs_finished": "Deployment logs",
     "application_deployments.progress_unknown": "progress unknown",
     "application_deployments.progress_unavailable": "progress unavailable",

@@ -67,10 +67,31 @@ internal sealed class ApplicationDeploymentLogSubscriptions
         internal Guid Operation { get; } = operation;
         internal ClaimsPrincipal Viewer { get; } = viewer;
         internal ObservationScope Scope { get; } = scope;
+        internal bool AccessEnded { get; set; }
         internal long Delivered { get; set; } = -1;
     }
 
     internal ConcurrentDictionary<string, Subscription> Connections { get; } = new();
+
+    internal async Task DeliverAsync(string connection, Subscription subscription, ObservationScope? scope,
+        ApplicationDeploymentLiveLogs logs, IApplicationDeploymentLogsClient client, CancellationToken token)
+    {
+        if (!Connections.TryGetValue(connection, out var registered) || registered != subscription) return;
+        var id = subscription.Operation;
+        if (subscription.AccessEnded || scope != subscription.Scope)
+        {
+            // After a failed send only the withdrawal can be retried, even if the grant returns.
+            subscription.AccessEnded = true;
+            await client.OnDeploymentLogAccessEnded(id).WaitAsync(TimeSpan.FromSeconds(2), token);
+            Connections.TryRemove(new KeyValuePair<string, Subscription>(connection, subscription));
+            return;
+        }
+        var snapshot = logs.Snapshot(id);
+        if (subscription.Delivered == snapshot.Version ||
+            !Connections.TryGetValue(connection, out var current) || current != subscription) return;
+        await client.OnDeploymentLogs(snapshot).WaitAsync(TimeSpan.FromSeconds(2), token);
+        subscription.Delivered = snapshot.Version;
+    }
 }
 
 [Authorize(Policy = ApplicationDeploymentEndpoints.ReadPolicy)]
@@ -120,17 +141,9 @@ internal sealed class ApplicationDeploymentLogBroadcastService(ApplicationDeploy
                 {
                     await using var lifetime = services.CreateAsyncScope();
                     var scopes = lifetime.ServiceProvider.GetRequiredService<ObservationScopeFactory>();
-                    if (await scopes.CreateAsync(subscription.Viewer, ObservationPolicy.Deployment, stoppingToken) != subscription.Scope)
-                    {
-                        subscriptions.Connections.TryRemove(new KeyValuePair<string, ApplicationDeploymentLogSubscriptions.Subscription>(
-                            connection, subscription));
-                        continue;
-                    }
-                    var snapshot = logs.Snapshot(id);
-                    if (subscription.Delivered == snapshot.Version ||
-                        !subscriptions.Connections.TryGetValue(connection, out var current) || current != subscription) continue;
-                    await hub.Clients.Client(connection).OnDeploymentLogs(snapshot).WaitAsync(TimeSpan.FromSeconds(2), stoppingToken);
-                    subscription.Delivered = snapshot.Version;
+                    var scope = subscription.AccessEnded ? null :
+                        await scopes.CreateAsync(subscription.Viewer, ObservationPolicy.Deployment, stoppingToken);
+                    await subscriptions.DeliverAsync(connection, subscription, scope, logs, hub.Clients.Client(connection), stoppingToken);
                 }
                 catch (Exception) when (!stoppingToken.IsCancellationRequested)
                 {

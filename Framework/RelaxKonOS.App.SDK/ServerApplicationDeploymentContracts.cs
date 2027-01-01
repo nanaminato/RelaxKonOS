@@ -59,12 +59,19 @@ public interface IServerApplicationDeployments
     Task<DeploymentOperationDto> CancelOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken = default);
 
     /// <summary>Stages an archive and returns the reference the deployment request carries.</summary>
+    /// <summary>Progress is delivered on the calling synchronization context when present.
+    /// Use a synchronous receiver so permission checks remain adjacent to publication.</summary>
     Task<DeploymentStagedFileDto> UploadArchiveAsync(string fileName, Stream content, IProgress<DeploymentUploadProgress>? progress = null, CancellationToken cancellationToken = default);
 
-    IAsyncDisposable WatchLogs(Guid operationId, Action<RelaxKonOS.Protocol.Hubs.DeploymentLiveLogSnapshot> receive, Action<bool> connectionChanged, CancellationToken cancellationToken = default);
+    /// <summary>Log and connection callbacks run on the captured synchronization context when present.
+    /// A revoked grant invalidates the subscription even if permission is later granted again.</summary>
+    IAsyncDisposable WatchLogs(Guid operationId, Action<RelaxKonOS.Protocol.Hubs.DeploymentLiveLogSnapshot> receive, Action<DeploymentLogConnectionState> connectionChanged, CancellationToken cancellationToken = default);
     /// <summary>Registers a file that already exists on the server. The host path never leaves this call.</summary>
     Task<DeploymentStagedFileDto> CreateFileReferenceAsync(string path, CancellationToken cancellationToken = default);
 }
+
+/// <summary>AccessEnded is terminal. Clear the visible tail and start a new observation only after authorization.</summary>
+public enum DeploymentLogConnectionState { Connecting, Live, AccessEnded }
 
 public sealed record DeploymentUploadProgress(long Bytes, long? TotalBytes, TimeSpan Elapsed);
 

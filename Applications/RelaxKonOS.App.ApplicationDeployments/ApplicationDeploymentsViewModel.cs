@@ -499,15 +499,20 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     [RelayCommand]
     private async Task CancelOperationAsync()
     {
-        if (!CanManage || ActiveOperation is not { CanCancel: true } operation) return;
+        if (!CanCancelActiveOperation || ActiveOperation is not { } operation) return;
         try
         {
             var cancelled = await _client.CancelOperationAsync(operation.Id, Guid.NewGuid().ToString("N"));
+            if (ActiveOperation?.Id != operation.Id || !ActiveOperation.IsActive) return;
+            if (cancelled.OperationId != operation.Id || cancelled.ApplicationId != operation.Model.ApplicationId ||
+                cancelled.Kind != operation.Model.Kind) throw new InvalidOperationException();
             ActiveOperation = Row(cancelled);
             StatusText = Message(DeploymentText.Prefix + ".status.cancel_requested");
         }
         catch (Exception exception) when (IsExpected(exception))
         {
+            if (ActiveOperation?.Id != operation.Id || !ActiveOperation.IsActive) return;
+            ActiveOperation = Row(ActiveOperation.Model with { Cancellable = false });
             ErrorText = Describe(exception);
         }
     }
@@ -535,13 +540,21 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
             {
                 var refreshed = await _client.GetOperationAsync(current.OperationId, token);
                 if (token.IsCancellationRequested) return;
-                if (refreshed is null) break;
+                if (refreshed is null || refreshed.OperationId != operation.OperationId ||
+                    refreshed.ApplicationId != applicationId || refreshed.Kind != operation.Kind)
+                {
+                    ActiveOperation = Row(current with { Cancellable = false });
+                    OperationText = Message(DeploymentText.Prefix + ".progress_unavailable");
+                    return;
+                }
                 current = refreshed;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception exception) when (IsExpected(exception))
             {
-                if (!token.IsCancellationRequested) ErrorText = Describe(exception);
+                if (token.IsCancellationRequested) return;
+                ActiveOperation = Row(current with { Cancellable = false });
+                ErrorText = Describe(exception);
                 return;
             }
         }

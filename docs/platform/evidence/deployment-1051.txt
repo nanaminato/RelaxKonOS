@@ -1,0 +1,42 @@
+2027-01-01 1051 | Windows local loopback | test authentication | no installation changes
+Desktop and server checks ran separately. Server integration used the production desktop transport, not the wizard.
+dotnet build Client/RelaxKonOS.Client.Desktop --no-restore -v quiet
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -p:RunAnalyzers=false -v quiet
+dotnet run --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --deployments-only
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --deployment-progress-only
+Exit codes 0. PASS counts refer to output lines, including repeated language checks.
+Raw logs retained locally. Selected assertions and SHA256 below.
+c63817013640c62857eb646596adb76439bb89272a6561ffa42c37da82ff5b56  artifacts/logs-1051-final-desktop-build.log
+0 个警告
+0 个错误
+c778152aeb95f90c6a50642eb3a4644aca24c061aa9a645aeadba502a4a2e5d8  artifacts/logs-1051-final-client-build.log
+124 个警告
+0 个错误
+8aa87ada62ea363f6274d2dba043bbe807b6a4d3d166405e2c9b5ad98d7da87c  artifacts/logs-1051-final-client.log
+248 PASS lines
+PASS deployment loopback reconnect, foreign withdrawal ignored, matching withdrawal stops delivery and final fetch.
+PASS deployment log terminal denial 401 without retry.
+PASS deployment log terminal denial 403 without retry.
+PASS deployment log terminal denial HubException without retry.
+PASS fresh deployment observer receives both the initial and final authorized tail.
+PASS idle local deployment grant replacement withdraws the tail once without any incoming message.
+PASS: The deployment wizard clears the tail and rejects queued callbacks after withdrawal.
+PASS: A missing operation clears the live tail without a hub withdrawal and rejects late output.
+PASS deployment observation target checks complete.
+914168092045f3a6c32a1fda7aef4201e2408179843a4ac10361577c1eda208b  artifacts/logs-1051-joint-build.log
+25 个警告
+0 个错误
+fb0e624990c537fb6c20c59454641a2283b617ba989751d04e7f3356f6bde703  artifacts/logs-1051-joint.log
+254 PASS lines
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+PASS idle deployment tail withdrawn once with the subscribed operation ID before any new output.
+PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.
+4bf13dd5104a10163f47053aaea84d2e541839a34d40cae1efd1bd84fddc96c4  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+57f901dc9a8d91a9868fcd312aeb4926942d596f4a5d699412431c6372dd8e92  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+0397c2a07ef0a71cfca9d329602b0b7d268b6cf3ab6dacc4f804a55cef4337bf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+f25cf57c48c93bb7c6d46fa2687534daa847fadc579005cfb5abcbaa1cf374b8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+f2f0d6cac7b9e90088dfbe80d44ffc90c2417c719f0d8a274068b2b3c6041a5c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+d1e177d8780cdbe1653b14e65891107c2bb257f975f4ed3b11ab220a1f6c4b69  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.ApplicationDeployments.dll
+b48c5fe00634f3b0ccc027b2cb9711abe2d28526b9294959f6fd72850665944d  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.SDK.dll
+0397c2a07ef0a71cfca9d329602b0b7d268b6cf3ab6dacc4f804a55cef4337bf  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll

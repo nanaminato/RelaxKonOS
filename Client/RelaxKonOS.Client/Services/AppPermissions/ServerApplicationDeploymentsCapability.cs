@@ -34,7 +34,11 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
         InvokeAsync(token => Client.ListApplicationsAsync(token), manage: false, cancellationToken);
 
     public Task<ApplicationDeploymentSnapshotDto?> GetSnapshotAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.GetSnapshotAsync(applicationId, token), manage: false, cancellationToken);
+        InvokeAsync(token => Client.GetSnapshotAsync(applicationId, token), manage: false, cancellationToken,
+            result => result is null || result.Application?.Id == applicationId &&
+            result.Revisions is not null && result.Revisions.All(row => row?.ApplicationId == applicationId) &&
+            result.Operations is not null && result.Operations.All(row => Matches(row, applicationId)) &&
+            (result.ActiveOperation is null || Matches(result.ActiveOperation, applicationId)));
 
     public Task<IReadOnlyList<BackupManifestDto>> ListDefinitionBackupsAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ListDefinitionBackupsAsync(applicationId, token), manage: true, cancellationToken);
@@ -65,37 +69,46 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
         InvokeAsync(token => Client.ExportDescriptorAsync(applicationId, token), manage: true, cancellationToken);
 
     public Task<ApplicationDto> RestoreDescriptorAsync(Guid applicationId, RestoreDeploymentDescriptorRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.RestoreDescriptorAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.RestoreDescriptorAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => result?.Id == applicationId);
 
     public Task<ApplicationDto> CreateApplicationAsync(CreateApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.CreateApplicationAsync(request, idempotencyKey, token), manage: true, cancellationToken);
 
     public Task<ApplicationDto> UpdateApplicationAsync(Guid applicationId, UpdateApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.UpdateApplicationAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.UpdateApplicationAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => result?.Id == applicationId);
 
     public Task<IReadOnlyList<ApplicationRevisionDto>> ListRevisionsAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.ListRevisionsAsync(applicationId, token), manage: false, cancellationToken);
+        InvokeAsync(token => Client.ListRevisionsAsync(applicationId, token), manage: false, cancellationToken,
+            result => result is not null && result.All(row => row?.ApplicationId == applicationId));
 
     public Task<IReadOnlyList<DeploymentOperationDto>> ListOperationsAsync(Guid applicationId, int limit = 50, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.ListOperationsAsync(applicationId, limit, token), manage: false, cancellationToken);
+        InvokeAsync(token => Client.ListOperationsAsync(applicationId, limit, token), manage: false, cancellationToken,
+            result => result is not null && result.All(row => Matches(row, applicationId)));
 
     public Task<DeploymentLogDto> GetLogsAsync(Guid applicationId, int tail = 200, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.GetLogsAsync(applicationId, tail, token), manage: false, cancellationToken);
+        InvokeAsync(token => Client.GetLogsAsync(applicationId, tail, token), manage: false, cancellationToken,
+            result => result?.ApplicationId == applicationId);
 
     public Task<DeploymentOperationDiagnosticsDto?> GetOperationDiagnosticsAsync(Guid operationId, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.GetOperationDiagnosticsAsync(operationId, token), manage: false, cancellationToken);
+        InvokeAsync(token => Client.GetOperationDiagnosticsAsync(operationId, token), manage: false, cancellationToken,
+            result => result is null || result.OperationId == operationId);
 
     public Task<DeploymentOperationDto> DeployAsync(Guid applicationId, DeployApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.DeployAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.DeployAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => Matches(result, applicationId));
 
     public Task<CatalogApplicationUpdatePreviewDto> PreviewCatalogUpdateAsync(Guid applicationId, string templateVersion, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.PreviewCatalogUpdateAsync(applicationId, templateVersion, token), manage: false, cancellationToken);
 
     public Task<DeploymentOperationDto> UpdateCatalogAsync(Guid applicationId, UpdateCatalogApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.UpdateCatalogAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.UpdateCatalogAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => Matches(result, applicationId));
 
     public Task<DeploymentOperationDto> RollbackAsync(Guid applicationId, RollbackApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.RollbackAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.RollbackAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => Matches(result, applicationId));
 
     public Task<CatalogRemovalReview> ReviewCatalogUninstallAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.ReviewCatalogUninstallAsync(applicationId, token), manage: true, cancellationToken);
@@ -132,43 +145,104 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
         InvokeAsync(token => Client.GetCatalogRemovalReceiptAsync(applicationId, planId, token), manage: true, cancellationToken);
 
     public Task<DeploymentOperationDto> ReinstallCatalogAsync(Guid applicationId, ReinstallCatalogApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.ReinstallCatalogAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.ReinstallCatalogAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => Matches(result, applicationId));
 
     public Task<DeploymentOperationDto> LifecycleAsync(Guid applicationId, string action, ApplicationLifecycleRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.LifecycleAsync(applicationId, action, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.LifecycleAsync(applicationId, action, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => Matches(result, applicationId));
 
     public Task<DeploymentOperationDto> DeleteAsync(Guid applicationId, DeleteApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.DeleteAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.DeleteAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken,
+            result => Matches(result, applicationId));
 
     public Task<DeploymentOperationDto?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.GetOperationAsync(operationId, token), manage: false, cancellationToken);
+        InvokeAsync(token => Client.GetOperationAsync(operationId, token), manage: false, cancellationToken,
+            result => result is null || result.OperationId == operationId);
 
     public Task<DeploymentOperationDto?> GetActiveOperationAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.GetActiveOperationAsync(applicationId, token), manage: false, cancellationToken);
+        InvokeAsync(token => Client.GetActiveOperationAsync(applicationId, token), manage: false, cancellationToken,
+            result => result is null || Matches(result, applicationId));
 
     public Task<DeploymentOperationDto> CancelOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.CancelOperationAsync(operationId, idempotencyKey, token), manage: true, cancellationToken);
+        InvokeAsync(token => Client.CancelOperationAsync(operationId, idempotencyKey, token), manage: true, cancellationToken,
+            result => result?.OperationId == operationId);
 
     public Task<DeploymentStagedFileDto> UploadArchiveAsync(string fileName, Stream content, IProgress<DeploymentUploadProgress>? progress = null, CancellationToken cancellationToken = default) =>
-        InvokeAsync(token => Client.UploadArchiveAsync(fileName, content, progress, token), manage: true, cancellationToken);
+        InvokeScopedAsync((grant, token) =>
+        {
+            var context = SynchronizationContext.Current;
+            var guarded = progress is null ? null : new UploadProgress(value =>
+            {
+                CheckAccess(grant, token);
+                Deliver(context, () =>
+                {
+                    if (IsCurrent(grant, token)) progress.Report(value);
+                });
+            });
+            return Client.UploadArchiveAsync(fileName, content, guarded, token);
+        }, manage: true, cancellationToken);
+
+    private sealed class UploadProgress(Action<DeploymentUploadProgress> report) : IProgress<DeploymentUploadProgress>
+    {
+        public void Report(DeploymentUploadProgress value) => report(value);
+    }
+
+    private static void Deliver(SynchronizationContext? context, Action publish)
+    {
+        if (context is null || context == SynchronizationContext.Current) publish();
+        else context.Post(static state => ((Action)state!).Invoke(), publish);
+    }
 
     public Task<DeploymentStagedFileDto> CreateFileReferenceAsync(string path, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.CreateFileReferenceAsync(path, token), manage: true, cancellationToken);
 
     public IAsyncDisposable WatchLogs(Guid operationId, Action<DeploymentLiveLogSnapshot> receive,
-        Action<bool> connectionChanged, CancellationToken cancellationToken)
+        Action<DeploymentLogConnectionState> connectionChanged, CancellationToken cancellationToken)
     {
         var tokens = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         var token = tokens.Token;
         IDisposable? observation = null;
         try
         {
-            CheckAccess(manage: false, token);
-            observation = connection.ObserveInvalidation(tokens.Cancel);
+            var grant = Capture(manage: false);
+            CheckAccess(grant, token);
+            var context = SynchronizationContext.Current;
+            var ended = 0;
+            void EndAccess()
+            {
+                if (token.IsCancellationRequested || Interlocked.Exchange(ref ended, 1) != 0) return;
+                try { _ = tokens.CancelAsync(); }
+                catch (ObjectDisposedException) when (token.IsCancellationRequested) { return; }
+                // A withdrawal has no payload. It must survive revocation of the read grant.
+                Deliver(context, () =>
+                {
+                    if (!lifetime.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+                        connectionChanged(DeploymentLogConnectionState.AccessEnded);
+                });
+            }
+            observation = connection.ObserveInvalidation(EndAccess);
+            CheckAccess(grant, token);
+            void Publish(Action action)
+            {
+                if (token.IsCancellationRequested) return;
+                if (!IsCurrent(grant, token)) { EndAccess(); return; }
+                Deliver(context, () =>
+                {
+                    if (IsCurrent(grant, token)) action();
+                    else EndAccess();
+                });
+            }
             var stream = Client.WatchLogs(operationId,
-                snapshot => { if (CanRead(token)) receive(snapshot); },
-                connected => { if (CanRead(token)) connectionChanged(connected); }, token);
-            return new LogSubscription(stream, observation, tokens);
+                snapshot => { if (snapshot.OperationId == operationId) Publish(() => receive(snapshot)); },
+                state =>
+                {
+                    if (state == DeploymentLogConnectionState.AccessEnded) EndAccess();
+                    else Publish(() => connectionChanged(state));
+                }, token);
+            // The host grant can change while the remote log is completely idle.
+            var monitor = MonitorAccessAsync(grant, token, EndAccess);
+            return new LogSubscription(stream, observation, tokens, monitor);
         }
         catch
         {
@@ -178,30 +252,67 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
         }
     }
 
-    private async Task<T> InvokeAsync<T>(Func<CancellationToken, Task<T>> operation, bool manage, CancellationToken cancellationToken)
+    private readonly record struct Grant(long Read, long? Manage);
+
+    private Grant Capture(bool manage) => new(
+        permissions.GetRevision(appId, CoreAppPermissions.ServerApplicationDeploymentsRead),
+        manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerApplicationDeploymentsManage) : null);
+
+    private static bool Matches(DeploymentOperationDto? operation, Guid applicationId) =>
+        operation is not null && operation.ApplicationId == applicationId && operation.OperationId != Guid.Empty;
+
+    private async Task<T> InvokeAsync<T>(Func<CancellationToken, Task<T>> operation, bool manage,
+        CancellationToken cancellationToken, Func<T, bool>? matches = null)
     {
-        using var tokens = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
-        CheckAccess(manage, tokens.Token);
-        using var observation = connection.ObserveInvalidation(tokens.Cancel);
-        tokens.Token.ThrowIfCancellationRequested();
-        var result = await operation(tokens.Token);
-        CheckAccess(manage, tokens.Token);
+        var result = await InvokeScopedAsync((_, token) => operation(token), manage, cancellationToken);
+        if (matches is not null && !matches(result))
+            throw new InvalidOperationException("The deployment reply does not match the requested target.");
         return result;
     }
 
-    private bool CanRead(CancellationToken token) => !token.IsCancellationRequested && connection.IsCurrent
-        && permissions.IsGranted(appId, CoreAppPermissions.ServerApplicationDeploymentsRead);
+    private async Task<T> InvokeScopedAsync<T>(Func<Grant, CancellationToken, Task<T>> operation, bool manage, CancellationToken cancellationToken)
+    {
+        using var tokens = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+        var token = tokens.Token;
+        var grant = Capture(manage);
+        CheckAccess(grant, token);
+        using var observation = connection.ObserveInvalidation(tokens.Cancel);
+        CheckAccess(grant, token);
+        try { return await operation(grant, token); }
+        finally { CheckAccess(grant, token); }
+    }
 
-    private void CheckAccess(bool manage, CancellationToken token)
+    private bool IsCurrent(Grant grant, CancellationToken token) =>
+        !token.IsCancellationRequested && connection.IsCurrent &&
+        permissions.IsGranted(appId, CoreAppPermissions.ServerApplicationDeploymentsRead) &&
+        (grant.Manage is null || connection.IsController &&
+            permissions.IsGranted(appId, CoreAppPermissions.ServerApplicationDeploymentsManage)) &&
+        grant == Capture(grant.Manage.HasValue);
+
+    private void CheckAccess(Grant grant, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!connection.IsCurrent) throw new InvalidOperationException("The application's deployment connection has changed.");
-        if (!CanRead(token) || manage &&
-            (!connection.IsController || !permissions.IsGranted(appId, CoreAppPermissions.ServerApplicationDeploymentsManage)))
-            throw new UnauthorizedAccessException();
+        if (!IsCurrent(grant, token)) throw new UnauthorizedAccessException();
     }
 
-    private sealed class LogSubscription(IAsyncDisposable stream, IDisposable observation, CancellationTokenSource tokens) : IAsyncDisposable
+    private async Task MonitorAccessAsync(Grant grant, CancellationToken token, Action withdraw)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+            while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+            {
+                if (IsCurrent(grant, token)) continue;
+                withdraw();
+                return;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
+    private sealed class LogSubscription(IAsyncDisposable stream, IDisposable observation, CancellationTokenSource tokens,
+        Task monitor) : IAsyncDisposable
     {
         private int _disposed;
 
@@ -211,8 +322,16 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
             try { await stream.DisposeAsync(); }
             finally
             {
-                observation.Dispose();
-                tokens.Dispose();
+                try
+                {
+                    await tokens.CancelAsync();
+                    await monitor;
+                }
+                finally
+                {
+                    observation.Dispose();
+                    tokens.Dispose();
+                }
             }
         }
     }

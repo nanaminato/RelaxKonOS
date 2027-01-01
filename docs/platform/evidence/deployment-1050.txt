@@ -1,0 +1,29 @@
+2027-01-01 +08:00 | 1050 | Windows desktop, Avalonia headless host, fixture transport.
+No live account, remote server or platform install. PASS line count includes rendering and localization assertions.
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v quiet
+Full build exit 0, 94 warnings. Earlier binaries without the new observation target completion marker excluded.
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-dependencies --no-restore -v quiet
+Final test-only rebuild exit 0, 81 warnings, 0 errors.
+dotnet run --no-build --project Tests/Client/RelaxKonOS.WindowPreviews.Tests -- --deployments-only
+Exit 0. 238 PASS lines. Selected assertions follow. SHA-256:
+763c29d9e69c823c6ccba8e6d2d0b47221a03a48d1f379c2a7c1df202b00f374  deployment-1050-target-build.log
+1694fb3eca151ddbe93e7edb10fd68e7e5d08f23e64c3ca49722dbdb8096bea1  deployment-1050-proof-build.log
+459480ae9ee6b2e2c438a5c4c600b4f9bc37506393a910869b3eac4171d29252  deployment-1050-proof-test.log
+b506ddb438a7af3dfb25a424b6b4a9a3ea8e6aa7062e12d499dfe3b814781d40  RelaxKonOS.Client.dll
+1bb00715434d909bd23baa182a6a80083891208e6d81fa5fdcab0e256db0fcfe  RelaxKonOS.App.SDK.dll
+3ed625c4b64be0a54fcf2335e926ae7b45a969e4a14340f4fc8a9e147bbd4048  RelaxKonOS.App.ApplicationDeployments.dll
+3fbef1eda554ec64438480bbf1c7e7394fd15e4b317b9b178538ed1b933ee9d7  RelaxKonOS.WindowPreviews.Tests.dll
+
+PASS deployment aggregate, operation, diagnostic and cancel reply targets.
+PASS deployment token refresh rejects replacement session and endpoint, cancellation detaches the waiter.
+PASS deployment grant replacement rejects upload result, progress, queued and late log callbacks.
+PASS: Cancellation awaits its original operation receipt.
+PASS: A late cancellation receipt does not restore the previous application's operation.
+PASS: A missing operation cannot finish the wizard or authorize cancellation.
+PASS: A foreign application terminal reply cannot finish the original operation or authorize another action.
+PASS deployment observation target checks complete.
+PASS: A late response cannot replace the current application history.
+PASS: Starting a second deployment is withheld while one is running.
+PASS: Cancelling stays available while the operation is running and cancellable.
+PASS: A refused snapshot keeps the loaded list and states the failure.
+PASS: A refused refresh keeps the revisions and operations already on screen.

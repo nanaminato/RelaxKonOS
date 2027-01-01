@@ -1,7 +1,6 @@
 using RelaxKonOS.AppSDK;
 using System.Collections.ObjectModel;
 using System.Globalization;
-using Avalonia.Threading;
 using RelaxKonOS.Protocol.Hubs;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -428,12 +427,17 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             IsUploading = true;
             await using var stream = await archive.OpenReadAsync();
             token.ThrowIfCancellationRequested();
-            var progress = new Progress<DeploymentUploadProgress>(value =>
+            var progress = new ArchiveProgress(value =>
             {
                 if (_upload?.Token == token && !token.IsCancellationRequested) ReportUpload(value);
             });
             return await _client.UploadArchiveAsync(archive.FileName, stream, progress, token);
         });
+    }
+
+    private sealed class ArchiveProgress(Action<DeploymentUploadProgress> report) : IProgress<DeploymentUploadProgress>
+    {
+        public void Report(DeploymentUploadProgress value) => report(value);
     }
 
     private void ReportUpload(DeploymentUploadProgress progress)
@@ -568,19 +572,30 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         var token = _polling.Token;
         var current = operation;
         _liveVersion = -1;
+        var accessEnded = false;
+        void WithdrawLogs()
+        {
+            accessEnded = true;
+            LiveLogText = string.Empty;
+            IsLiveLogTruncated = false;
+            LiveLogStatus = Message(DeploymentText.Prefix + ".logs_access_ended");
+        }
         LiveLogStatus = Message(DeploymentText.Prefix + ".logs_connecting");
         await using var live = _client.WatchLogs(operation.OperationId,
-            snapshot => Dispatcher.UIThread.Post(() =>
+            snapshot =>
             {
-                if (snapshot.OperationId != operation.OperationId || snapshot.Version <= _liveVersion) return;
+                if (accessEnded || token.IsCancellationRequested || snapshot.OperationId != operation.OperationId || snapshot.Version <= _liveVersion) return;
                 _liveVersion = snapshot.Version;
                 LiveLogText = string.Join(Environment.NewLine, snapshot.Lines.Select(line =>
                     $"{line.Timestamp.LocalDateTime:HH:mm:ss} {(line.Stage is { } stage ? Localize(DeploymentText.Enum(DeploymentText.StagePrefix, stage)) + " " : string.Empty)}{line.Message}"));
                 IsLiveLogTruncated = snapshot.Truncated;
-            }), connected => Dispatcher.UIThread.Post(() =>
+            }, state =>
             {
-                if (!IsFinished) LiveLogStatus = Message(DeploymentText.Prefix + (connected ? ".logs_live" : ".logs_connecting"));
-            }), token);
+                if (token.IsCancellationRequested || accessEnded) return;
+                if (state == DeploymentLogConnectionState.AccessEnded) { WithdrawLogs(); return; }
+                if (!IsFinished) LiveLogStatus = Message(DeploymentText.Prefix +
+                    (state == DeploymentLogConnectionState.Live ? ".logs_live" : ".logs_connecting"));
+            }, token);
         while (current.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
         {
             ReportStage(current);
@@ -589,7 +604,16 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             try
             {
                 var refreshed = await _client.GetOperationAsync(current.OperationId, token);
-                if (refreshed is null) break;
+                if (token.IsCancellationRequested) return;
+                if (refreshed is null || refreshed.OperationId != operation.OperationId ||
+                    refreshed.ApplicationId != operation.ApplicationId || refreshed.Kind != operation.Kind)
+                {
+                    _polling?.Cancel();
+                    WithdrawLogs();
+                    ProgressText = Localize(DeploymentText.Prefix + ".progress_unavailable");
+                    Operation = current with { Cancellable = false };
+                    return;
+                }
                 current = refreshed;
                 ErrorText = DeploymentMessage.Literal(string.Empty);
             }
@@ -605,24 +629,26 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             }
             catch (Exception exception) when (IsExpected(exception))
             {
-                // Non-transient permission/protocol errors need operator attention.
+                if (token.IsCancellationRequested) return;
+                _polling?.Cancel();
+                WithdrawLogs();
                 ErrorText = Describe(exception);
                 ProgressText = Localize(DeploymentText.Prefix + ".progress_unavailable");
-                Operation = current;
+                Operation = current with { Cancellable = false };
                 return;
             }
         }
 
         Operation = current;
         IsFinished = true;
-        LiveLogStatus = Message(DeploymentText.Prefix + ".logs_finished");
+        if (!accessEnded) LiveLogStatus = Message(DeploymentText.Prefix + ".logs_finished");
         ReportStage(current);
         if (current.ProblemCode is { Length: > 0 } problem)
         {
             ErrorText = Message(problem);
             // The problem code names the failure; the step's own output is what explains it. Fetching it
             // here means the operator never has to know that a second request exists.
-            await LoadDiagnosticsAsync(current.OperationId, token);
+            await LoadDiagnosticsAsync(current, token);
         }
         else if (current.RecoveryProblemCode is { Length: > 0 } recovery)
         {
@@ -635,12 +661,14 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     /// the diagnosis is supplementary, so it must never replace the failure the operator already sees
     /// with a transport error of its own.
     /// </summary>
-    private async Task LoadDiagnosticsAsync(Guid operationId, CancellationToken token)
+    private async Task LoadDiagnosticsAsync(DeploymentOperationDto operation, CancellationToken token)
     {
         try
         {
-            var diagnostics = await _client.GetOperationDiagnosticsAsync(operationId, token);
-            if (diagnostics is not { Lines.Count: > 0 }) return;
+            var diagnostics = await _client.GetOperationDiagnosticsAsync(operation.OperationId, token);
+            if (token.IsCancellationRequested || diagnostics is not { Lines.Count: > 0 } ||
+                diagnostics.OperationId != operation.OperationId || diagnostics.ApplicationId != operation.ApplicationId ||
+                diagnostics.Kind != operation.Kind) return;
             // The server already sanitized and length-limited every line; the client adds no framing.
             DiagnosticsText = string.Join(Environment.NewLine, diagnostics.Lines);
             IsDiagnosticsTruncated = diagnostics.Truncated;
