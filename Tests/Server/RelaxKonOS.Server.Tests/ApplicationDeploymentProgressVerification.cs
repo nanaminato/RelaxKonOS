@@ -63,6 +63,7 @@ internal static class ApplicationDeploymentProgressVerification
         // stages a copy, so this host must register that boundary. The stand-in exposes exactly one
         // readable path and never falls back to the Server service account.
         var userSourcePath = Path.Combine(directory, "user-owned-source.zip");
+        await File.WriteAllTextAsync(userSourcePath, "user-owned source");
         builder.Services.AddScoped<IFileService>(_ =>
         {
             var files = DispatchProxy.Create<IFileService, SourceReferenceFileService>();
@@ -97,17 +98,22 @@ internal static class ApplicationDeploymentProgressVerification
             "Upload must report actual bytes and receive the server's full length.");
         Check(progress.Zip(progress.Skip(1)).All(pair => pair.First.Bytes <= pair.Second.Bytes), "Upload progress must be monotonic.");
         var staging = app.Services.GetRequiredService<ApplicationDeploymentStagingStore>();
-        using (var archive = staging.Open(staged.ReferenceId, "progress-test"))
+        var owner = viewers.ArchiveOwner();
+        var foreign = viewers.ArchiveOwner(otherWorkspace: true);
+        try
+        {
+            using var foreignArchive = staging.Open(staged.ReferenceId, foreign);
+            throw new InvalidOperationException("Another workspace opened a staged archive.");
+        }
+        catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.FileReferenceUnavailable) { }
+        staging.Discard(staged.ReferenceId, foreign);
+        using (var archive = staging.Open(staged.ReferenceId, owner))
         {
             Check(archive.Stream.ReadByte() == bytes[0], "First uploaded byte was lost.");
             archive.Stream.Position = bytes.Length - 1;
             Check(archive.Stream.ReadByte() == bytes[^1], "Last uploaded byte was lost.");
         }
-        var existingArchivePath = Path.Combine(directory, "operator-owned.zip");
-        await File.WriteAllBytesAsync(existingArchivePath, [0x50, 0x4b]);
-        var registered = staging.Register(existingArchivePath, "progress-test");
-        staging.Discard(registered.ReferenceId, "progress-test");
-        Check(File.Exists(existingArchivePath), "Discarding a server-file reference must not delete the operator-owned archive.");
+        Console.WriteLine("PASS foreign workspace cannot read or evict another deployment upload.");
         using var tooLarge = new MultipartFormDataContent();
         tooLarge.Add(new ByteArrayContent(new byte[41 * 1024 * 1024]), "file", "too-large.zip");
         using var oversized = await http.PostAsync(ApplicationDeploymentApiRoutes.Uploads, tooLarge);
@@ -126,10 +132,13 @@ internal static class ApplicationDeploymentProgressVerification
             Check(referenced.IsSuccessStatusCode,
                 $"A source the user can read must be staged through the file boundary: {referenced.StatusCode} {await referenced.Content.ReadAsStringAsync()}");
             var reference = (await referenced.Content.ReadFromJsonAsync<DeploymentStagedFileDto>())!;
-            using var copy = staging.Open(reference.ReferenceId, "progress-test");
+            using var copy = staging.Open(reference.ReferenceId, owner);
             using var reader = new StreamReader(copy.Stream);
             Check(await reader.ReadToEndAsync() == "user-owned source" && reference.FileName == "user-owned-source.zip",
                 "A file reference must stage a copy of the user-owned source instead of registering its path.");
+            copy.Dispose();
+            staging.Discard(reference.ReferenceId, owner);
+            Check(File.ReadAllText(userSourcePath) == "user-owned source", "Staging cleanup removed the original source.");
         }
         using (var unavailable = await http.PostAsJsonAsync(ApplicationDeploymentApiRoutes.FileReferences,
             new CreateDeploymentFileReferenceRequest(Path.Combine(directory, "private", "not-readable.zip"))))
@@ -177,6 +186,9 @@ internal static class ApplicationDeploymentProgressVerification
         var active = app.Services.GetRequiredService<ApplicationDeploymentLogSubscriptions>().Connections;
         Check(active.Count == 1, "Expected one active deployment log reader.");
         viewers.Revoke();
+        using (var otherDevice = await http.GetAsync(ApplicationDeploymentApiRoutes.Catalog))
+            Check(otherDevice.IsSuccessStatusCode && otherDevice.Headers.CacheControl?.NoStore == true,
+                "Logout revoked another active login on the same account.");
         logs.Append(operation.OperationId, "after-revocation");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         while (!active.IsEmpty) await Task.Delay(30, deadline.Token);
@@ -300,9 +312,9 @@ class SourceReferenceFileService : DispatchProxy
     {
         if (method!.Name != nameof(IFileService.OpenRead))
             throw new NotSupportedException("The deployment progress host reads only the selected source.");
-        if ((string?)args![0] != ReadablePath) return null;
+        if (ReadablePath is null || (string?)args![0] != ReadablePath) return null;
         // The proxy returns the declared shape exactly; a narrower stream type would fail the cast.
-        Stream content = new MemoryStream("user-owned source"u8.ToArray());
+        Stream content = File.OpenRead(ReadablePath);
         return (content, "application/zip", "user-owned-source.zip");
     }
 }

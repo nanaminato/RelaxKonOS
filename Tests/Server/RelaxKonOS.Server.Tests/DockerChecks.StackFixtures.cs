@@ -142,11 +142,13 @@ internal sealed class FakeComposeService : IDockerComposeService
 
     public Task<DockerStackPreviewDto> PreviewManagedAsync(ManagedComposePlan plan, CancellationToken cancellationToken = default)
     {
+        OnManagedPreview?.Invoke();
         ManagedPreview = plan;
         if (ManagedPreviewProblem is { } problem) throw new DockerStackException(problem);
         return Task.FromResult(new DockerStackPreviewDto(plan.Project, "fixture", [], [], []));
     }
 
+    internal Action? OnManagedPreview { get; set; }
     public string? ManagedPreviewProblem { get; set; }
     public int ManagedDeployCalls { get; private set; }
     internal Action<ManagedComposePlan, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>>? OnManagedDeploy { get; set; }

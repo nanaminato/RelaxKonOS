@@ -72,42 +72,33 @@ internal sealed class ApplicationDeploymentStagingStore
         }
 
         var expiresAt = Expiry();
-        _entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), safeName, destination, length, expiresAt,
-            DeleteOnRemoval: true);
+        _entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), safeName, destination, length, expiresAt);
         _logger.LogInformation("Application deployment archive staging completed. ReferenceId={ReferenceId}, FileName={FileName}, Bytes={Bytes}, ExpiresAt={ExpiresAt}",
             id, safeName, length, expiresAt);
         return new DeploymentStagedFileDto(id, safeName, length, expiresAt);
     }
 
-    /// <summary>
-    /// Registers an archive that already exists on the server, for example one chosen in
-    /// RemoteExplorer. The reference, not the path, is what a deployment request carries.
-    /// </summary>
-    public DeploymentStagedFileDto Register(string path, string actor)
+    internal void RequireOwner(string referenceId, string owner) => _ = Owned(referenceId, owner);
+
+    private Entry Owned(string referenceId, string owner)
     {
         PurgeExpired();
-        if (!TryInspect(path, out var fullPath, out var info) || info.Length > _options.MaximumArchiveBytes)
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 400);
-        var id = Guid.NewGuid().ToString("N");
-        var expiresAt = Expiry();
-        // A registered file belongs to the operator's existing server storage, not this staging
-        // area. Expiring its reference must never remove the source archive.
-        _entries[id] = new Entry(ApplicationDeploymentValidation.Reference(actor), info.Name, fullPath, info.Length, expiresAt,
-            DeleteOnRemoval: false);
-        return new DeploymentStagedFileDto(id, info.Name, info.Length, expiresAt);
+        if (string.IsNullOrWhiteSpace(referenceId) || string.IsNullOrWhiteSpace(owner)
+            || !_entries.TryGetValue(referenceId, out var entry)
+            || entry.ActorReference != ApplicationDeploymentValidation.Reference(owner))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 409);
+        return entry;
     }
 
     /// <summary>Opens a staged archive for the operator that staged it; the entry survives to expiry
     /// so a retried deployment can reuse the same upload.</summary>
     public StagedArchive Open(string referenceId, string actor)
     {
-        PurgeExpired();
-        if (string.IsNullOrWhiteSpace(referenceId) || !_entries.TryGetValue(referenceId, out var entry))
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 409);
-        if (entry.ActorReference != ApplicationDeploymentValidation.Reference(actor) || entry.ExpiresAt <= DateTimeOffset.UtcNow
+        var entry = Owned(referenceId, actor);
+        if (entry.ExpiresAt <= DateTimeOffset.UtcNow
             || !TryInspect(entry.Path, out var path, out var info) || info.Length != entry.Length)
         {
-            if (_entries.TryRemove(referenceId, out var removed)) RemoveOwnedFile(removed);
+            if (_entries.TryRemove(referenceId, out var removed)) RemoveFile(removed.Path);
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 409);
         }
         try
@@ -126,14 +117,14 @@ internal sealed class ApplicationDeploymentStagingStore
     {
         if (string.IsNullOrWhiteSpace(referenceId) || !_entries.TryGetValue(referenceId, out var entry)) return;
         if (entry.ActorReference != ApplicationDeploymentValidation.Reference(actor)) return;
-        if (_entries.TryRemove(referenceId, out var removed)) RemoveOwnedFile(removed);
+        if (_entries.TryRemove(referenceId, out var removed)) RemoveFile(removed.Path);
     }
 
     private void PurgeExpired()
     {
         var now = DateTimeOffset.UtcNow;
         foreach (var pair in _entries.Where(pair => pair.Value.ExpiresAt <= now))
-            if (_entries.TryRemove(pair.Key, out var entry)) RemoveOwnedFile(entry);
+            if (_entries.TryRemove(pair.Key, out var entry)) RemoveFile(entry.Path);
     }
 
     private DateTimeOffset Expiry() => DateTimeOffset.UtcNow.AddMinutes(Math.Clamp(_options.StagingLifetimeMinutes, 5, 240));
@@ -143,11 +134,6 @@ internal sealed class ApplicationDeploymentStagingStore
         try { if (File.Exists(path)) File.Delete(path); }
         catch (IOException) { /* A later purge retries; a failed cleanup never fails the operation. */ }
         catch (UnauthorizedAccessException) { }
-    }
-
-    private static void RemoveOwnedFile(Entry entry)
-    {
-        if (entry.DeleteOnRemoval) RemoveFile(entry.Path);
     }
 
     private static string SanitizeFileName(string fileName)
@@ -172,8 +158,7 @@ internal sealed class ApplicationDeploymentStagingStore
         catch { return false; }
     }
 
-    private sealed record Entry(string ActorReference, string FileName, string Path, long Length, DateTimeOffset ExpiresAt,
-        bool DeleteOnRemoval);
+    private sealed record Entry(string ActorReference, string FileName, string Path, long Length, DateTimeOffset ExpiresAt);
 }
 
 /// <summary>A staged archive stream. Its text is never surfaced to a client.</summary>

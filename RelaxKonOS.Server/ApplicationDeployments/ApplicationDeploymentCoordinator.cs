@@ -62,6 +62,7 @@ internal sealed class ApplicationDeploymentCoordinator(
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
                 if (request.ExpectedUpdatedAt is { } expected && (expected == default || application.UpdatedAt != expected))
                     throw new ApplicationDeploymentException(expected == default ? ApplicationDeploymentProblemCodes.InvalidRequest : ApplicationDeploymentProblemCodes.DefinitionConflict, expected == default ? 400 : 409);
+                service.RequireStagedArchive(request);
                 ApplicationDeploymentService.ValidateCatalogLifecycle(application, request);
                 if (request.CatalogUpdate is { } update)
                     ApplicationCatalogUpdates.Validate(application, application.CurrentRevisionId is { } revisionId ? catalog.FindRevision(revisionId) : null, update);

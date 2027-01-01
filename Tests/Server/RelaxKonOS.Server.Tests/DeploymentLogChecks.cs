@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.UserExecution;
@@ -15,13 +16,20 @@ internal sealed class DeploymentLogChecks
     private readonly InMemoryUserRepository _users = new();
     private readonly Guid _subject = Guid.NewGuid();
     private readonly Guid _session = Guid.NewGuid();
+    private readonly Guid _regularDevice = Guid.NewGuid();
+    private readonly Guid _regularSession = Guid.NewGuid();
+    private readonly InMemorySessionRepository _sessions = new();
     private readonly Guid _device = Guid.NewGuid();
     private readonly Guid _workspace = Guid.NewGuid();
 
-    internal void Configure(IServiceCollection services)
+    internal void Configure(IServiceCollection services, InMemoryUserRepository? existing = null)
     {
-        _users.Add(new() { Id = _subject, SecurityVersion = 1 });
-        services.AddSingleton<IUserRepository>(_users);
+        var users = existing ?? _users;
+        users.Add(new() { Id = _subject, SecurityVersion = 1 });
+        _sessions.Add(new() { Id = _session, UserId = _subject, AuthenticationMethod = "system", Status = SessionStatus.Active });
+        _sessions.Add(new() { Id = _regularSession, UserId = _subject, AuthenticationMethod = "system", Status = SessionStatus.Active });
+        if (existing == null) services.AddSingleton<IUserRepository>(users);
+        services.AddSingleton<ISessionRepository>(_sessions);
         services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(_subject));
         services.AddSingleton<SessionValidityService>();
         services.AddScoped<ObservationScopeFactory>();
@@ -30,19 +38,27 @@ internal sealed class DeploymentLogChecks
     internal void Attach(WebApplication app) => app.Use(async (http, next) =>
     {
         if (http.User.Identity is ClaimsIdentity { IsAuthenticated: true } claims &&
-            (http.Request.Headers.ContainsKey("X-Log-Read") ||
-             http.Request.Path.StartsWithSegments(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath)))
-            claims.AddClaims([new("sub", _subject.ToString()), new("sid", _session.ToString()),
-                new("workspace_id", _workspace.ToString()), new("device_id", _device.ToString()),
+            !http.Request.Headers.ContainsKey("X-Backup-Session") && !http.Request.Headers.ContainsKey("X-No-Scope") &&
+            !claims.HasClaim(claim => claim.Type == "sid"))
+        {
+            var logs = http.Request.Headers.ContainsKey("X-Log-Read") ||
+                http.Request.Path.StartsWithSegments(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath);
+            claims.AddClaims([new("sub", _subject.ToString()), new("sid", (logs ? _session : _regularSession).ToString()),
+                new("workspace_id", _workspace.ToString()), new("device_id", (logs ? _device : _regularDevice).ToString()),
                 new("amr", "system"), new("auth_time", "1"), new("security_version", "1")]);
+        }
         await next();
     });
 
+    internal string ArchiveOwner(bool otherWorkspace = false) => ObservationRequestAccess.Owner(
+        new(Environment.MachineName, _subject, otherWorkspace ? Guid.NewGuid() : _workspace, _regularDevice,
+            _regularSession, null, ObservationPolicy.Deployment, null));
+
     internal void Revoke()
     {
-        var user = _users.FindById(_subject)!;
-        user.SecurityVersion++;
-        _users.Update(user);
+        var login = _sessions.FindById(_session)!;
+        login.Status = SessionStatus.Expired;
+        _sessions.Update(login);
     }
 
     private readonly IDockerEngineService _engine = DispatchProxy.Create<IDockerEngineService, LogSource>();

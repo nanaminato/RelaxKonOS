@@ -33,7 +33,7 @@ public static class ApplicationDeploymentEndpoints
             .RequireAuthorization()
             .WithTags("ApplicationDeployments")
             .RequireHostFeature(ServerHostFeature.ApplicationDeployments)
-            .AddEndpointFilter(VerifyReadAsync);
+            .AddEndpointFilter(ObservationRequestAccess.DeploymentFilterAsync);
 
         // --- Templates and application records ------------------------------------------------
         group.MapGet(ApplicationDeploymentApiRoutes.TemplatesPattern,
@@ -187,12 +187,10 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, int? tail, HttpContext http, ApplicationDeploymentManager manager, CancellationToken ct) =>
                 HandleAsync(async () =>
                 {
-                    var scopes = http.RequestServices.GetRequiredService<ObservationScopeFactory>();
-                    var scope = await scopes.CreateAsync(http.User, ObservationPolicy.Deployment, ct);
-                    if (scope == null) return Results.Forbid();
+                    var access = ObservationRequestAccess.For(http);
                     async Task RequireCurrent()
                     {
-                        if (await scopes.CreateAsync(http.User, ObservationPolicy.Deployment, ct) != scope)
+                        if (!await access.CurrentAsync())
                             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
                     }
                     var reader = http.RequestServices.GetRequiredService<DeploymentObservationEngine>();
@@ -210,7 +208,8 @@ public static class ApplicationDeploymentEndpoints
                 if (!request.Confirmed) return Problem(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
                 _ = manager.Require(applicationId);
                 var operation = coordinator.Start(
-                    new DeploymentRequest(applicationId, DeploymentOperationKind.Deploy, request.Source, ExpectedUpdatedAt: request.ExpectedUpdatedAt),
+                    new DeploymentRequest(applicationId, DeploymentOperationKind.Deploy, request.Source, ExpectedUpdatedAt: request.ExpectedUpdatedAt,
+                        ArchiveOwner: request.Source?.ArchiveReferenceId == null ? null : ObservationRequestAccess.For(http).Actor),
                     Actor(http.User), Key(http));
                 return Accepted(operation);
             }))
@@ -471,7 +470,7 @@ public static class ApplicationDeploymentEndpoints
                     var fileName = HeaderUtilities.RemoveQuotes(disposition.FileNameStar.HasValue
                         ? disposition.FileNameStar : disposition.FileName).Value;
                     if (string.IsNullOrWhiteSpace(fileName)) return Problem(ApplicationDeploymentProblemCodes.ArchiveUnavailable, 400);
-                    var staged = await staging.StageAsync(fileName, section.Body, Actor(http.User), http.RequestAborted);
+                    var staged = await StageAsync(http, staging, fileName, section.Body);
                     logger.LogInformation("Application deployment archive upload staged. ReferenceId={ReferenceId}, Bytes={Bytes}",
                         staged.ReferenceId, staged.Length);
                     return Results.Ok(staged);
@@ -500,12 +499,30 @@ public static class ApplicationDeploymentEndpoints
                 var source = files.OpenRead(request.Path);
                 if (source is null) return Problem(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 404);
                 await using var stream = source.Value.Stream;
-                var staged = await staging.StageAsync(source.Value.FileName, stream, Actor(http.User), http.RequestAborted);
+                var staged = await StageAsync(http, staging, source.Value.FileName, stream);
                 return Results.Ok(staged);
             }))
             .RequireAuthorization(ManagePolicy);
 
         return app;
+    }
+
+    private static async Task<DeploymentStagedFileDto> StageAsync(HttpContext http,
+        ApplicationDeploymentStagingStore staging, string name, Stream stream)
+    {
+        var owner = ObservationRequestAccess.For(http).Actor;
+        await RequireControlAsync(http);
+        var staged = await staging.StageAsync(name, stream, owner, http.RequestAborted);
+        try
+        {
+            await RequireControlAsync(http);
+            return staged;
+        }
+        catch
+        {
+            staging.Discard(staged.ReferenceId, owner);
+            throw;
+        }
     }
 
     private static Task<IResult> Lifecycle(Guid applicationId, DeploymentOperationKind kind, ApplicationLifecycleRequest request,
@@ -528,33 +545,16 @@ public static class ApplicationDeploymentEndpoints
     private static string Actor(ClaimsPrincipal user) =>
         user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
 
-    private static readonly object DisclosedConfiguration = new();
-
-    private static async ValueTask<object?> VerifyReadAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
-    {
-        var http = invocation.HttpContext;
-        if (!HttpMethods.IsGet(http.Request.Method)) return await next(invocation);
-        http.Response.Headers.CacheControl = "no-store";
-        var result = await next(invocation);
-        http.RequestAborted.ThrowIfCancellationRequested();
-        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
-        var requiresControl = http.Items.ContainsKey(DisclosedConfiguration) ||
-            http.GetEndpoint()?.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data => data.Policy == ManagePolicy) == true;
-        if (!(await authorization.AuthorizeAsync(http.User, http, ReadPolicy)).Succeeded ||
-            requiresControl && !(await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded)
-            return Results.Forbid();
-        return result;
-    }
-
     // Check current control after any slow Engine inspection. A stale controller token can
     // retain read access, but must not cause a secret to be unprotected.
     private static async Task<bool> CanManageAsync(HttpContext http)
     {
         http.Response.Headers.CacheControl = "no-store";
+        if (http.Features.Get<ObservationRequestAccess>() is { } access)
+            return await access.DiscloseConfigurationAsync();
+        // Backup recovery has its own scope and also calls RequireControlAsync.
         var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
-        var allowed = (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
-        if (allowed && HttpMethods.IsGet(http.Request.Method)) http.Items[DisclosedConfiguration] = true;
-        return allowed;
+        return (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
     }
 
     private static async Task RequireRemovalScopeAsync(HttpContext http, BusinessRemovalScope scope)

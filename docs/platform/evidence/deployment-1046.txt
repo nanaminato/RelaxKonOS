@@ -1,0 +1,159 @@
+2027-01-01 Windows x64, Docker Desktop local Linux engine. Repository-root PowerShell.
+Run each of the five commands in its own process in order. Use a clean RK_TEST_DEPLOYMENTS_* environment.
+busybox:1.37 sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec, python:3.12-slim cached.
+Initial concurrent catalog and Docker tests contended for the host-wide write lock (Git admission failed before catalog update).
+Initial copy-discard assertion used a memory-only file fixture. Retested with a real temporary source file.
+Temporary Kestrel Data Protection key rings reported no XML encryptor. Not a test of key-at-rest protection.
+No installed service, real Helper, remote PAM or UI was used.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q *> artifacts/deployment-1046-build.log;Write-Output "build $LASTEXITCODE";rg 'error ' artifacts/deployment-1046-build.log | Select-Object -First 9;Get-Content artifacts/deployment-1046-build.log -Tail 4
+foreach ($case in 'deployment-definition','catalog-update','deployment-progress','nginx-management','logs-timeline'){& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe "--$case-only" *> "artifacts/deployment-1046-$case.log";Write-Output "$case $LASTEXITCODE";Get-Content "artifacts/deployment-1046-$case.log" -Tail 3}
+$image=docker image inspect busybox:1.37 --format '{{.Id}}';if ($LASTEXITCODE -ne 0){throw 'BusyBox missing'};$env:RK_TEST_DEPLOYMENTS_BUILD_ARCHIVE='1'; & Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --deployment-runtime-live $image *> artifacts/deployment-1046-docker.log;Write-Output "$image $LASTEXITCODE";Get-Content artifacts/deployment-1046-docker.log -Tail 9
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;foreach ($case in 'deployment-definition','catalog-update') {docker run --rm --network none --pull never --user 1656:1656 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case-only" *> "artifacts/deployment-1046-linux-$case.log";Write-Output "$case $LASTEXITCODE";Get-Content "artifacts/deployment-1046-linux-$case.log" -Tail 5}
+$image=docker image inspect busybox:1.37 --format '{{.Id}}';if ($LASTEXITCODE -ne 0){throw 'BusyBox missing'};foreach ($mode in 'system','user') { $before=@(docker ps -aq --no-trunc | Sort-Object); $volumes=@(docker volume ls -q | Sort-Object);$log="artifacts/deployment-1046-$mode.log"; & Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --deployment-mounted-live $image $mode *> $log;$code=$LASTEXITCODE; $after=@(docker ps -aq --no-trunc | Sort-Object);$remaining=@(docker volume ls -q | Sort-Object); Add-Content $log "exit=$code containersUnchanged=$(($before -join ',') -eq ($after -join ',')) volumesUnchanged=$(($volumes -join ',') -eq ($remaining -join ','))";Get-Content $log -Tail 8}
+
+SHA-256
+013cf843e8f85441b8969b31dd516932f2f6c84ca2388fb1c17b49b7b7c64eb5  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+3fa6edf6f12f530fdb8f79efdc64d9b60e231cdcbb0e8e9dd0753269fe65b3c5  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+e41d8ee059f8e9a9cd60161b60fd682ffc2cf2223b478dbff8ae9579d923bfa6  RelaxKonOS.Server/Endpoints/ObservationRequestAccess.cs
+294611cee2f0e8836448f65039d0b89864f4c2104b648286b0e466e829ee1770  RelaxKonOS.Server/Endpoints/ApplicationDeploymentEndpoints.cs
+e225aa6f4d269aaac2b97a7054295e7eff06a1f77a78699ce21d0d91f20e2cb6  RelaxKonOS.Server/Endpoints/ResidentScopedResponse.cs
+d5877558e04a4f3303085e5f3aab5326ee796fab0eb208d80ab820dcf11badfc  RelaxKonOS.Server/Observations/ObservationScope.cs
+b37cc3bd153b1d38fb8e45fb2b6d64102b5b3a640d38c471dd3d08f40ff468a5  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentService.cs
+8651ea80bd40a51694660bca11e149e8ec6b3e00de55da8bae17375ad1720aa3  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentStagingStore.cs
+0280e1e7e90a4999e3dcccab58405872379f8bce80c3fe6d29cefc416640e364  RelaxKonOS.Server/ApplicationDeployments/ApplicationDeploymentCoordinator.cs
+f30639224c4b440f4c58112c33c1de534e3fdbaf57c3d0a2881f4c133f7b7fac  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+061b4b1f00ff3a87e0d74993e53fd3f9607af869baa1874fd3689a4df0ba2339  Tests/Server/RelaxKonOS.Server.Tests/DeploymentLogChecks.cs
+9025ac39e8bf306c0580e4ad0fb918b4c8b6bfeb924eed5d25fc125c4124203d  Tests/Server/RelaxKonOS.Server.Tests/ApplicationDeploymentProgressVerification.cs
+e729f95dd05dcbf83ce3458c3996f49423aca2f41a40b63a8293978aebd73018  Tests/Server/RelaxKonOS.Server.Tests/CatalogUpdateChecks.cs
+
+deployment-1046-build.log exit 0 sha256=45c4794f1d38e4dc4f2aad154389f82c266f8f4a41d48228dbd39e30c51cf4dd
+7 个警告
+0 个错误
+
+deployment-1046-deployment-definition.log exit 0 sha256=4e71dfac3031f0d8fa140ac8e4974e7f680079f8ed9fc8c9f26ec263ae0bad5b
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.
+PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.
+PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.
+PASS deployment and timeline read the owned sanitized tail without the Docker management module.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+deployment-1046-catalog-update.log exit 0 sha256=cbe396e702555891bbce525f911e99747b432755f4f221c628b7afe15f0a71d6
+PASS Desktop drive binds require the Linux VM boundary and stable sources, malformed or remote paths refused.
+PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused
+Deployment descriptor engine ID, mountpoint, complete creation labels, volume identity, mount permissions, ownership, sharing and driver checks passed.
+Docker Manager ownership checks passed for container mutations and resource ownership labels.
+PASS ordinary deletion retires the definition snapshot and fences its key within the removal transaction.
+PASS topology suppressed before serialization on principal replacement; lease released.
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+PASS same-name volume replacement withheld, original removed once with verified Engine readback.
+PASS independent HTTP edit invalidates ordinary delete, fresh delete succeeds once, exact replay survives removal.
+PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+deployment-1046-deployment-progress.log exit 0 sha256=d6bd349868169de6b50afb38ff04894617c7db08520a78620b9a1e50df049d76
+Application deployment failure diagnostics passed: step output survives the ledger, credentials are redacted before write, a long log is bounded to its tail with truncation recorded, and the reopened ledger still validates. No Docker engine and no real deployment were involved.
+PASS foreign workspace cannot read or evict another deployment upload.
+PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+deployment-1046-nginx-management.log exit 0 sha256=3222e64a5bb4e0d004864ede2496ef06838e3504d1e36c612ed4512f42248772
+PASS NGINX RETIREMENT WORK: original f3af5706-49ad-40c7-acbe-f7a81e77535f, two retirement attempts, durable terminal and cleanup
+Web-server operation cancellation drain checks passed.
+PASS disabled WebServer inspection retains encrypted pending work, redacts domain and blocks damaged ledger
+PASS protected publication ledger, pending inspection, wrong key, corruption, plaintext and stale writer rejection
+PASS publication owner, history, timeline, cleanup, resume, revocation and reconnect
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+deployment-1046-logs-timeline.log exit 0 sha256=382b19016e7be86e15588292889c4a170969bba60e2e27b57e71a499a4d0fc5b
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+
+deployment-1046-docker.log exit 0 sha256=aff7fd5125dd031caecac3983350fe1aa519757a3d9ff518bf87dbd3caf92d63
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+PASS same account in another workspace refused before operation allocation.
+The staged PythonProject archive built and served its HTTP fixture (installed execution: False).
+Live deployment HTTP submission, terminal receipt, replay and activated workload passed (registry pull: False).
+
+deployment-1046-linux-deployment-definition.log exit 0 sha256=f3e82c157b9cdd223a4aa5f59c4c55e2da07a2f7e4963bcc51b29180396881d0
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.
+PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.
+PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.
+PASS deployment and timeline read the owned sanitized tail without the Docker management module.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+deployment-1046-linux-catalog-update.log exit 0 sha256=8b75e426553c604a53dab4f936a128d8a7b9e63d8dd493a7fd402c54f5772fc9
+PASS Desktop drive binds require the Linux VM boundary and stable sources, malformed or remote paths refused.
+PASS unnamed source in volume summary requires consistent inspect and volume path, occupied or drifting mounts refused
+Deployment descriptor engine ID, mountpoint, complete creation labels, volume identity, mount permissions, ownership, sharing and driver checks passed.
+Docker Manager ownership checks passed for container mutations and resource ownership labels.
+PASS ordinary deletion retires the definition snapshot and fences its key within the removal transaction.
+PASS topology suppressed before serialization on principal replacement; lease released.
+PASS deployment update 409 without allocation, original key accepted, active worker blocks Git
+PASS same-name volume replacement withheld, original removed once with verified Engine readback.
+PASS independent HTTP edit invalidates ordinary delete, fresh delete succeeds once, exact replay survives removal.
+PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.
+PASS operation drift after the decision blocked the live write, catalog drift after load withheld recovery and preserved ciphertext.
+PASS before and after ciphertext rename, retirement refused missing, replaced and modified operations, catalog directory replacement and new catalog mounts without clearing the decision.
+PASS interrupted retirement refused identical replacement ciphertext and new mounts, then recovered with the original file.
+PASS Deployment offline decision checked default and registered catalogs, separate secret roots, drift, mounts, interrupted publication, key and path isolation and scoped receipt.
+PASS deferred recovery kept original active receipt during build, then reconciled without redispatch
+PASS Git conflict before template allocation, no Compose dispatch
+PASS incomplete install verifies existing operation, refuses missing operation and reopens without dispatch.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed database volume survived catalog reopen and rejected a changed owner kind or incomplete set.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+PASS managed instance retirement counts the database, pins offline claims, rejects drift and retains scoped volume evidence.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+deployment-1046-system.log exit 0 sha256=b6c1dda810b65d76e11e3ddc8a6554c729fbbae98e1e7fd44ae513de8cc57ad4
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved System mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+exit=0 containersUnchanged=True volumesUnchanged=True
+
+deployment-1046-user.log exit 0 sha256=490522c406a84142b123a693449c094c24c07810704e182835092561474d57d5
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+Resolved User mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+exit=0 containersUnchanged=True volumesUnchanged=True

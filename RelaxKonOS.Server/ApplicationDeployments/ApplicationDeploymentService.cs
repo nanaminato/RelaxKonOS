@@ -21,7 +21,8 @@ internal sealed record DeploymentRequest(
     DateTimeOffset? ExpectedUpdatedAt = null,
     bool ManagedComposeInstall = false,
     bool DeleteConfirmed = false,
-    BusinessRemovalScope? DeletionScope = null);
+    BusinessRemovalScope? DeletionScope = null,
+    string? ArchiveOwner = null);
 
 /// <summary>
 /// Executes one deployment operation against the local Docker Engine. It owns the stage sequence,
@@ -52,6 +53,13 @@ internal sealed class ApplicationDeploymentService(
 
     public static IReadOnlyList<string> Resources(Guid applicationId) => [$"application-deployment:{applicationId:D}"];
 
+    internal void RequireStagedArchive(DeploymentRequest request)
+    {
+        if (request.Source?.ArchiveReferenceId is { } reference)
+            staging.RequireOwner(reference.Trim(), request.ArchiveOwner
+                ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 409));
+    }
+
     /// <summary>
     /// A canonical fingerprint of the typed request. Two requests sharing an idempotency key must
     /// produce the same fingerprint; any difference must conflict instead of reusing silently.
@@ -67,6 +75,7 @@ internal sealed class ApplicationDeploymentService(
             request.DeleteVolumes ? "purge" : "-",
         };
         if (request.Source is { } source) parts.Add(Canonical(source));
+        if (request.ArchiveOwner != null) parts.Add(request.ArchiveOwner);
         parts.Add(request.ExpectedUpdatedAt?.ToString("O") ?? "-");
         if (request.CatalogUpdate is { } update) parts.Add(System.Text.Json.JsonSerializer.Serialize(update));
         if (request.Kind == DeploymentOperationKind.Delete)
@@ -325,7 +334,9 @@ internal sealed class ApplicationDeploymentService(
         var entryPoint = "image default";
         if (template is not ImageTemplate)
         {
-            entryPoint = await BuildArchiveImageAsync(application, plan, operationId, actor, progress, cancellationToken);
+            entryPoint = await BuildArchiveImageAsync(application, plan, operationId,
+                request.ArchiveOwner ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.FileReferenceUnavailable, 409),
+                progress, cancellationToken);
         }
         else if (gitImageReference is null)
         {

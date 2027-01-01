@@ -162,13 +162,18 @@ internal static class CatalogUpdateChecks
         builder.Services.AddSingleton(catalog);
         builder.Services.AddSingleton<ApplicationDeploymentDefinitionMutationStore>(); builder.Services.AddSingleton<ApplicationDeploymentStagingStore>();
         builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException());
+        var users = new InMemoryUserRepository();
+        users.Add(new() { Id = DeleteScope.UserId, SecurityVersion = 1 });
+        builder.Services.AddSingleton<IUserRepository>(users);
+        new DeploymentLogChecks().Configure(builder.Services, users);
+        builder.Services.AddHttpContextAccessor();
         var composeLeases = new TestResidentBackgroundLeases();
         builder.Services.AddSingleton<IDockerComposeService>(compose);
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(composeLeases);
         await using var host = builder.Build();
         inventory.Map(host);
         host.UseAuthentication();
-        DeploymentRuntimeLiveChecks.AttachScope(host, DeleteScope.WorkspaceId);
+        DeploymentRuntimeLiveChecks.AttachScope(host, DeleteScope.WorkspaceId, DeleteScope.UserId);
         host.UseAuthorization(); host.MapApplicationDeploymentEndpoints(); await host.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         var route = ApplicationDeploymentApiRoutes.CatalogUpdate(app.Id);
@@ -185,6 +190,17 @@ internal static class CatalogUpdateChecks
                 && compose.ManagedPreview is { HostPort: 18083 } && composeLeases.Acquired == 1 && operations.Read().Length == 0,
                 "The topology route passes a typed plan to Compose and returns public topology without allocating an operation.");
         }
+        compose.OnManagedPreview = () =>
+        {
+            var current = host.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>().HttpContext!;
+            current.User = new System.Security.Claims.ClaimsPrincipal(current.User);
+        };
+        using (var swapped = await http.GetAsync(topologyRoute))
+            Check(swapped.StatusCode == HttpStatusCode.Forbidden && swapped.Headers.CacheControl?.NoStore == true
+                && (await swapped.Content.ReadAsByteArrayAsync()).Length == 0 && composeLeases.Active == 0,
+                "A replaced principal received topology or leaked the parser lease.");
+        compose.OnManagedPreview = null;
+        Console.WriteLine("PASS topology suppressed before serialization on principal replacement; lease released.");
         var detail = $"{ApplicationDeploymentApiRoutes.Catalog}/{target.Id}/{target.Version}";
         using (var release = await http.GetAsync(detail))
             Check((await release.Content.ReadFromJsonAsync<ApplicationCatalogTemplateDto>(RelaxKonOsJsonOptions.Default))?.Version == target.Version,

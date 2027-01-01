@@ -16,16 +16,19 @@ using RelaxKonOS.Server.Startup;
 
 internal static class DeploymentRuntimeLiveChecks
 {
-    internal static void AttachScope(WebApplication host, Guid workspace)
+    internal static void AttachScope(WebApplication host, Guid workspace, Guid user)
     {
         var device = Guid.NewGuid();
         var session = Guid.NewGuid();
+        host.Services.GetRequiredService<ISessionRepository>().Add(new() { Id = session, UserId = user,
+            AuthenticationMethod = "system", Status = SessionStatus.Active });
         host.Use(async (context, next) =>
         {
             if (context.User.Identity is System.Security.Claims.ClaimsIdentity { IsAuthenticated: true } principal &&
                 !context.Request.Headers.ContainsKey("X-Log-Read") && !context.Request.Headers.ContainsKey("X-No-Scope"))
             {
-                principal.AddClaims([new("sid", session.ToString()), new("device_id", device.ToString()),
+                principal.AddClaims([new("sub", user.ToString()), new("amr", "system"), new("security_version", "1"),
+                    new("auth_time", "1"), new("sid", session.ToString()), new("device_id", device.ToString()),
                     new("workspace_id", context.Request.Headers.ContainsKey("X-Other-Workspace")
                         ? Guid.NewGuid().ToString() : workspace.ToString())]);
             }
@@ -290,7 +293,7 @@ internal static class DeploymentRuntimeLiveChecks
                 var logChecks = new DeploymentLogChecks();
                 var userId = native ? retainedUser : Guid.NewGuid();
                 var users = new InMemoryUserRepository();
-                users.Add(new() { Id = userId, Username = "fixture", Platform = RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
+                users.Add(new() { Id = userId, SecurityVersion = 1, Username = "fixture", Platform = RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
                     PlatformIdentity = "10001" });
                 builder.Services.AddSingleton<IUserRepository>(users);
                 builder.Configuration["BusinessRecovery:HostId"] = host;
@@ -323,11 +326,8 @@ internal static class DeploymentRuntimeLiveChecks
                 else builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
                 builder.Services.AddSignalR();
                 builder.Services.AddSingleton<IDockerEngineService>(native ? engine : deploymentEngine);
-                if (native)
-                {
-                    logChecks.Configure(builder.Services);
-                    builder.Services.AddSingleton(logChecks);
-                }
+                logChecks.Configure(builder.Services, users);
+                builder.Services.AddSingleton(logChecks);
                 builder.Services.AddSingleton<IDockerProxyResolver, DisabledDockerProxyResolver>();
                 builder.Services.AddSingleton<IOutboundProxyHttpClientFactory, OutboundProxyHttpClientFactory>();
                 builder.Services.AddSingleton<IWebServerManager>(new WebServerManager([]));
@@ -358,7 +358,7 @@ internal static class DeploymentRuntimeLiveChecks
                 var instance = builder.Build();
                 device?.Restrict(instance, source: hostRoot == directory);
                 instance.UseAuthentication();
-                AttachScope(instance, workspace);
+                AttachScope(instance, workspace, userId);
                 if (native) logChecks.Attach(instance);
                 instance.UseAuthorization();
                 modules.MapEndpoints(instance, moduleContext);
@@ -462,6 +462,21 @@ internal static class DeploymentRuntimeLiveChecks
                 }
                 var request = new DeployApplicationRequest(source, application.UpdatedAt, Confirmed: true);
                 var route = ApplicationDeploymentApiRoutes.Deploy(application.Id);
+                if (buildArchive)
+                {
+                    using var foreign = new HttpRequestMessage(HttpMethod.Post, route)
+                    {
+                        Content = JsonContent.Create(request, options: RelaxKonOsJsonOptions.Default)
+                    };
+                    foreign.Headers.Add("X-Other-Workspace", "1");
+                    foreign.Headers.Add("Idempotency-Key", "deploy");
+                    using var rejected = await http.SendAsync(foreign, ct);
+                    Require(rejected.StatusCode == HttpStatusCode.Conflict &&
+                        (await rejected.Content.ReadAsStringAsync(ct)).Contains(ApplicationDeploymentProblemCodes.FileReferenceUnavailable)
+                        && app.Services.GetRequiredService<ApplicationDeploymentOperationStore>().Read().Length == 0,
+                        "Cross-workspace archive reached the deployment queue.");
+                    Console.WriteLine("PASS same account in another workspace refused before operation allocation.");
+                }
                 using var submitted = await SendAsync(http, route, request, "deploy", ct);
                 Require(submitted.StatusCode == HttpStatusCode.Accepted, "Deploy did not return an accepted operation.");
                 var receipt = (await submitted.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct))!;
