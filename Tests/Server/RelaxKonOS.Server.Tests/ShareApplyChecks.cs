@@ -27,6 +27,7 @@ public static partial class FileServiceChecks
         internal int Writes;
         internal int Audits;
         internal bool FailAudit;
+        internal Action? OnAuditProbe;
         internal Action? AfterNativeAudit;
         internal bool LoseReply;
         internal Action? Dispatched;
@@ -79,7 +80,11 @@ public static partial class FileServiceChecks
         public Task<ShareVerificationState> VerifyAsync(SharePatchPlan plan, Guid id) =>
             Task.FromResult(ShareVerificationState.ConfigurationOnly);
 
-        public Task<bool> AvailableAsync(CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> AvailableAsync(CancellationToken ct)
+        {
+            OnAuditProbe?.Invoke();
+            return Task.FromResult(true);
+        }
         public Task WriteAsync(ClaimsPrincipal actor, string action, string resource, bool succeeded, string? problemCode,
             Guid operationId, CancellationToken ct)
         {
@@ -162,6 +167,24 @@ public static partial class FileServiceChecks
             Check(await execution.ApplyAsync(Context(), request, default) is IStatusCodeHttpResult { StatusCode: 403 }
                 && fixture.Writes == 0, "Missing elevation reached the publisher.");
             grant.Grant(user, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+            var originalScope = (await reads.CaptureAsync(user, default))!;
+            var journal = sp.GetRequiredService<ShareOperationJournal>();
+            foreach (var loseElevation in new[] { true, false })
+            {
+                var caller = Context();
+                fixture.OnAuditProbe = () =>
+                {
+                    if (loseElevation) grant.Revoke(user);
+                    else caller.User = new ClaimsPrincipal();
+                };
+                var refused = await execution.ApplyAsync(caller, request, default);
+                fixture.OnAuditProbe = null;
+                Check((loseElevation ? refused is IStatusCodeHttpResult { StatusCode: 403 } : refused is ForbidHttpResult) &&
+                    await journal.FindAsync(originalScope, request.OperationId, default) == null &&
+                    fixture.Writes == 0 && fixture.Audits == 0, "SMB audit probe consumed a review after authority changed.");
+                grant.Grant(user, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+            }
+            Console.WriteLine("PASS SMB audit preflight lost elevation or caller without reserving an operation.");
             var changed = request with { Intent = request.Intent with { Patch = new("different") } };
             Check(await execution.ApplyAsync(Context(), changed, default) is Conflict && fixture.Writes == 0,
                 "A changed draft reused a review.");

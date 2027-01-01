@@ -121,6 +121,11 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             if (!await audit.AvailableAsync(ct))
                 return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
                     { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
+            // Opening the audit store can block. A refused caller must not
+            // consume the operation ID or freeze the target with a reservation.
+            if (scope != await reads.CaptureAsync(context.User, ct) || !await ManageAsync(context)) return Results.Forbid();
+            if (!Elevated(context.User)) return ElevationRequired();
+            ct.ThrowIfCancellationRequested();
             var reservation = await journal.ReserveReviewedAsync(scope, operationId, digest, plan.Recovery, ct);
             if (reservation.Status == ShareReservation.Replay)
                 return await reads.OperationAsync(context, journal, operationId, ct);
