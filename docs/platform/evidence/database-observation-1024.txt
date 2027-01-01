@@ -1,0 +1,112 @@
+1022–1024 · 2027-01-01 +08:00 · 工作区基线 95bf0b289
+摘录仅保留非敏感断言和随机测试标识。测试凭据不落入本记录。
+
+1022 Windows 本机 Release · 测试程序，不是安装验收
+dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Release --no-restore -v:q
+& Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.Tests.exe --<名称>-only
+36 warnings, 0 errors。以下为名称和退出码。
+business-transfer 0
+subscription-recovery 0
+nginx-native 0
+git-conflicts 0
+observations 0
+postgresql 0
+session-valid 0
+p5-uninstall 0
+offline-renewal 0
+backup-recovery 0
+host-storage 0
+1022 同时构建 Tests/PostgreSql 成功。未运行该工程需要 systemd、Helper 和真实受管发行物的破坏性场景。
+1024 Windows 本机 Debug · 仓库根执行
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+$exe = "Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe"
+& $exe --observations-only
+& $exe --postgresql-only
+& $exe --docker-observation-only
+& $exe --docker-resources-only
+dotnet build Tests/ServerModules --no-restore -v:q
+& Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.exe --database-endpoint-boundary
+两个构建分别有 17 和 59 条警告，均无错误。以上五组退出码均为 0。
+PASS six installation and credential writes after handoff, two expired receipt reads denied.
+PASS database observation generation isolation.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+Database read revocation (4), staging revocation, elevation loss, instance mismatch, replay (2 engines), flush cancellation and cleanup passed.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS PostgreSQL credential staging returns only an opaque reference
+PASS PostgreSQL credential staging is immutable and idempotent
+PASS PostgreSQL credential files contain ciphertext only
+PASS PostgreSQL credential diagnostic string is redacted
+PASS PostgreSQL credential reference binds instance and staging actor
+PASS PostgreSQL credential reference binds instance and staging actor
+PASS PostgreSQL credential reference cannot be rebound to another password
+PASS PostgreSQL credential normalization policy is explicit
+PASS PostgreSQL credential removal is instance-scoped and idempotent
+PostgreSQL automation checks: 32
+PASS Docker null ports accepted for network none and refused for bridge.
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+Database registration, endpoint policies, deactivation and private observation admission checks passed.
+
+Windows 本机 Docker Desktop Linux Engine · 已缓存的官方镜像，--pull never --network none --rm
+& ./Tests/Deployment/WindowsDatabaseContainers.ps1
+脚本创建随机口令，查询容器内数据库版本，以测试身份调用生产守护进程观察、Docker 授权、清单和数据库投影，最后按本次返回的完整 ID 停止并核对清理。未将宿主目录挂载到数据库，未发布端口。
+首次 89a06815140f49de84c9921917a2d312 失败，两个版本就绪但 Docker catalog unavailable or incomplete。
+分源诊断 19f2bed20510469d8cb405efe0c70cb9 失败。
+Daemon running True
+docker.container Failed
+docker.image Succeeded
+docker.network Succeeded
+docker.volume Succeeded
+PASS no remaining fixtures 89a06815140f49de84c9921917a2d312
+PASS no remaining fixtures 19f2bed20510469d8cb405efe0c70cb9
+单独用无网络的 postgres 镜像运行 sleep，从 Docker Desktop 命名管道 GET /containers/json?all=1 只核对字段类型。Ports 为 null。仅在 HostConfig.NetworkMode=none 时接受。修复后脚本退出 0。
+PASS rk-pg-35da1ffb64624b80862e161077f93956 postgres:18-bookworm SQL version 18.6 (Debian 18.6-1.pgdg12+2)
+PASS rk-my-35da1ffb64624b80862e161077f93956 mysql:8.4 SQL version 8.4.13
+PASS PostgreSql live Docker Desktop candidate rk-pg-35da1ffb64624b80862e161077f93956, running, no credentials, connection, catalog or maintenance rights.
+PASS MySql live Docker Desktop candidate rk-my-35da1ffb64624b80862e161077f93956, running, no credentials, connection, catalog or maintenance rights.
+PASS no remaining fixtures 35da1ffb64624b80862e161077f93956
+
+LinuxUser · Ubuntu 24.04 临时容器，非独立系统安装
+& ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1023 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-db-linux-1023
+本次变更涉及 Core 端点和原生发现，选择整包。使用本机 rk-stateless-local:1012-agent，--rm --init --network none --tmpfs /var/tmp:rw,exec,nosuid,nodev,mode=1777,size=2600m。独立随机 machine-id。ZIP 挂载为 /candidate.zip，Tests/Deployment 三个脚本以 LF 只读挂载至 /tests。临时用户 UID/GID 1654，清空附加组。仅在 Ready for private PAM input 后通过 stdin 输入隔离随机口令。
+bash /tests/linux_user_stateless_acceptance.sh /candidate.zip 9b162d90daaecb01479bd0387fd46b543bda11bc88e4732daabcee315341b0c7 true --authenticated
+1022 首次空清单断言失败。诊断复测显示 SQL inventory mysql 1 ['unavailable']，无维护或凭据。镜像中 /etc/mysql、/usr/bin/systemctl、/usr/lib/systemd/system/mysql.service、/etc/systemd/system/mysql.service 和 /usr/sbin/mysqld 均不存在。1023 明确断言 partial 和 database.unitDiscoveryUnavailable，退出 0。以下为去重摘录。1024 的 Docker 来源不在上述 Linux 包内。
+SQL inventory postgresql 0 []
+SQL inventory mysql 0 []
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS Terminal PTY disconnect, reattach, output replay, resize, input and close
+PASS Explorer list and bytes, text and byte editor writes and stale HTTP 409
+PASS Explorer directory, copy, rename, move and deletion preserve source
+PASS TaskManager refuses stale identity then terminates own confirmed test process
+PASS Guardian closed workload failure and recovery recorded while Core was offline
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS installed SignalR repeat subscription, one committed acknowledgement, no stale replay notification 2afb13ce-9c60-4b08-bb94-128061f8b6a2 2
+PASS PAM unversioned action rejected, acknowledgement, stale replay 409 and source recovery 3
+PASS both Compose paths preserved hidden sources and dangling ledgers before shutdown
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS user uninstall receipt uplan-4a8624b4f8fa491c83d6f93cae6337f1 retain guardian true 5
+PASS FRPC recovery file survived retain and reinstall and blocked user purge before shutdown
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS user uninstall receipt uplan-c5f74b3b965040dcb003a86628ea9a6c delete guardian true 6
+PASS fresh alert ledger after purge
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start
+PASS installed Git tag, native ref, uncached console and rejection of legacy registration and ID
+PASS second login observes the native tag without inheriting command history
+PASS former controller retained both SQL discoveries without credential authority
+PASS Registry blocked old controller, current revision committed and visible through both settings paths
+PASS previous controller retained three browser reads and lost twelve management actions
+PASS revoked session denied on two SQL discoveries, four managed queries and two credential routes
+
+SHA-256
+82ecfab8698b5e436e196709c0bfdb316685588a675ef8389db8e63c46845e8d  artifacts/stateless-db-linux-1022/RelaxKonOS-0.3.0-dev.stateless1022-linux-x64-server.zip
+9b162d90daaecb01479bd0387fd46b543bda11bc88e4732daabcee315341b0c7  artifacts/stateless-db-linux-1023/RelaxKonOS-0.3.0-dev.stateless1023-linux-x64-server.zip
+6ac5523ea2ceeff435dc623903e0095f0ddc7511eee4067cb014a96806f3b591  artifacts/isolated-user-tests-1023/linux_purge_sqlite_probe.py
+9bdeeb814e7c5270f7e030e7da1f9d3d792bbeeed91ac4d7a05f7369a3e294de  artifacts/isolated-user-tests-1023/linux_user_authenticated.py
+c7b39c47114055686788994cc1eee1697e33e21dd8b81bff9222c0aadbca3211  artifacts/isolated-user-tests-1023/linux_user_stateless_acceptance.sh
+3d97a3fb1ec22570910dfd5442d1a4abb89cb140fd804da93c70f9783ab46c00  Tests/Deployment/WindowsDatabaseContainers.ps1
+98e58190f76d63505230c5c6877dccf8940bd5e6c7f75e92065a41a1947bc990  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll

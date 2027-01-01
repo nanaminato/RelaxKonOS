@@ -11,8 +11,9 @@ public sealed class PostgreSqlCredentialStore(IHostEnvironment environment, IDat
         Path.Combine(environment.ContentRootPath, "data", "database-secrets"),
         protection.CreateProtector("RelaxKonOS.Database.Credentials.v1"));
 
-    public PostgreSqlCredentialReference Stage(PostgreSqlCredentialRequest request, string actor) =>
-        _store.Stage(request, InstallationOperationStore.Reference(actor));
+    public Task<PostgreSqlCredentialReference> StageAsync(PostgreSqlCredentialRequest request, string actor,
+        Func<Task<bool>> current, CancellationToken ct) =>
+        _store.StageAsync(request, InstallationOperationStore.Reference(actor), current, ct);
 
     public string Read(Guid reference, Guid instance, string? actor = null) =>
         _store.Read(reference, instance, actor is null ? null : InstallationOperationStore.Reference(actor));

@@ -40,30 +40,39 @@ internal static class DatabaseObservationEndpoints
                 if (http.Request.Query.Count != 0 || post && !http.Request.HasJsonContentType()) return Results.BadRequest();
                 var engine = ParseEngine(http.Request.RouteValues["engine"] as string);
                 if (engine == null) return Results.BadRequest();
+                var actor = http.User;
                 var hosts = supervised ? http.RequestServices.GetRequiredService<ModuleHostSupervisor>() : null;
                 using var lease = hosts?.AcquireConnection(Startup.ServerModules.DatabaseId, trustedProvider: true);
                 if (supervised && lease == null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
                 bool CurrentModule()
                 {
+                    if (!ReferenceEquals(actor, http.User)) return false;
                     if (hosts == null) return true;
                     using var active = hosts.AcquireConnection(Startup.ServerModules.DatabaseId, trustedProvider: true);
                     return active != null && active.GenerationId == lease!.GenerationId &&
-                        !lease.Stopping.IsCancellationRequested && hosts.CanAccessDatabaseObservation(http.User);
+                        !lease.Stopping.IsCancellationRequested && hosts.CanAccessDatabaseObservation(actor);
                 }
                 if (!CurrentModule()) return Results.Forbid();
                 var policy = ObservationPolicy.Databases;
-                var scope = await scopes.CreateAsync(http.User, policy, ct);
+                var scope = await scopes.CreateAsync(actor, policy, ct);
                 if (scope?.SessionId == null) return Results.Forbid();
-                async Task<bool> Manage() => (await authorization.AuthorizeAsync(http.User, null, "DatabasesManage")).Succeeded;
+                async Task<bool> Manage() => (await authorization.AuthorizeAsync(actor, null, "DatabasesManage")).Succeeded;
                 var manage = await Manage();
-                async Task<bool> Current(CancellationToken _) =>
-                    await scopes.CreateAsync(http.User, policy, ct) == scope && await Manage() == manage && CurrentModule();
+                if (!CurrentModule()) return Results.Forbid();
+                ObservationScope? dockerScope = null;
+                async Task<bool> Current(CancellationToken token) =>
+                    !token.IsCancellationRequested && ReferenceEquals(actor, http.User) &&
+                    (dockerScope == null || await scopes.CreateAsync(actor, ObservationPolicy.Docker, token) == dockerScope) &&
+                    await scopes.CreateAsync(actor, policy, token) == scope && await Manage() == manage && CurrentModule();
                 try
                 {
                     object? result;
                     if (path == DatabaseObservationRoutes.Instances)
                     {
-                        result = await observer.ObserveInstancesAsync(scope, engine.Value, manage, Current, ct, lease?.GenerationId);
+                        var docker = http.RequestServices.GetService<DatabaseContainerDiscovery>();
+                        dockerScope = docker == null ? null : await scopes.CreateAsync(actor, ObservationPolicy.Docker, ct);
+                        result = await observer.ObserveInstancesAsync(scope, engine.Value, manage, Current, ct, lease?.GenerationId,
+                            dockerScope == null ? null : token => docker!.ReadAsync(engine.Value, dockerScope, Current, token));
                     }
                     else if (path == DatabaseObservationRoutes.TestConnection)
                     {

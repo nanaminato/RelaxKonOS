@@ -70,7 +70,7 @@ internal static class MySqlProductSmoke
                     var result = await Submit(InstallationOperationKind.Configure, new(true, action, current.Revision, Account: target), InstallationServiceId.MySqlAccounts);
                     Check(result.State == InstallationOperationState.Succeeded, "managed witness setup " + action + ": " + result.ProblemCode);
                 }
-                credentials.Stage(new(reference, instance, password), "fixture");
+                await credentials.StageAsync(new(reference, instance, password), "fixture", () => Task.FromResult(true), default);
                 await Account(MySqlAction.CreateDatabase, new(instance, database));
                 await Account(MySqlAction.CreateAccount, new(instance, database, "reader", "localhost", MySqlGrant.ReadOnly, reference));
                 Check((await Sql(plan.SocketDirectory, "root", null, $"CREATE TABLE {database}.witness(id INT) ENGINE=InnoDB; INSERT INTO {database}.witness VALUES (84);")).Code == 0,
@@ -149,7 +149,7 @@ internal static class MySqlProductSmoke
                         RelaxKonOS.Protocol.Certificates.CertificateKeyAlgorithm.Rsa2048,
                         null, input.CertificatePem, input.PrivateKeyPem, DateTimeOffset.UtcNow), default);
                     var owned = initial.Accounts!.Single(x => x.User == policy.User && x.Host == "localhost");
-                    credentials.Stage(new(owned.CredentialReference, instance, input.Password), "fixture");
+                    await credentials.StageAsync(new(owned.CredentialReference, instance, input.Password), "fixture", () => Task.FromResult(true), default);
                 }
                 if (mode == "--remote-resume") policy = initial.PendingRemote?.Policy;
                 var resume = mode == "--remote-resume" ? initial.PendingOperationId : null;
@@ -249,7 +249,7 @@ internal static class MySqlProductSmoke
                     if (password is not null)
                     {
                         reference = Guid.NewGuid();
-                        credentials.Stage(new(reference.Value, instance, password), "fixture");
+                        await credentials.StageAsync(new(reference.Value, instance, password), "fixture", () => Task.FromResult(true), default);
                     }
                     var before = await service.ReadAsync(default);
                     return await Submit(InstallationOperationKind.Configure,

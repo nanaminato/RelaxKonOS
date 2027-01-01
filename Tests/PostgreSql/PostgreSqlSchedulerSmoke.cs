@@ -72,7 +72,7 @@ internal static class PostgreSqlSchedulerSmoke
         var credentials = new PostgreSqlCredentialStore(environment, new EphemeralDataProtectionProvider());
         const string password = "Disposable-Acceptance-Password!";
         foreach (var cluster in new[] { primary, secondary })
-            credentials.Stage(new(cluster.Accounts!.Single().CredentialReference, cluster.InstanceId!.Value, password), "fixture");
+            await credentials.StageAsync(new(cluster.Accounts!.Single().CredentialReference, cluster.InstanceId!.Value, password), "fixture", () => Task.FromResult(true), default);
 
         var service = new PostgreSqlMaintenanceInstallationService(transport, component, credentials);
         var coordinator = new InstallationCoordinator(new(environment), [service], new Lifetime());

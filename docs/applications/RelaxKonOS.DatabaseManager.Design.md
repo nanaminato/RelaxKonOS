@@ -37,7 +37,7 @@ flowchart LR
     end
 
     UI -- "SDK / HTTP" --> Core
-    Core -- "RuntimeRead 转发" --> ModHost
+    Core -- "DatabasesRead 与 RuntimeRead 转发" --> ModHost
     ModHost -- "私有回环代理" --> Core
     Core --> InProc
     InProc -- "受控 IPC (瞬时凭据)" --> Helper
@@ -82,6 +82,12 @@ set -C
 ## 原生实例与维护资格
 
 工作区控制权交接后，原登录仍可按读权限观察原生实例和查看本人任务。PostgreSQL 和 MySQL 的凭据暂存要求当前数据库管理权限，安装协调器的变更操作还须通过实时工作区控制权与服务安装权限检查。
+
+两种引擎在查询受管实例后、取得凭据存储锁后、加密刷盘并发布前，以及返回引用前复核当前主体、控制权、账号管理提权和受监督模块准入。目标须为同一已安装实例，无待处理操作，PostgreSQL 还要求受管且未删除数据或卸除软件。拒绝发布时清理本次临时文件。相同引用仅允许原主体、原实例、相同内容重放。此前已完成发布的不可变引用不会因响应丢失而删除。
+
+受管状态及 PostgreSQL 维护和迁移计划仍服务安装协调器与客户端，读取同时要求 `DatabasesRead` 和 `RuntimeRead`。Core 在查询后复核，受监督路径还会复核私有请求上下文、会话和提供方代次，收到完整模块响应后才决定是否转发。原生实例观察不依赖安装记录。
+
+Linux 探测不到 systemd 且缺乏 MySQL 本地配置和单元文件时，不生成默认实例，使用 `database.unitDiscoveryUnavailable` 表示部分观察。Docker 管理模块启用且当前会话有 Docker 读取权时，实例清单也读取所选本机引擎。仅将 Docker Hub 官方 postgres 和 mysql 镜像名作为容器候选线索，容器运行态不代表 SQL 就绪。缺少运行中守护进程的证据或引擎清单不完整时报告来源不可用。复核引擎身份和进程修订后，仅展示容器名称与状态。候选不继承授权配置，不提供连接、对象访问、备份或宿主维护能力。测试证据见[数据库授权和容器观察](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-observation-1024)。
 
 实例响应必须带 `credentialRef`。仅在连接测试可用时返回当前范围和实例修订绑定的不透明引用，其他情况为 null。桌面测试按钮只使用选中行的引用。Server 在测试连接和读取对象时重新发现实例并复核引用，切换账号、会话、工作区、模块代次或配置后须重新观察和测试。
 

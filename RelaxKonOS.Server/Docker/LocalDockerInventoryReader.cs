@@ -414,7 +414,12 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                 _ => throw Invalid()
             }, Text(m, "Destination"), rw.GetBoolean());
         }).ToArray();
-        var ports = Array(Field(row, "Ports")).Select(port =>
+        // Docker Desktop reports null for the port list of a network-disabled container.
+        // No other network mode can infer an empty binding set from a missing observation.
+        var bindings = Field(row, "Ports");
+        IEnumerable<JsonElement> portRows = bindings.ValueKind == JsonValueKind.Null &&
+            Text(Field(row, "HostConfig"), "NetworkMode") == "none" ? [] : Array(bindings);
+        var ports = portRows.Select(port =>
         {
             var target = Field(port, "PrivatePort");
             if (target.ValueKind != JsonValueKind.Number || !target.TryGetInt32(out var number)) throw Invalid();

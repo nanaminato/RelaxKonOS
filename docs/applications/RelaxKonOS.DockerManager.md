@@ -4,6 +4,8 @@
 
 ## 原生清单与 Compose 评审
 
+Docker Desktop 在网络禁用时可能返回 `Ports: null`。只在 `HostConfig.NetworkMode` 明确为 `none` 时按无端口处理。端口字段缺失或其他网络模式返回空值时，清单仍不完整。数据库管理器只使用获得 Docker 读取授权后的完整本机清单，按镜像来源提示容器候选。参见[断网实测与负例](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-observation-1024)。
+
 参与协作的任一 Core 进程有 Git 构建或取消清理未退出时，评审后的引擎变更和 Compose 发布在创建回执前返回 HTTP 409 `docker.engine_busy`，项目、应用和模板任务在排队前返回已有的操作冲突，目录安装还会在创建应用定义前检查。更新纯偏好可继续，撤销已应用的引擎代理仍需互斥。读取、评审和重取已有回执不占用写入名额。冲突解除后可用原请求重试，服务端仍会复核授权、时效和现场。
 
 项目任务从排队前一直持有执行权到异步执行作用域释放，后续只读轮询不阻塞 Git。同一 Core 中的多个 Docker 写入共享执行权，仍受项目和资源约束。最后一个写入退出前，其他 Core 的新写入均返回冲突。该限制也适用于指向不同套接字的 Core，因为路径不能证明引擎不同。Windows 用全局命名互斥体。Linux 要求同时取得网络命名空间内的抽象 Unix 套接字和共享的 `/dev/shm` 目录锁。两个 Core 只要处于同一网络命名空间，或能看到同一个 `/dev/shm`，就会互相排斥。网络和共享内存挂载都隔离时，不能据此保证互斥。Linux 的 [Git 构建和镜像清理命令](RelaxKonOS.GitClient.md)在 Core 异常退出后仍可通过共享的 `.native` 目录锁阻止新写入，直到持锁描述符关闭。外部 CLI 不参与，进程退出释放执行权也不证明原生命令已完成。[应用保留卷的独立移除](RelaxKonOS.ApplicationDeployment.Design.md#7-发布事务)同样参与互斥，并校验容器列表、详情和卷清单。

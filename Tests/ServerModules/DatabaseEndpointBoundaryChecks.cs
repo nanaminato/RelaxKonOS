@@ -75,8 +75,8 @@ internal static class DatabaseEndpointBoundaryChecks
         Check(PostgreSqlRoutes.MaintenancePlan, "GET", RuntimeCatalogEndpoints.ReadPolicy);
         Check(PostgreSqlRoutes.MigrationPlan, "GET", RuntimeCatalogEndpoints.ReadPolicy);
         Check(MySqlRoutes.State, "GET", RuntimeCatalogEndpoints.ReadPolicy);
-        Check(PostgreSqlRoutes.Credentials, "POST", null);
-        Check(MySqlRoutes.Credentials, "POST", null);
+        Check(PostgreSqlRoutes.Credentials, "POST", "DatabasesManage");
+        Check(MySqlRoutes.Credentials, "POST", "DatabasesManage");
         Check(DatabaseObservationRoutes.Instances, "GET", "DatabasesRead");
         Check(DatabaseObservationRoutes.TestConnection, "POST", "DatabasesRead");
         Check(DatabaseObservationRoutes.Objects, "POST", "DatabasesRead");
@@ -135,7 +135,11 @@ internal static class DatabaseEndpointBoundaryChecks
                 || packagedRoutes.Values.Count(endpoint => endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy
                     == RuntimeCatalogEndpoints.ReadPolicy) != 4
                 || packagedRoutes.Values.Count(endpoint => endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy
-                    == "DatabasesRead") != 3)
+                    == "DatabasesRead") != 3
+                || packagedRoutes.Values.Count(endpoint => endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()
+                    .Any(data => data.Policy == "DatabasesRead")) != 7
+                || packagedRoutes.Values.Count(endpoint => endpoint.Metadata.GetMetadata<IAuthorizeData>()?.Policy
+                    == "DatabasesManage") != 2)
                 throw new InvalidOperationException("The packaged database must keep its four catalog reads, three native observations and two credential routes.");
         }
 
@@ -245,7 +249,9 @@ internal static class DatabaseEndpointBoundaryChecks
             if (!endpoints.TryGetValue(route, out var endpoint)
                 || endpoint.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Single() != method
                 || endpoint.Metadata.GetMetadata<IAuthorizeData>() is not { } authorization
-                || authorization.Policy != policy)
+                || authorization.Policy != policy
+                || policy == RuntimeCatalogEndpoints.ReadPolicy &&
+                    !endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data => data.Policy == "DatabasesRead"))
                 throw new InvalidOperationException($"The database route {method} {route} did not retain its authorization metadata.");
         }
     }

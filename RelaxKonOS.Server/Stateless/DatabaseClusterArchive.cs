@@ -142,7 +142,7 @@ internal sealed class DatabaseClusterArchive(DatabaseClusterLayout layout, strin
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("linux")]
-    internal void Restore(string root, Stream input)
+    internal void Restore(string root, Stream input, RestoredClusterTree tree)
     {
         long remaining = MaxBytes;
         string previous = "";
@@ -165,7 +165,9 @@ internal sealed class DatabaseClusterArchive(DatabaseClusterLayout layout, strin
             if (part.Length == -1)
             {
                 if (part.Data.Length != 0) throw new InvalidDataException();
+                if (Path.Exists(path)) throw new InvalidDataException();
                 Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                tree.AddDirectory(path);
                 continue;
             }
             long length = part.Length;
@@ -175,12 +177,14 @@ internal sealed class DatabaseClusterArchive(DatabaseClusterLayout layout, strin
                 Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
                 UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
             });
+            using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             while (true)
             {
                 try
                 {
                     if (part.Path != name || part.Length != length || part.Offset != file.Position ||
                         part.Data.Length != Math.Min(Chunk, length - file.Position)) throw new InvalidDataException();
+                    digest.AppendData(part.Data);
                     file.Write(part.Data);
                 }
                 finally { CryptographicOperations.ZeroMemory(part.Data); }
@@ -188,6 +192,7 @@ internal sealed class DatabaseClusterArchive(DatabaseClusterLayout layout, strin
                 part = Read(input);
             }
             file.Flush(flushToDisk: true);
+            tree.AddFile(path, file.SafeFileHandle, length, digest.GetHashAndReset());
         }
     }
 }

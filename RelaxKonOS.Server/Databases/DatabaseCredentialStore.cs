@@ -11,14 +11,24 @@ namespace RelaxKonOS.Server.Databases;
 /// Neither ordinary state nor operation/audit ledgers contain passwords. There is no reveal HTTP endpoint.</summary>
 internal sealed class DatabaseCredentialStore(string root, IDataProtector protector)
 {
-    private readonly object _gate = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
     private sealed record Entry(Guid Reference, Guid Instance, string Actor, string ProtectedValue);
-    public PostgreSqlCredentialReference Stage(PostgreSqlCredentialRequest request, string actorReference)
+    public async Task<PostgreSqlCredentialReference> StageAsync(PostgreSqlCredentialRequest request, string actorReference,
+        Func<Task<bool>> current, CancellationToken ct)
     {
         if (request.Reference == Guid.Empty || request.InstanceId == Guid.Empty || !PostgreSqlAccountValidation.Password(request.Password))
             throw new InstallationException("database.credential_invalid", 400);
-        lock (_gate)
+        async Task CheckAsync()
         {
+            ct.ThrowIfCancellationRequested();
+            if (!await current()) throw new UnauthorizedAccessException();
+            ct.ThrowIfCancellationRequested();
+        }
+
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await CheckAsync();
             var path = PathFor(request.Reference);
             Directory.CreateDirectory(root);
             if (OperatingSystem.IsLinux()) File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -28,22 +38,39 @@ internal sealed class DatabaseCredentialStore(string root, IDataProtector protec
                 if (old.Instance != request.InstanceId || old.Actor != actorReference
                     || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(protector.Unprotect(old.ProtectedValue)), System.Text.Encoding.UTF8.GetBytes(request.Password)))
                     throw new InstallationException("database.credential_conflict");
+                await CheckAsync();
                 return new PostgreSqlCredentialReference(request.Reference);
             }
             var entry = new Entry(request.Reference, request.InstanceId, actorReference, protector.Protect(request.Password));
             var temp = path + "." + Guid.NewGuid().ToString("N");
-            using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            var unpublished = false;
+            try
             {
-                if (OperatingSystem.IsLinux()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                JsonSerializer.Serialize(stream, entry); stream.Flush(true);
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    unpublished = true;
+                    if (OperatingSystem.IsLinux()) File.SetUnixFileMode(temp, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                    JsonSerializer.Serialize(stream, entry);
+                    stream.Flush(true);
+                }
+                // Protection and fsync can outlive the controller or provider generation.
+                await CheckAsync();
+                File.Move(temp, PathFor(request.Reference));
+                unpublished = false;
+                return new PostgreSqlCredentialReference(request.Reference);
             }
-            File.Move(temp, path);
-            return new PostgreSqlCredentialReference(request.Reference);
+            finally
+            {
+                if (unpublished) File.Delete(temp);
+            }
         }
+        finally { _gate.Release(); }
     }
+
     public string Read(Guid reference, Guid instance, string? actorReference = null)
     {
-        lock (_gate)
+        _gate.Wait();
+        try
         {
             try
             {
@@ -55,10 +82,12 @@ internal sealed class DatabaseCredentialStore(string root, IDataProtector protec
             catch (Exception ex) when (ex is IOException or CryptographicException or JsonException)
             { throw new InstallationException("database.credential_unavailable"); }
         }
+        finally { _gate.Release(); }
     }
     public void DeleteInstance(Guid instance)
     {
-        lock(_gate)
+        _gate.Wait();
+        try
         {
             if(!Directory.Exists(root))return;
             foreach(var file in Directory.EnumerateFiles(root,"*.json"))
@@ -67,6 +96,7 @@ internal sealed class DatabaseCredentialStore(string root, IDataProtector protec
                 if(ReadEntry(reference).Instance==instance)File.Delete(PathFor(reference));
             }
         }
+        finally { _gate.Release(); }
     }
     private string PathFor(Guid reference)
     {

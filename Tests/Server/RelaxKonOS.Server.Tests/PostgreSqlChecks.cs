@@ -92,8 +92,8 @@ internal static class PostgreSqlChecks
                 "the host opens existing credential files with the same protection keys");
             Check(typeof(DatabaseCredentialStore).Assembly == typeof(PostgreSqlCredentialStore).Assembly,
                 "encrypted credential storage belongs to the host that owns its keys");
-            Check(credentials.Stage(secretRequest, "actor").Reference == secretRequest.Reference, "credential staging returns only an opaque reference");
-            Check(credentials.Stage(secretRequest, "actor").Reference == secretRequest.Reference, "credential staging is immutable and idempotent");
+            Check((await credentials.StageAsync(secretRequest, "actor", () => Task.FromResult(true), default)).Reference == secretRequest.Reference, "credential staging returns only an opaque reference");
+            Check((await credentials.StageAsync(secretRequest, "actor", () => Task.FromResult(true), default)).Reference == secretRequest.Reference, "credential staging is immutable and idempotent");
             Check(new PostgreSqlCredentialStore(environment, protection).Read(secretRequest.Reference, secretRequest.InstanceId, "actor") == secretRequest.Password,
                 "protected candidate survives secret-store reopening");
             Check(!Directory.GetFiles(Path.Combine(root, "data", "database-secrets")).Any(file => File.ReadAllText(file).Contains(secretRequest.Password)), "credential files contain ciphertext only");
@@ -103,7 +103,7 @@ internal static class PostgreSqlChecks
                 var refused = false; try { credentials.Read(secretRequest.Reference, mismatch.Item1, mismatch.Item2); } catch (InstallationException) { refused = true; }
                 Check(refused, "credential reference binds instance and staging actor");
             }
-            var conflict = false; try { credentials.Stage(secretRequest with { Password = "Different-Fixture-Secret-30!" }, "actor"); } catch (InstallationException) { conflict = true; }
+            var conflict = false; try { await credentials.StageAsync(secretRequest with { Password = "Different-Fixture-Secret-30!" }, "actor", () => Task.FromResult(true), default); } catch (InstallationException) { conflict = true; }
             Check(conflict, "credential reference cannot be rebound to another password");
             var accountService = new PostgreSqlAccountsInstallationService(transport, adapter, credentials);
             var accountRequest = new PostgreSqlInstallationRequest(true, AccountCommand: new(PostgreSqlAccountAction.CreateAccount,
@@ -209,8 +209,8 @@ internal static class PostgreSqlChecks
             }
             transport.Reply=originalReply;
             var deletionReference=Guid.NewGuid();var unrelatedReference=Guid.NewGuid();var unrelatedInstance=Guid.NewGuid();
-            credentials.Stage(new(deletionReference,state.InstanceId.Value,"Fixture-Delete-Password!"),"actor");
-            credentials.Stage(new(unrelatedReference,unrelatedInstance,"Fixture-Other-Password!"),"actor");
+            await credentials.StageAsync(new(deletionReference,state.InstanceId.Value,"Fixture-Delete-Password!"),"actor", () => Task.FromResult(true), default);
+            await credentials.StageAsync(new(unrelatedReference,unrelatedInstance,"Fixture-Other-Password!"),"actor", () => Task.FromResult(true), default);
             credentials.DeleteInstance(state.InstanceId.Value);credentials.DeleteInstance(state.InstanceId.Value);
             var deleted=false;try{credentials.Read(deletionReference,state.InstanceId.Value);}catch(InstallationException){deleted=true;}
             Check(deleted&&credentials.Read(unrelatedReference,unrelatedInstance)=="Fixture-Other-Password!","credential removal is instance-scoped and idempotent");
@@ -220,7 +220,7 @@ internal static class PostgreSqlChecks
             catch(InstallationException ex){preflightFailed=ex.ProblemCode=="database.backup_identity_changed";}
             Check(preflightFailed,"maintenance preflight rejection does not invent a pending native transaction");
             transport.Reply=originalReply;
-            var staleSecret=Guid.NewGuid();credentials.Stage(new(staleSecret,state.InstanceId.Value,"Fixture-Tombstone-Secret!"),"actor");
+            var staleSecret=Guid.NewGuid();await credentials.StageAsync(new(staleSecret,state.InstanceId.Value,"Fixture-Tombstone-Secret!"),"actor", () => Task.FromResult(true), default);
             var reinstallDispatched=false;var cleanedBeforeReinstall=false;
             transport.Reply=r=>
             {

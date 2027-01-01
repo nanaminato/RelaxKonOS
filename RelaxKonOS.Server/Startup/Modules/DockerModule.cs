@@ -37,6 +37,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
     {
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddScoped(DockerEndpointReader.Local);
+        builder.Services.AddScoped(Databases.DatabaseContainerDiscovery.Local);
         builder.Services.AddSingleton<ComposeDeploymentJournal>();
         builder.Services.AddSingleton<DockerChangeJournal<DockerEngineChange, DockerEngineSnapshot>>();
         builder.Services.AddSingleton<DockerChangeJournal<DockerImageRemoval, ImageSnapshot>>();

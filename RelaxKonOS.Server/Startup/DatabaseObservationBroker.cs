@@ -69,14 +69,19 @@ internal static class DatabaseObservationBroker
         var hosts = services.GetRequiredService<ModuleHostSupervisor>();
         using var caller = hosts.AcquireAuthenticated(http.Request.Headers[ModuleHostProtocol.ServiceTokenHeader].ToString(),
                 DatabaseObservationProtocol.ModuleId);
-        if (caller is null || resolveUser(caller, http.Request.Headers[ModulePrivilegeProtocol.RequestContextHeader].ToString()) is not { } user
+        http.Response.Headers.CacheControl = "no-store";
+        var context = http.Request.Headers[ModulePrivilegeProtocol.RequestContextHeader].ToString();
+        if (caller is null || resolveUser(caller, context) is not { } user
             || !hosts.CanAccessDatabaseObservation(user))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         using var scope = services.CreateScope();
-        if (!scope.ServiceProvider.GetRequiredService<HostElevationSessionState>().IsSessionValid(user)
-            || !(await scope.ServiceProvider.GetRequiredService<IAuthorizationService>()
-                .AuthorizeAsync(user, RuntimeCatalogEndpoints.ReadPolicy)).Succeeded)
+        async Task<bool> Current() =>
+            await DatabaseEndpoints.CanReadAsync(scope.ServiceProvider.GetRequiredService<IAuthorizationService>(), user)
+            && !caller.Stopping.IsCancellationRequested && ReferenceEquals(resolveUser(caller, context), user)
+            && hosts.CanAccessDatabaseObservation(user)
+            && scope.ServiceProvider.GetRequiredService<HostElevationSessionState>().IsSessionValid(user);
+        if (!await Current())
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         var queries = services.GetService<TQueries>();
@@ -88,11 +93,13 @@ internal static class DatabaseObservationBroker
         {
             var result = await read(queries, stopping.Token);
             stopping.Token.ThrowIfCancellationRequested();
+            if (!await Current()) return Results.StatusCode(StatusCodes.Status403Forbidden);
             await http.Response.WriteAsJsonAsync(result, RelaxKonOsJsonOptions.Default, stopping.Token);
             return Results.Empty;
         }
         catch (ComponentLifecycleException error)
         {
+            if (!await Current()) return Results.StatusCode(StatusCodes.Status403Forbidden);
             return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?> { ["code"] = error.ProblemCode });
         }
         catch (InstallationException)

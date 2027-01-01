@@ -10,12 +10,11 @@ namespace RelaxKonOS.Server.Databases;
 
 // Production read-only host adapter for P3-06 Databases observation.
 // Combines Linux native discovery (or Windows service discovery), optional Helper maintenance
-// evidence, optional container candidates, and explicitly registered remote targets.
+// evidence and explicitly registered remote targets.
 // Never scans networks, never guesses ownership by port, and never resets host/DB accounts.
 internal sealed class HostDatabaseObservationSource(
     DatabaseProfiles profiles,
-    IDatabaseQueryHost? queryHost = null,
-    Func<DatabaseEngineKind, CancellationToken, Task<IReadOnlyList<DatabaseNativeCandidate>>>? containerCandidates = null)
+    IDatabaseQueryHost? queryHost = null)
     : IDatabaseObservationSource
 {
     public async Task<DatabaseDiscoveryResult> DiscoverAsync(ObservationScope scope, DatabaseEngineKind engine, CancellationToken ct)
@@ -42,23 +41,6 @@ internal sealed class HostDatabaseObservationSource(
         {
             status = ObservationSourceStatus.Unsupported;
             issues.Add(new(sourceId, "database.platformUnsupported", true));
-        }
-
-        if (containerCandidates != null)
-        {
-            try
-            {
-                var containers = await containerCandidates(engine, ct);
-                foreach (var c in containers)
-                {
-                    if (c.Engine == engine && c.Source == DatabaseInstanceSource.Container)
-                        candidates.Add(c with { MaintenanceEvidence = DatabaseMaintenanceEvidence.None });
-                }
-            }
-            catch (Exception e) when (e is IOException or System.TimeoutException or UnauthorizedAccessException)
-            {
-                issues.Add(new(sourceId, "database.containerSourceUnavailable", false));
-            }
         }
 
         profiles.Apply(scope, engine, candidates, issues, sourceId);

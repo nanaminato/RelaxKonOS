@@ -108,19 +108,25 @@ internal static class DatabaseClusterCommand
         if (Path.GetFullPath(path) != path || string.IsNullOrEmpty(Path.GetFileName(path)) || Path.Exists(path))
             throw new InvalidDataException();
         RequirePrivate(parent);
+        var guard = new PinnedDirectoryReader([parent]);
         var staging = Path.Combine(parent, layout.StagingPrefix + Guid.NewGuid().ToString("N"));
         if (mkdir(staging, (uint)Private) != 0) throw new IOException();
+        var identity = guard.IdentifyDirectory(staging);
         try
         {
             var data = Directory.CreateDirectory(Path.Combine(staging, "data"), Private).FullName;
             var settings = Directory.CreateDirectory(Path.Combine(staging, "source-settings"), Private).FullName;
-            archive.Restore(data, input);
+            var tree = new RestoredClusterTree(staging, data, settings);
+            archive.Restore(data, input, tree);
             layout.Verify(data, control, bin, tools);
             foreach (var name in layout.Settings)
             {
                 var source = Path.Combine(data, name);
-                if (File.Exists(source)) File.Move(source, Path.Combine(settings, name));
+                tree.Separate(source, Path.Combine(settings, name));
             }
+            tree.Verify();
+            RequirePrivate(parent);
+            if (guard.IdentifyDirectory(staging) != identity) throw new InvalidDataException();
             // Publish only after the final authenticated marker, EOF and offline engine checks.
             const int cwd = -100;
             const uint noReplace = 1;
@@ -128,7 +134,7 @@ internal static class DatabaseClusterCommand
         }
         catch
         {
-            Directory.Delete(staging, true);
+            if (guard.IdentifyDirectory(staging) == identity) Directory.Delete(staging, true);
             throw;
         }
     }

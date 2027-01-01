@@ -217,6 +217,36 @@ elif sys.argv[1] == "restore":
     corrupted = bytearray(packet)
     corrupted[second-18] ^= 1
     refuse("corrupt payload", corrupted)
+    # Hold back EOF so a local staging change happens after decryption and before publication.
+    def drift(reason, change):
+        with subprocess.Popen([server, "postgresql-cluster", "restore", *args, tools, destination],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                process.stdin.write(key + packet)
+                process.stdin.flush()
+                stage, = work.glob(".pg-recovery-*")
+                change(stage / "data" / "pg_hba.conf")
+                out, err = process.communicate(timeout=180)
+                assert process.returncode == 66 and not out and err.strip() == b"postgresql.cluster_refused"
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        assert not destination.exists() and not any(work.glob(".pg-recovery-*"))
+        print("PASS rejected post-decryption", reason, flush=True)
+
+    def change_bytes(path):
+        content = path.read_bytes()
+        path.write_bytes(bytes([content[0] ^ 1]) + content[1:])
+
+    def replace(path):
+        new = path.with_suffix(".replacement")
+        new.write_bytes(path.read_bytes())
+        new.replace(path)
+
+    drift("settings content drift", change_bytes)
+    drift("identical settings replacement", replace)
+    drift("settings permission change", lambda path: path.chmod(0o644))
+    drift("unexpected file", lambda path: (path.parent / "global" / "extra").write_bytes(b"fixture"))
     invoke("restore", destination, args, key + packet, 0)
     data = destination / "data"
     assert (destination / "source-settings/pg_hba.conf").is_file()

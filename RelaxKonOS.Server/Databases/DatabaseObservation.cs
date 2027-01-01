@@ -112,7 +112,8 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 
     internal async Task<Observation<DatabaseInstanceItem>> ObserveInstancesAsync(
         ObservationScope scope, DatabaseEngineKind engine, bool canMaintain,
-        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct, Guid? generation = null)
+        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct, Guid? generation = null,
+        Func<CancellationToken, Task<IReadOnlyList<DatabaseNativeCandidate>?>>? containers = null)
     {
         if (!Enum.IsDefined(engine) || !await permitted(ct)) throw new UnauthorizedAccessException();
         var key = ScopeKey(scope, engine, generation);
@@ -121,6 +122,20 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
             var discovery = await source.DiscoverAsync(scope, engine, ct);
             if (!await permitted(ct)) throw new UnauthorizedAccessException();
             var sourceId = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql" : "database.mysql";
+            // Merge only for inventory. A container cannot inherit a profile, login or maintenance lease.
+            if (containers != null)
+            {
+                var rows = await containers(ct);
+                if (!await permitted(ct)) throw new UnauthorizedAccessException();
+                if (rows == null)
+                    discovery = discovery with { Issues = [.. discovery.Issues, new(sourceId, "database.containerSourceUnavailable", true)] };
+                else if (rows.Count > 0)
+                    discovery = discovery with
+                    {
+                        Status = ObservationSourceStatus.Succeeded,
+                        Candidates = [.. discovery.Candidates, .. rows]
+                    };
+            }
             var items = new List<DatabaseInstanceItem>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var c in discovery.Candidates)

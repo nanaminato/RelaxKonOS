@@ -183,6 +183,11 @@ internal static class DockerInventoryWireChecks
             await context.Response.WriteAsync(path switch
             {
                 "/v1.47/info" when mode == "restart" && calls.Count > 1 => """{"ID":"engine-b"}""",
+                "/v1.47/containers/json?all=1" when mode is "none" or "bridge" => JsonSerializer.Serialize(new[] { new
+                {
+                    container.Id, container.Names, container.State, container.ImageID, container.Image, container.Status,
+                    container.Labels, container.Mounts, Ports = (object?)null, HostConfig = new { NetworkMode = mode }
+                } }),
                 "/v1.47/containers/json?all=1" when mode == "duplicates" => JsonSerializer.Serialize(new[] { container, container }),
                 "/v1.47/info" => mode == "duplicate" ? """{"ID":"hidden","ID":"engine-a"}""" : """{"ID":"engine-a"}""",
                 "/v1.47/containers/json?all=1" => JsonSerializer.Serialize(new[] { container }),
@@ -230,6 +235,10 @@ internal static class DockerInventoryWireChecks
             full.Items.Any(i => i.Value.Name == "a:1, b:1") && !JsonSerializer.Serialize(full).Contains("secret"),
             "Engine API request, label projection, volume identity or redaction failed");
         var expectedRequests = calls.ToArray();
+        TestAssert.Assert((await Read("none")).Summary.Outcome == ObservationOutcome.Complete &&
+            (await Read("bridge")).Summary.Outcome == ObservationOutcome.Partial,
+            "Only an explicitly disabled network can explain null port bindings");
+        Console.WriteLine("PASS Docker null ports accepted for network none and refused for bridge.");
         foreach (var scenario in new[] { "ok", "restart", "warnings", "duplicates", "disconnect" })
         {
             mode = scenario;

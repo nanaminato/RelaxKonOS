@@ -92,6 +92,7 @@ internal static class ObservationAuthorizationChecks
         await InstallationAuthorizationChecks.RunAsync();
         await DatabaseObservationChecks.RunAsync();
         await DatabaseHttpChecks.RunAsync(factory, principal);
+        await DatabaseCredentialAuthorizationChecks.RunAsync();
         await P3IntegrationChecks.RunAsync(factory, principal);
         await P4StatelessChecks.RunAsync();
         await SquidObservationHttpChecks.RunAsync(factory, principal);
@@ -232,7 +233,7 @@ internal static class ObservationAuthorizationChecks
         }
     }
 
-    private sealed class Resolver(Guid user) : IUserExecutionContextResolver
+    internal sealed class Resolver(Guid user) : IUserExecutionContextResolver
     {
         public UserExecutionContext Resolve(ClaimsPrincipal principal) =>
             new(user, new(default, "test", "test", "test"));

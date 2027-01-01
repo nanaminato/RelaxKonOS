@@ -106,17 +106,25 @@ internal static class LinuxDatabaseDiscovery
         var candidates = new List<DatabaseNativeCandidate>();
         var issues = new List<ObservationIssue>();
         var hasConfig = Directory.Exists("/etc/mysql");
-        async Task Add(string unit, bool includeUnknown)
+        void Unavailable()
+        {
+            if (!issues.Any(i => i.Code == "database.unitDiscoveryUnavailable"))
+                issues.Add(new(sourceId, "database.unitDiscoveryUnavailable", true));
+        }
+        async Task Add(string unit, bool hasLocalEvidence)
         {
             var state = await QuerySystemdStateAsync(unit, ct);
-            if (state == DatabaseServiceState.Unknown && !includeUnknown) return;
+            if (state == DatabaseServiceState.Unavailable) Unavailable();
+            // A missing service manager is not evidence that the default unit exists.
+            if (!hasLocalEvidence && state is DatabaseServiceState.Unknown or DatabaseServiceState.Unavailable) return;
             var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"mysql:{unit}:{hasConfig}:{state}")));
             candidates.Add(new(
                 DatabaseEngineKind.MySql, DatabaseInstanceSource.NativeService,
                 $"linux/mysql/{unit}", $"MySQL ({unit})", null, state,
                 DatabaseCredentialState.Missing, DatabaseMaintenanceEvidence.None, DatabaseBackupState.None, fingerprint));
         }
-        await Add("mysql.service", hasConfig);
+        await Add("mysql.service", hasConfig || File.Exists("/etc/systemd/system/mysql.service") ||
+            File.Exists("/usr/lib/systemd/system/mysql.service") || File.Exists("/lib/systemd/system/mysql.service"));
         try
         {
             // Discover the installed unit even when the Helper or its ledger is missing.
@@ -138,7 +146,7 @@ internal static class LinuxDatabaseDiscovery
         catch (DirectoryNotFoundException) { }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            issues.Add(new(sourceId, "database.unitDiscoveryUnavailable", true));
+            Unavailable();
         }
         return new(ObservationSourceStatus.Succeeded, candidates, issues);
     }
@@ -184,7 +192,12 @@ internal static class LinuxDatabaseDiscovery
             if (!load.Start()) return DatabaseServiceState.Unknown;
             var output = (await load.StandardOutput.ReadToEndAsync(timeout.Token)).Trim();
             await load.WaitForExitAsync(timeout.Token);
-            return output == "loaded" ? DatabaseServiceState.Stopped : DatabaseServiceState.Unknown;
+            return output switch
+            {
+                "loaded" when load.ExitCode == 0 => DatabaseServiceState.Stopped,
+                "not-found" => DatabaseServiceState.Unknown,
+                _ => DatabaseServiceState.Unavailable
+            };
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or OperationCanceledException)

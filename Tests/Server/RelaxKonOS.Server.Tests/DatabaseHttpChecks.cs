@@ -9,12 +9,62 @@ using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Server.Databases;
+using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Startup;
 
 internal static class DatabaseHttpChecks
 {
+    internal static async Task LiveContainersAsync(string postgres, string mysql)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(75));
+        var ct = timeout.Token;
+        var scope = new ObservationScope(Environment.MachineName, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), "databases", ObservationPolicy.Docker, null);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IDockerEngineService>(new DockerCliEngineService(new(), new DisabledDockerProxyResolver(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerCliEngineService>.Instance));
+        services.AddSingleton<IDockerEngineHostController>(sp => new DockerEngineHostController(null!,
+            sp.GetRequiredService<ILogger<DockerEngineHostController>>()));
+        services.AddSingleton<DockerEngineControlService>();
+        services.AddScoped(DockerEndpointReader.Local);
+        services.AddScoped(DatabaseContainerDiscovery.Local);
+        await using var root = services.BuildServiceProvider();
+        await using var serviceScope = root.CreateAsyncScope();
+        var discovery = serviceScope.ServiceProvider.GetRequiredService<DatabaseContainerDiscovery>();
+        var observer = new DatabaseObserver(new DatabaseObservationChecks());
+        foreach (var (engine, name) in new[] { (DatabaseEngineKind.PostgreSql, postgres), (DatabaseEngineKind.MySql, mysql) })
+        {
+            Task<bool> Active(CancellationToken token) => Task.FromResult(!token.IsCancellationRequested);
+            var result = await observer.ObserveInstancesAsync(scope with { Policy = ObservationPolicy.Databases },
+                engine, true, Active, ct, containers: token => discovery.ReadAsync(engine, scope, Active, token));
+            if (result.Summary.Outcome != ObservationOutcome.Complete)
+            {
+                var daemon = await serviceScope.ServiceProvider.GetRequiredService<DockerEngineControlService>().ObserveAsync(ct);
+                Console.WriteLine($"Daemon running {daemon?.Running}");
+                if (daemon?.Running == true)
+                {
+                    var grant = await serviceScope.ServiceProvider.GetRequiredService<DockerEndpointReader>().Authorize(scope, false, ct)
+                        ?? throw new Exception("Local Engine was not authorized");
+                    var inventory = await LocalDockerInventoryReader.ObserveAsync(grant, null, ct);
+                    foreach (var source in inventory.Resources.Summary.Sources)
+                        Console.WriteLine($"{source.SourceId} {source.Status}");
+                }
+                throw new Exception("Docker catalog unavailable or incomplete");
+            }
+            var item = result.Items.Single(row => row.DisplayName.TrimStart('/') == name);
+            if (item.ServiceState != DatabaseServiceState.Running || item.Source != DatabaseInstanceSource.Container ||
+                item.CredentialRef != null || item.Maintenance.Availability != ActionAvailability.Denied ||
+                item.TestConnection.Availability != ActionAvailability.Denied || item.ObserveObjects.Availability != ActionAvailability.Denied)
+                throw new Exception("Live container was not a read-only candidate");
+            Console.WriteLine($"PASS {engine} live Docker Desktop candidate {name}, running, no credentials, connection, catalog or maintenance rights.");
+        }
+    }
+
     internal static async Task RunAsync(ObservationScopeFactory scopes, ClaimsPrincipal principal)
     {
         var source = new DatabaseObservationChecks();
@@ -38,6 +88,25 @@ internal static class DatabaseHttpChecks
         builder.Services.AddSingleton(new ModuleHostSupervisor(builder.Environment, builder.Configuration,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ModuleHostSupervisor>.Instance, null!));
         builder.Services.AddSingleton(new DatabaseObserver(source));
+        var running = false;
+        var switched = false;
+        var replace = false;
+        var catalogs = 0;
+        var engineId = "fixture-engine";
+        builder.Services.AddSingleton(new DatabaseContainerDiscovery(
+            _ => Task.FromResult<DockerDaemonObservation?>(new(running, true, new string('A', 64))),
+            (scope, _) => Task.FromResult<DockerReadGrant?>(new(scope, scope.SessionId!.Value, "private-endpoint", switched ? "replaced" : engineId)),
+            (_, _) =>
+            {
+                catalogs++;
+                switched = replace;
+                return Task.FromResult<DockerResourceCatalog?>(new([
+                    new(new string('a', 64), "pg-test", "docker.io/library/postgres:18", "running", ""),
+                    new(new string('b', 64), "mysql-test", "mysql:8", "exited", ""),
+                    new(new string('c', 64), "unrelated", "local/mysql:8", "running", ""),
+                    new(new string('d', 64), "registry", "mysql:5000/other", "running", "")
+                ], [], [], []));
+            }));
         await using var app = builder.Build();
         app.UseAuthentication();
         app.Use((context, next) =>
@@ -90,6 +159,28 @@ internal static class DatabaseHttpChecks
         if (observerList.Items.Single().Maintenance.Availability != ActionAvailability.Denied ||
             controllerList.Items.Single().Maintenance.Availability != ActionAvailability.RequiresConfirmation)
             throw new Exception("Database HTTP role maintenance boundary mismatch");
+
+        if (catalogs != 0 || observerList.Summary.Outcome != ObservationOutcome.Partial)
+            throw new Exception("Stopped Engine was contacted or missing source was not marked");
+        running = true;
+        foreach (var engine in new[] { "postgresql", "mysql" })
+        {
+            var route = DatabaseObservationRoutes.Instances.Replace("{engine}", engine);
+            var body = await Send(route, HttpStatusCode.OK, "controller");
+            var list = JsonSerializer.Deserialize<Observation<DatabaseInstanceItem>>(body, RelaxKonOsJsonOptions.Default)!;
+            var candidate = list.Items.Single(row => row.Source == DatabaseInstanceSource.Container);
+            if (candidate.DisplayName != (engine == "mysql" ? "mysql-test" : "pg-test") || candidate.CredentialRef != null ||
+                candidate.Maintenance.Availability != ActionAvailability.Denied || candidate.TestConnection.Availability != ActionAvailability.Denied ||
+                candidate.ObserveObjects.Availability != ActionAvailability.Denied || body.Contains(engineId) ||
+                body.Contains("private-endpoint") || body.Contains(new string('a', 64)))
+                throw new Exception("Unexpected container disclosure or authority");
+            await Send(DatabaseObservationRoutes.TestConnection.Replace("{engine}", engine), HttpStatusCode.Conflict,
+                "controller", new TestDatabaseConnectionRequest(candidate.InstanceRef, Guid.NewGuid()));
+        }
+        replace = true;
+        await Send(pgRoute, HttpStatusCode.Forbidden);
+        replace = switched = false;
+        Console.WriteLine("PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.");
 
         var item = observerList.Items.Single();
         var cred = item.CredentialRef!.Value;

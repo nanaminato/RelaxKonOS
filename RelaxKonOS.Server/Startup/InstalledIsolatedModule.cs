@@ -32,7 +32,7 @@ internal sealed class InstalledIsolatedModule(InstalledModuleRecord record, stri
         _supervisor = endpoints.ServiceProvider.GetService<ModuleHostSupervisor>();
         if (_database is not null)
         {
-            endpoints.MapDatabaseCredentialEndpoints();
+            endpoints.MapDatabaseCredentialEndpoints(supervised: true);
             endpoints.MapDatabaseObservationRelay();
             endpoints.MapDatabaseObservation(supervised: true);
         }
