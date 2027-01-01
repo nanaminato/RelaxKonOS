@@ -294,7 +294,12 @@ internal static class LocalUninstallEvidenceChecks
         File.WriteAllText(scripts, "invalid");
         Check(await reader.ReadAsync(target, default) is { GuardianWorkloads: Finding.Present, GuardianScriptsBusy: Finding.Unknown });
         File.WriteAllText(scripts, """[{"state":"interrupted"}]""");
-        Check(await reader.ReadAsync(target, default) is { GuardianWorkloads: Finding.Present, GuardianScriptsBusy: Finding.Absent });
+        Check(await reader.ReadAsync(target, default) is { GuardianWorkloads: Finding.Present, GuardianScriptsBusy: Finding.Unknown });
+        using var proofFile = File.Open(Path.Combine(tasksRoot, "script-claims.key"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        var paired = await reader.ReadAsync(target, default);
+        Check(paired is { GuardianWorkloads: Finding.Present, GuardianScriptsBusy: Finding.Absent });
+        Check(paired.Resources.Any(r => r.Resource == ResourceKind.Credentials && r.Target.Logical == proofFile.Name));
+        Console.WriteLine("PASS Windows local preview reports missing script key as unknown and identifies the locked key by metadata.");
         File.Delete(scripts);
         File.Delete(workloads);
         Check((await reader.ReadAsync(target, default)).Payload == Finding.Present);

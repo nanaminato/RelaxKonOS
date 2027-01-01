@@ -1,0 +1,95 @@
+2027-01-01 +08:00 | 0682b41b0 plus working tree | Guardian closure checks
+Local Windows x64, unelevated. Existing WindowsUser installation and Helper present, WindowsSystem not installed. No system registration, existing profile or installed service changed.
+Windows private child, not SCM. Agent and test executables, SHA-256
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (19 warnings, 0 errors)
+a0f320931585122555d65922836887a61cb0d80e616bb8a8399221211a669504  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe
+b80a6c193600686a12dbd8cd64aa46b57396e8b8a510ec69ea8e591eaf01e7cd  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+a9ae1b3c7df994923f46360e37322f92674cd8c6b697a66dc958a44725400e98  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+b80a6c193600686a12dbd8cd64aa46b57396e8b8a510ec69ea8e591eaf01e7cd  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --guardian-read-only (exit 0, 82 checks)
+PASS GUARDIAN 27: Empty registered queues allow uninstall after the snapshot check
+PASS GUARDIAN 28: Admission before script snapshot blocks both uninstall selections
+PASS GUARDIAN 29: A forged settlement cannot bypass either uninstall selection
+PASS GUARDIAN 30: Settled claim can outlive the bounded result history
+PASS GUARDIAN 31: Independent script admission recorded
+PASS GUARDIAN 32: Same-boot Agent replacement cannot authorize removal or replay an interrupted script
+PASS GUARDIAN 33: Unverified process exit remains an uninstall blocker
+PASS GUARDIAN 34: Retirement during the admitting boot cannot authorize uninstall
+PASS GUARDIAN 35: Changed boot without proof rolls back script takeover and keeps both uninstall choices blocked
+PASS GUARDIAN 36: Simulated verified boot change retires interrupted scripts without freeing task IDs
+PASS GUARDIAN 37: Uninstall never regenerates a missing script closure key
+PASS GUARDIAN 38: A different queue key cannot confirm completed scripts
+PASS GUARDIAN 39: A settled proof cannot certify a different retired script
+PASS GUARDIAN 40: Invalid closure rolls back takeover without releasing the previous executor
+PASS GUARDIAN 41: Restoring the matching queue proofs permits both selections
+PASS GUARDIAN 42: Missing queue is never recreated by uninstall
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --guardian-agent-live RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe (exit 0)
+PASS Guardian missing claim ledger with empty history stayed missing and blocked keep/remove.
+PASS Guardian --check-uninstall keep/remove: empty 0/0, hard exit during script 66/66, empty history and same-boot Agent takeover 66/66.
+PASS: Guardian Agent 0.1.0 returned live status, workload and audit reads through Core IPC.
+PASS logs timeline: live Guardian HTTP query returned original and post-handoff process output via authenticated IPC
+PASS controller hard exit, stable PID and creation time, continuous output, idempotent start and verified delete.
+PASS Guardian script receipt across Agent replacement, reordered environment, owner and intent conflicts.
+PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.
+PASS missing script ledger blocks old and new submissions without replacing state or disabling workload reads.
+
+LinuxUser 1013 in offline Ubuntu 24.04 container, installed UID 1654. Same isolation, PAM stdin and test environment as linux-user-1012.txt (image b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f).
+No reuse of 1012 journals. This is a new format and requires a fresh installation.
+./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1013 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-guardian-linux-1013
+2c9e2b30a612fd349ab1db12ce24ad549c9bbc8da78eac3fbc49e602a9abc8d5  artifacts/stateless-guardian-linux-1013/RelaxKonOS-0.3.0-dev.stateless1013-linux-x64-server.zip
+c7b39c47114055686788994cc1eee1697e33e21dd8b81bff9222c0aadbca3211  Tests/Deployment/linux_user_stateless_acceptance.sh (LF)
+cb48075a2e57fa4b2b5f5e6cb490ebc4bf685b23cb821b959ce8606868cab880  Tests/Deployment/linux_user_authenticated.py (LF)
+6ac5523ea2ceeff435dc623903e0095f0ddc7511eee4067cb014a96806f3b591  Tests/Deployment/linux_purge_sqlite_probe.py (LF)
+bash Tests/Deployment/linux_user_stateless_acceptance.sh ZIP SHA256 true --authenticated (exit 0)
+Private test, no physical reboot. After script completion, keep checker returned 0, 66 with corrupted closure, 66 without key, 0 after restoring both.
+PASS Guardian owner export, tamper and overwrite rejection
+PASS Guardian production status, idempotent script, empty key and changed requests refused
+PASS Guardian retained its listener after peer disconnect and 64 overlapping reads
+PASS Guardian blocked hidden and changed live workload and unpublished script claim before stopping services
+PASS Guardian closed workload failure and recovery recorded while Core was offline
+PASS Core consumed both Guardian events and acknowledged the committed sequence
+PASS LinuxUser installed Guardian rejected corrupted closure and missing key, restored evidence accepted
+PASS script identity survived 201 real completions and bounded result eviction without another execution 29c74a51-928f-4e42-84d5-daf7819adfd3
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS Guardian exclusive lock, two pre-stop blockers, heartbeat and one-shot completion across Server outage, same worker after restart
+PASS LinuxUser controller SIGKILL, continuous PID and logs, redacted encrypted output, delete 2c16500981554f02a3c98ccc488c17d1 1 2 2464 562162
+PASS LinuxUser observer restart retained committed cursor and evicted claim ef87bb1abef84a1da9282689192eb536 191 2596 1 2 2
+PASS LinuxUser partial restore blocked five actions and both uninstall paths without transfer or launch 2 b711440b6a364c35bb3ef1b6f4acdbb1
+PASS two Guardian signals produced exactly one resolved alert after reconnect
+PASS single Guardian availability incident and confirmed recovery
+PASS Guardian alert projection retained after reinstall
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS detached independent user Agent and process group after platform purge 2c16500981554f02a3c98ccc488c17d1 4 cb5785ab7b1e4db4abad5c07e24444ec
+PASS detached LinuxUser retirement without Core, changed owner, secret mode, live PID, group proof and replay refused
+PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start
+PASS installed Git tag, native ref, uncached console and rejection of legacy registration and ID
+PASS second login observes the native tag without inheriting command history
+PASS Guardian logs, observer reads, takeover write denial and session revocation
+PASS same-device login grants only the new session control, peer logout revokes named reads
+
+Preview
+Initial impact check failed at line 160: retained credential lacked Guardian attribution. Fixed the evaluator. The local Windows fixture then expected idle at line 297 with no key. Assert unknown, then verify the pair under exclusive file lock.
+dotnet build Tests/Client/RelaxKonOS.ServerCenter.Tests --no-restore -v:q
+Tests/Client/RelaxKonOS.ServerCenter.Tests/bin/Debug/net10.0/RelaxKonOS.ServerCenter.Tests.exe --uninstall-preview-only (exit 0)
+ad4e18215ae7664a4c02bc516cb1472216159b850b776fbca2533c727bdf9634  Tests/Client/RelaxKonOS.ServerCenter.Tests/bin/Debug/net10.0/RelaxKonOS.ServerCenter.Tests.dll
+PASS: 128 decoupled uninstall combinations, invalid requests, platform order and independent UI selection.
+PASS: Target paths, database and backup, dependency timing, cleanup order and personal modes.
+PASS: Preview supersession, stale error, invalidation, cancellation, disposal and redaction.
+PASS: Remote preview initial state, refresh, option invalidation, two cancellations and target change.
+PASS: SSH preview requires existing trust, rejects changed key and credential, preserves target and trust files.
+PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.
+PASS Windows local preview detects orphan and pending receipt files without opening a locked pair.
+PASS Windows local preview reports missing script key as unknown and identifies the locked key by metadata.
+PASS: Local Windows metadata, locked database, Nginx, deployment, backup, tunnel and proxy storage, read-only snapshots, identity isolation and bounded state.
+PASS personal Windows SSH preview detected external Nginx journal and staging without reading contents.
+PASS Windows preview blocks isolated inbound, pending proxy and retained configuration without reading content.
+PASS Windows PowerShell preview detects orphan and pending receipt files without opening a locked pair.
+PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx, deployment, backup, tunnel and proxy storage, invalid actor, ID and duplicate locator.
+PASS: Source launcher and engine digests for four modes.
+Linux non-root offline container, read-only metadata fixture sources
+python3 -I -B Tests/Deployment/uninstall_preview_linux_checks.py (exit 0)
+...................................
+----------------------------------------------------------------------
+Ran 35 tests in 3.366s
+
+OK

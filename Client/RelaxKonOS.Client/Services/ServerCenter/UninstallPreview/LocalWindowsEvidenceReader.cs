@@ -216,8 +216,18 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         var configuration = Configuration();
         Finding GuardianWork(string file) => personal ? Finding.Absent : Observe("uninstall.service.unknown", () =>
         {
-            var path = Path.Combine(data, "guardian", file);
-            if (!FileAt(path)) return false;
+            var directory = Path.Combine(data, "guardian");
+            var path = Path.Combine(directory, file);
+            var snapshot = FileAt(path);
+            bool Idle()
+            {
+                if (file != "scripts.json") return false;
+                var journal = FileAt(Path.Combine(directory, "script-claims.db"));
+                var key = FileAt(Path.Combine(directory, "script-claims.key"));
+                if (journal != key || !journal && snapshot) throw new InvalidDataException();
+                return false;
+            }
+            if (!snapshot) return Idle();
             try
             {
                 var bytes = ReadBounded(path, ct);
@@ -231,7 +241,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                         return true;
             }
             catch (JsonException e) { throw new InvalidDataException("Invalid Guardian task state.", e); }
-            return false;
+            return Idle();
         });
         bool InvalidLedgerPath()
         {
@@ -371,6 +381,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         {
             Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\workload-events.db"), true);
             Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\script-claims.db"), true);
+            Resource(ResourceKind.Credentials, Path.Combine(data, @"guardian\script-claims.key"), true);
             Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"guardian\workload-runs.db"), true);
         }
         Resource(ResourceKind.Certificate, Path.Combine(data, @"server\certificates\bootstrap.pfx"), true);

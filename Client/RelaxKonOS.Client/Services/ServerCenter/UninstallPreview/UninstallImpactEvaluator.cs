@@ -347,7 +347,7 @@ internal static class UninstallImpactEvaluator
             if (uncertain || !hit && (unknown || keepGuardian && !retainedAgentData || !rules.Known ||
                 !user && evidence.Payload == Finding.Unknown))
                 Add(ImpactKind.Unknown, Severity.Unknown, ActionStep.Data, null, Basis.Unverified);
-            else if (!hit && retainedAgentData && reference.Resource == ResourceKind.PlatformDatabase)
+            else if (!hit && retainedAgentData && reference.Resource is ResourceKind.PlatformDatabase or ResourceKind.Credentials)
                 impacts.Add(new(reference.Resource, reference.Consumer ?? ResourceKind.Guardian, RootRole.UserGuardian,
                     ImpactKind.Retain, Severity.Information, ActionStep.Data, reference.Phase, Basis.Rule));
             else if (!hit) Add(ImpactKind.Retain, Severity.Information, ActionStep.Data, null);

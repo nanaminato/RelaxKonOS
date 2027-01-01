@@ -61,14 +61,9 @@ internal sealed partial class WorkloadJournal
         RequireSchema(queue, "claims", ScriptClaimJournal.ClaimsSchema);
 
         // A job can have been admitted before scripts.json was persisted.
-        queue.CommandText = """
-            SELECT (SELECT count(*) FROM queue WHERE singleton=1 AND generation>0 AND length(executor)>0)=1
-              AND NOT EXISTS (SELECT 1 FROM claims NOT INDEXED
-                              WHERE state IS NULL OR state NOT IN ('settled','retired')
-                                 OR (state='retired' AND (boot=$boot OR boot IS NULL)))
-            """;
-        queue.Parameters.AddWithValue("$boot", BootId().ToString("N"));
-        if (queue.ExecuteScalar() is not 1L) throw new InvalidDataException();
+        using var seal = new ScriptClosureKey(root, false);
+        var (queueId, _) = ScriptClaimJournal.ReadQueue(queue, seal);
+        ScriptClaimJournal.VerifyClaims(queue, seal, queueId, null, CancellationToken.None);
         command.CommandText = "SELECT executor FROM supervisor WHERE singleton=1 AND generation>0";
         if (command.ExecuteScalar() is not string { Length: > 0 } executor) throw new InvalidDataException();
         command.CommandText = """
@@ -90,6 +85,7 @@ internal sealed partial class WorkloadJournal
                 !active.Contains(name) && WorkloadHost.IsHeld(root, name[5..])) throw new InvalidDataException();
         }
         VerifySidecars(root);
+        seal.CheckIdentity();
         if (JournalIdentity(workload) != runStamp || JournalIdentity(scripts) != scriptStamp)
             throw new InvalidDataException();
     }

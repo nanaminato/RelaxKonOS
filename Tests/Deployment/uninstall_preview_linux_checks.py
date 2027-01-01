@@ -442,6 +442,8 @@ class PreviewTests(unittest.TestCase):
             guardian = Path(roots["Data"]) / "guardian/state"
             guardian.mkdir(parents=True)
             files = [database.parent / "event-alerts.db", guardian / "workload-events.db", guardian / "script-claims.db", guardian / "workload-runs.db"]
+            key = guardian / "script-claims.key"
+            key.touch(mode=0)
             for file in files:
                 file.touch(mode=0)
             result = io.StringIO()
@@ -450,6 +452,7 @@ class PreviewTests(unittest.TestCase):
             resources = json.loads(result.getvalue())["resources"]
             self.assertEqual({x["path"] for x in resources if x["kind"] == "PlatformDatabase"},
                              {str(path) for path in [database, *files]})
+            self.assertIn(str(key), {x["path"] for x in resources if x["kind"] == "Credentials"})
             compose = state / "compose"
             working = compose / "preview"
             working.mkdir(parents=True)
@@ -636,9 +639,15 @@ class PreviewTests(unittest.TestCase):
             self.assertTrue(malformed["guardianWorkloads"])
             self.assertIsNone(malformed["guardianScriptsBusy"])
         self.assertIsNone(self.collect(True, guardian={"scripts.json": b'invalid'})[0]["guardianScriptsBusy"])
+        for user in (False, True):
+            for missing in ("script-claims.key", "script-claims.db"):
+                self.assertIsNone(self.collect(user, guardian={missing: SimpleNamespace(st_mode=stat.S_IFREG, st_dev=1)})[0]["guardianScriptsBusy"])
+            self.assertIsNone(self.collect(user, guardian={"scripts.json": b"[]"})[0]["guardianScriptsBusy"])
         for state in ("queued", "cancelling", "running", "succeeded", "interrupted"):
             body = json.dumps([dict(state=state)]).encode()
-            self.assertEqual(self.collect(True, guardian={"scripts.json": body})[0]["guardianScriptsBusy"],
+            metadata = SimpleNamespace(st_mode=stat.S_IFREG | 0o600, st_dev=1)
+            self.assertEqual(self.collect(True, guardian={"scripts.json": body, "script-claims.key": metadata,
+                                                          "script-claims.db": metadata})[0]["guardianScriptsBusy"],
                              state not in ("succeeded", "interrupted"))
 
     def test_directory_snapshot(self):

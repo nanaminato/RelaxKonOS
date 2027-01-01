@@ -643,6 +643,9 @@ public static class GuardianReadChecks
                     receipt.ExecutablePath, [], root, new Dictionary<string, string>(), 30, identity.Name, identity.User.Value);
                 Check(scriptJournal.Claim(script) == GuardianRuntime.ScriptClaimJournal.Admission.New &&
                     !Ready() && !Ready(true), "Admission before script snapshot blocks both uninstall selections");
+                QueueChange("UPDATE claims SET state='settled',closure=zeroblob(32)");
+                Check(!Ready() && !Ready(true), "A forged settlement cannot bypass either uninstall selection");
+                QueueChange("UPDATE claims SET state='claimed',closure=NULL");
                 scriptJournal.Finish(script.Id, true);
                 Check(Ready() && Ready(true), "Settled claim can outlive the bounded result history");
                 var lost = script with { Id = Guid.NewGuid().ToString("D") };
@@ -696,6 +699,27 @@ public static class GuardianReadChecks
                 Check(Ready() && Ready(true) && rebooted.Claim(lost) == GuardianRuntime.ScriptClaimJournal.Admission.Replay &&
                     rebooted.Claim(other with { TimeoutSeconds = 12 }) == GuardianRuntime.ScriptClaimJournal.Admission.Conflict,
                     "Simulated verified boot change retires interrupted scripts without freeing task IDs");
+                var sealPath = Path.Combine(root, "script-claims.key");
+                File.Move(sealPath, sealPath + ".saved");
+                Check(!Ready() && !Ready(true) && !File.Exists(sealPath), "Uninstall never regenerates a missing script closure key");
+                File.WriteAllBytes(sealPath, System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+                Check(!Ready() && !Ready(true), "A different queue key cannot confirm completed scripts");
+                File.Move(sealPath + ".saved", sealPath, overwrite: true);
+                QueueChange("CREATE TABLE saved AS SELECT id,closure FROM claims; UPDATE claims SET closure=(SELECT closure FROM saved WHERE id='" +
+                    script.Id + "') WHERE state='retired'");
+                Check(!Ready() && !Ready(true), "A settled proof cannot certify a different retired script");
+                try
+                {
+                    await new GuardianRuntime.ScriptClaimJournal(options).TakeOverAsync([], ct);
+                    throw new InvalidOperationException("Invalid closure accepted during handoff.");
+                }
+                catch (InvalidDataException)
+                {
+                    Check(rebooted.Claim(script) == GuardianRuntime.ScriptClaimJournal.Admission.Replay,
+                        "Invalid closure rolls back takeover without releasing the previous executor");
+                }
+                QueueChange("UPDATE claims SET closure=(SELECT closure FROM saved WHERE saved.id=claims.id); DROP TABLE saved");
+                Check(Ready() && Ready(true), "Restoring the matching queue proofs permits both selections");
                 File.Move(claimsPath, claimsPath + ".saved");
                 Check(!Ready() && !File.Exists(claimsPath), "Missing queue is never recreated by uninstall");
                 File.Move(claimsPath + ".saved", claimsPath);
@@ -715,6 +739,7 @@ public static class GuardianReadChecks
                 Check(!Ready(), "An empty view cannot stand in for the admission ledger");
                 QueueChange("DROP VIEW claims; DROP TABLE hidden");
                 File.Delete(claimsPath);
+                File.Delete(Path.Combine(root, "script-claims.key"));
                 await new GuardianRuntime.ScriptClaimJournal(options).TakeOverAsync([], ct);
                 var pending = first.Reserve(receipt, 0);
                 Check(!Ready() && !Ready(true), "Unclaimed launch blocks uninstall even without a live PID");

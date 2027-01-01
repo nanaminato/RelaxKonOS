@@ -146,6 +146,7 @@ internal static class UninstallImpactChecks
         };
         var journals = withAgent with { Resources = [
             Ref(ResourceKind.PlatformDatabase, "/d/guardian/state/script-claims.db"),
+            Ref(ResourceKind.Credentials, "/d/guardian/state/script-claims.key"),
             Ref(ResourceKind.PlatformDatabase, "/state/server/event-alerts.db")] };
         var keepJournals = new UninstallPreviewRequest(user.Target,
             new(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Guardian, true), 1);
@@ -156,10 +157,12 @@ internal static class UninstallImpactChecks
         Check(Evaluate(user with { GuardianScriptsBusy = Finding.Unknown }).Disposition == Disposition.Indeterminate);
         Check(kept.Impacts.Any(i => i.Consumer == ResourceKind.Guardian && i.Resource == ResourceKind.PlatformDatabase &&
             i.Effect == ImpactKind.Retain && i.Location == RootRole.UserGuardian));
+        Check(kept.Impacts.Any(i => i.Resource == ResourceKind.Credentials && i.Consumer == ResourceKind.Guardian &&
+            i.Location == RootRole.UserGuardian && i.Effect == ImpactKind.Retain));
         Check(kept.Impacts.Any(i => i.Resource == ResourceKind.PlatformDatabase && i.Location == RootRole.State &&
             i.Effect == ImpactKind.Delete));
         Check(!UninstallImpactEvaluator.Evaluate(keepJournals, journals with { EngineHash = "unrecognized" })
-            .Impacts.Any(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Retain));
+            .Impacts.Any(i => (i.Resource is ResourceKind.PlatformDatabase or ResourceKind.Credentials) && i.Effect == ImpactKind.Retain));
         var retainedAgent = UninstallImpactEvaluator.Evaluate(new(user.Target,
             new(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Guardian, true), 1), withAgent);
         Check(retainedAgent.Disposition == Disposition.Indeterminate &&
@@ -267,6 +270,8 @@ internal static class UninstallImpactChecks
             .Steps.First().Failure == Failure.GuardianBusy);
         Check(handoff.Disposition == Disposition.Indeterminate && handoff.Steps.First().Failure == Failure.None);
         Check(handoff.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Retain));
+        Check(handoff.Impacts.Any(i => i.Resource == ResourceKind.Credentials && i.Consumer == ResourceKind.Guardian &&
+            i.Location == RootRole.UserGuardian && i.Effect == ImpactKind.Retain));
         Check(handoff.Impacts.Any(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Delete));
         Check(!handoff.Impacts.Any(i => (i.Resource is ResourceKind.Credentials or ResourceKind.Program or ResourceKind.Guardian)
             && i.Effect == ImpactKind.Delete));

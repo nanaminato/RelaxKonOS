@@ -249,7 +249,16 @@ function Get-Blockers {
         if ($personal) { return $null }
         try {
             $path = "$data\guardian\$file"
-            if (-not (Get-Entry $path)) { return $false }
+            $snapshot = Get-Entry $path
+            if ($file -eq 'scripts.json') {
+                $journal = Get-Entry "$data\guardian\script-claims.db"
+                $key = Get-Entry "$data\guardian\script-claims.key"
+                $incomplete = ($journal -ne 'file' -or $key -ne 'file') -and ($snapshot -or $journal -or $key)
+            } else { $incomplete = $false }
+            if (!$snapshot) {
+                if ($incomplete) { return $null }
+                return $false
+            }
             $raw = [Text.UTF8Encoding]::new($false,$true).GetString((Read-Bounded $path)).TrimStart([char]0xfeff)
             Assert-Fact ($raw.TrimStart().StartsWith('['))
             $tasks = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
@@ -259,6 +268,7 @@ function Get-Blockers {
                     return $true
                 }
             }
+            if ($incomplete) { return $null }
             return $false
         } catch { return $null }
     }
@@ -441,6 +451,7 @@ function Read-WindowsFacts {
     if (!$personal) { $locations.PlatformDatabase += @("$data\guardian\workload-events.db", "$data\guardian\script-claims.db", "$data\guardian\workload-runs.db") }
     $logs = if ($personal) { "$data\logs" } else { "$data\logs\runtime" }
     foreach ($item in @(
+        if (!$personal) { @{ kind = 'Credentials'; path = "$data\guardian\script-claims.key"; type = 'file' } }
         @{ kind = 'Certificate'; path = "$data\server\certificates\bootstrap.pfx"; type = 'file' },
         @{ kind = 'Certificate'; path = "$data\server\managed-certificates"; type = 'directory' },
         @{ kind = 'Audit'; path = "$data\server\security-audit.db"; type = 'file' },

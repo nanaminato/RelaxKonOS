@@ -104,7 +104,14 @@ $agent = Join-Path $env:ProgramFiles "RelaxKonOS\guardian-service\$($record.vers
 - 进程换代时，Agent 先取得 `.owner.lock`，在 SQLite 写事务内核对前任队列和保留结果的任务号，把未结案领取记为中断，再通过通用协调器更换执行者、递增代次并回读。旧任务不自动重跑。中断不能证明外部副作用是否已发生或所有子进程都已退出。
 - 领取时把本机内核启动标识与队列、任务号、意图摘要和执行者绑定，用 IPC 密钥单独计算 HMAC。脚本已启动但无法确认退出时，结果记为 `interrupted`，原因是 `guardian.script_exit_unverified`。正常等待只核对直接进程退出，不能据此判断自行脱离的后代或远端副作用。
 - 保留和移除 Guardian 都要通过 `--check-uninstall`。领取后尚未启动也可能中断。同次系统启动内，重启 Agent、等待超时或裁剪结果均不能解除中断占用。只有原主机切换到新内核启动标识，且 Agent 成功核对原领取证明并接管后，领取才转为 `retired`。历史仍显示中断，旧任务号不能复用。不要把克隆目录当作原主机重启证明。
-- 新版直接要求含 `boot` 和 `boot_proof` 的领取表。旧表没有兼容读取或自动迁移，不能通过新版脚本接管和卸载预检。对未解决的领取更换 IPC 密钥也会使接管失败。部署时需核对 Agent、安装包和数据版本。Linux 双启动验证入口为 `linux_system_guardian_boot.sh` 的 `--guardian-reboot` 场景。
+
+
+<a id="script-closure"></a>
+### 脚本结案和卸载复核
+
+- 领取表要求 `boot`、`boot_proof`、`closure`，队列表要求 `binding`。新队列独占创建同目录的 `script-claims.key`，Linux 权限为 0600。队列标识与密钥绑定。正常退出确认和跨启动退役在更新状态的同一事务写入结案证明，覆盖队列、任务、签名、执行者、启动标识、原领取证明和结案类型。未确认的任务不生成结案证明。
+- 脚本接管和两种卸载检查逐条核对已结案记录。替换密钥、复制其他任务的证明、伪造终态或缺件均不放行。损坏时接管事务回滚，卸载检查只读，不自动补密钥。保留 Guardian 时必须一起保留领取库和证明密钥。密钥不随业务定义导出。证明针对已存在的记录，不能据此判断整套目录是否被回滚。详见[1013 验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#guardian-closure-1013)。
+- 旧表没有兼容读取或自动迁移，不能通过新版脚本接管和卸载预检。对未解决的领取更换 IPC 密钥也会使接管失败。部署时需核对 Agent、安装包和数据版本。Linux 双启动验证入口为 `linux_system_guardian_boot.sh` 的 `--guardian-reboot` 场景。
 - 若结果文件存在（包括空数组）但领取库缺失、损坏或无法核对，Agent 拒绝脚本请求并返回 `guardian.script_ledger_unavailable`。排查时保留现场，在 Agent 停止后核对同一份受保护目录、领取库和结果文件。不能从裁剪后的结果重建完整领取历史。工作负载和事件仍独立运行。脚本领取和输出不随工作负载定义导出。
 
 > 当前状态：**已实现**独立 Guardian Agent 可执行体、本机认证 IPC、工作负载声明持久化、启动/停止/重启/删除、退出退避、健康检查、审计，以及 Windows/Linux 的服务部署脚本。`RunAs` 已实现为工作负载的声明字段、Server 一次性管理员认证和 Linux Agent 的受控 `runuser` 启动；Windows 跨账户令牌启动、内置 Server/Agent 的服务账户变更、正式安装包、可视化安装向导、日志轮转和完整原生服务管理仍待完成；Server 不会替代 Agent 守护任何用户工作负载。

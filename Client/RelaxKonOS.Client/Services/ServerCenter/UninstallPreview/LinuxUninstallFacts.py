@@ -555,12 +555,22 @@ def main():
         try:
             content = inspect(directory + name, "read", owner=uid, limit=16777216)
         except FileNotFoundError:
-            return False
-        tasks = json.loads(content, object_pairs_hook=unique)
+            content = None
+        tasks = [] if content is None else json.loads(content, object_pairs_hook=unique)
         require(isinstance(tasks, list))
         if name == "workloads.json":
             return bool(tasks)
-        return any(t["state"] not in ("cancelled", "succeeded", "failed", "timedOut", "interrupted") for t in tasks)
+        if any(t["state"] not in ("cancelled", "succeeded", "failed", "timedOut", "interrupted") for t in tasks):
+            return True
+        present = 0
+        for file in ("script-claims.db", "script-claims.key"):
+            try:
+                require(stat.S_ISREG(inspect(directory + file).st_mode))
+                present += 1
+            except FileNotFoundError:
+                pass
+        require(present == 2 or present == 0 and content is None)
+        return False
 
     def cleanup_pending():
         for root in (state, state + "/server"):
@@ -694,7 +704,7 @@ def main():
             info = inspect(path)
             if directory:
                 require(stat.S_ISDIR(info.st_mode))
-            elif kind == "PlatformDatabase":
+            elif kind == "PlatformDatabase" or path.endswith("/script-claims.key"):
                 require(stat.S_ISREG(info.st_mode))
             resources.append(dict(kind=kind, path=path, volume=str(info.st_dev)))
         except FileNotFoundError:
@@ -708,6 +718,7 @@ def main():
     guardian_state = data + ("/guardian/state" if personal else "/guardian")
     for database in ("workload-events.db", "script-claims.db", "workload-runs.db"):
         add("PlatformDatabase", guardian_state + "/" + database)
+    add("Credentials", guardian_state + "/script-claims.key")
     add("Credentials", state + "/server/database-secrets")
     if personal:
         add("Credentials", locations["Config"] + "/secrets")

@@ -1105,10 +1105,19 @@ try:
     blocked("--keep-guardian")
 finally:
     snapshot.write_bytes(saved)
-import sqlite3
+import base64, hmac, sqlite3
 claim = str(uuid.uuid4())
+boot = uuid.UUID(pathlib.Path("/proc/sys/kernel/random/boot_id").read_text().strip()).hex
 with sqlite3.connect(independent/"state/script-claims.db") as db:
-    assert db.execute("INSERT INTO claims SELECT ?,zeroblob(32),executor,'claimed' FROM queue", (claim,)).rowcount == 1
+    # Model a current-boot claim that has not yet been published to the worker.
+    queue, executor = db.execute("SELECT id,executor FROM queue WHERE singleton=1").fetchone()
+    signature = bytes(32)
+    payload = dict(Domain="guardian.script.boot.v1", queue=queue, id=claim,
+                   signature=base64.b64encode(signature).decode(), executor=executor, boot=boot)
+    proof = hmac.digest((independent/"ipc.secret").read_bytes().strip(),
+                        json.dumps(payload, separators=(",", ":")).encode(), "sha256")
+    assert db.execute("INSERT INTO claims(id,signature,executor,state,boot,boot_proof) VALUES(?,?,?,'claimed',?,?)",
+                      (claim, signature, executor, boot, proof)).rowcount == 1
 try:
     blocked("--keep-guardian")
 finally:
@@ -1353,9 +1362,34 @@ assert (work/"script-done").read_text()=="done"
 import sqlite3
 claims = independent/"state/script-claims.db"
 with sqlite3.connect(claims.as_uri()+"?mode=ro", uri=True) as ledger:
-    assert ledger.execute("select state,length(signature) from claims where id=?", (script_id,)).fetchall()==[("settled",32)]
+    assert ledger.execute("select state,length(signature),length(closure) from claims where id=?", (script_id,)).fetchall()==[("settled",32,32)]
     assert ledger.execute("select count(*) from claims").fetchone()[0]>=202
 assert b"script-done" not in claims.read_bytes()
+keyfile = independent/"state/script-claims.key"
+assert keyfile.stat().st_mode & 0o777 == 0o600 and keyfile.stat().st_size == 32
+checker = independent/"program/RelaxKonOS.Guardian.Agent"
+def check_claims(expected):
+    check = subprocess.run([checker,"--check-uninstall","keep",independent/"state"],capture_output=True,timeout=15)
+    assert check.returncode == expected, check.returncode
+    if expected == 0: assert check.stdout == b"guardian-uninstall-ok\n"
+check_claims(0)
+with sqlite3.connect(claims) as ledger:
+    original, = ledger.execute("SELECT closure FROM claims WHERE id=?", (script_id,)).fetchone()
+    ledger.execute("UPDATE claims SET closure=zeroblob(32) WHERE id=?", (script_id,))
+try:
+    check_claims(66)
+finally:
+    with ledger:
+        ledger.execute("UPDATE claims SET closure=? WHERE id=?", (original,script_id))
+    ledger.close()
+keyfile.rename(work/"held-key")
+try:
+    check_claims(66)
+    assert not keyfile.exists()
+finally:
+    (work/"held-key").rename(keyfile)
+check_claims(0)
+print("PASS LinuxUser installed Guardian rejected corrupted closure and missing key, restored evidence accepted",flush=True)
 assert len(json.loads((independent/"state/scripts.json").read_bytes()))==200
 print("PASS script identity survived 201 real completions and bounded result eviction without another execution",script_id,flush=True)
 assert len(set(heartbeat.read_text().splitlines()))==1

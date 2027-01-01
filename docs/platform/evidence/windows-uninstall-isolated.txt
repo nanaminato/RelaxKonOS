@@ -1,0 +1,115 @@
+2027-01-01 +08:00 | 0682b41b0 plus working tree | Windows PowerShell host pwsh 7.7.0
+PowerShell fixtures completed without terminating errors. Extracted functions, temporary paths, private processes, no installed service changes. Selected output. These were run before the Guardian closure format change; they do not exercise the new journal.
+
+f3e2dd01513cc8198a7b0506debd86e61214d6a2a2beadbb78ac8ba6224abb1d  Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1
+& ./Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1 -Bin Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete Windows PowerShell stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser scope refusal before data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser scope refusal after data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser pwsh shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser Windows PowerShell shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser pwsh locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+PASS WindowsUser Windows PowerShell locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+
+9c8415d1aa48aa636fefa86ac15a0f5987d11d87c99b938eca3a4ce5f6dc9d8a  Tests/Deployment/WindowsGuardianHandoffChecks.ps1
+& ./Tests/Deployment/WindowsGuardianHandoffChecks.ps1
+PASS simulated Guardian handoff, PID, roots, tasks, settings, retention and platform purge.
+
+4a8117f666e6b48f1a4af01ee9716ddf29b0e5a8a87f4e25e2771bae2b0f98da  Tests/Deployment/WindowsComposeUninstallChecks.ps1
+& ./Tests/Deployment/WindowsComposeUninstallChecks.ps1
+PASS Windows canonical selection across all business categories with caller order within each batch
+PASS Windows Git retain-only selection, order, invalid IDs, duplicate, retry and shared limit
+PASS Windows personal proxy order, duplicate, resume and combined limit
+PASS Windows personal tunnel order, duplicate, resume and combined limit
+PASS Windows backup batch order, duplicate backup, scope and shared limit
+PASS Windows Compose batch keeps caller order for sixteen distinct projects
+PASS Windows Compose retain-only selection, system and personal modes, grammar, no retry, order and shared limit
+PASS Windows Compose stage 6 receipt matched and substituted target rejected
+PASS Windows retained deployment personal and system selection, order, shared limit and exact stage six receipt
+PASS Windows ordered certificate selection up to 16 distinct leaves
+PASS Windows certificate personal and system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows disabled draft and revoked subscription selection, cross-kind rejection and retention rules
+PASS Windows inbound credential system retain-only selection, order, shared limit and exact stage six receipt
+PASS Windows empty inbound retirement selection, ordering, retain-only and cross-kind restrictions
+PASS Windows retained Nginx selection, retain-only personal and system modes, ordering, cross-kind rejection and shared limit
+
+4856a2fbbaf7802cbc3d39c784dafd883e75f52e23323bec0b026a07ef5c54df  Tests/Deployment/WindowsPersonalBrowserChecks.ps1
+& ./Tests/Deployment/WindowsPersonalBrowserChecks.ps1
+PASS Nginx recovery detects launcher drift and refuses existing component receipts
+PASS personal browser installation, account, session, start time, executable and listener checks
+PASS personal browser preflight detects Helper and Core restarts
+PASS personal locked backup requires stopped Core, unchanged Helper and retained program and recovery material
+PASS unselected deployment and revisions matched regardless of order, refused duplicates, changes and omissions
+PASS colocated and separate deployment layouts refused catalog, operation and ciphertext changes even with an identical alternate input
+PASS personal deployment isolated roots, failed start cleanup and recovery without inventory overrides
+PASS personal site entry checked without opening its contents, missing and empty samples refused
+PASS personal Nginx only accepts an empty protected webserver directory, rejects Helper or journal remnants
+PASS personal certificate receipt order and source substitution refusal
+PASS personal tunnel definition receipt and profile substitution refusal
+PASS personal proxy profile and subscription order, missing record and swapped receipt refused
+PASS personal retained instance exact receipt and Compose substitution refusal
+PASS personal Compose exact order, reversed projects and substituted backup batch refused
+PASS personal backup selection, swapped receipts, browser substitution and final purge
+PASS personal browser exact keep and purge selections, recovery flag and residual runtime checks
+
+2ee7363bdddb06f7b2663dbe3ea3b5c5c7685d7dc94f4049081f33aa76e20e47  Tests/Deployment/WindowsPersonalHelperRetentionChecks.ps1
+& ./Tests/Deployment/WindowsPersonalHelperRetentionChecks.ps1
+PASS personal Helper preserved BOM-less UTF-8 roots and refused duplicate fields and malformed UTF-8
+PASS personal Helper refused locked, linked and read-only configuration before program removal
+PASS clean personal Helper removed its programs, configuration and empty root
+PASS personal Helper refused nested junction before touching programs or owner configuration
+PASS repeated Helper removal preserved active and retained Nginx, FRP configuration and binaries, and unrelated siblings
+
+235323ac06e7230b92acf9b653282c9d26b2cfb37afa0448b9219925d42b17f4  Tests/Deployment/PersonalServerStartChecks.ps1
+& ./Tests/Deployment/PersonalServerStartChecks.ps1
+PASS: the personal server starts without inheriting deployment handles and keeps a verifiable runtime record.
+
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --windows-personal-mode-only (exit 0)
+Personal owner administrator, paired-device authorization, alias isolation and in-process file checks passed.
+Windows personal capabilities and current-account isolation checks passed.
+
+
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --p5-uninstall-only (exit 0)
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS mode-bound FRPC preflight, old syntax, foreign host and Linux personal refusal.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS inbound external checkpoint accepts sealed retirement without reactivation.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS personal Nginx elevation pipe checks expiry, grant loss, unconfirmed journal and single receipt commit.
+PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last Windows slot.
+PASS Windows Nginx recovery binds the first plan, requires new consent and cannot substitute a committed receipt.
+PASS Windows Nginx receipt requires the original account, workspace and schema, and rolls back with the transaction.
+PASS Windows Nginx missing parent returns empty inventory, a conflicting file or active root remains blocked.
+PASS Windows Nginx recovery accepts only original remaining members and stores no entry names.
+PASS Windows retained Nginx bound root, empty folders, bytes and same-content replacement.
+PASS Windows Nginx preflight refused delete-denying readers of content and witness without changing the tree or journal.
+PASS Windows retained Nginx refused hard links, open writers, file and directory streams and binary reappearance.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
