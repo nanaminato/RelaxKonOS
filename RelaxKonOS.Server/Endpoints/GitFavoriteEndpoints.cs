@@ -9,7 +9,7 @@ internal static class GitFavoriteEndpoints
 {
     internal static void MapGitFavorites(this IEndpointRouteBuilder app)
     {
-        app.MapGet(GitApiRoutes.Favorites, ListAsync).RequireAuthorization().WithTags("Git");
+        app.MapWorktreeReads().MapGet(GitApiRoutes.Favorites, ListAsync).RequireAuthorization().WithTags("Git");
         app.MapPost(GitApiRoutes.Favorites, AddAsync).RequireAuthorization().WithTags("Git");
         app.MapDelete(GitApiRoutes.Favorite, RemoveAsync).RequireAuthorization().WithTags("Git");
     }

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Server.Files;
 using System.Net.Http.Json;
@@ -22,7 +23,7 @@ internal static class WorktreeHttpChecks
 
     internal static async Task RunAsync(string root, string sub, ClaimsPrincipal principal,
         IGitRepositoryService git, IGitRepositoryHost host, GitWorktreeResolver resolver, GitWorktreeAuthorization auth,
-        IGitFavoriteStore favorites, Action<bool, string> check)
+        IGitFavoriteStore favorites, Guid otherSession, Action<ClaimsPrincipal> expireCurrent, Action<bool, string> check)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
@@ -35,15 +36,19 @@ internal static class WorktreeHttpChecks
         });
         builder.Services.AddSingleton(host);
         builder.Services.AddSingleton(new GitWorktreeSearch(TimeProvider.System));
-        builder.Services.AddSingleton(git);
+        var instrumented = DispatchProxy.Create<IGitRepositoryService, GitReadProbe>();
+        var probe = (GitReadProbe)instrumented;
+        probe.Service = git;
+        builder.Services.AddSingleton(instrumented);
         builder.Services.AddSingleton(resolver);
         builder.Services.AddSingleton(auth);
         builder.Services.AddSingleton(favorites);
         builder.Services.AddScoped<GitTextEditor>();
         await using var app = builder.Build();
+        var activePrincipal = principal;
         app.Use(async (context, next) =>
         {
-            context.User = principal;
+            context.User = activePrincipal;
             await next();
         });
         app.UseAuthorization();
@@ -161,6 +166,66 @@ internal static class WorktreeHttpChecks
         check((await client.GetAsync(GitApiRoutes.Status.Replace("{id}", Guid.NewGuid().ToString()))).StatusCode == HttpStatusCode.NotFound
             && (await client.GetAsync($"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/repositories")).StatusCode == HttpStatusCode.NotFound,
             "HTTP rejects old registration identifiers and routes");
+        async Task CheckReadBoundaryAsync(string name, Func<Task<HttpResponseMessage>> read, string claim)
+        {
+            var previous = identity.FindFirst(claim)!;
+            var completed = false;
+            probe.AfterRead = () =>
+            {
+                completed = true;
+                identity.RemoveClaim(previous);
+                if (claim == "workspace_id") identity.AddClaim(new Claim(claim, Guid.NewGuid().ToString()));
+            };
+            try
+            {
+                using var response = await read();
+                check(completed && response.StatusCode == HttpStatusCode.Forbidden &&
+                    response.Headers.CacheControl?.NoStore == true && (await response.Content.ReadAsByteArrayAsync()).Length == 0,
+                    $"HTTP {name} withholds completed native read after {claim} changes");
+            }
+            finally
+            {
+                probe.AfterRead = null;
+                if (completed)
+                {
+                    if (identity.FindFirst(claim) is { } replacement) identity.RemoveClaim(replacement);
+                    identity.AddClaim(previous);
+                }
+            }
+            using var restored = await read();
+            check(restored.IsSuccessStatusCode && restored.Headers.CacheControl?.NoStore == true,
+                $"HTTP {name} recovers under original scope without caching");
+        }
+        await CheckReadBoundaryAsync("status", () => client.GetAsync(Route(GitApiRoutes.Status)), "workspace_id");
+        await CheckReadBoundaryAsync("tags", () => client.GetAsync(Route(GitApiRoutes.ListTags)), "read");
+        await CheckReadBoundaryAsync("export", () => client.PostAsJsonAsync(Route(GitApiRoutes.ExportPatch),
+            new GitPatchRequest(), json), "workspace_id");
+        var temporaryIdentity = identity.Clone();
+        temporaryIdentity.RemoveClaim(temporaryIdentity.FindFirst("sid")!);
+        temporaryIdentity.AddClaim(new Claim("sid", otherSession.ToString()));
+        activePrincipal = new ClaimsPrincipal(temporaryIdentity);
+        try
+        {
+            using var opened = await client.PostAsJsonAsync(GitApiRoutes.ResolveWorktree, new GitResolveWorktreeRequest(sub), json);
+            opened.EnsureSuccessStatusCode();
+            var other = (await opened.Content.ReadFromJsonAsync<GitResolveResult>(json))!.Worktree!;
+            var otherStatus = GitApiRoutes.Status.Replace("{id}", other.WorktreeRef);
+            var reads = 0;
+            probe.AfterRead = () => { reads++; expireCurrent(activePrincipal); };
+            using var denied = await client.GetAsync(otherStatus);
+            using var retry = await client.GetAsync(otherStatus);
+            check(reads == 1 && denied.StatusCode == HttpStatusCode.Forbidden &&
+                (await denied.Content.ReadAsByteArrayAsync()).Length == 0 && retry.StatusCode == HttpStatusCode.Forbidden,
+                "HTTP logout after native Git status suppresses the result and prevents a second read");
+        }
+        finally
+        {
+            probe.AfterRead = null;
+            activePrincipal = principal;
+        }
+        using var survivor = await client.GetAsync(Route(GitApiRoutes.Status));
+        check(survivor.IsSuccessStatusCode, "HTTP independent same-account session still reads its own worktree");
+
         using var created = await client.PostAsJsonAsync(GitApiRoutes.Favorites, new AddGitFavoriteRequest(tree.WorktreeRef, "test"), json);
         created.EnsureSuccessStatusCode();
         var favorite = (await created.Content.ReadFromJsonAsync<GitFavoriteDto>(json))!;
@@ -315,5 +380,30 @@ internal static class WorktreeHttpChecks
         using var removedRemote = await client.DeleteAsync(byName + Version(latestConfig));
         check(removedRemote.IsSuccessStatusCode && (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!
             .Items.All(item => item.Name != "review"), "HTTP reviewed remote removal succeeds");
+    }
+}
+
+internal class GitReadProbe : DispatchProxy
+{
+    internal IGitRepositoryService Service { get; set; } = null!;
+    internal Action? AfterRead { get; set; }
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        var result = targetMethod!.Invoke(Service, args);
+        return result switch
+        {
+            Task<GitStatusDto> status => ObserveAsync(status),
+            Task<IReadOnlyList<GitTagDto>> tags => ObserveAsync(tags),
+            Task<GitPatchDto> patch => ObserveAsync(patch),
+            _ => result
+        };
+    }
+
+    private async Task<T> ObserveAsync<T>(Task<T> read)
+    {
+        var value = await read;
+        AfterRead?.Invoke();
+        return value;
     }
 }

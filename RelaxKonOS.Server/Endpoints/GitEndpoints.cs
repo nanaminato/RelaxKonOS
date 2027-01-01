@@ -19,9 +19,11 @@ public static class GitEndpoints
     {
         var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/git").RequireAuthorization().WithTags("Git");
 
+        var reads = group.MapWorktreeReads();
+        var nativeReads = app.MapWorktreeReads();
         app.MapGitWorkspaceEndpoints();
         app.MapGitFavorites();
-        app.MapPost(GitApiRoutes.DiscoverWorktrees, (GitDiscoverRequest request, ClaimsPrincipal principal,
+        nativeReads.MapPost(GitApiRoutes.DiscoverWorktrees, (GitDiscoverRequest request, ClaimsPrincipal principal,
             [FromServices] GitWorktreeSearch search, [FromServices] GitWorktreeAuthorization auth,
             [FromServices] IGitRepositoryHost host, [FromServices] IGitRepositoryService git, CancellationToken ct) =>
             search.RunAsync(request, principal, auth, host, git, ct)).RequireAuthorization().WithTags("Git");
@@ -41,7 +43,7 @@ public static class GitEndpoints
             await service.DeleteCredentialAccountAsync(GetUserId(principal), accountId, ct) ? Results.NoContent() : Results.NotFound());
 
         // ── Real-time git operations ──
-        group.MapGet("/worktrees/{id}/status", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/status", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -50,7 +52,7 @@ public static class GitEndpoints
             catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "status-failed"); }
         });
 
-        group.MapGet("/worktrees/{id}/branches", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/branches", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -59,7 +61,7 @@ public static class GitEndpoints
             catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "branches-failed"); }
         });
 
-        group.MapGet("/worktrees/{id}/branches/{name}/comparison", async (string id, [FromServices] GitWorktreeResolver resolver, string name, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/branches/{name}/comparison", async (string id, [FromServices] GitWorktreeResolver resolver, string name, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -163,7 +165,7 @@ public static class GitEndpoints
 
         // Preview answers "what would this push upload" for the destination the user selected,
         // including a destination branch that does not exist on the remote yet.
-        group.MapGet("/worktrees/{id}/push/preview", async (string id, [FromServices] GitWorktreeResolver resolver, string? localBranch, string? remote, string? remoteBranch,
+        reads.MapGet("/worktrees/{id}/push/preview", async (string id, [FromServices] GitWorktreeResolver resolver, string? localBranch, string? remote, string? remoteBranch,
             int? limit, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
@@ -183,7 +185,7 @@ public static class GitEndpoints
             }
         });
 
-        group.MapGet("/worktrees/{id}/log", async (string id, [FromServices] GitWorktreeResolver resolver, int? limit, int? skip, string? reference, string? search,
+        reads.MapGet("/worktrees/{id}/log", async (string id, [FromServices] GitWorktreeResolver resolver, int? limit, int? skip, string? reference, string? search,
             string? author, string? path, string? dateRange, bool? caseSensitive, bool? useRegex,
             ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
@@ -196,7 +198,7 @@ public static class GitEndpoints
             catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "log-failed"); }
         });
 
-        group.MapGet("/worktrees/{id}/commits/{sha}", async (string id, [FromServices] GitWorktreeResolver resolver, string sha, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/commits/{sha}", async (string id, [FromServices] GitWorktreeResolver resolver, string sha, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -206,7 +208,7 @@ public static class GitEndpoints
             catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 404, title: "Git error", type: ProblemBase + "commit-not-found"); }
         });
 
-        group.MapGet("/worktrees/{id}/diff", async (string id, [FromServices] GitWorktreeResolver resolver, string path, bool? staged, string? @ref, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/diff", async (string id, [FromServices] GitWorktreeResolver resolver, string path, bool? staged, string? @ref, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -216,7 +218,7 @@ public static class GitEndpoints
             catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "diff-failed"); }
         });
 
-        group.MapGet("/worktrees/{id}/text-file", async (string id, [FromServices] GitWorktreeResolver resolver, string path, ClaimsPrincipal principal,
+        reads.MapGet("/worktrees/{id}/text-file", async (string id, [FromServices] GitWorktreeResolver resolver, string path, ClaimsPrincipal principal,
             RelaxKonOS.Server.Git.GitTextEditor editor, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
@@ -269,14 +271,14 @@ public static class GitEndpoints
             return await GitWorkspaceEndpoints.ReviewedAsync(expectedRevision, revision => service.RevertAsync(repoId, revision, GetUserId(principal), request, ct));
         });
 
-        group.MapGet("/worktrees/{id}/conflicts", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/conflicts", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
             return Results.Ok(await service.GetConflictStateAsync(repoId, GetUserId(principal), ct));
         });
-        group.MapGet("/worktrees/{id}/conflicts/file", async (string id, [FromServices] GitWorktreeResolver resolver, string path, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/conflicts/file", async (string id, [FromServices] GitWorktreeResolver resolver, string path, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
@@ -343,14 +345,14 @@ public static class GitEndpoints
         });
 
         // ── 路径探测与初始化（不依赖已注册仓库）──
-        app.MapPost(GitApiRoutes.ResolveWorktree, GitWorktreeEndpoints.ResolveAsync).RequireAuthorization().WithTags("Git");
-        app.MapGet(GitApiRoutes.Worktree, GitWorktreeEndpoints.DetailsAsync).RequireAuthorization().WithTags("Git");
+        nativeReads.MapPost(GitApiRoutes.ResolveWorktree, GitWorktreeEndpoints.ResolveAsync).RequireAuthorization().WithTags("Git");
+        nativeReads.MapGet(GitApiRoutes.Worktree, GitWorktreeEndpoints.DetailsAsync).RequireAuthorization().WithTags("Git");
 
         group.MapPost("/init", GitWorktreeEndpoints.InitializeAsync)
             .RequireAuthorization(RelaxKonOS.Server.Files.FileAuthorizationPolicies.Manage);
 
         // ── 远程（remote）管理 ──
-        group.MapGet("/worktrees/{id}/remotes", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        reads.MapGet("/worktrees/{id}/remotes", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();

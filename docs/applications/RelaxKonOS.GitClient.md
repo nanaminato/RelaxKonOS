@@ -1,5 +1,9 @@
 # RelaxKonOS GitClient 模块设计
 
+工作树读取、目录搜索、路径解析、收藏列表和补丁导出在进入处理器和返回结果前均核对同一观察范围。范围包含宿主、用户、工作区、设备、登录、应用与有效执行身份。范围失效返回 403 并丢弃已读结果，响应禁用缓存。目录搜索另需列目录权限。工作树引用只在原范围内有效。
+
+桌面 Git SDK 在读取时订阅连接失效。即使旧地址在响应前恢复，也取消本次读取。写操作沿用原有的取消和回执语义。详见[工作树授权验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-response-scope)。
+
 > P2-01 已将登记和工作树操作分离。打开、克隆和切换项目不会创建收藏。既有登记行保留在原库，不自动读取或导入。升级前请独立保存旧数据库和保护密钥，按需导出名称和路径。新库只建收藏表，不建 Git 登记表。
 
 相对 API 前缀，GET /git/favorites 读取当前登录用户的偏好，POST /git/favorites 通过请求体 worktreeRef 和 displayName 显式收藏。DELETE /git/favorites/{favoriteId}?revision=... 缺版本返回 428，格式错误返回 400，未匹配返回 409，删除成功返回 204。SDK 列表要求 Git 读取权限，写入要求同时具备 Git 管理权限。服务端要求实时登录、文件读取范围及主体隔离。

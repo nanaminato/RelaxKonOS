@@ -219,11 +219,17 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
 
     private async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> operation, bool manage, CancellationToken cancellationToken)
     {
-        using var linked = lifetime.CanBeCanceled
-            ? CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken)
-            : null;
-        var token = linked?.Token ?? cancellationToken;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+        var token = linked.Token;
         CheckAccess(manage, token);
+        // A connection can disappear and return to the same address before a slow read completes.
+        // Cancel observations immediately. Writes retain their existing receipt/cancellation semantics.
+        using var observation = manage ? null : connection.ObserveInvalidation(() =>
+        {
+            try { linked.Cancel(); }
+            catch (ObjectDisposedException) { } // Concurrent request completion.
+        });
+        token.ThrowIfCancellationRequested();
         var result = await operation(token);
         CheckAccess(manage, token);
         return result;

@@ -10,6 +10,23 @@ namespace RelaxKonOS.Server.Endpoints;
 
 internal static class GitWorktreeEndpoints
 {
+    // Reference resolution precedes the native read. A slow Git command can outlive
+    // the login or workspace that authorized it, including POST-based patch export.
+    internal static RouteGroupBuilder MapWorktreeReads(this IEndpointRouteBuilder routes) =>
+        routes.MapGroup("").AddEndpointFilter(async (invocation, next) =>
+        {
+            var http = invocation.HttpContext;
+            http.Response.Headers.CacheControl = "no-store";
+            var auth = http.RequestServices.GetRequiredService<GitWorktreeAuthorization>();
+            var ct = http.RequestAborted;
+            var scope = await auth.CaptureAsync(http.User, ct);
+            if (scope is null) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var result = await next(invocation);
+            ct.ThrowIfCancellationRequested();
+            return await auth.CaptureAsync(http.User, ct) == scope
+                ? result : Results.StatusCode(StatusCodes.Status403Forbidden);
+        });
+
     internal static async Task<IResult> ResolveAsync(GitResolveWorktreeRequest request, ClaimsPrincipal principal,
         [FromServices] GitWorktreeResolver resolver, CancellationToken ct)
     {

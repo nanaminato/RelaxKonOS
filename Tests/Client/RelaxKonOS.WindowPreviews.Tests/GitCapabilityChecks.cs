@@ -85,16 +85,29 @@ internal static class GitCapabilityChecks
         await BuildCredentialsAsync(git, transport);
         await BuildHistoryAsync(git, transport);
         await BuildUninstallAsync(git, transport);
+        transport.DuringRead = token =>
+        {
+            session.State = AuthSessionState.Unauthenticated;
+            session.NotifyStateChanged();
+            session.State = AuthSessionState.Authenticated;
+            session.NotifyStateChanged();
+            if (!token.IsCancellationRequested)
+                throw new InvalidOperationException("Git transport survived a lost login.");
+        };
+        await RejectAsync<OperationCanceledException>(() => git.ListFavoritesAsync());
+        transport.DuringRead = null;
+        Console.WriteLine("PASS Git SDK cancels an in-flight read even when the same connection returns before delivery.");
         transport.BeforeResponse = () => session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => git.ListFavoritesAsync());
-        if (transport.Calls != 11) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
+        if (transport.Calls != 12) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
         Console.WriteLine("Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.");
 
         transport.BeforeResponse = null;
         session.ServiceId = "http://fixture.invalid";
+        var callsBeforeActivation = transport.Calls;
         var entry = new GitPackageApp();
         var original = settings.Language;
         try
@@ -123,7 +136,7 @@ internal static class GitCapabilityChecks
                     var actions = (WrapPanel)content.Children[1];
                     if (actions.Children.Any(b => b.IsVisible && b.Bounds.Right > actions.Bounds.Width + 1))
                         throw new InvalidOperationException("Git activation actions overflow the narrow window.");
-                    if (((TextBlock)content.Children[0]).Text != Expected(key) || transport.Calls != 11)
+                    if (((TextBlock)content.Children[0]).Text != Expected(key) || transport.Calls != callsBeforeActivation)
                         throw new InvalidOperationException($"Unexpected Git access notice or transport call for {key}.");
                 }
                 void Click(string key)
@@ -168,7 +181,7 @@ internal static class GitCapabilityChecks
         await entry.ActivateAsync(factory.Create(entry.Manifest));
         var window = windows.Windows.Single();
         if (window.View.Content is not GitClientWorkspace { DataContext: GitClientViewModel { HasLoadedRepositories: true } }
-            || transport.Calls != 13)
+            || transport.Calls != callsBeforeActivation + 2)
             throw new InvalidOperationException("The Git SDK entry did not open its workspace and load repositories.");
         windows.ForceClose(window);
         Console.WriteLine("Git external activation opened the workspace, probed Git and loaded repositories through the SDK.");
@@ -402,6 +415,7 @@ internal static class GitCapabilityChecks
     private sealed class GitTransport : HttpMessageHandler
     {
         public int Calls { get; private set; }
+        public Action<CancellationToken>? DuringRead { get; set; }
         public Action? BeforeResponse { get; set; }
         public Func<HttpRequestMessage, Task<HttpResponseMessage>>? BuildRoute { get; set; }
 
@@ -457,6 +471,7 @@ internal static class GitCapabilityChecks
                 _ => throw new InvalidOperationException("Unexpected Git route."),
             };
             Calls++;
+            DuringRead?.Invoke(cancellationToken);
             BeforeResponse?.Invoke();
             return Task.FromResult(response);
         }

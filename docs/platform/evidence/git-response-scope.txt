@@ -1,0 +1,32 @@
+2027-01-01 +08:00 | Windows | 47f93fb36 + working tree
+Loopback HTTP with actual Git CLI, ServerMode.User, injected principals and in-memory sessions.
+Desktop uses test HTTP transport. Neither suite is an installed-service acceptance.
+Retried after replacing shared sid mutation with separate identities. Desktop retry restored lifetime cancellation priority. Final desktop test rebuild used --no-dependencies after adjusting activation counters. Both final exits 0.
+Selected test output. SHA-256 of tested assemblies.
+
+dotnet build Tests/Server/RelaxKonOS.GitWorkspace.Tests --no-restore -v:q
+Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.GitWorkspace.Tests.exe
+0ac86f3ab7d0bc931827a4115e971e50a819e377522d1f474d7812f27a566c93  RelaxKonOS.Server.dll
+4352d6c85e150fe38124146c4e34622d543265aa7b7f9573122a4575622192af  RelaxKonOS.GitWorkspace.Tests.dll
+PASS GIT WORKSPACE 43: HTTP rejects old registration identifiers and routes
+PASS GIT WORKSPACE 44: HTTP status withholds completed native read after workspace_id changes
+PASS GIT WORKSPACE 45: HTTP status recovers under original scope without caching
+PASS GIT WORKSPACE 46: HTTP tags withholds completed native read after read changes
+PASS GIT WORKSPACE 47: HTTP tags recovers under original scope without caching
+PASS GIT WORKSPACE 48: HTTP export withholds completed native read after workspace_id changes
+PASS GIT WORKSPACE 49: HTTP export recovers under original scope without caching
+PASS GIT WORKSPACE 50: HTTP logout after native Git status suppresses the result and prevents a second read
+PASS GIT WORKSPACE 51: HTTP independent same-account session still reads its own worktree
+Git workspace integration checks passed: 175.
+
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v:q
+Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe --git-capability-only
+cf237ae5b8efd3acb69f654235d2d847b9ef0fb8f13432b48e049cecf968e8ba  RelaxKonOS.Client.dll
+2b7ed85930c2fcf55b0c41f6ff82373629cbdedecffa140f48def267cd761bf4  RelaxKonOS.WindowPreviews.Tests.dll
+PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation
+PASS Git build history by ID, running or changed target refused and lost receipt recovered without a second apply
+PASS Git uninstall picker, category, scope, cancel, partial issue and revocation outcomes.
+PASS Git SDK cancels an in-flight read even when the same connection returns before delivery.
+Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.
+Git sign-in, permission navigation and session-bound retry passed in three languages.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.

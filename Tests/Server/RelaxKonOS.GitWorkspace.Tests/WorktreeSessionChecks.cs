@@ -119,7 +119,10 @@ internal static class WorktreeSessionChecks
             .UseSqlite($"Data Source={preferencePath};Pooling=False").Options);
         await using (var db = factory.CreateDbContext()) GitFavoriteStore.EnsureSchema(db);
         var store = new GitFavoriteStore(factory);
-        await WorktreeHttpChecks.RunAsync(root, sub, principal, git, host, resolver, auth, store, check);
+        var otherLogin = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user,
+            AuthenticationMethod = "system", Status = SessionStatus.Active });
+        await WorktreeHttpChecks.RunAsync(root, sub, principal, git, host, resolver, auth, store,
+            otherLogin.Id, validity.ExpireSession, check);
         var saved = await GitFavoriteEndpoints.AddAsync(new(main.Reference, "main"), principal, resolver, auth, store, default);
         var favorite = ((Ok<GitFavoriteDto>)saved).Value!;
         check(favorite.PathHint == root && (await GitFavoriteEndpoints.ListAsync(principal, auth, store, default))
