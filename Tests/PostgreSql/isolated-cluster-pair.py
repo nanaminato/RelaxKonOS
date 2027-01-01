@@ -8,26 +8,32 @@ import sys
 import uuid
 
 
-if not __debug__ or len(sys.argv) != 4 or sys.argv[3] not in ("physical", "logical") or os.getenv("DOCKER_HOST"):
-    raise SystemExit("Use isolated-cluster-pair.py <local fixture image> <self-contained linux-x64 server directory> physical|logical")
+if not __debug__ or len(sys.argv) != 4 or sys.argv[3] not in ("physical", "logical", "mysql") or os.getenv("DOCKER_HOST"):
+    raise SystemExit("Use isolated-cluster-pair.py <local fixture image> <self-contained linux-x64 server directory> physical|logical|mysql")
 image = sys.argv[1]
 server = Path(sys.argv[2]).resolve(strict=True)
 assert (server / "RelaxKonOS.Server").is_file()
-physical = sys.argv[3] == "physical"
+mysql = sys.argv[3] == "mysql"
+physical = sys.argv[3] != "logical"
 test = Path(__file__).resolve().with_name("cluster-transfer.py" if physical else "portable-transfer.py")
+if mysql:
+    test = test.parent.parent / "MySql" / "cluster-transfer.py"
 assert subprocess.check_output(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]).strip() in (
     b"npipe:////./pipe/dockerDesktopLinuxEngine", b"unix:///var/run/docker.sock")
 ids = []
-user = ["--user", "999:999", "--workdir", "/fixture"]
+uid = 1654 if mysql else 999
+user = ["--user", f"{uid}:{uid}", "--workdir", "/fixture"]
 python = ["/opt/harness-lib/ld-linux-x86-64.so.2", "--library-path",
           "/opt/harness-lib:/usr/local/lib", "/usr/local/bin/python3.12", "-IBu"]
+if mysql:
+    python = ["python3", "-IBu"]
 
 
 def launch():
     machine = uuid.uuid4().hex
     instance = subprocess.check_output([
         "docker", "run", "--rm", "--detach", "--pull", "never", "--network", "none", "--user", "0",
-        "--tmpfs", "/fixture:rw,exec,nosuid,nodev,mode=0700,uid=999,gid=999,size=1600m",
+        "--tmpfs", f"/fixture:rw,exec,nosuid,nodev,mode=0700,uid={uid},gid={uid},size=1600m",
         "--mount", f"type=bind,src={server},dst=/candidate,readonly",
         "--mount", f"type=bind,src={test},dst=/check.py,readonly",
         "--entrypoint", "/bin/sh", image, "-ec",
@@ -42,6 +48,8 @@ def launch():
 
 
 def run(instance, *args):
+    if mysql:
+        args += ("/usr",)
     result = subprocess.run(["docker", "exec", *user, instance, *python, "/check.py", *args],
                             check=True, timeout=1200, stdout=subprocess.PIPE if args == ("prepare",) else None)
     if result.stdout:
@@ -63,6 +71,8 @@ try:
     if physical:
         run(source, "export", recipient)
         files = ("cluster.bin", "arguments.json", "key")
+        if mysql:
+            files += ("original.id", "admin.cnf")
     else:
         endpoint = run(target, "prepare")
         assert re.fullmatch(r"[0-9]+/[0-9]+/[0-9]+/postgres/rktarget", endpoint)

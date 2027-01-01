@@ -277,7 +277,23 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
                     throw new Exception("Pending backup claim was bypassed after restart");
 
                 var digest = new string('A', 64);
-                if (!await ledger.CompleteAsync(winner, BackupClaimState.Completed, digest, default) ||
+                foreach (var stale in new[] {
+                    pending with { InstanceId = Guid.NewGuid() }, pending with { ScheduleId = Guid.NewGuid() },
+                    pending with { DueAtUtc = pending.DueAtUtc + 1 }, pending with { OperationId = Guid.NewGuid() },
+                    pending with { ExecutorId = executor == "postgresql.core" ? "postgresql.offline" : "postgresql.core" }
+                })
+                    if (await ledger.CompleteAsync(stale, BackupClaimState.Completed, digest, default))
+                        throw new Exception("Stale reservation certified a backup");
+                if (await ledger.CompleteAsync(pending, BackupClaimState.Failed, digest, default))
+                    throw new Exception("A failed claim accepted a verified manifest");
+                await reopened.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE db_backup_claims SET ManifestDigest={digest} WHERE OperationId={winner}");
+                if (await ledger.CompleteAsync(pending, BackupClaimState.Completed, digest, default))
+                    throw new Exception("Changed reservation was overwritten");
+                await reopened.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE db_backup_claims SET ManifestDigest=NULL WHERE OperationId={winner}");
+                Console.WriteLine("PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.");
+                if (!await ledger.CompleteAsync(pending, BackupClaimState.Completed, digest, default) ||
                     await ledger.InspectSlotAsync(scheduleId, instanceId, dueAt, default) is not { State: "Completed", ManifestDigest: var d } ||
                     d != digest)
                     throw new Exception("Completed backup claim not persisted");
@@ -292,6 +308,12 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
                         ledger.TryClaim(scheduleId, instanceId, dueAt.AddHours(1), Guid.NewGuid()))
                         throw new Exception("Malformed digest authorized another backup");
                 }
+                await reopened.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE db_backup_claims SET State='Failed', ManifestDigest={digest} WHERE OperationId={winner}");
+                if (ledger.TryClaim(scheduleId, instanceId, dueAt.AddHours(1), Guid.NewGuid()))
+                    throw new Exception("Contradictory failed claim authorized another backup");
+                await reopened.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE db_backup_claims SET State='Completed' WHERE OperationId={winner}");
                 if (!ledger.TryClaim(scheduleId, Guid.NewGuid(), dueAt, Guid.NewGuid()))
                     throw new Exception("Invalid backup blocked an independent instance");
                 await reopened.Database.ExecuteSqlInterpolatedAsync(

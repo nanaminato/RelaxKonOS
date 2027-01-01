@@ -255,7 +255,7 @@ internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimePr
 }
 
 internal enum BackupClaimState { Pending, Completed, Failed }
-internal sealed record BackupClaimRow(Guid ScheduleId, Guid InstanceId, long DueAtUtc, Guid OperationId, string State, string? ManifestDigest);
+internal sealed record BackupClaimRow(Guid ScheduleId, Guid InstanceId, long DueAtUtc, Guid OperationId, string State, string? ManifestDigest, string? ExecutorId);
 
 // Durable deduplication ledger for scheduled PostgreSQL backups.
 // Guarantees at most one valid backup claim per (ScheduleId, InstanceId, DueAtUtc) across
@@ -277,6 +277,16 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
             ExecutorId TEXT NOT NULL CHECK(ExecutorId IN ('postgresql.core','postgresql.offline')));
         """, ct);
 
+    // SQLite text length and GLOB stop at an embedded NUL. Check the byte length too.
+    // Both queue admission and platform purge must use the same terminal evidence.
+    internal const string Unsettled = """
+        (State IS NULL OR State COLLATE BINARY NOT IN ('Completed','Failed')
+         OR (State='Failed' AND ManifestDigest IS NOT NULL)
+         OR (State='Completed' AND (typeof(ManifestDigest) <> 'text'
+            OR length(CAST(ManifestDigest AS BLOB)) <> 64 OR length(ManifestDigest) <> 64
+            OR ManifestDigest GLOB '*[^0-9A-F]*')))
+        """;
+
     internal bool TryClaim(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt,
         Guid operationId)
     {
@@ -284,20 +294,16 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
         var due = dueAt.ToUnixTimeSeconds();
         // Policy replacement and a later due time must not bypass an unresolved backup.
         // Check and reserve in one SQLite write, including races with a different scheduler.
-        var changed = db.Database.ExecuteSqlInterpolated($"""
+        const string reserve = """
             INSERT OR IGNORE INTO db_backup_claims (ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest)
-            SELECT {scheduleId}, {instanceId}, {due}, {operationId}, 'Pending', NULL
+            SELECT {0}, {1}, {2}, {3}, 'Pending', NULL
             WHERE NOT EXISTS (
-                SELECT 1 FROM db_backup_claims WHERE InstanceId={instanceId} COLLATE NOCASE AND (
-                    InstanceId COLLATE BINARY <> {instanceId}
-                    OR (ScheduleId={scheduleId} COLLATE NOCASE AND DueAtUtc >= {due})
-                    OR State IS NULL OR State COLLATE BINARY NOT IN ('Completed','Failed')
-                    OR (State='Completed' AND (typeof(ManifestDigest) <> 'text'
-                        OR length(CAST(ManifestDigest AS BLOB)) <> 64 OR length(ManifestDigest) <> 64
-                        OR ManifestDigest GLOB '*[^0-9A-F]*'))
-                )
-            )
-            """);
+                SELECT 1 FROM db_backup_claims WHERE InstanceId={1} COLLATE NOCASE AND (
+                    InstanceId COLLATE BINARY <> {1}
+                    OR (ScheduleId={0} COLLATE NOCASE AND DueAtUtc >= {2})
+                    OR
+            """ + Unsettled + "))";
+        var changed = db.Database.ExecuteSqlRaw(reserve, scheduleId, instanceId, due, operationId);
         return changed == 1;
     }
 
@@ -311,29 +317,40 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
 
     internal Task<List<BackupClaimRow>> PendingAsync(Guid instanceId, CancellationToken ct) =>
         db.Database.SqlQuery<BackupClaimRow>($"""
-            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest
-            FROM db_backup_claims WHERE InstanceId={instanceId} AND State='Pending'
+            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest,
+                   (SELECT ExecutorId FROM db_backup_executors e
+                    WHERE e.InstanceId=c.InstanceId AND e.OperationId=c.OperationId) AS ExecutorId
+            FROM db_backup_claims c WHERE InstanceId={instanceId} AND State='Pending'
             """).ToListAsync(ct);
 
     internal Task<BackupClaimRow?> InspectSlotAsync(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt, CancellationToken ct)
     {
         var due = dueAt.ToUnixTimeSeconds();
         return db.Database.SqlQuery<BackupClaimRow>($"""
-            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest
-            FROM db_backup_claims
+            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest,
+                   (SELECT ExecutorId FROM db_backup_executors e
+                    WHERE e.InstanceId=c.InstanceId AND e.OperationId=c.OperationId) AS ExecutorId
+            FROM db_backup_claims c
             WHERE ScheduleId={scheduleId} AND InstanceId={instanceId} AND DueAtUtc={due}
             """).SingleOrDefaultAsync(ct);
     }
 
-    internal async Task<bool> CompleteAsync(Guid operationId, BackupClaimState state, string? manifestDigest, CancellationToken ct)
+    internal async Task<bool> CompleteAsync(BackupClaimRow claim, BackupClaimState state, string? manifestDigest, CancellationToken ct)
     {
-        if (operationId == Guid.Empty || state == BackupClaimState.Pending) return false;
+        if (claim.OperationId == Guid.Empty || claim.InstanceId == Guid.Empty || claim.ScheduleId == Guid.Empty ||
+            claim.State != "Pending" || claim.ManifestDigest != null ||
+            claim.ExecutorId is not ("postgresql.core" or "postgresql.offline") ||
+            state is not (BackupClaimState.Completed or BackupClaimState.Failed) ||
+            state == BackupClaimState.Failed && manifestDigest != null) return false;
         if (state == BackupClaimState.Completed &&
             (manifestDigest is not { Length: 64 } || !manifestDigest.All(char.IsAsciiHexDigitUpper)))
             return false;
         var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE db_backup_claims SET State={state.ToString()}, ManifestDigest={manifestDigest}
-            WHERE OperationId={operationId} AND State='Pending'
+            WHERE OperationId={claim.OperationId} AND InstanceId={claim.InstanceId} AND ScheduleId={claim.ScheduleId}
+                AND DueAtUtc={claim.DueAtUtc} AND State='Pending' AND ManifestDigest IS NULL
+                AND EXISTS (SELECT 1 FROM db_backup_executors WHERE InstanceId={claim.InstanceId}
+                    AND OperationId={claim.OperationId} AND ExecutorId={claim.ExecutorId})
             """, ct);
         return changed == 1;
     }

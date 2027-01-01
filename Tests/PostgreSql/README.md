@@ -230,6 +230,19 @@ Use two disposable Linux x64 machines with distinct machine IDs, the same Postgr
 4. Run `python3 -IBu cluster-transfer.py restore <source-digest>`. Require all refusal cases and both successful private starts. Compare both reported system identifiers with the source. The rehearsal uses a fresh local peer map and disables the original application login. It checks both databases, object ownership, memberships, sequence values, references, grants, views, indexes and data after restart. The fixture loads the test packet into memory to inject faults. The production command streams it.
 5. Confirm both servers have stopped and remove the private fixture directories, including keys and recovered data. See the [operator contract](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md#整个-postgresql-18-实例的离线加密转交) before handling any real backup.
 
+### Offline Docker Desktop rehearsal
+
+Run these commands in PowerShell from the repository root with the two base images already cached and the local Docker Desktop Linux context selected. The build uses stdin as its context. The test mounts only the self-contained server directory and one test script read-only. Each container has a fresh machine ID, isolated temporary storage and no network. It runs the database and transfer command as UID 999. The host passes each file through a separate pipe, compares encrypted bundle hashes, stops the sender before recovery, and stops the recipient on exit. The Docker host controls both ends. This rehearsal does not establish independent custody or physical host separation.
+
+```powershell
+dotnet publish RelaxKonOS.Server/RelaxKonOS.Server.csproj -c Release -r linux-x64 --self-contained true -o artifacts/db-1025/server
+Get-Content Tests/PostgreSql/cluster-fixture.Dockerfile -Raw | docker build --network none --pull=false -t rk-stateless-local:1025-pg -
+python -IBu Tests/PostgreSql/isolated-cluster-pair.py rk-stateless-local:1025-pg artifacts/db-1025/server logical
+python -IBu Tests/PostgreSql/isolated-cluster-pair.py rk-stateless-local:1025-pg artifacts/db-1025/server physical
+```
+
+For physical recovery, require rejection after a same-length edit, a byte-identical replacement, a permission change and a new unexpected file in staging. The fixture waits to send EOF until after the change. Each refusal must leave no published directory or staging tree. Require both successful restarts with the original system identifier. For logical transfer require read-only verification after restart, unchanged target ownership, no imported source role and 1,027 rows.
+
 ## Native discovery with a fresh platform identity
 
 Use [the private system boot](../Server/run-database-systemd-linux.sh) on an Ubuntu amd64 acceptance host with systemd-nspawn. This fixture checks the bundled database module through the released Core and Helper. It does not register or adopt an external instance.
@@ -313,3 +326,21 @@ Use the same isolated Windows setup with the [official MySQL Windows ZIP](https:
 The [MySQL fixture](../Deployment/WindowsMySqlLive.ps1) creates a private loopback service, requires TLS and checks the server UUID, PID and a marker row separately from the [platform checks](../Deployment/WindowsDatabaseLive.ps1). Only the sample table is granted to the reader. After checking refusal without trust, the test configures the temporary self-signed server certificate only for this MySQL profile using `DatabaseObservation__Profiles__0__MySqlCaFile`. The driver must still verify the host. The fixture does not change any Windows trust store. Do not use a shared Windows host.
 
 Omit both archive options for the separate disabled-service test. Use a fresh installation for each run. After the test account is removed, use the official uninstaller with the current installation ID to clear the remaining test installation before another trial. Releases through the 285 test bundle can fail startup and block removal after deleting a test identity. See the [289 account isolation tests](../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#identity-review-289) for the host-bound restart and recovery checks. On failure check the installation state, the service environment and the disposable test service before retrying. Do not reuse an operational account database.
+
+## Offline admission
+
+Run from the repository root in PowerShell with a published Server payload and
+a cached Linux image containing Python 3 and the Server native dependencies.
+The test uses an empty private working directory. It starts no system services
+and needs no database credentials.
+
+```powershell
+$server=(Get-Item artifacts/stateless-db-linux-1027/*-server/payload/linux/server).FullName
+$test=(Resolve-Path Tests/PostgreSql/offline-admission.py).Path
+docker run --rm --network none --pull never --user 1654:1654 --tmpfs /fixture:rw,exec,nosuid,nodev,mode=0700,uid=1654,gid=1654,size=900m -w /fixture -v "${server}:/candidate:ro" -v "${test}:/test.py:ro" --entrypoint python3 rk-stateless-local:1012-agent -IBu /test.py /candidate
+```
+
+The one-shot PostgreSQL worker must skip a held lock and a disabled module,
+reject incomplete ownership, startup or storage, and report an unavailable
+Helper without creating tables. Malformed worker and maintenance invocations
+must return 64. Use native-offline-backup-smoke.py for the installed timer.

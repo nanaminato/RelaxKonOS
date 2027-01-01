@@ -1,0 +1,60 @@
+2027-01-01 +08:00 · 3924062cb + 工作区改动 · PostgreSQL P4/P5
+1026  Windows x64 本机
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+exit 0, 37 warnings
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe
+--observations-only / --postgresql-only / --host-storage-only / --p5-uninstall-only 分别 exit 0
+调度采用测试 Helper。Windows PowerShell 使用临时目录、复制的 apphost 和模拟服务操作。
+python -IBu Tests/Deployment/windows_purge_checks.py  exit 0
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+database.backup_handoff_core
+database.backup_handoff_offline
+PASS PostgreSQL automation failed dispatch settles its original claim
+PASS PostgreSQL automation unresolved reservation blocks later slots and replacement policies before publication
+PostgreSQL automation checks: 32
+PASS purge blocked embedded NUL and contradictory failed backup evidence.
+PASS Windows PowerShell tailscale.operations missing and pending blocked purge only, settled approved
+PASS Windows PowerShell tailscale.login missing and pending blocked purge only, settled approved
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+
+1026  LinuxUser · Docker Desktop Ubuntu 24.04 · Core 与卸载预检变更，发布完整 Server
+& ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1026 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-db-linux-1026
+rk-stateless-local:1012-agent --rm --init --network none --tmpfs /var/tmp:rw,exec,nosuid,nodev,mode=1777,size=2600m
+脚本使用 LF，ZIP、测试目录与随机 machine-id 只读挂载。容器内临时 PAM 口令通过 stdin 交给脚本，UID/GID 1654。
+bash /tests/linux_user_stateless_acceptance.sh /candidate.zip 534768a006f962ac2c8d8a2809f9689ae308e3df080d2d59ac2a3a97045c13b5 true --authenticated
+exit 0 · Completed 尾随 NUL 和后缀、Failed 附摘要分别返回 66，核对 platform.database、server.pid、status 和原记录。
+PASS LinuxUser PostgreSQL and MySQL discovery no-store, unverified actions denied, unprivileged credential staging refused
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS installed alert counts match every page, filtered history has global counts, retired summary returned 404
+PASS LinuxUser PostgreSQL embedded NUL and failed-with-digest claims blocked purge before shutdown
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS detached LinuxUser retirement without Core, changed owner, secret mode, live PID, group proof and replay refused
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS former controller retained both SQL discoveries without credential authority
+PASS takeover preserves authorized reads, denies former control and isolates Git references
+PASS revoked session denied on two SQL discoveries, four managed queries and two credential routes
+
+1027  Linux x64 生产入口 · 独立进程，无 systemd、无 Helper，无已安装服务
+使用相同发布命令，将两处 1026 改为 1027。测试命令见 Tests/PostgreSql/README.md。
+容器进程 exit 0。最后一列省略 database.backup_ 前缀。
+PASS postgresql-backup-once 64
+PASS proxy-expiry-worker 64
+PASS terminal-worker 64
+PASS mihomo-version-worker 64
+PASS check-data-purge 64
+PASS tailscale-recovery-console 64
+PASS missing owner 78
+PASS concurrent owner 0 owner_busy
+PASS disabled 0 not_enabled
+PASS unsettled startup 78
+PASS missing database 78
+PASS absent helper 75 unverified
+PASS no module publication or database initialization
+
+SHA-256
+534768a006f962ac2c8d8a2809f9689ae308e3df080d2d59ac2a3a97045c13b5  RelaxKonOS-0.3.0-dev.stateless1026-linux-x64-server.zip
+36497f3c50a0deb5138fb305ff50ad721f4d26ca9558f378fe8a9f91e2dec92a  RelaxKonOS-0.3.0-dev.stateless1027-linux-x64-server.zip
+d259888222befb0fefde86f82307a5431e41aae117bc90cd03a480eaafc898ef  linux_user_stateless_acceptance.sh (LF)
+ba9fa5c4fa0f4d9db8ba6702e3098b1431d5dcc4a953a77b30d0aad7a4590417  windows_purge_checks.py
+1a8a7782a8c3c19970438915883a44017aa23ac520a03a76d0d8a88b6f70ac9e  offline-admission.py

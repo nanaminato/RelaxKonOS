@@ -43,19 +43,21 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
             // previous slots even if this schedule has since been revoked or replaced.
             foreach (var claim in await ledger.PendingAsync(instance, cancellationToken))
             {
-                var operation = ReadOperation(claim.OperationId);
+                var entry = installations.Get(claim.OperationId);
+                if (entry?.ActorReference != InstallationOperationStore.Reference(Actor)) continue;
+                var operation = entry.Operation;
                 if (operation is not { Service: InstallationServiceId.PostgreSqlBackupAutomation,
                     Kind: InstallationOperationKind.Configure } || InstallationOperationStore.Active(operation))
                     continue;
                 if (operation.State != InstallationOperationState.Succeeded ||
                     (schedule.LastOperationId == claim.OperationId && schedule.LastOutcome != "database.backup_schedule_verified"))
                 {
-                    await ledger.CompleteAsync(claim.OperationId, BackupClaimState.Failed, null, cancellationToken);
+                    await ledger.CompleteAsync(claim, BackupClaimState.Failed, null, cancellationToken);
                     continue;
                 }
                 var proof = state.Backups?.SingleOrDefault(b => b.Id == claim.OperationId && b.Automatic && b.RestoreVerified);
                 if (proof != null)
-                    await ledger.CompleteAsync(claim.OperationId, BackupClaimState.Completed, proof.ManifestHash, cancellationToken);
+                    await ledger.CompleteAsync(claim, BackupClaimState.Completed, proof.ManifestHash, cancellationToken);
             }
             if (!schedule.Enabled
                 || schedule.NextDueAt > (time ?? TimeProvider.System).GetUtcNow())

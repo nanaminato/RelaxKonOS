@@ -1,0 +1,146 @@
+1025 · 2027-01-01 +08:00 · Linux x64 独立数据库物理恢复和逻辑转交
+生产代码见 d43be55b8。测试期间仓库出现外部提交，以下记录以实际构建物和脚本摘要为准。
+Windows Docker Desktop，单台宿主。每组源端和目标端分用临时 machine-id、私有 tmpfs、无网络。单独传递密文、参数、密钥和必要的测试身份材料。校验密文一致后移除源端，随后由接收端恢复。不记录密钥、角色口令、测试管理员配置或原始数据。未验跨物理主机、独立密钥交付、服务注册或平台维护授权恢复。
+
+PowerShell，从仓库根运行
+dotnet publish RelaxKonOS.Server/RelaxKonOS.Server.csproj -c Release -r linux-x64 --self-contained true --no-restore -o artifacts/db-1025/server -v:q
+Get-Content Tests/PostgreSql/cluster-fixture.Dockerfile -Raw | docker build --network none --pull=false -t rk-stateless-local:1025-pg -
+python -IBu Tests/PostgreSql/isolated-cluster-pair.py rk-stateless-local:1025-pg artifacts/db-1025/server logical
+python -IBu Tests/PostgreSql/isolated-cluster-pair.py rk-stateless-local:1025-pg artifacts/db-1025/server physical
+docker build --network none --pull=false -t rk-stateless-local:1025-my -f Tests/MySql/cluster-fixture.Dockerfile artifacts/db-1025/mysql
+python -IBu Tests/PostgreSql/isolated-cluster-pair.py rk-stateless-local:1025-my artifacts/db-1025/server mysql
+所有转交脚本退出 0。PostgreSQL 先单独执行物理恢复验证，后增加逻辑试验和主机侧密文复核，以下摘录后一次运行。MySQL 扩展仅在 mysql 模式使用另一套解释器、用户和测试脚本。
+
+Docker 镜像 ID
+postgres:18-bookworm sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+python:3.12-slim sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+rk-stateless-local:1025-pg sha256:2d7ede0476c9f14f3d169310cbe613d7f127546dac9ffbf7bdd7285e08baabf2
+rk-stateless-local:1012-agent sha256:b0bd8bfdd1b8804dd6916846de64966cdc8ab57f636860b9e849b96d0bc06f9f
+rk-stateless-local:1025-my sha256:a2742a3983bd336504598cbe73648d8c422ef599522d451e8bdf688dbc6fcc71
+docker ps -a -q --filter ancestor=<验收镜像> 两个 1025 镜像均无容器残留。
+
+MySQL 初始障碍与复测环境
+mysql:8.4 仅含 mysql-community-server-minimal，无 innochecksum。改用以下三包，下载后逐一匹配 docs/platform/evidence/my399-export.txt 的摘要。初次解包发现缺 libaio.so.1t64 与 libnuma.so.1，按 Ubuntu 24.04 主仓签名索引核对两项运行库。
+https://repo.mysql.com/apt/ubuntu/pool/mysql-8.4-lts/m/mysql-community/ 下的三个 mysql-community-*.deb，文件名见下方清单。
+https://archive.ubuntu.com/ubuntu/dists/noble/InRelease
+https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.xz
+gpgv --keyring /usr/share/keyrings/ubuntu-archive-keyring.gpg /packages/InRelease
+Good signature from Ubuntu Archive Automatic Signing Key (2018) F6ECB3762474EDA9D21B7022871920D1991BC93C
+Packages.xz SHA256 2a6a199e1031a5c279cb346646d594993f35b1c03dd4a82aaa0323980dd92451
+https://archive.ubuntu.com/ubuntu/pool/main/liba/libaio/libaio1t64_0.3.113-6build1_amd64.deb
+https://archive.ubuntu.com/ubuntu/pool/main/n/numactl/libnuma1_2.0.18-1build1_amd64.deb
+
+#7 0.141 mysql-community-client-core_8.4.13-1ubuntu24.04_amd64.deb: OK
+#7 0.141 mysql-community-client-plugins_8.4.13-1ubuntu24.04_amd64.deb: OK
+#7 0.150 mysql-community-server-core_8.4.13-1ubuntu24.04_amd64.deb: OK
+#7 0.150 libaio1t64_0.3.113-6build1_amd64.deb: OK
+#7 0.150 libnuma1_2.0.18-1build1_amd64.deb: OK
+#7 0.565 /usr/sbin/mysqld  Ver 8.4.13 for Linux on x86_64 (MySQL Community Server - GPL)
+#7 0.566 /usr/bin/innochecksum  Ver 8.4.13 for Linux on x86_64 (MySQL Community Server - GPL)
+
+PostgreSQL 18 逻辑转交。66 为预期拒绝。
+sender SHA256 b21ac377307203e35c7da68911a9436cffaa2f4b9887f82f0f83542beed81ff2
+PASS source retired before target recovery
+bundle SHA256 b21ac377307203e35c7da68911a9436cffaa2f4b9887f82f0f83542beed81ff2
+verify empty target 66
+wrong key 66
+wrong password 66
+wrong source 66
+wrong target 66
+same cluster 66
+wrong batch 66
+tampering 66
+verify tampering 66
+schema drift 66
+verify schema drift 66
+dropped column 66
+nonempty destination 66
+no INSERT on second table 66
+restore 0
+replay 66
+read-only verify 0
+verify index-only drift 66
+verify wrong batch 66
+verify wrong key 66
+verify changed value 66
+verify missing duplicate 66
+verify reordered rows 0
+1027 rows verified, original target ownership, no source role
+bundle SHA256 b21ac377307203e35c7da68911a9436cffaa2f4b9887f82f0f83542beed81ff2
+read-only verify after restart 0
+1027 rows verified, original target ownership, no source role
+
+PostgreSQL 18 物理恢复
+PASS source cluster 7725792158751928349
+PASS active cluster refused
+PASS unexpected file refused
+PASS page checksum mismatch refused
+PASS missing checkpoint WAL refused
+PASS symlink and hardlink refused
+PASS encrypted export e01336be-69c8-4051-8662-790b662602b9 AF8D44ED02F29EA429C9E777B1B048F96222DEB7371276D57EAFFEFA2AC4D6B2 132676238 078e9dbf6db95b28dc8cf64205477258ae54f630321b8f8df271188bb0caa36c
+PASS source retired before target recovery
+PASS ciphertext received 078e9dbf6db95b28dc8cf64205477258ae54f630321b8f8df271188bb0caa36c
+PASS refused source
+PASS refused target
+PASS refused batch
+PASS refused control
+PASS refused toolchain
+PASS refused fingerprint
+PASS refused wrong key
+PASS refused repeated frame
+PASS refused omitted frame
+PASS refused truncation
+PASS refused trailing bytes
+PASS refused corrupt payload
+PASS rejected post-decryption settings content drift
+PASS rejected post-decryption identical settings replacement
+PASS rejected post-decryption settings permission change
+PASS rejected post-decryption unexpected file
+PASS isolated restore, exact control, private permissions and no overwrite
+PASS isolated start 1 7725792158751928349 old login disabled
+PASS isolated start 2 7725792158751928349 old login disabled
+
+MySQL 8.4.13 物理恢复
+PASS source ec8eb90f-05d2-11f2-8a1f-07474eb59ef9
+PASS refused running instance
+PASS refused missing file against approved digest
+PASS refused page checksum error
+PASS refused symlink and hardlink
+PASS export 249b72fe-92dc-4c39-84cc-924f17db9eaa 6ACC8B7DE51D1B9D9FD819FF12D87681100B7FCD16FD6848F5DC4D084BEC552D 197865895 6e0c3497b063f634a0b781a418a44fd6c8d177f5ae98eb7ff7ce8755e31d3b5e
+PASS source retired before target recovery
+PASS received 6e0c3497b063f634a0b781a418a44fd6c8d177f5ae98eb7ff7ce8755e31d3b5e
+PASS refused source
+PASS refused target
+PASS refused batch
+PASS refused inventory
+PASS refused tools
+PASS refused fingerprint
+PASS refused wrong key
+PASS refused same-length ciphertext change
+PASS refused partial packet
+PASS private restore, identity and keys isolated, no overwrite
+PASS two databases, roles, CHECK TABLE, locked old login, start 1 fb4ef6ec-05d2-11f2-8995-2ee3e7dd9d7c
+PASS two databases, roles, CHECK TABLE, locked old login, start 2 fb4ef6ec-05d2-11f2-8995-2ee3e7dd9d7c
+
+独立 Linux 回归。dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q，17 warnings，0 errors。在 mcr.microsoft.com/dotnet/sdk:10.0 断网临时容器，随机 machine-id、umask 077、只读挂载 Debug/net10.0 目录，分别执行 dotnet /test/RelaxKonOS.Server.Tests.dll --mysql-cluster-only、--postgresql-transfer-only、--database-control-only。均退出 0。最后一项使用模拟原生探测。
+PASS MySQL staged settings drift, second frame drift, missing file and symlink refused.
+MySQL cluster paths and inventory checks passed.
+PostgreSQL transfer validation passed.
+PASS protected extra ledger loss blocks ordinary reads and mutations, busy lock and existing destination rejected
+PASS changed data directory, lock, engine, key generation and ciphertext refused before synthetic native probe
+PASS native identity drift refused, exact private record restored and subsequent ledger mutation revoked archived authority
+
+SHA-256
+37aaee7efba13d88934ff9cdf0aae0de0548a34a866d3327cc3e28478456e2e3  artifacts/db-1025/server/RelaxKonOS.Server.dll
+b1c4ebee35cfc85481443171e6e09943f3b0b530901fdf4fd6a864e242c2a1a5  artifacts/db-1025/mysql/libaio1t64_0.3.113-6build1_amd64.deb
+508daa855e99959acaa945e6a89d218e0be6b5727fd28773580942ff37cf5805  artifacts/db-1025/mysql/libnuma1_2.0.18-1build1_amd64.deb
+2bcb554edd33141ac5d54579fd8ab9dc5dbeca255a0a5e29cca7ece9afa7d21e  artifacts/db-1025/mysql/mysql-community-client-core_8.4.13-1ubuntu24.04_amd64.deb
+6812f8ab63482a3065da19a7cf807f0999073476ed6131561799e6ba9ec8bcc7  artifacts/db-1025/mysql/mysql-community-client-plugins_8.4.13-1ubuntu24.04_amd64.deb
+66269aaf941bee02390df98c7b69ee01eb918298a18f10882202d113aa0f1e62  artifacts/db-1025/mysql/mysql-community-server-core_8.4.13-1ubuntu24.04_amd64.deb
+45a2b66480ec05a97f0e37038c69b1f5b12de1b2e5d4e80190ccb2a33bd59b47  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+f101e612ee279584004f28f4d762e8153502f84d143f7d62243b71750f678635  Tests/PostgreSql/isolated-cluster-pair.py
+7097f227c8db88e8f547e33c175c3e3ebc4c8c515bc1fce949056746790232ac  Tests/PostgreSql/cluster-fixture.Dockerfile
+298c3aab5f63a2fb11e29669b45889bcec10fd8e45616d3f3043c11cb6a49b5f  Tests/PostgreSql/portable-transfer.py
+d0057bb12106cbc0eaffab4f0d4cffda812d576edc9755fcaf8bc48fed9d05df  Tests/PostgreSql/cluster-transfer.py
+d479ab33c327b1c9c74bf5b24bc3fbb137e9ab85693f9e9c84b70e6d4f104dfd  Tests/MySql/cluster-fixture.Dockerfile
+a7ee4346835476e32f4bc4f305d280f8b9bbef2aa5eaec4d2d7ce3908f38bf3f  Tests/MySql/cluster-transfer.py
