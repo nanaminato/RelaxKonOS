@@ -22,7 +22,7 @@ public interface IWindowsSmbOwnershipLedger
     Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct);
     Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct);
     Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct);
-    Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct);
+    Task<bool> TryCompleteAsync(WindowsSmbOwnershipRecord reservation, string fingerprint, CancellationToken ct);
     Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct);
     Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct);
 }
@@ -41,7 +41,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
 
     private const string Select = """
         SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required,
-               creation_operation, creation_snapshot, pending_operation
+               creation_operation, creation_snapshot, pending_operation, normalized_name
         FROM smb_windows_ownership_ledger
         """;
 
@@ -50,7 +50,11 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         Guid? Operation(int index) => row.IsDBNull(index) ? null :
             Guid.TryParseExact(row.GetString(index), "N", out var id) && id != Guid.Empty
                 ? id : throw new InvalidDataException();
-        return new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
+        var name = row.GetString(1);
+        if ((!row.IsDBNull(5) || !row.IsDBNull(6) || !row.IsDBNull(7)) &&
+            (row.IsDBNull(8) || row.GetString(8) != name.ToUpperInvariant()))
+            throw new InvalidDataException("Inconsistent SMB reservation name.");
+        return new(row.GetString(0), name, row.GetString(2), row.GetString(3),
             row.GetBoolean(4), Operation(5), row.IsDBNull(6) ? null : row.GetString(6), Operation(7));
     }
 
@@ -107,13 +111,15 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         command.CommandText = """
             UPDATE smb_windows_ownership_ledger SET reconciliation_required=1, pending_operation=$operation,
                 updated_at=CURRENT_TIMESTAMP
-            WHERE share_id=$id AND share_name=$name AND path_hash=$path AND snapshot_hash=$snapshot
+            WHERE share_id=$id AND share_name=$name AND normalized_name=$normalized
+                AND path_hash=$path AND snapshot_hash=$snapshot
                 AND creation_operation=$creation AND creation_snapshot=$original
                 AND pending_operation IS NULL AND reconciliation_required=0;
             """;
         command.Parameters.AddWithValue("$operation", operation.ToString("N"));
         command.Parameters.AddWithValue("$id", expected.Id);
         command.Parameters.AddWithValue("$name", expected.Name);
+        command.Parameters.AddWithValue("$normalized", expected.Name.ToUpperInvariant());
         command.Parameters.AddWithValue("$path", expected.PathHash);
         command.Parameters.AddWithValue("$snapshot", expected.SnapshotHash);
         command.Parameters.AddWithValue("$creation", expected.CreationOperation!.Value.ToString("N"));
@@ -121,21 +127,36 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
-    public async Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct)
+    public async Task<bool> TryCompleteAsync(WindowsSmbOwnershipRecord reservation, string fingerprint, CancellationToken ct)
     {
-        if (operation == Guid.Empty || fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit)) return false;
+        static bool Digest(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
+        if (!reservation.ReconciliationRequired || reservation.Id != reservation.Name ||
+            reservation.PendingOperation is not Guid operation || operation == Guid.Empty ||
+            reservation.CreationOperation is not Guid creation || creation == Guid.Empty ||
+            !Digest(reservation.PathHash) || !Digest(fingerprint)) return false;
+        if (creation == operation
+                ? reservation.CreationSnapshot != null || reservation.SnapshotHash != ""
+                : !reservation.HasCreationReceipt || !Digest(reservation.SnapshotHash)) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
+        // The native readback and audit did not lock the ledger. Only settle
+        // the exact reservation verified by that operation, including NULLs.
         command.CommandText = """
             UPDATE smb_windows_ownership_ledger SET snapshot_hash=$snapshot,
                 creation_snapshot=COALESCE(creation_snapshot, $snapshot), pending_operation=NULL,
                 reconciliation_required=0, updated_at=CURRENT_TIMESTAMP
-            WHERE share_id=$name AND share_name=$name AND pending_operation=$operation
-                AND reconciliation_required=1 AND creation_operation IS NOT NULL
-                AND (creation_snapshot IS NOT NULL OR creation_operation=$operation);
+            WHERE share_id=$name AND share_name=$name AND normalized_name=$normalized
+                AND path_hash=$path AND snapshot_hash=$before
+                AND pending_operation=$operation AND reconciliation_required=1
+                AND creation_operation=$creation AND creation_snapshot IS $original;
             """;
         command.Parameters.AddWithValue("$operation", operation.ToString("N"));
-        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$name", reservation.Name);
+        command.Parameters.AddWithValue("$normalized", reservation.Name.ToUpperInvariant());
+        command.Parameters.AddWithValue("$path", reservation.PathHash);
+        command.Parameters.AddWithValue("$before", reservation.SnapshotHash);
+        command.Parameters.AddWithValue("$creation", creation.ToString("N"));
+        command.Parameters.AddWithValue("$original", (object?)reservation.CreationSnapshot ?? DBNull.Value);
         command.Parameters.AddWithValue("$snapshot", fingerprint);
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }

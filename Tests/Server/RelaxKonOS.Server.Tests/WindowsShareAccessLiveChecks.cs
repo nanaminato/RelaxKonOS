@@ -56,11 +56,12 @@ internal static class WindowsShareAccessLiveChecks
                 throw new InvalidOperationException("Unexpected persisted share receipt.");
             return row;
         }
-        async Task Commit(Guid operation, FileShareAccess access)
+        async Task Commit(WindowsSmbOwnershipRecord pending, FileShareAccess access)
         {
             await Snapshot(access);
-            TestAssert.Assert(!await Open().TryCompleteAsync(name, Guid.NewGuid(), revision, default) &&
-                await Open().TryCompleteAsync(name, operation, revision, default), "Lost pending operation identity.");
+            TestAssert.Assert(!await Open().TryCompleteAsync(pending with { PendingOperation = Guid.NewGuid() }, revision, default) &&
+                !await Open().TryCompleteAsync(pending with { PathHash = new string('0', 64) }, revision, default) &&
+                await Open().TryCompleteAsync(pending, revision, default), "Lost pending operation identity.");
             await Owner();
         }
         async Task<FileShareItem> Snapshot(FileShareAccess access)
@@ -95,7 +96,7 @@ internal static class WindowsShareAccessLiveChecks
             TestAssert.Assert(result.Outcome == ShareWriteOutcome.Committed, $"Remark publication returned {result.Outcome}.");
             revision = evidence.ExpectedAfterRevision;
             description = desired;
-            await Commit(operation, access);
+            await Commit(owner with { PendingOperation = operation, ReconciliationRequired = true }, access);
             TestAssert.Assert(!await Open().TryBeginChangeAsync(owner, Guid.NewGuid(), default),
                 "Superseded ownership fingerprint accepted.");
             Console.WriteLine($"PASS managed remark with {access}, durable creation receipt and stale owner refusal.");
@@ -123,7 +124,7 @@ internal static class WindowsShareAccessLiveChecks
             TestAssert.Assert(result == ShareWriteOutcome.Committed, $"Permission publication returned {result}.");
             revision = evidence.After;
             TestAssert.Assert(plan.MatchesReadback(await Snapshot(after)), "Permission readback did not match.");
-            await Commit(operation, after);
+            await Commit(owner with { PendingOperation = operation, ReconciliationRequired = true }, after);
             Console.WriteLine($"PASS native permissions {before} to {after}, stale proof refused.");
         }
         void Access(string host, bool writable)
@@ -142,7 +143,7 @@ internal static class WindowsShareAccessLiveChecks
             catch (UnauthorizedAccessException) when (!writable && !File.Exists(Path.Combine(path, "write.bin"))) { }
             Console.WriteLine($"PASS SMB read, writable={writable}.");
         }
-        await Commit(creation, FileShareAccess.Read);
+        await Commit(new(name, name, pathHash, "", true, creation, null, creation), FileShareAccess.Read);
         Console.WriteLine("PASS Windows share creation, native readback and durable reservation.");
         await Remark("RK changed", FileShareAccess.Read);
         Access("localhost", false);

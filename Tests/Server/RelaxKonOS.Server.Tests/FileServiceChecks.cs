@@ -431,6 +431,8 @@ public static partial class FileServiceChecks
         private readonly Dictionary<string, WindowsSmbOwnershipRecord> _shares = new(StringComparer.Ordinal);
         private WindowsSmbServerSecurityRecord? _security;
         public Action? AfterReserve;
+        public void ReplaceReservedPath(string name) =>
+            _shares[name] = _shares[name] with { PathHash = new string('0', 64) };
         public Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct)
         {
             var reserved = _shares.TryAdd(name, new(name, name, pathHash, "", true, operation, null, operation));
@@ -439,10 +441,11 @@ public static partial class FileServiceChecks
         }
 
         internal bool FailCompletion;
-        public Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct)
+        public Task<bool> TryCompleteAsync(WindowsSmbOwnershipRecord reservation, string fingerprint, CancellationToken ct)
         {
             if (FailCompletion) throw new IOException("unavailable");
-            if (!_shares.TryGetValue(name, out var row) || row.PendingOperation != operation) return Task.FromResult(false);
+            var name = reservation.Name;
+            if (!_shares.TryGetValue(name, out var row) || row != reservation || row.PendingOperation == null) return Task.FromResult(false);
             _shares[name] = row with { SnapshotHash = fingerprint, CreationSnapshot = row.CreationSnapshot ?? fingerprint,
                 ReconciliationRequired = false, PendingOperation = null };
             return Task.FromResult(true);
@@ -453,6 +456,7 @@ public static partial class FileServiceChecks
             if (expected.ReconciliationRequired || _shares.GetValueOrDefault(expected.Id) != expected)
                 return Task.FromResult(false);
             _shares[expected.Id] = expected with { ReconciliationRequired = true, PendingOperation = operation };
+            AfterReserve?.Invoke();
             return Task.FromResult(true);
         }
         public Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct) => Task.FromResult(_shares.GetValueOrDefault(id));

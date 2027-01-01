@@ -27,6 +27,7 @@ public static partial class FileServiceChecks
         internal int Writes;
         internal int Audits;
         internal bool FailAudit;
+        internal Action? AfterNativeAudit;
         internal bool LoseReply;
         internal Action? Dispatched;
         internal string Revision = new('A', 64);
@@ -86,6 +87,7 @@ public static partial class FileServiceChecks
                 "Audit retained client cancellation or raw target.");
             Audits++;
             if (FailAudit) throw new IOException("audit unavailable");
+            if (action.EndsWith("-native", StringComparison.Ordinal)) AfterNativeAudit?.Invoke();
             return Task.CompletedTask;
         }
     }
@@ -340,6 +342,31 @@ public static partial class FileServiceChecks
                 { Value.Stage: ShareOperationStage.ConfigurationOnly, Value.LedgerState: ShareRecordState.Recorded } &&
                 fixture.Writes == 4 && await ledger.GetAsync(fixture.Name, default) == (replaced with { SnapshotHash = fixture.Revision }),
                 "Reviewed remark did not preserve creation evidence and advance only the current digest.");
+            foreach (var beforeDispatch in new[] { true, false })
+            {
+                fixture.Name = beforeDispatch ? "reserved-before" : "reserved-after";
+                fixture.Pending = false;
+                var before = initial with { Id = fixture.Name, Name = fixture.Name, CreationOperation = Guid.NewGuid(),
+                    SnapshotHash = fixture.Revision };
+                await ledger.UpsertAsync(before, default);
+                var attempt = await Prepare(fixture.Name + "-new");
+                var count = fixture.Writes;
+                void ReplacePath() => ledger.ReplaceReservedPath(fixture.Name);
+                if (beforeDispatch) ledger.AfterReserve = ReplacePath;
+                else fixture.AfterNativeAudit = ReplacePath;
+                var result = await execution.ApplyAsync(Context(), attempt, default);
+                fixture.AfterNativeAudit = ledger.AfterReserve = null;
+                var replay = await execution.ApplyAsync(Context(), attempt, default);
+                Check(result is Ok<ShareChangeResult> { Value: { Stage: ShareOperationStage.ReconciliationRequired } receipt } &&
+                    replay is Ok<ShareChangeResult> { Value.Stage: ShareOperationStage.ReconciliationRequired } &&
+                    receipt.NativeCommitted == !beforeDispatch &&
+                    receipt.LedgerState == (beforeDispatch ? ShareRecordState.Pending : ShareRecordState.Failed) &&
+                    fixture.Writes == count + (beforeDispatch ? 0 : 1) &&
+                    await ledger.GetAsync(fixture.Name, default) == (before with { PendingOperation = attempt.OperationId,
+                        PathHash = new string('0', 64), ReconciliationRequired = true }),
+                    "A changed SMB reservation allowed dispatch, settlement or replay.");
+            }
+            Console.WriteLine("PASS SMB changed reservation before dispatch and after native audit, no repeated write.");
             foreach (var auditFailure in new[] { true, false })
             {
                 fixture.Name = auditFailure ? "owned-audit" : "owned-ledger";

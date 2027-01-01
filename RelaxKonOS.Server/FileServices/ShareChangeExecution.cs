@@ -151,6 +151,8 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         var id = entry.Result.OperationId;
         var ct = CancellationToken.None;
         var ledgerState = plan.Ownership == null ? ShareRecordState.NotRequired : ShareRecordState.Pending;
+        var pending = plan.Ownership is { } owner
+            ? owner with { PendingOperation = id, ReconciliationRequired = true } : null;
         entry = await journal.AdvanceAsync(entry, entry.Result with
         {
             Stage = ShareOperationStage.Dispatching, NativeCommitted = null, LedgerState = ledgerState
@@ -177,6 +179,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 var stillAuthorized = scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef) &&
                     await directories.ReadAsync(context.User, scope, plan.Target.Resource.Value.Path, ct) == plan.Directory &&
+                    (pending == null || await ledger!.GetAsync(pending.Id, ct) == pending) &&
                     scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef);
                 var receipt = stillAuthorized ? await plan.Publish(id) : new SharePatchReceipt(ShareWriteOutcome.Rejected);
@@ -217,8 +220,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                     (plan.Ownership == null
                         ? !after.Resource.Value.Managed && !after.Resource.Value.Drifted && after.Ownership == plan.Target.Ownership
                         : after.Resource.Value.Managed && after.Ownership == ShareOwnershipEvidence.Pending &&
-                          await ledger!.GetAsync(original.Value.Id, ct) ==
-                              (plan.Ownership with { PendingOperation = id, ReconciliationRequired = true })) &&
+                          await ledger!.GetAsync(original.Value.Id, ct) == pending) &&
                     after.Resource.Value.Name == original.Value.Name && after.Resource.Value.Path == original.Value.Path &&
                     after.Resource.Revision == expected && directory == plan.Directory &&
                     (compensated ? after.Resource.Value.Permissions.SequenceEqual(original.Value.Permissions)
@@ -229,12 +231,12 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             }
             catch (Exception) { verification = ShareVerificationState.Unknown; }
         }
-        return await FinishAsync(context, entry, plan.AuditAction, plan.Ownership?.Name, expected,
+        return await FinishAsync(context, entry, plan.AuditAction, pending, expected,
             ledgerState, outcome, verification);
     }
 
     private async Task<ShareJournalEntry> FinishAsync(HttpContext context, ShareJournalEntry entry,
-        string action, string? ownedName, string expected, ShareRecordState ledgerState,
+        string action, WindowsSmbOwnershipRecord? reservation, string expected, ShareRecordState ledgerState,
         ShareWriteOutcome outcome, ShareVerificationState verification)
     {
         var id = entry.Result.OperationId;
@@ -258,7 +260,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         try
         {
             var success = stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly;
-            await audit.WriteAsync(context.User, ownedName == null ? action : action + "-native",
+            await audit.WriteAsync(context.User, reservation == null ? action : action + "-native",
                 entry.Target + "." + entry.IntentDigest,
                 success, success ? null : "smb." + stage.ToString().ToLowerInvariant(), id, ct);
         }
@@ -268,11 +270,11 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             stage = ShareOperationStage.ReconciliationRequired;
         }
         // Never release the ownership marker on an ambiguous write, failed verification or audit gap.
-        if (ownedName != null && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly or ShareOperationStage.Compensated)
+        if (reservation != null && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly or ShareOperationStage.Compensated)
         {
             try
             {
-                ledgerState = await ledger!.TryCompleteAsync(ownedName, id, expected, ct)
+                ledgerState = reservation.PendingOperation == id && await ledger!.TryCompleteAsync(reservation, expected, ct)
                     ? ShareRecordState.Recorded : ShareRecordState.Failed;
             }
             catch (Exception) { ledgerState = ShareRecordState.Failed; }

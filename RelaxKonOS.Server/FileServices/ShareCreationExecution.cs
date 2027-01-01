@@ -75,6 +75,6 @@ internal sealed partial class ShareChangeExecution
             }
             catch (Exception) { verification = ShareVerificationState.Unknown; }
         }
-        return await FinishAsync(context, entry, "share-create", share.Name, fingerprint, state, outcome, verification);
+        return await FinishAsync(context, entry, "share-create", reservation, fingerprint, state, outcome, verification);
     }
 }

@@ -44,7 +44,8 @@ internal static class ShareJournalChecks
         var operations = new ShareOperationJournal(isolated, host, DataProtectionProvider.Create(keys));
         await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
         TestAssert.Assert(await ledger.TryReserveCreationAsync("old", new string('A', 64), operation, default) &&
-            await ledger.TryCompleteAsync("old", operation, new string('B', 64), default), "Missing creation receipt.");
+            await ledger.TryCompleteAsync(new("old", "old", new string('A', 64), "", true, operation, null, operation),
+                new string('B', 64), default), "Missing creation receipt.");
         TestAssert.Assert(await Run() is IStatusCodeHttpResult { StatusCode: 200 } && writes == 1,
             "Existing audit storage did not accept an operation.");
         await using (var dbAudit = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))

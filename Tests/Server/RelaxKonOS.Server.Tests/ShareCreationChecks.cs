@@ -21,7 +21,7 @@ public static partial class FileServiceChecks
 
     private static async Task CheckConditionalCreationAsync(IServiceProvider services, ClaimsPrincipal user)
     {
-        foreach (var scenario in new[] { "normal", "collision", "drift", "lost", "audit" })
+        foreach (var scenario in new[] { "normal", "collision", "drift", "lost", "audit", "replaced" })
         {
             var native = new FakeWindowsPlatform { ChangeAfterWrite = scenario == "drift", LoseCreationReceipt = scenario == "lost" };
             var ledger = new FakeWindowsLedger();
@@ -53,6 +53,8 @@ public static partial class FileServiceChecks
             Check(await execution.ApplyAsync(http, request, default) is Conflict && native.CreationCalls == 0 &&
                 await ledger.GetAsync(location.Name, default) == null, "Changed creation evidence reserved a name.");
             native.CreationProof = new string('B', 64);
+            if (scenario == "replaced")
+                audit.AfterNativeAudit = () => ledger.ReplaceReservedPath(location.Name);
             if (scenario == "collision")
                 ledger.AfterReserve = () => native.Shares.Add(new(location.Name, location.Name, location.Path, "external",
                     false, true, false, [], false));
@@ -70,10 +72,12 @@ public static partial class FileServiceChecks
             else
                 Check(result.Stage == (scenario == "lost" ? ShareOperationStage.Unknown : ShareOperationStage.ReconciliationRequired) &&
                     owner?.PendingOperation == request.OperationId && !owner.HasCreationReceipt &&
+                    (scenario != "replaced" || (result.NativeCommitted == true &&
+                        result.LedgerState == ShareRecordState.Failed && owner.PathHash == new string('0', 64))) &&
                     (scenario != "collision" || native.Shares.Single().Description == "external"),
                     "Ambiguous or externally replaced creation became owned: " + scenario);
         }
-        Console.WriteLine("PASS SMB conditional creation, policy drift, replay, collision, audit and lost receipt.");
+        Console.WriteLine("PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.");
     }
 
     private static async Task CheckCreationContextAsync(IServiceProvider services, ClaimsPrincipal user)

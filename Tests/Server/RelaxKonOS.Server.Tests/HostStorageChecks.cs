@@ -1157,23 +1157,62 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     var update = Guid.NewGuid();
     var pathHash = new string('A', 64);
     var snapshot = new string('B', 64);
+    var reserved = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipRecord(
+        "fixture", "fixture", pathHash, "", true, create, null, create);
+    async Task ReplaceReservationField(string column, object? value)
+    {
+        await using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath};Pooling=False");
+        await db.OpenAsync();
+        await using var replace = db.CreateCommand();
+        replace.CommandText = $"UPDATE smb_windows_ownership_ledger SET {column}=$value WHERE share_id='fixture'";
+        replace.Parameters.AddWithValue("$value", value ?? DBNull.Value);
+        TestAssert.Assert(await replace.ExecuteNonQueryAsync() == 1, "Missing SMB reservation fixture.");
+    }
     TestAssert.Assert(await smb.TryReserveCreationAsync("fixture", pathHash, create, default) &&
         !await smb.TryReserveCreationAsync("FIXTURE", pathHash, Guid.NewGuid(), default) &&
         !await smb.TryReserveCreationAsync("another", pathHash, create, default) &&
-        !await smb.TryCompleteAsync("fixture", update, snapshot, default) &&
-        await smb.GetAsync("fixture", default) is { HasCreationReceipt: false, ReconciliationRequired: true } &&
-        await smb.TryCompleteAsync("fixture", create, snapshot, default), "SMB creation was not exclusive or bound to its operation.");
+        !await smb.TryCompleteAsync(reserved with { PendingOperation = update }, snapshot, default), "SMB name reservation conflict.");
+    await ReplaceReservationField("path_hash", new string('D', 64));
+    TestAssert.Assert(!await smb.TryCompleteAsync(reserved, snapshot, default),
+        "SMB creation completed after the reserved path changed.");
+    await ReplaceReservationField("path_hash", pathHash);
+    await ReplaceReservationField("creation_snapshot", snapshot);
+    TestAssert.Assert(!await smb.TryCompleteAsync(reserved, snapshot, default), "Unexpected initial receipt accepted.");
+    await ReplaceReservationField("creation_snapshot", null);
+    TestAssert.Assert(await smb.GetAsync("fixture", default) == reserved &&
+        await smb.TryCompleteAsync(reserved, snapshot, default), "SMB creation was not exclusive or bound to its operation.");
     var share = (await smb.GetAsync("fixture", default))!;
     TestAssert.Assert(share.HasCreationReceipt && share.CreationOperation == create &&
         !await smb.TryBeginChangeAsync(share with { SnapshotHash = "stale" }, update, default) &&
         await smb.TryBeginChangeAsync(share, update, default), "SMB change did not compare the current snapshot.");
     var reopenedSmb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
+    var pendingChange = share with { ReconciliationRequired = true, PendingOperation = update };
+    foreach (var (field, original, replacement) in new[]
+    {
+        ("creation_operation", create.ToString("N"), Guid.NewGuid().ToString("N")),
+        ("creation_snapshot", snapshot, new string('D', 64)),
+        ("path_hash", pathHash, new string('E', 64)),
+        ("snapshot_hash", snapshot, new string('F', 64)),
+        ("normalized_name", "FIXTURE", "OTHER")
+    })
+    {
+        await ReplaceReservationField(field, replacement);
+        TestAssert.Assert(!await reopenedSmb.TryCompleteAsync(pendingChange, snapshot, default),
+            $"SMB change completed despite drift in {field}.");
+        if (field == "normalized_name")
+        {
+            try { await smb.ListAsync(default); throw new InvalidOperationException("Inconsistent SMB name accepted."); }
+            catch (InvalidDataException) { }
+        }
+        await ReplaceReservationField(field, original);
+    }
     TestAssert.Assert(!await reopenedSmb.TryBeginChangeAsync(share, Guid.NewGuid(), default) &&
-        await reopenedSmb.GetAsync(share.Id, default) == (share with { ReconciliationRequired = true, PendingOperation = update }) &&
-        !await reopenedSmb.TryCompleteAsync(share.Id, create, snapshot, default) &&
-        await reopenedSmb.TryCompleteAsync(share.Id, update, new string('C', 64), default) &&
+        await reopenedSmb.GetAsync(share.Id, default) == pendingChange &&
+        !await reopenedSmb.TryCompleteAsync(pendingChange with { PendingOperation = create }, snapshot, default) &&
+        await reopenedSmb.TryCompleteAsync(pendingChange, new string('C', 64), default) &&
         await smb.GetAsync(share.Id, default) == (share with { SnapshotHash = new string('C', 64) }),
         "SMB change lost its pending state or replaced the original receipt.");
+    Console.WriteLine("PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.");
     await ShareJournalChecks.RunAsync(root, smbConfiguration);
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     await FirewallReferenceChecks.RunAsync(root, smbConfiguration);
