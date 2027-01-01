@@ -19,30 +19,33 @@ internal sealed partial class LocalDockerInventoryReader
         if (id == Guid.Empty || !Validation.IsValidVolumeName(key)) throw Invalid();
         var labels = Field(row, "Labels");
         if (labels.ValueKind != JsonValueKind.Object || labels.EnumerateObject().Count() != 8
-            || Text(labels, Validation.ManagedLabel) != "true" || Text(labels, Validation.OwnerLabel) != Validation.OwnerValue
-            || Text(labels, Validation.RoleLabel) != Validation.RoleVolume || Text(labels, Validation.ApplicationIdLabel) != id.ToString("D")
-            || !Validation.IsValidName(Text(labels, Validation.ApplicationLabel))
-            || !Guid.TryParseExact(Text(labels, Validation.OperationLabel), "D", out var operation) || operation == Guid.Empty
-            || !Guid.TryParseExact(Text(labels, Validation.RevisionIdLabel), "D", out var revision) || revision == Guid.Empty
-            || !int.TryParse(Text(labels, Validation.RevisionLabel), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
-            || number <= 0) throw Invalid();
+            || labels.EnumerateObject().Select(p => p.Name).Distinct(StringComparer.Ordinal).Count() != 8
+            || !Validation.IsDeploymentVolume(labels.EnumerateObject().ToDictionary(p => p.Name, p => Value(p.Value),
+                StringComparer.Ordinal), id)) throw Invalid();
         return new(id, key, DeploymentVolumeIdentity(engine, name, row, attached));
     }
 
-    private static string DeploymentVolumeIdentity(string engine, string name, JsonElement row, JsonElement? attached = null)
+    internal static (string Path, string Created) LocalVolumeMetadata(string name, JsonElement row, JsonElement? attached)
     {
         var options = Field(row, "Options");
         var created = Text(row, "CreatedAt");
         var path = Text(row, "Mountpoint");
-        if (string.IsNullOrWhiteSpace(engine)
-            || Text(row, "Name") != name || Text(row, "Driver") != "local" || Text(row, "Scope") != "local"
+        if (Text(row, "Name") != name || Text(row, "Driver") != "local" || Text(row, "Scope") != "local"
             || row.TryGetProperty("ClusterVolume", out var cluster) && cluster.ValueKind != JsonValueKind.Null
             || options.ValueKind != JsonValueKind.Null && (options.ValueKind != JsonValueKind.Object || options.EnumerateObject().Any())
             || !DateTimeOffset.TryParse(created, CultureInfo.InvariantCulture, DateTimeStyles.None, out var instant)
-            || instant <= DateTimeOffset.UnixEpoch || !path.StartsWith('/') || path.Contains("/../", StringComparison.Ordinal))
+            || instant <= DateTimeOffset.UnixEpoch || path.Length <= 1 || !path.StartsWith('/') || path.Contains("//", StringComparison.Ordinal)
+            || path.Split('/').Any(part => part is "." or ".."))
             throw Invalid();
         if (attached is { } mount && (Text(mount, "Source") != path || Text(mount, "Name") != name
             || Text(mount, "Type") != "volume" || Text(mount, "Driver") != "local")) throw Invalid();
+        return (path, created);
+    }
+
+    private static string DeploymentVolumeIdentity(string engine, string name, JsonElement row, JsonElement? attached = null)
+    {
+        if (string.IsNullOrWhiteSpace(engine)) throw Invalid();
+        var (path, created) = LocalVolumeMetadata(name, row, attached);
         var labels = Field(row, "Labels");
         return Validation.Reference(JsonSerializer.Serialize(new
         {

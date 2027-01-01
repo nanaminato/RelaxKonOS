@@ -266,6 +266,19 @@ internal sealed class ApplicationDeploymentRuntime(
         if (!result.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.VolumeCreateFailed, 409);
     }
 
+    internal ApplicationDeploymentRuntime PinObservation(DeploymentObservationEngine source, string endpoint) =>
+        new(source.Pin(endpoint), options, httpClients, logger);
+
+    internal async Task<ApplicationDeploymentRuntime> PinDeletionAsync(string? containerId, CancellationToken ct)
+    {
+        if (engine is not DockerCliEngineService cli) return this;
+        if (await cli.SelectedLocalEndpointAsync(ct) is not { } endpoint)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        if (containerId != null && !DockerResourceCatalog.IsFullId(containerId))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+        return new(cli.PinDeploymentDeletion(endpoint, containerId), options, httpClients, logger);
+    }
+
     internal async Task<bool> CheckVolumeRemovalAsync(Guid applicationId, string volumeName,
         IReadOnlySet<string>? removableContainers, CancellationToken cancellationToken)
     {
@@ -279,8 +292,7 @@ internal sealed class ApplicationDeploymentRuntime(
     private static void CheckVolume(Guid applicationId, string name, DockerVolumeDetailsDto details,
         IReadOnlySet<string>? removableContainers)
     {
-        if (details.Name != name || details.Driver != "local" || !ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId)
-            || ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RoleLabel) != ApplicationDeploymentValidation.RoleVolume)
+        if (details.Name != name || details.Driver != "local" || !ApplicationDeploymentValidation.IsDeploymentVolume(details.Labels, applicationId))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
         if (details.UsedBy.Any(container => removableContainers?.Contains(container) != true))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);

@@ -15,16 +15,31 @@ namespace RelaxKonOS.Server.Docker;
 /// </summary>
 public sealed partial class DockerCliEngineService(DockerCliEngineOptions options, IDockerProxyResolver proxyResolver, ILogger<DockerCliEngineService> logger) : IDockerEngineService
 {
-    private string? ReadEndpoint { get; init; }
+    private string? PinnedEndpoint { get; init; }
+
+    private string? DeletionTarget { get; init; }
+
+    internal DockerCliEngineService PinDeploymentDeletion(string endpoint, string? containerId)
+    {
+        if (!LocalDockerInventoryReader.Supports(endpoint) ||
+            containerId != null && !DockerResourceCatalog.IsFullId(containerId))
+            throw new DockerReadException("docker.invalid_inventory");
+        return new(options, proxyResolver, logger) { PinnedEndpoint = endpoint, DeletionTarget = containerId };
+    }
+
+    internal bool PermitsPinnedWrite(IReadOnlyList<string> arguments) =>
+        DeletionTarget != null && arguments is ["stop", "--time=0", _] or ["rm", "--force", _] &&
+        arguments[2] == DeletionTarget;
 
     internal DockerCliEngineService PinRead(string endpoint)
     {
         if (!LocalDockerInventoryReader.Supports(endpoint)) throw new DockerReadException("docker.endpoint_unsupported");
-        return new(options, proxyResolver, logger) { ReadEndpoint = endpoint };
+        return new(options, proxyResolver, logger) { PinnedEndpoint = endpoint };
     }
 
     internal async Task<string?> SelectedLocalEndpointAsync(CancellationToken ct)
     {
+        if (PinnedEndpoint != null) return PinnedEndpoint;
         // Resolve the same context the host CLI would use. Never redirect a remote context to a local daemon.
         var selected = Environment.GetEnvironmentVariable("DOCKER_HOST");
         if (string.IsNullOrEmpty(selected) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_CONTEXT")))
@@ -374,11 +389,12 @@ public sealed partial class DockerCliEngineService(DockerCliEngineOptions option
         try
         {
             using var process = new Process { StartInfo = new ProcessStartInfo(options.ExecutablePath) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true } };
-            if (ReadEndpoint != null)
+            if (PinnedEndpoint != null)
             {
-                if (writing) throw new InvalidOperationException("An observation cannot run a write command.");
+                if (writing && !PermitsPinnedWrite(arguments))
+                    throw new InvalidOperationException("Write outside the pinned Docker operation.");
                 process.StartInfo.Environment.Remove("DOCKER_CONTEXT");
-                process.StartInfo.Environment["DOCKER_HOST"] = ReadEndpoint;
+                process.StartInfo.Environment["DOCKER_HOST"] = PinnedEndpoint;
             }
             // Only a build consumes the proxy, so the preference is read for a build command alone;
             // every other command keeps running with the environment it inherited.

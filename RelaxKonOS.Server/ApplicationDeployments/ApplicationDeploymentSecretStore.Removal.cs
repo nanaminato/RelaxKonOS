@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Stateless;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
@@ -50,9 +51,11 @@ internal sealed partial class ApplicationDeploymentSecretStore
         lock (_gate) CheckFiles(application.Id, remove: false);
     }
 
-    internal void RemoveApplication(ApplicationRecord expected, Guid operationId, string request)
+    internal void RemoveApplication(ApplicationRecord expected, Guid operationId, string request,
+        BusinessRemovalScope scope, bool purge)
     {
-        if (operationId == Guid.Empty || !ApplicationDeploymentValidation.IsValidReference(request, 64))
+        if (operationId == Guid.Empty || scope.UserId == Guid.Empty || scope.WorkspaceId == Guid.Empty ||
+            !ApplicationDeploymentValidation.IsValidReference(request, 64))
             throw new InvalidOperationException();
         WithDefinition(() => _catalog.WithApplication(expected.Id, current =>
         {
@@ -64,7 +67,7 @@ internal sealed partial class ApplicationDeploymentSecretStore
             CheckFiles(current.Id, remove: true);
             var retained = _ledger.Entries.Where(e => e.ApplicationId != current.Id).ToArray();
             if (retained.Length != _ledger.Entries.Length) _draft = new Ledger(retained);
-            _catalog.CommitDeletion(new(current.Id, operationId, proof), this);
+            _catalog.CommitDeletion(new(current.Id, operationId, proof), this, scope, purge);
             return current;
         }));
     }

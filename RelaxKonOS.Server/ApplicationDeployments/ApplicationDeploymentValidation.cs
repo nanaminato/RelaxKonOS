@@ -138,6 +138,14 @@ internal static class ApplicationDeploymentValidation
     public static string? Label(IReadOnlyDictionary<string, string>? labels, string name) =>
         labels is not null && labels.TryGetValue(name, out var value) ? value : null;
 
+    internal static bool IsDeploymentVolume(IReadOnlyDictionary<string, string>? labels, Guid id) =>
+        id != Guid.Empty && labels is { Count: 8 } && IsOwnedBy(labels, id) &&
+        Label(labels, RoleLabel) == RoleVolume && IsValidName(Label(labels, ApplicationLabel)) &&
+        Guid.TryParseExact(Label(labels, OperationLabel), "D", out var operation) && operation != Guid.Empty &&
+        Guid.TryParseExact(Label(labels, RevisionIdLabel), "D", out var revision) && revision != Guid.Empty &&
+        int.TryParse(Label(labels, RevisionLabel), System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var number) && number > 0;
+
     public static bool IsManaged(IReadOnlyDictionary<string, string>? labels) =>
         Label(labels, ManagedLabel) == "true" && Label(labels, OwnerLabel) == OwnerValue;
 

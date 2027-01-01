@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RelaxKonOS.Server.Stateless;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 
@@ -186,15 +187,19 @@ internal sealed partial class ApplicationDeploymentCatalogStore
     // A delete may outlive the worker. Keep the decision until the operation ledger is terminal.
     internal sealed record Deletion(Guid ApplicationId, Guid OperationId, string Proof);
 
-    internal void CommitDeletion(Deletion deletion, ApplicationDeploymentSecretStore secrets)
+    internal void CommitDeletion(Deletion deletion, ApplicationDeploymentSecretStore secrets, BusinessRemovalScope scope, bool purge)
     {
         if (!Monitor.IsEntered(_gate)) throw new InvalidOperationException();
-        CommitChange(_ledger with
+        // Keep the durable retirement decision after the short-lived crash-recovery proof is acknowledged.
+        // Retire definition keys with the snapshots so replay cannot disclose deleted configuration.
+        var receipt = new CatalogRemovalReceipt($"uplan-{deletion.OperationId:N}", deletion.ApplicationId, DateTimeOffset.UtcNow);
+        var next = WithoutInstance(_ledger, receipt, scope);
+        if (purge && next.Volumes != null)
         {
-            Applications = [.. _ledger.Applications.Where(x => x.Id != deletion.ApplicationId)],
-            Revisions = [.. _ledger.Revisions.Where(x => x.ApplicationId != deletion.ApplicationId)],
-            Deletions = [.. _ledger.Deletions ?? [], deletion]
-        }, secrets);
+            var remaining = next.Volumes.Where(v => v.Binding.ApplicationId != deletion.ApplicationId).ToArray();
+            next = next with { Volumes = remaining.Length == 0 ? null : remaining };
+        }
+        CommitChange(next with { Deletions = [.. _ledger.Deletions ?? [], deletion] }, secrets);
     }
 
     internal Deletion? PendingDeletion(Guid operationId)

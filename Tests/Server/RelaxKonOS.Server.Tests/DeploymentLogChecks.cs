@@ -60,7 +60,7 @@ internal sealed class DeploymentLogChecks
         services.AddSingleton<IResidentModuleWorkLeaseSource>(new TestResidentBackgroundLeases());
         services.AddSingleton<IObservabilitySanitizer>(new ObservabilitySanitizer(new ObservabilityOptions()));
         services.AddSingleton<ApplicationDeploymentLiveLogs>();
-        services.AddSingleton(new DeploymentLogEngine(_ => Task.FromResult(("fixture", _engineId)),
+        services.AddSingleton(new DeploymentObservationEngine(_ => Task.FromResult(("fixture", _engineId)),
             endpoint => endpoint == "fixture" ? _engine : throw new InvalidOperationException()));
     }
 

@@ -33,7 +33,9 @@ internal static class DeploymentRemovalChecks
         Console.WriteLine("Deployment site recovery checked active revision independently of draft and rejected detached or missing bindings.");
         var value = Guid.NewGuid().ToString();
         var other = Guid.NewGuid();
-        catalog.Create(app);
+        var create = new DefinitionWrite(new string('1', 64), new string('2', 64), "create", new string('3', 64));
+        catalog.Create(app, create);
+        Check(catalog.FindReceipt(create)?.Application.Id == app.Id);
         secrets.Set(app.Id, "TOKEN", value);
         secrets.Set(other, "TOKEN", value);
         var revision = catalog.AddRevision(sample with { CatalogTemplateId = null, CatalogTemplateVersion = null }, out _);
@@ -106,10 +108,12 @@ internal static class DeploymentRemovalChecks
         Check(secrets.Materialize(app.Id, revision.Id, revision.Configuration) == directory && File.ReadAllText(input) == value);
         Console.WriteLine("Deployment revision mount cleanup refused unexpected entries and drift, preserved siblings, and rematerialized encrypted inputs.");
         File.WriteAllText(unknown, value);
-        var request = new DeploymentRequest(app.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: app.UpdatedAt, DeleteConfirmed: true);
+        var deletionScope = new BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var request = new DeploymentRequest(app.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: app.UpdatedAt,
+            DeleteConfirmed: true, DeletionScope: deletionScope);
         var digest = ApplicationDeploymentService.Fingerprint(request);
         var op = operations.Create(app.Id, app.Name, request.Kind, "actor", "delete-key", digest, ApplicationDeploymentService.Resources(app.Id), out _).Operation;
-        void Delete() => secrets.RemoveApplication(app, op.OperationId, digest);
+        void Delete() => secrets.RemoveApplication(app, op.OperationId, digest, deletionScope, purge: false);
         Reject(Delete);
         Check(File.ReadAllText(unknown) == value && File.ReadAllText(input) == value);
         File.Delete(unknown);
@@ -117,7 +121,7 @@ internal static class DeploymentRemovalChecks
         Reject(Delete);
         Check(File.ReadAllText(input) == "modified" && secrets.Reveal(app.Id, "TOKEN", 1) == value);
         File.WriteAllText(input, value);
-        Reject(() => secrets.RemoveApplication(app with { Name = "changed" }, op.OperationId, digest));
+        Reject(() => secrets.RemoveApplication(app with { Name = "changed" }, op.OperationId, digest, deletionScope, purge: false));
         Check(catalog.Find(app.Id) == app && File.ReadAllText(input) == value);
         operations.Update(op.OperationId, o => o with
         {
@@ -135,6 +139,12 @@ internal static class DeploymentRemovalChecks
         Check(catalog.PendingDeletion(op.OperationId) is not null);
         var file = Path.Combine(root, options.RootDirectory, "catalog.json");
         var proof = File.ReadAllText(file);
+        Reject(() => catalog.FindReceipt(create));
+        var plan = $"uplan-{op.OperationId:N}";
+        Check(catalog.RemovalReceipt(app.Id, plan, deletionScope)?.ApplicationId == app.Id &&
+            catalog.RemovalReceipt(app.Id, plan, deletionScope with { WorkspaceId = Guid.NewGuid() }) == null &&
+            !proof.Contains(create.RequestReference, StringComparison.Ordinal));
+        Console.WriteLine("PASS ordinary deletion retires the definition snapshot and fences its key within the removal transaction.");
         var broken = JsonNode.Parse(proof)!.AsObject();
         broken["deletions"]![0]!["proof"] = "broken";
         File.WriteAllText(file, broken.ToJsonString());
@@ -165,6 +175,16 @@ internal static class DeploymentRemovalChecks
             Check((reopened.PendingDeletion(op.OperationId) is null) == valid && history.Read().Length == 1);
             Reject(() => coordinator.Start(request with { ExpectedUpdatedAt = app.UpdatedAt.AddTicks(1) }, "actor", "delete-key"));
             Reject(() => coordinator.Start(request with { DeleteVolumes = true }, "actor", "delete-key"));
+            Reject(() => coordinator.Start(request with { DeletionScope = deletionScope with { WorkspaceId = Guid.NewGuid() } },
+                "actor", "delete-key"));
+            if (valid)
+            {
+                Reject(() => reopened.FindReceipt(create));
+                Reject(() => reopened.Create(app));
+                Check(reopened.RemovalReceipt(app.Id, plan, deletionScope)?.ApplicationId == app.Id);
+                Check(coordinator.Start(request with { DeletionScope = deletionScope with { SessionId = Guid.NewGuid() } },
+                    "actor", "delete-key").OperationId == op.OperationId);
+            }
             Reject(() => coordinator.Start(request, "other-actor", "delete-key"));
             Reject(() => coordinator.Start(request, "actor", "new-key"));
             await coordinator.StopAsync(default);

@@ -4,7 +4,7 @@ namespace RelaxKonOS.Server.Docker;
 
 /// <summary>Private inspection facts for an existing deployment. No host paths or driver options leave the engine.</summary>
 public sealed record DockerDeploymentMount(string Name, string Destination, bool ReadOnly,
-    string CreatedAt, IReadOnlyDictionary<string, string> Labels, IReadOnlyList<string> ContainerIds);
+    string CreatedAt, string MountpointReference, IReadOnlyDictionary<string, string> Labels, IReadOnlyList<string> ContainerIds);
 
 public sealed record DockerDeploymentSecretMount(string Source, string Destination, string[] Names);
 
@@ -98,16 +98,11 @@ public sealed partial class DockerCliEngineService
     internal static DockerDeploymentMount DeploymentMount(JsonElement mount, JsonElement volume, string[] references)
     {
         var name = Read(mount, "Name");
-        var created = Read(volume, "CreatedAt");
-        // "local" with driver options can be a bind, network filesystem or device mount.
-        if (Read(mount, "Type") != "volume" || Read(mount, "Driver") != "local"
-            || !mount.TryGetProperty("RW", out var writable) || writable.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
-            || !IsContainerId(name) || Read(volume, "Name") != name || Read(volume, "Driver") != "local"
-            || Read(volume, "Scope") != "local" || string.IsNullOrWhiteSpace(created)
-            || !volume.TryGetProperty("Options", out var options)
-            || !(options.ValueKind == JsonValueKind.Null || options.ValueKind == JsonValueKind.Object && !options.EnumerateObject().Any())
-            || string.IsNullOrEmpty(Read(mount, "Source")) || Read(mount, "Source") != Read(volume, "Mountpoint"))
+        var (path, created) = LocalDockerInventoryReader.LocalVolumeMetadata(name, volume, mount);
+        if (!IsContainerId(name) || !mount.TryGetProperty("RW", out var writable)
+            || writable.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new DockerReadException("docker.api_incompatible");
-        return new(name, Read(mount, "Destination"), !writable.GetBoolean(), created, ReadLabels(volume), references);
+        return new(name, Read(mount, "Destination"), !writable.GetBoolean(), created,
+            ApplicationDeployments.ApplicationDeploymentValidation.Reference(path), ReadLabels(volume), references);
     }
 }

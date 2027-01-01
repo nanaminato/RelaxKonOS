@@ -1,0 +1,47 @@
+2027-01-01 Windows / Docker Desktop Linux Engine / local interactive account
+Base 0682b41b0 + working tree. SHA-256 of tested assemblies:
+30e34130ef5e9f736977c369fdb71b9fe8f86297e777417cf797c3f1371f0e72  RelaxKonOS.Server.dll
+9bf4462e6c950873a7e3cb761ae1e81bfc32f929b491ef82223633e7e8068f8f  RelaxKonOS.Server.Tests.dll
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (17 warnings, 0 errors)
+Use a clean RK_TEST_DEPLOYMENTS_* environment, local npipe:////./pipe/dockerDesktopLinuxEngine, no remote contexts.
+busybox:1.37 must already match the image ID below. Pull is intercepted. Kestrel uses temporary keys, role and observation fixtures.
+The user mode fixture uses the current owner SID and a temporary Helper configuration. No actual Helper authentication or installer.
+Before/after: compare sorted docker ps -aq --no-trunc and docker volume ls -q. Below are selected log lines.
+Initial trial: disposing the second host without StopAsync logged an unhandled cancellation. Explicit shutdown added.
+Final runs: temporary DataProtection key persisted without XML encryption warning. No fail/crit logs.
+
+2027-01-01T15:53:11.081264+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-mounted-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec system
+Resolved System mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader 403, stale 409, mounted delete succeeded, terminal replay identical, detail 404, container and volume absent.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T15:53:19.451356+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-mounted-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec user
+Resolved User mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader 403, stale 409, mounted delete succeeded, terminal replay identical, detail 404, container and volume absent.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T15:53:32.616606+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --catalog-update-only
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+2027-01-01T15:53:34.061755+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-definition-only
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+2027-01-01T15:53:57.313359+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-progress-only
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+2027-01-01T15:53:58.067550+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --docker-resources-only
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.

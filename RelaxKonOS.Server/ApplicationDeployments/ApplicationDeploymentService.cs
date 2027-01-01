@@ -4,6 +4,7 @@ using RelaxKonOS.Protocol.Git;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.Server.Git;
+using RelaxKonOS.Server.Stateless;
 
 namespace RelaxKonOS.Server.ApplicationDeployments;
 
@@ -19,7 +20,8 @@ internal sealed record DeploymentRequest(
     UpdateCatalogApplicationRequest? CatalogUpdate = null,
     DateTimeOffset? ExpectedUpdatedAt = null,
     bool ManagedComposeInstall = false,
-    bool DeleteConfirmed = false);
+    bool DeleteConfirmed = false,
+    BusinessRemovalScope? DeletionScope = null);
 
 /// <summary>
 /// Executes one deployment operation against the local Docker Engine. It owns the stage sequence,
@@ -43,8 +45,8 @@ internal sealed class ApplicationDeploymentService(
     /// <summary>Read-only secret delivery path inside the workload container.</summary>
     public const string SecretsMountPath = "/run/relaxkonos/secrets";
     internal const string RetainedOutcomeUnknown = "application-deployment.retained_outcome_unknown";
-    internal Func<CancellationToken, Task<LocalDockerInventoryReader>> OpenPurgeInventory { get; init; } =
-        ct => runtime.OpenRetainedVolumeEngineAsync(ct);
+    internal Func<ApplicationDeploymentRuntime, CancellationToken, Task<LocalDockerInventoryReader>> OpenPurgeInventory { get; init; } =
+        (deletion, ct) => deletion.OpenRetainedVolumeEngineAsync(ct);
     private readonly object _buildContextsGate = new();
     private readonly HashSet<string> _activeBuildContexts = new(StringComparer.Ordinal);
 
@@ -67,7 +69,12 @@ internal sealed class ApplicationDeploymentService(
         if (request.Source is { } source) parts.Add(Canonical(source));
         parts.Add(request.ExpectedUpdatedAt?.ToString("O") ?? "-");
         if (request.CatalogUpdate is { } update) parts.Add(System.Text.Json.JsonSerializer.Serialize(update));
-        if (request.Kind == DeploymentOperationKind.Delete) parts.Add(request.DeleteConfirmed ? "confirmed" : "unconfirmed");
+        if (request.Kind == DeploymentOperationKind.Delete)
+        {
+            parts.Add(request.DeleteConfirmed ? "confirmed" : "unconfirmed");
+            if (request.DeletionScope is { } scope)
+                parts.Add($"{scope.UserId:N}/{scope.WorkspaceId:N}");
+        }
         if (request.ManagedComposeInstall) parts.Add("managed-compose-install");
         return ApplicationDeploymentValidation.Reference(string.Join('\u001e', parts));
     }
@@ -79,6 +86,9 @@ internal sealed class ApplicationDeploymentService(
     {
         if (request.Kind == DeploymentOperationKind.Delete)
         {
+            if (request.DeletionScope is not { } scope || scope.UserId == Guid.Empty || scope.WorkspaceId == Guid.Empty ||
+                scope.SessionId == Guid.Empty || scope.DeviceId == Guid.Empty)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
             if (!request.DeleteConfirmed)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
             if (request.ExpectedUpdatedAt is not { } reviewed || reviewed == default)
@@ -616,13 +626,15 @@ internal sealed class ApplicationDeploymentService(
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         // Removing managed resources requires a reachable engine, otherwise the record would be
         // dropped while its container kept running as an untracked orphan.
-        await runtime.PreflightEngineAsync(cancellationToken);
+        var scope = request.DeletionScope ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
+        var deletion = await runtime.PinDeletionAsync(application.ContainerId, cancellationToken);
+        await deletion.PreflightEngineAsync(cancellationToken);
 
-        var container = await runtime.FindBoundContainerAsync(application, cancellationToken);
+        var container = await deletion.FindBoundContainerAsync(application, cancellationToken);
         var removable = new HashSet<string>(StringComparer.Ordinal);
         if (container is not null) removable.Add(container.Names);
         // A prefix or a copied application label never authorizes deletion of a second container.
-        if ((await runtime.FindApplicationContainersAsync(application.Id, cancellationToken))
+        if ((await deletion.FindApplicationContainersAsync(application.Id, cancellationToken))
             .Any(item => !removable.Contains(item.Names)))
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
         var retainedRevision = application.CatalogTemplateId is not null && application.CurrentRevisionId is { } revisionId
@@ -633,15 +645,26 @@ internal sealed class ApplicationDeploymentService(
             if (retainedRevision.ApplicationId != application.Id)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
             secrets.CheckMaterialized(application.Id, retainedRevision.Id);
-            await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken, removable);
+            await deletion.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken, removable);
             if (container != null && !application.ManagedCompose)
             {
-                var bindings = await runtime.CaptureVolumesAsync(application, retainedRevision, cancellationToken);
+                var bindings = await deletion.CaptureVolumesAsync(application, retainedRevision, cancellationToken);
                 catalog.RememberVolumes(application, bindings, secrets);
             }
         }
         else
+        {
             secrets.CheckRemoval(application);
+            if (!request.DeleteVolumes && container != null && application.CurrentRevisionId is { } active)
+            {
+                var revision = catalog.FindRevision(active)
+                    ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.RevisionNotFound);
+                var bindings = await deletion.CaptureVolumesAsync(application, revision, cancellationToken);
+                if (bindings.Length != revision.Volumes.Length)
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+                catalog.RememberVolumes(application, bindings, secrets);
+            }
+        }
 
         var volumes = new List<string>();
         if (request.DeleteVolumes)
@@ -649,11 +672,11 @@ internal sealed class ApplicationDeploymentService(
             var declared = catalog.ReadRevisions(application.Id).SelectMany(revision => revision.Volumes)
                 .Concat(application.Volumes).Select(volume => volume.Name).Distinct(StringComparer.Ordinal);
             foreach (var name in declared)
-                if (await runtime.CheckVolumeRemovalAsync(application.Id, name, removable, cancellationToken))
+                if (await deletion.CheckVolumeRemovalAsync(application.Id, name, removable, cancellationToken))
                     volumes.Add(name);
         }
 
-        using var inventory = volumes.Count == 0 ? null : await OpenPurgeInventory(cancellationToken);
+        using var inventory = volumes.Count == 0 ? null : await OpenPurgeInventory(deletion, cancellationToken);
         DeploymentVolumeBinding[] purgeBindings = [];
         if (inventory != null)
         {
@@ -661,6 +684,7 @@ internal sealed class ApplicationDeploymentService(
             catch (DockerReadException) { throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource); }
         }
 
+        if (request.DeleteVolumes) catalog.CheckPurgeClaims(application.Id, purgeBindings, secrets);
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Deactivating, null, false), cancellationToken);
         if (application.PublishedRoute is not null)
             await proxy.WithDetachedRouteAsync(application, RemoveResourcesAsync, cancellationToken);
@@ -671,17 +695,17 @@ internal sealed class ApplicationDeploymentService(
         {
             if (container is not null)
             {
-                if ((await runtime.FindBoundContainerAsync(application, cancellationToken))?.Id != container.Id)
+                if ((await deletion.FindBoundContainerAsync(application, cancellationToken))?.Id != container.Id)
                     throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
-                await runtime.StopAsync(container.Id, force: true, cancellationToken);
-                var removed = await runtime.RemoveAsync(container.Id, cancellationToken);
+                await deletion.StopAsync(container.Id, force: true, cancellationToken);
+                var removed = await deletion.RemoveAsync(container.Id, cancellationToken);
                 if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
             }
 
             await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.CleaningUp, null, false), cancellationToken);
             if (retainedRevision is not null)
             {
-                await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken);
+                await deletion.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken);
                 secrets.ReleaseMaterialized(application.Id, retainedRevision.Id);
                 catalog.MarkRetained(application.Id);
                 await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
@@ -696,8 +720,8 @@ internal sealed class ApplicationDeploymentService(
 
             lock (_buildContextsGate)
                 archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts, application.Id);
-            secrets.RemoveApplication(checkedApplication, operationId, Fingerprint(request));
-            runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", removable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            secrets.RemoveApplication(checkedApplication, operationId, Fingerprint(request), scope, request.DeleteVolumes);
+            deletion.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", removable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             // Leave CleaningUp until the coordinator stores the terminal receipt.
         }
     }

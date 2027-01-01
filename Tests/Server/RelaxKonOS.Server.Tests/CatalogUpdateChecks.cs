@@ -18,6 +18,8 @@ using RelaxKonOS.Server.Storage;
 
 internal static class CatalogUpdateChecks
 {
+    private static readonly RelaxKonOS.Server.Stateless.BusinessRemovalScope DeleteScope =
+        new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
     internal static void VerifyGeneratedFixtures(string directory)
     {
         var releases = ApplicationCatalog.Load(directory);
@@ -144,12 +146,12 @@ internal static class CatalogUpdateChecks
         var dispatch = new ApplicationManagedComposeDispatch(operations, docker);
         var install = new ApplicationManagedComposeInstall(catalog, secrets, runtime, dispatch, options) { OpenInventory = inventory.OpenAsync };
         var service = new ApplicationDeploymentService(catalog, secrets, new(environment, options, NullLogger<ApplicationDeploymentStagingStore>.Instance), runtime, null!, options, environment, logs, null!, NullLogger<ApplicationDeploymentService>.Instance,
-            ApplicationArchiveExecution.Bundled, install) { OpenPurgeInventory = inventory.OpenAsync };
+            ApplicationArchiveExecution.Bundled, install) { OpenPurgeInventory = (_, ct) => inventory.OpenAsync(ct) };
         var coordinator = new ApplicationDeploymentCoordinator(operations, catalog, service, options, logs, new TestApplicationLifetime(), new CatalogUpdateEventPublisher(), NullLogger<ApplicationDeploymentCoordinator>.Instance, dispatch);
         await coordinator.StartAsync(default);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", config => config.ClaimsIssuer = DeleteScope.UserId.ToString());
         builder.Services.AddAuthorization(p => {
             p.AddPolicy(ApplicationDeploymentEndpoints.ReadPolicy, x => x.RequireRole("controller", "reader"));
             p.AddPolicy(ApplicationDeploymentEndpoints.ManagePolicy, x => x.RequireRole("controller"));
@@ -165,7 +167,9 @@ internal static class CatalogUpdateChecks
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(composeLeases);
         await using var host = builder.Build();
         inventory.Map(host);
-        host.UseAuthentication(); host.UseAuthorization(); host.MapApplicationDeploymentEndpoints(); await host.StartAsync();
+        host.UseAuthentication();
+        DeploymentRuntimeLiveChecks.AttachScope(host, DeleteScope.WorkspaceId);
+        host.UseAuthorization(); host.MapApplicationDeploymentEndpoints(); await host.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         var route = ApplicationDeploymentApiRoutes.CatalogUpdate(app.Id);
         var topologyRoute = ApplicationDeploymentApiRoutes.Catalog + "/fixture-web-db-plan/1.0.0/topology?hostPort=18083";
@@ -273,7 +277,7 @@ internal static class CatalogUpdateChecks
         var volume = retainedRevision.Volumes.Single();
         var volumeName = ApplicationDeploymentValidation.VolumeName(retention.Id, volume.Name);
         controlled.Volume = new(volumeName, "local", "/private",
-            ApplicationDeploymentValidation.Labels(retention.Id, retention.Name, retainedRevision.Id, retainedRevision.Number, null,
+            ApplicationDeploymentValidation.Labels(retention.Id, retention.Name, retainedRevision.Id, retainedRevision.Number, Guid.NewGuid(),
                 ApplicationDeploymentValidation.RoleVolume)
                 .Select(label => label.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]), []);
         var reviewed = catalog.Find(retention.Id)!;
@@ -295,7 +299,7 @@ internal static class CatalogUpdateChecks
         await RefuseDeleteAsync(new DeleteApplicationRequest(reviewed.UpdatedAt.AddTicks(-1), true), 409);
         await RefuseDeleteAsync(new DeleteApplicationRequest(reviewed.UpdatedAt.AddTicks(-1), true, true), 409);
         Console.WriteLine("PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.");
-        var uninstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: reviewed.UpdatedAt, DeleteConfirmed: true);
+        var uninstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: reviewed.UpdatedAt, DeleteConfirmed: true, DeletionScope: DeleteScope);
         Expect(() => coordinator.Start(uninstall with { DeleteVolumes = true }, "catalog-test", "no-purge"), ApplicationDeploymentProblemCodes.NotSupported);
         var removed = coordinator.Start(uninstall, "catalog-test", "retention-uninstall");
         deadline = DateTimeOffset.UtcNow.AddSeconds(10);
@@ -550,11 +554,11 @@ internal static class CatalogUpdateChecks
         const string installKey = "managed-compose-install";
         var requestReference = ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
         Task<CatalogApplicationInstallDto> ReplayInstall(Func<ApplicationDto, DeploymentOperationDto> resolve) =>
-            pending.InstallAsync("progress-test", installKey, requestReference, () => Task.CompletedTask,
+            pending.InstallAsync(DeleteScope.UserId.ToString(), installKey, requestReference, () => Task.CompletedTask,
                 _ => throw new InvalidOperationException("Replayed template install must not run."), resolve, default);
         DeploymentOperationDto Resolve(ApplicationDto savedApp, string key) =>
             coordinator.FindCatalogInstall(new(savedApp.Id, DeploymentOperationKind.Deploy, release.Bind(request, true).Source,
-                ExpectedUpdatedAt: savedApp.UpdatedAt, ManagedComposeInstall: true), "progress-test", key);
+                ExpectedUpdatedAt: savedApp.UpdatedAt, ManagedComposeInstall: true), DeleteScope.UserId.ToString(), key);
         try
         {
             await ReplayInstall(savedApp => Resolve(savedApp, "missing-operation"));
@@ -617,7 +621,7 @@ internal static class CatalogUpdateChecks
             "Reconciliation must restore the original activation without another project or secret version.");
         Console.WriteLine($"Managed catalog install activated and recovered original app {original.Operation.OperationId} and Compose {original.Compose!.ReceiptId}.");
 
-        var delete = new DeploymentRequest(application.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: catalog.Find(application.Id)!.UpdatedAt, DeleteConfirmed: true);
+        var delete = new DeploymentRequest(application.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: catalog.Find(application.Id)!.UpdatedAt, DeleteConfirmed: true, DeletionScope: DeleteScope);
         Expect(() => coordinator.Start(delete with { DeleteConfirmed = false }, "catalog-test", "no-confirmation"),
             ApplicationDeploymentProblemCodes.ConfirmationRequired);
         Expect(() => coordinator.Start(delete with { DeleteVolumes = true }, "catalog-test", "no-volume-purge"),
@@ -969,6 +973,17 @@ internal static class CatalogUpdateChecks
         fixture.Volume = new(name, "local", "/private",
             ApplicationDeploymentValidation.Labels(owner, "volume-fixture", null, null, null, ApplicationDeploymentValidation.RoleVolume)
                 .Select(label => label.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]), ["canonical"]);
+        try
+        {
+            await runtime.CheckVolumeRemovalAsync(owner, "data", new HashSet<string> { "canonical" }, default);
+            throw new Exception("Incomplete creation labels cannot authorize a managed volume.");
+        }
+        catch (ApplicationDeploymentException error) when (error.ProblemCode == ApplicationDeploymentProblemCodes.DriftUnownedResource) { }
+        fixture.Volume = fixture.Volume with
+        {
+            Labels = ApplicationDeploymentValidation.Labels(owner, "volume-fixture", Guid.NewGuid(), 1, Guid.NewGuid(),
+                ApplicationDeploymentValidation.RoleVolume).Select(label => label.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1])
+        };
         Check(await runtime.CheckVolumeRemovalAsync(owner, "data", new HashSet<string> { "canonical" }, default),
             "Only the bound application may still reference a volume at preflight.");
         fixture.Volume = fixture.Volume with { UsedBy = ["external"] };

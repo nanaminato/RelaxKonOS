@@ -41,7 +41,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
     private bool ValidRetainedVolumes()
     {
         if (_ledger.Volumes is not { } records) return true;
-        var live = _ledger.Applications.Where(a => a.CatalogTemplateId != null)
+        var live = _ledger.Applications
             .ToDictionary(a => a.Id, a => a.ManagedCompose);
         var retired = (_ledger.Removals ?? []).Select(r => r.Receipt.ApplicationId).ToHashSet();
         var plans = new HashSet<string>(StringComparer.Ordinal);
@@ -56,6 +56,19 @@ internal sealed partial class ApplicationDeploymentCatalogStore
             && records.Select(r => r.Binding.Name).Distinct(StringComparer.Ordinal).Count() == records.Length;
     }
 
+    // A previous interrupted deletion may already have sealed the original mounts.
+    // A later explicit purge must not destroy a replacement or silently lose a claim.
+    internal void CheckPurgeClaims(Guid id, DeploymentVolumeBinding[] bindings, ApplicationDeploymentSecretStore secrets)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            foreach (var claim in (_ledger.Volumes ?? []).Where(v => v.Binding.ApplicationId == id))
+                if (!bindings.Contains(claim.Binding) || !secrets.AuthenticVolume(claim.Binding, claim.Proof))
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+        }
+    }
+
     // A volume name or a matching label on an unattached volume cannot create a claim.
     // Record evidence while the original, fully identified container still holds the volume.
     internal void RememberVolumes(ApplicationRecord expected, IReadOnlyList<DeploymentVolumeBinding> bindings,
@@ -65,7 +78,7 @@ internal sealed partial class ApplicationDeploymentCatalogStore
         lock (_gate)
         {
             EnsureAvailable();
-            if (expected is not { ContainerId.Length: 64, CurrentRevisionId: { } revision, CatalogTemplateId: not null,
+            if (expected is not { ContainerId.Length: 64, CurrentRevisionId: { } revision,
                     ManagedCompose: false } || Find(expected.Id) != expected ||
                 FindRevision(revision) is not { } current || current.ApplicationId != expected.Id ||
                 !bindings.Select(b => b.Key).Order().SequenceEqual(current.Volumes.Select(v => v.Name).Order()))

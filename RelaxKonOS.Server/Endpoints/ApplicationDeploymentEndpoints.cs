@@ -195,7 +195,7 @@ public static class ApplicationDeploymentEndpoints
                         if (await scopes.CreateAsync(http.User, ObservationPolicy.Deployment, ct) != scope)
                             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
                     }
-                    var reader = http.RequestServices.GetRequiredService<DeploymentLogEngine>();
+                    var reader = http.RequestServices.GetRequiredService<DeploymentObservationEngine>();
                     var logs = await reader.ReadAsync(manager, applicationId, tail ?? 200, RequireCurrent, ct);
                     await RequireCurrent();
                     return Results.Ok(logs);
@@ -299,7 +299,7 @@ public static class ApplicationDeploymentEndpoints
                 if (UninstallService(http) == null || BusinessRemovalScope.From(http.User) is not { } scope)
                     return Results.Forbid();
                 var review = await manager.ReviewRemovalAsync(applicationId, scope, http.RequestAborted, uninstall: true);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return Results.Ok(review);
             })).RequireAuthorization(ManagePolicy);
 
@@ -310,7 +310,7 @@ public static class ApplicationDeploymentEndpoints
                 if (UninstallService(http) is not { } business || BusinessRemovalScope.From(http.User) is not { } scope)
                     return Results.Forbid();
                 var selected = await manager.ConfirmUninstallAsync(applicationId, scope, request, http.RequestAborted);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 var result = business.AuthorizeDeployment(http.User, selected, http.RequestAborted);
                 return result == null ? Results.Conflict() : Results.Ok(result);
             })).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy);
@@ -331,7 +331,7 @@ public static class ApplicationDeploymentEndpoints
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var review = await manager.ReviewRemovalAsync(applicationId, scope, http.RequestAborted);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return Results.Ok(review);
             })).RequireAuthorization(ManagePolicy);
 
@@ -342,9 +342,10 @@ public static class ApplicationDeploymentEndpoints
                 http.Response.Headers.CacheControl = "no-store";
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
-                bool Current() => CanManageAsync(http).GetAwaiter().GetResult();
+                bool Current() => CanManageAsync(http).GetAwaiter().GetResult() &&
+                    BusinessRemovalScope.From(http.User) == scope;
                 var receipt = await manager.ApplyRemovalAsync(applicationId, scope, request, Current, http.RequestAborted);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return Results.Ok(receipt);
             })).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy);
 
@@ -355,7 +356,7 @@ public static class ApplicationDeploymentEndpoints
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var receipt = catalog.RemovalReceipt(applicationId, planId, scope);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return receipt is null ? Results.NotFound() : Results.Ok(receipt);
             })).RequireAuthorization(ManagePolicy);
 
@@ -367,7 +368,7 @@ public static class ApplicationDeploymentEndpoints
                 await RequireControlAsync(http);
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var volumes = catalog.RetainedVolumes(scope);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return Results.Ok(volumes);
             })).RequireAuthorization(ManagePolicy);
 
@@ -379,7 +380,7 @@ public static class ApplicationDeploymentEndpoints
                 await RequireControlAsync(http);
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var review = await manager.ReviewVolumeAsync(applicationId, key, scope, http.RequestAborted);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return Results.Ok(review);
             })).RequireAuthorization(ManagePolicy);
 
@@ -391,9 +392,10 @@ public static class ApplicationDeploymentEndpoints
                 http.Response.Headers["Referrer-Policy"] = "no-referrer";
                 await RequireControlAsync(http);
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
-                bool Current() => CanManageAsync(http).GetAwaiter().GetResult();
+                bool Current() => CanManageAsync(http).GetAwaiter().GetResult() &&
+                    BusinessRemovalScope.From(http.User) == scope;
                 var receipt = await manager.ApplyVolumeAsync(applicationId, key, scope, request, Current, http.RequestAborted);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return Results.Ok(receipt);
             })).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy);
 
@@ -405,7 +407,7 @@ public static class ApplicationDeploymentEndpoints
                 await RequireControlAsync(http);
                 if (BusinessRemovalScope.From(http.User) is not { } scope) return Results.Forbid();
                 var receipt = catalog.VolumeReceipt(applicationId, key, planId, scope);
-                await RequireControlAsync(http);
+                await RequireRemovalScopeAsync(http, scope);
                 return receipt is null ? Results.NotFound() : Results.Ok(receipt);
             })).RequireAuthorization(ManagePolicy);
 
@@ -424,8 +426,10 @@ public static class ApplicationDeploymentEndpoints
             (Guid applicationId, [Microsoft.AspNetCore.Mvc.FromBody] DeleteApplicationRequest request, HttpContext http,
                 ApplicationDeploymentCoordinator coordinator) => Handle(() =>
             {
+                if (BusinessRemovalScope.From(http.User) is not { } scope ||
+                    !Guid.TryParse(Actor(http.User), out var actor) || actor != scope.UserId) return Results.Forbid();
                 var operation = coordinator.Start(
-                    new DeploymentRequest(applicationId, DeploymentOperationKind.Delete,
+                    new DeploymentRequest(applicationId, DeploymentOperationKind.Delete, DeletionScope: scope,
                         DeleteVolumes: request.DeleteVolumes, ExpectedUpdatedAt: request.ExpectedUpdatedAt, DeleteConfirmed: request.Confirmed),
                     Actor(http.User), Key(http));
                 return Accepted(operation);
@@ -551,6 +555,13 @@ public static class ApplicationDeploymentEndpoints
         var allowed = (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
         if (allowed && HttpMethods.IsGet(http.Request.Method)) http.Items[DisclosedConfiguration] = true;
         return allowed;
+    }
+
+    private static async Task RequireRemovalScopeAsync(HttpContext http, BusinessRemovalScope scope)
+    {
+        await RequireControlAsync(http);
+        if (BusinessRemovalScope.From(http.User) != scope)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
     }
 
     internal static async Task RequireControlAsync(HttpContext http)

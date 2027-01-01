@@ -238,7 +238,7 @@ internal static class LogsTimelineEndpoints
                     || deploymentOutput.Length > Tail;
                 try
                 {
-                    var logs = await services.GetRequiredService<DeploymentLogEngine>()
+                    var logs = await services.GetRequiredService<DeploymentObservationEngine>()
                         .ReadAsync(manager, Guid.Parse(id), Tail, requireCurrent, ct);
                     sample.AddTimestamped(logs.Lines, logs.Truncated);
                     // The source cannot distinguish no current output from an unavailable container.

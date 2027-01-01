@@ -7,14 +7,15 @@ namespace RelaxKonOS.Server.ApplicationDeployments;
 
 // Deployment ownership is independent of the optional Docker manager. Never grant
 // raw Docker inventory access to a deployment reader.
-internal sealed record DeploymentLogEngine(
+internal sealed record DeploymentObservationEngine(
     Func<CancellationToken, Task<(string Endpoint, string EngineId)>> Identify,
     Func<string, IDockerEngineService> Pin)
 {
-    internal static DeploymentLogEngine Local(IServiceProvider services)
+    internal static DeploymentObservationEngine Local(IServiceProvider services) =>
+        ForEngine(services.GetRequiredService<IDockerEngineService>(), services.GetService<DockerApiHealth>());
+
+    internal static DeploymentObservationEngine ForEngine(IDockerEngineService engine, DockerApiHealth? health)
     {
-        var engine = services.GetRequiredService<IDockerEngineService>();
-        var health = services.GetService<DockerApiHealth>();
         return new(async ct =>
         {
             if (engine is not DockerCliEngineService cli || await cli.SelectedLocalEndpointAsync(ct) is not { } endpoint)

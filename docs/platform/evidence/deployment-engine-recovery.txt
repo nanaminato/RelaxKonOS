@@ -1,0 +1,78 @@
+2027-01-01 +08:00 / 0682b41b0 plus working tree / Windows interactive account
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (7 warnings, 0 errors, final incremental build)
+SHA-256 of tested files
+6dc393a5425d4e930e1510fe83b604138a3e1cc01abc452403da662545ea3025  RelaxKonOS.Server.dll
+b88f8423512d72de5845cf647a4b6dbb7dfa42b4dba76dd7ec0d505436d1bb36  RelaxKonOS.Server.Tests.dll
+ffea217153f3b37de8c7a6c1ec1c20b263345071b96e07164e62bcd31c2ddd22  app-debug-androidTest.apk
+c8b898cbd94bf0636a2f5e4800d206f551fc3f31f81b0e6054b6cd4653729535  app-debug.apk
+Local npipe:////./pipe/dockerDesktopLinuxEngine; no RK_TEST_DEPLOYMENTS_* overrides.
+Cached busybox:1.37; no registry pull. Run each case separately. Confirm no container ID or volume name deltas with
+docker ps -aq --no-trunc and docker volume ls -q before/after. No external cleanup required on these runs.
+Controlled auth roles, host and subject configuration. Temporary data protection keys warn about unencrypted XML persistence.
+Engine ID change is injected in the fixture. The extra read-only volume consumer is an actual Docker container.
+First attempt returned 409 because observation received the cached pull interceptor. Corrected fixture registration.
+Final run excerpts (omit IDs, paths, keys and private network addresses).
+
+2027-01-01T16:10:14.766720+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-mounted-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec system (exit 0)
+Resolved System mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader 403, stale 409, mounted delete succeeded, terminal replay identical, detail 404, container and volume absent.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T16:10:42.000137+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-mounted-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec user (exit 0)
+Resolved User mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader 403, stale 409, mounted delete succeeded, terminal replay identical, detail 404, container and volume absent.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T16:09:06.587534+08:00
+SM-S9380 user 0, SHA-256 verified on device. Installed isolated APKs only (adb install -t --user 0).
+Client/RelaxKonOS.Client.Android/tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -DeploymentImageId <same image ID> -Device <serial> -ServerAddress <private host IPv4> (exit 0)
+OK (1 test)
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader 403, stale 409, mounted delete succeeded, terminal replay identical, detail 404, container and volume absent.
+Engine container ID changes: 0
+Volume name changes: 0
+Rechecked APK hashes and uninstalled only app.relaxkonos.mobile.statelesscheck and its .test package; user 0 readback absent.
+
+2027-01-01T16:10:51.798452+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --catalog-update-only (exit 0)
+Deployment descriptor engine ID, mountpoint, complete creation labels, volume identity, mount permissions, ownership, sharing and driver checks passed.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+2027-01-01T16:10:53.233972+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-definition-only (exit 0)
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+2027-01-01T16:11:16.736389+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-progress-only (exit 0)
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+2027-01-01T16:11:17.516757+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --docker-resources-only (exit 0)
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+2027-01-01T16:11:17.972009+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --logs-timeline-only (exit 0)
+PASS logs timeline: deployment-owned containers never use the raw Docker source
+PASS logs timeline: logout while reading Guardian denies all remaining sources

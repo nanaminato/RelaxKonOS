@@ -1,0 +1,106 @@
+2027-01-01 +08:00 / 0682b41b0 plus working tree / Windows interactive non-elevated account
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (17 warnings, 0 errors)
+SHA-256
+a4a941163b63eb1ce89a0b02980465c0fea995aed16a821e70fcb8b869373458  RelaxKonOS.Server.dll
+1e72e0e4d0c48685f6849b79a8229f5a3e64c3c0cfbaf38391f9c26353f43d7c  RelaxKonOS.Server.Tests.dll
+Docker Desktop Linux engine on npipe:////./pipe/dockerDesktopLinuxEngine; no RK_TEST_DEPLOYMENTS_* overrides.
+Cached busybox:1.37. Image pull intercepted. Test users, workspace and auth roles; no installed service login or Helper access.
+Temporary data protection key rings warn about unencrypted XML persistence. Different daemon IDs injected for negative probes.
+For each live run compare sorted docker ps -aq --no-trunc and docker volume ls -q before/after.
+Selected output, excluding keys and private paths.
+
+2027-01-01T16:19:51.772206+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-retain-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec system (exit 0)
+Resolved System mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved System mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T16:20:18.946108+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-retain-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec user (exit 0)
+Resolved User mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, detached volume present.
+Resolved User mode, native log engine: True.
+PASS restarted empty catalog lists only the retiring workspace's volume, wrong confirmation refused.
+PASS separate approved removal, identical replay, receipt lookup, history and CLI volume absence.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T16:20:54.920975+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-mounted-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec system (exit 0)
+Resolved System mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved System mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved System mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T16:21:21.377359+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-mounted-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec user (exit 0)
+Resolved User mode, native log engine: False.
+PASS mounted workload still serves its volume marker after host stop.
+Resolved User mode, native log engine: False.
+PASS simulated different engine and late daemon switch both rejected with real container metadata.
+PASS real second read-only volume consumer blocked catalog recovery while workload remained available.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+Resolved User mode, native log engine: True.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+Engine container ID changes: 0
+Volume name changes: 0
+
+2027-01-01T16:18:51.939963+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --catalog-update-only (exit 0)
+PASS ordinary deletion retires the definition snapshot and fences its key within the removal transaction.
+Deployment deletion verified mount ownership, receipt recovery, damaged proof, key loss and exact replay.
+PASS same-name volume replacement withheld, original removed once with verified Engine readback.
+PASS independent HTTP edit invalidates ordinary delete, fresh delete succeeds once, exact replay survives removal.
+PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.
+PASS detached volume conflict before reservation, verified one DELETE after drain, replay during build
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+
+2027-01-01T16:18:53.462192+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-definition-only (exit 0)
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+2027-01-01T16:19:16.350773+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --deployment-progress-only (exit 0)
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+2027-01-01T16:19:17.133431+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --docker-resources-only (exit 0)
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+2027-01-01T16:22:48.208632+08:00
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --module-boundary-milestones-only (exit 0)
+PASS MB05 OWNER 45: Website startup and same-key retry preserve the original receipt after the application record disappears
+PASS MB05 OWNER 46: A fresh request for the missing application creates neither a receipt nor a site action
+PASS MB05 OWNER 58: Website recovery blocks conflicts without replaying or compensating an unverified site application
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
+Module boundary milestone checks passed.

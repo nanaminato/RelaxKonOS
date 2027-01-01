@@ -49,7 +49,7 @@ public static class BackupRecoveryEndpoints
                 }
                 var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(),
                     "rebind", fingerprint, RequireControl, write => recovery.RestoreAsync(applicationId, request.Data, actor, scope, RequireControl, write, ct), ct);
-                await ApplicationDeploymentEndpoints.RequireControlAsync(http);
+                await RequireControl();
                 return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
             })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(3 * 1024 * 1024));
@@ -179,7 +179,8 @@ public static class BackupRecoveryEndpoints
 
     private static void RequireBinding(HttpContext http, string actor, BusinessRecovery scope)
     {
-        if (!scope.StillBound(http.RequestServices.GetRequiredService<IConfiguration>(),
+        if ((http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")) != actor ||
+            !scope.StillBound(http.RequestServices.GetRequiredService<IConfiguration>(),
             http.RequestServices.GetRequiredService<IUserRepository>().FindById(Guid.Parse(actor))))
             throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
         http.RequestAborted.ThrowIfCancellationRequested();

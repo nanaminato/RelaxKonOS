@@ -342,7 +342,8 @@ internal static class ModuleBackgroundOwnershipChecks
             Check((await afterAssociation.StartAsync(request, "actor", "association")).OperationId == association.OperationId
                 && reopened.History(app.Id, 20).Count == 2 && applied.Calls == 1,
                 "A mismatched draft prevents publication before a new receipt but still allows exact replay");
-            secrets.RemoveApplication(catalog.Find(app.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"));
+            secrets.RemoveApplication(catalog.Find(app.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"),
+                new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), purge: false);
             var original = await afterAssociation.StartAsync(request, "actor", "association");
             Check(original.OperationId == association.OperationId && original.State == WebsitePublicationState.Interrupted && applied.Calls == 1,
                 "Website startup and same-key retry preserve the original receipt after the application record disappears");
@@ -445,7 +446,8 @@ internal static class ModuleBackgroundOwnershipChecks
             await failing.StartAsync(default);
             var failedReceipt = await failing.StartAsync(failedRequest, "actor", "unknown-rollback");
             await failedApply.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            secrets.RemoveApplication(catalog.Find(failedApp.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"));
+            secrets.RemoveApplication(catalog.Find(failedApp.Id)!, Guid.NewGuid(), ApplicationDeploymentValidation.Reference("fixture"),
+                new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()), purge: false);
             failedApply.Release.TrySetResult();
             await failedApply.Compensating.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var failedDrain = failing.StopAsync(default);

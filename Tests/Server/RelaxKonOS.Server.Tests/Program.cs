@@ -133,7 +133,7 @@ if (args is ["--logs-timeline-only"])
 }
 if (args is ["--deployment-device-review", var deviceImageId, var linuxAddress, var tabletAddress])
 {
-    await DeploymentRuntimeLiveChecks.RunAsync(deviceImageId, device: new(linuxAddress, tabletAddress));
+    await DeploymentRuntimeLiveChecks.RunAsync(deviceImageId, device: new(linuxAddress, tabletAddress), mountedMode: "system");
     return;
 }
 if (args is ["--deployment-cli-worker", var cliPhase, var cliProject])
@@ -146,9 +146,11 @@ if (args is ["--deployment-volume-live"])
     await DeploymentRuntimeLiveChecks.VerifyVolumeAsync();
     return;
 }
-if (args is ["--deployment-mounted-live", var mountedImageId])
+if (args is [var mountedCase, var mountedImageId, var mountedMode] &&
+    mountedCase is "--deployment-mounted-live" or "--deployment-retain-live" && mountedMode is "system" or "user")
 {
-    await DeploymentRuntimeLiveChecks.RunAsync(mountedImageId, mounted: true);
+    await DeploymentRuntimeLiveChecks.RunAsync(mountedImageId, mountedMode: mountedMode,
+        retainVolume: mountedCase == "--deployment-retain-live");
     return;
 }
 if (args is ["--deployment-runtime-live", var busyBoxImageId])

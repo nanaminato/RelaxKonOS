@@ -694,7 +694,9 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 Guardian 使用 Windows 开发机，从仓库根目录执行 `dotnet build RelaxKonOS.Guardian.Agent`，然后按上述步骤使用 `-Kind guardian`。脚本启动两个独立 Agent 子进程，分别使用私有数据目录、命名管道和通信密钥，使用当前 Windows 账户的 SID 校验运行身份。仅源端预置一份已停用定义，不启动负载。目标端的恢复、列表回读走实际 HTTP 和 Agent，要求 JUnit 单项通过、宿主输出 `PASS device guardian recovery`，且恰好导出和恢复各一次，目标定义一致、开机启动关闭、没有 PID 和重启。测试会经局域网返回该账户的运行名称和测试路径。仅在可信测试网络和授权设备上执行。
 
-部署定义也可在有 Docker Desktop Linux 引擎和本地 `busybox:1.37` 的 Windows 开发机运行。先按上文安装隔离测试包并构建服务端测试，再执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <本机私网IPv4> -DeploymentImageId <缓存镜像完整sha256标识>`。脚本在本机启动两个临时宿主，只在内存中转交一次性授权。确认设备单项成功、服务端回读原容器与两版修订、回滚和删除通过。对比运行前后的容器 ID，勿清理其他应用资源。
+部署定义也可在有 Docker Desktop Linux 引擎和本地 `busybox:1.37` 的 Windows 开发机运行。先按上文安装隔离测试包并构建服务端测试，再执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <本机私网IPv4> -DeploymentImageId <缓存镜像完整sha256标识>`。脚本用同一 Windows 主机上的两个隔离目录运行临时系统模式宿主，私网只向指定设备开放一次导出和一次恢复。测试应用挂载独占命名卷，手机用系统文件选择器保存并重新选择密文，核对应用 ID 和字节并确认恢复。收到设备成功回执后，服务端还应确认源宿主停服后原容器可用、两版修订齐全、回滚成功。随后只在回环地址重启接收端，核对日志、撤权、带卷删除与重放。对比运行前后的完整容器 ID 和卷名，勿清理其他应用资源。
+
+2027-01-01 在 SM-S9380、Android 16 主用户上运行隔离包，单项通过。确认两个测试包的哈希后卸载了本轮安装的隔离包。此项使用一次性测试授权，不覆盖正式登录、物理断网或换机迁移。[服务端证据和安装模式边界](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-engine-recovery)。
 
 远端方式使用独立 Linux 测试宿主和本地缓存的 `busybox:1.37`，在该机运行 Server 测试的 `--deployment-device-review <镜像完整ID> <宿主私网IPv4> <设备私网IPv4>`。测试会创建、替换、回滚并删除临时容器，需具备 Docker 权限。工作负载端口仅监听回环。两个临时 HTTP 服务分别只允许平板向本轮应用导出和恢复各一次。
 
