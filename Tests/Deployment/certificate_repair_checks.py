@@ -20,7 +20,7 @@ class CertificateRepairChecks(unittest.TestCase):
         directories = '\n'.join(line for line in SERVICES.splitlines() if line.startswith((
             'SERVER_DATA=', 'CERTIFICATE_DATA=', 'MANAGED_CERTIFICATE_DATA=',
             'install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0700 "$MANAGED_CERTIFICATE_DATA"')))
-        environment = SERVICES.split('cat >/etc/relaxkonos/server.env <<EOF\n', 1)[1].split('\nEOF', 1)[0]
+        environment = SERVICES.split('cat >"$server_env" <<EOF\n', 1)[1].split('\nEOF', 1)[0]
         for data_root in ['/var/lib/relaxkonos', '/srv/custom-relaxkonos']:
             with self.subTest(data_root=data_root):
                 script = 'set -e\ninstall() { printf "directory:%s\\n" "$*"; };\n' + directories + '\ncat <<EOF\n' + environment + '\nEOF\n'

@@ -849,6 +849,9 @@ run_services_installer() { # version listenUrl
   done
   local arguments=("$INSTALL_ROOT" "$server" "$guardian" "$helper" "$SERVER_PORT" "$listen" relaxkonos-server --data-root "$DATA_ROOT" --file-access "$FILE_ACCESS" --administrator-file-access "$ADMINISTRATOR_FILE_ACCESS" --root-file-access "$ROOT_FILE_ACCESS" --certificate-mode "$SERVICES_CERTIFICATE_MODE" --guardian-enabled "$GUARDIAN_ENABLED" --auto-start "$AUTO_START")
   [[ "$DOCKER_ACCESS" == true ]] && arguments+=(--docker-access)
+  if [[ "$ACTION" == install && -n "${retained_id:-}" ]]; then
+    arguments+=(--reset-watch-policy)
+  fi
   [[ -n "$FILE_ROOTS_FILE" ]] && arguments+=(--file-roots "$FILE_ROOTS_FILE")
   [[ -n "$ADMINISTRATOR_FILE_ROOTS_FILE" ]] && arguments+=(--administrator-file-roots "$ADMINISTRATOR_FILE_ROOTS_FILE")
   [[ -n "$ROOT_FILE_ROOTS_FILE" ]] && arguments+=(--root-file-roots "$ROOT_FILE_ROOTS_FILE")

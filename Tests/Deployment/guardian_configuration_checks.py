@@ -19,8 +19,8 @@ class GuardianConfigurationChecks(unittest.TestCase):
     def test_absent_guardian_has_no_registration_and_reattach_preserves_it(self):
         source = (ROOT / "deployment/linux/install-relaxkonos-services.sh").read_text(encoding="utf-8")
         keys = source[source.index('if [[ "$GUARDIAN_REATTACH" == true ]]; then\n  SECRET='):source.index('\nJWT_SECRET=')]
-        environment = source[source.index('previous_umask='):source.index('cat >/etc/relaxkonos/server.env')]
-        self.assertNotIn('guardian.env', source[source.index('cat >/etc/relaxkonos/server.env'):source.index('umask "$previous_umask"')])
+        environment = source[source.index('previous_umask='):source.index('server_env="$(mktemp /etc/relaxkonos/server.env.')]
+        self.assertNotIn('guardian.env', source[source.index('server_env="$(mktemp /etc/relaxkonos/server.env.'):source.index('umask "$previous_umask"')])
         script = '''set -euo pipefail
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT

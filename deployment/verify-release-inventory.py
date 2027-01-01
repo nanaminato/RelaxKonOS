@@ -70,6 +70,60 @@ def verify(bundle, kind, runtime, skip_checks=False):
     return manifest["version"]
 
 
+def linux_watch_policy(text):
+    """Only canonical worker switches and typed targets may cross a service refresh."""
+    import uuid
+    switches = {"Enabled"} | {"Docker" + probe + "ProbeEnabled" for probe in (
+        "Service", "Api", "Inventory", "Ping", "Version", "NetworkInspect",
+        "ContainerList", "ImageList", "NetworkList", "VolumeList")}
+    ranges = {"DockerSampleSeconds": (5, 60), "DockerStoppedSamples": (2, 10), "TunnelSampleSeconds": (5, 60)}
+    ids = {"TunnelDefinitionId", "TunnelServiceId"}
+    targets = {"Docker" + name + "Id" for name in (
+        "ContainerInspect", "ContainerStats", "ContainerLogs", "TargetNetworkInspect")}
+    values = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        normalized = key.strip().casefold()
+        if not normalized.startswith(("eventalerts__docker", "eventalerts__tunnel")) and normalized != "eventalerts__enabled":
+            continue
+        name = key.removeprefix("EventAlerts__")
+        if not sep or key != "EventAlerts__" + name or name in values:
+            raise ValueError()
+        if name in switches:
+            valid = value in ("true", "false")
+        elif name in ranges:
+            low, high = ranges[name]
+            valid = re.fullmatch("[1-9][0-9]?", value) and low <= int(value) <= high
+        elif name in ids:
+            target = uuid.UUID(value)
+            valid = target.int and value.lower() == str(target)
+        elif name in targets:
+            valid = re.fullmatch("[0-9a-f]{64}", value)
+        elif name == "DockerImageInspectId":
+            valid = re.fullmatch("sha256:[0-9a-f]{64}", value)
+        elif name == "DockerVolumeInspectName":
+            valid = re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{1,254}", value)
+        else:
+            raise ValueError()
+        if not valid:
+            raise ValueError()
+        values[name] = value
+    if len(ids.intersection(values)) == 1:
+        raise ValueError()
+    if values:
+        # Only preserve standalone entries. A multiline value could hide an apparent grant.
+        for line in text.split("\n"):
+            if line.endswith("\\") or any(ord(c) < 32 and c != "\t" for c in line):
+                raise ValueError()
+            value = line.partition("=")[2].lstrip()
+            if value.startswith(("'", '"')) and (len(value) < 2 or value[-1] != value[0]
+                                                 or value[0] in value[1:-1] or "\\" in value):
+                raise ValueError()
+            if any(c in line for c in "\x85\u2028\u2029"):
+                raise ValueError()
+    return [f"EventAlerts__{name}={value}" for name, value in values.items()]
+
+
 # The system installer regenerates these files. Recovery policy belongs in
 # separate administrator-managed drop-ins, never in files about to be replaced.
 def check_system_workers(server, engine, etc=Path("/etc")):
@@ -105,6 +159,10 @@ def check_system_workers(server, engine, etc=Path("/etc")):
             contents = read(etc / name)
         except FileNotFoundError:
             continue
+        if name == "relaxkonos/server.env":
+            policy = linux_watch_policy(contents.decode("utf-8"))
+            if policy and not any('["linux_watch_policy"](text)' in line for line in lines):
+                raise ValueError()
         if b"RELAXKONOS_INBOUND_RECOVERY_" in contents:
             raise ValueError()
 
@@ -116,7 +174,7 @@ if __name__ == "__main__":
             check_system_workers(server, engine)
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             print("Cannot activate Linux system services. Check worker capabilities, unit commands and "
-                  "inbound recovery settings in generated files.", file=sys.stderr)
+                  "monitor or inbound recovery settings in generated files.", file=sys.stderr)
             sys.exit(65)
         sys.exit(0)
     parser = argparse.ArgumentParser()

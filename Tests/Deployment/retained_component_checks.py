@@ -677,6 +677,11 @@ exec(compile(sys.stdin.read(), "<installation record>", "exec"))
                     self.assertEqual(self.record.stat().st_mode & 0o777, 0o600)
 
     def test_retain_and_reinstall_identity(self):
+        with (self.root / "etc/relaxkonos/server.env").open("a") as env:
+            env.write("EventAlerts__DockerContainerListProbeEnabled=true\n"
+                      "EventAlerts__DockerVolumeInspectName=private-fixture\n"
+                      f"EventAlerts__TunnelServiceId={uuid.uuid4()}\n"
+                      f"EventAlerts__TunnelDefinitionId={uuid.uuid4()}\n")
         retained = {"data/guardian/workloads.json": "[]", "data/server/runtimes/frp/state.json": "{}",
             "data/proxy/state/mihomo-runtime.json": "{}", "data/webserver/nginx/.relaxkonos-managed": "owned",
             "etc/relaxkonos/proxy/active.yaml": "fixture", "etc/nginx/nginx.conf": "config", "etc/samba/smb.conf": "config"}
@@ -706,6 +711,7 @@ exec(compile(sys.stdin.read(), "<installation record>", "exec"))
         block = source[source.index("JWT_SECRET=\n"):source.index('previous_umask="$(umask)"', source.index("JWT_SECRET=\n"))]
         preflight = source[source.index('SERVER_DATA="$DATA_ROOT/server"'):source.index('if ! id -u "$SERVICE_USER"')]
         (self.root / "recover").write_text("set -eu\nDATA_ROOT=/case/data\n" + preflight + block +
+            '[[ -z "$WATCH_POLICY" ]]\n'
             'printf "%s\\n" "$JWT_SECRET" "$OBSERVABILITY_INSTANCE_ID" "$OBSERVABILITY_AUDIT_HMAC_KEY"\n')
         recovered = subprocess.check_output([*self.command, "/case/recover"], text=True, timeout=20)
         self.assertTrue(recovered.splitlines() == self.keys)

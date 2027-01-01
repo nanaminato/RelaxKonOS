@@ -1,0 +1,90 @@
+1054 | 2027-01-01 +08:00 | Windows x64 / Docker Desktop Linux containers
+LinuxSystem package. No installed host update. Temporary files and fake systemctl. Real worker is isolated from systemd, Helper and Engine.
+PowerShell replay, from repository root, with local image rk-stateless-local:1012-agent:
+$ErrorActionPreference='Stop'; & ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1054 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-policy-linux-1054 *> artifacts/policy-1054-release.log;Get-ChildItem artifacts/stateless-policy-linux-1054 | Select-Object Name,Length
+$bundle=(Resolve-Path artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server).Path;foreach($case in @('linux_watch_policy_checks','linux_worker_payload_checks')){$test=(Resolve-Path "Tests/Deployment/$case.py").Path;$actor=if($case -eq 'linux_watch_policy_checks'){'0:0'}else{'1656:1656'};docker run --rm --network none --user $actor --pull never --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=16m -v "${bundle}:/bundle:ro" -v "${test}:/checks.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /checks.py /bundle *> "artifacts/policy-1054-$case.log";Write-Output "$case $LASTEXITCODE";Get-Content "artifacts/policy-1054-$case.log" -Tail 9}
+$bundle=(Resolve-Path artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server).Path;$test=(Resolve-Path Tests/Deployment/linux_docker_watch_process.py).Path;docker run --rm --network none --user 1656:1656 --pull never --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m --tmpfs /run/relaxkonos-docker-watch:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=1m -v "${bundle}:/bundle:ro" -v "${test}:/checks.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /checks.py /bundle *> artifacts/policy-1054-worker.log;$c=$LASTEXITCODE;Get-Content artifacts/policy-1054-worker.log -Tail 9;exit $c
+$bundle=(Resolve-Path artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server).Path
+$mounts=foreach($file in @('Tests/Deployment/retained_component_checks.py','Tests/Deployment/linux_purge_sqlite_probe.py')){'-v';"$(Resolve-Path $file):/repo/${file}:ro"}
+@'
+import os,sys,shutil
+from pathlib import Path
+assert Path('/.dockerenv').exists() and os.getuid()==0 and not Path('/usr/bin/systemctl').exists()
+sys.path.insert(0,'/repo/Tests/Deployment')
+from retained_component_checks import RetainedComponentChecks
+case=RetainedComponentChecks('test_retain_and_reinstall_identity')
+case.setUp()
+root=Path('/case')
+shutil.copytree(case.root,root,symlinks=True,ignore=shutil.ignore_patterns("etc"))
+for src,dest in ((case.root/'etc/relaxkonos','/etc/relaxkonos'),(case.root/'etc/systemd/system','/etc/systemd/system'),(case.root.parent/'local/lib/relaxkonos','/usr/local/lib/relaxkonos')):
+    shutil.copytree(src,dest,dirs_exist_ok=True)
+(root/'etc').symlink_to('/etc')
+shutil.copy2(root/'systemctl','/usr/bin/systemctl')
+with open('/etc/passwd','a') as f: f.write('relaxkonos-server:x:0:0::/case/data:/bin/false\n')
+assert (root/'uninstall').read_bytes()==Path('/repo/deployment/bootstrap/uninstall-relaxkonos.sh').read_bytes()
+os.chdir(root)
+original=case.root
+for key,val in vars(case).copy().items():
+    if isinstance(val,Path) and val.is_relative_to(original):
+        setattr(case,key,root/val.relative_to(original))
+case.command=['/bin/bash']
+case.test_retain_and_reinstall_identity()
+print('PASS unmodified LinuxSystem removal, watches stopped before Core, preserved data and identity, no watch policy restored.')
+case.doCleanups()
+'@ | docker run -i --rm --network none --user 0 --pull never --security-opt no-new-privileges @mounts -v "${bundle}/deployment:/repo/deployment:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu - *> artifacts/policy-1054-retain.log;$c=$LASTEXITCODE;Get-Content artifacts/policy-1054-retain.log -Tail 9|ForEach-Object {$_.Substring(0,[Math]::Min($_.Length,142))};exit $c
+foreach($case in @('guardian_configuration_checks','certificate_repair_checks','release_inventory_checks')){python "Tests/Deployment/$case.py" *> "artifacts/policy-1054-$case.log";Write-Output "$case $LASTEXITCODE";Get-Content "artifacts/policy-1054-$case.log" -Tail 7};python deployment/launcher/build_launchers.py --check;exit $LASTEXITCODE
+
+All listed commands exited 0. SHA256 and selected output:
+b9014c7327ece918901705319e9dfe0f8dd4017b63d5a86128b74e2b153b12b9  artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server.zip
+e6486779749410a22914c96ba9bdb74d591eae7714989e12c392ac0008377642  deployment/verify-release-inventory.py
+3e76c54803dfd6f26fc278f0e56615f382759c1f7670f27167814e90a502a75f  deployment/bootstrap/install-relaxkonos.sh
+9a81bb1823f08493a31a089b8475f2d25d0e9ead06dd085368c2b52e55cd6f0b  deployment/bootstrap/uninstall-relaxkonos.sh
+07533407f53f42d5a464acdb77e220e74387ba0b52b9ed14eb6085cca207da68  deployment/linux/install-relaxkonos-services.sh
+843509f75e0bd9c694020f73a53668e1490b9beb1850741fcb27b23e52c57f4a  artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server/payload/linux/server/RelaxKonOS.Server
+eaec2252af103355a5ecb2636646e67543272fab3929a8b186a12112038408ef  artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server/payload/linux/server/RelaxKonOS.Server.dll
+3b79b13e5872ce8347dd6c72f35d1260a80d1c4b6a135ea67c465243d6b492df  Tests/Deployment/linux_watch_policy_checks.py
+038da8d1fa6bc81c18f57d60c520eb94c5afefbc2cefda1bb6a5e897961ac36c  Tests/Deployment/linux_worker_payload_checks.py
+0aa65e08b4246b01d9893475815d6b8930ada63b2857c67f98ca7728f99f34af  Tests/Deployment/linux_docker_watch_process.py
+9cfc0a6f27efb7dd0fd12273d97538dc798ca96b3a45a02988f2f12973170e76  Tests/Deployment/retained_component_checks.py
+605b858bd7aa3d5bcb04e00b9eddbc440c04e3a41fbd0def9f0e2da4931f5a8c  Tests/Deployment/guardian_configuration_checks.py
+f5d901c8a5eb71378c0f2dbfa51ac8925823e1f63a2aabf81cc217ce5cab1d18  Tests/Deployment/certificate_repair_checks.py
+feac3c3065a06cccdc6b7f8247f75c21780885ee388830bfb3cd9855e3068d02  Tests/Deployment/release_inventory_checks.py
+3e47a06ed3029a90479a5d53700a7d871a1adc54f830a4e104327ebe316e0a1c  artifacts/policy-1054-certificate_repair_checks.log
+Ran 4 tests in 1.015s
+OK
+eb86e68c46cab3e6a78d7e91736cc98ec1413937733c7b20b2c0c1afe37fa861  artifacts/policy-1054-guardian_configuration_checks.log
+Ran 3 tests in 0.940s
+OK
+e72ebc1cbb9fb6bf6efa8c5e98390b270476cb05345cf880f79cd1d0fa7c12c0  artifacts/policy-1054-linux_watch_policy_checks.log
+PASS published installer kept 22 typed monitoring settings and original identity across four maintenance actions.
+PASS disabled settings preserved, failed publication kept prior file and removed temporary output.
+PASS 14 invalid policies refused before activation and on direct read, incompatible installer rejected.
+PASS program removal retained only identity. Normal and interrupted reinstall both dropped old monitor targets.
+83224505d1a08568f79b58e12814a73b427e516aa47f7e379ddf7183383fbeb1  artifacts/policy-1054-linux_worker_payload_checks.log
+PASS inventory 0.3.0-dev.stateless1054
+PASS published worker capabilities, Bash syntax and pre-stop ordering
+PASS install, upgrade, configure, repair with and without bundle, rollback
+PASS invalid fallback, installed runtime, retained repair engine and rollback engine rejected
+PASS missing, false, numeric and string refused RelaxKonOS.InboundRecoveryPolicy
+PASS missing, false, numeric and string refused RelaxKonOS.DockerServiceAndApiWatch
+PASS missing, false, numeric and string refused RelaxKonOS.GuardianHeartbeat
+PASS missing, false, numeric and string refused RelaxKonOS.TunnelWatchService
+PASS missing, false, numeric and string refused RelaxKonOS.CertificateRenewalService
+PASS missing, false, numeric and string refused RelaxKonOS.PostgreSqlBackupService
+PASS missing, false, numeric and string refused RelaxKonOS.SubscriptionRefreshService
+PASS duplicate properties and symlink rejected
+PASS recovery in generated files blocked, external drop-in untouched
+PASS activation and persistence true Guardian true 10 units
+PASS activation and persistence true Guardian false 9 units
+PASS activation and persistence false Guardian true 10 units
+PASS activation and persistence false Guardian false 9 units
+PASS 36 inactive and boot policy mismatch cases
+3e8d4bf068d1eb5cbfe6a7c801df7866755293f4f56ca72978dfd568f4d7c8b5  artifacts/policy-1054-release.log
+9d30c0c590c7923b0214e336603bf7721c35d866d2ad3b03985edab1c0faacdb  artifacts/policy-1054-release_inventory_checks.log
+Ran 13 tests in 5.010s
+OK
+d6daa3d5212283f5ae24af412c11d279edc0855fc027ca593b07fab12691352b  artifacts/policy-1054-retain.log
+PASS unmodified LinuxSystem removal, watches stopped before Core, preserved data and identity, no watch policy restored.
+bbf36c96db65abf7c9bc343b0436cc55001ddeddf9572b8478ce065d07f285bb  artifacts/policy-1054-worker.log
+PASS Docker observer generation 1 uid 1656 four list switches, owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.
+PASS Docker observer generation 2 uid 1656 four list switches, owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.

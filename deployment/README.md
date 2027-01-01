@@ -114,6 +114,17 @@ Linux 系统模式在未上传新发布包的维护操作中，从 `/opt/relaxko
 
 Linux 系统版自动启动同时启用 `relaxkonos-certificate-renewal.timer`。停服时的续期前提与暂停办法见[证书管理器](../docs/applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。同时启用 `relaxkonos-postgresql-backup.timer`，每 5 分钟检查[已授权的 PostgreSQL 计划](../docs/applications/RelaxKonOS.DatabaseManager.Design.md#42-自动停机恢复点与保留策略)。两项任务和 Core 共用独占锁。升级和卸载会拒绝中断正在运行的离线服务。
 
+<a id="linux-watch-policy"></a>
+### Linux 系统版监测设置的保留范围
+
+在 `/etc/relaxkonos/server.env` 中每行写一个 `EventAlerts__` 设置，文件保持 root 所有、权限 0600。配置、升级、修复和回滚会保留事件中心总开关、Docker 探测开关和目标、采样参数、FRPC 定义和服务 ID。布尔值使用小写 `true` 或 `false`。Docker 和隧道采样间隔为 5 至 60 秒，Docker 停止确认次数为 2 至 10。容器与网络 ID 是 64 位小写十六进制，镜像 ID 还需 `sha256:` 前缀。卷名长 2 至 255 位，以英文字母或数字开头，其余只允许英文字母、数字及 `_.-`。隧道两个 ID 同时设置，使用带连字符的非零 UUID。
+
+不使用引号、跨行值、重复键或自选 Docker 地址。引导程序会检查目标和适用的回退安装器。遇到不能保留当前策略的版本，部署会在停服前拒绝切换。设置为 false 的开关也保留。安装器重新计算数据库路径，不会把任意附加环境变量复制给服务。外部恢复密钥和入站恢复策略继续按各自的独立配置管理。
+
+卸载程序并保留数据时，保留的身份文件只含原有三项平台身份。重装后需要重新选择主动监测目标。监测参数没有写入身份备份。此规则只涉及安装器管理的 `server.env`，不删除独立的管理员配置。
+
+Linux 系统版可按需启用 `EventAlerts__DockerContainerListProbeEnabled=true`、`EventAlerts__DockerImageListProbeEnabled=true`、`EventAlerts__DockerNetworkListProbeEnabled=true`、`EventAlerts__DockerVolumeListProbeEnabled=true`，容器、镜像、网络、卷分别采样，默认均关闭。修改后同时更新 Core 与独立进程的服务环境。
+
 Linux 系统版随自动启动选项管理 `relaxkonos-docker-watch.service`。它以 Server 服务账户运行 `docker-watch-worker`，使用私有网络和本机 Helper，在 Core 停止时继续[采集 Docker 服务状态](../docs/applications/RelaxKonOS.EventAlertCenter.md#84-docker)。默认被动监测不连接 Docker 套接字。管理员可按需启用 `EventAlerts__DockerPingProbeEnabled`（存活检查）、`EventAlerts__DockerApiProbeEnabled`（引擎信息）、`EventAlerts__DockerVersionProbeEnabled`（版本）、`EventAlerts__DockerInventoryProbeEnabled`（资源清单）和 `EventAlerts__DockerNetworkInspectProbeEnabled`（内置网络详情）。这些主动检查均默认关闭，要求服务账户已有本机套接字读取权限。若希望在线和停服期间采用相同配置，修改共用的 `server.env` 后重启两个服务。启用前请评估套接字激活竞态和清单开销。停用 Docker 模块后停止采样。卸载前核对单元路径、启动命令和覆盖配置，先停独立监测，再停 Core。保留数据和清空数据都会移除该单元。回退到不包含此命令的发布包时停用并移除受管单元。
 
 Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `RelaxKonOSProxyExpiry` 随安装、升级与卸载管理，单独停止 Server 不会停止凭据到期检查。Windows 使用 LocalService、单独的服务 SID 和专用 Helper 管道。Linux 和 Windows 系统版卸载前均检查受管 sing-box 服务注册，存在时保留数据和清空数据均被阻断，避免失去凭据到期检查。个人版不接管系统服务。
@@ -774,7 +785,7 @@ Windows 系统版安装 `RelaxKonOSTunnelWatch`，使用 LocalService、独立�
 <a id="docker-watch-windows"></a>
 Windows 系统版 Docker 监测默认关闭。只读服务状态监测使用 `EventAlerts.DockerServiceProbeEnabled`。启用时设置为 JSON 布尔值 true。可用 `DockerStoppedSamples` 指定连续停服次数，范围 2 至 10，默认 3。单独设置次数或采样间隔不会启用监测。该模式只读本机 SCM 和运行进程信息，不要求访问 Docker API 管道。
 
-在受保护的 appsettings.host.json 的 EventAlerts 下设置 DockerPingProbeEnabled、DockerVersionProbeEnabled、DockerApiProbeEnabled、DockerInventoryProbeEnabled、DockerNetworkInspectProbeEnabled 中所需的布尔值。DockerSampleSeconds 取 5 至 60 的整数。指定资源检查只接受 DockerContainerInspectId、DockerContainerStatsId、DockerContainerLogsId、DockerTargetNetworkInspectId 的 64 位小写十六进制 ID，DockerImageInspectId 的完整 sha256 ID 或 DockerVolumeInspectName 的本地卷名。删除不再需要的键后重新执行 -Action configure，核对 Core 和独立服务的配置。仅开启 Docker 不会向服务分发 Helper 密钥。需要默认事件库。主动 API 探测还需要两个服务身份都能直连本机原生 docker 服务。Docker Desktop 代理不满足此条件。
+在受保护的 appsettings.host.json 的 EventAlerts 下设置 DockerPingProbeEnabled、DockerVersionProbeEnabled、DockerApiProbeEnabled、DockerInventoryProbeEnabled、DockerContainerListProbeEnabled、DockerImageListProbeEnabled、DockerNetworkListProbeEnabled、DockerVolumeListProbeEnabled、DockerNetworkInspectProbeEnabled 中所需的布尔值。DockerSampleSeconds 取 5 至 60 的整数。指定资源检查只接受 DockerContainerInspectId、DockerContainerStatsId、DockerContainerLogsId、DockerTargetNetworkInspectId 的 64 位小写十六进制 ID，DockerImageInspectId 的完整 sha256 ID 或 DockerVolumeInspectName 的本地卷名。删除不再需要的键后重新执行 -Action configure，核对 Core 和独立服务的配置。仅开启 Docker 不会向服务分发 Helper 密钥。需要默认事件库。主动 API 探测还需要两个服务身份都能直连本机原生 docker 服务。Docker Desktop 代理不满足此条件。
 
 空白测试机可在 WindowsTunnelWatchActivation.ps1 的正常升级与回滚流程中增加 -ExerciseDockerWatch，检查开启 Docker 服务状态和 ping 后再禁用时两份配置、私有 ACL 和隧道通道撤销。该检查不能证明请求已送达引擎。
 

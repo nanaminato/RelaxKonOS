@@ -495,6 +495,7 @@ function Get-TunnelWatchPolicy($Settings) {
     }
     $docker = $false
     foreach ($key in 'DockerServiceProbeEnabled','DockerApiProbeEnabled','DockerInventoryProbeEnabled','DockerPingProbeEnabled',
+            'DockerContainerListProbeEnabled','DockerImageListProbeEnabled','DockerNetworkListProbeEnabled','DockerVolumeListProbeEnabled',
             'DockerVersionProbeEnabled','DockerNetworkInspectProbeEnabled') {
         if (!$alerts.PSObject.Properties[$key]) { continue }
         if ($alerts.$key -isnot [bool]) { throw 'Invalid Docker watch switch.' }

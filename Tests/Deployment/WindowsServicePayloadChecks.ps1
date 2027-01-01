@@ -121,6 +121,15 @@ $function = $recovery.Find({ param($n) $n -is [Management.Automation.Language.Fu
         $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$dockerWatchActive'
     }, $true)
     $selectWorker = [scriptblock]::Create($activation.Extent.Text)
+    foreach ($kind in 'Container','Image','Network','Volume') {
+        $key = "Docker${kind}ListProbeEnabled"
+        $selection = [pscustomobject]@{ EventAlerts = [pscustomobject]@{ $key = $true } }
+        $watchPolicy = Get-TunnelWatchPolicy $selection
+        . $selectWorker
+        Check ($dockerWatchActive -and $watchPolicy[$key] -and !$watchPolicy.TunnelServiceId) "Lost $key activation."
+        $selection.EventAlerts.$key = 'true'
+        Reject { Get-TunnelWatchPolicy $selection } "Non-boolean $key accepted."
+    }
     $watchPolicy = Get-TunnelWatchPolicy ([pscustomobject]@{ EventAlerts = [pscustomobject]@{
         DockerSampleSeconds = 5; DockerStoppedSamples = 4; DockerServiceProbeEnabled = $false
     } })

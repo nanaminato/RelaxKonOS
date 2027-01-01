@@ -100,7 +100,7 @@ if [[ ${1:-} == --verify-retained-guardian ]]; then
 fi
 
 usage() {
-  echo "usage: install-relaxkonos-services.sh INSTALL_ROOT SERVER_EXECUTABLE GUARDIAN_EXECUTABLE PRIVILEGED_HELPER_EXECUTABLE SERVER_PORT SERVER_LISTEN_URL [SERVICE_USER] [--data-root PATH] [--certificate-mode none|custom|self-signed] [--certificate-path PFX_PATH] [--certificate-password-file PATH] [--self-signed-identities NAMES] [--file-access restricted|full|whitelist] [--file-roots PATH] [--administrator-file-access restricted|full|whitelist] [--administrator-file-roots PATH] [--root-file-access restricted|full|whitelist] [--root-file-roots PATH] [--docker-access]" >&2
+  echo "usage: install-relaxkonos-services.sh INSTALL_ROOT SERVER_EXECUTABLE GUARDIAN_EXECUTABLE PRIVILEGED_HELPER_EXECUTABLE SERVER_PORT SERVER_LISTEN_URL [SERVICE_USER] [--data-root PATH] [--certificate-mode none|custom|self-signed] [--certificate-path PFX_PATH] [--certificate-password-file PATH] [--self-signed-identities NAMES] [--file-access restricted|full|whitelist] [--file-roots PATH] [--administrator-file-access restricted|full|whitelist] [--administrator-file-roots PATH] [--root-file-access restricted|full|whitelist] [--root-file-roots PATH] [--docker-access] [--reset-watch-policy]" >&2
   exit 1
 }
 
@@ -130,10 +130,15 @@ CERTIFICATE_PATH=
 CERTIFICATE_PASSWORD_FILE=
 SELF_SIGNED_IDENTITIES=
 DOCKER_ACCESS=false
+RESET_WATCH_POLICY=false
 GUARDIAN_ENABLED=true
 AUTO_START=true
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --reset-watch-policy)
+      RESET_WATCH_POLICY=true
+      shift
+      ;;
     --file-access)
       [[ $# -ge 2 ]] || usage
       FILE_ACCESS="$2"
@@ -334,7 +339,9 @@ python3 -I "$(dirname -- "${BASH_SOURCE[0]}")/../verify-release-inventory.py" --
 SERVER_DATA="$DATA_ROOT/server"
 RETAINED_SERVER_ENV="$DATA_ROOT/deployment/server.env"
 IDENTITY_SERVER_ENV=/etc/relaxkonos/server.env
-if [[ ! -e "$IDENTITY_SERVER_ENV" && ! -L "$IDENTITY_SERVER_ENV" ]]; then IDENTITY_SERVER_ENV="$RETAINED_SERVER_ENV"; fi
+if [[ ! -e "$IDENTITY_SERVER_ENV" && ! -L "$IDENTITY_SERVER_ENV" ]]; then
+  IDENTITY_SERVER_ENV="$RETAINED_SERVER_ENV"
+fi
 IDENTITY_REQUIRED=true
 if [[ ! -e "$IDENTITY_SERVER_ENV" && ! -L "$IDENTITY_SERVER_ENV" ]]; then
   IDENTITY_REQUIRED=false
@@ -569,20 +576,28 @@ else
   SECRET=
 fi
 JWT_SECRET=
+WATCH_POLICY=
 OBSERVABILITY_INSTANCE_ID=
 OBSERVABILITY_AUDIT_HMAC_KEY=
 if [[ "$IDENTITY_REQUIRED" == true || -e "$SERVER_DATA/relaxkonos.db" ||
       -e "$SERVER_DATA/security-audit.db" || -e "$SERVER_DATA/event-alerts.db" ||
       -e "$IDENTITY_SERVER_ENV" || -L "$IDENTITY_SERVER_ENV" ]]; then
-  identity="$(python3 -I - "$IDENTITY_SERVER_ENV" <<'PY'
-import base64, os, stat, sys, uuid
+  policy_reader=
+  if [[ "$IDENTITY_SERVER_ENV" != "$RETAINED_SERVER_ENV" && "${RESET_WATCH_POLICY:-false}" == false ]]; then
+    policy_reader="$(dirname -- "${BASH_SOURCE[0]}")/../verify-release-inventory.py"
+  fi
+  identity="$(python3 -I - "$IDENTITY_SERVER_ENV" "$policy_reader" <<'PY'
+import base64, os, runpy, stat, sys, uuid
 try:
     fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, encoding="utf-8") as source:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o077:
             sys.exit(65)
-        pairs = [line.rstrip("\n").split("=", 1) for line in source if "=" in line]
+        text = source.read(65537)
+        if len(text.encode()) > 65536:
+            sys.exit(65)
+        pairs = [line.split("=", 1) for line in text.splitlines() if "=" in line]
     if any(key.strip().startswith("RELAXKONOS_INBOUND_RECOVERY_") for key, _ in pairs):
         sys.exit(65)
     keys = dict(pairs)
@@ -591,12 +606,16 @@ try:
     for name in ("Jwt__Secret", "Observability__AuditHmacKey"):
         if len(base64.b64decode(keys[name], validate=True)) < 32:
             sys.exit(65)
+    policy = runpy.run_path(sys.argv[2])["linux_watch_policy"](text) if sys.argv[2] else []
     print(keys["Jwt__Secret"], keys["Observability__InstanceId"], keys["Observability__AuditHmacKey"])
+    for setting in policy:
+        print(setting)
 except (OSError, KeyError, ValueError):
     sys.exit(65)
 PY
-)" || { echo 'Existing platform identity is missing or invalid. Restore the original keys.' >&2; exit 65; }
+)" || { echo 'Invalid installation identity or monitoring policy. Check the original server.env.' >&2; exit 65; }
   read -r JWT_SECRET OBSERVABILITY_INSTANCE_ID OBSERVABILITY_AUDIT_HMAC_KEY <<< "$identity"
+  if [[ "$identity" == *$'\n'* ]]; then WATCH_POLICY="${identity#*$'\n'}"; fi
   unset identity
 else
   JWT_SECRET="$(openssl rand -base64 48)"
@@ -618,7 +637,10 @@ RELAXKONOS_GUARDIAN_SERVER_HEALTH_URL=${SERVER_LISTEN_URL%%://*}://127.0.0.1:$SE
 EOF
 chmod 0600 /etc/relaxkonos/guardian.env
 fi
-cat >/etc/relaxkonos/server.env <<EOF
+# Publish the identity and the validated monitoring policy in a single replacement.
+server_env="$(mktemp /etc/relaxkonos/server.env.XXXXXXXX)"
+trap 'rm -f -- "$server_env"' EXIT
+cat >"$server_env" <<EOF
 Jwt__Secret=$JWT_SECRET
 GuardianAgent__Enabled=$GUARDIAN_ENABLED
 GuardianAgent__SharedSecret=$SECRET
@@ -638,12 +660,17 @@ Observability__AuditDatabasePath=$SERVER_DATA/security-audit.db
 Observability__AuditHmacKey=$OBSERVABILITY_AUDIT_HMAC_KEY
 EOF
 if [[ "$CERTIFICATE_MODE" != none ]]; then
-  cat >>/etc/relaxkonos/server.env <<EOF
+  cat >>"$server_env" <<EOF
 Kestrel__Certificates__Default__Path=$BOOTSTRAP_CERTIFICATE_PATH
 Kestrel__Certificates__Default__Password=$BOOTSTRAP_CERTIFICATE_PASSWORD
 EOF
 fi
-chmod 0600 /etc/relaxkonos/server.env
+if [[ -n "$WATCH_POLICY" ]]; then
+  printf '%s\n' "$WATCH_POLICY" >>"$server_env"
+fi
+chmod 0600 "$server_env"
+mv -fT -- "$server_env" /etc/relaxkonos/server.env
+trap - EXIT
 umask "$previous_umask"
 
 # This is a Helper policy, not Server configuration. The caller selects the access profile;
