@@ -6815,6 +6815,21 @@ if ($ExercisePartialDataOnly -or $ExercisePartialProgramOnly -or $ExercisePartia
             [IO.File]::Move($savedCopy, $copy)
         }
         Write-Output "PASS $Mode missing and truncated database copy blocked before publication, no empty database or record update"
+        # Permit hashing the copy, but deny the delete access needed to
+        # retire it. Recovery must refuse before linking any missing member.
+        $copyReader = [IO.File]::Open($copy, 'Open', 'Read', 'Read')
+        try {
+            Assert-ReinstallBlocked 'Missing or changed stopped databases.*'
+            foreach ($name in $databases) {
+                foreach ($suffix in '', '-wal', '-journal') {
+                    if (Test-Path -LiteralPath (Join-Path $data "server\$name$suffix")) {
+                        throw 'Database member published while recovery copy could not be retired.'
+                    }
+                }
+            }
+        } finally { $copyReader.Dispose() }
+        if ((Get-FileHash -LiteralPath $copy).Hash -cne $copyHash) { throw 'Locked database copy changed.' }
+        Write-Output "PASS $Mode delete-denying reader on snapshot blocked all database publication, registration and copy unchanged"
     }
     $hostSettings = [IO.File]::ReadAllText($identityFile) | ConvertFrom-Json
     if ($hostSettings.Jwt.Secret -cne $original[1] -or $hostSettings.Observability.InstanceId -cne $original[2] -or
