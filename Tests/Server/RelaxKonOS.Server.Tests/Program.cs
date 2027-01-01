@@ -673,6 +673,11 @@ if (args is ["--proxy-expiry-live-only", var singBoxExecutable])
     await ProxyExpiryLiveChecks.RunAsync(singBoxExecutable);
     return;
 }
+if (args is ["--windows-machine-policy-live"] && OperatingSystem.IsWindows())
+{
+    InboundCheckpointChecks.CheckRegistryReader();
+    return;
+}
 if (args.Contains("--proxy-core-safety-only"))
 {
     await ProxyCoreSafetyChecks.RunAsync();
@@ -762,6 +767,36 @@ if (args.Contains("--nginx-native-only"))
     Console.WriteLine("Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.");
     return;
 }
+if (args is ["--module-background-ownership-only"])
+{
+    var fixture = Directory.CreateTempSubdirectory("module-ownership-");
+    try { await ModuleBackgroundOwnershipChecks.RunAsync(fixture.FullName); }
+    finally
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        fixture.Delete(true);
+    }
+    return;
+}
+
+if (args.Contains("--nginx-management-only"))
+{
+    var fixture = Directory.CreateTempSubdirectory("management-");
+    try
+    {
+        await NginxNativeChecks.ManagementRoutesAsync();
+        await WebServerChecks.VerifyOperationCancellationDrainAsync(Path.Combine(fixture.FullName, "drain"));
+        await new NginxManagementChecks().RunAsync(fixture.FullName);
+        Console.WriteLine("PASS nginx management routes, cancellation drain, receipt ownership and live authorization");
+    }
+    finally
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        fixture.Delete(true);
+    }
+    return;
+}
+
 if (args.Contains("--webserver-only"))
 {
     WebServerChecks.VerifyStaticSiteRootValidation();

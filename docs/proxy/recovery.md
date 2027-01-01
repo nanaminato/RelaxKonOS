@@ -90,7 +90,7 @@ Linux 系统版 156 起，按上节停服、撤权并核对安装身份。若原
 
 从 161 起，内置 Proxy 使用 SQLite 时，Core 在线执行，停服后由 LocalService 下的 RelaxKonOSSubscriptionRefresh 取得独占锁后执行。服务启动一分钟后首次检查，之后每 15 分钟检查，共用 UTC 小时时段。只处理已授权的直连订阅和未启用草稿。个人版不安装此服务。
 
-管理员在 64 位 `HKLM\SOFTWARE\Policies\RelaxKonOS` 设置 REG_SZ 值 SubscriptionRefresh，内容为最多四个不同的非空订阅 UUID 组成的 JSON 数组，UTF-8 编码后不超过 4096 字节。禁止填写 URL 或令牌。键的所有者和可写主体限管理员组、SYSTEM 和 TrustedInstaller，给 Core 和订阅服务读取权限。恢复订阅后须重新授权。撤权时删除该值，等待在途写入结束并核对回执。卸载前须删除该值，空数组仍阻止卸载。
+管理员在 64 位 `HKLM\SOFTWARE\Policies\RelaxKonOS` 设置 REG_SZ 值 SubscriptionRefresh，内容为最多四个不同的非空订阅 UUID 组成的 JSON 数组，UTF-8 编码后不超过 4096 字节。禁止填写 URL 或令牌。键的所有者和可写主体限管理员组、SYSTEM 和 TrustedInstaller，给 Core 和订阅服务读取权限。恢复订阅后须重新授权。撤权时删除该值，等待在途写入结束并核对回执。卸载前须删除该值，空数组仍阻止卸载。读取端在取值前后核对键的所有者和权限。入站授权恢复期间的独立机器策略同样会阻止卸载，须先[核实恢复结果](../../deployment/README.md#windows-系统服务共享恢复策略)。
 
 停服核对沿用上文两条命令和原操作 ID。先撤权并停止 Core 和独立服务，用提升权限的管理员从当前安装目录运行 RelaxKonOS.Server.exe。仅处理证据充分的原操作，核对后恢复服务。
 

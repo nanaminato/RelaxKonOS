@@ -45,6 +45,27 @@ internal static class InboundCheckpointChecks
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static void CheckRegistryReader()
+    {
+        // Exercise the same HKLM view and ACL path as the two workers without
+        // provisioning a policy, reading user data or logging registry contents.
+        const string path = @"SOFTWARE\Microsoft\Windows\CurrentVersion";
+        const string name = "ProgramFilesDir";
+        TestAssert.Assert(!string.IsNullOrWhiteSpace(
+            WindowsMachinePolicy.Read<string>(path, name, RegistryValueKind.String)), "Trusted machine read.");
+        TestAssert.Assert(WindowsMachinePolicy.Read<string>(path, Guid.NewGuid().ToString("N"),
+            RegistryValueKind.String) is null, "Absent machine value.");
+        try
+        {
+            WindowsMachinePolicy.Read<string[]>(path, name, RegistryValueKind.MultiString);
+            throw new InvalidOperationException("Wrong registry value kind accepted.");
+        }
+        catch (InvalidDataException) { }
+        Console.WriteLine("PASS native HKLM Registry64 trusted read, absent value and type mismatch");
+        CheckMachinePolicy();
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static void CheckMachinePolicy()
     {
         const string name = "InboundRecovery";
@@ -54,20 +75,24 @@ internal static class InboundCheckpointChecks
         using var key = root.CreateSubKey(path);
         try
         {
-            void Reject(object value, RegistryValueKind kind = RegistryValueKind.MultiString)
+            // Decode the native REG_MULTI_SZ from disposable storage. This
+            // user-writable key must never qualify as a trusted machine source.
+            static WindowsInboundRecovery.Source? ParseValue(Microsoft.Win32.RegistryKey handle) =>
+                WindowsInboundRecovery.Parse((string[]?)handle.GetValue(name));
+
+            void Reject(string[] rows)
             {
-                key.SetValue(name, value, kind);
-                try { WindowsInboundRecovery.Read(key); }
+                key.SetValue(name, rows, RegistryValueKind.MultiString);
+                try { ParseValue(key); }
                 catch (InvalidDataException) { return; }
                 throw new InvalidOperationException("Invalid recovery policy accepted.");
             }
 
             key.SetValue("Other", 1);
-            TestAssert.Assert(WindowsInboundRecovery.Read(key) is null, "Missing policy.");
+            TestAssert.Assert(ParseValue(key) is null, "Missing policy.");
             var id = instance.ToString("D");
             var pin = new string('A', 64);
             var checkpoint = "RK-INBOUND-1-" + pin;
-            Reject(checkpoint, RegistryValueKind.String);
             Reject(new[] { id });
             Reject(new[] { Guid.Empty.ToString("D"), checkpoint });
             Reject(new[] { id, checkpoint, pin });
@@ -75,18 +100,25 @@ internal static class InboundCheckpointChecks
             var url = $"https://keeper.example.org/v1/inbound/{id}/latest";
             Reject(new[] { id, url, pin.ToLowerInvariant() });
             key.SetValue(name, new[] { id, checkpoint });
-            var manual = WindowsInboundRecovery.Read(key);
+            try
+            {
+                WindowsMachinePolicy.Read<string[]>(key, name, RegistryValueKind.MultiString);
+                throw new InvalidOperationException("User-writable registry policy accepted.");
+            }
+            catch (InvalidDataException) { }
+            Console.WriteLine("PASS Windows native registry rejected a user-writable inbound policy with valid contents");
+            var manual = ParseValue(key);
             TestAssert.Assert(manual == new WindowsInboundRecovery.Source(instance, checkpoint, null, null, null),
                 "Manual policy.");
             key.SetValue(name, new[] { id, url, pin });
             using var peer = root.OpenSubKey(path)!;
-            var source = WindowsInboundRecovery.Read(peer);
-            TestAssert.Assert(source != manual && source == WindowsInboundRecovery.Read(key) &&
+            var source = ParseValue(peer);
+            TestAssert.Assert(source != manual && source == ParseValue(key) &&
                 source == new WindowsInboundRecovery.Source(instance, null, url, pin, null), "Source changed.");
             key.SetValue(name, new[] { id, url, pin, "AQ==" });
-            TestAssert.Assert(WindowsInboundRecovery.Read(peer)?.Authority == "AQ==", "CA change.");
+            TestAssert.Assert(ParseValue(peer)?.Authority == "AQ==", "CA change.");
             key.DeleteValue(name);
-            TestAssert.Assert(WindowsInboundRecovery.Read(peer) is null, "Unexpected retained policy.");
+            TestAssert.Assert(ParseValue(peer) is null, "Unexpected retained policy.");
             Console.WriteLine("PASS Windows inbound recovery HKCU Registry64 policy changes, two handles, invalid inputs");
         }
         finally { root.DeleteSubKey(path); }

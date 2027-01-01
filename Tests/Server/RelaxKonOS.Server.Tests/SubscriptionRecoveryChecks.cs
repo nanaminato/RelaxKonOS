@@ -19,12 +19,17 @@ internal static class SubscriptionRecoveryChecks
         {
             var acl = new System.Security.AccessControl.RegistrySecurity();
             acl.SetSecurityDescriptorSddlForm(sddl);
-            return WindowsSubscriptionGrants.Trusted(acl);
+            return WindowsMachinePolicy.Trusted(acl);
         }
         Check(Trusted("O:BAD:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;LS)"), "administrator policy with reader");
         Check(!Trusted("O:LSD:P(A;;KA;;;BA)"), "untrusted policy owner");
         Check(!Trusted("O:SYD:P(A;;KA;;;SY)(A;;KW;;;BU)"), "user-writable policy");
         Check(!Trusted("O:BAD:P(A;;KA;;;BA)(A;;WD;;;LS)"), "reader may change policy ACL");
+
+        Check(!Trusted("O:BAD:P(A;;KA;;;BA)(A;;LC;;;LS)"), "service may create registry keys");
+        Check(!Trusted("O:SYD:P(A;;KA;;;BA)(A;;WO;;;BU)"), "user can replace policy owner");
+        Check(Trusted("O:SYD:P(A;;KA;;;BA)(A;;KR;;;BU)(A;CIIO;KA;;;CO)"), "inherit-only creator rights");
+        Console.WriteLine("PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks");
 
         var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
         using var lifetime = (IDisposable)config;

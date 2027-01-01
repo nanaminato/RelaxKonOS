@@ -12,20 +12,13 @@ internal static class WindowsInboundRecovery
     internal sealed record Source(Guid Instance, string? Checkpoint, string? Url, string? Pin, string? Authority);
 
     [SupportedOSPlatform("windows")]
-    internal static Source? Read()
-    {
-        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-        using var key = machine.OpenSubKey(@"SOFTWARE\RelaxKonOS");
-        return key is null ? null : Read(key);
-    }
+    internal static Source? Read() =>
+        Parse(WindowsMachinePolicy.Read<string[]>(@"SOFTWARE\RelaxKonOS", Policy, RegistryValueKind.MultiString));
 
-    [SupportedOSPlatform("windows")]
-    internal static Source? Read(RegistryKey key)
+    internal static Source? Parse(string[]? rows)
     {
-        if (!key.GetValueNames().Contains(Policy, StringComparer.OrdinalIgnoreCase)) return null;
-        if (key.GetValueKind(Policy) != RegistryValueKind.MultiString ||
-            key.GetValue(Policy, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string[] rows ||
-            rows.Length is < 2 or > 4 ||
+        if (rows is null) return null;
+        if (rows.Length is < 2 or > 4 ||
             !Guid.TryParseExact(rows[0], "D", out var id) || id == Guid.Empty || rows[0] != id.ToString("D"))
             throw new InvalidDataException();
 

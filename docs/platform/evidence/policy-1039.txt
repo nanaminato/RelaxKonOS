@@ -1,0 +1,143 @@
+1039 · 2027-01-01 +08:00 · 6e4f5107f 加工作区修改 · Windows x64
+Windows 只读实机：管理员令牌 False，RelaxKonOSServer / RelaxKonOSProxyExpiry / RelaxKonOSSubscriptionRefresh 注册数 0。两个产品策略键均未部署。未写 HKLM 或 SCM。
+首个可信读取样本 Windows NT/CurrentVersion 有非受信写入权限，读取端拒绝。随后用 Windows/CurrentVersion 的 ProgramFilesDir 仅判断非空，未输出内容。HKCU 仅创建带随机 GUID 的临时测试键。
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q  # exit 0, 17 warnings
+$runner="Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe"
+& $runner --windows-machine-policy-live  # exit 0
+PASS native HKLM Registry64 trusted read, absent value and type mismatch
+PASS Windows native registry rejected a user-writable inbound policy with valid contents
+PASS Windows inbound recovery HKCU Registry64 policy changes, two handles, invalid inputs
+& $runner --subscription-recovery-only  # exit 0
+PASS shared machine policy owner, service read, write, ACL, ownership and inheritance checks
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+& $runner --proxy-core-safety-only  # exit 0
+Proxy lifecycle/TUN scope checks passed: 37
+& $runner --proxy-subscription-boundary-only  # exit 0
+Subscription background boundary checks passed: 44
+& $runner --managed-component-cleanup-only  # exit 0
+Managed component cleanup failure/receipt checks passed.
+& $runner --p5-uninstall-only  # exit 0
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+& ./Tests/Deployment/WindowsServicePayloadChecks.ps1  # exit 0
+PASS Windows SSH preview and uninstall engine agreed on absent, malformed inbound, subscription and unrelated registry values.
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS personal runtime verified a Unicode executable path and rejected a different path
+PASS: 215 Windows deployment payload checks. No live services changed.
+dotnet build Tests/Client/RelaxKonOS.ServerCenter.Tests --no-restore -v:q  # exit 0, 12 warnings
+& Tests/Client/RelaxKonOS.ServerCenter.Tests/bin/Debug/net10.0/RelaxKonOS.ServerCenter.Tests.exe --uninstall-preview-only  # exit 0
+PASS: 128 decoupled uninstall combinations, invalid requests, platform order and independent UI selection.
+PASS: Target paths, database and backup, dependency timing, cleanup order and personal modes.
+PASS: Preview supersession, stale error, invalidation, cancellation, disposal and redaction.
+PASS: Remote preview initial state, refresh, option invalidation, two cancellations and target change.
+PASS: SSH preview requires existing trust, rejects changed key and credential, preserves target and trust files.
+PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.
+PASS: Windows preview blocked malformed inbound policy and subscription grants independently.
+PASS Windows local preview detects orphan and pending receipt files without opening a locked pair.
+PASS Windows local preview reports missing script key as unknown and identifies the locked key by metadata.
+PASS: Local Windows metadata, locked database, Nginx, deployment, backup, tunnel and proxy storage, read-only snapshots, identity isolation and bounded state.
+PASS personal Windows SSH preview detected external Nginx journal and staging without reading contents.
+PASS Windows preview blocks isolated inbound, pending proxy and retained configuration without reading content.
+PASS Windows PowerShell preview detects orphan and pending receipt files without opening a locked pair.
+PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx, deployment, backup, tunnel and proxy storage, invalid actor, ID and duplicate locator.
+PASS: Source launcher and engine digests for four modes.
+& ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1039 -Runtime win-x64 -PackageKind server -OutputDirectory artifacts/stateless-policy-win-1039
+真实发布包。候选和回退目录都使用同一发布程序，仅执行引导程序能力预检。
+$ErrorActionPreference='Stop'
+$bundle=(Get-Item artifacts/stateless-policy-win-1039/*-server).FullName
+if ((Get-FileHash "$bundle.zip").Hash -ne ((Get-Content "$bundle.zip.sha256" -Raw) -split '\s+')[0]){throw 'Bundle checksum'}
+$expected=@('deployment/bootstrap/Install-RelaxKonOS.ps1','deployment/bootstrap/Uninstall-RelaxKonOS.ps1','deployment/windows/Install-RelaxKonOSServices.ps1')
+foreach($f in $expected){if((Get-FileHash $f).Hash -ne (Get-FileHash (Join-Path $bundle $f)).Hash){throw 'Unexpected script'}}
+$payload=Join-Path $bundle 'payload/windows/server'
+$marker=(Get-Content -Raw (Join-Path $payload 'RelaxKonOS.Server.runtimeconfig.json') | ConvertFrom-Json).runtimeOptions.configProperties.'RelaxKonOS.InboundRecoveryPolicy'
+if($marker -isnot [bool] -or !$marker){throw 'Missing marker'}
+$errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $bundle $expected[0]),[ref]$null,[ref]$errors)
+if($errors.Count){throw $errors[0]}
+foreach($name in 'Get-StateValue','Assert-OfflineWorkerPayload','Assert-ActivationPayloads'){
+ $fn=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
+ . ([ScriptBlock]::Create($fn.Extent.Text))
+}
+$Mode='windowsSystem'
+$existingState=[pscustomobject]@{version='fixture'}
+function Get-VersionRoot([string]$Version){if($Version -ne 'fixture'){throw 'Unexpected version'};return (Split-Path $payload)}
+foreach($GuardianSelected in $true,$false){
+ foreach($Action in 'install','repair','upgrade','rollback'){
+  Assert-ActivationPayloads $payload
+  Write-Output "PASS published capability preflight $Action guardian=$GuardianSelected"
+ }
+}
+Write-Output 'PASS archive SHA256, three scripts identical, boolean marker true'
+PASS published capability preflight install guardian=True
+PASS published capability preflight repair guardian=True
+PASS published capability preflight upgrade guardian=True
+PASS published capability preflight rollback guardian=True
+PASS published capability preflight install guardian=False
+PASS published capability preflight repair guardian=False
+PASS published capability preflight upgrade guardian=False
+PASS published capability preflight rollback guardian=False
+PASS archive SHA256, three scripts identical, boolean marker true
+python -IBu Tests/Deployment/windows_purge_checks.py --bundle $bundle  # exit 0
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS isolated Windows apphost refused ambient, omitted, empty, malformed and repeated selections
+PASS component preflight refused aliased lock, policy, package ledger and duplicate fields
+PASS mixed selection refused before dispatch, FRP-only inspection unchanged
+PASS Windows component-only preflight preserved unresolved transactions before shutdown
+PASS module state checked without initialization, startup recovery, state writes or cleanup receipt
+PASS Windows PowerShell tailscale.operations missing and pending blocked purge only, settled approved
+PASS Windows PowerShell tailscale.login missing and pending blocked purge only, settled approved
+PASS retained history blocked Windows data purge and allowed program removal with retention
+PASS retained bookmark blocked Windows data purge and allowed program removal with retention
+PASS Windows orphan subscription writer and slot rejected as unresolved database
+PASS FRPC definitions, credentials, unresolved publication, component guard and recovery on Windows
+PASS settled subscriptions and deployment state each required retention on Windows
+PASS Windows custom managed and preview sources retained and corrupt stack ledger refused
+PASS Windows custom Nginx storage protected, empty or transferred root allowed
+PASS retained custom certificate material blocked purge with empty certificate metadata
+PASS custom deployment catalog blocked data purge only, absence rechecked
+PASS orphan draft and substituted SMB ledger refused before purge
+PASS personal pre-approval purge refusal and retry, no grant after cancellation or program removal
+PASS personal retry across processes, one-use grant, changed proof, revision, plan and protected bytes rejected
+PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal
+PASS published purge check refused database, module state and lock aliases
+PASS system and personal Compose projects, corrupt or linked ledgers refused before purge
+PASS managed certificate storage and all three retained certificate ledgers block purge
+PASS published Windows purge checks preserved six runtime paths with Mihomo selected
+PASS platform purge uses recorded module ledger and preserves startup evidence
+PASS scheduled subscription purge verifies writer, slot, operation and draft outcome
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS Windows SMB invalid creation receipt blocked purge and survived retention unchanged
+PASS both retained database locations rejected purge and retained their original bytes
+PASS firewall responsibility retained independently of pending operations
+PASS Docker and firewall require ordinary tables for purge, retention unaffected
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+SHA256
+ADC7BEF68AE0B039BD62FF9808C692B5E2B57C74F3992F606C283AD23560ED6D  artifacts\stateless-policy-win-1039\RelaxKonOS-0.3.0-dev.stateless1039-win-x64-server.zip
+79387FD851B09120B2829D136279464B5A4CFE8C37EADA31A66B2154F0D0DB74  artifacts\stateless-policy-win-1039\RelaxKonOS-0.3.0-dev.stateless1039-win-x64-server\payload\windows\server\RelaxKonOS.Server.runtimeconfig.json
+64873A8C00F633FF90B88CC1E2E7C58B53ACD840B3D6D31F78ED2FC1706F8700  artifacts\stateless-policy-win-1039\RelaxKonOS-0.3.0-dev.stateless1039-win-x64-server\payload\windows\server\RelaxKonOS.Server.dll
+00F114BCA8EB873BBF92EDE153703BB6462B734CBF1F3E2DD867D467CE1CED89  RelaxKonOS.Server\Startup\WindowsMachinePolicy.cs
+C0FA14FA911640792047BECABDF5707F6D63972A1B90066CBEB7BC1B9DC3057A  RelaxKonOS.Server\Startup\WindowsInboundRecovery.cs
+70C7D992A709E9FE6070D33F2603C843F81361C7464F9997343DBBE800B1957F  RelaxKonOS.Server\Proxy\WindowsSubscriptionGrants.cs
+6597758F566F95E5AD98032EB8B282ADC8B0B8A620A3804D17B9D358D8D2B89C  deployment\bootstrap\Install-RelaxKonOS.ps1
+AEB6062A0141ED778B6EFEE576DAA63CFC283645D3FC87FC0545FBA58B067548  deployment\windows\Install-RelaxKonOSServices.ps1
+6FB56CFCDB9A2AC813DA4430FA415F2ED1B3E176F2AB99E9CFC69E1AF6BCFBBA  deployment\bootstrap\Uninstall-RelaxKonOS.ps1
+3ACB48A55D74CCE7BFE2BD488F36A7F7828C297B99135898E7EC38484E6AF864  Tests\Deployment\WindowsStatelessAcceptance.ps1
+A29F8B973645DD3D9F52A7B2B741741052D012C91591778D4E614020EC2C327A  Tests\Deployment\WindowsServicePayloadChecks.ps1
+90C87E3BA247FAE9B55CE9242C4BC4835C43383C6832547FE6C65761D03B3DDA  Tests\Deployment\windows_purge_checks.py
+DD2BF69A4BFE1BE43B8664D83CF72386BC6EAF50AD7155CE6F66C6D06D5A1D88  Client\RelaxKonOS.Client\Services\ServerCenter\UninstallPreview\LocalWindowsEvidenceReader.cs
+97734598FAC8140C76E288EB2F31402FFBD760113623F29AE81385233FE4ACA8  Client\RelaxKonOS.Client\Services\ServerCenter\UninstallPreview\WindowsUninstallFacts.ps1
+B36FA00516444132138F9361C033D41F39245376F1A47F72CCD761953AA30E67  Tests\Client\RelaxKonOS.ServerCenter.Tests\LocalUninstallEvidenceChecks.cs
+516C8634E56F0880E2B11F86128305D2141953BB8B324D47BEE5505A8472B626  Tests\Server\RelaxKonOS.Server.Tests\InboundCheckpointChecks.cs
+A8BCCB30F68357163E30F15C261E1185BCD0C62BB26CAEEBAF67DF1E66A4B941  Tests\Server\RelaxKonOS.Server.Tests\SubscriptionRecoveryChecks.cs
+417BAFBB99FEDDA88D0171954D74D7F2CDB380AFC23BCE58527E5D00D763256F  artifacts/policy-1039-windows-machine-policy-live.log
+FC00ACF504FDD74ADD15FCD149CEC135634CDE46401E8AD22C00CD8106379BEF  artifacts/policy-1039-subscription-recovery-only.log
+DE12E1F09FF5F1AAD0A0A8981DDE24D6A5D2AC87B76BB516E759321307FCE122  artifacts/policy-1039-proxy-core-safety-only.log
+571E04DCC566F02042DD3A66954BB1CCD2C5DF3DC3514782E8E9D50886473942  artifacts/policy-1039-proxy-subscription-boundary-only.log
+25144C5A569DBF81D6864A24A0D7DA20E7E8E1C9A91B80EA7ED679DD0A81A4ED  artifacts/policy-1039-managed-component-cleanup-only.log
+DBEEE1377552A4A423676F49CD81D94B7333DC06FCAAA750FAC9485EC3157025  artifacts/policy-1039-p5-uninstall-only.log
+FC03DD64436B676A4883573575125B380C3783AE0DD3FB226517820A2CC5BFA5  artifacts/policy-1039-activation.log
+5C9EBE95C6BBDF029F88795E462C596F4C97C9C2A9E1B3F01F3B4D23F1BE1D1A  artifacts/policy-1039-bundle-purge.log
+6BA215612C56D1610E400F18DA22241619269223EA222CDA84285ACF7AB6BC46  artifacts/policy-1039-final-build.log
+4FE175DC24CD81F42D8A78F2B00394ACDCE406E92EAB5AEB3B6AD8FC7720278C  artifacts/policy-1039-payload.log
+C296E4C1282BA0FF762113E50F64559BCE205CB5D9EDDC8731052B8A6B2BFCBC  artifacts/policy-1039-preview.log
+7AA8E187826E05AA6283C8516AE740905530C084072EB2EBB7D9B83C65AC1FD5  artifacts/policy-1039-preview-build.log
+C805AEBB10BD41B71210BA3CD0F569D18B052FE4B263110EB4C37B73CB28B2AE  artifacts/policy-1039-release.log
