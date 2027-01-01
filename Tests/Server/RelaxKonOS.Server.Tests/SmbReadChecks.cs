@@ -43,6 +43,10 @@ internal static class SmbReadChecks
             TestAssert.Assert(before.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status ==
                 ObservationSourceStatus.Succeeded, "Empty SMB ledger not readable.");
             var name = "Reserved-" + Guid.NewGuid().ToString("N");
+            foreach (var invalidName in new[] { "trailing.", "trailing ", "invalid/name", "x\ny", new string('a', 81) })
+                TestAssert.Assert(!await Open().TryReserveCreationAsync(invalidName,
+                    WindowsSmbOwnershipLedger.PathHash(temporary.FullName), Guid.NewGuid(), deadline.Token),
+                    "An invalid creation name reached the Windows ownership ledger.");
             var revision = ShareReferences.CreationRevision(before, name);
             var operation = Guid.NewGuid();
             TestAssert.Assert(await Open().TryReserveCreationAsync(name, WindowsSmbOwnershipLedger.PathHash(temporary.FullName),
@@ -77,15 +81,49 @@ internal static class SmbReadChecks
                 VALUES ('fixture','fixture',$hash,$hash,0,CURRENT_TIMESTAMP,'FIXTURE',$id,$hash || char(0) || 'hidden')
                 """;
             insert.Parameters.AddWithValue("$hash", new string('B', 64));
-            insert.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
+            var creation = Guid.NewGuid();
+            insert.Parameters.AddWithValue("$id", creation.ToString("N"));
             await insert.ExecuteNonQueryAsync(deadline.Token);
-            var after = await provider.ObserveSharesAsync(deadline.Token);
-            TestAssert.Assert(after.Summary.Outcome == ObservationOutcome.Partial &&
-                after.Summary.Sources.Single(s => s.SourceId == "windows.netshare").Status == ObservationSourceStatus.Succeeded &&
-                after.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status == ObservationSourceStatus.Failed &&
-                after.Items.All(i => i.Ownership == ShareOwnershipEvidence.Unknown && !i.Resource.Value.Managed),
-                "Malformed ownership hid native observations or supplied ownership.");
-            Console.WriteLine($"PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows={after.Items.Count}.");
+            await VerifyCorruptReceiptAsync();
+            insert.CommandText = """
+                UPDATE smb_windows_ownership_ledger SET share_id='fixture.', share_name='fixture.',
+                    normalized_name='FIXTURE.', creation_snapshot=snapshot_hash WHERE share_id='fixture'
+                """;
+            TestAssert.Assert(await insert.ExecuteNonQueryAsync(deadline.Token) == 1, "Missing test receipt.");
+            await VerifyCorruptReceiptAsync();
+            var digest = new string('B', 64);
+            var invalidRecord = new WindowsSmbOwnershipRecord("fixture.", "fixture.", digest, digest, false, creation, digest, null);
+            TestAssert.Assert(!await Open().TryBeginChangeAsync(invalidRecord, Guid.NewGuid(), deadline.Token),
+                "A corrupt share name authorized a change.");
+            insert.CommandText = """
+                UPDATE smb_windows_ownership_ledger SET reconciliation_required=1, pending_operation=$id,
+                    creation_snapshot=NULL, snapshot_hash='' WHERE share_id='fixture.'
+                """;
+            TestAssert.Assert(await insert.ExecuteNonQueryAsync(deadline.Token) == 1, "Missing pending fixture.");
+            var invalidReservation = invalidRecord with { ReconciliationRequired = true, PendingOperation = creation,
+                SnapshotHash = "", CreationSnapshot = null };
+            TestAssert.Assert(!await Open().TryReleaseUnsentAsync(invalidReservation, deadline.Token) &&
+                !await Open().TryCompleteAsync(invalidReservation, digest, deadline.Token),
+                "An invalid reservation was removed or completed.");
+            Console.WriteLine("PASS Windows SMB invalid names rejected at reservation, observation, change, release, completion and purge preflight.");
+
+            async Task VerifyCorruptReceiptAsync()
+            {
+                await using var check = db.CreateCommand();
+                try
+                {
+                    WindowsSmbOwnershipLedger.Settled(check);
+                    throw new InvalidOperationException("Invalid ownership receipt accepted by purge preflight.");
+                }
+                catch (InvalidDataException) { }
+                var after = await provider.ObserveSharesAsync(deadline.Token);
+                TestAssert.Assert(after.Summary.Outcome == ObservationOutcome.Partial &&
+                    after.Summary.Sources.Single(s => s.SourceId == "windows.netshare").Status == ObservationSourceStatus.Succeeded &&
+                    after.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status == ObservationSourceStatus.Failed &&
+                    after.Items.All(i => i.Ownership == ShareOwnershipEvidence.Unknown && !i.Resource.Value.Managed),
+                    "Malformed ownership hid native observations or supplied ownership.");
+                Console.WriteLine($"PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows={after.Items.Count}.");
+            }
         }
         finally { temporary.Delete(recursive: true); }
     }

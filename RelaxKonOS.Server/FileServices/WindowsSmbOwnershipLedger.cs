@@ -60,7 +60,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         var original = row.IsDBNull(6) ? null : Text(6);
         var path = Text(2);
         var current = Text(3);
-        if (string.IsNullOrWhiteSpace(name) || Text(0) != name || Text(8) != name.ToUpperInvariant() ||
+        if (!SmbValidators.ValidCreationName(name) || Text(0) != name || Text(8) != name.ToUpperInvariant() ||
             creation == null || !Digest(path) || row.GetValue(4) is not long flag ||
             flag != (pending.HasValue ? 1L : 0L) ||
             (creation == pending ? original != null || current != "" :
@@ -108,8 +108,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
 
     public async Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct)
     {
-        if (operation == Guid.Empty || string.IsNullOrWhiteSpace(name) ||
-            name.Contains('\0') || !Digest(pathHash)) return false;
+        if (operation == Guid.Empty || !SmbValidators.ValidCreationName(name) || !Digest(pathHash)) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -127,7 +126,8 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
 
     public async Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct)
     {
-        if (expected.Id != expected.Name || !Digest(expected.PathHash) || !Digest(expected.SnapshotHash) ||
+        if (expected.Id != expected.Name || !SmbValidators.ValidCreationName(expected.Name) ||
+            !Digest(expected.PathHash) || !Digest(expected.SnapshotHash) ||
             expected.ReconciliationRequired || expected.PendingOperation != null || !expected.HasCreationReceipt ||
             operation == Guid.Empty || operation == expected.CreationOperation) return false;
         await using var connection = await OpenAsync(ct, write: true);
@@ -160,6 +160,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
     private async Task<bool> SettleAsync(WindowsSmbOwnershipRecord reservation, string? fingerprint, CancellationToken ct)
     {
         if (!reservation.ReconciliationRequired || reservation.Id != reservation.Name ||
+            !SmbValidators.ValidCreationName(reservation.Name) ||
             reservation.PendingOperation is not Guid operation || operation == Guid.Empty ||
             reservation.CreationOperation is not Guid creation || creation == Guid.Empty ||
             !Digest(reservation.PathHash) || fingerprint != null && !Digest(fingerprint)) return false;

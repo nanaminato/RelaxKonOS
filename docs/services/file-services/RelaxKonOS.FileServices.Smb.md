@@ -177,6 +177,8 @@ GET    /api/v1.0/file-services/smb/connection
 条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖 Windows 创建、外部共享属性和具备创建凭据的 Windows 共享备注。Linux 与 Windows 分别注册 Samba 属性和 Windows 备注发布器。
 
 <a id="unsent-reservation"></a>
+Windows 归属台账只接受满足创建入口规则的共享名称。读取、预留、修改、释放及结案均执行同一校验。即使 ID、名称和规范化名称相互一致，含尾点等非法名称的回执也不能证明归属。此时保留原生清单，归属来源失败并阻止平台数据清空。外部共享的原生名称不受平台创建规则过滤。见[台账与原生清单验收](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#smb-1052)。
+
 Windows 创建、托管备注和权限修改在操作日志预留前固定审计主体。派发后请求身份变化，核验和审计沿用原主体，新主体拿不到原操作结果。原主体可按原操作号查询，重放不重复派发。
 
 台账预留后，如果当前执行过程能确认尚未调用发布器，且最后一次授权或目录复核拒绝派发，先记录拒绝审计，再按完整预留条件撤销。创建仅删除本次操作没有创建回执的空预留，修改仅清除待处理标记并保留创建和现有快照。旧操作号仍返回拒绝。共享名碰撞、预留被替换、审计失败、发布器已经接收请求或进程中断时不得据此释放。该处理不删除原生共享，也不证明同名共享的创建连续性。[回归证据](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#smb-unsent-1015)。

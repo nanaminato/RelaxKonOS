@@ -1,0 +1,39 @@
+2027-01-01 1052 | Windows native SMB read-only, one-shot Helper, isolated SQLite
+No installed service replacement, no share creation or deletion, no policy changes.
+dotnet build RelaxKonOS.PrivilegedHelper --no-restore -v quiet
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --smb-windows-inventory RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --smb-samples-only
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --file-services-only
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --firewall-read-only
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --host-storage-only
+All exit codes 0. SHA256, selected output:
+052a79ae46f3f96d88bf9f573389d4ecf767e4c9b4aec40792adf286aa1fe512  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+c421c5fb20c2b053f966f194d8a905141f9940ec3f3ee41506153c5be6680edf  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe
+92988839d20977528159dc1110c6c54ef0adf8e32d30d58ffc0234f6fc033844  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+ecccd2ae79192a5eb612680648a7090a51ee4c20fa7ad160b502d57873c084b5  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+60b00e8c915e1119fa00cb9edd965244ac0e863bf950080c1bac3999a8310f83  artifacts/native-1052-build.log
+120 个警告
+0 个错误
+d216d070987d1f195f51334e354de264f9fc456e814e03b5f539e70467f0d4d7  artifacts/native-1052-server-build.log
+7 个警告
+0 个错误
+a3430f80d6d5d5df822272af02c60094e5951a7ebe1f1baa7fd6fe971d983272  artifacts/native-1052-inventory.log
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native parent and private SQLite reservation: complete=True, changed operation and path refused, exact release restored previous coverage.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS Windows SMB invalid names rejected at reservation, observation, change, release, completion and purge preflight.
+dd9ccb816d60c03c634b9845fce64b76248b2ffc9c44639f88e5ab88efb79317  artifacts/native-1052-smb-samples-only.log
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+666c55d4510f47abfe6b711cad606736b3a0bb7ebbc3fc6e156103201a16df5f  artifacts/native-1052-file-services-only.log
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS FILE SERVICES: Pending ownership reconciliation blocks matching snapshots
+a8d6761bcdf539798373ebababb05c9f15a6c87c4f562ce20531b8723a2978b0  artifacts/native-1052-firewall-read-only.log
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+8590e43c62154736a1db38e8b291401de9ea94ef3e2facbc34d34261683c0eea  artifacts/native-1052-host-storage-only.log
+PASS SMB purge rejected nine inconsistent receipts and kept settlement distinct from ownership release.

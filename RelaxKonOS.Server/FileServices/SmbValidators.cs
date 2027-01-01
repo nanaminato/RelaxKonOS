@@ -5,9 +5,12 @@ namespace RelaxKonOS.Server.FileServices;
 
 internal static partial class SmbValidators
 {
+    internal static bool ValidCreationName(string? name) =>
+        name is { Length: > 0 and <= 80 } && name.Trim() == name && !name.EndsWith('.') &&
+        ShareName().IsMatch(name) && !IsInjection(name);
+
     internal static bool ValidCreationLocation(ShareCreationLocation location) =>
-        location.Name is { Length: > 0 and <= 80 } name && name.Trim() == name && !name.EndsWith('.') &&
-        ShareName().IsMatch(name) && !IsInjection(name) && location.Path is { Length: > 0 and <= 4096 } path &&
+        ValidCreationName(location.Name) && location.Path is { Length: > 0 and <= 4096 } path &&
         Path.IsPathFullyQualified(path) && !IsInjection(path) && path.IndexOfAny(Path.GetInvalidPathChars()) < 0;
 
     public static bool IsValidUsername(string? value) => value is { Length: > 0 and <= 64 } && UnixUser().IsMatch(value) && !IsInjection(value);

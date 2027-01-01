@@ -997,6 +997,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     var smbHash = new string('A', 64);
     foreach (var change in new[] { "creation_operation=NULL", "creation_snapshot=creation_snapshot || char(0) || 'suffix'",
         "snapshot_hash=CAST(snapshot_hash AS BLOB)", "normalized_name='other'", "share_name='other'",
+        "share_id='fixture.', share_name='fixture.', normalized_name='FIXTURE.'",
         "pending_operation=creation_operation", "path_hash='broken'", "reconciliation_required=1" })
     {
         Run($"""
@@ -1010,7 +1011,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Inconsistent SMB receipt allowed purge: " + change);
         Run("DELETE FROM smb_windows_ownership_ledger");
     }
-    Console.WriteLine("PASS SMB purge rejected eight inconsistent receipts and kept settlement distinct from ownership release.");
+    Console.WriteLine("PASS SMB purge rejected nine inconsistent receipts and kept settlement distinct from ownership release.");
     await using (var context = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                      .UseSqlite(connectionString).Options))
     {
