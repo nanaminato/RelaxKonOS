@@ -236,8 +236,23 @@ def main():
                     if len(boots) != phase:
                         raise RuntimeError("Boot identity mismatch")
                     if args.docker_targets:
-                        if 'PASS systemd docker acceptance' not in rows:
-                            raise RuntimeError("Missing Docker target checks")
+                        # A generic Docker success line also exists in the
+                        # non-target fixture. Require each target in order.
+                        targets = ("container_inspect", "container_stats", "image_inspect",
+                                   "target_network_inspect", "volume_inspect")
+                        expected = [
+                            "offline disk verified",
+                            "PASS private LinuxSystem disk, loopback only, local Docker fixture",
+                            "PASS private offline Docker fixture, setup closed: " + ", ".join(targets),
+                            "PASS no standby reads with Core up, real Engine baselines with Core down",
+                            "PASS all five distinct Engine requests overlapped during standby delays",
+                            "PASS timeout observed, restarted standby and denied reads retained all open incidents",
+                            *(f"PASS {name} one warning, one independent recovery under Core, no evidence or raw target"
+                              for name in targets),
+                            "PASS systemd docker acceptance", "DONE",
+                        ]
+                        if [row for row in rows if row in expected] != expected:
+                            raise RuntimeError("Incomplete or duplicate Docker target checks")
                     elif not args.user and not args.block_error and not cut_id:
                         checks = [
                             ["begin installed LinuxSystem release",

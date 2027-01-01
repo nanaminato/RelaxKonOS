@@ -45,6 +45,9 @@ target_fixture = Path('/opt/docker-target-systemd-live.py')
 seed_routes = set()
 target_requests = {}
 target_instances = {}
+target_delay_lock = threading.Lock()
+target_delays = {}
+target_overlap = threading.Event()
 
 
 class Latency(http.server.BaseHTTPRequestHandler):
@@ -113,7 +116,19 @@ class Latency(http.server.BaseHTTPRequestHandler):
                     reached, block, refuse, denied = target_requests[route]
                     reached.set()
                     if block.is_set():
-                        time.sleep(18)
+                        # Observe real overlap in the Engine's authorization
+                        # callbacks, independent of persisted timeout rows.
+                        with target_delay_lock:
+                            target_delays[route] = target_delays.get(route, 0) + 1
+                            if target_delays.keys() == target_requests.keys():
+                                target_overlap.set()
+                        try:
+                            time.sleep(18)
+                        finally:
+                            with target_delay_lock:
+                                target_delays[route] -= 1
+                                if not target_delays[route]:
+                                    del target_delays[route]
                     if refuse.is_set():
                         response['Allow'] = False
                         denied.set()

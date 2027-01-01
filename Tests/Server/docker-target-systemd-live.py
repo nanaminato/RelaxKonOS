@@ -105,6 +105,9 @@ def run_targets():
     for _, block, _, _ in targets.values():
         block.set()
     expect((1,) * len(targets), True)
+    if isolated_docker_vm:
+        assert len(targets) == 5 and target_overlap.is_set()
+        check('all five distinct Engine requests overlapped during standby delays')
     for _, block, refuse, _ in targets.values():
         refuse.set()
         block.clear()
