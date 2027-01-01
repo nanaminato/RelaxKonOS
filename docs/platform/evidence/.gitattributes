@@ -1463,3 +1463,5 @@ p5-1008-personal.txt -text whitespace=cr-at-eol
 p5-1009-offline.txt -text whitespace=cr-at-eol
 p5-1009-system.txt -text whitespace=cr-at-eol
 p4-1008-five.txt -text whitespace=cr-at-eol
+smb-819-checks.txt -text whitespace=cr-at-eol
+smb-819-live.txt -text whitespace=cr-at-eol

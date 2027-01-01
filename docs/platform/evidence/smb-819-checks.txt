@@ -1,0 +1,7 @@
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.
+PASS SMB changed reservation before dispatch and after native audit, no repeated write.
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+PASS SMB creation references, scope separation, expiry and inventory revisions.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.

@@ -1,0 +1,16 @@
+PASS no RelaxKonOS services, processes, program or data
+PASS SMB native fixture archive and Helper verified
+PASS Windows share creation, native readback and durable reservation.
+PASS managed remark with Read, durable creation receipt and stale owner refusal.
+PASS SMB read, writable=False.
+PASS native permissions Read to ReadWrite, stale proof refused.
+PASS managed remark with ReadWrite, durable creation receipt and stale owner refusal.
+PASS SMB read, writable=True.
+PASS native permissions ReadWrite to Read, stale proof refused.
+PASS SMB read, writable=False.
+PASS SMB loopback read and preserved probe.
+PASS temporary share and directory removed.
+PASS no ordinary shares remain
+PASS removed only this SMB test archive and its extracted binaries
+key fields Name,ScopeName
+share fields AvailabilityType,CachingMode,CATimeout,CompressData,ConcurrentUserLimit,ContinuouslyAvailable,CurrentUsers,Description,DirectoryHandleLeasing,EncryptData,FolderEnumerationMode,IdentityRemoting,Infrastructure,IsolatedTransport,LeasingMode,Name,Path,QoSFlowScope,QoSPolicyId,Scoped,ScopeName,SecurityDescriptor,ShadowCopy,ShareState,ShareType,SmbInstance,Special,Temporary,Volume
