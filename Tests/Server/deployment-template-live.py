@@ -97,8 +97,12 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         assert secret.read_text() == expected and secret.stat().st_mode & 0o777 == 0o600
         return item['Id'], item['State']['Pid'], item['State']['StartedAt'], volume['Name'], secret.stat().st_ino
 
+    reviewed_deletions = {}
+
     def remove(key, expected='succeeded'):
-        return wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE',
+        if key not in reviewed_deletions:
+            reviewed_deletions[key] = api(path)['application']['updatedAt']
+        return wait(api(path, dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=reviewed_deletions[key]), method='DELETE',
                         key=key, expected=202), expected)
 
     initial = running(value)
@@ -257,7 +261,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
         assert metadata['Labels']['relaxkonos.application-id'] == second_id
         second_location = Path(metadata['Mountpoint']).resolve(strict=True)
         assert second_location == Path('/var/lib/rk-docker/volumes')/second/'_data'
-        wait(api(neighbor, dict(confirmed=True, deleteVolumes=False), method='DELETE', key=uuid.uuid4().hex, expected=202))
+        wait(api(neighbor, dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=api(neighbor)['application']['updatedAt']), method='DELETE', key=uuid.uuid4().hex, expected=202))
         plan = api(neighbor+'/catalog-removal/review', method='POST')
         api(neighbor+'/catalog-removal/apply', dict(review=plan, confirmedApplicationId=second_id, confirmedName='neighbor'))
         second_route = inventory+'/'+second_id+'/content/'

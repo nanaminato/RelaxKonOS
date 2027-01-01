@@ -49,6 +49,8 @@ internal static class ApplicationDeploymentProgressVerification
         builder.Services.AddSingleton<ApplicationDeploymentStagingStore>();
         builder.Services.AddSingleton<ApplicationDeploymentOperationStore>();
         builder.Services.AddSingleton<ApplicationDeploymentLiveLogs>();
+        var viewers = new DeploymentLogChecks();
+        viewers.Configure(builder.Services);
         builder.Services.AddSingleton<ApplicationDeploymentLogSubscriptions>();
         builder.Services.AddHostedService<ApplicationDeploymentLogBroadcastService>();
         // Map the production routes, but do not execute any Docker operation.
@@ -69,6 +71,7 @@ internal static class ApplicationDeploymentProgressVerification
         });
         await using var app = builder.Build();
         app.UseAuthentication();
+        viewers.Attach(app);
         app.UseAuthorization();
         app.MapApplicationDeploymentEndpoints();
         app.MapHub<ApplicationDeploymentLogsHub>(RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath);
@@ -144,11 +147,13 @@ internal static class ApplicationDeploymentProgressVerification
             "progress-test", "key", ApplicationDeploymentValidation.Reference("request"), [], out _).Operation;
         var logs = app.Services.GetRequiredService<ApplicationDeploymentLiveLogs>();
         logs.Append(operation.OperationId, "password=do-not-send", DeploymentStage.Building);
+        var leaked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var received = new TaskCompletionSource<DeploymentLiveLogSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var hub = new HubConnectionBuilder().WithUrl(address + RelaxKonOsEndpoints.ApplicationDeploymentLogsHubPath,
             options => options.Headers["X-Test-Role"] = "reader").Build();
         hub.On<DeploymentLiveLogSnapshot>(nameof(IApplicationDeploymentLogsClient.OnDeploymentLogs), snapshot =>
         {
+            if (snapshot.Lines.Any(x => x.Message.Contains("after-revocation"))) leaked.TrySetResult();
             if (snapshot.Lines.Any(x => x.Message.Contains("layer downloading"))) received.TrySetResult(snapshot);
         });
         await hub.StartAsync();
@@ -169,6 +174,21 @@ internal static class ApplicationDeploymentProgressVerification
             throw new InvalidOperationException("A nonexistent operation was accepted.");
         }
         catch (Microsoft.AspNetCore.SignalR.HubException) { }
+        var active = app.Services.GetRequiredService<ApplicationDeploymentLogSubscriptions>().Connections;
+        Check(active.Count == 1, "Expected one active deployment log reader.");
+        viewers.Revoke();
+        logs.Append(operation.OperationId, "after-revocation");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!active.IsEmpty) await Task.Delay(30, deadline.Token);
+        try
+        {
+            await hub.InvokeAsync<DeploymentLiveLogSnapshot>(ApplicationDeploymentLogsHubMethods.Subscribe, operation.OperationId);
+            throw new InvalidOperationException("Revoked deployment reader resubscribed.");
+        }
+        catch (Microsoft.AspNetCore.SignalR.HubException) { }
+        Check(!leaked.Task.IsCompleted && active.IsEmpty && hub.State == HubConnectionState.Connected,
+            "An open but revoked deployment connection received new output.");
+        Console.WriteLine("PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.");
         await hub.StopAsync();
         await app.StopAsync();
         Console.WriteLine("Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.");

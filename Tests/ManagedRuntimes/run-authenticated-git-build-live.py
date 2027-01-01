@@ -234,10 +234,11 @@ def run(root, server, pam_fixture, commit):
             wait(other, lambda: finish(installed["operation"], peer_operation=True), "catalog activation")
             aid = installed["application"]["id"]
             instance = apps + "/" + aid
-            container = docker_request(instance)["application"]["containerId"]
+            reviewed = docker_request(instance)["application"]
+            container = reviewed["containerId"]
             details, = json.loads(docker("inspect", "--type", "container", container))
             volume, = [v["Name"] for v in details["Mounts"] if v["Type"] == "volume" and v["Destination"] == "/state"]
-            keep = json.dumps(dict(confirmed=True, deleteVolumes=False)).encode()
+            keep = json.dumps(dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=reviewed["updatedAt"])).encode()
             retained = docker_request(instance, keep, 202, method="DELETE")
             wait(other, lambda: finish(retained, peer_operation=True), "catalog retention")
             retirement = instance + "/catalog-removal/"
@@ -384,7 +385,7 @@ def run(root, server, pam_fixture, commit):
             assert request(app_path + "/deploy", token, deploy, 202, request_key=deploy_key)["operationId"] == accepted["operationId"]
             assert len(request(app_path + "/operations", token)) == 1
             print(f"PASS Git image activated by original key, operation {accepted['operationId']} native image ID matches, one record")
-            delete = json.dumps(dict(confirmed=True, deleteVolumes=False)).encode()
+            delete = json.dumps(dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=deployed["updatedAt"])).encode()
             retired = request(app_path, token, delete, 202, method="DELETE", request_key=secrets.token_hex(16))
             wait(process, lambda: finish(retired), "Git worker removal")
             assert active_id not in docker("ps", "-aq", "--no-trunc").splitlines()

@@ -212,6 +212,7 @@
     "application_deployments.status.endpoint_unavailable": "This server does not provide the Application Deployments API.",
     "application_deployments.status.no_permission": "This account may not view deployed applications.",
     "application_deployments.status.cancel_requested": "Cancellation requested.",
+    "application_deployments.error.log_identity": "The logs do not match the current deployment. Refresh the application and try again.",
     "application_deployments.status.logs_loaded": "Loaded {0} log line(s).",
     "application_deployments.status.address_copied": "Access address copied.",
     "application_deployments.queuing": "Queuing the deployment…",

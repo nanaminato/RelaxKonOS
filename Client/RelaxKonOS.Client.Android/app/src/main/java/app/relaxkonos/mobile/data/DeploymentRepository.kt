@@ -304,8 +304,8 @@ class DeploymentRepository(
     suspend fun rollback(owner: SessionState.Active, applicationId: String, revisionId: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
         control(owner, applicationId, DeploymentControlKind.Rollback, revisionId, idempotencyKey)
 
-    suspend fun delete(owner: SessionState.Active, applicationId: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
-        control(owner, applicationId, DeploymentControlKind.Delete, "", idempotencyKey)
+    suspend fun delete(owner: SessionState.Active, applicationId: String, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
+        control(owner, applicationId, DeploymentControlKind.Delete, expectedUpdatedAt, idempotencyKey)
 
     suspend fun lifecycle(owner: SessionState.Active, applicationId: String, action: DeploymentLifecycleAction, idempotencyKey: String): ApiResult<DeploymentOperation> =
         control(owner, applicationId, DeploymentControlKind.valueOf(action.name), "", idempotencyKey)
@@ -342,7 +342,7 @@ class DeploymentRepository(
             val response = when (request.kind) {
                 DeploymentControlKind.Reinstall -> gateway.reinstallCatalogApplication(url, token, request.applicationId, request.argument, request.key)
                 DeploymentControlKind.Rollback -> gateway.rollbackDeployment(url, token, request.applicationId, request.argument, request.key)
-                DeploymentControlKind.Delete -> gateway.deleteDeployment(url, token, request.applicationId, request.key)
+                DeploymentControlKind.Delete -> gateway.deleteDeployment(url, token, request.applicationId, request.argument, request.key)
                 DeploymentControlKind.Cancel -> gateway.cancelDeploymentOperation(url, token, request.argument, request.key)
                 else -> gateway.deploymentLifecycle(url, token, request.applicationId, DeploymentLifecycleAction.valueOf(request.kind.name), request.key)
             }

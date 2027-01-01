@@ -22,6 +22,26 @@ internal static class RetainedVolumeChecks
             throw new InvalidOperationException("Unverified volume inventory was accepted.");
         }
 
+        var paths = new Dictionary<string, string> { ["retained"] = "/var/lib/docker/volumes/retained/_data" };
+        foreach (var sourcePath in new[] { @"D:\workspace\site", "D:/workspace/site" })
+        {
+            var bind = Container(sourcePath, type: "bind");
+            Refuse(() => Inventory().Check(bind, true));
+            var desktop = new LocalDockerInventoryReader.DetachedMounts(paths, desktopDrives: true);
+            var guest = Container("/run/desktop/mnt/host/d/workspace/site", type: "bind");
+            desktop.Check(guest, true);
+            desktop.Check(bind, false);
+            desktop.Check(guest, true);
+            Check(desktop.Complete);
+            var drift = new LocalDockerInventoryReader.DetachedMounts(paths, desktopDrives: true);
+            drift.Check(bind, true);
+            Refuse(() => drift.Check(Container("D:/other", type: "bind"), false));
+        }
+        foreach (var path in new[] { @"C:\..\data", "C:relative", "C:/a/./data", @"\\host\share", "C:/a:ads", "C:/a//b" })
+            Refuse(() => new LocalDockerInventoryReader.DetachedMounts(paths, true).Check(Container(path, type: "bind"), true));
+        Refuse(() => new LocalDockerInventoryReader.DetachedMounts(paths, true).Check(Container("C:/data"), true));
+        Console.WriteLine("PASS Desktop drive binds require the Linux VM boundary and stable sources, malformed or remote paths refused.");
+
         var summary = Container("");
         var detail = Container(source);
         var mounts = Inventory();

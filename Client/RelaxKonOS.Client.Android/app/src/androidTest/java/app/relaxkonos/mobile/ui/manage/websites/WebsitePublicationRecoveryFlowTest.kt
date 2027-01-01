@@ -42,7 +42,8 @@ class WebsitePublicationRecoveryFlowTest {
     private lateinit var publicationStorage: Storage
     private lateinit var publicationJournal: WebsitePublicationJournal
     private val stoppedApplication = DeploymentApplication("application-b", "Stopped history target", "image", "web", "stopped", "stopped", "http",
-        1, null, 80, null, "127.0.0.1", null, null, null, null, null, "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z")
+        1, null, 80, null, "127.0.0.1", null, null, null, null, null, "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z",
+        currentRevisionId = null, containerId = null)
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
     private class Storage : InstallationRequestStorage {

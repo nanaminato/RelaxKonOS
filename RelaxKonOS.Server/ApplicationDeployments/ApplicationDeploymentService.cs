@@ -43,6 +43,8 @@ internal sealed class ApplicationDeploymentService(
     /// <summary>Read-only secret delivery path inside the workload container.</summary>
     public const string SecretsMountPath = "/run/relaxkonos/secrets";
     internal const string RetainedOutcomeUnknown = "application-deployment.retained_outcome_unknown";
+    internal Func<CancellationToken, Task<LocalDockerInventoryReader>> OpenPurgeInventory { get; init; } =
+        ct => runtime.OpenRetainedVolumeEngineAsync(ct);
     private readonly object _buildContextsGate = new();
     private readonly HashSet<string> _activeBuildContexts = new(StringComparer.Ordinal);
 
@@ -75,9 +77,13 @@ internal sealed class ApplicationDeploymentService(
 
     internal static void ValidateCatalogLifecycle(ApplicationRecord application, DeploymentRequest request)
     {
-        if (request.Kind == DeploymentOperationKind.Delete && !request.DeleteConfirmed
-            && (request.DeleteVolumes || application.CatalogTemplateId is not null))
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
+        if (request.Kind == DeploymentOperationKind.Delete)
+        {
+            if (!request.DeleteConfirmed)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ConfirmationRequired, 400);
+            if (request.ExpectedUpdatedAt is not { } reviewed || reviewed == default)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
+        }
         var managedLifecycle = application.ManagedCompose && request.Kind is (DeploymentOperationKind.Delete or DeploymentOperationKind.Reinstall)
             && !request.ManagedComposeInstall && request.CatalogUpdate is null && application.CurrentRevisionId is not null
             && application.ManagedComposeProof is not null;
@@ -647,6 +653,14 @@ internal sealed class ApplicationDeploymentService(
                     volumes.Add(name);
         }
 
+        using var inventory = volumes.Count == 0 ? null : await OpenPurgeInventory(cancellationToken);
+        DeploymentVolumeBinding[] purgeBindings = [];
+        if (inventory != null)
+        {
+            try { purgeBindings = await inventory.CapturePurgeAsync(application.Id, volumes, cancellationToken); }
+            catch (DockerReadException) { throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource); }
+        }
+
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Deactivating, null, false), cancellationToken);
         if (application.PublishedRoute is not null)
             await proxy.WithDetachedRouteAsync(application, RemoveResourcesAsync, cancellationToken);
@@ -674,8 +688,11 @@ internal sealed class ApplicationDeploymentService(
                 return;
             }
 
-            foreach (var name in volumes)
-                await runtime.RemoveVolumeAsync(application.Id, name, cancellationToken);
+            if (inventory != null)
+            {
+                try { await inventory.PurgeAsync(application.Id, purgeBindings, cancellationToken); }
+                catch (DockerReadException) { throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource); }
+            }
 
             lock (_buildContextsGate)
                 archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts, application.Id);

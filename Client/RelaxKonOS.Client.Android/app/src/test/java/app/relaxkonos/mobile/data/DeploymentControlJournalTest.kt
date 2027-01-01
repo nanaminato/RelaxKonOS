@@ -16,7 +16,7 @@ class DeploymentControlJournalTest {
         val owner = owner()
         for ((kind, argument, key) in listOf(
             Triple("Rollback", "", "key"), Triple("Cancel", " ", "key"),
-            Triple("Delete", "unexpected-target", "key"), Triple("Start", "", "bad key"),
+            Triple("Delete", "", "key"), Triple("Delete", "unexpected-target", "key"), Triple("Start", "", "bad key"),
         )) {
             val bytes = org.json.JSONObject().put("version", 1).put("requests", org.json.JSONArray().put(
                 org.json.JSONObject().put("serviceId", owner.serviceId).put("account", owner.userName)
@@ -62,9 +62,9 @@ class DeploymentControlJournalTest {
     }
     @Test fun `unresolved key cannot be overwritten by a different action`() = runTest {
         val owner = owner(); val journal = DeploymentControlJournal(MemoryDeploymentControlStorage())
-        val pending = PendingDeploymentControl(owner.serviceId, owner.userName, "review-app", DeploymentControlKind.Delete, "", "review-key")
+        val pending = PendingDeploymentControl(owner.serviceId, owner.userName, "review-app", DeploymentControlKind.Delete, "2026-10-01T00:00:00.1234567Z", "review-key")
         journal.begin(pending)
-        try { journal.begin(pending.copy(kind = DeploymentControlKind.Start, key = "new-key")); fail("Unresolved request must not be replaced") }
+        try { journal.begin(pending.copy(kind = DeploymentControlKind.Start, argument = "", key = "new-key")); fail("Unresolved request must not be replaced") }
         catch (_: IllegalStateException) { }
         assertEquals(pending, journal.pending(owner, pending.applicationId))
     }

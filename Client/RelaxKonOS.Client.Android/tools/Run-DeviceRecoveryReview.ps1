@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory)][ValidateSet('guardian','subscription','deployment')][string]$Kind,
     [Parameter(Mandatory)][string]$Device,
     [Parameter(Mandatory)][ipaddress]$ServerAddress,
+    [ValidatePattern('^sha256:[0-9a-f]{64}$')][string]$DeploymentImageId,
     [string]$AdbPath = 'adb'
 )
 
@@ -14,7 +15,9 @@ function Invoke-DeviceAdb {
     if ($LASTEXITCODE) { throw 'ADB command failed.' }
     ($output -join [Environment]::NewLine).Trim()
 }
-if ($Kind -eq 'deployment') { $startup = [Console]::ReadLine() }
+if ($DeploymentImageId -and $Kind -ne 'deployment') { throw 'An image is only valid for deployment review.' }
+$remoteDeployment = $Kind -eq 'deployment' -and !$DeploymentImageId
+if ($remoteDeployment) { $startup = [Console]::ReadLine() }
 if ((Invoke-DeviceAdb @('shell','am','get-current-user')) -ne '0') {
     throw 'Select the test device owner profile.'
 }
@@ -28,9 +31,9 @@ function Invoke-RecoveryPicker([string]$ready, [string]$test) {
     & "$PSScriptRoot/Run-Instrumentation.ps1" -Device $Device -AdbPath $AdbPath -Classes $case -ExpectedTests 1 -IsolatedReview -RecoveryReview $route
 }
 
-# The Docker fixture runs on the Linux host. Its caller passes only the
+# For an external Docker host the caller passes only the
 # READY line through stdin, then returns DONE to that host after JUnit passes.
-if ($Kind -eq 'deployment') {
+if ($remoteDeployment) {
     Invoke-RecoveryPicker $startup 'localDocumentRoundTripRequiresConfirmation'
     Write-Output 'DONE'
     return
@@ -50,6 +53,10 @@ if ($Kind -eq 'guardian') {
     $fixture.StartInfo.ArgumentList.Add('--guardian-recovery-review')
     $fixture.StartInfo.ArgumentList.Add($agent.Path)
     $test = 'guardianRequiresSelectionAndStoppedReadback'
+} elseif ($Kind -eq 'deployment') {
+    $fixture.StartInfo.ArgumentList.Add('--deployment-device-review')
+    $fixture.StartInfo.ArgumentList.Add($DeploymentImageId)
+    $test = 'localDocumentRoundTripRequiresConfirmation'
 } else {
     $fixture.StartInfo.ArgumentList.Add('--subscription-device-review')
     $test = 'proxyRequiresFreshSourceBeforeRestore'
@@ -63,17 +70,29 @@ $started = $false
 try {
     $started = $fixture.Start()
     if (!$started) { throw 'Could not start the recovery fixture.' }
-    $ready = $fixture.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(30)).GetAwaiter().GetResult()
+    # Docker readiness and Data Protection diagnostics precede the one-use READY line.
+    # Keep startup output private and allow the host to clean up its own workload.
+    $budget = if ($DeploymentImageId) { 180 } else { 30 }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $remaining = [TimeSpan]::FromSeconds($budget) - $timer.Elapsed
+        if ($remaining.TotalSeconds -le 0) { throw 'Recovery fixture readiness timed out.' }
+        $ready = $fixture.StandardOutput.ReadLineAsync().WaitAsync($remaining).GetAwaiter().GetResult()
+        if ($null -eq $ready) { throw 'Recovery fixture exited before readiness.' }
+    } while ($DeploymentImageId -and !$ready.StartsWith('READY ', [StringComparison]::Ordinal))
     Invoke-RecoveryPicker $ready $test
     $fixture.StandardInput.WriteLine('DONE')
-    if (!$fixture.WaitForExit(20000) -or $fixture.ExitCode -ne 0) { throw 'Server verification failed.' }
-    $result = $fixture.StandardOutput.ReadToEnd().Trim()
-    if ($result -cnotmatch "^PASS device $Kind recovery ") { throw 'Missing recovery result.' }
-    Write-Host $result
+    $tail = $fixture.StandardOutput.ReadToEndAsync()
+    $wait = if ($DeploymentImageId) { 180000 } else { 20000 }
+    if (!$fixture.WaitForExit($wait) -or $fixture.ExitCode -ne 0) { throw 'Server verification failed.' }
+    $results = $tail.GetAwaiter().GetResult() -split '\r?\n'
+    if (!($results -cmatch "^PASS device $Kind recovery(,| )")) { throw 'Missing recovery result.' }
+    $results | Where-Object { $_ -cmatch '^PASS ' } | ForEach-Object { Write-Host $_ }
 } finally {
     if ($started -and !$fixture.HasExited) {
         $fixture.StandardInput.Close()
-        if (!$fixture.WaitForExit(10000)) { $fixture.Kill() }
+        if ($DeploymentImageId) { $fixture.WaitForExit() }
+        elseif (!$fixture.WaitForExit(10000)) { $fixture.Kill() }
     }
     $fixture.Dispose()
 }

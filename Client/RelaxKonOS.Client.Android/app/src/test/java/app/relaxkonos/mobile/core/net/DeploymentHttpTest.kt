@@ -101,7 +101,7 @@ class DeploymentHttpTest {
         val applicationId = "d3708cc7-3e7e-42ad-b498-11466a48af23"
         val application = """{"id":"$applicationId","name":"website","sourceKind":"image","workloadKind":"web",
             "desiredState":"stopped","actualState":"unknown","readinessLevel":"http","containerPort":8080,
-            "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
+            "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionId":null,"containerId":null,"currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
             "healthCheckPath":null,"limits":{"cpuCores":null,"memoryBytes":null,"pidsLimit":null},"volumes":[],"configuration":[],"updatedAt":"2026-10-01T00:00:00Z"}"""
         val bundle = "11111111-2222-3333-4444-555555555555"
         val file = """{"Manifest":{"Domain":"application-deployments.descriptor.$applicationId","BundleId":"$bundle","SchemaVersion":1}}"""
@@ -189,8 +189,8 @@ class DeploymentHttpTest {
     }
 
     @Test fun `application logs are read through bounded route`() = runTest {
-        serve(200, """{"lines":["ready"],"truncated":false}""") { url, requests ->
-            assertEquals(ApiResult.Success(DeploymentLog(listOf("ready"), false)),
+        serve(200, """{"applicationId":"d3708cc7-3e7e-42ad-b498-11466a48af23","revisionId":"34561902-8b7b-4305-966a-458a0ef79881","containerId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","lines":["ready"],"truncated":false}""") { url, requests ->
+            assertEquals(ApiResult.Success(DeploymentLog("d3708cc7-3e7e-42ad-b498-11466a48af23", "34561902-8b7b-4305-966a-458a0ef79881", "a".repeat(64), listOf("ready"), false)),
                 RelaxKonApi("test", "test").deploymentLogs(url, "token", "d3708cc7-3e7e-42ad-b498-11466a48af23", tail = 20))
             assertEquals(listOf("GET /api/v1.0/application-deployments/applications/d3708cc7-3e7e-42ad-b498-11466a48af23/logs?tail=20 Bearer token"), requests)
         }
@@ -225,7 +225,7 @@ class DeploymentHttpTest {
         val requests = mutableListOf<Pair<String, String>>()
         val application = """{"id":"$applicationId","name":"worker","sourceKind":"pythonProject","workloadKind":"worker",
             "desiredState":"stopped","actualState":"unknown","readinessLevel":"process","containerPort":8000,
-            "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
+            "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionId":null,"containerId":null,"currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
             "healthCheckPath":null,"limits":{"cpuCores":null,"memoryBytes":null,"pidsLimit":null},"volumes":[],"configuration":[],"updatedAt":"2026-10-01T00:00:00Z"}"""
         val operation = """{"operationId":"op-archive","applicationId":"$applicationId","kind":"deploy","state":"queued",
             "stage":"queued","progress":null,"problemCode":null,"recoveryProblemCode":null,"createdAt":"2026-09-27T00:00:00Z","cancellable":true}"""
@@ -278,7 +278,7 @@ class DeploymentHttpTest {
         val applicationId = "d3708cc7-3e7e-42ad-b498-11466a48af23"
         val application = """{"id":"$applicationId","name":"website","sourceKind":"image","workloadKind":"web",
             "desiredState":"stopped","actualState":"unknown","readinessLevel":"http","containerPort":8080,
-            "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
+            "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionId":null,"containerId":null,"currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
             "healthCheckPath":null,"limits":{"cpuCores":null,"memoryBytes":null,"pidsLimit":null},"volumes":[],"configuration":[],"updatedAt":"2026-10-01T00:00:00Z"}"""
         val operation = """{"operationId":"op-1","applicationId":"$applicationId","kind":"deploy","state":"queued",
             "stage":"queued","progress":null,"problemCode":null,"recoveryProblemCode":null,"createdAt":"2026-09-27T00:00:00Z","cancellable":true}"""
@@ -386,10 +386,11 @@ class DeploymentHttpTest {
         }
         server.start()
         try {
-            val result = RelaxKonApi("test", "test").deleteDeployment("http://127.0.0.1:${server.address.port}", "token", applicationId, "delete-key")
+            val result = RelaxKonApi("test", "test").deleteDeployment("http://127.0.0.1:${server.address.port}", "token", applicationId, "2026-10-01T00:00:00.1234567Z", "delete-key")
             assertEquals("delete", (result as ApiResult.Success).value.kind)
             assertEquals("DELETE /api/v1.0/application-deployments/applications/$applicationId", requests.single().first)
             assertEquals("delete-key", requests.single().second)
+            assertEquals("2026-10-01T00:00:00.1234567Z", org.json.JSONObject(requests.single().third).getString("expectedUpdatedAt"))
             assertTrue(requests.single().third.contains("\"deleteVolumes\":false"))
             assertTrue(requests.single().third.contains("\"confirmed\":true"))
         } finally {

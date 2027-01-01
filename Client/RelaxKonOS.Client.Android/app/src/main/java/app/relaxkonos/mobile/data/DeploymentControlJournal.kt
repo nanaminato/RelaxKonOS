@@ -73,6 +73,7 @@ class DeploymentControlJournal(private val storage: DeploymentControlStorage) {
             request.argument.length <= 128 && request.key.length in 1..128 && request.key.all { it.code in 33..126 })
         require(when (request.kind) {
             DeploymentControlKind.Rollback, DeploymentControlKind.Cancel, DeploymentControlKind.Reinstall -> request.argument.isNotBlank()
+            DeploymentControlKind.Delete -> runCatching { java.time.OffsetDateTime.parse(request.argument) }.isSuccess
             else -> request.argument.isEmpty()
         })
     }

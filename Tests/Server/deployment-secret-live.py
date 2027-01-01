@@ -317,8 +317,12 @@ def verify(api, docker, restart, data, repository, calls, env, handoff):
     print('PASS real rollback to original version 1, same volume, replacement', rolled[0], flush=True)
 
     # The disposable worker and volume are isolated from the host engine.
+    reviewed_deletions = {}
+
     def remove(key):
-        response = api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE', key=key, expected=202)
+        if key not in reviewed_deletions:
+            reviewed_deletions[key] = api(path)['application']['updatedAt']
+        response = api(path, dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=reviewed_deletions[key]), method='DELETE', key=key, expected=202)
         until = time.monotonic() + 60
         while True:
             result = api(prefix+'operations/'+response['operationId'])

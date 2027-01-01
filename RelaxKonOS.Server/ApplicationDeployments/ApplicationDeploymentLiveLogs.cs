@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Security.Claims;
+using RelaxKonOS.Server.Observations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using RelaxKonOS.Protocol.ApplicationDeployments;
@@ -60,22 +62,37 @@ internal sealed class ApplicationDeploymentLiveLogs
 
 internal sealed class ApplicationDeploymentLogSubscriptions
 {
-    public ConcurrentDictionary<string, Guid> Connections { get; } = new();
+    internal sealed class Subscription(Guid operation, ClaimsPrincipal viewer, ObservationScope scope)
+    {
+        internal Guid Operation { get; } = operation;
+        internal ClaimsPrincipal Viewer { get; } = viewer;
+        internal ObservationScope Scope { get; } = scope;
+        internal long Delivered { get; set; } = -1;
+    }
+
+    internal ConcurrentDictionary<string, Subscription> Connections { get; } = new();
 }
 
 [Authorize(Policy = ApplicationDeploymentEndpoints.ReadPolicy)]
 internal sealed class ApplicationDeploymentLogsHub(ApplicationDeploymentOperationStore operations,
-    ApplicationDeploymentLiveLogs logs, ApplicationDeploymentLogSubscriptions subscriptions, IServerModeResolver mode)
+    ApplicationDeploymentLiveLogs logs, ApplicationDeploymentLogSubscriptions subscriptions, IServerModeResolver mode,
+    ObservationScopeFactory scopes)
     : Hub<IApplicationDeploymentLogsClient>
 {
-    public Task<DeploymentLiveLogSnapshot> Subscribe(Guid operationId)
+    public async Task<DeploymentLiveLogSnapshot> Subscribe(Guid operationId)
     {
         if (!mode.Supports(ServerHostFeature.ApplicationDeployments)) throw new HubException("privileged-feature-unavailable");
+        var viewer = Context.User?.Clone() ?? throw new HubException("Workspace session expired.");
+        var scope = await scopes.CreateAsync(viewer, ObservationPolicy.Deployment, Context.ConnectionAborted);
+        if (scope == null) throw new HubException("Workspace session expired.");
         // Same read permission and operation visibility as the REST diagnostics endpoint.
         if (operations.Get(operationId) is null)
             throw new HubException(ApplicationDeploymentProblemCodes.OperationNotFound);
-        subscriptions.Connections[Context.ConnectionId] = operationId;
-        return Task.FromResult(logs.Snapshot(operationId));
+        var snapshot = logs.Snapshot(operationId);
+        if (await scopes.CreateAsync(viewer, ObservationPolicy.Deployment, Context.ConnectionAborted) != scope)
+            throw new HubException("Workspace session expired.");
+        subscriptions.Connections[Context.ConnectionId] = new(operationId, viewer, scope) { Delivered = snapshot.Version };
+        return snapshot;
     }
 
     public override Task OnDisconnectedAsync(Exception? exception)
@@ -89,24 +106,31 @@ internal sealed class ApplicationDeploymentLogsHub(ApplicationDeploymentOperatio
 internal sealed class ApplicationDeploymentLogBroadcastService(ApplicationDeploymentLiveLogs logs,
     ApplicationDeploymentLogSubscriptions subscriptions,
     IHubContext<ApplicationDeploymentLogsHub, IApplicationDeploymentLogsClient> hub,
-    ILogger<ApplicationDeploymentLogBroadcastService> logger) : BackgroundService
+    IServiceScopeFactory services, ILogger<ApplicationDeploymentLogBroadcastService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var delivered = new Dictionary<string, (Guid Id, long Version)>();
         using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            foreach (var stale in delivered.Keys.Where(x => !subscriptions.Connections.ContainsKey(x)).ToArray())
-                delivered.Remove(stale);
-            foreach (var (connection, id) in subscriptions.Connections.ToArray())
+            foreach (var (connection, subscription) in subscriptions.Connections.ToArray())
             {
-                var snapshot = logs.Snapshot(id);
-                if (delivered.TryGetValue(connection, out var prior) && prior == (id, snapshot.Version)) continue;
+                var id = subscription.Operation;
                 try
                 {
+                    await using var lifetime = services.CreateAsyncScope();
+                    var scopes = lifetime.ServiceProvider.GetRequiredService<ObservationScopeFactory>();
+                    if (await scopes.CreateAsync(subscription.Viewer, ObservationPolicy.Deployment, stoppingToken) != subscription.Scope)
+                    {
+                        subscriptions.Connections.TryRemove(new KeyValuePair<string, ApplicationDeploymentLogSubscriptions.Subscription>(
+                            connection, subscription));
+                        continue;
+                    }
+                    var snapshot = logs.Snapshot(id);
+                    if (subscription.Delivered == snapshot.Version ||
+                        !subscriptions.Connections.TryGetValue(connection, out var current) || current != subscription) continue;
                     await hub.Clients.Client(connection).OnDeploymentLogs(snapshot).WaitAsync(TimeSpan.FromSeconds(2), stoppingToken);
-                    delivered[connection] = (id, snapshot.Version);
+                    subscription.Delivered = snapshot.Version;
                 }
                 catch (Exception) when (!stoppingToken.IsCancellationRequested)
                 {

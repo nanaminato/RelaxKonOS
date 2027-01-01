@@ -132,7 +132,7 @@ def exercise(api, params):
             finally:
                 with_payload.close()
         volume, = [v['Name'] for v in details['Mounts'] if v['Type'] == 'volume' and v['Destination'] == '/state']
-        wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE', expected=202))
+        wait(api(path, dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=api(path)['application']['updatedAt']), method='DELETE', expected=202))
         assert not docker('ps', '-aq')
         if managed:
             assert volume == 'relaxkonos-ca-'+uuid.UUID(aid).hex+'_content'

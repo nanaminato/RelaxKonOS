@@ -134,6 +134,7 @@ interface RelaxKonDeploymentsGateway {
         serverUrl: String,
         accessToken: String,
         applicationId: String,
+        expectedUpdatedAt: String,
         idempotencyKey: String,
     ): ApiResult<DeploymentOperation> = ApiResult.Transport("Application removal is unavailable.")
 
@@ -357,7 +358,11 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
     }
 
     override suspend fun deploymentLogs(serverUrl: String, accessToken: String, applicationId: String, tail: Int): ApiResult<DeploymentLog> =
-        deploymentRead(serverUrl, accessToken, ApplicationDeploymentRoutes.logs(applicationId, tail), ApplicationDeploymentWire::logs)
+        deploymentRead(serverUrl, accessToken, ApplicationDeploymentRoutes.logs(applicationId, tail)) { payload ->
+            ApplicationDeploymentWire.logs(payload).also {
+                require(it.applicationId == applicationId && it.lines.size <= tail.coerceIn(1, 1000))
+            }
+        }
 
     override suspend fun createImageDeployment(
         serverUrl: String,
@@ -464,10 +469,11 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
         serverUrl: String,
         accessToken: String,
         applicationId: String,
+        expectedUpdatedAt: String,
         idempotencyKey: String,
     ): ApiResult<DeploymentOperation> = deploymentMutation(
         "DELETE", serverUrl, ApplicationDeploymentRoutes.delete(applicationId), accessToken,
-        JsonBody().bool("deleteVolumes", false).bool("confirmed", true), idempotencyKey,
+        JsonBody().string("expectedUpdatedAt", expectedUpdatedAt).bool("deleteVolumes", false).bool("confirmed", true), idempotencyKey,
         ApplicationDeploymentWire::acceptedOperation,
     )
 

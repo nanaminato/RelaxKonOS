@@ -6,6 +6,14 @@
 
 ## 生产接入状态
 
+[应用部署删除与 Docker Desktop 实测](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-delete-scope)核对删除前版本锁、原请求回放、卷身份与手机跨服务恢复。正式安装、临时系统模式和本机 Docker 引擎分别计证。
+
+[Git 工作树响应前授权](RelaxKonOS.StatelessApplications.Acceptance.md#git-response-scope)覆盖原生读取、搜索、收藏列表和补丁导出。桌面 Git SDK 监听读取期间的连接失效。正式安装模式的证据单列。
+
+[部署日志及手机恢复复验](RelaxKonOS.StatelessApplications.Acceptance.md#phone-deployment-logs)覆盖应用部署读取与推送授权、受管容器绑定和手机系统文件选择器交接。业务恢复、界面受控场景和正式服务安装分别计证。
+
+[统一日志时间线](RelaxKonOS.StatelessApplications.Acceptance.md#timeline-source-access)按来源创建观察作用域。Docker 容器日志必须持有控制权并核对本机引擎授权，Guardian 及发布和部署记录使用各自的读取策略。分页前复查权限，撤回失效来源的行和覆盖信息。
+
 [桌面发布包与会话检查](RelaxKonOS.StatelessApplications.Acceptance.md#native-session-packages)覆盖 Docker 的 Compose 文件权限、Nginx 控制端授权和宿主专属选择接口，以及四个安装包的登出行为。
 
 [原生作用域与卸载复验](RelaxKonOS.StatelessApplications.Acceptance.md#native-scope-preflight)记录原生 Nginx 只保留 GET 发现、实例缺证和迟到撤权、Tailscale 出口绑定、保险库密钥校验和四种安装模式的卸载预检。未完成的实机项仍按第 6 节跟踪。
@@ -175,6 +183,8 @@ stateDiagram-v2
 ```
 
 ### 4.2 独立加密业务状态保险库（`EncryptedBusinessStateVault`）
+
+[脚本领取与卸载复验](RelaxKonOS.StatelessApplications.Acceptance.md#guardian-script-boot)覆盖 Agent 中断与结果裁剪。两种卸载选择都必须核对独立领取库；同次内核启动内的控制器换代不能证明旧脚本已退出。
 
 [Guardian 定义恢复复验](RelaxKonOS.StatelessApplications.Acceptance.md#guardian-definition-preservation)覆盖完整回执核对、重启时资源缺失、原地变更和同内容替换。不可用资源保留定义与标识，旧执行者不能使用已变化的定义文件继续写入。
 

@@ -205,8 +205,12 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, *, diges
     assert sorted(ids) == sorted(docker('ps', '-q', '--no-trunc').splitlines()) and visit(18089) == marker
     print('PASS managed activation replay confirmed original engine resources and kept encrypted proof', flush=True)
 
+    reviewed_deletions = {}
+
     def retain(key, expected='succeeded'):
-        return wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE',
+        if key not in reviewed_deletions:
+            reviewed_deletions[key] = api(path)['application']['updatedAt']
+        return wait(api(path, dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=reviewed_deletions[key]), method='DELETE',
                         key=key, expected=202), expected)
 
     def reinstall(expected='succeeded'):
@@ -291,7 +295,7 @@ def verify_retirement(api, docker, restart, data, image, install, wait, visit, h
     inventory = 'application-deployments/catalog-removal/volumes'
 
     def retain(path):
-        wait(api(path, dict(confirmed=True, deleteVolumes=False), method='DELETE', expected=202, key=uuid.uuid4().hex))
+        wait(api(path, dict(confirmed=True, deleteVolumes=False, expectedUpdatedAt=api(path)['application']['updatedAt']), method='DELETE', expected=202, key=uuid.uuid4().hex))
         assert api(path)['application']['desiredState'].lower() == 'retained'
 
     def review(path, name, revision):

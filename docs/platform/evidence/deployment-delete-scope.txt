@@ -1,0 +1,100 @@
+2027-01-01 +08:00 | 47f93fb36 + working tree | Windows x64 | SM-S9380 Android 16 user 0
+Docker Desktop 29.8.0 linux, desktop-linux, npipe:////./pipe/dockerDesktopLinuxEngine
+ProgressTestMode = System, temporary service, synthetic login. No SCM installation or user account changes.
+Only selected log lines. SHA256 of test builds:
+86aee0d89fb19364b7a87c55672f40f90ed759064ae42be30eb1a61bdad9a333 RelaxKonOS.Server.Tests.dll
+a2da5cddb94570798ffce9d56bed5bb24c31c7db9ebe1ffee8d5153329e03dd8 RelaxKonOS.Server.dll
+e6e1f4fcbc73632e50e88e72a9a272444f3672fc77727ee00b3a78f94d442e5b RelaxKonOS.Protocol.dll
+bc536094fb12b56ef523981f043cc65d32bb245f9ebf9d4ce88fd50d9edd9209 RelaxKonOS.WindowPreviews.Tests.dll
+37fdfcc94ed8bc979fdfabb3b21701dd74806d74b108d9a04762a5c72fa4c198 RelaxKonOS.App.ApplicationDeployments.dll
+c8b898cbd94bf0636a2f5e4800d206f551fc3f31f81b0e6054b6cd4653729535 app-debug.apk
+ffea217153f3b37de8c7a6c1ec1c20b263345071b96e07164e62bcd31c2ddd22 app-debug-androidTest.apk
+
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+RelaxKonOS.Server.Tests.exe (one switch per invocation, final exits 0)
+--catalog-update-only
+PASS Desktop drive binds require the Linux VM boundary and stable sources, malformed or remote paths refused.
+Deployment deletion verified mount ownership, receipt recovery, damaged proof, key loss and exact replay.
+PASS same-name volume replacement withheld, original removed once with verified Engine readback.
+PASS independent HTTP edit invalidates ordinary delete, fresh delete succeeds once, exact replay survives removal.
+PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.
+PASS managed Compose recovery rejects replaced database, recreated volume, changed access and corrupt proof.
+PASS managed Compose retains original revision and volumes, checks drift before dispatch and replays without writes.
+PASS managed Compose reinstall checks original volume and image identities, preserves one revision and rejects stale receipts.
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+--deployment-definition-only
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+--deployment-progress-only
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+--docker-resources-only
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+--docker-inventory-live <signed Docker Desktop docker-compose.exe> 15E40BC3EBA1DE5B0C823A8D4C0CAE3022DA5DB9AC5E74ACBF6F1B63602E1A85
+docker.container Succeeded
+docker.image Succeeded
+docker.network Succeeded
+docker.volume Succeeded
+Container count=10
+Image count=52
+Network count=5
+Volume count=4
+PASS native Docker inventory and isolated Compose config
+--deployment-volume-live
+Earlier attempts refused drive binds, then different host/VM representations. Both owned probe volumes cleaned (0 volume name changes).
+Created empty probe relaxkonos-ad-febb46fea775-probe on npipe:////./pipe/dockerDesktopLinuxEngine.
+PASS native volume identity mismatch refused, one non-forced removal and independent CLI readback.
+Engine volume name changes: 0
+--deployment-runtime-live sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+Cached busybox:1.37, no registry pull. Data Protection warned that temporary test keys may be stored unencrypted.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.
+PASS recovered rollback with the original port and revision.
+PASS duplicate and replacement refused before stop, active health and exact deletion verified.
+Live deployment HTTP submission, terminal receipt, replay and activated workload passed (registry pull: False).
+Engine container ID changes: 0
+
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v:q
+RelaxKonOS.WindowPreviews.Tests.exe --deployments-only (exit 0)
+PASS: Switching applications invalidates a delete confirmation.
+PASS: Refreshing the selected definition invalidates its delete confirmation.
+PASS: Only a fresh confirmation may delete the reviewed definition.
+PASS desktop delete confirmation binds application and definition version and retains volumes.
+
+Client/RelaxKonOS.Client.Android
+gradle :app:testDebugUnitTest --tests '*Deployment*' :app:compileDebugAndroidTestKotlin --offline
+JUnit XML tests/failures/errors/skipped [142, 0, 0, 0]
+gradle :app:assembleDebug :app:assembleDebugAndroidTest -PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true --offline
+Only on clean review device: adb install -t --user 0 for each isolated APK. Device SHA256 verified.
+tools/Run-Instrumentation.ps1 -Device <serial> -IsolatedReview -Classes app.relaxkonos.mobile.ui.manage.deployments.DeploymentSubmissionFlowTest#deleteRejectsChangedReviewAndRetriesOnlyPersistedVersion -ExpectedTests 1
+Time: 23.232
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <serial> -ServerAddress <private LAN IPv4> -DeploymentImageId <busybox:1.37 full ID above>
+Time: 6.413
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container, two revisions, healthy after source stop.
+PASS recovered rollback with the original port and revision.
+PASS duplicate and replacement refused before stop, active health and exact deletion verified.
+Engine container ID changes: 0
+tools/Run-DeviceRecoveryReview.ps1 -Kind guardian -Device <serial> -ServerAddress <private LAN IPv4>
+Time: 5.208
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device guardian recovery across two isolated Agents, restored once and stopped.
+tools/Run-DeviceRecoveryReview.ps1 -Kind subscription -Device <serial> -ServerAddress <private LAN IPv4>
+Time: 6.08
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device subscription recovery across separate databases and protection rings.
+Both statelesscheck packages removed. Original mobile and mobile.test packages retained.
+After cleanup: 10 containers, 6 running, 52 images, 4 volumes. No existing container was selected for removal.
+Python AST parsed plus PowerShell syntax only (not live):
+Tests/Server/deployment-site-live.py
+Tests/Server/deployment-compose-live.py
+Tests/Server/deployment-template-live.py
+Tests/Server/deployment-secret-live.py
+Tests/Deployment/linux_system_deployment_live.py
+Tests/ManagedRuntimes/run-authenticated-git-build-live.py
+Tests/Server/RelaxKonOS.Server.Tests/Fixtures/ContainerApplications/verify_live.py
+examples/application-deployments/scripts/run-deployment-flow.ps1

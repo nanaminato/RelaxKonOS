@@ -69,7 +69,7 @@ internal sealed class CatalogComposeInventory(CatalogUpdateEngine engine)
                 result = detached ? System.Array.Empty<object>() : new object[] { new { Id = networkId, network.Name, network.Labels } };
             else if (path == "containers/json")
                 result = containers.Select(c => new { c.Id, Names = new[] { "/" + c.Name }, c.Labels, Mounts = System.Array.Empty<object>() });
-            else if (path == "networks/" + network.Name)
+            else if (network != null && path == "networks/" + network.Name)
                 result = new
                 {
                     Id = networkId, network.Name, network.Driver, network.Scope, network.Labels,

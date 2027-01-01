@@ -30,7 +30,8 @@ class DeploymentSubmissionFlowTest {
     private lateinit var browser: DeploymentBrowser
     private lateinit var owner: SessionState.Active
     private val first = DeploymentApplication("review-first", "review first", "image", "web", "running", "running", "http",
-        2, null, 80, null, "127.0.0.1", null, null, null, null, null, "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z")
+        2, null, 80, null, "127.0.0.1", null, null, null, null, null, "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z",
+        currentRevisionId = null, containerId = null)
     private val second = first.copy(id = "review-second", name = "review second")
     private var listedApplications = listOf(first, second)
     private var snapshotMissing = false
@@ -38,7 +39,8 @@ class DeploymentSubmissionFlowTest {
     private var receipt = CompletableDeferred<ApiResult<DeploymentOperation>>()
     private var sends = 0
     private val keys = mutableListOf<String>()
-    private fun show() {
+    private val deletes = mutableListOf<Pair<String, String>>()
+    private fun show(storage: DeploymentControlStorage = MemoryDeploymentControlStorage()) {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -56,14 +58,17 @@ class DeploymentSubmissionFlowTest {
             override suspend fun deploymentLifecycle(serverUrl: String, accessToken: String, applicationId: String, action: DeploymentLifecycleAction, idempotencyKey: String): ApiResult<DeploymentOperation> {
                 assertEquals(first.id, applicationId); sends++; return receipt.await()
             }
-            override suspend fun deleteDeployment(serverUrl: String, accessToken: String, applicationId: String, idempotencyKey: String): ApiResult<DeploymentOperation> {
-                assertEquals(first.id, applicationId); sends++; return receipt.await()
+            override suspend fun deleteDeployment(serverUrl: String, accessToken: String, applicationId: String, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> {
+                assertEquals(first.id, applicationId)
+                deletes.add(expectedUpdatedAt to idempotencyKey)
+                sends++
+                return receipt.await()
             }
         }
         val session = AuthSession(gateway)
         runBlocking { session.login(ServerConnectionIdentityRules.direct("https://submission-review.invalid"), "review", "test".toCharArray()) {} }
         owner = session.state.value as SessionState.Active
-        rule.runOnUiThread { browser = DeploymentBrowser(DeploymentRepository(gateway, session), session, scope) }
+        rule.runOnUiThread { browser = DeploymentBrowser(DeploymentRepository(gateway, session, controlJournal = DeploymentControlJournal(storage)), session, scope) }
         rule.setContent { MaterialTheme {
             val state by browser.state.collectAsState()
             Column(Modifier.safeDrawingPadding()) {
@@ -84,7 +89,7 @@ class DeploymentSubmissionFlowTest {
                 when (index) {
                     0 -> browser.rollback(older)
                     1 -> browser.lifecycle(DeploymentLifecycleAction.Restart)
-                    else -> browser.delete()
+                    else -> browser.delete(first)
                 }
             }
             rule.waitUntil(5_000) { sends == index + 1 && browser.state.value.submitting }
@@ -109,7 +114,7 @@ class DeploymentSubmissionFlowTest {
         rule.onNodeWithText(retry).assertIsDisplayed()
         rule.onAllNodesWithText(InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.deployment_rollback)).onFirst().assertIsDisplayed()
         rule.onNodeWithText(older.id).assertIsDisplayed()
-        rule.runOnIdle { browser.delete(); browser.lifecycle(DeploymentLifecycleAction.Restart); browser.refresh() }
+        rule.runOnIdle { browser.delete(first); browser.lifecycle(DeploymentLifecycleAction.Restart); browser.refresh() }
         rule.waitUntil(5_000) { !browser.state.value.detailLoading }
         rule.onNodeWithText(second.name).performScrollTo().performClick()
         rule.waitUntil(5_000) { browser.state.value.selectedId == second.id }
@@ -142,9 +147,33 @@ class DeploymentSubmissionFlowTest {
             directory.delete()
         }
     }
+    @Test fun deleteRejectsChangedReviewAndRetriesOnlyPersistedVersion() {
+        val directory = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "deployment-delete-review-${UUID.randomUUID()}")
+        try {
+            show(FileDeploymentControlStorage(directory))
+            rule.runOnIdle { browser.delete(first.copy(updatedAt = "2026-09-30T23:59:59.9999999Z")) }
+            rule.runOnIdle { assertEquals(0, sends); browser.delete(first) }
+            rule.waitUntil(5_000) { sends == 1 }
+            val restored = DeploymentControlJournal(FileDeploymentControlStorage(directory)).pending(owner, first.id)!!
+            assertEquals(DeploymentControlKind.Delete, restored.kind)
+            assertEquals(first.updatedAt, restored.argument)
+            receipt.complete(ApiResult.Transport(null))
+            rule.waitUntil(5_000) { !browser.state.value.submitting && browser.state.value.pendingControl != null }
+            rule.runOnIdle { receipt = CompletableDeferred(); browser.retryControl() }
+            rule.waitUntil(5_000) { sends == 2 }
+            assertEquals(List(2) { first.updatedAt to restored.key }, deletes)
+            receipt.complete(ApiResult.Problem(409, "changed", null))
+            rule.waitUntil(5_000) { !browser.state.value.submitting }
+            assertEquals(restored, DeploymentControlJournal(FileDeploymentControlStorage(directory)).pending(owner, first.id))
+        } finally {
+            File(directory, "deployment-control-requests.json").delete()
+            File(directory, "deployment-control-requests.json.tmp").delete()
+            directory.delete()
+        }
+    }
     @Test fun removedApplicationStillHasAnExplicitPendingRequestEntry() {
         show()
-        rule.runOnIdle { browser.delete() }
+        rule.runOnIdle { browser.delete(first) }
         rule.waitUntil(5_000) { sends == 1 }
         receipt.complete(ApiResult.Transport(null))
         rule.waitUntil(5_000) { !browser.state.value.submitting && browser.state.value.pendingControl != null }

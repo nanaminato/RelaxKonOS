@@ -176,7 +176,7 @@ LinuxSystem、WindowsSystem 和 WindowsUser 支持向整机卸载器交接一份
 | POST | `/applications/{id}/catalog-removal/review` | 评审单个已保留实例，不改变资源 | Manage |
 | POST | `/applications/{id}/catalog-removal/apply` | 提交 `review`、`confirmedApplicationId` 和 `confirmedName`，同步返回销毁回执 | Manage |
 | GET | `/applications/{id}/catalog-removal/receipts/{planId}` | 查询持久回执 | Manage |
-| DELETE | `/applications/{id}` | 删除普通应用。已部署目录实例需确认，卸载后保留实例、活动修订、卷及秘密版本 → `202` | Manage |
+| DELETE | `/applications/{id}` | 必须提交确认时完整的 `expectedUpdatedAt` 和 `confirmed=true`。普通应用删除记录，已部署目录实例卸载后保留实例、活动修订、卷及秘密版本 → `202` | Manage |
 | POST | `/applications/{id}/catalog-reinstall` | 确认并提交原实例的保留修订 ID，核对原镜像和自有卷后重装 → `202` | Manage |
 | GET | `/applications/{id}/revisions` | 修订列表 | Read |
 | GET | `/applications/{id}/operations` | 该应用的近期操作 | Read |
@@ -189,6 +189,10 @@ LinuxSystem、WindowsSystem 和 WindowsUser 支持向整机卸载器交接一份
 | POST | `/operations/{operationId}/cancel` | 请求取消 | Manage |
 | POST | `/uploads` | 受限归档上传（multipart） | Manage |
 | POST | `/file-references` | 登记服务器上已有文件 → 引用 ID | Manage |
+
+容器日志与统一时间线使用同一部署读取入口。它独立于 Docker 管理模块，固定到受支持的本地引擎端点，检查引擎 ID、部署更新时间、当前修订、完整容器 ID、规范名称和归属标签。清单与详情必须匹配完整 ID。尚无绑定、没有当前修订或受管 Compose 不提供单容器输出时返回空尾部。绑定失配或引擎读取失败返回 409，统一时间线保留仍可核实的操作记录并标记容器尾部未核实。桌面刷新撤下旧输出，拒绝应用、修订、容器或行数不匹配的回执。
+
+部署 GET 响应禁用缓存，发回前按当前工作区权限复核。已读取配置明文的响应还须持有控制权。SignalR 操作日志订阅保存原登录的观察作用域，每轮重新验证，失效时解除订阅；同一连接切换操作时只向当前订阅发送。见[部署日志和实机验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#phone-deployment-logs)。
 
 删除用 `ApplicationPattern`：`DELETE` 请求不会把复杂参数推断为请求体，故显式标注 `[FromBody]`。它与其他破坏性动作一样是**长操作**，返回 `202` 与 operationId。
 
@@ -282,14 +286,14 @@ programEntry, arguments[], selfContained
 
 ### 4.4 确认语义
 
-`confirmed` 只保留在会**中断或删除正在运行的东西**的请求上：
+部署、回滚、强制启停和删除按以下条件检查确认。
 
 | 请求 | 条件 | 未满足时 |
 | --- | --- | --- |
 | `DeployApplicationRequest` | `confirmed = true` | `confirmation_required` 400 |
 | `RollbackApplicationRequest` | `confirmed = true` | `confirmation_required` 400 |
 | `ApplicationLifecycleRequest` | `force` 为真时必须 `confirmed` | `confirmation_required` 400 |
-| `DeleteApplicationRequest` | `deleteVolumes` 为真时必须 `confirmed` | `confirmation_required` 400 |
+| `DeleteApplicationRequest` | 必传完整 `expectedUpdatedAt` 和 `confirmed=true` | 缺字段、默认时间或未确认返回 400，版本冲突返回 409 |
 
 创建与更新定义不携带 `confirmed`：它们不触达运行实例。
 
@@ -420,7 +424,9 @@ Core 验证请求并打开当前操作者的暂存归档。所选 Application De
 3. 目标修订引用的每个机密版本仍可解封（`secret_version_missing`）。
 4. 宿主端口可用（`port_unavailable`）。
 
-数据卷**默认不随应用或版本删除**；显式删除必须 `deleteVolumes = true` 且 `confirmed = true`。数据库迁移不因回滚而撤销。
+删除确认绑定所选应用和定义的完整时间戳。入队前在定义锁内比对，执行前再核对。换应用或版本改变需重新确认。结果不明时使用原键、原时间戳和原卷选项回放，禁止取最新版本代替。删除完成后可按原请求取回已提交的回执。
+
+数据卷默认保留。只有普通应用显式指定 `deleteVolumes=true` 才清理已声明的受管命名卷。停止容器前在本地引擎连接上记录卷身份，清理前复核整个目标集，逐卷检查使用者、创建时间、挂载点、标签和守护进程。只有同一连接收到 204、回读 404 且引擎身份未变化才认定该卷已删除。多卷删除不是原子事务。数据库迁移不因回滚而撤销。
 
 ### 7.4 取消
 

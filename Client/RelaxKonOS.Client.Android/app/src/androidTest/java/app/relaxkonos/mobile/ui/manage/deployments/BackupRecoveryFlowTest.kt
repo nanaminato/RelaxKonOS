@@ -116,7 +116,8 @@ class BackupRecoveryFlowTest {
         val picker = IsolatedDocumentPicker()
         val app = DeploymentApplication("11111111-2222-3333-4444-555555555555", "review", "image", "web",
             "running", "running", "http", 2, null, 80, null, "127.0.0.1", null, null, null, null, null,
-            "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z")
+            "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z",
+        currentRevisionId = null, containerId = null)
         val bundle = "12345678-1234-1234-1234-123456789abc"
         val bytes = """{"Manifest":{"Domain":"application-deployments.descriptor.${app.id}","BundleId":"$bundle","SchemaVersion":1}}""".toByteArray()
         val restored = mutableListOf<DeploymentDescriptor>()

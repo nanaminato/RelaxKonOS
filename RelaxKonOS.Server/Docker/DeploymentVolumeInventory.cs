@@ -98,7 +98,19 @@ internal sealed partial class LocalDockerInventoryReader
             paths.Add(claim.Name, await MatchAsync(claim));
         }
         if (managedCompose) await CheckNetworksAsync();
-        var observed = new DetachedMounts(paths);
+        // Docker Desktop reports host bind sources as drive paths even when the
+        // daemon and the managed volumes live in the Linux VM. Establish that
+        // boundary from this connection, never from the spelling of a path alone.
+        var desktopDrives = false;
+        if (OperatingSystem.IsWindows() && endpoint is WindowsEngine or DesktopLinuxEngine &&
+            paths.Count > 0 && paths.All(p => p.Value == $"/var/lib/docker/volumes/{p.Key}/_data"))
+        {
+            using var info = await GetAsync(endpoint, "info", ct);
+            var daemon = info.RootElement;
+            desktopDrives = Text(daemon, "ID") == engine && Text(daemon, "OSType") == "linux" &&
+                Text(daemon, "OperatingSystem") == "Docker Desktop" && Text(daemon, "DockerRootDir") == "/var/lib/docker";
+        }
+        var observed = new DetachedMounts(paths, desktopDrives);
         await DetachedDeploymentOnConnectionAsync(id, ct, observed.Check, managedCompose);
         using var volumes = await GetAsync(endpoint, "volumes", ct);
         var list = volumes.RootElement;
@@ -161,12 +173,20 @@ internal sealed partial class LocalDockerInventoryReader
     // The Engine can leave Source empty for a named volume in /containers/json.
     // Require the same destination and volume on both lists and the intervening
     // inspect. Only inspect can supply the path, which must also match /volumes.
-    internal sealed class DetachedMounts(IReadOnlyDictionary<string, string> targets)
+    internal sealed class DetachedMounts(IReadOnlyDictionary<string, string> targets, bool desktopDrives = false)
     {
         private readonly record struct Mount(string Volume, string Source);
         private readonly Dictionary<string, (int Pass, Dictionary<string, Mount> Mounts)> snapshots = new();
         private readonly Dictionary<string, string> inspected = new();
         private readonly HashSet<string> verified = new();
+
+        private static bool HostDrive(string path)
+        {
+            if (path.Length < 4 || !char.IsAsciiLetter(path[0]) || path[1] != ':' ||
+                path[2] is not ('/' or '\\') || path.Any(char.IsControl)) return false;
+            return path[3..].Split('/', '\\').All(part => part.Length > 0 && !part.EndsWith('.') &&
+                !part.EndsWith(' ') && !part.Contains(':'));
+        }
 
         internal void Check(JsonElement row, bool summary)
         {
@@ -180,6 +200,10 @@ internal sealed partial class LocalDockerInventoryReader
                 var volume = type == "volume" ? Text(mount, "Name") : "";
                 if (type == "volume" && (string.IsNullOrWhiteSpace(volume) || targets.ContainsKey(volume))) throw Invalid();
                 var source = Text(mount, "Source");
+                // Linux summaries use the VM path while inspect returns the original
+                // drive path. Compare every segment after translating only the drive.
+                if (desktopDrives && type == "bind" && HostDrive(source))
+                    source = $"/run/desktop/mnt/host/{char.ToLowerInvariant(source[0])}/{source[3..].Replace('\\', '/')}";
                 var destination = Text(mount, "Destination");
                 if (string.IsNullOrWhiteSpace(destination) || !mounts.TryAdd(destination, new(volume, source))) throw Invalid();
                 if (summary && volume.Length != 0 && source.Length == 0) continue;
@@ -209,6 +233,36 @@ internal sealed partial class LocalDockerInventoryReader
         }
 
         internal bool Complete => verified.Count == inspected.Count && snapshots.Values.All(row => row.Pass == 3);
+    }
+
+    // An ordinary uninstall can include volumes from previous revisions. Freeze their
+    // identities before stopping the workload, then reuse this single Engine connection.
+    internal async Task<DeploymentVolumeBinding[]> CapturePurgeAsync(Guid id, IReadOnlyList<string> keys, CancellationToken ct)
+    {
+        var engine = await ReadIdAsync(endpoint, ct);
+        var latest = DateTimeOffset.MinValue;
+        var bindings = new List<DeploymentVolumeBinding>();
+        foreach (var key in keys)
+        {
+            var name = Validation.VolumeName(id, key);
+            using var volume = await GetAsync(endpoint, "volumes/" + name, ct);
+            var row = volume.RootElement;
+            bindings.Add(DeploymentVolume(engine, id, key, row));
+            var created = DateTimeOffset.Parse(Text(row, "CreatedAt"), CultureInfo.InvariantCulture);
+            if (created > latest) latest = created;
+        }
+        await RequireElapsedVolumeSecondAsync(engine, latest, ct);
+        return [.. bindings];
+    }
+
+    internal async Task PurgeAsync(Guid id, DeploymentVolumeBinding[] bindings, CancellationToken ct)
+    {
+        // Refuse drift anywhere in the set before the first DELETE. Each dispatch
+        // still rechecks the individual binding and all consumers immediately before removal.
+        await CheckDetachedVolumesAsync(id, bindings, managedCompose: false, complete: true, ct);
+        foreach (var binding in bindings)
+            if (await RemoveDetachedVolumeAsync(binding, ct.ThrowIfCancellationRequested, ct) != RetainedVolumeOutcome.Removed)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.VolumeRemoveFailed);
     }
 
     internal Task ReviewVolumeAsync(DeploymentVolumeBinding binding, CancellationToken ct) =>

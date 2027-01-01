@@ -163,7 +163,7 @@ class Acceptance:
         require(upgraded["application"]["catalogTemplateVersion"] == "2.37.2" and old_image and new_image and old_image != new_image,
                 "The upgrade did not activate a different Engine image.")
         self.read_ntfy(18081, topic, marker)
-        self.wait(self.api(route, "DELETE", dict(deleteVolumes=False, confirmed=True), uuid4().hex, (202,)))
+        self.wait(self.api(route, "DELETE", dict(deleteVolumes=False, confirmed=True, expectedUpdatedAt=upgraded["application"]["updatedAt"]), uuid4().hex, (202,)))
         retained = self.snapshot(a)["application"]
         require(retained["desiredState"] == "retained" and retained["currentRevisionId"] == revision_id
                 and not retained.get("containerId") and self.volume(a) == a_volume, "Retained uninstall changed the original data binding.")

@@ -212,6 +212,7 @@
     "application_deployments.status.endpoint_unavailable": "此服务器未提供应用部署接口。",
     "application_deployments.status.no_permission": "此账户无权查看已部署的应用。",
     "application_deployments.status.cancel_requested": "已请求取消。",
+    "application_deployments.error.log_identity": "日志与当前部署不匹配，请刷新应用后重试。",
     "application_deployments.status.logs_loaded": "已加载 {0} 行日志。",
     "application_deployments.status.address_copied": "访问地址已复制。",
     "application_deployments.queuing": "正在排队部署…",

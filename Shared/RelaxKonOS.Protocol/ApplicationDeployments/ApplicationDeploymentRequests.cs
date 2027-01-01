@@ -89,8 +89,9 @@ public sealed record ApplicationLifecycleRequest(
 /// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record DeleteApplicationRequest(
-    [property: JsonPropertyName("deleteVolumes")] bool DeleteVolumes = false,
-    [property: JsonPropertyName("confirmed")] bool Confirmed = false);
+    [property: JsonRequired, JsonPropertyName("expectedUpdatedAt")] DateTimeOffset ExpectedUpdatedAt,
+    [property: JsonRequired, JsonPropertyName("confirmed")] bool Confirmed,
+    [property: JsonPropertyName("deleteVolumes")] bool DeleteVolumes = false);
 
 /// <summary>Registers an existing server-side file. The path never enters a deployment request.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

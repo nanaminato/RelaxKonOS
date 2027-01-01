@@ -313,7 +313,7 @@ $base = "/api/v1.0/application-deployments/applications/$($application.id)"
 Write-Step "5/9 deploy"
 $deployKey = New-Key 'deploy'
 $operation = Invoke-Api -Method POST -Path "$base/deploy" -IdempotencyKey $deployKey `
-    -Body @{ source = $source; confirmed = $true }
+    -Body @{ source = $source; expectedUpdatedAt = $application.updatedAt; confirmed = $true }
 Write-Ok "operation $($operation.operationId) accepted (kind=$($operation.kind) state=$($operation.state))"
 
 Write-Step "6/9 wait for the operation"
@@ -352,7 +352,7 @@ if ($result.state -ne 'Succeeded') {
     if ($TestIdempotency) {
         Write-Step "7b/9 replay the identical deploy with the same idempotency key"
         $replay = Invoke-Api -Method POST -Path "$base/deploy" -IdempotencyKey $deployKey `
-            -Body @{ source = $source; confirmed = $true }
+            -Body @{ source = $source; expectedUpdatedAt = $application.updatedAt; confirmed = $true }
         if ($replay.operationId -eq $operation.operationId) {
             Write-Ok "same operation returned ($($replay.operationId)); no second revision was published"
         } else {
@@ -390,8 +390,9 @@ if ($result.state -ne 'Succeeded') {
 
     if ($Delete) {
         Write-Step "9/9 delete"
+        $reviewed = (Invoke-Api -Method GET -Path $base).application
         $delete = Invoke-Api -Method DELETE -Path $base -IdempotencyKey (New-Key 'delete') `
-            -Body @{ deleteVolumes = [bool]$DeleteVolumes; confirmed = [bool]$DeleteVolumes }
+            -Body @{ deleteVolumes = [bool]$DeleteVolumes; expectedUpdatedAt = $reviewed.updatedAt; confirmed = $true }
         Show-OperationResult (Wait-Operation $delete.operationId)
         if ($DeleteVolumes) {
             Write-Note "volumes were deleted because -DeleteVolumes was supplied and confirmed"

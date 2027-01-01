@@ -92,21 +92,6 @@ internal sealed partial class ApplicationDeploymentManager(
             .Select(entry => entry.Operation)];
     }
 
-    /// <summary>Container output with the same bounded, sanitized treatment the proxy domain uses.</summary>
-    public async Task<DeploymentLogDto> LogsAsync(Guid applicationId, int tail, CancellationToken cancellationToken)
-    {
-        var application = Require(applicationId);
-        var view = await observation.ObserveAsync(application, cancellationToken);
-        if (!view.EngineAvailable || !view.Owned || view.Container is null || application.ManagedCompose)
-            return new DeploymentLogDto(applicationId, null, application.CurrentRevisionId, [], false);
-
-        var logs = await runtime.LogsAsync(view.Container.Id, tail, cancellationToken);
-        return logs is null
-            ? new DeploymentLogDto(applicationId, view.Container.Id, application.CurrentRevisionId, [], false)
-            : new DeploymentLogDto(applicationId, view.Container.Id, application.CurrentRevisionId,
-                [.. logs.Lines.Select(ApplicationDeploymentLogSanitizer.Sanitize)], logs.Truncated);
-    }
-
     /// <summary>
     /// Bounded output of the step that produced an operation's outcome. An unknown operation and an
     /// operation that recorded no output both answer null, so the route reports them identically and

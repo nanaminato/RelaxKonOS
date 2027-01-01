@@ -24,6 +24,7 @@ internal static class ApplicationDeploymentRegistration
         services.AddSingleton<ApplicationDeploymentSecretStore>();
         services.AddSingleton<ApplicationDeploymentImageTagCatalog>();
         services.AddSingleton<ApplicationDeploymentManager>();
+        services.AddScoped(DeploymentLogEngine.Local);
         services.AddSingleton<ApplicationDeploymentStagingStore>();
         services.AddSingleton<ApplicationManagedComposeDispatch>();
         services.AddSingleton<ApplicationManagedComposeInstall>();

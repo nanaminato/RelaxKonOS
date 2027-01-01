@@ -14,7 +14,7 @@ class DeploymentDefinitionHttpTest {
         val baseline = deploymentFixture()
         val request = DeploymentDefinitionDraft(baseline).also { it.name = "renamed"; it.readiness = "process"; it.siteId = "" }.requestOrNull()!!
         val response = """{"id":"${baseline.id}","name":"renamed","sourceKind":"image","workloadKind":"web","desiredState":"running","actualState":"running",
-            "readinessLevel":"process","containerPort":8080,"hostPort":9080,"bindAddress":"127.0.0.1","currentRevisionNumber":1,
+            "readinessLevel":"process","containerPort":8080,"hostPort":9080,"bindAddress":"127.0.0.1","currentRevisionId":null,"containerId":null,"currentRevisionNumber":1,
             "containerName":"container","siteId":null,"domain":"website.test","driftProblemCode":null,"catalogTemplateId":"personal-site","catalogTemplateVersion":"1.0.0",
             "healthCheckPath":null,"limits":{"cpuCores":1.5,"memoryBytes":16777217,"pidsLimit":512},"volumes":[{"name":"data","containerPath":"/app/data:live","readOnly":true}],
             "configuration":[{"name":"TEXT","value":" value=kept ","isSecret":false,"secretVersion":null},{"name":"TOKEN","value":"saved-secret","isSecret":true,"secretVersion":7}],

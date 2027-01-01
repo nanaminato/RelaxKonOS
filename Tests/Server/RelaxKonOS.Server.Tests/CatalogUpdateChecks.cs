@@ -144,7 +144,7 @@ internal static class CatalogUpdateChecks
         var dispatch = new ApplicationManagedComposeDispatch(operations, docker);
         var install = new ApplicationManagedComposeInstall(catalog, secrets, runtime, dispatch, options) { OpenInventory = inventory.OpenAsync };
         var service = new ApplicationDeploymentService(catalog, secrets, new(environment, options, NullLogger<ApplicationDeploymentStagingStore>.Instance), runtime, null!, options, environment, logs, null!, NullLogger<ApplicationDeploymentService>.Instance,
-            ApplicationArchiveExecution.Bundled, install);
+            ApplicationArchiveExecution.Bundled, install) { OpenPurgeInventory = inventory.OpenAsync };
         var coordinator = new ApplicationDeploymentCoordinator(operations, catalog, service, options, logs, new TestApplicationLifetime(), new CatalogUpdateEventPublisher(), NullLogger<ApplicationDeploymentCoordinator>.Instance, dispatch);
         await coordinator.StartAsync(default);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
@@ -269,13 +269,33 @@ internal static class CatalogUpdateChecks
         catalog.Activate(retention.Id, retainedRevision.Id, DateTimeOffset.UtcNow);
         catalog.BindRuntime(retention.Id, "retained-container", "old-id", null);
         controlled.ReportedStatus = new(true, "", "29.0", "linux", "amd64");
+        await VerifyOrdinaryDeletionAsync(http, manager, catalog, coordinator, operations, controlled, inventory);
         var volume = retainedRevision.Volumes.Single();
         var volumeName = ApplicationDeploymentValidation.VolumeName(retention.Id, volume.Name);
         controlled.Volume = new(volumeName, "local", "/private",
             ApplicationDeploymentValidation.Labels(retention.Id, retention.Name, retainedRevision.Id, retainedRevision.Number, null,
                 ApplicationDeploymentValidation.RoleVolume)
                 .Select(label => label.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]), []);
-        var uninstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Delete, DeleteConfirmed: true);
+        var reviewed = catalog.Find(retention.Id)!;
+        var operationCount = operations.Read().Length;
+        async Task RefuseDeleteAsync(object body, int status)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Delete, ApplicationDeploymentApiRoutes.Application(retention.Id))
+            {
+                Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default)
+            };
+            message.Headers.Add("Idempotency-Key", "refused-delete");
+            using var response = await http.SendAsync(message);
+            Check((int)response.StatusCode == status && operations.Read().Length == operationCount &&
+                catalog.Find(retention.Id) == reviewed, $"Delete must fail before acceptance ({status}, got {response.StatusCode}).");
+        }
+        await RefuseDeleteAsync(new { confirmed = true, deleteVolumes = false }, 400);
+        await RefuseDeleteAsync(new DeleteApplicationRequest(default, true), 400);
+        await RefuseDeleteAsync(new DeleteApplicationRequest(reviewed.UpdatedAt, false), 400);
+        await RefuseDeleteAsync(new DeleteApplicationRequest(reviewed.UpdatedAt.AddTicks(-1), true), 409);
+        await RefuseDeleteAsync(new DeleteApplicationRequest(reviewed.UpdatedAt.AddTicks(-1), true, true), 409);
+        Console.WriteLine("PASS HTTP deletion rejects old bodies, missing confirmation and one-tick drift before queuing or purging.");
+        var uninstall = new DeploymentRequest(retention.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: reviewed.UpdatedAt, DeleteConfirmed: true);
         Expect(() => coordinator.Start(uninstall with { DeleteVolumes = true }, "catalog-test", "no-purge"), ApplicationDeploymentProblemCodes.NotSupported);
         var removed = coordinator.Start(uninstall, "catalog-test", "retention-uninstall");
         deadline = DateTimeOffset.UtcNow.AddSeconds(10);
@@ -340,6 +360,74 @@ internal static class CatalogUpdateChecks
             manager, root);
         await coordinator.StopAsync(default); await host.StopAsync(); await docker.StopAsync(default);
         Console.WriteLine("Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.");
+    }
+
+    private static async Task VerifyOrdinaryDeletionAsync(HttpClient http, ApplicationDeploymentManager manager,
+        ApplicationDeploymentCatalogStore catalog, ApplicationDeploymentCoordinator coordinator,
+        ApplicationDeploymentOperationStore operations, CatalogUpdateEngine engine, CatalogComposeInventory inventory)
+    {
+        var draft = await manager.CreateAsync(new("delete-review", ApplicationSourceKind.Image,
+            ApplicationWorkloadKind.Worker, ApplicationReadinessLevel.Process, HealthCheckPath: null), "catalog-test", default);
+        var route = ApplicationDeploymentApiRoutes.Application(draft.Id);
+        using var editor = new HttpClient { BaseAddress = http.BaseAddress };
+        editor.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        editor.DefaultRequestHeaders.Add("Idempotency-Key", "edit-before-delete");
+        using var edit = await editor.PutAsJsonAsync(route, new UpdateApplicationRequest("changed-draft",
+            draft.WorkloadKind, draft.ReadinessLevel, draft.UpdatedAt, draft.HealthCheckPath,
+            Volumes: [new("data", "/data")]), RelaxKonOsJsonOptions.Default);
+        edit.EnsureSuccessStatusCode();
+        var changed = (await edit.Content.ReadFromJsonAsync<ApplicationDto>(RelaxKonOsJsonOptions.Default))!;
+        var count = operations.Read().Length;
+        async Task<Guid?> DeleteAsync(DeleteApplicationRequest request, HttpStatusCode expected)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Delete, route)
+            {
+                Content = JsonContent.Create(request, options: RelaxKonOsJsonOptions.Default)
+            };
+            message.Headers.Add("Idempotency-Key", "reviewed-ordinary-delete");
+            using var result = await http.SendAsync(message);
+            Check(result.StatusCode == expected, $"Ordinary delete expected {expected}, got {result.StatusCode}.");
+            return expected == HttpStatusCode.Accepted
+                ? (await result.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default))!.OperationId : null;
+        }
+        await DeleteAsync(new(draft.UpdatedAt, true), HttpStatusCode.Conflict);
+        await DeleteAsync(new(changed.UpdatedAt, false), HttpStatusCode.BadRequest);
+        Check(catalog.Find(draft.Id)?.Name == "changed-draft" && operations.Read().Length == count,
+            "A stale or unconfirmed ordinary deletion must leave the edited definition and queue intact.");
+        var name = ApplicationDeploymentValidation.VolumeName(draft.Id, "data");
+        engine.Volume = new(name, "local", "/fixture/data",
+            ApplicationDeploymentValidation.Labels(draft.Id, changed.Name, Guid.NewGuid(), 1, Guid.NewGuid(),
+                ApplicationDeploymentValidation.RoleVolume).Select(x => x.Split('=', 2)).ToDictionary(x => x[0], x => x[1]), []);
+        using (var reader = await inventory.OpenAsync(default))
+        {
+            var bindings = await reader.CapturePurgeAsync(draft.Id, ["data"], default);
+            var original = engine.ComposeCreated;
+            engine.ComposeCreated = "2026-04-02T00:00:00Z";
+            try
+            {
+                await reader.PurgeAsync(draft.Id, bindings, default);
+                throw new InvalidOperationException("Same-name volume replacement was removed.");
+            }
+            catch (DockerReadException) { }
+            finally { engine.ComposeCreated = original; }
+            Check(engine.Volume != null && engine.ComposeCommands.Count == 0, "Volume drift reached the Docker DELETE endpoint.");
+        }
+        var current = new DeleteApplicationRequest(changed.UpdatedAt, true, DeleteVolumes: true);
+        var id = (await DeleteAsync(current, HttpStatusCode.Accepted))!.Value;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (coordinator.Get(id)?.State is DeploymentOperationState.Queued or DeploymentOperationState.Running)
+            await Task.Delay(10, deadline.Token);
+        Check(coordinator.Get(id)?.State == DeploymentOperationState.Succeeded && catalog.Find(draft.Id) == null &&
+            await DeleteAsync(current, HttpStatusCode.Accepted) == id && operations.Read().Length == count + 1,
+            "A removed application must replay only its original reviewed delete receipt.");
+        await DeleteAsync(current with { ExpectedUpdatedAt = draft.UpdatedAt }, HttpStatusCode.Conflict);
+        await DeleteAsync(current with { DeleteVolumes = false }, HttpStatusCode.Conflict);
+        Check(engine.Volume == null && engine.ComposeCommands.SequenceEqual(["volume " + name]) &&
+            !engine.Calls.Contains(nameof(IDockerEngineService.DeleteVolumeAsync)),
+            "Ordinary purge must issue one verified Engine request, never a name-only CLI deletion.");
+        engine.ComposeCommands.Clear();
+        Console.WriteLine("PASS same-name volume replacement withheld, original removed once with verified Engine readback.");
+        Console.WriteLine("PASS independent HTTP edit invalidates ordinary delete, fresh delete succeeds once, exact replay survives removal.");
     }
 
     private static void VerifyComposeCapability()
@@ -529,7 +617,7 @@ internal static class CatalogUpdateChecks
             "Reconciliation must restore the original activation without another project or secret version.");
         Console.WriteLine($"Managed catalog install activated and recovered original app {original.Operation.OperationId} and Compose {original.Compose!.ReceiptId}.");
 
-        var delete = new DeploymentRequest(application.Id, DeploymentOperationKind.Delete, DeleteConfirmed: true);
+        var delete = new DeploymentRequest(application.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: catalog.Find(application.Id)!.UpdatedAt, DeleteConfirmed: true);
         Expect(() => coordinator.Start(delete with { DeleteConfirmed = false }, "catalog-test", "no-confirmation"),
             ApplicationDeploymentProblemCodes.ConfirmationRequired);
         Expect(() => coordinator.Start(delete with { DeleteVolumes = true }, "catalog-test", "no-volume-purge"),
@@ -606,6 +694,9 @@ internal static class CatalogUpdateChecks
 
         var scope = new RelaxKonOS.Server.Stateless.BusinessRemovalScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         compose.Observed = [];
+        Expect(() => coordinator.Start(delete, "catalog-test", "stale-compose-retain"),
+            ApplicationDeploymentProblemCodes.DefinitionConflict);
+        delete = delete with { ExpectedUpdatedAt = catalog.Find(application.Id)!.UpdatedAt };
         var final = await RunDelete("compose-retain-again");
         Check(final.Operation.State == DeploymentOperationState.Succeeded, "New activation must support a second retention.");
         var review = await manager.ReviewRemovalAsync(application.Id, scope, default);
@@ -883,7 +974,7 @@ internal static class CatalogUpdateChecks
         fixture.Volume = fixture.Volume with { UsedBy = ["external"] };
         try
         {
-            await runtime.RemoveVolumeAsync(owner, "data", default);
+            await runtime.CheckVolumeRemovalAsync(owner, "data", null, default);
             throw new Exception("A new external reference after preflight must block volume removal.");
         }
         catch (ApplicationDeploymentException error)

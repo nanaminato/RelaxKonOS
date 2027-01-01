@@ -106,7 +106,7 @@ internal static class DeploymentRemovalChecks
         Check(secrets.Materialize(app.Id, revision.Id, revision.Configuration) == directory && File.ReadAllText(input) == value);
         Console.WriteLine("Deployment revision mount cleanup refused unexpected entries and drift, preserved siblings, and rematerialized encrypted inputs.");
         File.WriteAllText(unknown, value);
-        var request = new DeploymentRequest(app.Id, DeploymentOperationKind.Delete, DeleteConfirmed: true);
+        var request = new DeploymentRequest(app.Id, DeploymentOperationKind.Delete, ExpectedUpdatedAt: app.UpdatedAt, DeleteConfirmed: true);
         var digest = ApplicationDeploymentService.Fingerprint(request);
         var op = operations.Create(app.Id, app.Name, request.Kind, "actor", "delete-key", digest, ApplicationDeploymentService.Resources(app.Id), out _).Operation;
         void Delete() => secrets.RemoveApplication(app, op.OperationId, digest);
@@ -163,6 +163,7 @@ internal static class DeploymentRemovalChecks
             Check(replay.OperationId == op.OperationId && replay.State ==
                 (valid ? DeploymentOperationState.Succeeded : DeploymentOperationState.Running));
             Check((reopened.PendingDeletion(op.OperationId) is null) == valid && history.Read().Length == 1);
+            Reject(() => coordinator.Start(request with { ExpectedUpdatedAt = app.UpdatedAt.AddTicks(1) }, "actor", "delete-key"));
             Reject(() => coordinator.Start(request with { DeleteVolumes = true }, "actor", "delete-key"));
             Reject(() => coordinator.Start(request, "other-actor", "delete-key"));
             Reject(() => coordinator.Start(request, "actor", "new-key"));

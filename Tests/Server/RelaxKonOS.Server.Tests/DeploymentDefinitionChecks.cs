@@ -172,9 +172,13 @@ internal static class DeploymentDefinitionChecks
         builder.Services.AddSingleton<ApplicationDeploymentCoordinator>();
         builder.Services.AddSingleton<ApplicationDeploymentStagingStore>();
         builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException("File operations are outside this test."));
+        var logChecks = new DeploymentLogChecks();
+        logChecks.ConfigureRoutes(builder.Services);
         DefinitionBackupRemovalChecks.Configure(builder);
         await using var app = builder.Build();
         app.UseAuthentication();
+        logChecks.Attach(app);
+        app.MapLogsTimelineEndpoints();
         DefinitionBackupRemovalChecks.Map(app);
         app.UseAuthorization(); app.MapApplicationDeploymentEndpoints(); await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
@@ -404,6 +408,7 @@ internal static class DeploymentDefinitionChecks
         state.Remove("receipts");
         RejectCorruptCatalog();
         Console.WriteLine("PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.");
+        await logChecks.VerifyAsync(http.BaseAddress, catalog, created.Id);
         await app.StopAsync();
         Console.WriteLine("BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.");
     }

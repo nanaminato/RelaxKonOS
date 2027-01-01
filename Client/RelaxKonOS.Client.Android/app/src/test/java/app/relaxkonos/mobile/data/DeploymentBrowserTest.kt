@@ -19,7 +19,8 @@ class DeploymentBrowserTest {
     private val capabilities = setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS, ServerCapabilities.DOCKER)
     private val runtime = DeploymentRuntime(true, "", "28", "linux", "amd64")
     private val app = DeploymentApplication("id-1", "first", "image", "web", "running", "unknown", "http",
-        null, null, 80, null, "127.0.0.1", null, null, null, null, null, "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z")
+        null, null, 80, null, "127.0.0.1", null, null, null, null, null, "/", DeploymentLimits(null, null, null), emptyList(), emptyList(), "2026-10-01T00:00:00Z",
+        currentRevisionId = "34561902-8b7b-4305-966a-458a0ef79881", containerId = "a".repeat(64))
 
     private suspend fun signIn(user: String = "nana", caps: Set<String> = capabilities, url: String = "https://server.local") {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(userName = user, capabilities = caps)) }
@@ -172,7 +173,7 @@ class DeploymentBrowserTest {
         val requestedTails = mutableListOf<Int>()
         gateway.onDeploymentLogs = { _, _, _, tail ->
             requestedTails += tail
-            ApiResult.Success(DeploymentLog((1..tail).map { "line-$it" }, truncated = tail < 1_000))
+            ApiResult.Success(DeploymentLog(app.id, "34561902-8b7b-4305-966a-458a0ef79881", "a".repeat(64), (1..tail).map { "line-$it" }, truncated = tail < 1_000))
         }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
@@ -190,6 +191,19 @@ class DeploymentBrowserTest {
         assertEquals(100, browser.state.value.loadedLogTail)
     }
 
+    @Test fun `mismatched log identity never reaches the selected deployment`() = runTest {
+        signIn(); reads()
+        val browser = DeploymentBrowser(repository, session, backgroundScope)
+        runCurrent(); browser.select(app.id); runCurrent()
+        val original = DeploymentLog(app.id, app.currentRevisionId, app.containerId, listOf("private"), false)
+        for (receipt in listOf(original.copy(applicationId = "wrong"), original.copy(revisionId = "wrong"),
+            original.copy(containerId = "b".repeat(64)), original.copy(lines = List(21) { "overflow" }))) {
+            gateway.onDeploymentLogs = { _, _, _, _ -> ApiResult.Success(receipt) }
+            browser.loadLogs(); runCurrent()
+            assertEquals(ApiResult.Transport(null), browser.state.value.logs)
+        }
+    }
+
     @Test fun `busy log read cannot be cancelled and resent by duplicate entry`() = runTest {
         signIn(); reads()
         val gate = CompletableDeferred<ApiResult<DeploymentLog>>()
@@ -200,7 +214,7 @@ class DeploymentBrowserTest {
         browser.loadLogs(100); runCurrent()
         browser.loadLogs(20); runCurrent()
         assertEquals(listOf(100), tails)
-        gate.complete(ApiResult.Success(DeploymentLog(listOf("review log"), false))); runCurrent()
+        gate.complete(ApiResult.Success(DeploymentLog(app.id, "34561902-8b7b-4305-966a-458a0ef79881", "a".repeat(64), listOf("review log"), false))); runCurrent()
         assertEquals(100, browser.state.value.loadedLogTail)
     }
 
@@ -221,9 +235,9 @@ class DeploymentBrowserTest {
         gateway.onDeploymentLogs = { _, _, _, tail ->
             tails.add(tail)
             when (tails.size) {
-                1 -> ApiResult.Success(DeploymentLog(listOf("old line"), true))
+                1 -> ApiResult.Success(DeploymentLog(app.id, "34561902-8b7b-4305-966a-458a0ef79881", "a".repeat(64), listOf("old line"), true))
                 2 -> ApiResult.Transport(null)
-                else -> ApiResult.Success(DeploymentLog(listOf("new line"), false))
+                else -> ApiResult.Success(DeploymentLog(app.id, "34561902-8b7b-4305-966a-458a0ef79881", "a".repeat(64), listOf("new line"), false))
             }
         }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
@@ -240,7 +254,7 @@ class DeploymentBrowserTest {
         val gate = CompletableDeferred<Unit>()
         gateway.onDeploymentLogs = { _, _, _, _ ->
             withContext(NonCancellable) { gate.await() }
-            ApiResult.Success(DeploymentLog(listOf("old app line"), false))
+            ApiResult.Success(DeploymentLog(app.id, "34561902-8b7b-4305-966a-458a0ef79881", "a".repeat(64), listOf("old app line"), false))
         }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
@@ -256,7 +270,7 @@ class DeploymentBrowserTest {
         val gate = CompletableDeferred<Unit>()
         gateway.onDeploymentLogs = { _, _, _, _ ->
             withContext(NonCancellable) { gate.await() }
-            ApiResult.Success(DeploymentLog(listOf("old account line"), false))
+            ApiResult.Success(DeploymentLog(app.id, "34561902-8b7b-4305-966a-458a0ef79881", "a".repeat(64), listOf("old account line"), false))
         }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
@@ -351,12 +365,12 @@ class DeploymentBrowserTest {
         var otherSends = 0
         gateway.onRollbackDeployment = { _, _, _, _, _ -> receipt.await() }
         gateway.onDeploymentLifecycle = { _, _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
-        gateway.onDeleteDeployment = { _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
+        gateway.onDeleteDeployment = { _, _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
         gateway.onCancelDeploymentOperation = { _, _, _, _ -> otherSends++; ApiResult.Transport(null) }
         val browser = DeploymentBrowser(repository, session, backgroundScope)
         runCurrent(); browser.select(app.id); runCurrent()
         browser.rollback(older); runCurrent()
-        browser.lifecycle(DeploymentLifecycleAction.Restart); browser.delete(); browser.cancel(operation); runCurrent()
+        browser.lifecycle(DeploymentLifecycleAction.Restart); browser.delete(app); browser.cancel(operation); runCurrent()
         assertTrue(browser.state.value.submitting)
         receipt.complete(ApiResult.Transport(null)); runCurrent()
         assertEquals(0, otherSends)
@@ -378,11 +392,24 @@ class DeploymentBrowserTest {
         assertEquals(0, sends)
     }
 
+    @Test fun `delete never adopts a newer definition after confirmation`() = runTest {
+        signIn(); reads()
+        val sent = mutableListOf<String>()
+        gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Success(DeploymentSnapshot(app, emptyList(), emptyList(), null)) }
+        gateway.onDeleteDeployment = { _, _, _, stamp, _ -> sent.add(stamp); ApiResult.Problem(409, "changed", null) }
+        val browser = DeploymentBrowser(repository, session, backgroundScope)
+        runCurrent(); browser.select(app.id); runCurrent()
+        browser.delete(app.copy(updatedAt = "2026-09-30T23:59:59.9999999Z")); runCurrent()
+        assertTrue(sent.isEmpty())
+        browser.delete(app); runCurrent()
+        assertEquals(listOf(app.updatedAt), sent)
+    }
+
     @Test fun `restored controls remain reachable when application is absent and refresh cannot clear them`() = runTest {
         signIn(); reads()
         val owner = session.state.value as SessionState.Active
         val journal = DeploymentControlJournal(MemoryDeploymentControlStorage())
-        val pending = PendingDeploymentControl(owner.serviceId, owner.userName, "removed-app", DeploymentControlKind.Delete, "", "original-key")
+        val pending = PendingDeploymentControl(owner.serviceId, owner.userName, "removed-app", DeploymentControlKind.Delete, "2026-10-01T00:00:00.1234567Z", "original-key")
         journal.begin(pending)
         gateway.onDeploymentApplications = { _, _ -> ApiResult.Success(emptyList()) }
         gateway.onDeploymentSnapshot = { _, _, _ -> ApiResult.Problem(404, "missing", null) }

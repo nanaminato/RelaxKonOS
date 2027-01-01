@@ -764,10 +764,13 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
     val ownerKey = DeploymentOwnerKey(state.owner)
     var actionToConfirm by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentLifecycleAction?>(null) }
     var rollbackRevision by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentRevision?>(null) }
-    var deleteConfirmation by remember(ownerKey, state.selectedId) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateAsState()
     val resumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val currentApplication = (state.detail as? ApiResult.Success)?.value?.application
+    var deleteConfirmation by remember(ownerKey, state.selectedId, resumed, currentApplication) {
+        mutableStateOf<DeploymentApplication?>(null)
+    }
     var reinstallConfirmation by remember(ownerKey, state.selectedId, resumed) { mutableStateOf<Pair<String, String>?>(null) }
     var updateTemplate by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentApplication?>(null) }
     var newRevision by remember(ownerKey, state.selectedId) { mutableStateOf<DeploymentSnapshot?>(null) }
@@ -847,7 +850,7 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
                                                             && state.pendingRemoval == null && section == "overview")
                                                 }
                                             }
-                                            if (!retained) TextButton(onClick = { deleteConfirmation = true }, enabled = !state.submitting && !state.controlBlocked) {
+                                            if (!retained) TextButton(onClick = { deleteConfirmation = app }, enabled = resumed && !state.submitting && !state.controlBlocked && snapshot.activeOperation == null) {
                                                 Text(stringResource(R.string.deployment_delete), color = MaterialTheme.colorScheme.error)
                                             }
                                             if (!retained && app.catalogTemplateId != null && app.currentRevisionNumber != null) TextButton(onClick = { updateTemplate = app }, enabled = !state.submitting && !state.controlBlocked && snapshot.activeOperation == null && state.catalog is ApiResult.Success) {
@@ -957,17 +960,17 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
             dismissButton = { TextButton(onClick = { reinstallConfirmation = null }) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
-    if (deleteConfirmation) {
+    deleteConfirmation?.let { reviewed ->
         AlertDialog(
-            onDismissRequest = { if (!state.submitting) deleteConfirmation = false },
+            onDismissRequest = { if (!state.submitting) deleteConfirmation = null },
             title = { Text(stringResource(R.string.deployments_delete_title)) },
             text = { Text(stringResource(R.string.deployments_delete_note)) },
             confirmButton = {
-                TextButton(onClick = { browser.delete(); deleteConfirmation = false }, enabled = !state.submitting && !state.controlBlocked) {
+                TextButton(onClick = { browser.delete(reviewed); deleteConfirmation = null }, enabled = !state.submitting && !state.controlBlocked) {
                     Text(stringResource(R.string.deployment_delete))
                 }
             },
-            dismissButton = { TextButton(onClick = { deleteConfirmation = false }, enabled = !state.submitting) { Text(stringResource(R.string.common_cancel)) } },
+            dismissButton = { TextButton(onClick = { deleteConfirmation = null }, enabled = !state.submitting) { Text(stringResource(R.string.common_cancel)) } },
         )
     }
 }

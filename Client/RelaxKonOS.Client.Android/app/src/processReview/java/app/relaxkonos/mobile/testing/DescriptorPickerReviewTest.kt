@@ -142,7 +142,7 @@ class DescriptorPickerReviewTest {
                     "http://${review[4]}:${review[2]}", "review-${review[3]}", file)
                 return ApiResult.Success(DeploymentApplication(id, "fixture", "image", "web", "stopped", "stopped", "http",
                     1, "fixture", 8080, 9080, "127.0.0.1", "Site01", "fixture.invalid", null, null, null,
-                    "/ready", DeploymentLimits(1.0, 16777216, 512), emptyList(), emptyList(), "2026-10-01T00:00:00Z"))
+                    "/ready", DeploymentLimits(1.0, 16777216, 512), emptyList(), emptyList(), "2026-10-01T00:00:00Z", null, null))
             }
         }
         val session = AuthSession(gateway)

@@ -141,6 +141,16 @@ if (args is ["--deployment-cli-worker", var cliPhase, var cliProject])
     await DeploymentRuntimeLiveChecks.VerifyCliWritesAsync(cliPhase, cliProject);
     return;
 }
+if (args is ["--deployment-volume-live"])
+{
+    await DeploymentRuntimeLiveChecks.VerifyVolumeAsync();
+    return;
+}
+if (args is ["--deployment-mounted-live", var mountedImageId])
+{
+    await DeploymentRuntimeLiveChecks.RunAsync(mountedImageId, mounted: true);
+    return;
+}
 if (args is ["--deployment-runtime-live", var busyBoxImageId])
 {
     await DeploymentRuntimeLiveChecks.RunAsync(busyBoxImageId);

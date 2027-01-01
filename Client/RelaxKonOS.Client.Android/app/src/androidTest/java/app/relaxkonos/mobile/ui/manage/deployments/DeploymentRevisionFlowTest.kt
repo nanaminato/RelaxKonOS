@@ -27,7 +27,8 @@ class DeploymentRevisionFlowTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val baseline = DeploymentApplication("11111111-1111-1111-1111-111111111111", "review-app", "image", "web", "running", "running", "http", 1,
         "review-container", 8080, 9080, "127.0.0.1", null, null, null, null, null, "/ready", DeploymentLimits(1.0, 16777217, 512),
-        emptyList(), emptyList(), "2026-10-01T00:00:00.1234567+00:00")
+        emptyList(), emptyList(), "2026-10-01T00:00:00.1234567+00:00",
+        currentRevisionId = null, containerId = null)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var editor: DeploymentRevisionEditor
     private var reads = 0

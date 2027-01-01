@@ -144,17 +144,25 @@ class DeploymentBrowser(
         val owner = mutableState.value.owner ?: return
         val applicationId = mutableState.value.selectedId ?: return
         if (ServerCapabilities.APPLICATION_DEPLOYMENTS !in owner.capabilities) return
+        val application = (mutableState.value.detail as? ApiResult.Success)?.value?.application
+            ?.takeIf { it.id == applicationId } ?: return
         val boundedTail = tail.coerceIn(1, MAXIMUM_LOG_TAIL)
         logsJob?.cancel()
         val generation = ++logsGeneration
-        mutableState.update { it.copy(logsLoading = true) }
+        mutableState.update { it.copy(logsLoading = true, logs = it.logs?.takeUnless { result -> result is ApiResult.Success }) }
         logsJob = scope.launch {
             try {
                 val logs = try { repository.logs(owner, applicationId, boundedTail) }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { ApiResult.Transport(null) }
                 if (current(owner) && generation == logsGeneration && mutableState.value.selectedId == applicationId) {
-                    mutableState.update { it.copy(logs = logs, loadedLogTail = boundedTail) }
+                    mutableState.update {
+                        val current = (it.detail as? ApiResult.Success)?.value?.application
+                        val checked = if (logs is ApiResult.Success && (current == null ||
+                            !logs.value.matches(application, boundedTail) || !logs.value.matches(current, boundedTail)))
+                            ApiResult.Transport(null) else logs
+                        it.copy(logs = checked, loadedLogTail = boundedTail)
+                    }
                 }
             } finally {
                 if (current(owner) && generation == logsGeneration && mutableState.value.selectedId == applicationId) {
@@ -500,17 +508,20 @@ class DeploymentBrowser(
         }
     }
 
-    fun delete() {
-        if (mutableState.value.submitting || mutableState.value.controlBlocked) return
-        val owner = mutableState.value.owner ?: return
-        val applicationId = mutableState.value.selectedId ?: return
+    fun delete(reviewed: DeploymentApplication) {
+        val state = mutableState.value
+        if (state.submitting || state.controlBlocked) return
+        val owner = state.owner ?: return
+        val snapshot = (state.detail as? ApiResult.Success)?.value ?: return
+        if (snapshot.application != reviewed || reviewed.id != state.selectedId || snapshot.activeOperation != null) return
+        val applicationId = reviewed.id
         if (ServerCapabilities.APPLICATION_DEPLOYMENTS !in owner.capabilities) return
         listJob?.cancel()
         val generation = ++listGeneration
         beginControl()
         listJob = scope.launch {
             try {
-                val result = repository.delete(owner, applicationId, UUID.randomUUID().toString())
+                val result = repository.delete(owner, applicationId, reviewed.updatedAt, UUID.randomUUID().toString())
                 if (current(owner)) syncControlPending(owner)
                 if (current(owner) && generation == listGeneration) {
                     mutableState.update { it.copy(submitting = false, submission = result, selectedId = if (result is ApiResult.Success) null else it.selectedId) }
@@ -597,7 +608,11 @@ class DeploymentBrowser(
                 val snapshot = repository.snapshot(owner, operation.applicationId)
                 if (!current(owner) || generation != detailGeneration || mutableState.value.selectedId != operation.applicationId) break
                 if (snapshot is ApiResult.Success) {
-                    mutableState.update { it.copy(detail = snapshot, detailCheckedAtMillis = System.currentTimeMillis()) }
+                    mutableState.update {
+                        val stale = (it.logs as? ApiResult.Success)?.value?.matches(snapshot.value.application, MAXIMUM_LOG_TAIL) == false
+                        it.copy(detail = snapshot, detailCheckedAtMillis = System.currentTimeMillis(),
+                            logs = if (stale) null else it.logs, loadedLogTail = if (stale) null else it.loadedLogTail)
+                    }
                     val currentOperation = snapshot.value.activeOperation?.takeIf { it.operationId == operation.operationId }
                         ?: snapshot.value.operations.firstOrNull { it.operationId == operation.operationId }
                     if (currentOperation == null || currentOperation.state !in ACTIVE_OPERATION_STATES) break

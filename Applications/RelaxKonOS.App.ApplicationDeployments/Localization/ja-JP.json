@@ -212,6 +212,7 @@
     "application_deployments.status.endpoint_unavailable": "このサーバーはアプリケーション配置 API を提供していません。",
     "application_deployments.status.no_permission": "このアカウントには配置済みアプリケーションを参照する権限がありません。",
     "application_deployments.status.cancel_requested": "キャンセルを要求しました。",
+    "application_deployments.error.log_identity": "ログが現在のデプロイと一致しません。アプリを更新して再試行してください。",
     "application_deployments.status.logs_loaded": "{0} 行のログを読み込みました。",
     "application_deployments.status.address_copied": "アクセス先をコピーしました。",
     "application_deployments.queuing": "配置をキューに追加しています…",

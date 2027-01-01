@@ -45,10 +45,10 @@ class DeploymentControlRepositoryTest {
     @Test fun `lost rollback receipt blocks a fresh key and a different control`() = runTest {
         val owner = owner(); var sends = 0
         gateway.onRollbackDeployment = { _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
-        gateway.onDeleteDeployment = { _, _, _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onDeleteDeployment = { _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
         repository.rollback(owner, "review-app", "review-revision", "original-key")
         repository.rollback(owner, "review-app", "review-revision", "fresh-key")
-        repository.delete(owner, "review-app", "delete-key")
+        repository.delete(owner, "review-app", "2026-10-01T00:00:00.1234567Z", "delete-key")
         assertEquals(1, sends)
     }
     @Test fun `unexpected dispatched exception returns safe failure`() = runTest {
@@ -72,14 +72,28 @@ class DeploymentControlRepositoryTest {
         assertEquals(listOf("original-key", "original-key"), keys)
         assertNull(restored.pendingControl(owner, "review-app"))
     }
+    @Test fun `delete retry after recreation preserves original reviewed ticks and key`() = runTest {
+        val owner = owner()
+        val storage = MemoryDeploymentControlStorage()
+        val sent = mutableListOf<Pair<String, String>>()
+        gateway.onDeleteDeployment = { _, _, _, stamp, key ->
+            sent.add(stamp to key)
+            ApiResult.Transport(null)
+        }
+        fun reopen() = DeploymentRepository(gateway, session, controlJournal = DeploymentControlJournal(storage))
+        val reviewed = "2026-10-01T00:00:00.1234567+00:00"
+        reopen().delete(owner, "review-app", reviewed, "original")
+        reopen().retryControl(owner, "review-app")
+        assertEquals(List(2) { reviewed to "original" }, sent)
+    }
     @Test fun `definitive initial rejection clears key but retry rejection does not erase unknown`() = runTest {
         val owner = owner()
-        gateway.onDeleteDeployment = { _, _, _, _ -> ApiResult.Problem(403, "denied", null) }
-        repository.delete(owner, "review-app", "rejected-key")
+        gateway.onDeleteDeployment = { _, _, _, _, _ -> ApiResult.Problem(403, "denied", null) }
+        repository.delete(owner, "review-app", "2026-10-01T00:00:00.1234567Z", "rejected-key")
         assertNull(repository.pendingControl(owner, "review-app"))
-        gateway.onDeleteDeployment = { _, _, _, _ -> ApiResult.Transport(null) }
-        repository.delete(owner, "review-app", "unknown-key")
-        gateway.onDeleteDeployment = { _, _, _, _ -> ApiResult.Problem(404, "missing", null) }
+        gateway.onDeleteDeployment = { _, _, _, _, _ -> ApiResult.Transport(null) }
+        repository.delete(owner, "review-app", "2026-10-01T00:00:00.1234567Z", "unknown-key")
+        gateway.onDeleteDeployment = { _, _, _, _, _ -> ApiResult.Problem(404, "missing", null) }
         repository.retryControl(owner, "review-app")
         assertEquals("unknown-key", repository.pendingControl(owner, "review-app")?.key)
     }
@@ -91,14 +105,14 @@ class DeploymentControlRepositoryTest {
     }
     @Test fun `storage failure prevents sending and corrupt records are not replaced`() = runTest {
         val owner = owner(); var sends = 0
-        gateway.onDeleteDeployment = { _, _, _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onDeleteDeployment = { _, _, _, _, _ -> sends++; ApiResult.Transport(null) }
         for (corrupt in listOf(false, true)) {
             val storage = object : DeploymentControlStorage {
                 override fun read(): ByteArray? = if (corrupt) "corrupt".toByteArray() else null
                 override fun write(bytes: ByteArray) { error("storage unavailable") }
             }
             val guarded = DeploymentRepository(gateway, session, controlJournal = DeploymentControlJournal(storage))
-            assertEquals(ApiResult.Transport(null), guarded.delete(owner, "review-app", "new-key"))
+            assertEquals(ApiResult.Transport(null), guarded.delete(owner, "review-app", "2026-10-01T00:00:00.1234567Z", "new-key"))
         }
         assertEquals(0, sends)
     }
@@ -106,8 +120,8 @@ class DeploymentControlRepositoryTest {
     @Test fun `cancelled dispatched request retains durable reference`() = runTest {
         val owner = owner(); val storage = MemoryDeploymentControlStorage()
         val guarded = DeploymentRepository(gateway, session, controlJournal = DeploymentControlJournal(storage))
-        gateway.onDeleteDeployment = { _, _, _, _ -> awaitCancellation() }
-        val job = launch { guarded.delete(owner, "review-app", "original-key") }
+        gateway.onDeleteDeployment = { _, _, _, _, _ -> awaitCancellation() }
+        val job = launch { guarded.delete(owner, "review-app", "2026-10-01T00:00:00.1234567Z", "original-key") }
         runCurrent(); job.cancelAndJoin()
         assertEquals("original-key", DeploymentControlJournal(storage).pending(owner, "review-app")?.key)
     }

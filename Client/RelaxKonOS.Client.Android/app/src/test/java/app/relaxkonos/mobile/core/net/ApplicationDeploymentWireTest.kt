@@ -9,7 +9,7 @@ class ApplicationDeploymentWireTest {
         "id":"d3708cc7-3e7e-42ad-b498-11466a48af23", "name":"website",
         "sourceKind":"image", "workloadKind":"web", "desiredState":"running",
         "actualState":"unknown", "readinessLevel":"http", "containerPort":8080,
-        "hostPort":null, "bindAddress":"127.0.0.1", "currentRevisionNumber":null,
+        "hostPort":null, "bindAddress":"127.0.0.1", "currentRevisionId":null,"containerId":null,"currentRevisionNumber":null,
         "containerName":null, "domain":null, "driftProblemCode":null,
         "catalogTemplateId":"personal-site", "catalogTemplateVersion":"1.0.0",
         "siteId":null, "healthCheckPath":"/health", "limits":{"cpuCores":1.5,"memoryBytes":16777217,"pidsLimit":512},
@@ -163,9 +163,16 @@ class ApplicationDeploymentWireTest {
     }
 
     @Test fun `logs retain only bounded server output`() {
-        val logs = ApplicationDeploymentWire.logs("""{"lines":["first","second"],"truncated":true}""")
+        val logs = ApplicationDeploymentWire.logs("""{"applicationId":"d3708cc7-3e7e-42ad-b498-11466a48af23","revisionId":"34561902-8b7b-4305-966a-458a0ef79881","containerId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","lines":["first","second"],"truncated":true}""")
         assertEquals(listOf("first", "second"), logs.lines)
         assertTrue(logs.truncated)
-        assertThrows(Exception::class.java) { ApplicationDeploymentWire.logs("""{"lines":[]}""") }
+        assertThrows(Exception::class.java) { ApplicationDeploymentWire.logs("""{"lines":[],"truncated":false}""") }
+        val valid = """{"applicationId":"d3708cc7-3e7e-42ad-b498-11466a48af23","revisionId":"34561902-8b7b-4305-966a-458a0ef79881","containerId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","lines":["one"],"truncated":false}"""
+        for (bad in listOf(JSONObject(valid).put("containerId", "short"),
+            JSONObject(valid).put("revisionId", JSONObject.NULL), JSONObject(valid).put("applicationId", "wrong"),
+            JSONObject(valid).put("lines", org.json.JSONArray().put("x".repeat(513))),
+            JSONObject(valid).put("lines", org.json.JSONArray().put(2)))) {
+            assertThrows(Exception::class.java) { ApplicationDeploymentWire.logs(bad.toString()) }
+        }
     }
 }

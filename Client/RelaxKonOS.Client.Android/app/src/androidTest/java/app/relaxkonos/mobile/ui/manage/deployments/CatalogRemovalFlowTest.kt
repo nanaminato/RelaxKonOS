@@ -29,7 +29,8 @@ class CatalogRemovalFlowTest {
         val application = context.applicationContext as RelaxKonApplication
         val app = DeploymentApplication("app-id", "retained-site", "image", "web", "retained", "stopped", "http",
             1, null, 80, null, "127.0.0.1", null, null, null, "site", "1.0", "/", DeploymentLimits(null, null, null),
-            emptyList(), emptyList(), "2026-10-01T00:00:00Z")
+            emptyList(), emptyList(), "2026-10-01T00:00:00Z",
+            currentRevisionId = null, containerId = null)
         val revision = DeploymentRevision("rev", 1, "site", true, "site", "1.0")
         var reviews = 0
         var writes = 0
@@ -77,7 +78,8 @@ class CatalogRemovalFlowTest {
             rule.onNodeWithText("hidden-proof", substring = true, useUnmergedTree = true).assertDoesNotExist()
         }
         open()
-        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        // ON_PAUSE must revoke approval even if the activity stays visible.
+        rule.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         rule.onNodeWithText(app.name, substring = true).assertDoesNotExist()
         assertEquals(0, writes)

@@ -73,7 +73,6 @@ internal sealed class ApplicationDeploymentRuntime(
 
     /// <summary>Finds a container by its deterministic name and proves it belongs to this application
     /// before handing it to a mutating workflow. A matching name alone is never ownership.</summary>
-    // Docker ps may abbreviate IDs. Only inspect can supply the immutable ID for a command.
     public async Task<DockerContainerDto?> FindOwnedContainerAsync(Guid applicationId, string name,
         CancellationToken cancellationToken, Guid? operationId = null, Guid? revisionId = null)
     {
@@ -391,14 +390,6 @@ internal sealed class ApplicationDeploymentRuntime(
 
     public async Task<DockerOperationResult> RenameAsync(string containerId, string newName, CancellationToken cancellationToken)
         => await engine.UpdateContainerAsync(containerId, new DockerContainerUpdateRequest(newName), cancellationToken);
-
-    internal async Task RemoveVolumeAsync(Guid applicationId, string volumeName, CancellationToken cancellationToken)
-    {
-        if (!await CheckVolumeRemovalAsync(applicationId, volumeName, null, cancellationToken)) return;
-        var result = await engine.DeleteVolumeAsync(ApplicationDeploymentValidation.VolumeName(applicationId, volumeName),
-            confirmed: true, cancellationToken);
-        if (!result.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.VolumeRemoveFailed);
-    }
 
     public async Task<DockerContainerLogsDto?> LogsAsync(string containerId, int tail, CancellationToken cancellationToken)
     {

@@ -688,11 +688,15 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 订阅移除需独立验收。在代理管理权限下核对停用订阅和失联订阅，确认两个 ID 与档案状态，拒绝当前激活项、已授权定时刷新项及变更后的旧计划。退到后台、刷新、切换连接后旧确认均不得发出写请求。丢失响应时只查询同一计划，返回不同档案的回执不能消除未决标记。验证操作记录和持久化文件中均无证明或来源链接。复核重启后的回执和保留档案。使用 `ProxyHttpTest`、`ProxyRepositoryTest` 和 `ProxyViewModelTest` 验证路径、请求结构、精确到原始时刻的过期字段、权限、标记和交互代次。上述自动化测试不能代替设备登录与窗口交互。
 
+在独立包中运行 `DeploymentLogsFlowTest` 时，使用带应用、修订和完整容器身份的受控网关。检查加载更多期间和拒读后的旧正文清除，换容器的回执不得显示，重试保留原行数。证书删除检查使用 `CertificateCancellationFlowTest`，分别覆盖缺少删除评审时隐藏入口、暂停退出确认、读取失败撤回入口和再次登录后旧确认失效。此类界面检查不验证远端写入。
+
 订阅通过条件为一项 JUnit 正常结束且宿主输出 `PASS device subscription recovery`。核对系统选择器文件字节、重新输入来源、各一次导出和恢复、目标订阅及配置得到新标识、未激活且无更新时间、原活动配置保持不变。测试结束时删除通过字节核对的文件并关闭临时服务。该专项不覆盖生产登录、TLS、跨宿主身份迁移或真实下载。
 
 Guardian 使用 Windows 开发机，从仓库根目录执行 `dotnet build RelaxKonOS.Guardian.Agent`，然后按上述步骤使用 `-Kind guardian`。脚本启动两个独立 Agent 子进程，分别使用私有数据目录、命名管道和通信密钥，使用当前 Windows 账户的 SID 校验运行身份。仅源端预置一份已停用定义，不启动负载。目标端的恢复、列表回读走实际 HTTP 和 Agent，要求 JUnit 单项通过、宿主输出 `PASS device guardian recovery`，且恰好导出和恢复各一次，目标定义一致、开机启动关闭、没有 PID 和重启。测试会经局域网返回该账户的运行名称和测试路径。仅在可信测试网络和授权设备上执行。
 
-部署定义使用独立 Linux 测试宿主和本地缓存的 `busybox:1.37`，在该机运行 Server 测试的 `--deployment-device-review <镜像完整ID> <宿主私网IPv4> <设备私网IPv4>`。测试会创建、替换、回滚并删除临时容器，需具备 Docker 权限。工作负载端口仅监听回环。两个临时 HTTP 服务分别只允许平板向本轮应用导出和恢复各一次。
+部署定义也可在有 Docker Desktop Linux 引擎和本地 `busybox:1.37` 的 Windows 开发机运行。先按上文安装隔离测试包并构建服务端测试，再执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <本机私网IPv4> -DeploymentImageId <缓存镜像完整sha256标识>`。脚本在本机启动两个临时宿主，只在内存中转交一次性授权。确认设备单项成功、服务端回读原容器与两版修订、回滚和删除通过。对比运行前后的容器 ID，勿清理其他应用资源。
+
+远端方式使用独立 Linux 测试宿主和本地缓存的 `busybox:1.37`，在该机运行 Server 测试的 `--deployment-device-review <镜像完整ID> <宿主私网IPv4> <设备私网IPv4>`。测试会创建、替换、回滚并删除临时容器，需具备 Docker 权限。工作负载端口仅监听回环。两个临时 HTTP 服务分别只允许平板向本轮应用导出和恢复各一次。
 
 由测试控制程序私下读取 Linux 进程输出中以 `READY ` 开头的一行，通过标准输入交给独立进程 `pwsh -NoProfile -File ./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <宿主私网IPv4>`。该行含临时授权，不写入日志。只有 JUnit 单项通过且脚本正常输出 `DONE` 时，才将 `DONE` 送回 Linux 进程的标准输入。要求宿主报告 `PASS device deployment recovery` 并最终正常退出。核对原容器 ID、两份修订、活动修订、源端停止后健康响应、回滚和删除保护。该项不迁移 Docker 运行时、卷或密钥。
 

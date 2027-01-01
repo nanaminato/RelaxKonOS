@@ -32,6 +32,8 @@ data class DeploymentApplication(
     val configuration: List<DeploymentDefinitionConfig>,
     /** Full server timestamp is the optimistic definition version; never truncate its ticks. */
     val updatedAt: String,
+    val currentRevisionId: String?,
+    val containerId: String?,
 )
 
 data class DeploymentRevision(
@@ -40,7 +42,19 @@ data class DeploymentRevision(
 )
 
 /** Bounded, server-sanitized workload output. Android never receives an unbounded log stream here. */
-data class DeploymentLog(val lines: List<String>, val truncated: Boolean)
+data class DeploymentLog(
+    val applicationId: String,
+    val revisionId: String?,
+    val containerId: String?,
+    val lines: List<String>,
+    val truncated: Boolean,
+) {
+    fun matches(application: DeploymentApplication, tail: Int): Boolean =
+        applicationId == application.id && revisionId == application.currentRevisionId &&
+            lines.size <= tail && lines.all { it.length <= 512 } &&
+            if (containerId == null) lines.isEmpty() && !truncated
+            else revisionId != null && containerId == application.containerId && containerId.matches(Regex("[0-9a-f]{64}"))
+}
 data class DeploymentOperationDiagnostics(val operationId: String, val lines: List<String>, val truncated: Boolean)
 
 data class DeploymentOperation(
@@ -351,8 +365,20 @@ internal object ApplicationDeploymentWire {
     fun acceptedOperation(payload: String): DeploymentOperation = operation(JSONObject(payload))
 
     fun logs(payload: String): DeploymentLog = JSONObject(payload).let { json ->
-        val lines = json.getJSONArray("lines").let { array -> (0 until array.length()).map(array::getString) }
-        DeploymentLog(lines, json.getBoolean("truncated"))
+        val application = requireNotNull(json.nullableText("applicationId"))
+        val revision = json.nullableText("revisionId")
+        val container = json.nullableText("containerId")
+        for (id in listOfNotNull(application, revision)) {
+            val parsed = UUID.fromString(id)
+            require(parsed.toString() == id && parsed != UUID(0, 0))
+        }
+        val array = json.getJSONArray("lines")
+        require(array.length() <= 1000)
+        val lines = List(array.length()) { (array.get(it) as String).also { line -> require(line.length <= 512) } }
+        val truncated = json.get("truncated") as Boolean
+        if (container == null) require(lines.isEmpty() && !truncated)
+        else require(revision != null && container.matches(Regex("[0-9a-f]{64}")))
+        DeploymentLog(application, revision, container, lines, truncated)
     }
 
     fun operationDiagnostics(payload: String): DeploymentOperationDiagnostics = JSONObject(payload).let { json ->
@@ -370,6 +396,7 @@ internal object ApplicationDeploymentWire {
         DeploymentDefinitionWire.volumes(json.getJSONArray("volumes")),
         DeploymentDefinitionWire.configuration(json.getJSONArray("configuration")),
         json.getString("updatedAt").also { IsoInstant.requireEpochMillis(it) },
+        json.nullableText("currentRevisionId"), json.nullableText("containerId"),
     ).also { require((it.catalogTemplateId == null) == (it.catalogTemplateVersion == null)) }
 
     private fun operation(json: JSONObject) = DeploymentOperation(

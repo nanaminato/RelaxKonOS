@@ -6,6 +6,7 @@ using Microsoft.Net.Http.Headers;
 using RelaxKonOS.Protocol.ApplicationDeployments;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Residency;
@@ -31,7 +32,8 @@ public static class ApplicationDeploymentEndpoints
         var group = app.MapGroup(ApplicationDeploymentApiRoutes.Root)
             .RequireAuthorization()
             .WithTags("ApplicationDeployments")
-            .RequireHostFeature(ServerHostFeature.ApplicationDeployments);
+            .RequireHostFeature(ServerHostFeature.ApplicationDeployments)
+            .AddEndpointFilter(VerifyReadAsync);
 
         // --- Templates and application records ------------------------------------------------
         group.MapGet(ApplicationDeploymentApiRoutes.TemplatesPattern,
@@ -182,8 +184,22 @@ public static class ApplicationDeploymentEndpoints
             .RequireAuthorization(ReadPolicy);
 
         group.MapGet(ApplicationDeploymentApiRoutes.LogsPattern,
-            (Guid applicationId, int? tail, ApplicationDeploymentManager manager, CancellationToken ct) =>
-                HandleAsync(async () => Results.Ok(await manager.LogsAsync(applicationId, tail ?? 200, ct))))
+            (Guid applicationId, int? tail, HttpContext http, ApplicationDeploymentManager manager, CancellationToken ct) =>
+                HandleAsync(async () =>
+                {
+                    var scopes = http.RequestServices.GetRequiredService<ObservationScopeFactory>();
+                    var scope = await scopes.CreateAsync(http.User, ObservationPolicy.Deployment, ct);
+                    if (scope == null) return Results.Forbid();
+                    async Task RequireCurrent()
+                    {
+                        if (await scopes.CreateAsync(http.User, ObservationPolicy.Deployment, ct) != scope)
+                            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.PermissionDenied, 403);
+                    }
+                    var reader = http.RequestServices.GetRequiredService<DeploymentLogEngine>();
+                    var logs = await reader.ReadAsync(manager, applicationId, tail ?? 200, RequireCurrent, ct);
+                    await RequireCurrent();
+                    return Results.Ok(logs);
+                }))
             .RequireAuthorization(ReadPolicy);
 
         // --- Long-running operations ---------------------------------------------------------
@@ -410,7 +426,7 @@ public static class ApplicationDeploymentEndpoints
             {
                 var operation = coordinator.Start(
                     new DeploymentRequest(applicationId, DeploymentOperationKind.Delete,
-                        DeleteVolumes: request.DeleteVolumes, DeleteConfirmed: request.Confirmed),
+                        DeleteVolumes: request.DeleteVolumes, ExpectedUpdatedAt: request.ExpectedUpdatedAt, DeleteConfirmed: request.Confirmed),
                     Actor(http.User), Key(http));
                 return Accepted(operation);
             }))
@@ -508,13 +524,33 @@ public static class ApplicationDeploymentEndpoints
     private static string Actor(ClaimsPrincipal user) =>
         user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
 
+    private static readonly object DisclosedConfiguration = new();
+
+    private static async ValueTask<object?> VerifyReadAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    {
+        var http = invocation.HttpContext;
+        if (!HttpMethods.IsGet(http.Request.Method)) return await next(invocation);
+        http.Response.Headers.CacheControl = "no-store";
+        var result = await next(invocation);
+        http.RequestAborted.ThrowIfCancellationRequested();
+        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+        var requiresControl = http.Items.ContainsKey(DisclosedConfiguration) ||
+            http.GetEndpoint()?.Metadata.GetOrderedMetadata<IAuthorizeData>().Any(data => data.Policy == ManagePolicy) == true;
+        if (!(await authorization.AuthorizeAsync(http.User, http, ReadPolicy)).Succeeded ||
+            requiresControl && !(await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded)
+            return Results.Forbid();
+        return result;
+    }
+
     // Check current control after any slow Engine inspection. A stale controller token can
     // retain read access, but must not cause a secret to be unprotected.
     private static async Task<bool> CanManageAsync(HttpContext http)
     {
         http.Response.Headers.CacheControl = "no-store";
         var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
-        return (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
+        var allowed = (await authorization.AuthorizeAsync(http.User, http, ManagePolicy)).Succeeded;
+        if (allowed && HttpMethods.IsGet(http.Request.Method)) http.Items[DisclosedConfiguration] = true;
+        return allowed;
     }
 
     internal static async Task RequireControlAsync(HttpContext http)

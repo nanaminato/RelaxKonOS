@@ -1,0 +1,134 @@
+2027-01-01 +08:00 | 47f93fb36 + working tree | Windows x64 | SM-S9380 Android 16 user 0
+Only selected runner lines. No device IDs, addresses, account material or recovery documents.
+Build SHA256 (both installed base.apk digests independently matched via adb shell sha256sum)
+fb8ce83e917b6251b526912addd0a73d730c5e67e0911beb343e2a1adf4b5474  app-debug.apk
+00fc2f4fcc0042e9d2f636c4602a1a36f8498d0f2c97e5cfbdbaf7d6f6f1fc5b  app-debug-androidTest.apk
+e71af812113d5cd7a67884372b79e9f9f72a251c183cf25a40aa5bafc34582ca  RelaxKonOS.Server.Tests.dll
+c9f864982f5b4fe4559193fdfcc0e64b16d02bcbed675d56876347c8e4e6d530  RelaxKonOS.Server.dll
+a621668ef503a1b1515c994cc935382703b6e7fbc3499772dd4e6d1841a9b8eb  RelaxKonOS.Guardian.Agent.dll
+748c6861d255c8d67cecbb0f959336197b5080eb52d8a1c2f922f2a79cd6fa5e  RelaxKonOS.App.ApplicationDeployments.dll
+
+RelaxKonOS.Server.Tests.exe (one switch per run, exit 0)
+--deployment-definition-only
+PASS deployment and timeline read the owned sanitized tail without the Docker management module.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+--deployment-progress-only
+Application deployment failure diagnostics passed: step output survives the ledger, credentials are redacted before write, a long log is bounded to its tail with truncation recorded, and the reopened ledger still validates. No Docker engine and no real deployment were involved.
+PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+--logs-timeline-only
+PASS logs timeline: module stop cancels and releases the active source read
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+--docker-resources-only
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+--catalog-update-only
+Catalog checks passed, including exact predecessor and target digest, bypass refusal, retained records and original receipt fencing.
+--guardian-recovery-review <Agent.exe>
+PASS Guardian missing executable stayed visible and failed without a PID across unrelated delete and restart.
+RelaxKonOS.WindowPreviews.Tests.exe --deployments-only (exit 0)
+PASS desktop deployment log identity, denied refresh and stale same-application response.
+PASS: A refused refresh keeps the revisions and operations already on screen.
+
+Client/RelaxKonOS.Client.Android
+gradle :app:testDebugUnitTest --tests '*Deployment*' :app:compileDebugAndroidTestKotlin --offline
+JUnit XML tests failures errors skipped: 140 0 0 0
+gradle :app:assembleDebug :app:assembleDebugAndroidTest -PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true --offline
+Isolated packages app.relaxkonos.mobile.statelesscheck and .test, adb install -t --user 0 (clean test profile only).
+tools/Run-Instrumentation.ps1 -Device <serial> -IsolatedReview -Classes <class#method> -ExpectedTests 1
+Separate processes, controlled gateway. Combined run interrupted at CatalogRemovalFlowTest, retry also interrupted there, later suite interrupted in certificate refresh. Firewall and deployment tests also interrupted at AndroidX EmptyActivity before separate retries. No aggregate runner pass.
+app.relaxkonos.mobile.ui.manage.certificates.CertificateCancellationFlowTest#missingDeletionReviewWithholdsBothRemovalActions
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 1.39
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.certificates.CertificateCancellationFlowTest#pausedDeleteConfirmationIsWithdrawnAndFreshActionStillAvailable
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 1.9
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.certificates.CertificateCancellationFlowTest#failedRefreshWithdrawsOldDeleteActionAndActualRefreshRestoresIt
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 11.97
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.certificates.CertificateCancellationFlowTest#newLoginDismissesOldConfirmationAndOnlyNewConfirmationCanSubmit
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 2.401
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.deployments.BackupRecoveryFlowTest#uninstallBatchFollowsSelectionOrderAndRevokesBothOnPause
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 2.032
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.deployments.CatalogRemovalFlowTest#pauseDropsApprovalAndLostResponseOnlyQueriesOriginalReceipt
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 1.521
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentDefinitionFlowTest#saveExceptionKeepsUnknownDraftAndExplicitReloadFailuresCannotHideOrReplayIt
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 13.799
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.docker.DockerRefreshFlowTest#uninstallBatchConfirmsInOrderAndRevokesBothOnPause
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 2.859
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.firewall.FirewallCancellationFlowTest#cancelledChangeRetainsMarkerAndRefreshDoesNotReplayWrite
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 1.674
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.operations.AlertRecoveryFlowTest#dockerApiTimeoutIsDistinctFromServiceOutage
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 1.826
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.scripts.ScriptLifecycleFlowTest#editorResumeRejectsOldCallbacksAndUnknownRunKeepsOriginalDraft
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 13.274
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.websites.NginxTaskFlowTest#deletingSiteReviewsTargetAndRejectsOldRevision
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 2
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentLogsFlowTest#expandedReadFailureRetriesSameTailAndReplacesOldOutput
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 11.627
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentLogsFlowTest#changedContainerCannotReplaceTheSelectedLogTail
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 1.357
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+app.relaxkonos.mobile.ui.manage.deployments.DeploymentLogsFlowTest#repeatedPermissionFailuresRemainInlineAndCanRecoverWithoutDismissal
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 1.36
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+
+tools/Run-DeviceRecoveryReview.ps1 -Kind guardian -Device <serial> -ServerAddress <private-LAN-IP>
+app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#guardianRequiresSelectionAndStoppedReadback
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 5.643
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device guardian recovery across two isolated Agents, restored once and stopped.
+
+tools/Run-DeviceRecoveryReview.ps1 -Kind subscription -Device <serial> -ServerAddress <private-LAN-IP>
+app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#proxyRequiresFreshSourceBeforeRestore
+INSTRUMENTATION_STATUS_CODE: 0
+Time: 6.122
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device subscription recovery across separate databases and protection rings.
+Cleanup user 0: both isolated packages uninstalled successfully. Original app.relaxkonos.mobile and app.relaxkonos.mobile.test remained installed.

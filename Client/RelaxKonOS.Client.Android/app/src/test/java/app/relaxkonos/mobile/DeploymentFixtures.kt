@@ -8,4 +8,4 @@ fun deploymentFixture() = DeploymentApplication(
     DeploymentLimits(1.5, 16777217, 512), listOf(DeploymentVolume("data", "/app/data:live", true)),
     listOf(DeploymentDefinitionConfig("TEXT", " value=kept ", false, null), DeploymentDefinitionConfig("TOKEN", "saved-secret", true, 7)),
     "2026-10-01T00:00:00.1234567+00:00",
-)
+        currentRevisionId = null, containerId = null)

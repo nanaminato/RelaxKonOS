@@ -202,6 +202,8 @@ internal static class ApplicationDeploymentsWorkspaceChecks
                 RetainedActions(language);
             }
             Narrow(settings, output);
+            VerifyDeploymentLogs();
+            VerifyDeleteConfirmation();
             var switching = Model(out var host);
             var late = new TaskCompletionSource<ApplicationDeploymentSnapshotDto?>();
             host.NextSnapshot = late.Task;
@@ -1066,6 +1068,69 @@ internal static class ApplicationDeploymentsWorkspaceChecks
 
     internal static Control BusyWorkspace() => ApplicationDeploymentsWorkspace.Create(Model(out _, busy: true));
 
+    private static void VerifyDeleteConfirmation()
+    {
+        var model = Model(out var host);
+        var reviewed = model.SelectedApplication!.Model;
+        void Submit() => model.DeleteApplicationCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        model.ConfirmAsync = _ =>
+        {
+            model.SelectedApplication = model.Applications.Last();
+            return Task.FromResult(true);
+        };
+        Submit();
+        Check(host.DeleteRequests.Count == 0, "Switching applications invalidates a delete confirmation.");
+        model.SelectedApplication = model.Applications.First();
+        var changed = reviewed with { UpdatedAt = reviewed.UpdatedAt.AddTicks(1) };
+        model.ConfirmAsync = _ =>
+        {
+            host.Applications[0] = changed;
+            host.Snapshots[changed.Id] = host.Snapshots[changed.Id] with { Application = changed };
+            model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            return Task.FromResult(true);
+        };
+        Submit();
+        Check(host.DeleteRequests.Count == 0, "Refreshing the selected definition invalidates its delete confirmation.");
+        model.ConfirmAsync = _ => Task.FromResult(true);
+        Submit();
+        Check(host.DeleteRequests is [{ Confirmed: true, DeleteVolumes: false } request] &&
+            request.ExpectedUpdatedAt == changed.UpdatedAt, "Only a fresh confirmation may delete the reviewed definition.");
+        Console.WriteLine("PASS desktop delete confirmation binds application and definition version and retains volumes.");
+    }
+
+    private static void VerifyDeploymentLogs()
+    {
+        var model = Model(out var host);
+        var app = model.SelectedApplication!.Model;
+        var receipt = new DeploymentLogDto(app.Id, app.ContainerId, app.CurrentRevisionId, ["authorized"], true);
+        void Read(Task<DeploymentLogDto> result)
+        {
+            host.LogResult = result;
+            model.LoadLogsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        }
+        Read(Task.FromResult(receipt));
+        Check(model.LogText == "authorized" && model.IsLogTruncated, "The selected deployment can read its own logs.");
+        foreach (var changed in new[] { receipt with { ApplicationId = Guid.NewGuid() },
+            receipt with { ContainerId = new string('b', 64) }, receipt with { RevisionId = Guid.NewGuid() },
+            receipt with { ContainerId = null }, receipt with { Lines = [new string('a', 513)] } })
+        {
+            Read(Task.FromResult(changed));
+            Check(!model.HasLog && !model.IsLogTruncated && model.LogText.Length == 0, "Mismatched deployment log receipt displayed.");
+        }
+        Read(Task.FromResult(receipt));
+        Read(Task.FromException<DeploymentLogDto>(new UnauthorizedAccessException()));
+        Check(!model.HasLog && !model.IsLogTruncated, "A denied read retained output.");
+        var pending = new TaskCompletionSource<DeploymentLogDto>();
+        host.LogResult = pending.Task;
+        var late = model.LoadLogsCommand.ExecuteAsync(null);
+        host.Applications[0] = app with { ContainerId = new string('e', 64) };
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        pending.SetResult(receipt);
+        Dispatcher.UIThread.RunJobs();
+        Check(late.IsCompletedSuccessfully && !model.HasLog, "Late log response survived a same-application refresh.");
+        Console.WriteLine("PASS desktop deployment log identity, denied refresh and stale same-application response.");
+    }
+
     private static ApplicationDeploymentsViewModel Model(out DeploymentHostStub stub, bool empty = false, bool busy = false)
     {
         var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
@@ -1123,6 +1188,13 @@ public class DeploymentHostStub : DispatchProxy
 {
     public IReadOnlyList<ApplicationCatalogTemplateDto> Catalog { get; set; } = [];
     public List<ApplicationDto> Applications { get; } = [];
+    public List<DeleteApplicationRequest> DeleteRequests { get; } = [];
+    private Task<DeploymentOperationDto> RejectDelete(DeleteApplicationRequest request)
+    {
+        DeleteRequests.Add(request);
+        return Task.FromException<DeploymentOperationDto>(new IOException("test refusal"));
+    }
+    public Task<DeploymentLogDto>? LogResult { get; set; }
     public BackupManifestDto? Backup { get; set; }
     public int VolumeReads, VolumeWrites;
     public RetainedVolumeDto Volume = null!;
@@ -1274,7 +1346,7 @@ public class DeploymentHostStub : DispatchProxy
             new ApplicationResourceLimitsDto(1, 512L * 1024 * 1024, 128),
             [new ApplicationVolumeDto("shop-data", "/data")],
             [new ApplicationConfigEntryDto("ASPNETCORE_ENVIRONMENT", "Production")],
-            revision2, 2, "relaxkonos-shop-api", "9f2c0a4d5e6b", null, "shop.example.com",
+            revision2, 2, "relaxkonos-shop-api", new string('a', 64), null, "shop.example.com",
             now.AddDays(-9), now.AddMinutes(-4));
         var shopRevision2 = new ApplicationRevisionDto(revision2, shopId, 2, ApplicationSourceKind.Image, "2026.1",
             "registry.example.com/shop/api:2.4.0", "registry.example.com/shop/api:2.4.0", "sha256:9f2c0a4d5e6b7c8d9e0f",
@@ -1294,7 +1366,7 @@ public class DeploymentHostStub : DispatchProxy
         var worker = new ApplicationDto(workerId, "worker-report", "user:ops", ApplicationSourceKind.PythonProject,
             ApplicationWorkloadKind.Worker, ApplicationDesiredState.Stopped, ApplicationActualState.Stopped,
             ApplicationReadinessLevel.Process, null, 9000, null, "127.0.0.1", null,
-            new ApplicationResourceLimitsDto(), [], [], revision1, 1, "relaxkonos-worker-report", "71ae",
+            new ApplicationResourceLimitsDto(), [], [], revision1, 1, "relaxkonos-worker-report", new string('c', 64),
             null, null, now.AddDays(-2), now.AddHours(-3));
         var workerRevision = new ApplicationRevisionDto(revision1, workerId, 1, ApplicationSourceKind.PythonProject,
             "2026.1", "report-worker", "localhost/relaxkonos/worker-report:1", "sha256:7a8b9c0d1e2f3a4b5c6d",
@@ -1368,7 +1440,10 @@ public class DeploymentHostStub : DispatchProxy
         "ListImageTagsAsync" => TagLookup!,
         "GetSnapshotAsync" => Snapshot((Guid)args![0]!),
         "GetOperationAsync" => Task.FromResult(ActiveOperation),
-        "GetLogsAsync" => Task.FromResult(new DeploymentLogDto((Guid)args![0]!, null, null,
+        "DeleteAsync" => RejectDelete((DeleteApplicationRequest)args![1]!),
+        "GetLogsAsync" => LogResult ?? Task.FromResult(new DeploymentLogDto((Guid)args![0]!,
+            Applications.Single(a => a.Id == (Guid)args[0]!).ContainerId,
+            Applications.Single(a => a.Id == (Guid)args[0]!).CurrentRevisionId,
             ["2026-11-02T12:00:00Z info: application started", "2026-11-02T12:00:01Z info: listening on :8080"], false)),
         "GetActiveOperationAsync" => Task.FromResult(ActiveOperation),
         _ => throw new InvalidOperationException(method.Name),

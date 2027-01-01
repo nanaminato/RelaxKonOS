@@ -520,7 +520,6 @@ def deletion_checks(api, docker, restart, data, repository, calls):
               configuration=[dict(name='RK_INPUT', value=value, isSecret=True)]), key=uuid.uuid4().hex)
     aid = app['id']
     path = route+'/'+aid
-    body = dict(confirmed=True, deleteVolumes=False)
 
     def await_result(operation):
         until = time.monotonic()+55
@@ -535,7 +534,9 @@ def deletion_checks(api, docker, restart, data, repository, calls):
     result = await_result(api(path+'/deploy', dict(source=dict(imageReference=repository+':stable'),
                           confirmed=True, expectedUpdatedAt=app['updatedAt']), expected=202, key=uuid.uuid4().hex))
     assert result['state'].lower() == 'succeeded', (result['stage'], result.get('problemCode'))
-    cid = api(path)['application']['containerId']
+    reviewed = api(path)['application']
+    body = dict(confirmed=True, expectedUpdatedAt=reviewed['updatedAt'])
+    cid = reviewed['containerId']
     item, = json.loads(docker('inspect', '--type', 'container', cid))
     bind, = [m for m in item['Mounts'] if m['Type'] == 'bind']
     volume, = [m for m in item['Mounts'] if m['Type'] == 'volume']
@@ -617,8 +618,12 @@ def site_removal_checks(api, docker, restart, data, path, cid, original, observe
     control_file = control.read_bytes()
     aid = path.rsplit('/', 1)[-1]
 
+    reviewed_deletions = {}
+
     def delete(key):
-        return api(path, dict(confirmed=True), method='DELETE', expected=202, key=key)
+        if key not in reviewed_deletions:
+            reviewed_deletions[key] = api(path)['application']['updatedAt']
+        return api(path, dict(confirmed=True, expectedUpdatedAt=reviewed_deletions[key]), method='DELETE', expected=202, key=key)
 
     def terminal(op):
         until = time.monotonic()+45
@@ -818,7 +823,7 @@ server {
            expectedUpdatedAt=app['updatedAt']), expected=202, key=uuid.uuid4().hex))
     status(200)
     cid = api(path)['application']['containerId']
-    finish(api(path, dict(confirmed=True), method='DELETE', expected=202, key=uuid.uuid4().hex))
+    finish(api(path, dict(confirmed=True, expectedUpdatedAt=api(path)['application']['updatedAt']), method='DELETE', expected=202, key=uuid.uuid4().hex))
     status(404)
     assert cid not in docker('ps', '-aq', '--no-trunc').splitlines()
     prior, sole = json.loads(metadata.read_bytes())
@@ -980,7 +985,7 @@ server {
     change(None, 18089)
     withdrawn, _ = action()
     assert count() == n+5 and verify_binding(None, 18089)['currentRevisionId'] == withdrawn['targetRevisionId']
-    finish(api(path, dict(confirmed=True), method='DELETE', expected=202, key=uuid.uuid4().hex))
+    finish(api(path, dict(confirmed=True, expectedUpdatedAt=api(path)['application']['updatedAt']), method='DELETE', expected=202, key=uuid.uuid4().hex))
     assert count() == n+5 and not docker('ps', '-aq')
     print('PASS rollback restored original route and port without replacing draft, explicit withdrawal and no reload on delete',
           rolled['operationId'], withdrawn['operationId'], flush=True)
@@ -1118,7 +1123,7 @@ def verify(api, docker, restart, data, repository, calls, env, handoff, grant):
     api(path, expected=404)
     assert api(prefix+'applications/'+other['id'])['application']['siteId'] == 'probe'
     other_path = prefix+'applications/'+other['id']
-    remove = api(other_path, dict(confirmed=True), method='DELETE', expected=202, key=uuid.uuid4().hex)
+    remove = api(other_path, dict(confirmed=True, expectedUpdatedAt=api(other_path)['application']['updatedAt']), method='DELETE', expected=202, key=uuid.uuid4().hex)
     until = time.monotonic()+25
     while (result := api(prefix+'operations/'+remove['operationId']))['state'].lower() in ('queued', 'running'):
         assert time.monotonic() < until

@@ -269,6 +269,7 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     private async Task LoadAsync(Guid? queuedApplicationId = null)
     {
         if (IsLoading) return;
+        ClearLogs();
         IsLoading = true;
         ErrorText = DeploymentMessage.Literal(string.Empty);
         try
@@ -451,12 +452,15 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
     private async Task DeleteApplicationAsync()
     {
         if (!CanActOnSelection || ConfirmAsync is null || SelectedApplication is not { } application) return;
-        var retained = application.Model.CatalogTemplateId is not null && application.Model.CurrentRevisionId is not null;
+        var reviewed = application.Model;
+        var retained = reviewed.CatalogTemplateId is not null && reviewed.CurrentRevisionId is not null;
         if (!await ConfirmAsync(Message(DeploymentText.Prefix +
                 (retained ? ".catalog.confirm_uninstall" : ".confirm_delete"), application.Name))) return;
 
+        if (!CanActOnSelection || SelectedApplication?.Id != application.Id ||
+            SelectedApplication.Model.UpdatedAt != reviewed.UpdatedAt) return;
         await QueueAsync(application.Id,
-            key => _client.DeleteAsync(application.Id, new DeleteApplicationRequest(DeleteVolumes: false, Confirmed: true), key),
+            key => _client.DeleteAsync(application.Id, new DeleteApplicationRequest(reviewed.UpdatedAt, Confirmed: true), key),
             deleting: !retained);
     }
 
@@ -614,19 +618,38 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
             TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.Deployment, application.Id.ToString("D"));
     }
 
+    private void ClearLogs()
+    {
+        ++_logVersion;
+        LogLines.Clear();
+        IsLogTruncated = false;
+        OnPropertyChanged(nameof(HasLog));
+        OnPropertyChanged(nameof(LogText));
+    }
+
     [RelayCommand]
     private async Task LoadLogsAsync()
     {
-        if (!CanRead || SelectedApplication is not { } application) return;
+        ClearLogs();
+        if (IsLoading || !CanRead || SelectedApplication is not { } application) return;
         if (!int.TryParse(LogTailText, out var tail)) tail = 200;
         tail = Math.Clamp(tail, 1, 1000);
         LogTailText = tail.ToString(System.Globalization.CultureInfo.CurrentCulture);
-        var version = ++_logVersion;
+        var version = _logVersion;
+        ErrorText = DeploymentMessage.Literal(string.Empty);
         try
         {
             var logs = await _client.GetLogsAsync(application.Id, tail);
-            if (version != _logVersion) return;
-            LogLines.Clear();
+            if (version != _logVersion || !CanRead || SelectedApplication != application) return;
+            if (logs is null || logs.ApplicationId != application.Id || logs.RevisionId != application.Model.CurrentRevisionId ||
+                logs.Lines is null || logs.Lines.Count > tail || logs.Lines.Any(line => line is null || line.Length > 512) ||
+                (logs.ContainerId is null ? logs.Lines.Count != 0 || logs.Truncated :
+                    logs.RevisionId is null || logs.ContainerId != application.Model.ContainerId ||
+                    !RelaxKonOS.Protocol.Docker.DockerResourceCatalog.IsFullId(logs.ContainerId)))
+            {
+                ErrorText = Message(DeploymentText.Prefix + ".error.log_identity");
+                return;
+            }
             // The server already sanitized and length-limited every line; the client adds no framing.
             foreach (var line in logs.Lines) LogLines.Add(line);
             IsLogTruncated = logs.Truncated;
@@ -647,17 +670,15 @@ public sealed partial class ApplicationDeploymentsViewModel : DeploymentObservab
         // and a refused snapshot would leave that false statement on screen.
         var sameApplication = value is not null && _loadedApplicationId == value.Id;
         _loadedApplicationId = value?.Id;
+        ClearLogs();
         SelectedRevision = null;
         if (!sameApplication)
         {
             ClearBackupSelection();
             ++_snapshotVersion;
-            ++_logVersion;
             StopObserving();
             Revisions.Clear();
             Operations.Clear();
-            LogLines.Clear();
-            IsLogTruncated = false;
             ActiveOperation = null;
         }
         RefreshDerived();

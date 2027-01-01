@@ -319,10 +319,25 @@ class CertificateCancellationFlowTest {
             rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         } finally { rule.mainClock.autoAdvance = true }
     }
+    private fun reviewedCertificate() = ManagedCertificate(requireNotNull(receipt.certificateId),
+        "host.example.test", listOf("host.example.test"), CertificateStatus.Issued, CertificateChallenge.DirectHttp01,
+        4102444800000L, null, null, null, 0, CertificateKey.EcdsaP256, null, null, null, null, 0, 0,
+        CertificateKind.SelfSigned, "A".repeat(64), deletionReview = CertificateDeletionReview("B".repeat(64), 1, true, false))
+
+    @Test fun missingDeletionReviewWithholdsBothRemovalActions() {
+        val certificate = reviewedCertificate().copy(deletionReview = null)
+        show(certificate = certificate)
+        rule.onAllNodesWithText(text(R.string.workspace_certificates)).filter(hasClickAction()).onFirst().performClick()
+        rule.runOnIdle { model.select(certificate.id) }
+        rule.waitUntil(5_000) { !model.state.busy && model.state.detail is ApiResult.Success }
+        rule.onNodeWithText(text(R.string.certificates_removal_changed)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_delete)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.certificates_uninstall_source)).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(0, writes) }
+    }
+
     @Test fun pausedDeleteConfirmationIsWithdrawnAndFreshActionStillAvailable() {
-        val certificate = ManagedCertificate(requireNotNull(receipt.certificateId), "host.example.test", listOf("host.example.test"),
-            CertificateStatus.Issued, CertificateChallenge.DirectHttp01, 4102444800000L, null, null, null, 0,
-            CertificateKey.EcdsaP256, null, null, null, null, 0, 0, CertificateKind.SelfSigned, "review-fingerprint")
+        val certificate = reviewedCertificate()
         show(certificate = certificate)
         rule.onAllNodesWithText(text(R.string.workspace_certificates)).filter(hasClickAction()).onFirst().performClick()
         rule.runOnIdle { model.select(certificate.id) }
@@ -463,9 +478,7 @@ class CertificateCancellationFlowTest {
         }
     }
     @Test fun failedRefreshWithdrawsOldDeleteActionAndActualRefreshRestoresIt() {
-        val certificate = ManagedCertificate(requireNotNull(receipt.certificateId), "host.example.test", listOf("host.example.test"),
-            CertificateStatus.Issued, CertificateChallenge.DirectHttp01, 4102444800000L, null, null, null, 0,
-            CertificateKey.EcdsaP256, null, null, null, null, 0, 0, CertificateKind.SelfSigned, "review-fingerprint")
+        val certificate = reviewedCertificate()
         show(certificate = certificate)
         rule.onAllNodesWithText(text(R.string.workspace_certificates)).filter(hasClickAction()).onFirst().performClick()
         rule.runOnIdle { model.select(certificate.id) }
@@ -484,9 +497,7 @@ class CertificateCancellationFlowTest {
         rule.runOnIdle { assertEquals(0, writes) }
     }
     @Test fun newLoginDismissesOldConfirmationAndOnlyNewConfirmationCanSubmit() {
-        val certificate = ManagedCertificate(requireNotNull(receipt.certificateId), "host.example.test", listOf("host.example.test"),
-            CertificateStatus.Issued, CertificateChallenge.DirectHttp01, 4102444800000L, null, null, null, 0,
-            CertificateKey.EcdsaP256, null, null, null, null, 0, 0, CertificateKind.SelfSigned, "review-fingerprint")
+        val certificate = reviewedCertificate()
         show(certificate = certificate)
         val originalOwner = owner
         rule.onAllNodesWithText(text(R.string.workspace_certificates)).filter(hasClickAction()).onFirst().performClick()
