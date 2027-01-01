@@ -251,6 +251,7 @@ internal static partial class NginxNativeChecks
                 if (request.ManagedRuntime?.NginxReloadId is { } reload)
                 {
                     WindowsQueries++;
+                    if (Mode == "timeout") throw new TaskCanceledException("Helper query timed out.");
                     TestAssert.Assert(reload == WindowsOperation, "Wrong managed reload proof requested.");
                     return Task.FromResult(new PrivilegedOperationResult(Mode != "error", NginxRunning: Mode != "stopped",
                         NginxReloadReceipt: Mode == "missing" ? null : new(Mode == "foreign" ? Guid.NewGuid() : reload, Mode != "failed")));
@@ -416,7 +417,7 @@ internal static partial class NginxNativeChecks
                 await store.FinishPublicationAsync(op, null);
                 var inspected = 0;
                 var queries = helper.WindowsQueries;
-                foreach (var mode in new[] { "missing", "foreign", "failed", "stopped", "error", "drift", "match" })
+                foreach (var mode in new[] { "missing", "foreign", "failed", "stopped", "error", "drift", "replaced", "late-timeout", "match" })
                 {
                     helper.Mode = mode;
                     await store.RecoverPublicationsAsync((_, requested, withdrawn, proof, _) =>
@@ -424,15 +425,17 @@ internal static partial class NginxNativeChecks
                         inspected++;
                         TestAssert.Assert(requested == op && withdrawn && proof == (dispatch with { WindowsReloadPending = false }),
                             "Only the exact Windows graph may be recovered.");
-                        return Task.FromResult<NginxPublicationResult?>(mode == "match" ? new(op, "owned", null, true) : null);
+                        if (mode == "replaced") helper.Mode = "missing";
+                        if (mode == "late-timeout") helper.Mode = "timeout";
+                        return Task.FromResult<NginxPublicationResult?>(mode == "drift" ? null : new(op, "owned", null, true));
                     }, default);
                     TestAssert.Assert((await store.PublicationAsync("instance", op, actor, default))?.Outcome ==
                         (mode == "match" ? "committed" : "unconfirmed"), "Missing reload evidence must keep the barrier.");
                 }
-                TestAssert.Assert(helper.WindowsQueries == queries + 7 && inspected == 2 && helper.Retirements == 0,
+                TestAssert.Assert(helper.WindowsQueries == queries + 12 && inspected == 4 && helper.Retirements == 0,
                     "Only positive Windows evidence may trigger graph recovery without systemd retirement.");
                 helper.Mode = "missing";
-                Console.WriteLine("PASS Windows publication recovery requires original successful reload proof, live generation and exact candidate graph");
+                Console.WriteLine("PASS Windows publication recovery rechecks reload proof after graph recovery, rejects worker replacement and timeout, retries without reload");
             }
             var abandoned = review with { OperationId = Guid.NewGuid() };
             await store.BeginPublicationAsync("instance", actor, abandoned, default);

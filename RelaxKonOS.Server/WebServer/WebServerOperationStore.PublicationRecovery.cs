@@ -119,7 +119,8 @@ internal sealed partial class WebServerOperationStore
             try
             {
                 checkpoint = ReadPublicationCheckpoint(item);
-                if (checkpoint.WindowsReloadPending)
+                var verifyWindowsReload = checkpoint.WindowsReloadPending;
+                if (verifyWindowsReload)
                 {
                     if (!OperatingSystem.IsWindows() || _nativeOperations == null ||
                         !await NginxWebServerManager.WindowsReloadAsync(_nativeOperations, item.OperationId, query: true, ct))
@@ -141,6 +142,17 @@ internal sealed partial class WebServerOperationStore
                     result.Withdrawn != item.Publication.Withdrawn || (result.Record == null) != result.Withdrawn ||
                     result.Record != null && (result.Record.Id != checkpoint.SiteId || result.Record.ServerId != item.InstanceId))
                     continue;
+
+                // Reconciliation may move metadata and update certificate bindings. A worker
+                // replacement during that work invalidates the earlier reload proof.
+                if (verifyWindowsReload &&
+                    !await NginxWebServerManager.WindowsReloadAsync(_nativeOperations!, item.OperationId, query: true, ct))
+                    continue;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // A timed-out dependency cannot confirm this operation. Keep its barrier.
+                continue;
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
                 or InvalidOperationException or JsonException or CryptographicException or FormatException
