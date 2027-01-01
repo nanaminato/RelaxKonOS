@@ -33,6 +33,33 @@ internal sealed partial record DockerProcessStamp(
     internal static DockerProcessStamp? Capture(Socket socket) => Read(socket);
     internal static DockerProcessStamp? RunningService() => OperatingSystem.IsWindows() ? RunningWindowsService() : Read(null);
 
+    // Ephemeral observation evidence only. A recycled Linux PID must not inherit an
+    // in-flight sample. This does not change the on-disk command recovery proof.
+    internal Func<bool>? TrackObservation(bool requireService)
+    {
+        if (OperatingSystem.IsWindows())
+            return WindowsCreated > 0 ? () => RunningService() == this : null;
+        if (!OperatingSystem.IsLinux() || ReadTicks() is not { } started) return null;
+        return () => (!requireService || RunningService() == this) && ReadTicks() == started;
+
+        ulong? ReadTicks()
+        {
+            try { return ActiveStartTicks(Pid, File.ReadAllText($"/proc/{Pid}/stat")); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        }
+    }
+
+    internal static ulong? ActiveStartTicks(int pid, string stat)
+    {
+        // Field 22 is starttime. Verify the complete command field before indexing from state.
+        var prefix = $"{pid} (dockerd) ";
+        if (pid <= 1 || !stat.StartsWith(prefix, StringComparison.Ordinal)) return null;
+        var fields = stat[prefix.Length..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return fields.Length >= 20 && fields[0] is "S" or "R" or "D" or "I" &&
+            ulong.TryParse(fields[19], System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var ticks) && ticks > 0 ? ticks : null;
+    }
+
     private const string ServiceGroup = "/system.slice/docker.service";
 
     private static int ServicePid(bool activated = false)

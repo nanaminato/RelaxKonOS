@@ -20,7 +20,7 @@ internal static class DockerWindowsPeerChecks
         TestAssert.Assert(data[0] == 42, "Unexpected pipe fixture input.");
     }
 
-    internal static async Task RunAsync()
+    internal static async Task RunAsync(Func<Func<bool>, Func<Task>, Task>? duringExit = null)
     {
         var id = Guid.NewGuid();
         int pid;
@@ -52,12 +52,17 @@ internal static class DockerWindowsPeerChecks
                     !(service with { Image = "com.docker.backend.exe" }).IsDirect(pid) &&
                     !(service with { Session = 1 }).IsDirect(pid) && !(service with { Created = 0 }).IsDirect(pid),
                     "Only the service's own native daemon can supply a process stamp.");
-                await pipe.WriteAsync(new byte[] { 42 }, timeout.Token);
-                await worker.WaitForExitAsync(timeout.Token);
-                // Managed exit notification can precede the final Win32 process signal.
-                // A notification alone must never release a native reservation.
-                while (!dispatch.MatchesExitedProcess(worker.SafeHandle))
-                    await Task.Delay(15, timeout.Token);
+                async Task ExitAsync()
+                {
+                    await pipe.WriteAsync(new byte[] { 42 }, timeout.Token);
+                    await worker.WaitForExitAsync(timeout.Token);
+                    // Managed exit notification can precede the final Win32 process signal.
+                    // A notification alone must never release a native reservation.
+                    while (!dispatch.MatchesExitedProcess(worker.SafeHandle))
+                        await Task.Delay(15, timeout.Token);
+                }
+                if (duringExit == null) await ExitAsync();
+                else await duringExit(() => DockerProcessStamp.WindowsPeer(pipe.SafePipeHandle) == peer, ExitAsync);
                 TestAssert.Assert(worker.ExitCode == 0 &&
                     !(dispatch with { WindowsCreated = peer.Created + 1 }).MatchesExitedProcess(worker.SafeHandle) &&
                     !(dispatch with { Pid = Environment.ProcessId }).MatchesExitedProcess(worker.SafeHandle),

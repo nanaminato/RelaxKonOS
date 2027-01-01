@@ -1,0 +1,30 @@
+2027-01-01 +08:00 / 0682b41b0 plus working tree / Windows x64 interactive user
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (7 warnings, 0 errors)
+SHA-256
+0b49bbd1d90aa3d7708b715ffedad716bb784e59b1e17ff0833b3b9ba5a0e7bb  RelaxKonOS.Server.dll
+a2606a110fb88043e9f55f006bd0b7ba9fabc802d705529c1d8d15fd11414f82  RelaxKonOS.Server.Tests.dll
+Temporary SQLite event database with an independent connection holding a write transaction.
+Baseline and recovery use deterministic generation change; timeout uses a real private current-user pipe child exit.
+Separate observer processes use simulated Docker responses and SCM state; no service changes or production DB writes.
+
+2027-01-01T16:28:35.423881+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --event-alerts-only (exit 0)
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Windows private pipe worker exited behind SQLite writer, timeout withheld after PID and creation-time recheck.
+PASS Docker generation changed during SQLite writer waits: baseline, timeout and recovery rolled back, two valid edges notified once.
+PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, eleven Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+2027-01-01T16:28:36.144890+08:00
+Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.Tests.exe --docker-resources-only (exit 0)
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.

@@ -120,7 +120,9 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
 
     internal void ScheduleLocalProbes(DockerServiceSample? sample, CancellationToken ct, OwnershipGuard? guard = null)
     {
-        ScheduleReads((probe, read) => _ = ScheduleProbe(probe, sample, read, SampleAsync, ct, guard), guard);
+        if (!options.HasDockerProbes || ct.IsCancellationRequested || sample is not { State: DockerServiceState.Running }
+            || DockerProcessStamp.RunningService()?.TrackObservation(requireService: true) is not { } current) return;
+        ScheduleReads((probe, read) => _ = ScheduleProbe(probe, sample, current, read, SampleAsync, ct, guard), guard);
     }
 
     // SCM exposes no systemd activation history. Record only observed edges.
@@ -150,7 +152,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         {
             if (probe.Enabled && probe.Pending.IsCompleted && !ct.IsCancellationRequested)
                 probe.Pending = ProbeAsync(probe, read, _ => Task.FromResult(DockerProcessStamp.RunningService() == service),
-                    ct, guard);
+                    () => DockerProcessStamp.RunningService() == service, ct, guard);
         }, guard);
     }
 
@@ -202,18 +204,18 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         }
     }
 
-    internal Task ScheduleProbe(Probe probe, DockerServiceSample? sample, Func<CancellationToken, Task<bool?>> read,
+    internal Task ScheduleProbe(Probe probe, DockerServiceSample? sample, Func<bool> current, Func<CancellationToken, Task<bool?>> read,
         Func<CancellationToken, Task<DockerServiceSample?>> confirm, CancellationToken ct, OwnershipGuard? guard = null)
     {
         if (probe.Enabled && probe.Pending.IsCompleted && !ct.IsCancellationRequested &&
             _consecutive == 2 && sample is { State: DockerServiceState.Running } && sample == _reported)
-            probe.Pending = ProbeAsync(probe, read, async token => await confirm(token) == sample, ct, guard);
+            probe.Pending = ProbeAsync(probe, read, async token => await confirm(token) == sample, current, ct, guard);
         return probe.Pending;
     }
 
     private async Task ProbeAsync(Probe probe,
         Func<CancellationToken, Task<bool?>> read,
-        Func<CancellationToken, Task<bool>> confirm, CancellationToken ct, OwnershipGuard? guard)
+        Func<CancellationToken, Task<bool>> confirm, Func<bool> current, CancellationToken ct, OwnershipGuard? guard)
     {
         try
         {
@@ -231,7 +233,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             async Task CommitAsync(CancellationToken token)
             {
                 if (await confirm(token) && !token.IsCancellationRequested)
-                    await source.ReportAsync(attempt, healthy, token);
+                    await source.ReportAsync(attempt, healthy, current, token);
             }
             if (guard == null) await CommitAsync(ct);
             else await guard(CommitAsync, ct);

@@ -31,7 +31,7 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
 
         internal long Begin() => Interlocked.Increment(ref _started);
 
-        internal async Task ReportAsync(long attempt, bool responsive, CancellationToken ct = default)
+        internal async Task ReportAsync(long attempt, bool responsive, Func<bool> current, CancellationToken ct = default)
         {
             if (!Guid.TryParse(instance.InstanceId, out var id) || id == Guid.Empty) return;
             // A changed target needs its own successful baseline. Do not put a
@@ -51,12 +51,25 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
                     // A fast success cannot speak for a slower, still outstanding request.
                     // A timeout fences both outcomes, including duplicates arriving after recovery.
                     if (attempt <= (responsive ? _successThrough : _timeoutThrough)) return;
+                    if (!current()) return;
                     var through = Volatile.Read(ref _started);
+                    // Recheck after the SQLite writer wait, including the first healthy baseline.
+                    // A rolled-back observation must not suppress the next generation's results.
+                    bool? accepted = null;
+                    Task<bool> Confirm(CancellationToken token)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var valid = current();
+                        accepted = valid;
+                        return Task.FromResult(valid);
+                    }
                     // A different owner may have advanced the shared checkpoint
                     // since this reader last reported the same result.
                     await store.AppendAsync(new($"{definition.ResourceType}:{Guid.NewGuid():N}", definition, id, Guid.NewGuid(),
                         responsive ? recovery : definition.Type, null, definition.DefaultSeverity,
-                        null, responsive, DateTimeOffset.UtcNow), budget.Token);
+                        null, responsive, DateTimeOffset.UtcNow), budget.Token, confirmObservation: Confirm);
+                    // A duplicate checkpoint can return before opening a transaction.
+                    if (!(accepted ?? current())) return;
                     _successThrough = through;
                     if (!responsive) _timeoutThrough = through;
                 }

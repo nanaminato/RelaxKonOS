@@ -21,8 +21,8 @@ internal static class DockerAlertHandoffChecks
             health.Targeted(EventAlertCatalog.DockerTargetNetworkInspectTimeout, "docker.target_network_inspect_recovered", "target-network"),
             health.Targeted(EventAlertCatalog.DockerVolumeInspectTimeout, "docker.volume_inspect_recovered", "volume") })
         {
-            await source.ReportAsync(source.Begin(), responsive);
-            await source.ReportAsync(source.Begin(), responsive);
+            await source.ReportAsync(source.Begin(), responsive, static () => true);
+            await source.ReportAsync(source.Begin(), responsive, static () => true);
         }
     }
 

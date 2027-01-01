@@ -449,6 +449,7 @@ Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查
 
 - 评审必须包含 action 和 stopActivationSocket。只有 stop 要求后者为真。提交原评审和 confirmed=true。CLI 指向非本机端点、实例或会话变化时拒绝。Windows 按当前会话中 Docker Desktop 后端进程及启动时间核对，无法区分会话时拒绝。
 - **Linux init 识别**：控制路径先确认 systemd 运行时存在；没有 systemd 时依次使用固定的 OpenRC、`/etc/init.d/docker` 或 SysV `service docker` 入口。Docker 首次安装仍仅支持文档列出的 Ubuntu + systemd 路径，但已运行的原生 Docker 引擎不应因 init 系统不同而被误报为平台不支持。
+- 后台 API 监测和交互式引擎信息、清单读取共用[提交前的进程复核](RelaxKonOS.EventAlertCenter.md#84-docker)。等待事件库写锁期间服务被替换、原进程退出或请求已取消时，旧采样不能为新进程建立健康基线或改变告警状态。
 - Linux 系统版的原生资源授权读取引擎信息时，会将已核实本机进程的超时和后续成功交给[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。已有成功基线时，15 秒的读取超时产生 `docker.api_timeout`，与服务停机分别计算。调用方取消、没有套接字权限和远程上下文不产生该告警。默认没有后台连接。管理员可设置 `EventAlerts__DockerApiProbeEnabled=true` 并重启对应服务，连续两次确认服务运行后按现有权限探测本机引擎信息。仅启用该项时，探测与授权读取共用引擎信息检查点，不读取资源清单。若第三方恰在最后检查与连接之间停机且保留激活套接字，仍有触发 systemd 激活的风险。
 - Linux 系统版在相同授权范围内独立记录 `docker.inventory_timeout`。容器、镜像、网络或卷列表的单次读取超过 15 秒时，即使引擎信息仍可用，也会在已有完整清单基线的前提下报告清单超时。只有超时确认后发起的完整四类资源读取才能自动解除。引擎信息和清单均不会因其他并发请求先成功而漏报超时。引擎信息和清单读取先核对 HTTP 状态。错误状态不会因正文停滞被判为超时，成功响应的正文与响应头共用读取期限。HTTP 200 仍需检查观察结果，不完整时不能推断资源已移除。
 - 管理员可在 Linux 系统版另行设置 `EventAlerts__DockerInventoryProbeEnabled=true` 并重启对应服务，以便无人登录时检查四类资源列表。默认关闭。十一种后台探测均可由 `relaxkonos-docker-watch.service` 在 Core 停止后独立执行，修改共用服务环境文件后应重启两者。该项使用执行账户现有本机套接字权限，同一连接前后核对引擎身份。只汇报健康结果，与交互观察共用清单告警。两次身份读取不用于判断 `docker.api_timeout` 是否恢复。启用前请评估完整清单的开销和上述套接字激活风险。见[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。

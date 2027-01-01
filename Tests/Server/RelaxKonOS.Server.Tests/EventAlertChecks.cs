@@ -14,6 +14,107 @@ using RelaxKonOS.Server.Startup;
 
 internal static class EventAlertChecks
 {
+    private static async Task DockerCommitChecksAsync(string root, EventAlertStore store)
+    {
+        var stat = "23 (dockerd) S " + string.Concat(Enumerable.Repeat("0 ", 18)) + "98765 1";
+        TestAssert.Assert(DockerProcessStamp.ActiveStartTicks(23, stat) == 98765 &&
+            DockerProcessStamp.ActiveStartTicks(24, stat) == null &&
+            DockerProcessStamp.ActiveStartTicks(23, stat.Replace(" S ", " Z ")) == null &&
+            DockerProcessStamp.ActiveStartTicks(23, stat.Replace("dockerd", "proxy")) == null &&
+            DockerProcessStamp.ActiveStartTicks(23, "23 (dockerd) R") == null,
+            "A dead, replaced or unidentified process may not confirm an observation.");
+
+        var id = Guid.NewGuid();
+        var health = new DockerApiHealth(store, new() { InstanceId = id.ToString() },
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerApiHealth>.Instance);
+        var notifications = 0;
+        store.AlertChanged += _ => { notifications++; return Task.CompletedTask; };
+        async Task<int> Count() => (await store.ListEventsAsync(10, null, null, null, null, default)).Items.Count;
+        TestAssert.Assert(await Count() == 0, "Unexpected initial events.");
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(root, "docker-commit.db"), Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadWrite
+        }.ToString());
+        db.Open();
+        async Task RejectLateAsync(DockerApiHealth.Observation observation, bool healthy, int expected,
+            Func<bool>? samePeer = null, Func<Task>? exit = null)
+        {
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var alive = 1;
+            var checks = 0;
+            bool Current()
+            {
+                var valid = samePeer?.Invoke() ?? Volatile.Read(ref alive) == 1;
+                Interlocked.Increment(ref checks);
+                started.TrySetResult();
+                return valid;
+            }
+            var attempt = observation.Begin();
+            using var writer = db.BeginTransaction();
+            var reporting = Task.Run(() => observation.ReportAsync(attempt, healthy, Current));
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await Task.Delay(120);
+            TestAssert.Assert(!reporting.IsCompleted && Volatile.Read(ref checks) == 1, "The competing writer did not block the sample.");
+            if (exit == null) Volatile.Write(ref alive, 0);
+            else
+            {
+                await exit();
+                TestAssert.Assert(!samePeer!(), "Exited child still supplied a valid observation.");
+            }
+            writer.Rollback();
+            await reporting.WaitAsync(TimeSpan.FromSeconds(3));
+            TestAssert.Assert(checks == 2 && await Count() == expected && notifications == expected,
+                "Stale Docker observation committed a baseline, transition or notification.");
+        }
+
+        var source = health.EngineInfo;
+        await RejectLateAsync(source, true, 0);
+        await source.ReportAsync(source.Begin(), false, static () => true);
+        TestAssert.Assert(await Count() == 0, "Stale baseline authorized an incident.");
+        await source.ReportAsync(source.Begin(), true, static () => true);
+        if (OperatingSystem.IsWindows())
+        {
+            await DockerWindowsPeerChecks.RunAsync((current, exit) => RejectLateAsync(source, false, 0, current, exit));
+            Console.WriteLine("PASS Windows private pipe worker exited behind SQLite writer, timeout withheld after PID and creation-time recheck.");
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            // A private child supplies only the comm and lifetime fields. This does not
+            // assert service ownership, cgroup membership or Docker socket identity.
+            using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/bin/sh")
+            {
+                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+                ArgumentList = { "-c", "printf dockerd > /proc/self/comm && echo ready && read line" }
+            }) ?? throw new InvalidOperationException();
+            try
+            {
+                TestAssert.Assert(await child.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(3)) == "ready",
+                    "Linux child did not initialize its process name.");
+                var current = new DockerProcessStamp(null, null, child.Id, null).TrackObservation(false)
+                    ?? throw new InvalidOperationException("Missing Linux start ticks.");
+                TestAssert.Assert(current(), "Live Linux child was not observed.");
+                await RejectLateAsync(source, false, 0, current, async () =>
+                {
+                    await child.StandardInput.WriteLineAsync("exit");
+                    await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+                });
+            }
+            finally
+            {
+                child.StandardInput.Close();
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            Console.WriteLine("PASS Linux private child exited behind SQLite writer, timeout withheld after /proc start-time recheck.");
+        }
+        else await RejectLateAsync(source, false, 0);
+        await source.ReportAsync(source.Begin(), false, static () => true);
+        TestAssert.Assert(await Count() == 1 && notifications == 1, "Current daemon timeout lost.");
+        await RejectLateAsync(source, true, 1);
+        await source.ReportAsync(source.Begin(), true, static () => true);
+        TestAssert.Assert(await Count() == 2 && notifications == 2, "Current daemon recovery lost.");
+        Console.WriteLine("PASS Docker generation changed during SQLite writer waits: baseline, timeout and recovery rolled back, two valid edges notified once.");
+    }
+
     private sealed class BusyDockerHelper(DockerServiceSample sample, Action? beforeReply = null) : IPrivilegedOperationTransport
     {
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -466,6 +567,9 @@ internal static class EventAlertChecks
             "Guardian lost the unacknowledged tail of a multi-page outage.");
         Console.WriteLine("PASS durable Guardian outbox, pagination, acknowledged cursor, restart, duplicate replay, gap refusal and verified recovery.");
 
+        await DockerCommitChecksAsync(root, new EventAlertStore(new TestHostEnvironment(root),
+            new EventAlertsOptions { DatabasePath = "docker-commit.db" }, sanitizer, standby: true));
+
         var heartbeatOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db" };
         EventAlertStore HeartbeatStore() => new(new TestHostEnvironment(root), heartbeatOptions, sanitizer);
         var heartbeatStore = HeartbeatStore();
@@ -741,43 +845,43 @@ internal static class EventAlertChecks
             "docker.inventory_timeout", null, null, default)).Items.Count;
         var health = ApiObserver();
         var apiObserver = health.EngineInfo;
-        await apiObserver.ReportAsync(apiObserver.Begin(), false);
+        await apiObserver.ReportAsync(apiObserver.Begin(), false, static () => true);
         TestAssert.Assert(await ApiEvents() == 0, "A service heartbeat cannot establish API health.");
-        await apiObserver.ReportAsync(apiObserver.Begin(), true);
+        await apiObserver.ReportAsync(apiObserver.Begin(), true, static () => true);
         var slow = apiObserver.Begin();
         var concurrent = apiObserver.Begin();
         var late = apiObserver.Begin();
-        await apiObserver.ReportAsync(apiObserver.Begin(), true);
-        await apiObserver.ReportAsync(slow, false);
+        await apiObserver.ReportAsync(apiObserver.Begin(), true, static () => true);
+        await apiObserver.ReportAsync(slow, false, static () => true);
         TestAssert.Assert(await ApiEvents() == 1, "A faster success hid a concurrent info timeout.");
-        await apiObserver.ReportAsync(concurrent, true);
+        await apiObserver.ReportAsync(concurrent, true, static () => true);
         TestAssert.Assert(await ApiEvents() == 1, "An in-flight success recovered an info timeout.");
         apiObserver = ApiObserver().EngineInfo;
-        await apiObserver.ReportAsync(apiObserver.Begin(), false);
+        await apiObserver.ReportAsync(apiObserver.Begin(), false, static () => true);
         docker = DockerMonitor();
         await SampleDocker(activeSample);
         await SampleDocker(activeSample);
         TestAssert.Assert(await ApiEvents() == 1 && await DockerEvents() == 8,
             "Overlapping requests, restart or service health changed the API timeout.");
-        await apiObserver.ReportAsync(apiObserver.Begin(), true);
-        await apiObserver.ReportAsync(apiObserver.Begin(), true);
-        await health.EngineInfo.ReportAsync(late, false);
+        await apiObserver.ReportAsync(apiObserver.Begin(), true, static () => true);
+        await apiObserver.ReportAsync(apiObserver.Begin(), true, static () => true);
+        await health.EngineInfo.ReportAsync(late, false, static () => true);
         TestAssert.Assert(await ApiEvents() == 2 && await DockerEvents() == 8, "Expected a single API recovery.");
         Console.WriteLine("PASS Faster success cannot mask a Docker timeout, stale success cannot resolve it and late duplicate cannot reopen it.");
         var inventory = health.Inventory;
-        await inventory.ReportAsync(inventory.Begin(), false);
+        await inventory.ReportAsync(inventory.Begin(), false, static () => true);
         TestAssert.Assert(await InventoryEvents() == 0, "Engine information established a resource list baseline.");
-        await inventory.ReportAsync(inventory.Begin(), true);
+        await inventory.ReportAsync(inventory.Begin(), true, static () => true);
         var pending = inventory.Begin();
         var overlap = inventory.Begin();
-        await inventory.ReportAsync(inventory.Begin(), true);
-        await inventory.ReportAsync(pending, false);
-        await inventory.ReportAsync(overlap, true);
+        await inventory.ReportAsync(inventory.Begin(), true, static () => true);
+        await inventory.ReportAsync(pending, false, static () => true);
+        await inventory.ReportAsync(overlap, true, static () => true);
         var restarted = ApiObserver();
-        await restarted.EngineInfo.ReportAsync(restarted.EngineInfo.Begin(), true);
-        await restarted.Inventory.ReportAsync(restarted.Inventory.Begin(), false);
+        await restarted.EngineInfo.ReportAsync(restarted.EngineInfo.Begin(), true, static () => true);
+        await restarted.Inventory.ReportAsync(restarted.Inventory.Begin(), false, static () => true);
         TestAssert.Assert(await InventoryEvents() == 1, "Restart or engine information changed a resource list incident.");
-        await restarted.Inventory.ReportAsync(restarted.Inventory.Begin(), true);
+        await restarted.Inventory.ReportAsync(restarted.Inventory.Begin(), true, static () => true);
         TestAssert.Assert(await InventoryEvents() == 2 && await ApiEvents() == 2 && await DockerEvents() == 8,
             "Resource list recovery affected another checkpoint.");
         Console.WriteLine("PASS Docker inventory timeout has an independent baseline and recovery.");
@@ -789,72 +893,72 @@ internal static class EventAlertChecks
         Task<DockerServiceSample?> Confirm(CancellationToken _) => Task.FromResult<DockerServiceSample?>(activeSample);
         docker = DockerMonitor();
         await DockerSamples(true, true);
-        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, Probe, Confirm, default);
         dockerOptions.DockerApiProbeEnabled = true;
         await DockerSamples(false);
-        await docker.ScheduleProbe(docker.Info, stoppedSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, stoppedSample, static () => true, Probe, Confirm, default);
         await DockerSamples(true);
-        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, Probe, Confirm, default);
         TestAssert.Assert(checks == 0, "Disabled, stopped or unconfirmed service initiated a socket read.");
         await DockerSamples(true);
-        var inflight = docker.ScheduleProbe(docker.Info, activeSample, Probe, _ => Task.FromResult<DockerServiceSample?>(
+        var inflight = docker.ScheduleProbe(docker.Info, activeSample, static () => true, Probe, _ => Task.FromResult<DockerServiceSample?>(
             activeSample with { ActiveEnter = 180 }), default);
-        TestAssert.Assert(docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default) == inflight && checks == 1,
+        TestAssert.Assert(docker.ScheduleProbe(docker.Info, activeSample, static () => true, Probe, Confirm, default) == inflight && checks == 1,
             "A stalled Engine request spawned concurrent probes.");
         using var standby = DockerMonitor();
         await standby.ObserveAsync(resourceId, activeSample, default);
         await standby.ObserveAsync(resourceId, activeSample, default);
         var foreignReads = 0;
         Task<bool?> OtherRead(CancellationToken _) { foreignReads++; return Task.FromResult<bool?>(false); }
-        await standby.ScheduleProbe(standby.Info, activeSample, OtherRead, Confirm, default);
+        await standby.ScheduleProbe(standby.Info, activeSample, static () => true, OtherRead, Confirm, default);
         TestAssert.Assert(foreignReads == 0, "Core and standby started overlapping info reads.");
         await DockerSamples(true, true);
         stalledProbe.SetResult(false);
         await inflight;
         var deniedCommit = false;
-        await standby.ScheduleProbe(standby.Info, activeSample, OtherRead, Confirm, default,
+        await standby.ScheduleProbe(standby.Info, activeSample, static () => true, OtherRead, Confirm, default,
             (_, _) => { deniedCommit = true; return Task.CompletedTask; });
         TestAssert.Assert(deniedCommit && foreignReads == 1 && await ApiEvents() == 2,
             "Lost ownership advanced a checkpoint or prevented the next owner from probing.");
         Console.WriteLine("PASS Docker Core and standby share probe locks and reject late observations after handoff.");
-        await docker.ScheduleProbe(docker.Info, activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
-        await docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, _ => throw new UnauthorizedAccessException(), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, _ => Task.FromResult<bool?>(null), Confirm, default);
         TestAssert.Assert(await ApiEvents() == 2, "Inconclusive probes changed health.");
-        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, Probe, Confirm, default);
         TestAssert.Assert(await ApiEvents() == 3, "Confirmed timeout was not recorded.");
         using var shutdown = new CancellationTokenSource();
-        await docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(true),
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, _ => Task.FromResult<bool?>(true),
             ct => { shutdown.Cancel(); return Confirm(ct); }, shutdown.Token);
         TestAssert.Assert(await ApiEvents() == 3, "Shutdown recovered an open incident.");
-        await docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await ApiEvents() == 4 && await InventoryEvents() == 2, "Background recovery crossed sources.");
         Console.WriteLine("PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.");
 
         var lists = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var listCalls = 0;
         Task<bool?> ReadLists(CancellationToken _) { listCalls++; return lists.Task; }
-        await docker.ScheduleProbe(docker.Inventory, activeSample, ReadLists, Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, ReadLists, Confirm, default);
         TestAssert.Assert(listCalls == 0, "Enabling /info enabled background inventory reads.");
         dockerOptions.DockerInventoryProbeEnabled = true;
-        var blockedList = docker.ScheduleProbe(docker.Inventory, activeSample, ReadLists, Confirm, default);
-        TestAssert.Assert(docker.ScheduleProbe(docker.Inventory, activeSample, ReadLists, Confirm, default) == blockedList &&
+        var blockedList = docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, ReadLists, Confirm, default);
+        TestAssert.Assert(docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, ReadLists, Confirm, default) == blockedList &&
             listCalls == 1, "More than one inventory probe in flight.");
-        var infoDuringList = docker.ScheduleProbe(docker.Info, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var infoDuringList = docker.ScheduleProbe(docker.Info, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         await infoDuringList.WaitAsync(TimeSpan.FromSeconds(3));
         TestAssert.Assert(!blockedList.IsCompleted, "An info result ended a list probe.");
         lists.SetResult(false);
         await blockedList;
         TestAssert.Assert(await InventoryEvents() == 3 && await ApiEvents() == 4, "Inventory timeout crossed sources.");
-        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(true),
+        await docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, _ => Task.FromResult<bool?>(true),
             _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 180 }), default);
-        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => throw new UnauthorizedAccessException(), Confirm, default);
-        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
-        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(true), Confirm, shutdown.Token);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, _ => throw new UnauthorizedAccessException(), Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, shutdown.Token);
         TestAssert.Assert(await InventoryEvents() == 3, "Unconfirmed or cancelled read resolved inventory incident.");
         dockerOptions.DockerApiProbeEnabled = false;
         var beforeListsOnly = checks;
-        await docker.ScheduleProbe(docker.Info, activeSample, Probe, Confirm, default);
-        await docker.ScheduleProbe(docker.Inventory, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await docker.ScheduleProbe(docker.Info, activeSample, static () => true, Probe, Confirm, default);
+        await docker.ScheduleProbe(docker.Inventory, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await InventoryEvents() == 4 && await ApiEvents() == 4 && checks == beforeListsOnly,
             "Independent inventory recovery forced engine monitoring.");
         Console.WriteLine("PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.");
@@ -864,27 +968,27 @@ internal static class EventAlertChecks
         var pendingNetwork = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var networkCalls = 0;
         Task<bool?> Inspect(CancellationToken _) { networkCalls++; return pendingNetwork.Task; }
-        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, Inspect, Confirm, default);
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, Inspect, Confirm, default);
         TestAssert.Assert(networkCalls == 0, "Inventory opted into inspection.");
         dockerOptions.DockerNetworkInspectProbeEnabled = true;
-        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, _ => Task.FromResult<bool?>(false), Confirm, default);
         TestAssert.Assert(await NetworkEvents() == 0, "An inspection timeout without a baseline created an incident.");
-        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
-        var inspecting = docker.ScheduleProbe(docker.NetworkInspect, activeSample, Inspect, Confirm, default);
-        TestAssert.Assert(docker.ScheduleProbe(docker.NetworkInspect, activeSample, Inspect, Confirm, default) == inspecting,
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var inspecting = docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, Inspect, Confirm, default);
+        TestAssert.Assert(docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, Inspect, Confirm, default) == inspecting,
             "An outstanding inspection was replaced.");
-        await standby.ScheduleProbe(standby.NetworkInspect, activeSample, Inspect, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
+        await standby.ScheduleProbe(standby.NetworkInspect, activeSample, static () => true, Inspect, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
         TestAssert.Assert(networkCalls == 1 && !docker.DrainAsync().IsCompleted, "Inspection lease or drain failed.");
         pendingNetwork.SetResult(false);
         await inspecting;
-        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true),
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, _ => Task.FromResult<bool?>(true),
             _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 180 }), default);
-        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
-        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default,
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.NetworkInspect, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default,
             (_, _) => Task.CompletedTask);
         TestAssert.Assert(await NetworkEvents() == 1 && await InventoryEvents() == 4 && await ApiEvents() == 4,
             "Unverified inspection changed a checkpoint.");
-        await standby.ScheduleProbe(standby.NetworkInspect, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await standby.ScheduleProbe(standby.NetworkInspect, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await NetworkEvents() == 2, "New execution owner did not resolve inspection.");
         Console.WriteLine("PASS Network inspection opt-in, baseline, separate lease, generation guard and handoff.");
 
@@ -902,7 +1006,7 @@ internal static class EventAlertChecks
             await owner.ObserveAsync(resourceId, activeSample, default);
             await owner.ObserveAsync(resourceId, activeSample, default);
             foreach (var (source, _) in owner.Resources)
-                await owner.ScheduleProbe(source, activeSample, _ => Task.FromResult(ok), Confirm, default);
+                await owner.ScheduleProbe(source, activeSample, static () => true, _ => Task.FromResult(ok), Confirm, default);
         }
         await ReportTargets(selected, false);
         await ReportTargets(selected, true);
@@ -936,25 +1040,25 @@ internal static class EventAlertChecks
         var versionCalls = 0;
         var stalled = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<bool?> ReadVersion(CancellationToken _) { versionCalls++; return stalled.Task; }
-        await docker.ScheduleProbe(docker.Version, activeSample, ReadVersion, Confirm, default);
+        await docker.ScheduleProbe(docker.Version, activeSample, static () => true, ReadVersion, Confirm, default);
         TestAssert.Assert(versionCalls == 0, "Version monitoring must be explicitly enabled.");
         dockerOptions.DockerVersionProbeEnabled = true;
-        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+        await docker.ScheduleProbe(docker.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(false), Confirm, default);
         TestAssert.Assert(await VersionEvents() == 0, "Timeout before version baseline.");
-        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
-        var pendingVersion = docker.ScheduleProbe(docker.Version, activeSample, ReadVersion, Confirm, default);
-        await standby.ScheduleProbe(standby.Version, activeSample, ReadVersion, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
+        await docker.ScheduleProbe(docker.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var pendingVersion = docker.ScheduleProbe(docker.Version, activeSample, static () => true, ReadVersion, Confirm, default);
+        await standby.ScheduleProbe(standby.Version, activeSample, static () => true, ReadVersion, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
         TestAssert.Assert(versionCalls == 1 && !docker.DrainAsync().IsCompleted, "Version lease or drain failed.");
         stalled.SetResult(false);
         await pendingVersion;
-        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
-        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default,
+        await docker.ScheduleProbe(docker.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default,
             (_, _) => Task.CompletedTask);
-        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true),
+        await docker.ScheduleProbe(docker.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(true),
             _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 181 }), default);
         TestAssert.Assert(await VersionEvents() == 1 && await NetworkEvents() == 2 &&
             await InventoryEvents() == 4 && await ApiEvents() == 4, "Invalid or unrelated version recovery.");
-        await standby.ScheduleProbe(standby.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await standby.ScheduleProbe(standby.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await VersionEvents() == 2, "Version handoff failed.");
         Console.WriteLine("PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.");
 
@@ -963,35 +1067,35 @@ internal static class EventAlertChecks
         var pingCalls = 0;
         var pendingPing = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<bool?> ReadPing(CancellationToken _) { pingCalls++; return pendingPing.Task; }
-        await docker.ScheduleProbe(docker.Ping, activeSample, ReadPing, Confirm, default);
+        await docker.ScheduleProbe(docker.Ping, activeSample, static () => true, ReadPing, Confirm, default);
         TestAssert.Assert(pingCalls == 0, "Ping probe enabled by default.");
         dockerOptions.DockerPingProbeEnabled = true;
-        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+        await docker.ScheduleProbe(docker.Ping, activeSample, static () => true, _ => Task.FromResult<bool?>(false), Confirm, default);
         TestAssert.Assert(await PingEvents() == 0, "Ping timeout without a baseline.");
-        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
-        var ping = docker.ScheduleProbe(docker.Ping, activeSample, ReadPing, Confirm, default);
-        await standby.ScheduleProbe(standby.Ping, activeSample, ReadPing, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
+        await docker.ScheduleProbe(docker.Ping, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
+        var ping = docker.ScheduleProbe(docker.Ping, activeSample, static () => true, ReadPing, Confirm, default);
+        await standby.ScheduleProbe(standby.Ping, activeSample, static () => true, ReadPing, Confirm, default).WaitAsync(TimeSpan.FromSeconds(3));
         TestAssert.Assert(pingCalls == 1 && !docker.DrainAsync().IsCompleted, "Ping not protected by lease and drain.");
         pendingPing.SetResult(false);
         await ping;
-        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(null), Confirm, default);
-        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default,
+        await docker.ScheduleProbe(docker.Ping, activeSample, static () => true, _ => Task.FromResult<bool?>(null), Confirm, default);
+        await docker.ScheduleProbe(docker.Ping, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default,
             (_, _) => Task.CompletedTask);
-        await docker.ScheduleProbe(docker.Ping, activeSample, _ => Task.FromResult<bool?>(true),
+        await docker.ScheduleProbe(docker.Ping, activeSample, static () => true, _ => Task.FromResult<bool?>(true),
             _ => Task.FromResult<DockerServiceSample?>(activeSample with { ActiveEnter = 181 }), default);
-        await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await docker.ScheduleProbe(docker.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await PingEvents() == 1 && await VersionEvents() == 2, "Unverified or unrelated ping recovery.");
-        await standby.ScheduleProbe(standby.Ping, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+        await standby.ScheduleProbe(standby.Ping, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await PingEvents() == 2, "Ping handoff failed.");
         Console.WriteLine("PASS Docker ping opt-in, baseline, isolated timeout, lease, ownership and recovery.");
 
         // Both readers survive a handoff. Each sees the same local result as
         // before, while the other reader has advanced the durable checkpoint.
         for (var i = 0; i < 2; i++)
-            await docker.ScheduleProbe(docker.Version, activeSample, _ => Task.FromResult<bool?>(false), Confirm, default);
+            await docker.ScheduleProbe(docker.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(false), Confirm, default);
         TestAssert.Assert(await VersionEvents() == 3, "Returning observer lost the next version timeout or duplicated it.");
         for (var i = 0; i < 2; i++)
-            await standby.ScheduleProbe(standby.Version, activeSample, _ => Task.FromResult<bool?>(true), Confirm, default);
+            await standby.ScheduleProbe(standby.Version, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
         TestAssert.Assert(await VersionEvents() == 4 && await NetworkEvents() == 2 &&
             await InventoryEvents() == 4 && await ApiEvents() == 4, "Recovery after repeated handoff crossed sources.");
         Console.WriteLine("PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.");
@@ -1014,11 +1118,11 @@ internal static class EventAlertChecks
         {
             var before = await InventoryEvents();
             ShiftCheckpoint("docker-inventory", "9999");
-            await rollback.ReportAsync(rollback.Begin(), healthy);
+            await rollback.ReportAsync(rollback.Begin(), healthy, static () => true);
             TestAssert.Assert(await InventoryEvents() == before, "A backdated inventory sample changed the incident.");
             ShiftCheckpoint("docker-inventory", "2000");
-            await rollback.ReportAsync(rollback.Begin(), healthy);
-            await rollback.ReportAsync(rollback.Begin(), healthy);
+            await rollback.ReportAsync(rollback.Begin(), healthy, static () => true);
+            await rollback.ReportAsync(rollback.Begin(), healthy, static () => true);
             TestAssert.Assert(await InventoryEvents() == before + 1, "Inventory change lost after clock rollback.");
         }
         ShiftCheckpoint("guardian-heartbeat", "9999");

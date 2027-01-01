@@ -17,6 +17,13 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private int disconnected;
     private bool inventoryTimedOut;
     internal DockerProcessStamp? DaemonProcess { get; private set; }
+    private Func<bool>? currentPeer;
+
+    private void TrackPeer(DockerProcessStamp? peer)
+    {
+        DaemonProcess = peer;
+        currentPeer = peer?.TrackObservation(requireService: false);
+    }
 
     private const string DesktopLinuxEngine = "npipe:////./pipe/dockerDesktopLinuxEngine";
 
@@ -56,13 +63,13 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             var id = Text(document.RootElement, "ID");
             if (string.IsNullOrWhiteSpace(id)) throw Invalid();
             ct.ThrowIfCancellationRequested();
-            if (reader.DaemonProcess != null && attempt is long number) await health!.EngineInfo.ReportAsync(number, true);
+            if (reader.currentPeer is { } current && attempt is long number) await health!.EngineInfo.ReportAsync(number, true, current, ct);
             ct.ThrowIfCancellationRequested();
             return id;
         }
         catch (TimeoutException) when (reader.DaemonProcess != null && !ct.IsCancellationRequested)
         {
-            if (attempt is long number) await health!.EngineInfo.ReportAsync(number, false);
+            if (reader.currentPeer is { } current && attempt is long number) await health!.EngineInfo.ReportAsync(number, false, current, ct);
             throw;
         }
     }
@@ -78,13 +85,13 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         var attempt = health?.Inventory.Begin();
         var snapshot = await new DockerEngineObservation(this, TimeProvider.System).ObserveAsync(grant, ct);
         ct.ThrowIfCancellationRequested();
-        if (DaemonProcess != null && attempt is long number)
+        if (currentPeer is { } current && attempt is long number)
         {
             // Timeouts may surface as an incomplete snapshot after the single connection is lost.
             // Other incomplete reads are inconclusive and must not resolve an existing incident.
-            if (inventoryTimedOut) await health!.Inventory.ReportAsync(number, false);
+            if (inventoryTimedOut) await health!.Inventory.ReportAsync(number, false, current, ct);
             else if (snapshot.Resources.Summary.Outcome == ObservationOutcome.Complete)
-                await health!.Inventory.ReportAsync(number, true);
+                await health!.Inventory.ReportAsync(number, true, current, ct);
             ct.ThrowIfCancellationRequested();
         }
         return snapshot;
@@ -227,7 +234,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                 {
                     if (expected != null && DockerProcessStamp.RunningService() != expected) throw new IOException();
                     await socket.ConnectAsync(new UnixDomainSocketEndPoint("/var/run/docker.sock"), ct);
-                    if (trackProcess) reader!.DaemonProcess = DockerProcessStamp.Capture(socket);
+                    if (trackProcess) reader!.TrackPeer(DockerProcessStamp.Capture(socket));
                     if (expected != null && reader!.DaemonProcess != expected) throw new IOException();
                     return new NetworkStream(socket, ownsSocket: true);
                 }
@@ -246,7 +253,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
                 {
                     if (expected != null && DockerProcessStamp.RunningService() != expected) throw new IOException();
                     await pipe.ConnectAsync(ct);
-                    if (trackProcess) reader!.DaemonProcess = DockerProcessStamp.CaptureWindows(pipe.SafePipeHandle);
+                    if (trackProcess) reader!.TrackPeer(DockerProcessStamp.CaptureWindows(pipe.SafePipeHandle));
                     // Never send even the first GET to Desktop, a proxy or a different service generation.
                     if (expected != null && reader!.DaemonProcess != expected) throw new IOException();
                     return pipe;
