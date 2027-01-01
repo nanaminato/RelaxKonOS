@@ -16,30 +16,43 @@ internal static class WindowsSmbInventory
 {
     internal const int MoreData = 234;
 
-    internal static SmbWindowsInventory Read(Func<int, WindowsSharePage> read)
+    internal static SmbWindowsInventory Read(Func<int, WindowsSharePage> read,
+        Func<WindowsShareGeneration> generation)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var cursors = new HashSet<int> { 0 };
         var items = new List<SmbWindowsItem>();
         var cursor = 0;
         var remaining = 4 * 1024 * 1024;
+        var complete = true;
         try
         {
+            // This stamp can invalidate an observation, never prove share ownership.
+            // A machine without readable registry evidence can still show its first page.
+            var baseline = Stamp();
             for (var page = 0; page < 256; page++)
             {
+                if (page > 0 && (baseline == null || Stamp() != baseline)) break;
                 var result = read(cursor);
                 if (result.Status is not (0 or MoreData)) break;
+                // CopyRow reads the directory identity and descriptor during enumeration.
+                // Do not publish any row from a page spanning a registry change.
+                if (baseline != null && Stamp() != baseline) break;
                 foreach (var row in result.Rows)
                 {
-                    if (row.Type != 0 || string.IsNullOrWhiteSpace(row.Name) || row.Name.EndsWith('$') ||
-                        string.IsNullOrWhiteSpace(row.Path)) continue;
+                    if (row.Type != 0 || row.Name?.EndsWith('$') == true) continue;
+                    if (string.IsNullOrWhiteSpace(row.Name) || string.IsNullOrWhiteSpace(row.Path))
+                    {
+                        complete = false;
+                        continue;
+                    }
                     if (!names.Add(row.Name) || items.Count >= 8192) return new(false, items);
                     var item = Describe(row);
                     remaining -= JsonSerializer.SerializeToUtf8Bytes(item).Length + 1;
                     if (remaining < 0) return new(false, items);
                     items.Add(item);
                 }
-                if (result.Status == 0) return new(true, items);
+                if (result.Status == 0) return new(complete && baseline != null && Stamp() == baseline, items);
                 if (result.Rows.Count == 0 || !cursors.Add(result.Cursor)) break;
                 cursor = result.Cursor;
             }
@@ -47,6 +60,13 @@ internal static class WindowsSmbInventory
         catch (Exception e) when (e is ArgumentException or OverflowException or System.ComponentModel.Win32Exception
             or InvalidDataException) { /* Preserve only rows already materialized. */ }
         return new(false, items);
+
+        WindowsShareGeneration? Stamp()
+        {
+            try { return generation() is { Valid: true } stamp ? stamp : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException
+                or System.ComponentModel.Win32Exception) { return null; }
+        }
     }
 
     internal static SmbWindowsItem Describe(WindowsShareRow row)

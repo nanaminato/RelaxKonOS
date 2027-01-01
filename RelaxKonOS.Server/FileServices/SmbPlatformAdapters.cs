@@ -131,9 +131,9 @@ public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) :
         }
         catch (FormatException) { throw new FileServiceReadException(FileServiceProblemCodes.DetectionFailed); }
     }
-    internal static T? Decode<T>(PrivilegedOperationResult result)
+    internal static T? Decode<T>(PrivilegedOperationResult result, JsonSerializerOptions? options = null)
     {
-        try { return result.OutputBase64 is null ? default : JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64)); }
+        try { return result.OutputBase64 is null ? default : JsonSerializer.Deserialize<T>(Convert.FromBase64String(result.OutputBase64), options); }
         catch (JsonException) { return default; }
     }
     internal static FileServiceStatusDto? DecodeStatus(PrivilegedOperationResult result) => Decode<FileServiceStatusDto>(result);
@@ -162,24 +162,35 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
     }
     public async Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(id,
         await helper.ServiceAsync(action switch { SmbLifecycleAction.Start => SmbServiceAction.Start, SmbLifecycleAction.Stop => SmbServiceAction.Stop, _ => SmbServiceAction.Restart }, id, ct));
+    // Require the native evidence and nested permission fields even when a missing
+    // value would deserialize to a plausible enum or boolean default.
+    private static readonly JsonSerializerOptions InventoryOptions = new()
+    {
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
     public async Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct)
     {
         var result = await helper.ObserveWindowsSharesAsync(Guid.NewGuid(), ct);
         if (!result.Success) throw new FileServiceReadException(LinuxSambaPlatformAdapter.Problem(result));
         try
         {
-            var inventory = LinuxSambaPlatformAdapter.Decode<SmbWindowsInventory>(result);
+            var inventory = LinuxSambaPlatformAdapter.Decode<SmbWindowsInventory>(result, InventoryOptions);
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (inventory?.Items is { Count: <= 8192 } items && items.All(item =>
-                item?.Share is { Permissions: not null } share && !string.IsNullOrWhiteSpace(share.Name)
+                item?.Share is { Permissions: not null, Managed: false, Drifted: false, DiskFlags: null, Enabled: true } share && !string.IsNullOrWhiteSpace(share.Name)
                 && share.Name == share.Id && !share.Name.EndsWith('$') && names.Add(share.Name)
                 && !string.IsNullOrWhiteSpace(share.Path) && Enum.IsDefined(item.Dacl)
                 && (item.DirectoryIdentity == null || item.DirectoryIdentity is { Length: 64 } identity && identity.All(Uri.IsHexDigit))
+                && share.Permissions.All(p => p is not null && !string.IsNullOrWhiteSpace(p.Principal) && Enum.IsDefined(p.Access))
+                && (item.Dacl == SmbDaclState.Present || (!item.HasInherited && !item.HasDeny && share.Permissions.Count == 0))
+                && share.GuestAllowed == share.Permissions.Any(p => p.Principal == "S-1-5-7")
+                && share.ReadOnly == (share.Permissions.Count > 0 && share.Permissions.All(p => p.Access == FileShareAccess.Read))
                 && (!item.PermissionProjectionLossless || item is { Dacl: SmbDaclState.Present, HasDeny: false, HasInherited: false }
                     && !share.GuestAllowed && share.Permissions.Count is > 0 and <= 128
-                    && share.Permissions.All(p => p is not null && !string.IsNullOrEmpty(p.Principal) && Enum.IsDefined(p.Access))
                     && share.Permissions.Select(p => p.Principal).Distinct(StringComparer.Ordinal).Count() == share.Permissions.Count)
-                && (item.Dacl == SmbDaclState.Unreadable || item.DescriptorHash is { Length: 64 } hash && hash.All(Uri.IsHexDigit))))
+                && (item.Dacl == SmbDaclState.Unreadable && item.DescriptorHash == null || item.DescriptorHash is { Length: 64 } hash && hash.All(Uri.IsHexDigit))))
                 return inventory;
         }
         catch (FormatException) { }

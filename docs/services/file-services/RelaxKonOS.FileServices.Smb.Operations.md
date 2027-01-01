@@ -24,13 +24,13 @@ Goal 7 的真实宿主 mutation / 第三方客户端测试**尚未在此开发�
 
 Samba 安装只使用发行版的受信任默认仓库和固定的 `samba` 包；不会接受仓库、包名或版本。Linux 健康检查为 `testparm`、`smbd` active 与 TCP 445 listening；Windows 为 API 回读、LanmanServer 状态和 TCP 445。
 
-Windows share 管理通过 LocalSystem Helper 内的 `NetShareEnum`、`NetShareGetInfo`、`NetShareAdd`、`NetShareSetInfo` 和 `NetShareDel` 编译绑定完成。它只接受受管 share 的固定字段与 SID principal，拒绝 `IPC$`、名称以 `$` 结束的默认/管理 share、reparse-point 路径；Helper 从 API 读取 security descriptor，生成回读 snapshot，并在 apply/delete 后健康失败时恢复 snapshot。
+Windows 系统版由 LocalSystem Helper 使用 NetShareEnum、NetShareGetInfo、NetShareAdd 和 NetShareSetInfo 读取、创建共享并评审更新备注与权限。普通清单请求只接受操作号及协议元数据。Helper 在各页前后复核 LanmanServer 的 Shares 与 Security 注册表时间。变化时丢弃跨越变化的页面，已有页面仅供查看。缺少可核实的起始时间时最多展示首个成功页。默认共享、隐藏共享和特殊类型不进入编辑流程。
 
-没有 PowerShell、registry 或任意系统 API/命令输入。`NetShareSetInfo` 接受 `SHARE_INFO_502` 但**静默忽略其中的 path**（Windows 返回成功，共享却仍指向原目录），因此修改共享目录必须走 `NetShareDel` + `NetShareAdd` 并附带还原回滚；只有 remark/ACL 变化才使用原位更新。
+NetShareSetInfo 在使用 SHARE_INFO_502 时可能返回成功但忽略路径变更。平台不提供改路径或删除后重建的操作。目录身份、共享配置摘要、注册表时间和平台创建回执均不能证明共享从未被删除并同名重建，Windows 共享移除保持禁用。原位更新后须核对原生结果，无法确认归属时保留记录供核实。
 
 该宿主行为可用 `Tools/verify-windows-share-path.py` 在目标 Windows 主机上复验。
 
-Windows SMB Server 全局安全状态通过 Helper 固定绑定的 `MSFT_SmbServerConfiguration` 只读检测。服务启停、共享创建、更新和移除均不会修改协议版本、身份验证或空会话设置。
+Windows SMB Server 全局安全状态通过 Helper 固定绑定的 `MSFT_SmbServerConfiguration` 只读检测。服务启停、共享创建和更新均不会修改协议版本、身份验证或空会话设置。
 
 检测到策略不符合基线时，状态查询报告 `file-services.smb.windows_security_configuration_required`。原策略台账保留，普通操作不读写它。当前没有全机策略变更入口，未来需单独授权、预览全机影响并保存恢复证据。
 

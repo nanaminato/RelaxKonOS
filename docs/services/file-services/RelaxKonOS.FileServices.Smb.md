@@ -236,7 +236,9 @@ Linux 的共享变更绑定单个目标和原生配置图修订。移除授权�
 
 服务明确停止且入口可以核实时，变更和补偿均只验证配置文件，不启动服务、不重载、不声明运行验证成功。服务运行时才重载并验证健康及实例一致性。Helper 成功回执 `SmbLinuxWriteReceipt` 必须携带匹配的操作号与 configurationOnly。同步 HTTP 回执 `FileServiceOperationResultDto` 必须返回布尔字段 configurationOnly，值为 true 表示只确认磁盘配置。此字段为 false 也不能证明远端用户的有效访问权。Helper、Server 与客户端需要配套更新。
 
-Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。业务列表保留部分结果。覆盖不足时桌面关闭共享变更入口。
+Server 严格解码 Windows 观察结果。描述符摘要和目录标识即使不可读也要显式返回 null。缺失必需字段、未知字段、空权限项、与权限投影矛盾的标志或 Helper 自报托管归属均导致读取失败。托管归属由 Server 独立核对。
+
+Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称与特殊类型。普通项无名称或路径时跳过该项并标记结果不完整。每页前后核对共享配置与安全描述符注册表时间。检测到变化时不纳入该页。首次就读不到时间时只保留首个成功页供查看。以上情形以及失败页、重复游标、重复名称或超过预算均标记 Complete=false。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。业务列表保留部分结果。覆盖不足时桌面关闭共享变更入口。
 
 Windows 外部备注预览通过 [NetShareGetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharegetinfo) 复核 502 原始描述符和 1005 标志，排除 DFS、隐藏共享及不可逆的空备注。评审绑定目标修订、预期修订、标志及服务器安全策略摘要。Helper 只返回预期修订和证明摘要。任一证据变化均需重新预览。
 

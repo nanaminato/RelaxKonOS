@@ -253,6 +253,101 @@ def component_receipt(names):
         (stage, name) for name in names for stage in ('ProcessExplicitComponents', 'VerifyComponentReceipts')]
     return receipt['OperationId']
 
+# The durable snapshot may take long enough for a share or a mount to change.
+# Only the isolated guest has these sentinels. Refuse the real removal even
+# if the uninstaller regresses and reaches rm without checking the new view.
+def late_dependency(point):
+    hook = Path('/opt/late-' + point)
+    hook.mkdir(mode=0o700)
+    (hook/'python3').write_text("""#!/bin/bash
+set -eu
+if [[ $# == 4 && $1 == -I && $2 == - && $3 == /var/lib/relaxkonos/install-state.json && $4 == stage ]]; then
+    exec /usr/bin/python3 -I -c '
+import os, sys, subprocess
+from pathlib import Path
+hook = Path("%s")
+link = os.link
+def publish(src, dst, **kwargs):
+    link(src, dst, **kwargs)
+    assert dst == ".purge-sqlite"
+    if hook.name == "late-mount":
+        target = Path("/var/lib/relaxkonos/server/late-bind")
+        target.mkdir()
+        subprocess.run(["mount", "--bind", "/srv/fixture", target], check=True)
+    if hook.name == "late-share":
+        include = Path("/etc/samba/private.conf")
+        include.write_text(include.read_text().replace("/srv/fixture", "/var/lib/relaxkonos/server"))
+    (hook/"linked").touch()
+os.link = publish
+sys.argv[0] = "-"
+exec(compile(sys.stdin.read(), "<stage>", "exec"), {})
+' "${@:3}"
+fi
+exec /usr/bin/python3 "$@"
+""" % hook)
+    (hook/'rm').write_text("""#!/bin/bash
+set -eu
+hook=%s
+if [[ $# == 3 && $1 == -rf && $2 == -- && $3 == /var/lib/relaxkonos/server ]]; then
+    if [[ $hook != /opt/late-retire ]]; then
+        touch "$hook/unsafe"
+        exit 1
+    fi
+    /usr/bin/rm "$@"
+    cp -p /etc/samba/private.conf "$hook/new.conf"
+    mv "$hook/new.conf" /etc/samba/private.conf
+    touch "$hook/swapped"
+    exit 0
+fi
+if [[ $# == 2 && $1 == -- && $2 == /var/lib/relaxkonos/.purge-sqlite ]]; then
+    touch "$hook/unsafe"
+    exit 1
+fi
+exec /usr/bin/rm "$@"
+""" % hook)
+    for name in ('python3', 'rm'):
+        (hook/name).chmod(0o700)
+    inode = source.stat().st_ino
+    result = subprocess.run(['bash', bundle/'deployment/bootstrap/uninstall-relaxkonos.sh',
+                             '--non-interactive', '--expected-installation-id', identity, '--remove-data'],
+                            env=dict(os.environ, PATH=str(hook)+':'+os.environ['PATH']),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=130)
+    assert (hook/'linked').is_file(), (point, result.returncode)
+    assert not (hook/'unsafe').exists(), 'unsafe removal reached after late ' + point
+    assert result.returncode == 70 and not program.exists(), (point, result.returncode)
+    receipt, = [json.loads(line.removeprefix('uninstall-execution ')) for line in result.stdout.splitlines()
+                if line.startswith('uninstall-execution ')]
+    failure, = receipt['failed']
+    assert not receipt['succeeded'] and failure['stage'] == 'CleanPlatformData'
+    assert failure['errorCode'] == 'uninstall.system_data_failed' and not receipt['recoveryMaterialPreserved']
+    record = json.loads((data/'install-state.json').read_bytes())
+    assert not record['installed'] and record['installationId'] == identity and (data/'deployment/server.env').is_file()
+    assert (data/'.purge-sqlite').is_file() and (outside/'before').read_bytes() == probe.read_bytes()
+    databases = ('relaxkonos.db', 'security-audit.db', 'event-alerts.db')
+    assert set(databases) <= record['purgeDatabase']['files'].keys()
+    if point == 'retire':
+        assert (hook/'swapped').is_file() and source.stat().st_ino != inode and source.read_text() == original
+        assert not (data/'server').exists() and 'deployment.smb_references_unknown' in result.stdout
+    else:
+        assert all((data/'server'/name).is_file() for name in databases)
+        if point == 'share':
+            assert 'deployment.smb_path_in_use' in result.stdout
+            source.write_text(original)
+        else:
+            assert 'Unresolved transaction, workload, mount or retained component dependency.' in result.stdout
+            target = data/'server/late-bind'
+            assert target.samefile(outside)
+            subprocess.run(['umount', str(target)], check=True)
+            target.rmdir()
+    assert install() == identity and not (data/'.purge-sqlite').exists()
+    assert all((data/'server'/name).is_file() for name in databases)
+    assert subprocess.check_output(['systemctl', 'show', 'smbd.service', '-p', 'MainPID', '--value']) == master
+    print('PASS late ' + point + ' refused before removal, snapshot and keys retained, same identity reinstalled')
+
+
+for interruption in ('share', 'mount', 'retire'):
+    late_dependency(interruption)
+
 config = [(p.stat().st_ino, p.read_bytes()) for p in (entry, source)]
 remove('--remove-components', 'smb')
 first = component_receipt(['smb'])

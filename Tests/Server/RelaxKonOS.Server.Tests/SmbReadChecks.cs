@@ -4,6 +4,29 @@ using RelaxKonOS.Server.FileServices;
 
 internal static class SmbReadChecks
 {
+    internal static async Task ReadWindowsAsync(string executable)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var transport = new FileServicesLiveChecks.OneShotHelper(executable);
+        var helper = new PrivilegedSmbOperations(transport);
+        var adapter = new WindowsSmbPlatformAdapter(helper);
+        foreach (var invalid in new[]
+        {
+            new PrivilegedOperationRequest(PrivilegedOperationKind.SmbObserveWindowsShares),
+            new PrivilegedOperationRequest(PrivilegedOperationKind.SmbObserveWindowsShares, OperationId: Guid.NewGuid(), Path: "unexpected")
+        })
+        {
+            var rejected = await transport.ExecuteAsync(invalid, deadline.Token);
+            TestAssert.Assert(!rejected.Success && rejected.ProblemCode == PrivilegedProblemCode.InvalidRequest,
+                "Malformed Windows SMB observation accepted.");
+        }
+        Console.WriteLine("PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.");
+        var inventory = await adapter.ObserveSharesAsync(deadline.Token);
+        Console.WriteLine($"Windows SMB read-only observation complete={inventory.Complete} rows={inventory.Items.Count} " +
+            $"readable={inventory.Items.Count(item => item.Dacl != SmbDaclState.Unreadable)}");
+        TestAssert.Assert(inventory.Complete, "Incomplete native Windows share inventory.");
+    }
+
     internal static async Task RunAsync()
     {
         var json = JsonSerializer.Serialize(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, null, true, true), RelaxKonOsJsonOptions.Default);
@@ -58,6 +81,42 @@ internal static class SmbReadChecks
             "Windows partial inventory was lost or routed through a managed file read.");
         var incomplete = JsonSerializer.SerializeToNode(partial)!;
         var item = incomplete["Items"]![0]!.AsObject();
+        async Task RejectInventory()
+        {
+            transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
+            await Refuses(() => windows.ObserveSharesAsync(default));
+        }
+        foreach (var field in item.ToArray())
+        {
+            item.Remove(field.Key);
+            await RejectInventory();
+            item.Add(field.Key, field.Value);
+        }
+        var share = item["Share"]!.AsObject();
+        foreach (var field in share.Where(pair => pair.Key is not ("diskFlags" or "drifted")).ToArray())
+        {
+            share.Remove(field.Key);
+            await RejectInventory();
+            share.Add(field.Key, field.Value);
+        }
+        share["managed"] = true;
+        await RejectInventory();
+        share["managed"] = false;
+        item["HasDeny"] = true;
+        await RejectInventory();
+        item["HasDeny"] = false;
+        item["Dacl"] = (int)SmbDaclState.Present;
+        item["DescriptorHash"] = new string('A', 64);
+        share["permissions"] = JsonSerializer.SerializeToNode(new[] { new FileSharePermissionDto("S-1-5-18", FileShareAccess.ReadWrite) });
+        transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
+        await windows.ObserveSharesAsync(default);
+        share["permissions"]![0]!.AsObject().Remove("access");
+        await RejectInventory();
+        share["permissions"]![0] = null;
+        await RejectInventory();
+        Console.WriteLine("PASS Windows SMB required observation fields, permission consistency and server-only ownership.");
+        incomplete = JsonSerializer.SerializeToNode(partial)!;
+        item = incomplete["Items"]![0]!.AsObject();
         item.Remove(nameof(SmbWindowsItem.DirectoryIdentity));
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
         await Refuses(() => windows.ObserveSharesAsync(default));

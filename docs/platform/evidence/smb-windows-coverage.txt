@@ -1,0 +1,42 @@
+2027-01-01 Windows 本机，8672536f5 加工作区修改。PowerShell，仓库根目录。
+当前用户，独立 Helper 进程，stdio。未更换已安装服务，未创建、修改或删除共享。
+
+dotnet build RelaxKonOS.PrivilegedHelper --no-restore -v:q
+0 warnings, 0 errors
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+16 warnings, 0 errors
+SHA256
+b895b6676931dfc6a2ced87613a55f39b5eb4a5c2bbdcb08675e6eb4271c678c  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+2a9d45e42d075b8b869a7a68eb6aea63553a8f3dcdd762ae41f34be92674dda5  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+21e25891cec9b15f37d1ac02439a9eb0c79d20ebdf42ae10f51b9ce1c9bb5a17  Tests\Server\RelaxKonOS.Server.Tests\bin\Debug\net10.0\RelaxKonOS.Server.dll
+
+$runner='Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+& $runner --smb-samples-only
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+
+& $runner --file-services-only
+exit 0, 211 PASS FILE SERVICES lines (including repeated assertions)
+
+& $runner --smb-windows-inventory (Resolve-Path RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe).Path
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+
+$ErrorActionPreference='Stop'
+$all=@(Get-SmbShare)
+$nonHidden=@($all | Where-Object { !$_.Name.EndsWith('$') })
+"CIM total=$($all.Count) nonHidden=$($nonHidden.Count)"
+CIM total=5 nonHidden=0
+Get-Service LanmanServer | Select-Object Name,Status
+LanmanServer Running
+
+CIM 与 Helper 分别读取。仅核对计数，不保存名称、路径或权限。分页变化、异常描述符、
+非空投影和回滚只覆盖合成输入。未验证已安装的服务管道、非空实机写入、跨端或卸载。

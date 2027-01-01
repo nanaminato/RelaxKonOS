@@ -28,10 +28,19 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbApplyWindowsRemark => Task.FromResult(Remarks.Dispatch(request) is { } published
             ? Output(published) : Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows remark submission.")),
         PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
-        PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
+        PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(ObserveShares(request)),
         PrivilegedOperationKind.SmbPreviewWindowsCreation or PrivilegedOperationKind.SmbCreateWindowsShare => Task.FromResult(CreateShare(request)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
+    private static PrivilegedOperationResult ObserveShares(PrivilegedOperationRequest request)
+    {
+        if (request.OperationId is not { } id || id == Guid.Empty ||
+            request != new PrivilegedOperationRequest(request.Operation, OperationId: id,
+                Version: request.Version, Correlation: request.Correlation))
+            return Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows share observation.");
+        return Output(WindowsSmbInventory.Read(ReadPage, WindowsShareRegistry.Read));
+    }
+
     private static PrivilegedOperationResult PreviewPermissions(PrivilegedOperationRequest request)
     {
         if (request.OperationId is not { } id || id == Guid.Empty ||

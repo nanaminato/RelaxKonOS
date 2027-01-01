@@ -534,7 +534,13 @@ internal static class SmbNativeSamples
         var pages = WindowsPages();
         WindowsShareRow[] Rows(int page) => pages[page].Select(x =>
             new WindowsShareRow(x.Name, x.Path, x.Type, x.Remark, x.Descriptor, new string('D', 64))).ToArray();
-        var inventory = WindowsSmbInventory.Read(cursor => new(cursor < 2 ? 234 : 0, cursor + 1, Rows(cursor)));
+        static WindowsShareGeneration Stable() => new(10, 20);
+        WindowsSharePage Page(int cursor) => new(cursor < 2 ? 234 : 0, cursor + 1, Rows(cursor));
+        var malformed = WindowsSmbInventory.Read(Page, Stable);
+        TestAssert.Assert(!malformed.Complete && malformed.Items.Count == 5,
+            "Missing ordinary share path was treated as complete or hid other readable shares.");
+        var inventory = WindowsSmbInventory.Read(cursor => Page(cursor) with
+            { Rows = Rows(cursor).Where(x => x.Name != "Unreadable").ToArray() }, Stable);
         TestAssert.Assert(inventory.Complete && inventory.Items.Select(x => x.Share.Name)
             .SequenceEqual(["External", "Owned", "Complex", "AbsentAcl", "EmptyAcl"]) &&
             inventory.Items[2] is { HasDeny: true, HasInherited: true } &&
@@ -634,11 +640,31 @@ internal static class SmbNativeSamples
         descriptor.DiscretionaryAcl.RemoveAce(1);
         descriptor.Owner = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         RequireReadOnly("Permission editing would replace an unrelated owner.");
-        var interrupted = WindowsSmbInventory.Read(cursor => cursor == 0 ? new(234, 7, Rows(0)) : new(5, 0, []));
-        var stalled = WindowsSmbInventory.Read(_ => new(234, 0, Rows(0)));
-        var duplicate = WindowsSmbInventory.Read(_ => new(0, 0, [Rows(0)[0], Rows(0)[0] with { Name = "EXTERNAL" }]));
+        foreach (var stale in new[] { new WindowsShareGeneration(11, 20), new(10, 21), new(10, null), default })
+        {
+            var stamp = Stable();
+            var crossed = WindowsSmbInventory.Read(cursor =>
+            {
+                if (cursor == 1) stamp = stale;
+                return Page(cursor);
+            }, () => stamp);
+            TestAssert.Assert(crossed is { Complete: false, Items.Count: 2 } &&
+                crossed.Items.All(x => x.Share.Name is "Owned" or "External"), "Mixed registry generations.");
+        }
+        var reads = 0;
+        var lost = WindowsSmbInventory.Read(Page, () => ++reads <= 2 ? Stable() : throw new IOException());
+        var unavailable = WindowsSmbInventory.Read(Page, () => throw new UnauthorizedAccessException());
+        var single = WindowsSmbInventory.Read(_ => new(0, 0, Rows(0)), () => default);
+        var unidentified = WindowsSmbInventory.Read(_ => new(0, 0, [Rows(0)[0] with { Name = null }]), Stable);
+        TestAssert.Assert(lost is { Complete: false, Items.Count: 2 } && unavailable is { Complete: false, Items.Count: 2 }
+            && single is { Complete: false, Items.Count: 2 } && unidentified is { Complete: false, Items.Count: 0 },
+            "Missing registry evidence or malformed disk identity authorized a complete enumeration.");
+        Console.WriteLine("PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.");
+        var interrupted = WindowsSmbInventory.Read(cursor => cursor == 0 ? new(234, 7, Rows(0)) : new(5, 0, []), Stable);
+        var stalled = WindowsSmbInventory.Read(_ => new(234, 0, Rows(0)), Stable);
+        var duplicate = WindowsSmbInventory.Read(_ => new(0, 0, [Rows(0)[0], Rows(0)[0] with { Name = "EXTERNAL" }]), Stable);
         var special = WindowsSmbInventory.Read(_ => new(0, 0, [Rows(0)[0] with { Type = 1 },
-            Rows(0)[1] with { Descriptor = null }]));
+            Rows(0)[1] with { Descriptor = null }]), Stable);
         TestAssert.Assert(interrupted is { Complete: false, Items.Count: 2 } &&
             stalled is { Complete: false, Items.Count: 2 } && duplicate is { Complete: false, Items.Count: 1 } &&
             special is { Complete: true, Items.Count: 1 } && special.Items[0].Dacl == SmbDaclState.Unreadable,
