@@ -9,7 +9,6 @@ namespace RelaxKonOS.Client.Services.AppPermissions;
 
 public interface IRemoteEventAlertClient
 {
-    Task<EventAlertSummaryDto> SummaryAsync(UsageMemoryScope connection, CancellationToken cancellationToken);
     Task<EventAlertPageDto<OperationalAlertDto>> ListAlertsAsync(UsageMemoryScope connection, CancellationToken cancellationToken);
     Task<LogsTimelinePage> QueryTimelineAsync(UsageMemoryScope connection, LogsTimelineQuery query, CancellationToken cancellationToken);
 }
@@ -17,8 +16,6 @@ public interface IRemoteEventAlertClient
 /// <summary>Read-only first desktop surface; mutating controls remain explicitly permission-gated.</summary>
 public sealed class RemoteEventAlertClient(HttpClient http, IAuthSession session) : IRemoteEventAlertClient
 {
-    public Task<EventAlertSummaryDto> SummaryAsync(UsageMemoryScope connection, CancellationToken cancellationToken) =>
-        GetAsync<EventAlertSummaryDto>(connection, EventAlertApiRoutes.Summary, cancellationToken);
     public Task<EventAlertPageDto<OperationalAlertDto>> ListAlertsAsync(UsageMemoryScope connection, CancellationToken cancellationToken) =>
         GetAsync<EventAlertPageDto<OperationalAlertDto>>(connection, EventAlertApiRoutes.Alerts, cancellationToken);
 

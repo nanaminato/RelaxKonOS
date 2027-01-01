@@ -34,7 +34,7 @@ class AlertRecoveryFlowTest {
     private val cursors = mutableListOf<String?>()
     private var failDetail = false
     private var writes = 0
-    private var current = OperationalAlert("review-alert", "deployment.operation_failed", "error", "open", "deployment.failed",
+    private var current = OperationalAlert(1, "review-alert", "deployment.operation_failed", "error", "open", "deployment.failed",
         1, 1, "applicationDeployment", "review-application", null, 0, "review-event", null, null, null)
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
@@ -46,25 +46,24 @@ class AlertRecoveryFlowTest {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.EVENT_ALERTS), true),
                     AuthTokens("review-access", "review-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
-            override suspend fun eventAlertSummary(serverUrl: String, accessToken: String) =
-                ApiResult.Success(EventAlertSummary(1, 0, 0, "error", 1))
+            private val snapshot = EventAlertSummary(1, 0, 0, "error", 1)
             override suspend fun operationalEvents(serverUrl: String, accessToken: String, cursor: String?, query: EventQuery): ApiResult<OperationalEventPage> {
                 eventQueries += query
-                return ApiResult.Success(OperationalEventPage(emptyList(), null))
+                return ApiResult.Success(OperationalEventPage(snapshot, emptyList(), null))
             }
             override suspend fun alerts(serverUrl: String, accessToken: String, cursor: String?, query: AlertQuery): ApiResult<OperationalAlertPage> {
                 cursors += cursor
                 if (failPage) throw IllegalStateException("private page detail")
-                if (emptyAlerts) return ApiResult.Success(OperationalAlertPage(emptyList(), null))
-                if (paged && cursor == null) return ApiResult.Success(OperationalAlertPage(listOf(current), "next"))
-                if (paged) return ApiResult.Success(OperationalAlertPage(listOf(current.copy(id = "second")), null))
-                return ApiResult.Success(OperationalAlertPage(listOf(current), null))
+                if (emptyAlerts) return ApiResult.Success(OperationalAlertPage(snapshot, emptyList(), null))
+                if (paged && cursor == null) return ApiResult.Success(OperationalAlertPage(snapshot, listOf(current), "next"))
+                if (paged) return ApiResult.Success(OperationalAlertPage(snapshot, listOf(current.copy(id = "second")), null))
+                return ApiResult.Success(OperationalAlertPage(snapshot, listOf(current), null))
             }
             override suspend fun alertDetail(serverUrl: String, accessToken: String, id: String): ApiResult<OperationalAlertDetail> {
                 if (failDetail) throw IllegalStateException("private alert detail")
                 return ApiResult.Success(OperationalAlertDetail(current, emptyList(), emptyList()))
             }
-            override suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, action: AlertMutation,
+            override suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, expectedVersion: Long, action: AlertMutation,
                 reason: String?, expiresAt: String?): ApiResult<OperationalAlert> {
                 writes++; throw IllegalStateException("private send detail")
             }
@@ -72,7 +71,7 @@ class AlertRecoveryFlowTest {
         val session = AuthSession(gateway)
         runBlocking { session.login(ServerConnectionIdentityRules.direct("https://alert-review.invalid"), "review", "test".toCharArray()) {} }
         val owner = session.state.value as SessionState.Active
-        browser = EventAlertBrowser(EventAlertRepository(gateway, session), scope)
+        browser = EventAlertBrowser(EventAlertRepository(gateway, session) { error("Unexpected critical suppression") }, scope)
         rule.setContent { MaterialTheme {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
@@ -216,6 +215,21 @@ class AlertRecoveryFlowTest {
         assertEquals(0, writes)
     }
 
+    @Test fun restrictedAlertRefreshRemovesOldDetailAndActions() {
+        show()
+        rule.onNodeWithText(text(R.string.alert_deployment_failed)).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.operations_acknowledge)).performScrollTo().assertIsDisplayed()
+        rule.runOnIdle {
+            current = current.copy(targetKind = "none", targetResourceId = null)
+            browser.refresh()
+        }
+        rule.waitUntil(5000) { browser.state.value.selectedId == null && !browser.state.value.loading }
+        rule.onNodeWithText(text(R.string.event_center_restricted)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.operations_acknowledge)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.operations_open_target)).assertDoesNotExist()
+        assertEquals(0, writes)
+    }
+
     @Test fun alertDraftLimitAndCriticalWarningFollowTheSelectedAction() {
         current = current.copy(severity = "critical")
         show()
@@ -350,7 +364,7 @@ class AlertRecoveryFlowTest {
         rule.runOnIdle { dismiss(); browser.reconcile() }
         rule.onNodeWithText(text(R.string.operations_alerts_unavailable)).assertIsDisplayed()
         acknowledge()
-        rule.runOnIdle { failDetail = false; current = current.copy(status = "acknowledged") }
+        rule.runOnIdle { failDetail = false; current = current.copy(version = current.version + 1, status = "acknowledged") }
         rule.onNodeWithText(text(R.string.event_center_reconcile)).performScrollTo().performClick()
         rule.waitUntil(5_000) { !browser.state.value.detailLoading && !browser.state.value.unknown }
         rule.onNodeWithText("review-alert").performScrollTo().assertIsDisplayed()
@@ -364,7 +378,7 @@ class AlertRecoveryFlowTest {
         rule.waitUntil(5_000) { browser.state.value.unknown && !browser.state.value.actionBusy }
         rule.onNodeWithText(text(R.string.event_center_unknown)).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.operations_acknowledge)).performScrollTo().assertIsNotEnabled()
-        rule.runOnIdle { current = current.copy(status = "acknowledged") }
+        rule.runOnIdle { current = current.copy(version = current.version + 1, status = "acknowledged") }
         rule.onNodeWithText(text(R.string.event_center_reconcile)).performScrollTo().performClick()
         rule.waitUntil(5_000) { !browser.state.value.unknown && !browser.state.value.detailLoading }
         rule.runOnIdle { assertEquals(1, writes); assertTrue(browser.state.value.detail is ApiResult.Success) }

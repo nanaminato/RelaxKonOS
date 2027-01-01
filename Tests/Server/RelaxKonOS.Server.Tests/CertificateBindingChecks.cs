@@ -297,12 +297,13 @@ internal static class CertificateBindingChecks
         var mode = new UploadSessionChecks.SystemMode();
         var elevations = new HostElevationSessionStore(new TestHostAccountPrivilegeService(), mode, new HostElevationSessionState());
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim("sub", "https-user"), new Claim("jti", "https-session"), new Claim("name", "alice"), new Claim("amr", "alias")], "test"));
+            new Claim("role", "controller"), new Claim("sub", "https-user"), new Claim("jti", "https-session"), new Claim("name", "alice"), new Claim("amr", "alias")], "test"));
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration
+            .AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
         builder.Services.AddSingleton<ICertificateManager>(manager);

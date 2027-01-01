@@ -36,18 +36,18 @@ internal sealed class GuardianAvailabilityMonitor(EventAlertStore store, ILogger
 internal sealed class GuardianAvailabilityState(EventAlertStore store)
 {
     private int _consecutive;
-    private bool? _reported;
 
     internal void Interrupt() => _consecutive = 0;
 
     internal async Task ObserveAsync(Guid id, bool healthy, CancellationToken ct)
     {
         _consecutive = healthy ? Math.Clamp(_consecutive + 1, 1, 2) : Math.Clamp(_consecutive - 1, -3, -1);
-        if (_reported == healthy || _consecutive is not (2 or -3)) return;
+        // Debounce locally, but another executor can change availability between
+        // identical samples. Only the shared checkpoint can suppress a report.
+        if (_consecutive is not (2 or -3)) return;
         var definition = EventAlertCatalog.GuardianAgentUnavailable;
         await store.AppendAsync(new($"guardian-heartbeat:{Guid.NewGuid():N}", definition, id, Guid.NewGuid(),
             healthy ? "guardian.agent_recovered" : definition.Type, null, definition.DefaultSeverity, null,
             healthy, DateTimeOffset.UtcNow), ct);
-        _reported = healthy;
     }
 }

@@ -4,7 +4,8 @@ namespace RelaxKonOS.Protocol.EventAlerts;
 
 /// <summary>Cursor-paged response. A null cursor means the end of the immutable ordering.</summary>
 public sealed record EventAlertPageDto<T>(
-    [property: JsonPropertyName("items")] IReadOnlyList<T> Items,
+    [property: JsonRequired, JsonPropertyName("summary")] EventAlertSummaryDto Summary,
+    [property: JsonRequired, JsonPropertyName("items")] IReadOnlyList<T> Items,
     [property: JsonPropertyName("nextCursor")] string? NextCursor);
 
 /// <summary>Only enumerated target data crosses the wire; clients build and validate local URIs.</summary>
@@ -29,6 +30,7 @@ public sealed record OperationalEventDto(
     [property: JsonPropertyName("remediationTarget")] RemediationTargetDto RemediationTarget);
 
 public sealed record OperationalAlertDto(
+    [property: JsonRequired, JsonPropertyName("version")] long Version,
     [property: JsonPropertyName("alertId")] Guid AlertId,
     [property: JsonPropertyName("type")] string Type,
     [property: JsonPropertyName("severity")] EventAlertSeverity Severity,
@@ -66,7 +68,23 @@ public sealed record AcknowledgeAlertRequest([property: JsonPropertyName("note")
 public sealed record ResolveAlertRequest([property: JsonPropertyName("reason")] string Reason);
 public sealed record SuppressAlertRequest(
     [property: JsonPropertyName("reason")] string Reason,
-    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt);
+    [property: JsonPropertyName("expiresAt")] DateTimeOffset ExpiresAt)
+{
+    private const string Prefix = "event-alerts:suppress:";
+
+    public string ElevationTarget(Guid alertId, long expectedVersion)
+    {
+        if (alertId == Guid.Empty || expectedVersion < 1 || ExpiresAt.Ticks % TimeSpan.TicksPerSecond != 0 ||
+            string.IsNullOrWhiteSpace(Reason) || Reason.Length > 512)
+            throw new ArgumentException("Invalid suppression review.");
+        var review = FormattableString.Invariant($"{alertId:D}\n{expectedVersion}\n{ExpiresAt.ToUnixTimeSeconds()}\n{Reason}");
+        return Prefix + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(review)));
+    }
+
+    public static bool ValidElevationTarget(string target) =>
+        target.Length == Prefix.Length + 64 && target.StartsWith(Prefix, StringComparison.Ordinal) &&
+        target.AsSpan(Prefix.Length).IndexOfAnyExcept("0123456789ABCDEF") < 0;
+}
 
 /// <summary>Durable hub payload; callers must re-read the authoritative REST state.</summary>
 public sealed record AlertChangedDto(

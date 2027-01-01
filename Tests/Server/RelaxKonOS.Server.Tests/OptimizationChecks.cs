@@ -271,7 +271,7 @@ internal static class OptimizationChecks
         var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions());
         var store = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
         // Concurrent first-use initialization must not race the schema creation.
-        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => store.GetSummaryAsync(CancellationToken.None))));
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => store.ListAlertsAsync(1, null, null, null, CancellationToken.None))));
         var publisher = new OperationalEventPublisher(store, sanitizer);
         await publisher.PublishAsync(new("snapshot-event", "deployment.operation_failed", Guid.NewGuid(), Guid.NewGuid(), "deployment.build_failed"));
         var alert = (await store.ListAlertsAsync(10, null, null, null, CancellationToken.None)).Items.Single();

@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class OperationalAlert(
+    val version: Long,
     val id: String, val type: String, val severity: String, val status: String,
     val problemCode: String, val occurrenceCount: Int, val lastOccurredAtMillis: Long?,
     val targetKind: String, val targetResourceId: String?, val targetOperationId: String?,
@@ -12,13 +13,13 @@ data class OperationalAlert(
     val acknowledgedAtMillis: Long?, val acknowledgedByReference: String?, val resolutionReason: String?,
 )
 
-data class OperationalAlertPage(val items: List<OperationalAlert>, val nextCursor: String?)
+data class OperationalAlertPage(val summary: EventAlertSummary, val items: List<OperationalAlert>, val nextCursor: String?)
 data class OperationalEvent(
     val id: String, val occurredAtMillis: Long, val type: String, val severity: String, val source: String, val outcome: String,
     val problemCode: String, val correlationId: String, val operationId: String?, val resourceType: String,
     val resourceReference: String, val evidence: String?, val targetKind: String, val targetResourceId: String?, val targetOperationId: String?,
 )
-data class OperationalEventPage(val items: List<OperationalEvent>, val nextCursor: String?)
+data class OperationalEventPage(val summary: EventAlertSummary, val items: List<OperationalEvent>, val nextCursor: String?)
 data class OperationalAlertAction(val id: String, val kind: String, val actorReference: String?, val note: String?, val createdAtMillis: Long)
 data class OperationalAlertDetail(val alert: OperationalAlert, val events: List<OperationalEvent>, val actions: List<OperationalAlertAction>)
 data class EventAlertSummary(val openCount: Int, val acknowledgedCount: Int, val unacknowledgedCriticalCount: Int, val highestUnacknowledgedSeverity: String?, val updatedAtMillis: Long?)
@@ -33,7 +34,6 @@ enum class AlertMutation { Acknowledge, Resolve, Suppress, RemoveSuppression }
 object EventAlertRoutes {
     private const val ROOT = "/api/v1.0/event-alerts"
     const val ALERTS = "$ROOT/alerts"
-    const val SUMMARY = "$ROOT/summary"
     fun alert(id: String): String = "$ALERTS/${encode(id)}"
     fun acknowledgement(id: String): String = "${alert(id)}/acknowledgement"
     fun resolve(id: String): String = "${alert(id)}/resolve"
@@ -56,12 +56,12 @@ object EventAlertRoutes {
 
 internal object EventAlertWire {
     fun page(payload: String): OperationalAlertPage = JSONObject(payload).let { json ->
-        OperationalAlertPage(json.getJSONArray("items").objects(::alert), json.nullableText("nextCursor"))
+        OperationalAlertPage(summary(json.getJSONObject("summary")), json.getJSONArray("items").objects(::alert), json.nullableText("nextCursor"))
     }
     fun events(payload: String): OperationalEventPage = JSONObject(payload).let { json ->
-        OperationalEventPage(json.getJSONArray("items").objects(::event), json.nullableText("nextCursor"))
+        OperationalEventPage(summary(json.getJSONObject("summary")), json.getJSONArray("items").objects(::event), json.nullableText("nextCursor"))
     }
-    fun summary(payload: String): EventAlertSummary = JSONObject(payload).let { json ->
+    private fun summary(json: JSONObject): EventAlertSummary = with(json) {
         EventAlertSummary(json.getInt("openCount").also { require(it >= 0) }, json.getInt("acknowledgedCount").also { require(it >= 0) },
             json.getInt("unacknowledgedCriticalCount").also { require(it >= 0) }, json.nullableText("highestUnacknowledgedSeverity"),
             json.nullableText("updatedAt")?.let(IsoInstant::requireEpochMillis))
@@ -81,7 +81,9 @@ internal object EventAlertWire {
     }
     private fun alert(json: JSONObject): OperationalAlert {
         val target = json.getJSONObject("remediationTarget")
-        return OperationalAlert(json.getString("alertId"), json.getString("type"), json.getString("severity"), json.getString("status"),
+        val version = json.get("version")
+        require((version is Int || version is Long) && (version as Number).toLong() > 0)
+        return OperationalAlert((version as Number).toLong(), json.getString("alertId"), json.getString("type"), json.getString("severity"), json.getString("status"),
             json.getString("problemCode"), json.getInt("occurrenceCount").also { require(it >= 0) },
             IsoInstant.requireEpochMillis(json.getString("lastOccurredAt")), target.getString("kind"), target.nullableText("resourceId"), target.nullableText("operationId"),
             IsoInstant.requireEpochMillis(json.getString("firstOccurredAt")), json.getString("lastEventId"),

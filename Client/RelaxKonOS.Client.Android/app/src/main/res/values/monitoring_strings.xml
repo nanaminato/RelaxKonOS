@@ -74,7 +74,9 @@
     <string name="event_center_not_found">The alert is no longer available.</string>
     <string name="event_center_observation">The first page refreshes every 15 seconds.</string>
     <string name="event_center_paused">Auto-refresh paused. Refresh to return to the first page.</string>
-    <string name="event_center_critical_permission">Suppressing a critical alert may require additional server permission.</string>
+    <string name="event_center_restricted">Restricted resource</string>
+    <string name="event_center_suppression_grant">Suppress a critical alert</string>
+    <string name="event_center_critical_permission">An administrator must authorize this alert version, reason and expiry.</string>
     <string name="event_center_note_limit">Shorten the text.</string>
     <string name="event_center_optional_note">Note (optional)</string>
     <string name="event_center_reason">Reason (required)</string>
@@ -90,7 +92,7 @@
     <string name="event_center_tunnel">Tunnels</string>
     <string name="event_center_type_limit">Event type must be 128 characters or fewer.</string>
     <string name="event_center_type">Exact event type (optional)</string>
-    <string name="event_center_unknown">The action receipt is unclear. Read current details to verify; the action will not be resent automatically. If the expected state is still absent, actions stay blocked for this session.</string>
+    <string name="event_center_unknown">The action outcome is unknown. It will not be retried automatically. Check the alert details for a newer version before taking another action.</string>
     <string name="event_center_unsuppress">Remove suppression</string>
     <string name="monitor_activity">Active time</string>
     <string name="monitor_addresses">IP addresses</string>

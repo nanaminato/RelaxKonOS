@@ -208,8 +208,8 @@ def check_script_takeover(core):
     def read_queue():
         db = sqlite3.connect('file:/var/lib/relaxkonos/guardian/script-claims.db?mode=ro', uri=True)
         try:
-            return db.execute('SELECT id,executor,previous,generation FROM queue').fetchone(), db.execute(
-                'SELECT executor,state,length(signature) FROM claims WHERE id=?', (identity,)).fetchall()
+            return db.execute('SELECT id,executor,previous,generation,length(binding) FROM queue').fetchone(), db.execute(
+                'SELECT executor,state,length(signature),length(closure) FROM claims WHERE id=?', (identity,)).fetchall()
         finally:
             db.close()
 
@@ -219,7 +219,9 @@ def check_script_takeover(core):
         time.sleep(.05)
     else: raise AssertionError('Script did not write the first marker.')
     original, claimed = read_queue()
-    assert claimed == [(original[1], 'claimed', 32)]
+    key = (guardian/'script-claims.key').stat()
+    assert key.st_size == 32 and key.st_mode & 0o777 == 0o600
+    assert original[4] == 32 and claimed == [(original[1], 'claimed', 32, None)]
     assert submit(dict(job, environment={'RK_A':'a','RK_B':'b'}))['scriptTask']['state'] == 'running'
     submit(dict(job, timeoutSeconds=89), 'guardian.script_conflict')
     assert pid('guardian') == agent and pid('server') == core and not heartbeat.exists()
@@ -236,7 +238,7 @@ def check_script_takeover(core):
         if current[1] != original[1] and Path('/tmp/CoreFxPipe_relaxkonos-guardian').exists(): break
         time.sleep(.1)
     assert current[0] == original[0] and current[1] != original[1] and current[2] == original[1]
-    assert current[3] == original[3] + 1 and records == [(original[1], 'interrupted', 32)]
+    assert current[3] == original[3] + 1 and records == [(original[1], 'interrupted', 32, None)]
     item = request('script-get', ownerIdentity='1100', workloadId=identity)['scriptTask']
     assert item['state'] == 'interrupted' and item['problemCode'] == 'guardian.script_agent_restarted'
     assert submit(job)['scriptTask'] == item
@@ -321,8 +323,8 @@ def verify_boot_recovery():
         job = script_evidence.read_text()
         assert request('script-get', ownerIdentity='1100', workloadId=job)['scriptTask']['state'] == 'interrupted'
         with sqlite3.connect((guardian/'script-claims.db').as_uri()+'?mode=ro', uri=True) as db:
-            assert db.execute("SELECT state,boot,length(boot_proof) FROM claims WHERE id=?", (job,)).fetchone() == (
-                'retired', prior[6], 32)
+            assert db.execute("SELECT state,boot,length(boot_proof),length(closure) FROM claims WHERE id=?", (job,)).fetchone() == (
+                'retired', prior[6], 32, 32)
         assert (home/'script-runs').read_text() == 'xy'
         print('PASS verified next boot retired script claim without replay or changing interruption result')
     if phase == 'first':

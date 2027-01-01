@@ -816,6 +816,7 @@ internal static class OfficialRoappChecks
             if (isEventAlerts)
             {
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
+                if (alertEndpoint != null) http.DefaultRequestHeaders.Add("X-Test-Alert-Window", "initial");
                 Check(await packages.LaunchAsync(applicationId), "The installed Event & Alert Center opens from its archive.");
                 var alertWindow = windows.Windows.Single();
                 var alertTabs = (TabControl)alertWindow.View.Content!;
@@ -823,9 +824,9 @@ internal static class OfficialRoappChecks
                 var alertList = alerts.Children.OfType<ListBox>().Single();
                 for (var attempt = 0; attempt < 100 && alertList.ItemsSource is null; attempt++)
                     await Task.Delay(50);
-                var firstAlert = alertList.ItemsSource?.Cast<ServerAlert>().SingleOrDefault();
                 if (alertFixture is not null)
                 {
+                    var firstAlert = alertList.ItemsSource?.Cast<ServerAlert>().SingleOrDefault();
                     Check(firstAlert?.AlertId == alertFixture.AlertId && firstAlert.LastOccurredAt == alertFixture.LastOccurredAt,
                         "The installed alert package reads identity and occurrence time from the host SDK.");
                     alertList.SelectedIndex = 0;
@@ -840,10 +841,20 @@ internal static class OfficialRoappChecks
                 }
                 else
                 {
-                    Check(firstAlert?.ProblemCode == "deployment.build_failed",
-                        "The installed window displays the server's durable alert through the read capability.");
-                    Console.WriteLine("The installed Event & Alert Center displayed a durable alert over loopback HTTP.");
+                    var rows = alertList.ItemsSource!.Cast<ServerAlert>().ToArray();
+                    var incident = rows.Single(row => row.Type == "guardian.agent_unavailable");
+                    Check(rows.Single(row => row.ProblemCode == "deployment.build_failed").Status == "Open" &&
+                        incident is { Status: "Open", OccurrenceCount: 1 }, "Missing standby or deployment alert.");
+                    alertList.SelectedItem = incident;
+                    var refresh = alerts.Children.OfType<Grid>().Single().Children.OfType<Button>().Single(b => b.IsVisible);
+                    refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    for (var attempt = 0; attempt < 100 && !refresh.IsEnabled; attempt++) await Task.Delay(50);
+                    Check(refresh.IsEnabled && alertList.SelectedItem is ServerAlert
+                        { Status: "Resolved", OccurrenceCount: 1, ProblemCode: "guardian.agent_recovered" } updated &&
+                        updated.AlertId == incident.AlertId, "Refresh lost the selected Guardian incident or its recovery.");
+                    Console.WriteLine("PASS installed Event & Alert Center retained the selected Guardian alert across standby outage and Core recovery.");
                 }
+                if (alertEndpoint != null) http.DefaultRequestHeaders.Remove("X-Test-Alert-Window");
                 windows.ForceClose(alertWindow);
                 var route = RelaxKonOsActivationUris.LogsTimeline(
                     RelaxKonOS.Protocol.Observability.LogsTimelineSource.Guardian, "guardian-fixture");

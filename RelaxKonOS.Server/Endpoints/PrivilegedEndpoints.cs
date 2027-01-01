@@ -37,6 +37,9 @@ public static class PrivilegedEndpoints
                     !RelaxKonOS.Protocol.Certificates.DeleteCertificateRequest.ValidElevationTarget(request.Target) &&
                     !RelaxKonOS.Protocol.Certificates.CertificateUninstallReview.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "Certificate removal requires the certificate ID and review revision.");
+                case HostElevationCapability.CriticalAlertSuppress when
+                    !RelaxKonOS.Protocol.EventAlerts.SuppressAlertRequest.ValidElevationTarget(request.Target):
+                    return Problem(400, "elevation-target-invalid", "Critical suppression requires an exact alert review.");
                 case HostElevationCapability.FrpcInstanceAccess when
                     !RelaxKonOS.Protocol.Tunnels.GrantFrpcAccessRequest.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "FRPC access requires an exact service and grant or revocation target.");

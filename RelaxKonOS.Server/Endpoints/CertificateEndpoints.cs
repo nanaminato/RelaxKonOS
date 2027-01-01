@@ -10,9 +10,11 @@ namespace RelaxKonOS.Server.Endpoints;
 
 public static partial class CertificateEndpoints
 {
+    internal const string ReadPolicy = "CertificatesRead";
+
     public static IEndpointRouteBuilder MapCertificateEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup(CertificateApiRoutes.Certificates).RequireAuthorization().WithTags("Certificates").RequireHostFeature(ServerHostFeature.Certificates);
+        var group = app.MapGroup(CertificateApiRoutes.Certificates).RequireAuthorization(ReadPolicy).WithTags("Certificates").RequireHostFeature(ServerHostFeature.Certificates);
         MapCertificateUninstall(group);
         group.MapGet(CertificateApiRoutes.RenewalRunsPattern, async (CertificateRenewalRunRepository runs,
             CertificateOperationStore operations, CancellationToken ct) =>

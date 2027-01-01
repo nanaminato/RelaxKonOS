@@ -274,12 +274,10 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun smbChange(serverUrl: String, accessToken: String, change: SmbChange, password: CharArray?) = onSmbChange?.invoke(change, password) ?: error("Unexpected SMB change")
     var onAlerts: ((String?, AlertQuery) -> ApiResult<OperationalAlertPage>)? = null
     var onEvents: ((String?, EventQuery) -> ApiResult<OperationalEventPage>)? = null
-    var onEventSummary: (() -> ApiResult<EventAlertSummary>)? = null
-    var onMutateAlert: ((String, AlertMutation, String?, String?) -> ApiResult<OperationalAlert>)? = null
+    var onMutateAlert: ((String, Long, AlertMutation, String?, String?) -> ApiResult<OperationalAlert>)? = null
     override suspend fun alerts(serverUrl: String, accessToken: String, cursor: String?, query: AlertQuery) = onAlerts?.invoke(cursor, query) ?: error("Unexpected alert page")
     override suspend fun operationalEvents(serverUrl: String, accessToken: String, cursor: String?, query: EventQuery) = onEvents?.invoke(cursor, query) ?: error("Unexpected event page")
-    override suspend fun eventAlertSummary(serverUrl: String, accessToken: String) = onEventSummary?.invoke() ?: error("Unexpected summary")
-    override suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, action: AlertMutation, reason: String?, expiresAt: String?) = onMutateAlert?.invoke(id, action, reason, expiresAt) ?: error("Unexpected alert mutation")
+    override suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, expectedVersion: Long, action: AlertMutation, reason: String?, expiresAt: String?) = onMutateAlert?.invoke(id, expectedVersion, action, reason, expiresAt) ?: error("Unexpected alert mutation")
     var onAlertDetail: ((String) -> ApiResult<OperationalAlertDetail>)? = null
     override suspend fun alertDetail(serverUrl: String, accessToken: String, id: String) = onAlertDetail?.invoke(id) ?: error("Unexpected alert detail")
     var onFirewallPolicy: (() -> ApiResult<FirewallPolicy>)? = null

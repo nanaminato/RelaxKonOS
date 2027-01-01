@@ -74,7 +74,9 @@
     <string name="event_center_not_found">アラートを取得できなくなりました。</string>
     <string name="event_center_observation">先頭ページは 15 秒ごとに更新されます。</string>
     <string name="event_center_paused">自動更新は一時停止中です。更新すると先頭ページに戻ります。</string>
-    <string name="event_center_critical_permission">重大アラートの抑制には追加のサーバー権限が必要な場合があります。</string>
+    <string name="event_center_restricted">リソースへのアクセスが制限されています</string>
+    <string name="event_center_suppression_grant">重大アラートの抑制</string>
+    <string name="event_center_critical_permission">アラートのバージョン、理由、有効期限について管理者の承認が必要です。</string>
     <string name="event_center_note_limit">入力を短くしてください。</string>
     <string name="event_center_optional_note">メモ（任意）</string>
     <string name="event_center_reason">理由（必須）</string>
@@ -90,7 +92,7 @@
     <string name="event_center_tunnel">トンネル</string>
     <string name="event_center_type_limit">イベント種別は 128 文字以内で入力してください。</string>
     <string name="event_center_type">イベント種別（完全一致、任意）</string>
-    <string name="event_center_unknown">操作結果を確認できません。詳細を再取得してください。自動再送は行いません。期待する状態を確認するまで、このセッションでは操作を停止します。</string>
+    <string name="event_center_unknown">操作結果を確認できません。自動再送は行いません。詳細を再取得し、アラートのバージョンが更新されたことを確認すると、再び操作できます。</string>
     <string name="event_center_unsuppress">抑制を解除</string>
     <string name="monitor_activity">アクティブ時間</string>
     <string name="monitor_addresses">IP アドレス</string>

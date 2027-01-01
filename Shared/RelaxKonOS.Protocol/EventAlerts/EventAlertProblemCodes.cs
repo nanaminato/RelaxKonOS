@@ -6,6 +6,7 @@ public static class EventAlertProblemCodes
     public const string InvalidRequest = "event-alerts.invalid_request";
     public const string AlertNotFound = "event-alerts.alert_not_found";
     public const string InvalidCursor = "event-alerts.invalid_cursor";
+    public const string VersionConflict = "event-alerts.version_conflict";
     public const string InvalidTransition = "event-alerts.invalid_transition";
     public const string ManualResolutionNotAllowed = "event-alerts.manual_resolution_not_allowed";
     public const string SuppressionInvalid = "event-alerts.suppression_invalid";

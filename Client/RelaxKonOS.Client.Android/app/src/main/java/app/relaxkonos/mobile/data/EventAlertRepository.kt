@@ -8,25 +8,32 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Alerts are server owned. Acknowledgement changes read state, never fault resolution. */
-class EventAlertRepository(private val gateway: RelaxKonGateway, private val session: AuthSession) {
+class EventAlertRepository(
+    private val gateway: RelaxKonGateway,
+    private val session: AuthSession,
+    private val reviewCritical: suspend (String) -> ElevationOutcome,
+) {
     private val requests = Mutex()
     suspend fun page(owner: SessionState.Active, cursor: String? = null, query: AlertQuery = AlertQuery()) =
         call(owner) { url, token -> gateway.alerts(url, token, cursor, query) }
     suspend fun events(owner: SessionState.Active, cursor: String? = null, query: EventQuery = EventQuery()) =
         call(owner) { url, token -> gateway.operationalEvents(url, token, cursor, query) }
-    suspend fun summary(owner: SessionState.Active) = call(owner) { url, token -> gateway.eventAlertSummary(url, token) }
     suspend fun detail(owner: SessionState.Active, id: String): ApiResult<app.relaxkonos.mobile.core.net.OperationalAlertDetail> =
         call(owner) { url, token -> gateway.alertDetail(url, token, id) }.let {
             if (it is ApiResult.Success && it.value.alert.id != id) ApiResult.Transport(null) else it
         }
     private val mutations = Mutex()
     @Volatile private var mutationOwner: SessionState.Active? = null
-    private val unknown = java.util.Collections.synchronizedMap(mutableMapOf<String, String>())
+    private val unknown = java.util.Collections.synchronizedMap(mutableMapOf<String, Long>())
     fun hasUnknown(owner: SessionState.Active, id: String): Boolean = mutationOwner === owner && id in unknown
 
     suspend fun reconcile(owner: SessionState.Active, id: String): ApiResult<OperationalAlertDetail> = mutations.withLock {
         val result = detail(owner, id)
-        if (result is ApiResult.Success && mutationOwner === owner) if (result.value.alert.status == unknown[id]) unknown.remove(id)
+        // Once the server has advanced, an in-flight request with the old version
+        // cannot commit. This says nothing about which actor advanced it.
+        val expectedVersion = unknown[id]
+        if (result is ApiResult.Success && mutationOwner === owner && expectedVersion != null &&
+            result.value.alert.version > expectedVersion) unknown.remove(id)
         result
     }
 
@@ -40,6 +47,23 @@ class EventAlertRepository(private val gateway: RelaxKonGateway, private val ses
             action in setOf(AlertMutation.Resolve, AlertMutation.Suppress) && reason.isNullOrBlank() ||
             action == AlertMutation.Suppress && (expiresAtMillis == null || expiresAtMillis <= System.currentTimeMillis() + 60_000))
             return@withLock AlertMutationOutcome(ApiResult.Problem(400, "event-alerts.invalid_request", null), false)
+        if (action == AlertMutation.Suppress && baseline.severity == "critical") {
+            val target = suppressionTarget(baseline, requireNotNull(reason), requireNotNull(expiresAtMillis))
+            val grant = try {
+                reviewCritical(target)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ElevationOutcome.Transport(null)
+            }
+            if (session.state.value !== owner) throw CancellationException("Alert session changed")
+            if (grant !is ElevationOutcome.Granted) {
+                val code = (grant as? ElevationOutcome.Rejected)?.code ?: ProblemCodes.ELEVATION_REQUIRED
+                val failure = if (grant is ElevationOutcome.Transport) ApiResult.Transport(null)
+                    else ApiResult.Problem(403, code, null)
+                return@withLock AlertMutationOutcome(failure, false)
+            }
+        }
         var sent = false; var finished = false
         try {
             val result = call(owner) { url, token ->
@@ -50,11 +74,11 @@ class EventAlertRepository(private val gateway: RelaxKonGateway, private val ses
                 }
                 if (session.state.value !== owner) throw CancellationException("Alert session changed")
                 sent = true
-                when (val receipt = gateway.mutateAlert(url, token, baseline.id, action, reason, expiresAtMillis?.let(IsoInstant::fromEpochMillis))) {
+                when (val receipt = gateway.mutateAlert(url, token, baseline.id, baseline.version, action, reason, expiresAtMillis?.let(IsoInstant::fromEpochMillis))) {
                     is ApiResult.Success -> {
                         if (session.state.value !== owner) throw CancellationException("Alert session changed")
                         val expected = expectedAlertStatus(action)
-                        if (receipt.value.id != baseline.id || receipt.value.type != baseline.type || receipt.value.status != expected)
+                        if (receipt.value.version != baseline.version + 1 || receipt.value.id != baseline.id || receipt.value.type != baseline.type || receipt.value.status != expected)
                             return@call ApiResult.Transport("Unexpected alert receipt.")
                         when (val after = gateway.alertDetail(url, token, baseline.id)) {
                             is ApiResult.Success -> if (after.value.alert == receipt.value) after else ApiResult.Transport("Alert readback changed.")
@@ -66,11 +90,11 @@ class EventAlertRepository(private val gateway: RelaxKonGateway, private val ses
                 }
             }
             val uncertain = sent && (result is ApiResult.Transport || result is ApiResult.Problem && result.status >= 500)
-            if (uncertain) unknown[baseline.id] = expectedAlertStatus(action)
+            if (uncertain) unknown[baseline.id] = baseline.version
             finished = true
             AlertMutationOutcome(result, uncertain)
         } finally {
-            if (sent && !finished && session.state.value === owner) unknown[baseline.id] = expectedAlertStatus(action)
+            if (sent && !finished && session.state.value === owner) unknown[baseline.id] = baseline.version
         }
     }
 
@@ -88,6 +112,13 @@ class EventAlertRepository(private val gateway: RelaxKonGateway, private val ses
             verify()
             result
         }
+}
+
+// IsoInstant.fromEpochMillis sends whole UTC seconds. Hash that exact deadline.
+internal fun suppressionTarget(alert: OperationalAlert, reason: String, expiresAtMillis: Long): String {
+    val review = "${alert.id.lowercase()}\n${alert.version}\n${expiresAtMillis / 1000}\n$reason"
+    val bytes = java.security.MessageDigest.getInstance("SHA-256").digest(review.toByteArray(Charsets.UTF_8))
+    return "event-alerts:suppress:" + bytes.joinToString("") { "%02X".format(java.util.Locale.ROOT, it) }
 }
 
 data class AlertMutationOutcome(val result: ApiResult<OperationalAlertDetail>, val mayHaveApplied: Boolean)

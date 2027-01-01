@@ -40,14 +40,14 @@ internal static class EventAlertsCapabilityChecks
             Alerts: [{ Severity: "Critical", Type: "docker", ProblemCode: "docker-unavailable", Status: "Open", OccurrenceCount: 2,
                 AlertId: var id, LastOccurredAt: var occurred }] } }
             && id == transport.AlertId && occurred == transport.LastOccurredAt
-            && transport.Routes.SequenceEqual([EventAlertApiRoutes.Summary, EventAlertApiRoutes.Alerts]),
+            && transport.Routes.SequenceEqual([EventAlertApiRoutes.Alerts]),
             "The SDK must expose the authenticated summary and first alert page.");
 
         transport.Routes.Clear();
         transport.BeforeResponse = _ => permission.Granted = false;
         Check(await capability.ReadAsync() is { Status: AppCapabilityResult.PermissionDenied, Snapshot: null }
-            && transport.Routes.SequenceEqual([EventAlertApiRoutes.Summary]),
-            "Revocation during the summary request must prevent the alert list request.");
+            && transport.Routes.SequenceEqual([EventAlertApiRoutes.Alerts]),
+            "Revocation during the snapshot request must discard counts and alerts together.");
 
         transport.Routes.Clear();
         permission.Granted = true;
@@ -56,7 +56,7 @@ internal static class EventAlertsCapabilityChecks
             if (route == EventAlertApiRoutes.Alerts) session.ServiceId = "http://replacement.invalid";
         };
         Check(await capability.ReadAsync() is { Status: AppCapabilityResult.Unavailable, Snapshot: null }
-            && transport.Routes.SequenceEqual([EventAlertApiRoutes.Summary, EventAlertApiRoutes.Alerts]),
+            && transport.Routes.SequenceEqual([EventAlertApiRoutes.Alerts]),
             "Switching connections during the list request must discard the old response.");
         transport.Routes.Clear();
         Check(await capability.ReadAsync() is { Status: AppCapabilityResult.Unavailable, Snapshot: null }
@@ -134,10 +134,9 @@ internal static class EventAlertsCapabilityChecks
             {
                 LogsTimelineRoutes.Query => JsonContent.Create(new LogsTimelinePage([], [], null),
                     options: RelaxKonOsJsonOptions.Default),
-                EventAlertApiRoutes.Summary => JsonContent.Create(new EventAlertSummaryDto(1, 0, 1, EventAlertSeverity.Critical, timestamp),
-                    options: RelaxKonOsJsonOptions.Default),
                 EventAlertApiRoutes.Alerts => JsonContent.Create(new EventAlertPageDto<OperationalAlertDto>(
-                    [new(AlertId, "docker", EventAlertSeverity.Critical, OperationalAlertStatus.Open, timestamp.AddHours(-1), LastOccurredAt,
+                    new(1, 0, 1, EventAlertSeverity.Critical, timestamp),
+                    [new(1, AlertId, "docker", EventAlertSeverity.Critical, OperationalAlertStatus.Open, timestamp.AddHours(-1), LastOccurredAt,
                         2, Guid.NewGuid(), "docker-unavailable", null, null, null, new(RemediationTargetKind.None))], null),
                     options: RelaxKonOsJsonOptions.Default),
                 _ => throw new NotSupportedException(uri.AbsolutePath),

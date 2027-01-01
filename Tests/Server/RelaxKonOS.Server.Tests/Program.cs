@@ -1004,13 +1004,20 @@ if (args.Contains("--event-alerts-only"))
     {
         await EventAlertChecks.VerifyAppendProjectionAndRecoveryAsync(eventRoot);
         await DockerAlertHandoffChecks.VerifyAsync(eventRoot);
-        if (args is ["--event-alerts-only", var desktopRunner, var alertArchive])
+        if (args is ["--event-alerts-only", var runner, var archive, "--phone"])
+            await EventAlertChecks.VerifyReadEndpointsAsync(eventRoot, runner, archive, phone: true);
+        else if (args is ["--event-alerts-only", var desktopRunner, var alertArchive])
             await EventAlertChecks.VerifyReadEndpointsAsync(eventRoot, desktopRunner, alertArchive);
         else
             await EventAlertChecks.VerifyReadEndpointsAsync(eventRoot);
     }
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(eventRoot, recursive: true); }
     Console.WriteLine("Event projection, recovery, and authenticated alert HTTP read checks passed.");
+    return;
+}
+if (OperatingSystem.IsWindows() && args is ["--database-containers-live", var pgName, var mysqlName])
+{
+    await DatabaseHttpChecks.LiveContainersAsync(pgName, mysqlName);
     return;
 }
 if (args is ["--docker-inventory-live", var liveRenderer, var rendererDigest])

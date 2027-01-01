@@ -51,6 +51,7 @@ public enum HostElevationCapability
     FirewallSetEnabled,
     FirewallSetDefaults,
     FrpcInstanceAccess,
+    CriticalAlertSuppress,
 }
 
 /// <summary>Verifies a non-file capability/resource. Server sessionValid policy can remember successful

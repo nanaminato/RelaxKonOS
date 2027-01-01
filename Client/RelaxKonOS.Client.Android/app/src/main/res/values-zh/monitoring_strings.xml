@@ -74,7 +74,9 @@
     <string name="event_center_not_found">告警已不可用。</string>
     <string name="event_center_observation">首页每 15 秒自动刷新。</string>
     <string name="event_center_paused">自动刷新已暂停。手动刷新将返回首页。</string>
-    <string name="event_center_critical_permission">抑制严重告警可能需要额外的服务端权限。</string>
+    <string name="event_center_restricted">资源访问受限</string>
+    <string name="event_center_suppression_grant">抑制严重告警</string>
+    <string name="event_center_critical_permission">需要管理员授权本次抑制的告警版本、原因和到期时间。</string>
     <string name="event_center_note_limit">请缩短内容。</string>
     <string name="event_center_optional_note">备注（可选）</string>
     <string name="event_center_reason">原因（必填）</string>
@@ -90,7 +92,7 @@
     <string name="event_center_tunnel">隧道</string>
     <string name="event_center_type_limit">事件类型不能超过 128 个字符。</string>
     <string name="event_center_type">事件类型（精确匹配，可选）</string>
-    <string name="event_center_unknown">动作操作结果记录不明确。请读取当前详情核实，不会自动重发；若仍未读到预期状态，本会话将继续禁止动作。</string>
+    <string name="event_center_unknown">操作结果未知，系统不会自动重试。请核实告警详情，确认版本已更新后才能再次操作。</string>
     <string name="event_center_unsuppress">解除抑制</string>
     <string name="monitor_activity">活动时间占比</string>
     <string name="monitor_addresses">IP 地址</string>

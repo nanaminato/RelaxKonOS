@@ -5,6 +5,8 @@ using RelaxKonOS.Protocol.EventAlerts;
 using RelaxKonOS.Protocol.Observability;
 using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.Observability;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -15,9 +17,44 @@ public static class EventAlertEndpoints
     public const string ManagePolicy = "EventsManage";
     public const string CriticalSuppressPolicy = "EventsCriticalSuppress";
 
+    internal sealed record CriticalReview(IHostElevationSessionStore Grants, string Target)
+    {
+        internal bool IsGranted(ClaimsPrincipal principal) =>
+            Grants.IsGranted(principal, HostElevationCapability.CriticalAlertSuppress, Target);
+    }
+
     public static IEndpointRouteBuilder MapEventAlertEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(EventAlertApiRoutes.Root).RequireAuthorization().WithTags("EventAlerts");
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+            var principal = http.User;
+            var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+            var policy = HttpMethods.IsGet(http.Request.Method) ? ReadPolicy : ManagePolicy;
+            if (!(await authorization.AuthorizeAsync(principal, http, policy)).Succeeded) return Results.Forbid();
+            if (http.Request.RouteValues.TryGetValue("alertId", out var route) && Guid.TryParse(route?.ToString(), out var id))
+            {
+                var store = http.RequestServices.GetRequiredService<EventAlertStore>();
+                OperationalAlertDto? alert;
+                try { alert = await store.GetAlertAsync(id, http.RequestAborted); }
+                catch (SqliteException) { return Problem(EventAlertProblemCodes.StoreUnavailable, 503); }
+                if (!ReferenceEquals(principal, http.User) || !(await authorization.AuthorizeAsync(principal, http, policy)).Succeeded)
+                    return Results.Forbid();
+                if (alert is null) return Results.NotFound();
+                if (!await new EventAlertAccess(http).CanReadAsync(alert)) return Results.Forbid();
+                http.Items[ReviewedAlert] = alert;
+            }
+            var result = await next(context);
+            if (!ReferenceEquals(principal, http.User)) return Results.Forbid();
+            result = await new EventAlertAccess(http).ProjectAsync(result);
+            http.RequestAborted.ThrowIfCancellationRequested();
+            return ReferenceEquals(principal, http.User) &&
+                (await authorization.AuthorizeAsync(principal, http, policy)).Succeeded
+                ? result : Results.Forbid();
+        });
         group.MapGet("/events", async (int? pageSize, string? cursor, string? type, string? severity,
             string? source, EventAlertStore store, CancellationToken ct) =>
         {
@@ -40,46 +77,63 @@ public static class EventAlertEndpoints
             if (!await AuditAsync(audit, correlation, "event-alerts.detail.read", http.User, alertId, ct)) return Problem(EventAlertProblemCodes.AuditUnavailable, 503);
             return Results.Ok(detail);
         }).RequireAuthorization(ReadPolicy);
-        group.MapGet("/summary", (EventAlertStore store, CancellationToken ct) => store.GetSummaryAsync(ct)).RequireAuthorization(ReadPolicy);
-        group.MapPost("/alerts/{alertId:guid}/acknowledgement", async (Guid alertId, AcknowledgeAlertRequest request,
+        group.MapPost("/alerts/{alertId:guid}/acknowledgement", async (Guid alertId, long expectedVersion, AcknowledgeAlertRequest request,
             HttpContext http, EventAlertStore store, IObservabilitySanitizer sanitizer, ISecurityAuditWriter audit,
             ICorrelationContextAccessor correlation, CancellationToken ct) =>
         {
+            if (expectedVersion < 1) return Problem(EventAlertProblemCodes.InvalidRequest, 400);
+            var scope = CaptureWrite(http, expectedVersion);
             if (!TryNote(request.Note, sanitizer, required: false, out var note)) return Problem(EventAlertProblemCodes.InvalidRequest, 400);
             if (!await AuditAsync(audit, correlation, "event-alerts.acknowledge", http.User, alertId, ct)) return Problem(EventAlertProblemCodes.AuditUnavailable, 503);
-            return await MutationResultAsync(() => store.AcknowledgeAsync(alertId, Actor(http.User), note, ct));
+            return await MutationResultAsync(() => store.AcknowledgeAsync(alertId, scope, note, ct));
         }).RequireAuthorization(ManagePolicy);
-        group.MapPost("/alerts/{alertId:guid}/resolve", async (Guid alertId, ResolveAlertRequest request,
+        group.MapPost("/alerts/{alertId:guid}/resolve", async (Guid alertId, long expectedVersion, ResolveAlertRequest request,
             HttpContext http, EventAlertStore store, IObservabilitySanitizer sanitizer, ISecurityAuditWriter audit,
             ICorrelationContextAccessor correlation, CancellationToken ct) =>
         {
+            if (expectedVersion < 1) return Problem(EventAlertProblemCodes.InvalidRequest, 400);
+            var scope = CaptureWrite(http, expectedVersion);
             if (!TryNote(request.Reason, sanitizer, required: true, out var reason)) return Problem(EventAlertProblemCodes.InvalidRequest, 400);
-            var detail = await store.GetDetailAsync(alertId, ct);
-            if (detail is null) return Results.NotFound();
-            if (!EventAlertCatalog.TryGet(detail.Alert.Type, out var definition) || !definition.AllowsManualResolution)
+            var alert = (OperationalAlertDto)http.Items[ReviewedAlert]!;
+            if (alert.Version != expectedVersion) return Problem(EventAlertProblemCodes.VersionConflict, 409);
+            if (!EventAlertCatalog.TryGet(alert.Type, out var definition) || !definition.AllowsManualResolution)
                 return Problem(EventAlertProblemCodes.ManualResolutionNotAllowed, 409);
             if (!await AuditAsync(audit, correlation, "event-alerts.resolve", http.User, alertId, ct)) return Problem(EventAlertProblemCodes.AuditUnavailable, 503);
-            return await MutationResultAsync(() => store.ResolveAsync(alertId, Actor(http.User), reason!, ct));
+            return await MutationResultAsync(() => store.ResolveAsync(alertId, scope, reason!, ct));
         }).RequireAuthorization(ManagePolicy);
-        group.MapPost("/alerts/{alertId:guid}/suppression", async (Guid alertId, SuppressAlertRequest request,
+        group.MapPost("/alerts/{alertId:guid}/suppression", async (Guid alertId, long expectedVersion, SuppressAlertRequest request,
             HttpContext http, EventAlertStore store, EventAlertsOptions options, IObservabilitySanitizer sanitizer,
             ISecurityAuditWriter audit, ICorrelationContextAccessor correlation, IAuthorizationService authorization, CancellationToken ct) =>
         {
+            if (expectedVersion < 1) return Problem(EventAlertProblemCodes.InvalidRequest, 400);
+            var scope = CaptureWrite(http, expectedVersion);
             if (!TryNote(request.Reason, sanitizer, required: true, out var reason)
                 || request.ExpiresAt <= DateTimeOffset.UtcNow.AddMinutes(1) || request.ExpiresAt > DateTimeOffset.UtcNow.AddHours(options.MaximumSuppressionHours))
                 return Problem(EventAlertProblemCodes.SuppressionInvalid, 400);
-            var detail = await store.GetDetailAsync(alertId, ct);
-            if (detail is null) return Results.NotFound();
-            if (detail.Alert.Severity == EventAlertSeverity.Critical && !(await authorization.AuthorizeAsync(http.User, null, CriticalSuppressPolicy)).Succeeded)
-                return Results.Forbid();
+            var alert = (OperationalAlertDto)http.Items[ReviewedAlert]!;
+            if (alert.Version != expectedVersion) return Problem(EventAlertProblemCodes.VersionConflict, 409);
+            if (alert.Severity == EventAlertSeverity.Critical)
+            {
+                if (request.ExpiresAt.Ticks % TimeSpan.TicksPerSecond != 0)
+                    return Problem(EventAlertProblemCodes.SuppressionInvalid, 400);
+                var review = new CriticalReview(http.RequestServices.GetRequiredService<IHostElevationSessionStore>(),
+                    request.ElevationTarget(alertId, expectedVersion));
+                if (!(await authorization.AuthorizeAsync(http.User, review, CriticalSuppressPolicy)).Succeeded)
+                    return Problem("elevation-required", 403);
+                var checkManage = scope.IsCurrent;
+                scope = scope with { IsCurrent = async () => await checkManage() &&
+                    (await authorization.AuthorizeAsync(http.User, review, CriticalSuppressPolicy)).Succeeded };
+            }
             if (!await AuditAsync(audit, correlation, "event-alerts.suppress", http.User, alertId, ct)) return Problem(EventAlertProblemCodes.AuditUnavailable, 503);
-            return await MutationResultAsync(() => store.SuppressAsync(alertId, Actor(http.User), reason!, request.ExpiresAt, ct));
+            return await MutationResultAsync(() => store.SuppressAsync(alertId, scope, reason!, request.ExpiresAt, ct));
         }).RequireAuthorization(ManagePolicy);
-        group.MapDelete("/alerts/{alertId:guid}/suppression", async (Guid alertId, HttpContext http, EventAlertStore store,
+        group.MapDelete("/alerts/{alertId:guid}/suppression", async (Guid alertId, long expectedVersion, HttpContext http, EventAlertStore store,
             ISecurityAuditWriter audit, ICorrelationContextAccessor correlation, CancellationToken ct) =>
         {
+            if (expectedVersion < 1) return Problem(EventAlertProblemCodes.InvalidRequest, 400);
+            var scope = CaptureWrite(http, expectedVersion);
             if (!await AuditAsync(audit, correlation, "event-alerts.unsuppress", http.User, alertId, ct)) return Problem(EventAlertProblemCodes.AuditUnavailable, 503);
-            return await MutationResultAsync(() => store.RemoveSuppressionAsync(alertId, Actor(http.User), ct));
+            return await MutationResultAsync(() => store.RemoveSuppressionAsync(alertId, scope, ct));
         }).RequireAuthorization(ManagePolicy);
         return app;
     }
@@ -105,10 +159,25 @@ public static class EventAlertEndpoints
         catch (ArgumentException exception) when (exception.Message == EventAlertProblemCodes.InvalidCursor) { return Problem(EventAlertProblemCodes.InvalidCursor, 400); }
         catch (SqliteException) { return Problem(EventAlertProblemCodes.StoreUnavailable, 503); }
     }
+    private static readonly object ReviewedAlert = new();
+
+    private static EventAlertStore.WriteScope CaptureWrite(HttpContext http, long expectedVersion)
+    {
+        var principal = http.User;
+        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+        var reviewed = (OperationalAlertDto)http.Items[ReviewedAlert]!;
+        return new(Actor(principal), expectedVersion, async () =>
+            ReferenceEquals(principal, http.User) && !http.RequestAborted.IsCancellationRequested &&
+            (await authorization.AuthorizeAsync(principal, http, ManagePolicy)).Succeeded &&
+            await new EventAlertAccess(http).CanReadAsync(reviewed));
+    }
+
     private static async Task<IResult> MutationResultAsync(Func<Task<OperationalAlertDto?>> action)
     {
         try { return await action() is { } alert ? Results.Ok(alert) : Results.NotFound(); }
-        catch (InvalidOperationException exception) when (exception.Message == EventAlertProblemCodes.InvalidTransition) { return Problem(EventAlertProblemCodes.InvalidTransition, 409); }
+        catch (UnauthorizedAccessException) { return Results.Forbid(); }
+        catch (InvalidOperationException exception) when (exception.Message is EventAlertProblemCodes.InvalidTransition or EventAlertProblemCodes.VersionConflict)
+        { return Problem(exception.Message, 409); }
         catch (SqliteException) { return Problem(EventAlertProblemCodes.StoreUnavailable, 503); }
     }
     private static bool TryNote(string? input, IObservabilitySanitizer sanitizer, bool required, out string? note)
@@ -121,7 +190,7 @@ public static class EventAlertEndpoints
     }
     private static string Actor(ClaimsPrincipal user) => user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? "authenticated-user";
     private static async Task<bool> AuditAsync(ISecurityAuditWriter audit, ICorrelationContextAccessor correlation, string action, ClaimsPrincipal user, Guid alertId, CancellationToken ct) =>
-        await audit.TryWriteAsync(new SecurityAuditEvent(1400, "configuration.changed", ObservabilityOutcome.Succeeded, "event-alerts",
+        await audit.TryWriteAsync(new SecurityAuditEvent(1400, "configuration.changed", ObservabilityOutcome.Started, "event-alerts",
             correlation.Current?.CorrelationId ?? Guid.NewGuid(), DateTimeOffset.UtcNow, "server", action, ActorReference: Actor(user),
             ResourceType: "event-alert", ResourceReference: alertId.ToString("D")), ct);
     private static IResult Problem(string code, int status) => Results.Problem(statusCode: status, extensions: new Dictionary<string, object?> { ["problemCode"] = code });

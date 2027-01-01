@@ -40,6 +40,7 @@ internal static class ObservabilityServiceRegistration
         builder.Services.AddSingleton(eventAlertsOptions);
         builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.EventAlertStore>();
         builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, RelaxKonOS.Server.EventAlerts.OperationalEventPublisher>();
+        builder.Services.AddSingleton<RelaxKonOS.Server.Hubs.EventAlertSubscriptions>();
         builder.Services.AddSingleton<RelaxKonOS.Server.Hubs.EventAlertNotificationHub>();
         if (eventAlertsOptions.Enabled)
         {

@@ -73,12 +73,10 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
         style = MaterialTheme.typography.bodySmall)
     AlertNotificationSettings(owner)
     if (!visible) return
-    val summary = (state.summary as? ApiResult.Success)?.value
-    summary?.let {
+    state.summary?.let {
         Text(stringResource(R.string.event_center_summary, it.openCount, it.acknowledgedCount, it.unacknowledgedCriticalCount))
         it.updatedAtMillis?.let { time -> Text(stringResource(R.string.event_center_summary_time, eventTime(time))) }
     }
-    if (state.summary != null && state.summary !is ApiResult.Success) AlertFailure(state.summary)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         FilterChip(selected = !state.eventsMode, onClick = { browser.filters(false, state.alertQuery, state.eventQuery) },
             enabled = !state.actionBusy, label = { Text(stringResource(R.string.operations_alerts)) })
@@ -178,9 +176,10 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
         }
     }
     if (state.eventsMode) state.events.forEach { EventRow(owner, it, onOpenTarget) }
-    else state.alerts.forEach { alert -> ListRow(title = alertTitle(alert.type), subtitle = alert.problemCode,
+    else state.alerts.forEach { alert -> ListRow(title = alertTitle(alert.type),
+        subtitle = if (alert.targetKind == "none") stringResource(R.string.event_center_restricted) else alert.problemCode,
         supporting = stringResource(R.string.operations_alert_summary, alertSeverity(alert.severity), alertStatus(alert.status), alert.occurrenceCount),
-        selected = alert.id == state.selectedId, onClick = { browser.select(alert.id) }) }
+        selected = alert.id == state.selectedId, onClick = if (alert.targetKind == "none") null else ({ browser.select(alert.id) })) }
     if (state.atLimit) Text(stringResource(R.string.event_center_limit))
     else if (state.nextCursor != null) {
         if (state.nextPageFailed) {
@@ -241,6 +240,10 @@ private fun EventRow(owner: SessionState.Active, event: OperationalEvent, onOpen
         Text(alertTitle(event.type), style = MaterialTheme.typography.titleSmall)
         Text(stringResource(R.string.event_center_event_summary, eventTime(event.occurredAtMillis), alertSeverity(event.severity), eventSource(event.source), alertOutcome(event.outcome)))
         Text(event.problemCode)
+        if (event.targetKind == "none") {
+            Text(stringResource(R.string.event_center_restricted))
+            return@Column
+        }
         Text(stringResource(R.string.event_center_event_reference, event.resourceType, event.resourceReference, event.correlationId, event.operationId.orEmpty()), style = MaterialTheme.typography.bodySmall)
         event.evidence?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
         OperationDestinations.event(owner, event)?.let { target -> TextButton(onClick = { onOpenTarget(target) }) { Text(stringResource(R.string.operations_open_target)) } }
@@ -292,7 +295,7 @@ private fun alertFailureLabel(result: ApiResult<*>?, fallback: Int = R.string.op
         is ApiResult.Problem -> when {
             result.status == 403 -> R.string.event_center_forbidden
             result.status == 404 -> R.string.event_center_not_found
-            result.code == "event-alerts.invalid_transition" -> R.string.event_center_changed
+            result.code == "event-alerts.invalid_transition" || result.code == "event-alerts.version_conflict" -> R.string.event_center_changed
             result.status == 400 -> R.string.event_center_invalid
             else -> fallback
         }

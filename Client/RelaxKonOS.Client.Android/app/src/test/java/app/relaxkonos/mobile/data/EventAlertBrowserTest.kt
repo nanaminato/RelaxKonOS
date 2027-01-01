@@ -12,28 +12,91 @@ import org.junit.Test
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EventAlertBrowserTest {
     private val gateway = FakeGateway(); private val session = AuthSession(gateway)
-    private val repository = EventAlertRepository(gateway, session)
-    private fun alert(id: String) = OperationalAlert(id, "deployment.operation_failed", "error", "open", "failure", 1, 1,
+    private val repository = EventAlertRepository(gateway, session) { error("Unexpected critical suppression") }
+    private fun alert(id: String) = OperationalAlert(1, id, "deployment.operation_failed", "error", "open", "failure", 1, 1,
         "applicationDeployment", "app", null, 0, "e", null, null, null)
     private suspend fun owner(): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession()) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
-        gateway.onEventSummary = { ApiResult.Success(EventAlertSummary(2, 0, 0, "error", 1)) }
         return session.state.value as SessionState.Active
+    }
+    private val snapshot = EventAlertSummary(2, 0, 0, "error", 1)
+    @Test fun `successful action reloads filtered rows and counts without splicing a receipt`() = runTest {
+        val owner = owner()
+        var row = alert("a")
+        var reads = 0
+        val after = snapshot.copy(openCount = 1, acknowledgedCount = 1)
+        gateway.onAlerts = { _, query ->
+            assertEquals(AlertStatusFilter.Open, query.status)
+            reads++
+            if (reads == 1) ApiResult.Success(OperationalAlertPage(snapshot, listOf(row), null))
+            else ApiResult.Success(OperationalAlertPage(after, emptyList(), null))
+        }
+        gateway.onAlertDetail = { ApiResult.Success(OperationalAlertDetail(row, emptyList(), emptyList())) }
+        gateway.onMutateAlert = { _, version, _, _, _ ->
+            row = row.copy(version = version + 1, status = "acknowledged")
+            ApiResult.Success(row)
+        }
+        val browser = EventAlertBrowser(repository, backgroundScope)
+        browser.activate(owner)
+        browser.filters(false, AlertQuery(status = AlertStatusFilter.Open), EventQuery())
+        runCurrent(); browser.select("a"); runCurrent()
+        browser.requestMutation(row, AlertMutation.Acknowledge)
+        browser.mutate(requireNotNull(browser.state.value.confirmation), null, null); runCurrent()
+        assertEquals(2, reads)
+        assertEquals(after, browser.state.value.summary)
+        assertTrue(browser.state.value.alerts.isEmpty())
+        assertEquals(row, (browser.state.value.detail as ApiResult.Success).value.alert)
+        browser.stop()
+    }
+    @Test fun `counts and rows refresh together and stay paired after failed read`() = runTest {
+        val owner = owner()
+        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("a")), null)) }
+        val browser = EventAlertBrowser(repository, backgroundScope)
+        browser.activate(owner); runCurrent()
+        assertEquals(snapshot, browser.state.value.summary)
+        gateway.onAlerts = { _, _ -> ApiResult.Transport(null) }
+        browser.refresh(); runCurrent()
+        assertEquals(snapshot, browser.state.value.summary)
+        assertEquals("a", browser.state.value.alerts.single().id)
+        val resolved = snapshot.copy(openCount = 0, highestUnacknowledgedSeverity = null)
+        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(resolved, emptyList(), null)) }
+        browser.refresh(); runCurrent()
+        assertEquals(resolved, browser.state.value.summary)
+        assertTrue(browser.state.value.alerts.isEmpty())
     }
     private var writes = 0
     private suspend fun TestScope.reviewBrowser(): EventAlertBrowser {
         val owner = owner()
-        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(listOf(alert("a"), alert("b")), null)) }
+        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("a"), alert("b")), null)) }
         gateway.onAlertDetail = { id -> ApiResult.Success(OperationalAlertDetail(alert(id), emptyList(), emptyList())) }
-        gateway.onMutateAlert = { _, _, _, _ -> writes++; ApiResult.Problem(403, "forbidden", null) }
+        gateway.onMutateAlert = { _, _, _, _, _ -> writes++; ApiResult.Problem(403, "forbidden", null) }
         return EventAlertBrowser(repository, backgroundScope).also {
             it.activate(owner); runCurrent(); it.select("a"); runCurrent()
         }
     }
+    @Test fun `restricted projection withdraws selection and denied page clears cached resources`() = runTest {
+        val browser = reviewBrowser()
+        browser.requestMutation(alert("a"), AlertMutation.Acknowledge)
+        val restricted = alert("a").copy(targetKind = "none", targetResourceId = null)
+        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(snapshot, listOf(restricted), null)) }
+        gateway.onAlertDetail = { error("Restricted row cannot load a detail") }
+        browser.refresh(); runCurrent()
+        browser.select("a"); runCurrent()
+        assertNull(browser.state.value.confirmation)
+        assertNull(browser.state.value.selectedId)
+        assertNull(browser.state.value.detail)
+        assertEquals(restricted, browser.state.value.alerts.single())
+        gateway.onAlerts = { _, _ -> ApiResult.Problem(403, "denied", null) }
+        browser.refresh(); runCurrent()
+        assertTrue(browser.state.value.alerts.isEmpty())
+        assertNull(browser.state.value.summary)
+        assertEquals(403, (browser.state.value.readResult as ApiResult.Problem).status)
+        browser.stop()
+    }
     @Test fun `failed reconciliation keeps unknown target and gives each failure a new feedback event`() = runTest {
         val browser = reviewBrowser()
-        gateway.onMutateAlert = { _, _, _, _ -> writes++; throw IllegalStateException("private send detail") }
+        gateway.onMutateAlert = { _, _, _, _, _ -> writes++; throw IllegalStateException("private send detail") }
         browser.requestMutation(alert("a"), AlertMutation.Acknowledge)
         browser.mutate(requireNotNull(browser.state.value.confirmation), null, null); runCurrent()
         gateway.onAlertDetail = { throw IllegalStateException("private reconciliation detail") }
@@ -44,14 +107,14 @@ class EventAlertBrowserTest {
         assertTrue(browser.state.value.detailFeedbackVersion > first)
         assertEquals("a", browser.state.value.selectedId); assertTrue(browser.state.value.unknown)
         assertFalse(browser.state.value.detailLoading); assertEquals(1, writes)
-        gateway.onAlertDetail = { ApiResult.Success(OperationalAlertDetail(alert("a").copy(status = "acknowledged"), emptyList(), emptyList())) }
+        gateway.onAlertDetail = { ApiResult.Success(OperationalAlertDetail(alert("a").copy(version = 2, status = "acknowledged"), emptyList(), emptyList())) }
         browser.reconcile(); runCurrent()
         assertFalse(browser.state.value.unknown); assertTrue(browser.state.value.detail is ApiResult.Success)
         assertEquals(1, writes); browser.stop()
     }
     @Test fun `observation preserves open confirmation and resumes after dismissal`() = runTest {
         val browser = reviewBrowser(); var reads = 0
-        gateway.onAlerts = { _, _ -> reads++; ApiResult.Success(OperationalAlertPage(listOf(alert("a")), null)) }
+        gateway.onAlerts = { _, _ -> reads++; ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("a")), null)) }
         browser.requestMutation(alert("a"), AlertMutation.Acknowledge)
         val review = requireNotNull(browser.state.value.confirmation)
         advanceTimeBy(15_000); runCurrent()
@@ -103,7 +166,7 @@ class EventAlertBrowserTest {
         browser.activate(owner); runCurrent()
         assertEquals(ApiResult.Transport(null), browser.state.value.readResult)
         assertFalse(browser.state.value.loading)
-        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(listOf(alert("a")), null)) }
+        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("a")), null)) }
         browser.refresh(); runCurrent()
         gateway.onAlertDetail = { throw IllegalStateException("private detail") }
         browser.select("a"); runCurrent()
@@ -114,9 +177,9 @@ class EventAlertBrowserTest {
     }
     @Test fun `unexpected send failure reaches unknown state and browser never replays`() = runTest {
         val owner = owner(); var writes = 0
-        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(listOf(alert("a")), null)) }
+        gateway.onAlerts = { _, _ -> ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("a")), null)) }
         gateway.onAlertDetail = { ApiResult.Success(OperationalAlertDetail(alert("a"), emptyList(), emptyList())) }
-        gateway.onMutateAlert = { _, _, _, _ -> writes++; throw IllegalStateException("private send detail") }
+        gateway.onMutateAlert = { _, _, _, _, _ -> writes++; throw IllegalStateException("private send detail") }
         val browser = EventAlertBrowser(repository, backgroundScope)
         browser.activate(owner); runCurrent(); browser.select("a"); runCurrent()
         browser.requestMutation(alert("a"), AlertMutation.Acknowledge)
@@ -129,7 +192,7 @@ class EventAlertBrowserTest {
     }
     @Test fun `cursor paging deduplicates and stops a repeating cursor`() = runTest {
         val owner = owner(); val cursors = mutableListOf<String?>()
-        gateway.onAlerts = { cursor, _ -> cursors += cursor; ApiResult.Success(OperationalAlertPage(
+        gateway.onAlerts = { cursor, _ -> cursors += cursor; ApiResult.Success(OperationalAlertPage(snapshot,
             if (cursor == null) listOf(alert("a")) else listOf(alert("a"), alert("b")), "next")) }
         val browser = EventAlertBrowser(repository, backgroundScope)
         browser.activate(owner); runCurrent(); browser.more(); runCurrent()
@@ -138,7 +201,7 @@ class EventAlertBrowserTest {
     }
     @Test fun `new filters discard old cursor and old rows`() = runTest {
         val owner = owner(); val queries = mutableListOf<Pair<String?, AlertQuery>>()
-        gateway.onAlerts = { cursor, query -> queries += cursor to query; ApiResult.Success(OperationalAlertPage(listOf(alert(query.status?.wire ?: "all")), "next")) }
+        gateway.onAlerts = { cursor, query -> queries += cursor to query; ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert(query.status?.wire ?: "all")), "next")) }
         val browser = EventAlertBrowser(repository, backgroundScope)
         browser.activate(owner); runCurrent()
         browser.activate(owner); runCurrent()
@@ -156,7 +219,7 @@ class EventAlertBrowserTest {
         assertEquals(listOf("resolved"), browser.state.value.alerts.map { it.id }); browser.stop()
     }
     @Test fun `failed next page preserves current rows and retry cursor`() = runTest {
-        val owner = owner(); gateway.onAlerts = { cursor, _ -> if (cursor == null) ApiResult.Success(OperationalAlertPage(listOf(alert("a")), "next")) else ApiResult.Transport(null) }
+        val owner = owner(); gateway.onAlerts = { cursor, _ -> if (cursor == null) ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("a")), "next")) else ApiResult.Transport(null) }
         val browser = EventAlertBrowser(repository, backgroundScope); browser.activate(owner); runCurrent(); browser.more(); runCurrent()
         assertEquals("a", browser.state.value.alerts.single().id); assertEquals("next", browser.state.value.nextCursor)
         assertTrue(browser.state.value.readResult is ApiResult.Transport)
@@ -166,7 +229,7 @@ class EventAlertBrowserTest {
         val calls = mutableListOf<String?>()
         gateway.onAlerts = { cursor, _ ->
             calls += cursor
-            ApiResult.Success(OperationalAlertPage(listOf(alert("b")), null))
+            ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("b")), null))
         }
         browser.more(); runCurrent()
         assertEquals(listOf("next"), calls)
@@ -176,7 +239,7 @@ class EventAlertBrowserTest {
     }
     @Test fun `leaving page cancels late reads and prevents foreground polling`() = runTest {
         val owner = owner(); var reads = 0
-        gateway.onAlerts = { _, _ -> reads++; ApiResult.Success(OperationalAlertPage(listOf(alert("a")), null)) }
+        gateway.onAlerts = { _, _ -> reads++; ApiResult.Success(OperationalAlertPage(snapshot, listOf(alert("a")), null)) }
         val browser = EventAlertBrowser(repository, backgroundScope); browser.activate(owner); runCurrent(); browser.stop()
         advanceTimeBy(60_000); runCurrent()
         assertEquals(1, reads); assertFalse(browser.state.value.active); assertTrue(browser.state.value.alerts.isEmpty())

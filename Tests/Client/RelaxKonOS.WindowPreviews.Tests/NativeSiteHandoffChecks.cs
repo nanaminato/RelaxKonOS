@@ -133,19 +133,19 @@ internal static class NativeSiteHandoffChecks
                 var alertMemory = new UsageMemoryStore(Path.Combine(Path.GetTempPath(), $"alerts-{Guid.NewGuid():N}.json"));
                 var connection = alertMemory.Capture(session);
                 var alerts = new RemoteEventAlertClient(http, session);
-                async Task<OperationalAlertDto> Incident() =>
-                    (await alerts.ListAlertsAsync(connection, ct)).Items.Single(row => row.Type == type);
-                var open = await Incident();
+                var initialPage = await alerts.ListAlertsAsync(connection, ct);
+                var open = initialPage.Items.Single(row => row.Type == type);
                 if (open.Status != OperationalAlertStatus.Open || open.OccurrenceCount != 1 || open.AcknowledgedAt != null ||
-                    open.ProblemCode != type || (await alerts.SummaryAsync(connection, ct)).OpenCount != 1) return 81;
+                    open.ProblemCode != type || initialPage.Summary.OpenCount != 1) return 81;
                 Console.WriteLine($"verified {open.AlertId:D}");
                 Console.Out.Flush();
                 if (await Console.In.ReadLineAsync(ct) != "refresh") return 82;
-                var resolved = await Incident();
+                var refreshed = await alerts.ListAlertsAsync(connection, ct);
+                var resolved = refreshed.Items.Single(row => row.Type == type);
                 if (resolved.AlertId != open.AlertId || resolved.LastEventId == open.LastEventId ||
                     resolved.OccurrenceCount != 1 || resolved.Status != OperationalAlertStatus.Resolved ||
                     resolved.AcknowledgedAt == null || resolved.ProblemCode != recovery ||
-                    (await alerts.SummaryAsync(connection, ct)) is not { OpenCount: 0, AcknowledgedCount: 0 }) return 83;
+                    refreshed.Summary is not { OpenCount: 0, AcknowledgedCount: 0 }) return 83;
                 Console.WriteLine($"PASS desktop observed Android acknowledgement and Core recovery {open.AlertId:D}");
                 return 0;
             }

@@ -1,0 +1,192 @@
+2027-01-01 +08:00 · 1017 · 基线 95bf0b289 加工作区改动
+共享协议与 Core 端点一起改变，LinuxUser 使用整包。以下为脱敏摘录，不含设备序号、登录凭据、证书或完整请求。
+Windows 本地测试宿主 + SM-S9380 Android 16 API 36
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests -c Release --no-restore -v:q
+dotnet run --project Tools/RelaxKonOS.DevCli -c Release --no-restore -- pack Applications/RelaxKonOS.App.EventAlerts --configuration Release --output artifacts/relaxkonos.event-alerts.roapp --no-build
+Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe --event-alerts-capability-only
+gradle -p Client/RelaxKonOS.Client.Android --offline --max-workers=3 :app:testDebugUnitTest --tests '*EventAlert*' :app:compileDebugAndroidTestKotlin
+gradle -p Client/RelaxKonOS.Client.Android --offline --max-workers=3 -PrelaxkonIsolatedReview=true :app:assembleDebug :app:assembleDebugAndroidTest
+核对 roapp 摘要并写入同名 .sha256 侧车。在无同名包的测试用户中安装下列隔离 APK，核对 pm path 对应文件 SHA256。
+& ./Tests/Deployment/WindowsAlertSnapshotHandoff.ps1 -TransportId 1 -WakeScreen -Archive artifacts/relaxkonos.event-alerts.roapp
+实际执行时以 adb devices -l 的 transport_id 为准。测试后两包均从用户 0 移除，反向转发已清理。
+另在 Medium_Phone API 37 只读模拟器安装相同 APK，使用模拟网关
+& ./Client/RelaxKonOS.Client.Android/tools/Run-Instrumentation.ps1 -Device emulator-5580 -IsolatedReview -Classes app.relaxkonos.mobile.ui.manage.operations.AlertRecoveryFlowTest -ExpectedTests 18
+
+LinuxUser · Ubuntu 24.04 · rk-stateless-local:1012-agent · 无外网 · 临时 machine-id、/var/tmp 和 PAM 测试用户
+使用下列只读包与 LF 脚本，切换至 UID 1654 后在隔离容器运行。等候 PAM 提示后通过专用 stdin 提交本轮随机口令。
+bash /tests/linux_user_stateless_acceptance.sh /candidate.zip 9d571a04e9ee4c52ec27460d057d6939ea58d2a1b1571b69ed090dc6a4231494 true --authenticated
+退出码 0。保留重复的 PASS 行以区分重装阶段，行数不代表独立用例数。
+
+SHA256 (手机、LinuxUser 验收时的原始字节，以下另列最终测试源码)
+51f0d678f3f96698e097620d72bfda6fbde842d9a0fbd5adb6ef4e80c99755b7  artifacts/relaxkonos.event-alerts.roapp
+751c23355048634597b6e0eb60695147274f0bfb8c5b2deff0210ba0a9a00071  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+a4fe658e6fc7f516bca2c9fee1226d1d78c86e5288c307819c8d42188892f46c  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+9d571a04e9ee4c52ec27460d057d6939ea58d2a1b1571b69ed090dc6a4231494  artifacts/stateless-alert-linux-1017/RelaxKonOS-0.3.0-dev.stateless1017-linux-x64-server.zip
+6ac5523ea2ceeff435dc623903e0095f0ddc7511eee4067cb014a96806f3b591  artifacts/isolated-user-tests-1017/linux_purge_sqlite_probe.py
+15b42181b3514ab709bdb63828f16a64e0be9c64923847293c4e38a136216eb4  artifacts/isolated-user-tests-1017/linux_user_authenticated.py
+c7b39c47114055686788994cc1eee1697e33e21dd8b81bff9222c0aadbca3211  artifacts/isolated-user-tests-1017/linux_user_stateless_acceptance.sh
+e2118c09834dbe2581298dfe196bd4d61e60f5e5ec70d434bb9b5d482f85f95c  Tests/Deployment/WindowsAlertSnapshotHandoff.ps1
+10fd2ad13f76aeb1fbaf308b3bd5965c77b6109e4839ce828eef748a338ca1ca  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+f0745b136d3268b845d567eab731c5d653a5c20aed0d918ad680ba8d1eed1d88  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/operations/AlertSnapshotHandoffTest.kt
+
+heartbeat-1017-before.log
+Unhandled exception. System.InvalidOperationException: Core suppressed recovery after the standby reported an outage.
+
+alert-snapshot-sdk.log
+Event Alerts SDK authentication, grant, revocation and connection switch passed.
+
+alert-phone-awake.log
+PASS Guardian standby SQLite contention returned in 1081 ms.
+PASS Guardian standby excludes Core, drops late sample, resets debounce, opens and resolves once.
+PASS Guardian Core and standby alternate two outages and two recoveries, no duplicates after restart.
+PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS retired summary route returns 404, filtered events and alerts retain the global summary.
+PASS HTTP camelCase alert status, severity and event source, exclusions and six invalid filters.
+PASS loopback TLS leaf matches pin and anonymous access is forbidden.
+Time: 3.748
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS phone confirmed Guardian 7d900659-45fb-4b4d-9b14-31b8d910e8f1, two summary states and both history IDs.
+PASS installed Event & Alert Center retained the selected Guardian alert across standby outage and Core recovery.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+alert-emu-ui.log
+Time: 57.567
+OK (18 tests)
+INSTRUMENTATION_CODE: -1
+
+linux-user-1017-handoff.log
+PASS equal canonical roots, conflicting options and mismatched active version refused before stop
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS Settings and Registry share conditional revisions and reject stale writes
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS reviewed history removal, retired bulk DELETE, wrong target, replay and receipt 1
+PASS Browser history disabled, tampering, missing/wrong key, restore and conflict preservation
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS LinuxUser denies Docker, native Squid and Firewall
+PASS LinuxUser denies Docker build review, apply and receipt before reading the archive
+PASS LinuxUser denies Docker pending list, review and resolution before resource access
+PASS Terminal PTY disconnect, reattach, output replay, resize, input and close
+PASS Explorer list and bytes, text and byte editor writes and stale HTTP 409
+PASS Explorer directory, copy, rename, move and deletion preserve source
+PASS native Git subdirectory resolves to unregistered worktree and revision
+PASS linked Git worktree, stale creation, dirty removal refusal and clean removal
+PASS TaskManager refuses stale identity then terminates own confirmed test process
+PASS Guardian owner export, tamper and overwrite rejection
+PASS Guardian production status, idempotent script, empty key and changed requests refused
+PASS Guardian retained its listener after peer disconnect and 64 overlapping reads
+PASS Guardian blocked hidden and changed live workload and unpublished script claim before stopping services
+PASS Guardian closed workload failure and recovery recorded while Core was offline
+PASS Core consumed both Guardian events and acknowledged the committed sequence
+PASS LinuxUser installed Guardian rejected corrupted closure and missing key, restored evidence accepted
+PASS script identity survived 201 real completions and bounded result eviction without another execution 59130549-7f8d-4687-9015-8b7f3ce8ee6d
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS Guardian exclusive lock, two pre-stop blockers, heartbeat and one-shot completion across Server outage, same worker after restart
+PASS LinuxUser controller SIGKILL, continuous PID and logs, redacted encrypted output, delete a768e26f7db44663a5ce8b71232b5eb7 1 2 2482 841659
+PASS LinuxUser observer restart retained committed cursor and evicted claim 72fdbeb27ba54ca89812463c711c86f2 190 2614 1 2 2
+PASS LinuxUser partial restore blocked five actions and both uninstall paths without transfer or launch 2 6938d56d68074d33bd651d2de72d73f8
+PASS LinuxUser offline fixture removed, one new executor generation and one new launch 3 f929f5304642467fbd25f6ce25fe7e15
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS two Guardian signals produced exactly one resolved alert after reconnect
+PASS single Guardian availability incident and confirmed recovery
+PASS installed alert counts match every page, filtered history has global counts, retired summary returned 404
+PASS unconfirmed data removal refused before shutdown
+PASS nested Mihomo ledger blocked before shutdown
+PASS nested component and pending transaction blocked before shutdown
+PASS pending module startup blocked user purge before shutdown
+PASS firewall responsibility alone blocked user purge before stop
+PASS tailscale.operations blocked user purge before stop, retained settled fixture for later purge
+PASS tailscale.login blocked user purge before stop, retained settled fixture for later purge
+PASS retained ACME material blocked user purge before shutdown
+PASS user host registered custom deployment root and blocked purge without ambient configuration
+PASS default and previous backup roots independently blocked user purge before shutdown
+PASS retained deployment catalog blocked user purge before shutdown
+PASS both Compose paths preserved hidden sources and dangling ledgers before shutdown
+PASS orphan tunnel credential blocked purge before shutdown
+PASS proxy profile, running operation, TUN staging and publication independently blocked purge before shutdown
+PASS LinuxUser reported both retained subscription and profile before stop
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS single user bookmark recorded before retention
+PASS bookmark blocked platform data removal before stopping Core
+PASS user uninstall receipt uplan-513e216e51364536a4e32b984d5a1097 retain guardian true 5
+PASS retained identity and state after reinstall
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS stale bookmark review refused after title-only change
+PASS reviewed bookmark removal, unrelated confirmation refused and replay blocked 1
+PASS same bookmark after retained reinstall, explicitly removed by current controller
+PASS FRPC recovery file survived retain and reinstall and blocked user purge before shutdown
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS two Guardian signals produced exactly one resolved alert after reconnect
+PASS single Guardian availability incident and confirmed recovery
+PASS installed alert counts match every page, filtered history has global counts, retired summary returned 404
+PASS Guardian alert projection retained after reinstall
+PASS Guardian retained its listener after peer disconnect and 64 overlapping reads
+PASS Guardian blocked hidden and changed live workload and unpublished script claim before stopping services
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS detached independent user Agent and process group after platform purge a768e26f7db44663a5ce8b71232b5eb7 4 e58207825ab14bf3977fbc2d82db7203
+PASS controller, holder, live user process and surviving process group blocked retirement 8442 8454 8457
+PASS detached LinuxUser retirement without Core, changed owner, secret mode, live PID, group proof and replay refused
+PASS LinuxUser single configured recovery after reinstall a768e26f7db44663a5ce8b71232b5eb7 4 5 2663f69b647a4d68a436ded9b9517c85
+PASS user uninstall receipt uplan-7ada1a50506347c8923bf217b5b38a29 delete guardian true 6
+PASS fresh identity after explicit purge and independent data retained
+PASS LinuxUser refused profile review, apply, receipts, five proxy and three tunnel uninstall routes at host mode boundary
+PASS authenticated User Mode session
+PASS LinuxUser host guard refused discovery POST and eight Nginx observation, certificate and receipt requests
+PASS LinuxUser host guard returned privileged-feature-unavailable for tunnel review, apply, receipt and both legacy DELETE requests
+PASS fresh alert ledger after purge
+PASS old access token and workspace rejected, preferences and registry reset
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start
+PASS new installation rejects old Git reference and reopens native edited file and repository
+PASS installed Git tag, native ref, uncached console and rejection of legacy registration and ID
+PASS second login observes the native tag without inheriting command history
+PASS Registry blocked old controller, current revision committed and visible through both settings paths
+PASS previous controller retained three browser reads and lost twelve management actions
+PASS takeover preserves authorized reads, denies former control and isolates Git references
+PASS browser session revocation also blocks settings, bookmarks and history
+PASS Guardian logs, observer reads, takeover write denial and session revocation
+PASS same-device login grants only the new session control, peer logout revokes named reads
+
+后续清理：删除仅供测试调用的 GetSummaryAsync，强制汇总查询使用分页事务。手机和 LinuxUser 以上述构建为准，未用此清理后的二进制重跑。
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+17 warnings, 0 errors
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --event-alerts-only Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe artifacts/relaxkonos.event-alerts.roapp
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --optimization-only
+两项退出码均为 0。SHA256
+d38e9393d5af38b00f2f3e38bce06794d6635d0f9ae74c529bce946ce2ce3c88  RelaxKonOS.Server/EventAlerts/EventAlertStore.cs
+636dc6aaf45f238bc07ef56144a5e229b677bf9c764d86aac9cbd95761078c49  RelaxKonOS.Server/EventAlerts/GuardianAvailabilityMonitor.cs
+972550c27d535244da970cd02688e4c1b6bf9c575f1e9a78e98c9a917d06c0fe  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+1789b54936b7e253a870a834ee36c8e617a018e891cfb868b5c33ac99aa489db  Tests/Server/RelaxKonOS.Server.Tests/CertificateRenewalAlertChecks.cs
+3fab998cb1588fde08f8e19439c7522c2eee7652be55972d1414eb0860907f65  Tests/Server/RelaxKonOS.Server.Tests/TerminalOperationAlertChecks.cs
+eeea53bd439dadb9e7563fd03d79099a0d842664d4aae8ad85217c05889b3c29  Tests/Server/RelaxKonOS.Server.Tests/OptimizationChecks.cs
+
+alert-clean-test.log
+PASS certificate renewal alert paging, partial retry, restart, policy change and resolution.
+PASS deployment and Compose terminal alert interruption, delayed failure, hosted retry and deduplication.
+PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.
+PASS Guardian Core and standby alternate two outages and two recoveries, no duplicates after restart.
+PASS retired summary route returns 404, filtered events and alerts retain the global summary.
+relaxkonos.event-alerts: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+alert-clean-opt.log
+Event mixed 8 workers/800 operations: 137.4 ms; P50 0.80, P95 2.26, P99 4.74 ms; writes/s 728.0
+Optimization ownership, capacity, sanitization and event checks passed.

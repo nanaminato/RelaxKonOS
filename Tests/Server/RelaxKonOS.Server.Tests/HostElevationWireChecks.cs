@@ -72,6 +72,21 @@ public static class HostElevationWireChecks
         var rule = new HostElevationRequest(HostElevationCapability.FirewallRuleApply, "firewall:rule:" + new string('C', 64));
         var system = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "wire-user"),
             new Claim("jti", "system-token"), new Claim("amr", "system")], "test"));
+        var alert = Guid.Parse("00112233-4455-6677-8899-aabbccddeeff");
+        var suppression = new RelaxKonOS.Protocol.EventAlerts.SuppressAlertRequest("计划维护", DateTimeOffset.FromUnixTimeSeconds(2000000000));
+        var critical = new HostElevationRequest(HostElevationCapability.CriticalAlertSuppress, suppression.ElevationTarget(alert, 7));
+        Assert(critical.Target == "event-alerts:suppress:5B1A9C0B41B3F057B76542C624118B05045D1DBB94BD4559233E01BFA94ACC84",
+            "Suppression target differs from the mobile protocol.");
+        Assert(!store.IsGranted(system, critical.Capability, critical.Target), "Admin bypassed alert review");
+        await Grant(critical with { Target = critical.Target.ToLowerInvariant() }, HttpStatusCode.BadRequest);
+        await Grant(critical, HttpStatusCode.OK);
+        Assert(store.IsGranted(system, critical.Capability, critical.Target) &&
+            !store.IsGranted(system, critical.Capability, suppression.ElevationTarget(alert, 8)) &&
+            !store.IsGranted(system, critical.Capability, suppression.ElevationTarget(Guid.NewGuid(), 7)) &&
+            !store.IsGranted(system, critical.Capability, (suppression with { Reason = "other" }).ElevationTarget(alert, 7)) &&
+            !store.IsGranted(system, critical.Capability, (suppression with { ExpiresAt = suppression.ExpiresAt.AddSeconds(1) }).ElevationTarget(alert, 7)),
+            "Critical suppression crossed alert, version, reason or expiry.");
+        Console.WriteLine("PASS critical suppression grant binds the reviewed alert, version, expiry and UTF-8 reason.");
         Assert(!store.IsGranted(system, enable.Capability, enable.Target), "Admin bypassed review target");
         var leaf = Guid.NewGuid();
         var deletion = new RelaxKonOS.Protocol.Certificates.DeleteCertificateRequest(true, new string('A', 64));

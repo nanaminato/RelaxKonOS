@@ -398,7 +398,9 @@ class AppContainer(context: Context) {
     val dockerResources = app.relaxkonos.mobile.data.DockerResourceRepository(gateway, session, dockerResourceJournal, dockerMutationGate)
     val proxyServer = app.relaxkonos.mobile.data.ProxyServerRepository(gateway, session, operationIndex)
     val operationCenter = OperationCenter(session, operationIndex, deployments, webPublishing, docker, scriptTasks, backupRecovery, installations, webServers, webSites, certificates, tunnels, proxy, proxyServer, firewall, smb, dockerControl, dockerResources)
-    val eventAlerts = EventAlertRepository(gateway, session)
+    val eventAlerts = EventAlertRepository(gateway, session) { target ->
+        elevations.elevateHost("criticalAlertSuppress", target, elevationAnswers, tryAutomatic = true)
+    }
     val alertNotificationStore = AlertNotificationStore(appContext)
     val foregroundAlertNotifier = ForegroundAlertNotifier(appContext, session, eventAlerts, alertNotificationStore, appScope)
 

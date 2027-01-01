@@ -535,16 +535,13 @@ public sealed class ExternalAppContextFactory
 
             try
             {
-                var summary = await alerts.SummaryAsync(connection, cancellationToken);
-                if (!IsConnected())
-                    return new ServerAlertsResult(AppCapabilityResult.Unavailable);
-                if (!permissions.IsGranted(appId, CoreAppPermissions.ServerEventAlertsRead))
-                    return new ServerAlertsResult(AppCapabilityResult.PermissionDenied);
                 var page = await alerts.ListAlertsAsync(connection, cancellationToken);
                 if (!IsConnected())
                     return new ServerAlertsResult(AppCapabilityResult.Unavailable);
                 if (!permissions.IsGranted(appId, CoreAppPermissions.ServerEventAlertsRead))
                     return new ServerAlertsResult(AppCapabilityResult.PermissionDenied);
+                if (page is not { Summary: { } summary, Items: not null })
+                    return new ServerAlertsResult(AppCapabilityResult.Unavailable);
                 return new ServerAlertsResult(AppCapabilityResult.Succeeded,
                     new ServerAlertsSnapshot(summary.OpenCount, summary.AcknowledgedCount, summary.UnacknowledgedCriticalCount,
                         page.Items.Select(alert => new ServerAlert(alert.AlertId, alert.Severity.ToString(), alert.Type, alert.ProblemCode,

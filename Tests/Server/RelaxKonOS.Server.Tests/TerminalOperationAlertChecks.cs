@@ -69,7 +69,7 @@ internal static class TerminalOperationAlertChecks
         var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions
             { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) });
         var store = new EventAlertStore(env, options, sanitizer);
-        await store.GetSummaryAsync(default);
+        await store.ListAlertsAsync(1, null, null, null, default);
         var publisher = new OperationalEventPublisher(store, sanitizer);
         var root = Path.Combine(parent, "terminal-operations");
         Seed(root);

@@ -103,7 +103,7 @@ public sealed class EventAlertStore
                   request.Definition == EventAlertCatalog.DockerVolumeInspectTimeout ? request.Definition.ResourceType : null;
             // Use the shared checkpoint, not the last local report. Another executor
             // can commit the opposite edge between two identical local samples.
-            if (heartbeat != null && request.Definition.Source is OperationalEventSource.Docker or OperationalEventSource.Tunnel)
+            if (heartbeat != null)
             {
                 await using var current = connection.CreateCommand();
                 current.CommandText = """
@@ -307,14 +307,18 @@ public sealed class EventAlertStore
         pageSize = Math.Clamp(pageSize, 1, _options.MaximumPageSize);
         var marker = DecodeCursor(cursor);
         await using var connection = await OpenAsync(ct);
+        await using var transaction = connection.BeginTransaction(deferred: true);
+        var summary = await ReadSummaryAsync(connection, transaction, ct);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT * FROM operational_events WHERE ($type IS NULL OR type=$type) AND ($severity IS NULL OR severity=$severity) AND ($source IS NULL OR source=$source) AND ($at IS NULL OR occurred_at < $at OR (occurred_at=$at AND event_id < $id)) ORDER BY occurred_at DESC,event_id DESC LIMIT $limit;";
         Bind(command, ("$type", type), ("$severity", severity is null ? null : (int)severity.Value), ("$source", source is null ? null : (int)source.Value),
             ("$at", marker?.At), ("$id", marker is null ? null : Guid.Parse(marker.Value.Id)), ("$limit", pageSize + 1));
         var items = new List<OperationalEventDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) items.Add(ReadEvent(reader));
-        return Page(items, pageSize, item => (item.OccurredAt.UtcDateTime.ToString("O"), item.EventId.ToString("D")));
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct)) items.Add(ReadEvent(reader));
+        await transaction.CommitAsync(ct);
+        return Page(summary, items, pageSize, item => (item.OccurredAt.UtcDateTime.ToString("O"), item.EventId.ToString("D")));
     }
 
     internal sealed record ExpiryState(EventAlertSeverity Severity, DateTimeOffset Since, bool Open);
@@ -339,7 +343,10 @@ public sealed class EventAlertStore
         pageSize = Math.Clamp(pageSize, 1, _options.MaximumPageSize);
         var marker = DecodeCursor(cursor);
         await using var connection = await OpenAsync(ct);
+        await using var transaction = connection.BeginTransaction(deferred: true);
+        var summary = await ReadSummaryAsync(connection, transaction, ct);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         // Cursor ordering must exactly match the order clause. Status/severity preference is
         // a presentation concern for the client; putting it before the cursor tuple would
         // make a state transition skip or duplicate rows between pages.
@@ -347,9 +354,16 @@ public sealed class EventAlertStore
         Bind(command, ("$status", status is null ? null : (int)status.Value), ("$severity", severity is null ? null : (int)severity.Value),
             ("$at", marker?.At), ("$id", marker is null ? null : Guid.Parse(marker.Value.Id)), ("$limit", pageSize + 1));
         var items = new List<OperationalAlertDto>();
-        await using var reader = await command.ExecuteReaderAsync(ct);
-        while (await reader.ReadAsync(ct)) items.Add(ToDto(ReadAlert(reader)));
-        return Page(items, pageSize, item => (item.LastOccurredAt.UtcDateTime.ToString("O"), item.AlertId.ToString("D")));
+        await using (var reader = await command.ExecuteReaderAsync(ct))
+            while (await reader.ReadAsync(ct)) items.Add(ToDto(ReadAlert(reader)));
+        await transaction.CommitAsync(ct);
+        return Page(summary, items, pageSize, item => (item.LastOccurredAt.UtcDateTime.ToString("O"), item.AlertId.ToString("D")));
+    }
+
+    internal async Task<OperationalAlertDto?> GetAlertAsync(Guid alertId, CancellationToken ct)
+    {
+        await using var connection = await OpenAsync(ct);
+        return await ReadAlertAsync(connection, null, alertId, ct) is { } row ? ToDto(row) : null;
     }
 
     public async Task<OperationalAlertDetailDto?> GetDetailAsync(Guid alertId, CancellationToken ct)
@@ -364,10 +378,10 @@ public sealed class EventAlertStore
         return new OperationalAlertDetailDto(ToDto(alert), events, actions);
     }
 
-    public async Task<EventAlertSummaryDto> GetSummaryAsync(CancellationToken ct)
+    private static async Task<EventAlertSummaryDto> ReadSummaryAsync(SqliteConnection connection, SqliteTransaction transaction, CancellationToken ct)
     {
-        await using var connection = await OpenAsync(ct);
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = "SELECT SUM(status=0),SUM(status=1),SUM(status=0 AND severity=2),MAX(CASE WHEN status=0 THEN severity ELSE NULL END),MAX(last_occurred_at) FROM operational_alerts;";
         await using var reader = await command.ExecuteReaderAsync(ct);
         await reader.ReadAsync(ct);
@@ -375,20 +389,22 @@ public sealed class EventAlertStore
             reader.IsDBNull(4) ? null : DateTimeOffset.Parse(reader.GetString(4), null, System.Globalization.DateTimeStyles.RoundtripKind));
     }
 
-    public async Task<OperationalAlertDto?> AcknowledgeAsync(Guid alertId, string actor, string? note, CancellationToken ct) =>
-        await MutateAsync(alertId, actor, "acknowledged", note, row => row.Status == OperationalAlertStatus.Open
-            ? row with { Status = OperationalAlertStatus.Acknowledged, AcknowledgedAt = DateTimeOffset.UtcNow, AcknowledgedByReference = _sanitizer.ToReference(actor) } : null, ct);
+    internal sealed record WriteScope(string Actor, long ExpectedVersion, Func<Task<bool>> IsCurrent);
 
-    public async Task<OperationalAlertDto?> ResolveAsync(Guid alertId, string actor, string reason, CancellationToken ct) =>
-        await MutateAsync(alertId, actor, "resolved", reason, row => row.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged
+    internal async Task<OperationalAlertDto?> AcknowledgeAsync(Guid alertId, WriteScope scope, string? note, CancellationToken ct) =>
+        await MutateAsync(alertId, scope, "acknowledged", note, row => row.Status == OperationalAlertStatus.Open
+            ? row with { Status = OperationalAlertStatus.Acknowledged, AcknowledgedAt = DateTimeOffset.UtcNow, AcknowledgedByReference = _sanitizer.ToReference(scope.Actor) } : null, ct);
+
+    internal async Task<OperationalAlertDto?> ResolveAsync(Guid alertId, WriteScope scope, string reason, CancellationToken ct) =>
+        await MutateAsync(alertId, scope, "resolved", reason, row => row.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged
             ? row with { Status = OperationalAlertStatus.Resolved, ResolutionReason = reason } : null, ct);
 
-    public async Task<OperationalAlertDto?> SuppressAsync(Guid alertId, string actor, string reason, DateTimeOffset expiresAt, CancellationToken ct) =>
-        await MutateAsync(alertId, actor, "suppressed", reason, row => row.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged
+    internal async Task<OperationalAlertDto?> SuppressAsync(Guid alertId, WriteScope scope, string reason, DateTimeOffset expiresAt, CancellationToken ct) =>
+        await MutateAsync(alertId, scope, "suppressed", reason, row => row.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged
             ? row with { Status = OperationalAlertStatus.Suppressed, ResolutionReason = reason } : null, ct, expiresAt);
 
-    public async Task<OperationalAlertDto?> RemoveSuppressionAsync(Guid alertId, string actor, CancellationToken ct) =>
-        await MutateAsync(alertId, actor, "suppression-removed", null, row => row.Status == OperationalAlertStatus.Suppressed
+    internal async Task<OperationalAlertDto?> RemoveSuppressionAsync(Guid alertId, WriteScope scope, CancellationToken ct) =>
+        await MutateAsync(alertId, scope, "suppression-removed", null, row => row.Status == OperationalAlertStatus.Suppressed
             ? row with { Status = OperationalAlertStatus.Open, ResolutionReason = null } : null, ct);
 
     public async Task RunRetentionAsync(CancellationToken ct)
@@ -409,25 +425,29 @@ public sealed class EventAlertStore
         finally { _gate.Release(); }
     }
 
-    private async Task<OperationalAlertDto?> MutateAsync(Guid alertId, string actor, string action, string? note, Func<AlertRow, AlertRow?> mutate, CancellationToken ct, DateTimeOffset? suppressionExpiry = null)
+    private async Task<OperationalAlertDto?> MutateAsync(Guid alertId, WriteScope scope, string action, string? note, Func<AlertRow, AlertRow?> mutate, CancellationToken ct, DateTimeOffset? suppressionExpiry = null)
     {
         AlertChangedDto? changed = null; OperationalAlertDto? result = null;
         await _gate.WaitAsync(ct);
         try
         {
             await using var connection = await OpenAsync(ct); await using var transaction = connection.BeginTransaction();
+            if (!await scope.IsCurrent()) throw new UnauthorizedAccessException();
             var row = await ReadAlertAsync(connection, transaction, alertId, ct);
             if (row is null) { await transaction.CommitAsync(ct); return null; }
+            if (row.Version != scope.ExpectedVersion) throw new InvalidOperationException(EventAlertProblemCodes.VersionConflict);
             var next = mutate(row);
             if (next is null) throw new InvalidOperationException(EventAlertProblemCodes.InvalidTransition);
             next = next with { Version = row.Version + 1 };
             changed = await UpdateAlertAsync(connection, transaction, next, ct);
             await ExecuteAsync(connection, transaction, "INSERT INTO alert_actions(action_id,alert_id,kind,actor_reference,note,created_at) VALUES($id,$alert,$kind,$actor,$note,$at);", ct,
-                ("$id", Guid.NewGuid()), ("$alert", alertId), ("$kind", action), ("$actor", _sanitizer.ToReference(actor)), ("$note", note), ("$at", Time(DateTimeOffset.UtcNow)));
+                ("$id", Guid.NewGuid()), ("$alert", alertId), ("$kind", action), ("$actor", _sanitizer.ToReference(scope.Actor)), ("$note", note), ("$at", Time(DateTimeOffset.UtcNow)));
             if (suppressionExpiry is not null)
                 await ExecuteAsync(connection, transaction, "INSERT INTO alert_suppressions(alert_id,reason,actor_reference,expires_at,created_at) VALUES($alert,$reason,$actor,$expiry,$at) ON CONFLICT(alert_id) DO UPDATE SET reason=excluded.reason,actor_reference=excluded.actor_reference,expires_at=excluded.expires_at,created_at=excluded.created_at;", ct,
-                    ("$alert", alertId), ("$reason", note), ("$actor", _sanitizer.ToReference(actor)), ("$expiry", Time(suppressionExpiry.Value)), ("$at", Time(DateTimeOffset.UtcNow)));
+                    ("$alert", alertId), ("$reason", note), ("$actor", _sanitizer.ToReference(scope.Actor)), ("$expiry", Time(suppressionExpiry.Value)), ("$at", Time(DateTimeOffset.UtcNow)));
             else if (action == "suppression-removed") await ExecuteAsync(connection, transaction, "DELETE FROM alert_suppressions WHERE alert_id=$alert;", ct, ("$alert", alertId));
+            // A handoff during the writes must roll back the projection, action and suppression together.
+            if (!await scope.IsCurrent()) throw new UnauthorizedAccessException();
             await transaction.CommitAsync(ct); result = ToDto(next);
         }
         finally { _gate.Release(); }
@@ -506,7 +526,7 @@ public sealed class EventAlertStore
     private static EventAlertSeverity Max(EventAlertSeverity a, EventAlertSeverity b) => (EventAlertSeverity)Math.Max((int)a,(int)b);
     private static int ToInt(SqliteDataReader r,int ordinal) => r.IsDBNull(ordinal)?0:Convert.ToInt32(r.GetValue(ordinal));
     private static AlertChangedDto ToChanged(AlertRow row) => new(row.AlertId,row.Version,row.Status,row.Severity,row.OccurrenceCount);
-    private static OperationalAlertDto ToDto(AlertRow r) => new(r.AlertId,r.Type,r.Severity,r.Status,r.FirstOccurredAt,r.LastOccurredAt,r.OccurrenceCount,r.LastEventId,r.ProblemCode,r.AcknowledgedAt,r.AcknowledgedByReference,r.ResolutionReason,new RemediationTargetDto(r.TargetKind,r.TargetResourceId));
+    private static OperationalAlertDto ToDto(AlertRow r) => new(r.Version,r.AlertId,r.Type,r.Severity,r.Status,r.FirstOccurredAt,r.LastOccurredAt,r.OccurrenceCount,r.LastEventId,r.ProblemCode,r.AcknowledgedAt,r.AcknowledgedByReference,r.ResolutionReason,new RemediationTargetDto(r.TargetKind,r.TargetResourceId));
     private static OperationalEventDto ReadEvent(SqliteDataReader r) => new(Guid.Parse(r.GetString(0)),DateTimeOffset.Parse(r.GetString(2),null,System.Globalization.DateTimeStyles.RoundtripKind),r.GetString(3),(EventAlertSeverity)r.GetInt32(4),(OperationalEventSource)r.GetInt32(5),r.GetInt32(15) != 0 ? OperationalEventOutcome.Recovered : OperationalEventOutcome.Failed,r.GetString(6),Guid.Parse(r.GetString(7)),r.IsDBNull(8)?null:Guid.Parse(r.GetString(8)),r.GetString(9),r.GetString(10),r.IsDBNull(12)?null:r.GetString(12),new RemediationTargetDto((RemediationTargetKind)r.GetInt32(13),Guid.Parse(r.GetString(14)),r.IsDBNull(8)?null:Guid.Parse(r.GetString(8))));
     private static AlertRow ReadAlert(SqliteDataReader r) => new(Guid.Parse(r.GetString(0)),r.GetString(1),r.GetString(2),(EventAlertSeverity)r.GetInt32(3),(OperationalAlertStatus)r.GetInt32(4),DateTimeOffset.Parse(r.GetString(5),null,System.Globalization.DateTimeStyles.RoundtripKind),DateTimeOffset.Parse(r.GetString(6),null,System.Globalization.DateTimeStyles.RoundtripKind),r.GetInt32(7),Guid.Parse(r.GetString(8)),r.GetString(9),r.IsDBNull(10)?null:DateTimeOffset.Parse(r.GetString(10),null,System.Globalization.DateTimeStyles.RoundtripKind),r.IsDBNull(11)?null:r.GetString(11),r.IsDBNull(12)?null:r.GetString(12),(RemediationTargetKind)r.GetInt32(13),Guid.Parse(r.GetString(14)),r.GetInt64(15));
     private static async Task<AlertRow?> ReadAlertByKeyAsync(SqliteConnection c,SqliteTransaction t,string key,CancellationToken ct) { await using var cmd=c.CreateCommand();cmd.Transaction=t;cmd.CommandText="SELECT * FROM operational_alerts WHERE dedupe_key=$key;";cmd.Parameters.AddWithValue("$key",key);await using var r=await cmd.ExecuteReaderAsync(ct);return await r.ReadAsync(ct)?ReadAlert(r):null; }
@@ -515,7 +535,14 @@ public sealed class EventAlertStore
     private static async Task<AlertChangedDto> UpdateAlertAsync(SqliteConnection c,SqliteTransaction t,AlertRow r,CancellationToken ct) { await ExecuteAsync(c,t,"UPDATE operational_alerts SET severity=$severity,status=$status,last_occurred_at=$last,occurrence_count=$count,last_event_id=$event,problem_code=$problem,acknowledged_at=$ackAt,acknowledged_by_reference=$ackBy,resolution_reason=$reason,version=$version WHERE alert_id=$id;",ct,("$id",r.AlertId),("$severity",(int)r.Severity),("$status",(int)r.Status),("$last",Time(r.LastOccurredAt)),("$count",r.OccurrenceCount),("$event",r.LastEventId),("$problem",r.ProblemCode),("$ackAt",r.AcknowledgedAt is null?null:Time(r.AcknowledgedAt.Value)),("$ackBy",r.AcknowledgedByReference),("$reason",r.ResolutionReason),("$version",r.Version)); return ToChanged(r); }
     private static async Task<IReadOnlyList<OperationalEventDto>> ReadEventsForAlertAsync(SqliteConnection c,SqliteTransaction t,string key,CancellationToken ct) { await using var cmd=c.CreateCommand();cmd.Transaction=t;cmd.CommandText="SELECT * FROM operational_events WHERE dedupe_key=$key ORDER BY occurred_at DESC,event_id DESC LIMIT 100;";cmd.Parameters.AddWithValue("$key",key);await using var r=await cmd.ExecuteReaderAsync(ct);var list=new List<OperationalEventDto>();while(await r.ReadAsync(ct))list.Add(ReadEvent(r));return list; }
     private static async Task<IReadOnlyList<AlertActionDto>> ReadActionsAsync(SqliteConnection c,SqliteTransaction t,Guid id,CancellationToken ct) { await using var cmd=c.CreateCommand();cmd.Transaction=t;cmd.CommandText="SELECT action_id,kind,actor_reference,note,created_at FROM alert_actions WHERE alert_id=$id ORDER BY created_at DESC LIMIT 100;";cmd.Parameters.AddWithValue("$id",id);await using var r=await cmd.ExecuteReaderAsync(ct);var list=new List<AlertActionDto>();while(await r.ReadAsync(ct))list.Add(new AlertActionDto(Guid.Parse(r.GetString(0)),r.GetString(1),r.IsDBNull(2)?null:r.GetString(2),r.IsDBNull(3)?null:r.GetString(3),DateTimeOffset.Parse(r.GetString(4),null,System.Globalization.DateTimeStyles.RoundtripKind)));return list; }
-    private static EventAlertPageDto<T> Page<T>(List<T> all,int size,Func<T,(string,string)> marker) { var has=all.Count>size; var items=all.Take(size).ToArray(); if(!has)return new EventAlertPageDto<T>(items,null);var (at,id)=marker(items[^1]);return new EventAlertPageDto<T>(items,Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(at+"|"+id))); }
+    private static EventAlertPageDto<T> Page<T>(EventAlertSummaryDto summary, List<T> all, int size,
+        Func<T, (string, string)> marker)
+    {
+        var items = all.Take(size).ToArray();
+        if (all.Count <= size) return new(summary, items, null);
+        var (at, id) = marker(items[^1]);
+        return new(summary, items, Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(at + "|" + id)));
+    }
     private static (string At,string Id)? DecodeCursor(string? cursor) { if(string.IsNullOrWhiteSpace(cursor))return null;try {var value=System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(cursor));var p=value.Split('|');if(p.Length!=2||!DateTimeOffset.TryParse(p[0],out _)||!Guid.TryParse(p[1],out _))throw new FormatException();return(p[0],p[1]);}catch{throw new ArgumentException(EventAlertProblemCodes.InvalidCursor);}}
     private sealed record AlertRow(Guid AlertId,string DedupeKey,string Type,EventAlertSeverity Severity,OperationalAlertStatus Status,DateTimeOffset FirstOccurredAt,DateTimeOffset LastOccurredAt,int OccurrenceCount,Guid LastEventId,string ProblemCode,DateTimeOffset? AcknowledgedAt,string? AcknowledgedByReference,string? ResolutionReason,RemediationTargetKind TargetKind,Guid TargetResourceId,long Version);
 }

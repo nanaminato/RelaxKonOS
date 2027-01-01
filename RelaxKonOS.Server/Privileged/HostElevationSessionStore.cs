@@ -116,7 +116,7 @@ public sealed class HostElevationSessionStore(IHostAccountPrivilegeService privi
     private readonly ConcurrentDictionary<string, HostElevationSessionState.ElevationGrant> _grants = state.Grants;
 
     internal static bool RequiresOperationReview(HostElevationCapability capability) => capability is
-        HostElevationCapability.DockerComposeDeploy or HostElevationCapability.FrpcInstanceAccess or HostElevationCapability.CertificateDelete or
+        HostElevationCapability.CriticalAlertSuppress or HostElevationCapability.DockerComposeDeploy or HostElevationCapability.FrpcInstanceAccess or HostElevationCapability.CertificateDelete or
         HostElevationCapability.FirewallRuleApply or HostElevationCapability.FirewallSetEnabled or HostElevationCapability.FirewallSetDefaults;
 
     internal const string AutomaticReview = "review-current-administrator";

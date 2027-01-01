@@ -101,11 +101,11 @@ internal static class SessionValidChecks
         string[] reads = [ObservationPolicy.Docker.ReadPolicy, ObservationPolicy.Firewall.ReadPolicy,
             ObservationPolicy.Tailscale.ReadPolicy, ObservationPolicy.Tunnels.ReadPolicy, ObservationPolicy.Databases.ReadPolicy,
             ObservationPolicy.Smb.ReadPolicy, ObservationPolicy.Squid.ReadPolicy, RuntimeCatalogEndpoints.ReadPolicy,
-            ApplicationDeploymentEndpoints.ReadPolicy, ProcessGuardianEndpoints.ReadPolicy, WebServerEndpoints.ReadPolicy, "EventsRead"];
+            CertificateEndpoints.ReadPolicy, ApplicationDeploymentEndpoints.ReadPolicy, ProcessGuardianEndpoints.ReadPolicy, WebServerEndpoints.ReadPolicy, "EventsRead"];
         string[] writes = [DockerInventoryEndpoints.ManagePolicy, FirewallObservationEndpoints.ManagePolicy,
             TailscaleObservationEndpoints.ManagePolicy, "TunnelsManage", "DatabasesManage", "FileServicesManage", "ProxyManage",
             "ProxyDangerous", "ProxyServerExport", RuntimeCatalogEndpoints.ManagePolicy, ApplicationDeploymentEndpoints.ManagePolicy,
-            ProcessGuardianEndpoints.ManagePolicy, WebServerEndpoints.ManagePolicy, "EventsManage", "EventsCriticalSuppress"];
+            ProcessGuardianEndpoints.ManagePolicy, WebServerEndpoints.ManagePolicy, "EventsManage"];
         void VerifyPolicies(string claim, string role, bool read, bool write)
         {
             var actor = new ClaimsIdentity(subject);
@@ -117,9 +117,33 @@ internal static class SessionValidChecks
             }
         }
         VerifyPolicies("role", "controller", true, true);
+        var alertController = new ClaimsIdentity(subject);
+        alertController.AddClaim(new Claim("role", "controller"));
+        Verify(!authorize.AuthorizeAsync(new ClaimsPrincipal(alertController), null,
+            EventAlertEndpoints.CriticalSuppressPolicy).GetAwaiter().GetResult().Succeeded,
+            "workspace control alone cannot suppress a critical incident");
         VerifyPolicies(ClaimTypes.Role, "observer", true, false);
         VerifyPolicies("app_id", "controller", false, false);
         Verify(validity.HasWorkspaceAccess(controller, true), "current device holds a live grant");
+        var alerts = new RelaxKonOS.Server.Hubs.EventAlertSubscriptions(auth.GetRequiredService<IServiceScopeFactory>());
+        bool SubscribeAlert(string id, ClaimsIdentity identity, string role, CancellationToken aborted = default)
+        {
+            var viewer = new ClaimsIdentity(identity);
+            viewer.AddClaim(new Claim(ClaimTypes.Role, role));
+            return alerts.SubscribeAsync(id, new ClaimsPrincipal(viewer), aborted).GetAwaiter().GetResult();
+        }
+        void ExpectAlerts(params string[] expected)
+        {
+            var sent = new List<string>();
+            alerts.DispatchAsync(id => { sent.Add(id); return Task.CompletedTask; }).GetAwaiter().GetResult();
+            Verify(sent.Order().SequenceEqual(expected.Order()), "alert recipients match current workspace access");
+        }
+        using var cancelled = new CancellationTokenSource();
+        Verify(SubscribeAlert("first", subject, "controller") && SubscribeAlert("first", subject, "controller") &&
+            SubscribeAlert("closed", subject, "observer", cancelled.Token) && !SubscribeAlert("other", subject, "unknown"),
+            "Only active event readers may subscribe.");
+        ExpectAlerts("first", "closed");
+        cancelled.Cancel();
         var viewers = new RelaxKonOS.Server.Hubs.GuardianLogSubscriptionRegistry(validity);
         Verify(viewers.Subscribe("first", "test", controller) && viewers.Subscribe("second", "test", controller),
             "live workspace can subscribe to guardian logs");
@@ -136,6 +160,7 @@ internal static class SessionValidChecks
         VerifyPolicies("role", "controller", true, false);
         Verify(!validity.HasWorkspaceAccess(controller, true) && validity.HasWorkspaceAccess(controller, false),
             "handed-over device can still observe but cannot control");
+        ExpectAlerts("first");
         Verify(viewers.Recipients("test").SequenceEqual(["first"]), "takeover preserves existing log observation");
         workspace.ControllerDeviceId = login.DeviceId;
         workspace.ControllerGrantedAt = login.AuthenticatedAt.AddSeconds(-1);
@@ -163,11 +188,17 @@ internal static class SessionValidChecks
         Verify(viewers.Subscribe("primary", "shared", controller) &&
             viewers.Subscribe("peer", "shared", new ClaimsPrincipal(observer)) && viewers.CanPoll("shared"),
             "two distinct logins can observe the same Guardian workload");
+        Verify(SubscribeAlert("peer", observer, "observer"), "independent observer can subscribe");
+        Verify(SubscribeAlert("failed", observer, "observer"), "another device can subscribe");
+        alerts.DispatchAsync(id => id == "failed" ? Task.FromException(new IOException()) : Task.CompletedTask).GetAwaiter().GetResult();
+        ExpectAlerts("first", "peer");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Expired;
         sessions.Update(login);
         VerifyPolicies("role", "controller", false, false);
         VerifyPolicies("role", "observer", false, false);
         Verify(!validity.HasWorkspaceAccess(controller, false), "expired sessions lose observation access");
+        ExpectAlerts("peer");
+        Verify(!SubscribeAlert("stale", subject, "controller"), "expired alert subscription rejected");
         Verify(viewers.Recipients("shared").SequenceEqual(["peer"]) && viewers.CanPoll("shared"),
             "revocation during a Guardian read only removes the expired login");
         viewers.RemoveConnection("peer");
@@ -179,11 +210,17 @@ internal static class SessionValidChecks
             "persisted session revocation blocks remembered and scoped authorization");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active;
         sessions.Update(login);
+        ExpectAlerts("peer");
+        alerts.Remove("peer");
+        ExpectAlerts();
+        Verify(SubscribeAlert("fresh", subject, "controller"), "Restored login requires explicit resubscription.");
         Verify(viewers.WorkloadIds.Count == 0, "reactivation cannot restore an expired subscription");
         Verify(!checkedStore.IsGranted(principal, other, target), "reactivating a session does not resurrect rejected token memory");
         checkedStore.Grant(principal, original, "host/processes", false, "linux-pam-administrator");
         user.SecurityVersion++;
         users.Update(user);
+        ExpectAlerts();
+        Console.WriteLine("PASS alert delivery checks live workspace, observer role, takeover, cancellation, disconnect, logout, no resurrection and security version.");
         Verify(!checkedStore.IsGranted(principal, other, target), "security-version revocation is rechecked against current user state");
     }
     private static readonly string Subject = Guid.NewGuid().ToString();

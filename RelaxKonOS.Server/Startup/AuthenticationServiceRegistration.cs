@@ -238,6 +238,7 @@ internal static class AuthenticationServiceRegistration
         Register(WorkspaceEndpoints.ManagePolicy, true);
         Register(BrowserEndpoints.ReadPolicy, false);
         Register(BrowserEndpoints.ManagePolicy, true);
+        Register(CertificateEndpoints.ReadPolicy, false);
         Register(WebServerEndpoints.ReadPolicy, false);
         Register(WebServerEndpoints.ManagePolicy, true);
         Register(ObservationPolicy.Docker.ReadPolicy, false);
@@ -264,6 +265,9 @@ internal static class AuthenticationServiceRegistration
         Register(ProcessGuardianEndpoints.ManagePolicy, true);
         Register("EventsRead", false);
         Register("EventsManage", true);
-        Register("EventsCriticalSuppress", true);
+        options.AddPolicy(EventAlertEndpoints.CriticalSuppressPolicy, policy => policy.RequireAuthenticatedUser()
+            .RequireAssertion(context => context.Resource is EventAlertEndpoints.CriticalReview review &&
+                context.User.Claims.Any(claim => claim.Type is "role" or ClaimTypes.Role && claim.Value == "controller") &&
+                hasWorkspaceAccess(context.User, true) && review.IsGranted(context.User)));
     }
 }

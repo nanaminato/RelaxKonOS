@@ -14,12 +14,12 @@
 
 - 第一版契约冻结：首批事件类型、来源、默认严重性、资源类型、固定跳转种类和人工关闭允许范围由 `EventAlertCatalog` 集中定义。
 - 核心持久化：独立 SQLite 事件账本、告警投影、处理动作和抑制表；事件以 source event key 幂等追加，告警以目录控制的 dedupe key 聚合。
-- 查询面：`/api/v1.0/event-alerts` 的 events、alerts、detail、summary 游标分页/筛选 API，以及 page-size 和 cursor 验证。
+- 查询面：`/api/v1.0/event-alerts` 的事件和告警分页、筛选、随页汇总及告警详情 API，以及 page-size 和 cursor 验证。
 -  基础受控动作：确认、允许类型的人工关闭、期限抑制和解除抑制；说明限制为 1–512 字符并在持久化前净化。
 - 审计失败关闭：详情读取及所有处理动作均先写 Security Audit；审计不可写时不执行处理动作。
 - 实时失效通知：独立、授权的 SignalR hub 只传递 alert ID、版本、状态、严重性和次数；客户端必须重新读取 REST 数据。
 - 最小读取体验：官方 `relaxkonos.event-alerts.roapp` 只声明读取权限。应用使用 SDK 读取摘要与告警列表，提供三语界面和手动刷新。Standard 和 Developer 随发行包提供该应用。
-- 新应用权限及 Server `EventsRead`、`EventsManage`、`EventsCriticalSuppress` policy 已接入。
+- 桌面权限目录定义了读取和管理两项权限，官方包只使用读取。Server 已注册 `EventsRead`、`EventsManage` 和 `EventsCriticalSuppress`。严重告警抑制在当前控制权之外，还需专用的管理员评审授权。
 - 应用部署和 Compose 在操作结果持久化后发布事件。Core 启动时回读保留的终态，告警写入失败会唤醒对应采集器。
 - `DockerStackOperationCoordinator` 在持久终态写入后按项目稳定身份发布失败、部分失败及经观察的成功恢复；取消和中断不发布恢复，幂等重放不产生第二事件。
 
@@ -217,7 +217,7 @@ Client/RelaxKonOS.Client/Apps/EventAlerts/
 
 Agent 将 GUID 工作负载的重启预算耗尽、健康检查失败与恢复转换为状态变化，写入数据目录的 `workload-events.db`。Core 每 5 秒通过私有 `events-read-v1` 读取至多 64 条，满页立即续读。负载仅含序号、工作负载 ID、UTC 时间和恢复标志。受保护 Server 的工作负载 ID 显式为 null，缺字段无效。Core 在同一事务中持久化来源实例及序号、时间线和告警投影，下次读取才确认已提交的序号。Agent 拒绝确认超出已投递范围的序号。重启后从尚未确认的记录重放。
 
-Server 的 `GuardianAvailabilityMonitor` 对已启用且配置私有 IPC 的 Agent 独立读取 status，每次读完等待 5 秒。先以连续两次健康响应建立基线，随后连续三次失败打开一次告警，连续两次成功恢复。管道标识的摘要用于区分监测对象。心跳阶段和告警同事务提交，重启 Core 不会重复计数。没有成功基线的安装不会因启动时 IPC 不通而告警。事件账本读取失败单独记日志，不视为 Agent 停机。受保护 Server 的重启被拒绝，或服务管理器接受重启后健康探测再次达到失败阈值时，同一账本记录 `guardian.server_restart_failed`。只有后续回环健康探测返回成功才记恢复，禁止代理与自动重定向。
+Server 的 `GuardianAvailabilityMonitor` 对已启用且配置私有 IPC 的 Agent 独立读取 status，每次读完等待 5 秒。先以连续两次健康响应建立基线，随后连续三次失败打开一次告警，连续两次成功恢复。管道标识的摘要用于区分监测对象。心跳阶段和告警同事务提交。Core 与独立监测进程只在本地累计连续采样次数，达到阈值后核对共享检查点。同一进程上次已报告健康，也能解除另一进程记录的故障。重复采样和重启不会重复计数。没有成功基线的安装不会因启动时 IPC 不通而告警。事件账本读取失败单独记日志，不视为 Agent 停机。受保护 Server 的重启被拒绝，或服务管理器接受重启后健康探测再次达到失败阈值时，同一账本记录 `guardian.server_restart_failed`。只有后续回环健康探测返回成功才记恢复，禁止代理与自动重定向。
 
 Linux 系统版安装 `relaxkonos-guardian-watch.service`，以与 Server 相同的非 root 账户运行 `guardian-watch-worker`。它使用独立网络命名空间，只允许 Unix 套接字，不监听 HTTP。启用 Guardian 和告警后，监测进程在 Core 停服时接替心跳采样。连接系统管道后先核对对端的内核凭据和 systemd 控制组，再发送 status。该进程不消费或确认 Agent 事件，也不启动 Agent。
 
@@ -301,30 +301,35 @@ Linux 系统版安装 `relaxkonos-tunnel-watch.service`。更改共用服务环�
 
 所有公开路由在 `Shared/RelaxKonOS.Protocol/EventAlerts/EventAlertApiRoutes.cs` 中定义，基址固定为 `/api/v1.0/event-alerts`。首个正式发布前如接口改变，直接更新所有调用方、测试和文档；不保留旧路由、字段别名或双格式解析。
 
+`GET /alerts` 和 `GET /events` 的每页都必须返回 `summary`、`items` 和可空的 `nextCursor`。服务端在同一个 SQLite 读事务中读取全局告警计数、最高未确认级别、最近发生时间和当前页。筛选或游标不改变计数范围，空页也有汇总。不同页之间允许出现新状态。桌面 SDK 一次请求返回计数和首屏数据，若权限撤销或连接被替换，整份结果失效。独立摘要路由已下线，服务端和客户端需配套更新。
+
 事件与告警的查询枚举使用与 JSON 响应相同的 camelCase 名称。例如 `/alerts?status=open&severity=error`、`/events?source=docker&type=docker.network_inspect_timeout`。多词来源写作 `eventCenter`。不筛选时省略相应参数。空值、数字、错误大小写和重复枚举参数返回 HTTP 400 及 `event-alerts.invalid_request`。
 
 | 路由 | 语义 | 所需权限 |
 | --- | --- | --- |
 | `GET /events` | 按 `type`、`severity`、`source` 筛选事件并按游标分页 | `EventsRead` |
 | `GET /alerts` | 按 `status` 和 `severity` 筛选当前与历史告警并按游标分页 | `EventsRead` |
-| `GET /alerts/{id}` | 告警、限长事件摘要、固定跳转和处理记录 | `EventsRead` + 资源访问二次检查 |
-| `GET /summary` | 未确认/打开计数、最高级别和最近更新时间 | `EventsRead` |
-| `POST /alerts/{id}/acknowledgement` | 确认告警，可附加至多 512 字符的净化处理说明 | `EventsManage` |
-| `POST /alerts/{id}/resolve` | 仅对允许人工关闭的类型，需结构化原因 | `EventsManage` |
-| `POST /alerts/{id}/suppression` | 有效期和理由的临时抑制 | `EventsManage`；Critical 需额外授权 |
-| `DELETE /alerts/{id}/suppression` | 解除抑制 | `EventsManage` |
+| `GET /alerts/{id}` | 告警、限长事件摘要、固定跳转和处理记录 | `EventsRead`，另验来源权限及资源归属 |
+| `POST /alerts/{id}/acknowledgement?expectedVersion={version}` | 确认告警，可附加至多 512 字符的净化处理说明 | `EventsManage` |
+| `POST /alerts/{id}/resolve?expectedVersion={version}` | 仅对允许人工关闭的类型，需结构化原因 | `EventsManage` |
+| `POST /alerts/{id}/suppression?expectedVersion={version}` | 有效期和理由的临时抑制 | `EventsManage`，Critical 另查 `EventsCriticalSuppress` |
+| `DELETE /alerts/{id}/suppression?expectedVersion={version}` | 解除抑制 | `EventsManage` |
+
+列表、详情和写入回执中的 `version` 均为同一告警的正整数版本。四种写入都以所见版本为条件。缺少版本或非正数返回 400，当前版本不匹配返回 409 和 `event-alerts.version_conflict`。重新读取详情并由用户重新决策。旧请求不能自动换成新版本重放。人工解决和严重告警抑制先核对详情版本，写入时再核对事务内版本，防止评审期间目标变化。提交前的安全审计标记为 Started，实际处理记录随告警及抑制状态一并提交。审计后进入写事务和提交前均复核管理权，查询与写入返回前复核工作区权限。撤权后的 403 不证明早先提交的动作被撤销。
 
 事件 ID 使用 Server 生成 UUID，排序使用不可变 `(occurredAt, eventId)` 游标，不接受客户端 offset。最大 page size、过滤长度、时间范围、处理说明和导出量均受限。请求不得接受 `DedupeKey`、资源引用、severity、审计字段或跳转 URI 的任意覆盖。
 
-新增 `ServerEventAlertsRead`、`ServerEventAlertsManage` 和（如需要）`ServerEventAlertsCriticalSuppress` 应用权限，并映射到 Server policy。中心看到一个资源并不自动授予其操作权限：详情/API 查询按目标领域再做授权；没有 Docker/证书/隧道读取权时展示“受限事件”及最少的时间、严重性和问题码，不能借中心越权泄露资源信息。
+**来源权限**。桌面官方包使用 `ServerEventAlertsRead`。HTTP 入口依据服务端目录校验来源、资源 ID 和跳转类型。部署、Docker、证书及隧道须有对应宿主能力和来源读取权限。Guardian 核对工作区读取权，中心自身使用 `EventsRead`。隧道定义和所属档案必须同时属于当前主体。证书 API 和告警投影共用 `CertificatesRead`。列表保留告警 ID、版本、问题码、时间、状态和计数等基础信息。受限行跳转类型为 `none`，不返回关联资源、真实关联 ID、证据、处理者或原因。详情和动作拒绝无来源权限的请求。提交前与响应前重新检查。全局计数和 Hub 失效通知仍对工作区告警读者可见，不能据此操作源资源。
 
-实时更新使用独立 SignalR hub，只发送 `alertId`、版本、状态、严重性和计数变化；客户端重新请求摘要/详情作为权威。每用户/会话订阅必须绑定授权，断线重连不可丢失持久事件，也不能借 hub 广播完整证据。
+**严重告警抑制**。系统版先向 `POST /api/v1.0/privileged/elevation` 提交 `criticalAlertSuppress` 能力和精确目标。目标为 `event-alerts:suppress:` 加 64 位大写 SHA-256 十六进制摘要。摘要输入按顺序为小写 D 格式告警 UUID、十进制版本、到期 Unix 秒、请求原始原因，以单个 LF 分隔，UTF-8 无 BOM，无额外结尾换行。仅严重抑制要求到期时间为整秒。管理员身份或记住的验证只可用于领取授权，不能直接替代目标评审。授权按令牌和目标绑定。抑制请求在审计前、写事务内和提交前复核。普通确认、非严重抑制及解除不要求这项专用授权。个人版不提供主机提权，因而不能抑制严重告警。[权限及安装验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#alert-source-1021)。
+
+实时更新使用独立 SignalR hub，只发送 `alertId`、版本、状态、严重性和计数变化；客户端重新请求带汇总的分页或详情核实。连接订阅和每次发送前均按 `EventsRead` 核对当前登录与工作区读取权。相同连接重复订阅只保留一份，断开、取消、撤权或传输失败会移除对应订阅。接管后仍有读取权限的原控制端可继续接收通知。通知不提供离线补发，断线重连后应重新订阅并读取当前投影。见[条件写入与订阅验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#alert-write-1018)。
 
 ## 10. 存储、保留与审计
 
 Docker、Guardian 和隧道独立监测进程通过 [AddStandbyEventStore](../../RelaxKonOS.Server/Startup/ObservabilityServiceRegistration.cs) 打开事件库。独立进程持有宿主执行权时，SQLite 开启写事务可能同步等待其他写入，取消令牌无法中断这一步。独立连接将每条命令的默认锁等待超时设为 1 秒，让两秒采样窗口留出释放执行权的时间。写锁冲突时不提交本次状态变化，下一轮重新观察。该设置不改变 Core 的连接参数，也不保证慢存储上的整个事务在一秒内结束。
 
-当前实现使用 WAL：写入/投影继续串行事务，列表与汇总使用独立读连接，详情在 deferred 事务中读取告警、事件和动作的同一快照，保留作业整体提交。schema 初始化有独立门控。游标 ID 绑定为 Guid 参数以匹配 SQLite 的实际存储表示，事件和告警分页均有全页无重复回归。运行中的数据库可能包含 `-wal`/`-shm` sidecar，备份应使用 SQLite 一致性备份或停服/检查点流程，不只复制主文件。负载与回归证据见 [优化台账](../architecture/RelaxKonOS.CodebaseOptimization.Design.md)。
+当前实现使用 WAL：写入/投影继续串行事务，每次列表请求使用独立读连接，在同一 deferred 事务中读取本页和全局汇总（[跨端及安装验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#alert-snapshot-1017)），详情在 deferred 事务中读取告警、事件和动作的同一快照，保留作业整体提交。schema 初始化有独立门控。游标 ID 绑定为 Guid 参数以匹配 SQLite 的实际存储表示，事件和告警分页均有全页无重复回归。运行中的数据库可能包含 `-wal`/`-shm` sidecar，备份应使用 SQLite 一致性备份或停服/检查点流程，不只复制主文件。负载与回归证据见 [优化台账](../architecture/RelaxKonOS.CodebaseOptimization.Design.md)。
 
 中心使用 Server 本地 SQLite 中独立的 `operational_events`、`operational_alerts`、`alert_actions`、`alert_suppressions` 和 `event_source_checkpoints` 表。迁移由既有 Server storage 机制管理，所有时间 UTC；事件/告警行不得保存 JSON 自由文本、原始异常或领域密钥。
 

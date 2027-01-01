@@ -1,4 +1,9 @@
 using System.Net;
+using System.Security.Claims;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Protocol.Privileged;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -14,6 +19,85 @@ using RelaxKonOS.Server.Startup;
 
 internal static class EventAlertChecks
 {
+    private sealed class AlertHostMode : IServerModeResolver
+    {
+        internal volatile bool DeploymentEnabled = true;
+        public ServerMode Mode => ServerMode.System;
+        public ServerCapabilitiesDto Describe() => throw new NotSupportedException();
+        public bool Supports(ServerHostFeature feature) => feature != ServerHostFeature.ApplicationDeployments || DeploymentEnabled;
+    }
+
+    private sealed class AlertAuditFixture : ISecurityAuditWriter, IHostElevationSessionStore
+    {
+        internal volatile bool CanRead = true;
+        internal volatile bool CanManage = true;
+        internal Action? DuringAudit;
+        internal int Count;
+        internal string? ReviewedTarget;
+        public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target) =>
+            capability == HostElevationCapability.CriticalAlertSuppress && ReviewedTarget == target;
+        public DateTimeOffset Grant(ClaimsPrincipal principal, HostElevationCapability capability, string target,
+            bool includeDescendants, string authenticationMethod, string? correlationId) => throw new NotSupportedException();
+        public void Revoke(ClaimsPrincipal principal) => ReviewedTarget = null;
+
+        public Task<bool> TryWriteAsync(SecurityAuditEvent entry, CancellationToken cancellationToken)
+        {
+            TestAssert.Assert(entry.Outcome == ObservabilityOutcome.Started, "A pre-commit audit claimed success.");
+            Interlocked.Increment(ref Count);
+            DuringAudit?.Invoke();
+            return Task.FromResult(true);
+        }
+    }
+
+    private static async Task VerifyAlertMutationsAsync(HttpClient client, EventAlertStore store,
+        OperationalAlertDto initial, AlertAuditFixture access)
+    {
+        var path = $"{EventAlertApiRoutes.Alerts}/{initial.AlertId:D}";
+        access.DuringAudit = () => access.CanRead = false;
+        using (var response = await client.GetAsync(path))
+            TestAssert.Assert(response.StatusCode == HttpStatusCode.Forbidden && (await response.Content.ReadAsByteArrayAsync()).Length == 0,
+                "A revoked reader received alert detail.");
+        access.CanRead = true;
+        client.DefaultRequestHeaders.Remove("X-Test-Role");
+        client.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        var version = initial.Version;
+        var actions = 0;
+        foreach (var operation in new[] { "acknowledgement", "suppression", "unsuppress", "resolve" })
+        {
+            Task<HttpResponseMessage> Send(long? expected)
+            {
+                var url = path + "/" + (operation == "unsuppress" ? "suppression" : operation) +
+                    (expected is null ? "" : "?expectedVersion=" + expected);
+                return operation switch
+                {
+                    "unsuppress" => client.DeleteAsync(url),
+                    "suppression" => client.PostAsJsonAsync(url, new SuppressAlertRequest("maintenance", DateTimeOffset.UtcNow.AddHours(1))),
+                    "resolve" => client.PostAsJsonAsync(url, new ResolveAlertRequest("verified")),
+                    _ => client.PostAsJsonAsync(url, new AcknowledgeAlertRequest("investigating"))
+                };
+            }
+            access.DuringAudit = null;
+            using (var missing = await Send(null))
+                TestAssert.Assert(missing.StatusCode == HttpStatusCode.BadRequest, "Unconditional alert write accepted.");
+            access.DuringAudit = () => access.CanManage = false;
+            using (var denied = await Send(version))
+                TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "Handoff during audit allowed " + operation);
+            access.DuringAudit = null;
+            access.CanManage = true;
+            var unchanged = await store.GetDetailAsync(initial.AlertId, default);
+            TestAssert.Assert(unchanged?.Alert.Version == version && unchanged.Actions.Count == actions, "Revoked action persisted.");
+            var attempts = await Task.WhenAll(Send(version), Send(version));
+            using var success = attempts.Single(r => r.StatusCode == HttpStatusCode.OK);
+            using var conflict = attempts.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+            var result = await success.Content.ReadFromJsonAsync<OperationalAlertDto>(RelaxKonOsJsonOptions.Default);
+            version++;
+            actions++;
+            TestAssert.Assert(result?.Version == version && (await conflict.Content.ReadAsStringAsync()).Contains(EventAlertProblemCodes.VersionConflict) &&
+                (await store.GetDetailAsync(initial.AlertId, default))?.Actions.Count == actions, "Concurrent alert action repeated.");
+        }
+        Console.WriteLine("PASS revoked detail withheld, four unversioned writes rejected, four audit handoffs denied, one commit per concurrent pair.");
+    }
+
     private static async Task DockerCommitChecksAsync(string root, EventAlertStore store)
     {
         var stat = "23 (dockerd) S " + string.Concat(Enumerable.Repeat("0 ", 18)) + "98765 1";
@@ -180,7 +264,7 @@ internal static class EventAlertChecks
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<ProtectedServerMonitor>.Instance);
             var store = new EventAlertStore(builder.Environment, new EventAlertsOptions(),
                 new ObservabilitySanitizer(new ObservabilityOptions()));
-            await store.GetSummaryAsync(default);
+            await store.ListAlertsAsync(1, null, null, null, default);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
             var run = monitor.RunAsync(timeout.Token);
             try
@@ -238,13 +322,31 @@ internal static class EventAlertChecks
         }
     }
 
-    internal static async Task VerifyReadEndpointsAsync(string root, string? desktopRunner = null, string? archive = null)
+    internal static async Task VerifyReadEndpointsAsync(string root, string? desktopRunner = null, string? archive = null, bool phone = false)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = root, Args = [] });
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.ConfigureHttpJsonOptions(options =>
+        {
+            foreach (var converter in RelaxKonOsJsonOptions.Default.Converters)
+                options.SerializerOptions.Converters.Add(converter);
+        });
+        using var certificate = phone ? CreateLoopbackCertificate() : null;
+        if (certificate == null) builder.WebHost.UseUrls("http://127.0.0.1:0");
+        else builder.WebHost.ConfigureKestrel(options =>
+        {
+            options.Listen(IPAddress.Loopback, 0);
+            options.Listen(IPAddress.Loopback, 0, listener => listener.UseHttps(certificate));
+        });
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
-        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        var access = new AlertAuditFixture();
+        var mode = new AlertHostMode();
+        builder.Services.AddSingleton<IServerModeResolver>(mode);
+        var ownerDb = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite(
+            $"Data Source={Path.Combine(root, "alert-owner.db")}").Options;
+        builder.Services.AddScoped(_ => new RelaxKonOsDbContext(ownerDb));
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, control) =>
+            access.CanRead && (!control || access.CanManage)));
         var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions());
         var options = new EventAlertsOptions { DatabasePath = "event-alerts-http.db" };
         var store = new EventAlertStore(builder.Environment, options, sanitizer);
@@ -252,21 +354,85 @@ internal static class EventAlertChecks
         builder.Services.AddSingleton(store);
         builder.Services.AddSingleton<IObservabilitySanitizer>(sanitizer);
         builder.Services.AddSingleton<ICorrelationContextAccessor, CorrelationContextAccessor>();
-        builder.Services.AddSingleton<ISecurityAuditWriter>(_ => throw new InvalidOperationException("An alert read invoked the mutation audit fixture."));
+        builder.Services.AddSingleton<ISecurityAuditWriter>(access);
+        builder.Services.AddSingleton<IHostElevationSessionStore>(access);
         await using var app = builder.Build();
+        var agentId = Guid.NewGuid();
+        var core = new GuardianAvailabilityState(store);
+        var desktopReads = 0;
+        var phoneOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var phoneReplay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string? phoneAction = null;
+        var historySent = false;
+        app.Use(async (http, next) =>
+        {
+            if (http.Request.IsHttps)
+            {
+                // Only the synthetic deployment may be acknowledged after reading the recovery.
+                var path = http.Request.Path;
+                if (http.Request.Method == "POST" && Volatile.Read(ref historySent) && path == phoneAction &&
+                    http.Request.Headers.Authorization == "Bearer alert-fixture")
+                {
+                    http.Request.Headers["X-Test-Role"] = "controller";
+                    await next(http);
+                    if (http.Response.StatusCode == 409) phoneReplay.TrySetResult();
+                    return;
+                }
+                if (http.Request.Method != "GET" || (path != EventAlertApiRoutes.Alerts && path != EventAlertApiRoutes.Events) ||
+                    http.Request.Headers.Authorization != "Bearer alert-fixture")
+                {
+                    http.Response.StatusCode = 403;
+                    return;
+                }
+                http.Request.Headers["X-Test-Role"] = "observer";
+                if (path == EventAlertApiRoutes.Events)
+                    http.Response.OnStarting(() =>
+                    {
+                        if (http.Response.StatusCode == 200) Volatile.Write(ref historySent, true);
+                        return Task.CompletedTask;
+                    });
+                await next(http);
+                if (path == EventAlertApiRoutes.Events) return;
+                if (http.Response.StatusCode == 200) phoneOpened.TrySetResult();
+                return;
+            }
+            // The package runner later launches a separate window for timeline activation.
+            if (http.Request.Headers["X-Test-Alert-Window"] == "initial" && http.Request.Path == EventAlertApiRoutes.Alerts &&
+                Interlocked.Increment(ref desktopReads) == 2)
+            {
+                await core.ObserveAsync(agentId, true, http.RequestAborted);
+                await core.ObserveAsync(agentId, true, http.RequestAborted);
+            }
+            await next(http);
+        });
+        app.UseAuthentication();
+        app.UseAuthorization();
         app.MapEventAlertEndpoints();
         await app.StartAsync();
         var resource = Guid.NewGuid();
         var publisher = new OperationalEventPublisher(store, sanitizer);
         await publisher.PublishAsync(new("http-failure", "deployment.operation_failed", resource, Guid.NewGuid(), "deployment.build_failed"));
-        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-        using var anonymous = await client.GetAsync(EventAlertApiRoutes.Summary);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single(url => url.StartsWith("http://", StringComparison.Ordinal))) };
+        using var anonymous = await client.GetAsync(EventAlertApiRoutes.Alerts);
         TestAssert.Assert(anonymous.StatusCode == HttpStatusCode.Unauthorized, "An anonymous request read the alert summary.");
         client.DefaultRequestHeaders.Add("X-Test-Role", "observer");
-        var summary = await client.GetFromJsonAsync<EventAlertSummaryDto>(EventAlertApiRoutes.Summary, RelaxKonOsJsonOptions.Default);
+        using var retired = await client.GetAsync(EventAlertApiRoutes.Root + "/summary");
+        TestAssert.Assert(retired.StatusCode == HttpStatusCode.NotFound, "Standalone event summary route remains active.");
         var alerts = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(EventAlertApiRoutes.Alerts, RelaxKonOsJsonOptions.Default);
-        TestAssert.Assert(summary is { OpenCount: 1 } && alerts?.Items is [{ Status: OperationalAlertStatus.Open, ProblemCode: "deployment.build_failed" }],
+        TestAssert.Assert(alerts?.Summary is { OpenCount: 1 } && alerts.Items is [{ Status: OperationalAlertStatus.Open, ProblemCode: "deployment.build_failed" }],
             "The observer did not receive the published alert from the desktop read routes.");
+        TestAssert.Assert(alerts!.Items[0].RemediationTarget.ResourceId == resource, "Authorized target redacted.");
+        mode.DeploymentEnabled = false;
+        var masked = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(EventAlertApiRoutes.Alerts, RelaxKonOsJsonOptions.Default);
+        var hidden = await client.GetFromJsonAsync<EventAlertPageDto<OperationalEventDto>>(EventAlertApiRoutes.Events, RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(masked!.Items.Single().RemediationTarget == new RemediationTargetDto(RemediationTargetKind.None) &&
+            masked.Items.Single().LastEventId == Guid.Empty && hidden!.Items.Single() is { OperationId: null, Evidence: null,
+                ResourceReference.Length: 0, RemediationTarget.ResourceId: null } && hidden.Items.Single().CorrelationId == Guid.Empty,
+            "Disabled host feature disclosed a deployment resource.");
+        using (var forbidden = await client.GetAsync($"{EventAlertApiRoutes.Alerts}/{alerts.Items[0].AlertId}"))
+            TestAssert.Assert(forbidden.StatusCode == HttpStatusCode.Forbidden, "Disabled source disclosed detail.");
+        mode.DeploymentEnabled = true;
+        Console.WriteLine("PASS disabled deployment masks both pages and blocks detail before audit.");
         var openAlerts = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(
             EventAlertApiRoutes.Alerts + "?pageSize=50&status=open&severity=error", RelaxKonOsJsonOptions.Default);
         var failures = await client.GetFromJsonAsync<EventAlertPageDto<OperationalEventDto>>(
@@ -278,7 +444,7 @@ internal static class EventAlertChecks
             EventAlertApiRoutes.Alerts + "?status=acknowledged&severity=error", RelaxKonOsJsonOptions.Default);
         var other = await client.GetFromJsonAsync<EventAlertPageDto<OperationalEventDto>>(
             EventAlertApiRoutes.Events + "?source=eventCenter&severity=warning", RelaxKonOsJsonOptions.Default);
-        TestAssert.Assert(excluded?.Items.Count == 0 && other?.Items.Count == 0, "Event or alert filters were ignored.");
+        TestAssert.Assert(excluded is { Items.Count: 0, Summary.OpenCount: 1 } && other is { Items.Count: 0, Summary.OpenCount: 1 }, "Event or alert filters were ignored.");
         foreach (var query in new[] { "/alerts?status=Open", "/alerts?status=0", "/alerts?status=",
                      "/alerts?severity=error&severity=warning", "/events?source=eventcenter", "/events?severity=1" })
         {
@@ -287,16 +453,126 @@ internal static class EventAlertChecks
                 (await invalid.Content.ReadAsStringAsync()).Contains(EventAlertProblemCodes.InvalidRequest),
                 "Invalid enum query accepted or missing problem code: " + query);
         }
+        Console.WriteLine("PASS retired summary route returns 404, filtered events and alerts retain the global summary.");
         Console.WriteLine("PASS HTTP camelCase alert status, severity and event source, exclusions and six invalid filters.");
-        using var denied = await client.PostAsJsonAsync(EventAlertApiRoutes.Alerts + "/" + alerts!.Items[0].AlertId + "/acknowledgement",
+        using var denied = await client.PostAsJsonAsync(EventAlertApiRoutes.Alerts + "/" + alerts!.Items[0].AlertId + "/acknowledgement?expectedVersion=" + alerts.Items[0].Version,
             new { note = "test" });
         TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "An observer could acknowledge an alert.");
         if (desktopRunner is not null && archive is not null)
         {
             TestAssert.Assert(Path.GetFileName(archive) == "relaxkonos.event-alerts.roapp", "Supply the official Event & Alert Center archive.");
+            var standby = new GuardianAvailabilityState(new EventAlertStore(builder.Environment, options, sanitizer, standby: true));
+            await core.ObserveAsync(agentId, true, default);
+            await core.ObserveAsync(agentId, true, default);
+            for (var i = 0; i < 3; i++) await standby.ObserveAsync(agentId, false, default);
+            if (certificate != null)
+            {
+                var port = new Uri(app.Urls.Single(url => url.StartsWith("https://", StringComparison.Ordinal))).Port;
+                var incident = (await store.ListAlertsAsync(50, null, null, null, default)).Items.Single(a => a.Type == "guardian.agent_unavailable");
+                var pin = certificate.GetCertHashString(HashAlgorithmName.SHA256);
+                using var check = new HttpClient(new HttpClientHandler
+                {
+                    UseProxy = false,
+                    ServerCertificateCustomValidationCallback = (_, leaf, _, _) =>
+                        leaf?.GetCertHashString(HashAlgorithmName.SHA256) == pin
+                });
+                using var untrusted = await check.GetAsync($"https://127.0.0.1:{port}" + EventAlertApiRoutes.Alerts);
+                TestAssert.Assert(untrusted.StatusCode == HttpStatusCode.Forbidden, "Unexpected phone fixture response.");
+                Console.WriteLine("PASS loopback TLS leaf matches pin and anonymous access is forbidden.");
+                phoneAction = $"{EventAlertApiRoutes.Alerts}/{alerts.Items[0].AlertId:D}/acknowledgement";
+                Console.WriteLine($"ALERT_PHONE {port} {pin} {incident.AlertId:D}");
+                Console.Out.Flush();
+                await phoneOpened.Task.WaitAsync(TimeSpan.FromMinutes(2));
+            }
             await RunDesktopPackageAsync(desktopRunner, archive, "RK_TEST_EVENT_ALERTS_PORT", client.BaseAddress.Port);
+            if (phone) await phoneReplay.Task.WaitAsync(TimeSpan.FromSeconds(60));
+            var refreshed = await store.ListAlertsAsync(50, null, null, null, default);
+            TestAssert.Assert(desktopReads == 2 && refreshed.Summary.OpenCount == (phone ? 0 : 1) &&
+                refreshed.Items.Single(row => row.Type == "guardian.agent_unavailable") is
+                { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 1 },
+                "Desktop refresh missed the Guardian recovery or repeated a read.");
         }
+        var target = alerts.Items[0];
+        if (phone)
+        {
+            var mobile = await store.GetDetailAsync(target.AlertId, default);
+            TestAssert.Assert(mobile?.Alert.Status == OperationalAlertStatus.Acknowledged &&
+                mobile.Alert.Version == target.Version + 1 && mobile.Actions.Count == 1,
+                "Phone acknowledgement or stale replay changed the wrong projection.");
+            Console.WriteLine("PASS phone acknowledged the deployment after desktop recovery, stale replay 409, one action persisted.");
+            await publisher.PublishAsync(new("http-other", "deployment.operation_failed", Guid.NewGuid(), Guid.NewGuid(), "deployment.build_failed"));
+            target = (await store.ListAlertsAsync(50, null, OperationalAlertStatus.Open, null, default)).Items.Single();
+        }
+        else TestAssert.Assert(access.Count == 0, "An observer performed a management audit.");
+        await VerifyAlertMutationsAsync(client, store, target, access);
+        var criticalSource = new GuardianAvailabilityState(store);
+        var criticalId = Guid.NewGuid();
+        for (var i = 0; i < 2; i++) await criticalSource.ObserveAsync(criticalId, true, default);
+        for (var i = 0; i < 3; i++) await criticalSource.ObserveAsync(criticalId, false, default);
+        var critical = (await store.ListAlertsAsync(50, null, OperationalAlertStatus.Open, EventAlertSeverity.Critical, default)).Items.Single();
+        var route = $"{EventAlertApiRoutes.Alerts}/{critical.AlertId:D}/suppression?expectedVersion={critical.Version}";
+        var suppression = new SuppressAlertRequest("planned maintenance",
+            DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
+        using (var deniedCritical = await client.PostAsJsonAsync(route, suppression))
+            TestAssert.Assert(deniedCritical.StatusCode == HttpStatusCode.Forbidden &&
+                (await deniedCritical.Content.ReadAsStringAsync()).Contains("elevation-required"), "Controller suppressed without review.");
+        access.ReviewedTarget = suppression.ElevationTarget(critical.AlertId, critical.Version);
+        using (var drift = await client.PostAsJsonAsync(route, suppression with { Reason = "different" }))
+            TestAssert.Assert(drift.StatusCode == HttpStatusCode.Forbidden, "A different suppression used the review.");
+        access.DuringAudit = () => access.ReviewedTarget = null;
+        using (var revoked = await client.PostAsJsonAsync(route, suppression))
+            TestAssert.Assert(revoked.StatusCode == HttpStatusCode.Forbidden, "Grant revoked during audit still suppressed.");
+        access.DuringAudit = null;
+        access.ReviewedTarget = suppression.ElevationTarget(critical.AlertId, critical.Version);
+        using var accepted = await client.PostAsJsonAsync(route, suppression);
+        var verified = await store.GetDetailAsync(critical.AlertId, default);
+        TestAssert.Assert(accepted.StatusCode == HttpStatusCode.OK && verified?.Alert.Status == OperationalAlertStatus.Suppressed &&
+            verified.Actions.Count == 1 && verified.Alert.Version == critical.Version + 1, "Reviewed suppression was not exclusive.");
+        Console.WriteLine("PASS critical alert HTTP denies bare controller, changed reason and audit revocation, one exact suppression persisted.");
+        await using var owners = new RelaxKonOsDbContext(ownerDb);
+        await owners.Database.EnsureCreatedAsync();
+        var profile = new TunnelServerProfile { Id = Guid.NewGuid(), UserId = "progress-test", Name = "test", Revision = 1 };
+        var tunnel = new TunnelDefinition { Id = Guid.NewGuid(), ServerProfileId = profile.Id,
+            UserId = profile.UserId, Name = "isolated", Revision = 1 };
+        owners.Add(profile);
+        owners.Add(tunnel);
+        await owners.SaveChangesAsync();
+        foreach (var recovered in new[] { true, false })
+            await store.AppendAsync(new($"tunnel:{Guid.NewGuid():N}", EventAlertCatalog.TunnelDisconnected,
+                tunnel.Id, Guid.NewGuid(), recovered ? "tunnel.recovered" : "tunnel.disconnected", null,
+                EventAlertSeverity.Warning, null, recovered, DateTimeOffset.UtcNow), default);
+        var incidentRow = (await store.ListAlertsAsync(50, null, null, null, default)).Items.Single(r => r.Type == "tunnel.disconnected");
+        var incidentPath = $"{EventAlertApiRoutes.Alerts}/{incidentRow.AlertId:D}";
+        using (var own = await client.GetAsync(incidentPath))
+            TestAssert.Assert(own.IsSuccessStatusCode, "Owner lost tunnel detail.");
+        access.DuringAudit = () => { profile.UserId = "different"; owners.SaveChanges(); };
+        using (var changedOwner = await client.PostAsJsonAsync(incidentPath + "/acknowledgement?expectedVersion=1", new AcknowledgeAlertRequest(null)))
+            TestAssert.Assert(changedOwner.StatusCode == HttpStatusCode.Forbidden, "Profile ownership changed during audit.");
+        access.DuringAudit = null;
+        var restricted = await client.GetFromJsonAsync<EventAlertPageDto<OperationalAlertDto>>(EventAlertApiRoutes.Alerts, RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(restricted!.Items.Single(r => r.AlertId == incidentRow.AlertId).RemediationTarget.ResourceId is null &&
+            (await store.GetDetailAsync(incidentRow.AlertId, default))?.Actions.Count == 0, "Foreign profile disclosed or modified.");
+        profile.UserId = "progress-test";
+        tunnel.UserId = "different";
+        await owners.SaveChangesAsync();
+        using (var foreign = await client.GetAsync(incidentPath))
+            TestAssert.Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "Foreign definition exposed through owned profile.");
+        Console.WriteLine("PASS SQLite tunnel definition and profile ownership, mid-audit transfer denied, no action or resource leak.");
         await app.StopAsync();
+    }
+
+    private static X509Certificate2 CreateLoopbackCertificate()
+    {
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddIpAddress(IPAddress.Loopback);
+        request.CertificateExtensions.Add(san.Build());
+        // Schannel needs an imported key for the temporary Kestrel listener.
+        using var leaf = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(10));
+        var pfx = leaf.Export(X509ContentType.Pfx);
+        try { return X509CertificateLoader.LoadPkcs12(pfx, null); }
+        finally { CryptographicOperations.ZeroMemory(pfx); }
     }
 
     internal static async Task RunDesktopPackageAsync(string desktopRunner, string archive, string portVariable, int port,
@@ -417,7 +693,7 @@ internal static class EventAlertChecks
 
         var replayOptions = new EventAlertsOptions { DatabasePath = "event-alerts-baseline.db" };
         var replay = new EventAlertStore(new TestHostEnvironment(root), replayOptions, sanitizer);
-        await replay.GetSummaryAsync(default);
+        await replay.ListAlertsAsync(1, null, null, null, default);
         var duringOutage = DateTimeOffset.UtcNow;
         await Task.Delay(20);
         replay = new EventAlertStore(new TestHostEnvironment(root), replayOptions, sanitizer);
@@ -454,7 +730,7 @@ internal static class EventAlertChecks
 
         var collectorOptions = new EventAlertsOptions { DatabasePath = "event-alerts-guardian.db" };
         var core = new EventAlertStore(new TestHostEnvironment(root), collectorOptions, sanitizer);
-        await core.GetSummaryAsync(default);
+        await core.ListAlertsAsync(1, null, null, null, default);
         var journal = new GuardianEventJournal(root);
         await journal.TakeOverAsync(default);
         var zero = new GuardianEventCursor(Guid.Empty, 0);
@@ -569,6 +845,35 @@ internal static class EventAlertChecks
 
         await DockerCommitChecksAsync(root, new EventAlertStore(new TestHostEnvironment(root),
             new EventAlertsOptions { DatabasePath = "docker-commit.db" }, sanitizer, standby: true));
+
+        await VerifyGuardianHandoffAsync();
+
+        async Task VerifyGuardianHandoffAsync()
+        {
+            var options = new EventAlertsOptions { DatabasePath = "guardian-handoff.db" };
+            var active = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
+            var standby = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer, standby: true);
+            var core = new GuardianAvailabilityState(active);
+            var watch = new GuardianAvailabilityState(standby);
+            async Task Confirm(GuardianAvailabilityState owner, bool healthy)
+            {
+                for (var i = 0; i < (healthy ? 2 : 3); i++) await owner.ObserveAsync(resourceId, healthy, default);
+            }
+            async Task<int> Count() => (await active.ListEventsAsync(10, null, null, null, null, default)).Items.Count;
+            await Confirm(core, true);
+            await Confirm(watch, false);
+            TestAssert.Assert(await Count() == 1, "Standby missed the first Guardian outage.");
+            await Confirm(core, true);
+            TestAssert.Assert(await Count() == 2, "Core suppressed recovery after the standby reported an outage.");
+            await Confirm(watch, false);
+            await Confirm(watch, false);
+            TestAssert.Assert(await Count() == 3, "Standby suppressed or duplicated a new Guardian outage after Core recovery.");
+            await Confirm(core, true);
+            await Confirm(new GuardianAvailabilityState(standby), true);
+            TestAssert.Assert(await Count() == 4 && (await active.ListAlertsAsync(10, null, null, null, default)).Items
+                .All(item => item.Status == OperationalAlertStatus.Resolved), "Guardian standby restart duplicated a transition.");
+            Console.WriteLine("PASS Guardian Core and standby alternate two outages and two recoveries, no duplicates after restart.");
+        }
 
         var heartbeatOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db" };
         EventAlertStore HeartbeatStore() => new(new TestHostEnvironment(root), heartbeatOptions, sanitizer);
@@ -1149,7 +1454,18 @@ internal static class EventAlertChecks
         TestAssert.Assert(detail.Events[0].Evidence?.Contains("[redacted]", StringComparison.Ordinal) == true,
             "Operational event evidence bypassed the sanitizer.");
 
-        var acknowledged = await store.AcknowledgeAsync(first.Items[0].AlertId, "test-actor", "Investigating", CancellationToken.None);
+        var suppressionChecks = 0;
+        try
+        {
+            await store.SuppressAsync(first.Items[0].AlertId, new("test-actor", first.Items[0].Version,
+                () => Task.FromResult(++suppressionChecks == 1)), "cancelled maintenance", DateTimeOffset.UtcNow.AddHours(1), default);
+            throw new InvalidOperationException("Revoked suppression committed.");
+        }
+        catch (UnauthorizedAccessException) when (suppressionChecks == 2) { }
+        var unchanged = await store.GetDetailAsync(first.Items[0].AlertId, default);
+        TestAssert.Assert(unchanged?.Alert == first.Items[0] && unchanged.Actions.Count == 0, "Revoked suppression left a partial action.");
+        Console.WriteLine("PASS suppression revoked before commit rolled back the alert and action.");
+        var acknowledged = await store.AcknowledgeAsync(first.Items[0].AlertId, new("test-actor", first.Items[0].Version, () => Task.FromResult(true)), "Investigating", CancellationToken.None);
         TestAssert.Assert(acknowledged?.Status == OperationalAlertStatus.Acknowledged && acknowledged.AcknowledgedByReference?.StartsWith("hmac:v1:", StringComparison.Ordinal) == true,
             "Acknowledgement did not retain a safe actor reference.");
         await publisher.PublishAsync(new("deployment-failure-2", "deployment.operation_failed", resourceId, correlationId,
@@ -1187,7 +1503,7 @@ internal static class EventAlertChecks
             "deployment.build_failed"));
         var suppressedAlert = (await store.ListAlertsAsync(10, null, null, null, CancellationToken.None)).Items
             .Single(item => item.RemediationTarget.ResourceId == suppressedResourceId);
-        await store.SuppressAsync(suppressedAlert.AlertId, "test-actor", "known maintenance", DateTimeOffset.UtcNow.AddHours(1), CancellationToken.None);
+        await store.SuppressAsync(suppressedAlert.AlertId, new("test-actor", suppressedAlert.Version, () => Task.FromResult(true)), "known maintenance", DateTimeOffset.UtcNow.AddHours(1), CancellationToken.None);
         await publisher.PublishAsync(new("suppressed-recovery", "deployment.operation_failed", suppressedResourceId, correlationId,
             "deployment.recovered", IsRecovery: true));
         var recoveredSuppressedAlert = await store.GetDetailAsync(suppressedAlert.AlertId, CancellationToken.None)

@@ -55,7 +55,7 @@ internal static class CertificateRenewalAlertChecks
             { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) });
         var options = new EventAlertsOptions { DatabasePath = "renewal-alerts.db" };
         var store = new EventAlertStore(env, options, sanitizer);
-        await store.GetSummaryAsync(default);
+        await store.ListAlertsAsync(1, null, null, null, default);
         var id = Guid.NewGuid();
         CertificateRenewalAttemptRepository Open(int limit = 2) =>
             new(env, settings, new CertificateOptions { RenewalRetryMaxAttempts = limit });

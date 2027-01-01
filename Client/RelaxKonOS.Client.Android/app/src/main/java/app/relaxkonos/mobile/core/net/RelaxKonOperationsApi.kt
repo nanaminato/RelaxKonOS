@@ -8,8 +8,7 @@ interface RelaxKonOperationsGateway {
     suspend fun alerts(serverUrl: String, accessToken: String, cursor: String?, query: AlertQuery): ApiResult<OperationalAlertPage> =
         ApiResult.Transport("Operational alerts unavailable.")
     suspend fun operationalEvents(serverUrl: String, accessToken: String, cursor: String?, query: EventQuery): ApiResult<OperationalEventPage> = ApiResult.Transport("Operational events unavailable.")
-    suspend fun eventAlertSummary(serverUrl: String, accessToken: String): ApiResult<EventAlertSummary> = ApiResult.Transport("Operational summary unavailable.")
-    suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, action: AlertMutation, reason: String?, expiresAt: String?): ApiResult<OperationalAlert> = ApiResult.Transport("Operational alert action unavailable.")
+    suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, expectedVersion: Long, action: AlertMutation, reason: String?, expiresAt: String?): ApiResult<OperationalAlert> = ApiResult.Transport("Operational alert action unavailable.")
     suspend fun alertDetail(serverUrl: String, accessToken: String, id: String): ApiResult<OperationalAlertDetail> =
         ApiResult.Transport("Operational alert unavailable.")
 
@@ -34,9 +33,7 @@ internal object RelaxKonOperationsApi : RelaxKonOperationsGateway {
 
     override suspend fun operationalEvents(serverUrl: String, accessToken: String, cursor: String?, query: EventQuery): ApiResult<OperationalEventPage> =
         eventAlertCall("GET", serverUrl, EventAlertRoutes.events(cursor, query), accessToken, null, EventAlertWire::events)
-    override suspend fun eventAlertSummary(serverUrl: String, accessToken: String): ApiResult<EventAlertSummary> =
-        eventAlertCall("GET", serverUrl, EventAlertRoutes.SUMMARY, accessToken, null, EventAlertWire::summary)
-    override suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, action: AlertMutation, reason: String?, expiresAt: String?): ApiResult<OperationalAlert> {
+    override suspend fun mutateAlert(serverUrl: String, accessToken: String, id: String, expectedVersion: Long, action: AlertMutation, reason: String?, expiresAt: String?): ApiResult<OperationalAlert> {
         val route = when (action) {
             AlertMutation.Acknowledge -> EventAlertRoutes.acknowledgement(id)
             AlertMutation.Resolve -> EventAlertRoutes.resolve(id)
@@ -47,7 +44,7 @@ internal object RelaxKonOperationsApi : RelaxKonOperationsGateway {
             else string("reason", reason)
             if (action == AlertMutation.Suppress) string("expiresAt", expiresAt)
         }
-        return eventAlertCall(if (action == AlertMutation.RemoveSuppression) "DELETE" else "POST", serverUrl, route, accessToken, body, EventAlertWire::alert)
+        return eventAlertCall(if (action == AlertMutation.RemoveSuppression) "DELETE" else "POST", serverUrl, "$route?expectedVersion=$expectedVersion", accessToken, body, EventAlertWire::alert)
     }
 
     override suspend fun alertDetail(serverUrl: String, accessToken: String, id: String): ApiResult<OperationalAlertDetail> =
