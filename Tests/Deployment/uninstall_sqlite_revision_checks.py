@@ -36,7 +36,7 @@ def seed_ledger(db):
         CREATE TABLE docker_compose_operations(pending);
         CREATE TABLE firewall_rule_operations(pending);
         CREATE TABLE firewall_rule_responsibilities(binding_hash,receipt_id,generation,protected_record);
-        CREATE TABLE smb_share_operations(pending);
+        CREATE TABLE smb_share_operations(operation_id, owner_hash, target_hash, pending, generation, protected_record);
         CREATE TABLE smb_windows_ownership_ledger(share_id, share_name, path_hash, snapshot_hash,
             reconciliation_required, updated_at, creation_operation, creation_snapshot, pending_operation, normalized_name);
         CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
@@ -95,13 +95,18 @@ def exercise(binary, mode, change, stage):
             sidecar = journal if change == "journal" else wal
             if change != "journal":
                 db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-                if change == "wal":
+                if change == "smb-corrupt":
+                    # Keep an empty SMB page in the WAL to overwrite in place.
+                    db.execute("INSERT INTO smb_share_operations VALUES(?, ?, ?, 1, 1, zeroblob(512))",
+                               (uuid.uuid4().hex, 'A'*64, 'B'*64))
+                    db.execute("DELETE FROM smb_share_operations")
+                elif change == "wal":
                     db.execute("UPDATE firewall_rule_operations SET rowid=2")
                 elif change == "smb-receipt":
                     db.execute("UPDATE smb_windows_ownership_ledger SET snapshot_hash=?", ('D'*64,))
                 elif change == "subscription-claim":
                     db.execute("UPDATE p4_task_claims SET SlotUtc=7200")
-                if change in ("wal", "smb-receipt", "subscription-claim"):
+                if change in ("wal", "smb-corrupt", "smb-receipt", "subscription-claim"):
                     assert db.execute("PRAGMA wal_checkpoint(RESTART)").fetchone()[0] == 0
             table = {"tailscale-operations": "operations", "tailscale-login": "login_operations"}.get(change)
             if table:
@@ -158,6 +163,9 @@ def exercise(binary, mode, change, stage):
                                 assert list(ledger.parent.iterdir()) == [ledger]
                             elif change == "subscription-claim":
                                 assert db.execute("UPDATE p4_task_claims SET SlotUtc=10800 WHERE SlotUtc=7200").rowcount == 1
+                            elif change == "smb-corrupt":
+                                db.execute("INSERT INTO smb_share_operations VALUES(?, ?, ?, 0, 1, zeroblob(512))",
+                                           (uuid.uuid4().hex, 'A'*64, 'B'*64))
                             elif change == "smb-receipt":
                                 assert db.execute("UPDATE smb_windows_ownership_ledger SET snapshot_hash=?",
                                                   ('E'*64,)).rowcount == 1
@@ -175,12 +183,16 @@ def exercise(binary, mode, change, stage):
                             for stamp, file in zip(stamps, files):
                                 assert os.path.samestat(stamp, file.stat()) and stamp.st_size == file.stat().st_size
                             changed = [old != f.read_bytes() for old, f in zip(original, files)]
-                            expected = [False, False, True] if table or change == "git-ledger" else [change == "main", change in ("wal", "journal", "smb-receipt", "subscription-claim")]
+                            expected = [False, False, True] if table or change == "git-ledger" else [change == "main", change in ("wal", "journal", "smb-corrupt", "smb-receipt", "subscription-claim")]
                             assert changed == expected, changed
-                            # A fresh plan can proceed. Only the old approval must fail.
+                            # Corrupt evidence must also block a fresh plan.
                             result = subprocess.run([binary, "check-data-purge", server], cwd=root,
-                                                    capture_output=True, text=True, timeout=15, check=True)
-                            assert result.stdout.strip() == "purge-check-ok"
+                                                    capture_output=True, text=True, timeout=15)
+                            if change == "smb-corrupt":
+                                assert result.returncode == 66 and "platform.database" in result.stdout, result
+                                assert db.execute("SELECT pending, generation, protected_record FROM smb_share_operations").fetchall() == [(0, 1, bytes(512))]
+                            else:
+                                assert result.returncode == 0 and result.stdout.strip() == "purge-check-ok", result
                         reply(step, step + " ready")
                         if step == stage:
                             reply(step + " denied", step + " refused")
@@ -213,5 +225,5 @@ if __name__ == "__main__":
     for mode in ("user", "system"):
         exercise(binary, mode, None, None)
         for target in ("programs", "data"):
-            for variant in ("wal", "smb-receipt", "subscription-claim", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root", "nginx-root", "git-root", "git-ledger"):
+            for variant in ("wal", "smb-corrupt", "smb-receipt", "subscription-claim", "main", "journal", "tailscale-operations", "tailscale-login", "compose-root", "nginx-root", "git-root", "git-ledger"):
                 exercise(binary, mode, variant, target)

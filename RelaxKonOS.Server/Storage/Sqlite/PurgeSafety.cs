@@ -192,10 +192,9 @@ internal static class PurgeSafety
         var tables = ReadTables(check);
         string[] required = ["smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger"];
         if (SchemaVersion(check, tables) != HostGlobalMigrationRunner.LatestVersion || required.Any(n => tables.GetValueOrDefault(n) != n)) return false;
+        if (!FileServices.ShareOperationJournal.Settled(check)) return false;
         check.CommandText = """
-            SELECT NOT EXISTS (SELECT operation_id, owner_hash, target_hash, generation, protected_record
-                               FROM smb_share_operations WHERE typeof(pending) <> 'integer' OR pending <> 0)
-               AND NOT EXISTS (SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required,
+            SELECT NOT EXISTS (SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required,
                                       updated_at, creation_operation, creation_snapshot, pending_operation, normalized_name
                                FROM smb_windows_ownership_ledger)
                AND NOT EXISTS (SELECT ledger_id, snapshot_hash, reconciliation_required, updated_at
@@ -330,7 +329,6 @@ internal static class PurgeSafety
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = {HostGlobalMigrationRunner.LatestVersion}
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
-                  AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_windows_server_security_ledger WHERE reconciliation_required IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions WHERE pending_draft_operation_id IS NOT NULL
                                   OR pending_draft_identity IS NOT NULL OR pending_draft_retrieved_at IS NOT NULL
@@ -339,7 +337,8 @@ internal static class PurgeSafety
                   AND NOT EXISTS (SELECT 1 FROM certificate_operations WHERE completed_at IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM webserver_operations WHERE completed_at IS NULL)
                 """;
-            var settled = check.ExecuteScalar() is 1L && FileServices.WindowsSmbOwnershipLedger.Settled(check) &&
+            var settled = check.ExecuteScalar() is 1L && FileServices.ShareOperationJournal.Settled(check) &&
+                FileServices.WindowsSmbOwnershipLedger.Settled(check) &&
                 Proxy.SubscriptionClaimEvidence.Settled(snapshot, subscriptions);
             // Read bounded relative names in the same snapshot. A stable string also
             // permits value comparison when the first cold SQLite read creates a WAL.

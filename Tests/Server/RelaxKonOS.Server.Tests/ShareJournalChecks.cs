@@ -7,6 +7,25 @@ using RelaxKonOS.Server.Observations;
 
 internal static class ShareJournalChecks
 {
+    internal static async Task WriteSettledAsync(string path)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Storage:DatabasePath"] = path, ["Storage:Provider"] = "sqlite" }).Build();
+        var journal = new ShareOperationJournal(config, new TestHostEnvironment(Path.GetDirectoryName(path)!),
+            new EphemeralDataProtectionProvider());
+        var scope = new ObservationScope("fixture", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), null, ObservationPolicy.Smb, null);
+        var entry = (await journal.ReserveReviewedAsync(scope, Guid.NewGuid(), "fixture",
+            new ShareRecovery("samba.disk", "test", null, false, "before", "after"), default)).Entry!;
+        var sent = await journal.AdvanceAsync(entry, entry.Result with
+            { Stage = ShareOperationStage.Dispatching, NativeCommitted = null }, default);
+        var done = await journal.AdvanceAsync(sent, sent.Result with
+            { Stage = ShareOperationStage.Rejected, NativeCommitted = false,
+                LedgerState = ShareRecordState.NotRequired, AuditState = ShareRecordState.Recorded }, default);
+        TestAssert.Assert(await journal.FindAsync(scope, done.Result.OperationId, default) == done,
+            "Terminal SMB receipt could not be authenticated.");
+    }
+
     internal static async Task RunAsync(string root, IConfiguration configuration)
     {
         var keys = Directory.CreateDirectory(Path.Combine(root, "smb-keys"));
@@ -190,6 +209,34 @@ internal static class ShareJournalChecks
         command.Parameters.AddWithValue("$id", active.Result.OperationId.ToString("N"));
         command.CommandText = "SELECT protected_record FROM smb_share_operations WHERE operation_id=$id";
         var original = (byte[])(await command.ExecuteScalarAsync())!;
+        command.CommandText = "UPDATE smb_share_operations SET pending=0 WHERE operation_id=$id";
+        TestAssert.Assert(await command.ExecuteNonQueryAsync() == 1, "Missing pending SMB fixture.");
+        var attempt = Guid.NewGuid();
+        try
+        {
+            await reopened.ReserveAsync(other, attempt, intent, "retry", recovery with { Name = "REPLACE" }, default);
+            throw new Exception("False terminal flag released a pending SMB operation for another actor.");
+        }
+        catch (InvalidDataException) { }
+        TestAssert.Assert(await reopened.FindAsync(other, attempt, default) == null,
+            "Failed SMB reservation committed a second row.");
+        try
+        {
+            Guid? after = null;
+            while (true)
+            {
+                var batch = await reopened.PendingAsync(owner, after, default);
+                if (batch.Count == 0) break;
+                after = batch.Last();
+            }
+            throw new Exception("A cleared flag hid a pending SMB operation.");
+        }
+        catch (InvalidDataException) { }
+        command.CommandText = "UPDATE smb_share_operations SET pending=1 WHERE operation_id=$id";
+        TestAssert.Assert(await command.ExecuteNonQueryAsync() == 1 &&
+            await reopened.FindAsync(owner, active.Result.OperationId, default) == active,
+            "Rollback did not preserve the original dispatch.");
+        Console.WriteLine("PASS SMB false terminal flag rejected across owners and recovery pages, reservation rolled back.");
         var replacement = original.ToArray();
         replacement[^1] ^= 1;
         command.CommandText = "UPDATE smb_share_operations SET protected_record=$bytes WHERE operation_id=$id";

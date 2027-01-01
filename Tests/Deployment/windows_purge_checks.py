@@ -273,6 +273,7 @@ with isolated_payload() as temporary:
     runtime = json.loads((root/'server/RelaxKonOS.Server.runtimeconfig.json').read_bytes())
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.CertificateRenewalService'] is True
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.SubscriptionRefreshService'] is True
+    assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.InboundRecoveryPolicy'] is True
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.TunnelWatchService'] is True
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.DockerServiceAndApiWatch'] is True
     assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.GuardianHeartbeat'] is True

@@ -1082,6 +1082,22 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         Run($"INSERT INTO {table} VALUES ({row})");
         TestAssert.Assert(!Settled() && !PurgeSafety.InspectDatabase(root).Settled, $"Committed pending work in {table} was ignored.");
         Run($"UPDATE {table} SET pending=0");
+        if (table == "smb_share_operations")
+        {
+            TestAssert.Assert(!Settled() && !PurgeSafety.InspectDatabase(root).Settled, "Unsealed SMB receipt allowed purge.");
+            Run($"DELETE FROM {table}");
+            await ShareJournalChecks.WriteSettledAsync(file);
+            foreach (var edit in new[] { "generation=1", "owner_hash=target_hash", "target_hash=owner_hash",
+                "operation_id=lower(hex(randomblob(16)))", "protected_record=zeroblob(length(protected_record))" })
+            {
+                Run($"UPDATE {table} SET {edit}");
+                TestAssert.Assert(!Settled() && !PurgeSafety.InspectDatabase(root).Settled,
+                    "Changed SMB receipt allowed cleanup: " + edit);
+                Run($"DELETE FROM {table}");
+                await ShareJournalChecks.WriteSettledAsync(file);
+            }
+            Console.WriteLine("PASS SMB terminal evidence bound operation, owner, target, generation and ciphertext for both purge checks.");
+        }
         TestAssert.Assert(PurgeSafety.InspectDatabase(root).Settled, $"Completed receipt in {table} blocked purge.");
         TestAssert.Assert(Settled(), $"Completed {table} prevented deactivation.");
         Run($"BEGIN; ALTER TABLE {table} RENAME TO held; CREATE VIEW {table} AS SELECT * FROM held WHERE 0; COMMIT");

@@ -77,14 +77,37 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
             new(operationId, ShareOperationStage.Prepared, false, ShareRecordState.Pending, ShareRecordState.Pending,
                 ShareVerificationState.Pending, true));
         await using var connection = Open(write: true);
+        await using var transaction = connection.BeginTransaction();
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO smb_share_operations(operation_id, owner_hash, target_hash, pending, generation, protected_record)
             VALUES ($id, $owner, $target, 1, 0, $record) ON CONFLICT DO NOTHING;
             """;
         entry = Bind(command, entry);
-        if (await command.ExecuteNonQueryAsync(ct) == 1) return (ShareReservation.Accepted, entry);
-
+        if (await command.ExecuteNonQueryAsync(ct) == 1)
+        {
+            // A cleared plaintext flag can bypass the partial unique index. Hold
+            // the write transaction until all older claims on this target agree
+            // with their sealed receipts, including claims from other actors.
+            command.CommandText = """
+                SELECT target_hash, pending, generation, protected_record, operation_id, owner_hash
+                FROM smb_share_operations NOT INDEXED WHERE target_hash=$target AND operation_id<>$id
+                """;
+            await using (var rows = await command.ExecuteReaderAsync(ct))
+            {
+                while (await rows.ReadAsync(ct))
+                {
+                    if (rows[5] is not string priorOwner || Decode(rows, OperationId(rows), priorOwner).Pending)
+                        throw new InvalidDataException();
+                }
+            }
+            ct.ThrowIfCancellationRequested();
+            transaction.Commit();
+            return (ShareReservation.Accepted, entry);
+        }
+        transaction.Rollback();
+        command.Transaction = null;
         var existing = await FindAsync(scope, operationId, ct);
         if (existing != null)
             return existing.IntentDigest == digest && existing.Target == target
@@ -101,21 +124,26 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT target_hash, pending, generation, protected_record, operation_id FROM smb_share_operations
-            WHERE pending=1 AND owner_hash=$owner AND operation_id > $after
-            ORDER BY operation_id LIMIT 32;
+            WHERE owner_hash=$owner AND operation_id > $after
+            ORDER BY operation_id;
             """;
         command.Parameters.AddWithValue("$owner", owner);
         command.Parameters.AddWithValue("$after", after?.ToString("N") ?? "");
         await using var row = await command.ExecuteReaderAsync(ct);
         var ids = new List<Guid>();
-        while (await row.ReadAsync(ct))
+        // Filter only after authentication. A damaged index flag must never
+        // hide a pending recovery or count a terminal receipt towards the page.
+        while (ids.Count < 32 && await row.ReadAsync(ct))
         {
-            if (!Guid.TryParseExact(row.GetString(4), "N", out var id) || id == Guid.Empty)
-                throw new InvalidDataException();
-            ids.Add(Decode(row, id, owner).Result.OperationId);
+            var entry = Decode(row, OperationId(row), owner);
+            if (entry.Pending) ids.Add(entry.Result.OperationId);
         }
         return ids;
     }
+
+    private static Guid OperationId(SqliteDataReader row) =>
+        row[4] is string value && Guid.TryParseExact(value, "N", out var id) &&
+        id != Guid.Empty && value == id.ToString("N") ? id : throw new InvalidDataException();
 
     internal async Task<ShareJournalEntry?> FindAsync(ObservationScope scope, Guid id, CancellationToken ct)
     {
@@ -135,12 +163,18 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
 
     private ShareJournalEntry Decode(SqliteDataReader row, Guid id, string owner)
     {
-        if (row[3] is not byte[] ciphertext) throw new InvalidDataException();
-        var bytes = Protector(id, owner).Unprotect(ciphertext);
+        if (row[3] is not byte[] ciphertext || row[0] is not string target ||
+            row[1] is not long pending || row[2] is not long generation) throw new InvalidDataException();
+        var sealedEntry = ciphertext;
+        if (pending == 0)
+        {
+            if (!ValidCompletion(id, owner, target, generation, ciphertext)) throw new InvalidDataException();
+            sealedEntry = ciphertext[SHA256.HashSizeInBytes..];
+        }
+        var bytes = Protector(id, owner).Unprotect(sealedEntry);
         var entry = JsonSerializer.Deserialize<ShareJournalEntry>(bytes);
-        if (entry?.Result == null || entry.HostRun == Guid.Empty || entry.Owner != owner || entry.Result.OperationId != id || row[0] is not string target || entry.Target != target
-            || row[1] is not long pending || pending != (entry.Pending ? 1L : 0L)
-            || row[2] is not long generation || entry.Generation != generation) throw new InvalidDataException();
+        if (entry?.Result == null || entry.HostRun == Guid.Empty || entry.Owner != owner || entry.Result.OperationId != id || entry.Target != target
+            || pending != (entry.Pending ? 1L : 0L) || entry.Generation != generation) throw new InvalidDataException();
         return entry with { ProtectedRecord = Convert.ToBase64String(ciphertext) };
     }
 
@@ -206,10 +240,49 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
             ? ShareRecoveryObservation.ExpectedAfter : ShareRecoveryObservation.Different;
     }
 
+    // Only terminal transitions produce this checksum. Offline maintenance
+    // has no service key ring, so this detects damage, not malicious rewrites.
+    // The live reader additionally authenticates and checks the sealed entry.
+    private static byte[] CompletionDigest(Guid id, string owner, string target, long generation, ReadOnlySpan<byte> sealedEntry)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { id, owner, target, generation }));
+        hash.AppendData(sealedEntry);
+        return hash.GetHashAndReset();
+    }
+
+    private static bool ValidCompletion(Guid id, string owner, string target, long generation, byte[] record) =>
+        id != Guid.Empty && generation is >= 1 and <= 3 &&
+        owner.Length == 64 && owner.All(char.IsAsciiHexDigitUpper) &&
+        target.Length == 64 && target.All(char.IsAsciiHexDigitUpper) &&
+        record.Length > SHA256.HashSizeInBytes &&
+        record.AsSpan(0, SHA256.HashSizeInBytes).SequenceEqual(
+            CompletionDigest(id, owner, target, generation, record.AsSpan(SHA256.HashSizeInBytes)));
+
+    internal static bool Settled(SqliteCommand command)
+    {
+        command.CommandText = """
+            SELECT target_hash, pending, generation, protected_record, operation_id, owner_hash,
+                   length(CAST(operation_id AS BLOB)), length(CAST(owner_hash AS BLOB)), length(CAST(target_hash AS BLOB))
+            FROM smb_share_operations NOT INDEXED
+            """;
+        using var rows = command.ExecuteReader();
+        while (rows.Read())
+        {
+            if (rows[1] is not 0L || rows[6] is not 32L || rows[7] is not 64L || rows[8] is not 64L ||
+                rows[4] is not string text || !Guid.TryParseExact(text, "N", out var id) || text != id.ToString("N") ||
+                rows[5] is not string owner || rows[0] is not string target || rows[2] is not long generation ||
+                rows[3] is not byte[] record || !ValidCompletion(id, owner, target, generation, record)) return false;
+        }
+        return true;
+    }
+
     private ShareJournalEntry Bind(SqliteCommand command, ShareJournalEntry entry)
     {
         var id = entry.Result.OperationId;
         var bytes = Protector(id, entry.Owner).Protect(JsonSerializer.SerializeToUtf8Bytes(entry));
+        if (!entry.Pending)
+            bytes = [.. CompletionDigest(id, entry.Owner, entry.Target, entry.Generation, bytes), .. bytes];
         command.Parameters.AddWithValue("$id", id.ToString("N"));
         command.Parameters.AddWithValue("$owner", entry.Owner);
         command.Parameters.AddWithValue("$target", entry.Target);

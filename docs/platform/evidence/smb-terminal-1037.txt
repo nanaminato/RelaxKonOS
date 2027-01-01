@@ -1,0 +1,165 @@
+1037 · 2027-01-01 +08:00 · 3924062cb 加工作区修改 · SMB 在线操作与离线结案验证
+Windows x64，临时数据库和本机只读 Helper。Linux x64 断网容器，UID 1656。未卸载机器上的服务或变更原生共享。
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+最初 host-storage-only 失败，旧样本仅将 pending 置零。改用实际服务生产的结案回执后重跑。最终构建 exit 0，17 warnings，0 errors。
+$runner="Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe"
+& $runner --host-storage-only  # exit 0
+PASS SMB terminal evidence bound operation, owner, target, generation and ciphertext for both purge checks.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+PASS SMB false terminal flag rejected across owners and recovery pages, reservation rolled back.
+PASS SMB same-generation ciphertext replacement retained evidence and target lock.
+Host storage migrations, profile repository and subscription receipts passed.
+& $runner --managed-component-cleanup-only  # exit 0
+Managed component cleanup failure/receipt checks passed.
+& $runner --file-services-only  # exit 0
+PASS FILE SERVICES: A timed-out Samba installation returns an installation failure instead of a configuration error
+& $runner --smb-samples-only  # exit 0
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+& $runner --p5-uninstall-only  # exit 0
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+& $runner --observations-only  # exit 0
+Component permissions, identity, busy and partial-source checks passed.
+& $runner --smb-windows-inventory (Resolve-Path RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe).Path  # exit 0
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native parent and private SQLite reservation: complete=True, changed operation and path refused, exact release restored previous coverage.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+python -IBu Tests/Deployment/windows_purge_checks.py  # exit 0
+PASS orphan draft and substituted SMB ledger refused before purge
+PASS Windows SMB invalid creation receipt blocked purge and survived retention unchanged
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+python -IBu Tests/Deployment/uninstall_sqlite_revision_checks.py RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe  # exit 0
+WindowsUser + WindowsSystem
+PASS user stable approval
+PASS user wal before programs denied
+PASS user smb-corrupt before programs denied
+PASS user smb-receipt before programs denied
+PASS user subscription-claim before programs denied
+PASS user main before programs denied
+PASS user journal before programs denied
+PASS user tailscale-operations before programs denied
+PASS user tailscale-login before programs denied
+PASS user compose-root before programs denied
+PASS user nginx-root before programs denied
+PASS user git-root before programs denied
+PASS user git-ledger before programs denied
+PASS user wal before data denied
+PASS user smb-corrupt before data denied
+PASS user smb-receipt before data denied
+PASS user subscription-claim before data denied
+PASS user main before data denied
+PASS user journal before data denied
+PASS user tailscale-operations before data denied
+PASS user tailscale-login before data denied
+PASS user compose-root before data denied
+PASS user nginx-root before data denied
+PASS user git-root before data denied
+PASS user git-ledger before data denied
+PASS system stable approval
+PASS system wal before programs denied
+PASS system smb-corrupt before programs denied
+PASS system smb-receipt before programs denied
+PASS system subscription-claim before programs denied
+PASS system main before programs denied
+PASS system journal before programs denied
+PASS system tailscale-operations before programs denied
+PASS system tailscale-login before programs denied
+PASS system compose-root before programs denied
+PASS system nginx-root before programs denied
+PASS system git-root before programs denied
+PASS system git-ledger before programs denied
+PASS system wal before data denied
+PASS system smb-corrupt before data denied
+PASS system smb-receipt before data denied
+PASS system subscription-claim before data denied
+PASS system main before data denied
+PASS system journal before data denied
+PASS system tailscale-operations before data denied
+PASS system tailscale-login before data denied
+PASS system compose-root before data denied
+PASS system nginx-root before data denied
+PASS system git-root before data denied
+PASS system git-ledger before data denied
+LinuxUser + LinuxSystem
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$server=(Resolve-Path RelaxKonOS.Server/bin/Debug/net10.0).Path;$check=(Resolve-Path Tests/Deployment/uninstall_sqlite_revision_checks.py).Path;docker run --rm --network none --pull never --user 1656:1656 --tmpfs /work:rw,exec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=256m -e HOME=/work -e TMPDIR=/work -w /work -v "${runner}:/test:ro" -v "${server}:/server:ro" -v "${check}:/check.py:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent -c 'printf "#!/bin/sh\nexec dotnet /server/RelaxKonOS.Server.dll \"\$@\"\n" > ./server; chmod 700 ./server; dotnet /test/RelaxKonOS.Server.Tests.dll --host-storage-only; echo storage=$?; dotnet /test/RelaxKonOS.Server.Tests.dll --managed-component-cleanup-only; echo cleanup=$?; python3 -IBu /check.py ./server; echo revision=$?' *> artifacts/smb-1037-linux-new.log;Get-Content artifacts/smb-1037-linux-new.log -Tail 6
+PASS SMB purge rejected eight inconsistent receipts and kept settlement distinct from ownership release.
+PASS SMB terminal evidence bound operation, owner, target, generation and ciphertext for both purge checks.
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+PASS SMB false terminal flag rejected across owners and recovery pages, reservation rolled back.
+PASS SMB same-generation ciphertext replacement retained evidence and target lock.
+storage=0
+cleanup=0
+PASS user stable approval
+PASS user wal before programs denied
+PASS user smb-corrupt before programs denied
+PASS user smb-receipt before programs denied
+PASS user subscription-claim before programs denied
+PASS user main before programs denied
+PASS user journal before programs denied
+PASS user tailscale-operations before programs denied
+PASS user tailscale-login before programs denied
+PASS user compose-root before programs denied
+PASS user nginx-root before programs denied
+PASS user git-root before programs denied
+PASS user git-ledger before programs denied
+PASS user wal before data denied
+PASS user smb-corrupt before data denied
+PASS user smb-receipt before data denied
+PASS user subscription-claim before data denied
+PASS user main before data denied
+PASS user journal before data denied
+PASS user tailscale-operations before data denied
+PASS user tailscale-login before data denied
+PASS user compose-root before data denied
+PASS user nginx-root before data denied
+PASS user git-root before data denied
+PASS user git-ledger before data denied
+PASS system stable approval
+PASS system wal before programs denied
+PASS system smb-corrupt before programs denied
+PASS system smb-receipt before programs denied
+PASS system subscription-claim before programs denied
+PASS system main before programs denied
+PASS system journal before programs denied
+PASS system tailscale-operations before programs denied
+PASS system tailscale-login before programs denied
+PASS system compose-root before programs denied
+PASS system nginx-root before programs denied
+PASS system git-root before programs denied
+PASS system git-ledger before programs denied
+PASS system wal before data denied
+PASS system smb-corrupt before data denied
+PASS system smb-receipt before data denied
+PASS system subscription-claim before data denied
+PASS system main before data denied
+PASS system journal before data denied
+PASS system tailscale-operations before data denied
+PASS system tailscale-login before data denied
+PASS system compose-root before data denied
+PASS system nginx-root before data denied
+PASS system git-root before data denied
+PASS system git-ledger before data denied
+revision=0
+SHA256
+900CD7A8A1A352A3113AF956B87405D4034340D8EEECD3CFC4EAF5189E0FF958  RelaxKonOS.Server/FileServices/ShareOperationJournal.cs
+AE1387EAE16F98F52DDE17FDB187987C2A7ADFCE6FBE59D579472BAEA4864293  RelaxKonOS.Server/Storage/Sqlite/PurgeSafety.cs
+B8E8064370419C798C5E79697AA8B5E19B27B0B2B0C83389FEB15BA988BEE80F  Tests/Deployment/uninstall_sqlite_revision_checks.py
+B71A4CF65B1EA983F5348CBEFFCD9A660252ECCD516BE0B22F1E65F7C8D785A0  Tests/Server/RelaxKonOS.Server.Tests/ShareJournalChecks.cs
+A9FAAC3CD6B7174D41F5CCE2B1DBB440C2B2173E35AAF6E0B3B7BC5DD7C86DDB  Tests/Server/RelaxKonOS.Server.Tests/ManagedComponentCleanupChecks.cs
+760CEC66F21C8A5AEA321FDF353AD6C7E42B2752638B06880950E8C5E5F807EE  Tests/Server/RelaxKonOS.Server.Tests/HostStorageChecks.cs
+0611A1099C4F18B2B6F8C0459F3F1398B6FA0BBB1F928E58207FE4F401ABBAF5  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3B01978912467A3E38738D9A592A497DD3E86308FF60B9B03F3BB1CEFAED4FC5  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+3E5F77D36C7EE3C75C9CA40E2491DA545BEA3AAD4DC59009F166B5D1FF8AA5C3  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+E97AD7FB54C5457A67ABF3923D2B062285DF5CFD31379739C90FE1385AB2A127  artifacts/smb-1037-build.log
+666C55D4510F47ABFE6B711CAD606736B3A0BB7EBBC3FC6E156103201A16DF5F  artifacts/smb-1037-file-services-only.log
+5464D1C7C09453B7326955D487356D3A349414E1B2D435C41C485A569EE89855  artifacts/smb-1037-host-storage-only.log
+AE8EC5FE0EEE6BC7E20975CE070BB2BEFCD4DE2F6A817CD2C054C3674775EED1  artifacts/smb-1037-inventory.log
+267D9C2F1C426FECF9E66FC5A7A5C16E499F95081EC643B081F617E9B4A90C05  artifacts/smb-1037-linux-new.log
+25144C5A569DBF81D6864A24A0D7DA20E7E8E1C9A91B80EA7ED679DD0A81A4ED  artifacts/smb-1037-managed-component-cleanup-only.log
+163D7A873B3F5FD2833268A4076CFEB5B6129D7EA5D97BE7F3C5F13636B30A0C  artifacts/smb-1037-observations-only.log
+DBEEE1377552A4A423676F49CD81D94B7333DC06FCAAA750FAC9485EC3157025  artifacts/smb-1037-p5-uninstall-only.log
+F2A461B7B90E3496C688931581E0728DCDC977A482B6F67F94E03940BEB2193F  artifacts/smb-1037-revision-new.log
+DD9CCB816D60C03C634B9845FCE64B76248B2FFC9C44639F88E5AB88EFB79317  artifacts/smb-1037-smb-samples-only.log
+5C9EBE95C6BBDF029F88795E462C596F4C97C9C2A9E1B3F01F3B4D23F1BE1D1A  artifacts/smb-1037-windows.log
