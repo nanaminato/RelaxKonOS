@@ -1460,3 +1460,5 @@ p5-1008-user-checks.txt -text whitespace=cr-at-eol
 p5-1008-system-checks.txt -text whitespace=cr-at-eol
 p5-1008-system.txt -text whitespace=cr-at-eol
 p5-1008-personal.txt -text whitespace=cr-at-eol
+p5-1009-offline.txt -text whitespace=cr-at-eol
+p5-1009-system.txt -text whitespace=cr-at-eol

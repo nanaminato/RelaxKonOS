@@ -1,0 +1,32 @@
+PASS pwsh.exe Windows record write exception and rejected readback both retained originals without a snapshot
+PASS pwsh.exe Windows snapshot registration refused same-length main and journal drift and new WAL, preserved both versions until reconciliation
+PASS pwsh.exe Windows snapshot deletion denied before any missing database was published
+PASS pwsh.exe Windows read lock, exclusive creation and conflict detected before first write
+PASS pwsh.exe Windows changed installation, truncation, snapshot hard link and excess ACL refused
+PASS pwsh.exe Windows restored main and journal plus surviving WAL, audit and event files refused writes at snapshot close
+PASS pwsh.exe Windows three databases, WAL, journal, complete retry, missing member and linked source
+PASS pwsh.exe windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS pwsh.exe windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS pwsh.exe windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS pwsh.exe windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS pwsh.exe windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS pwsh.exe windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS pwsh.exe windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS pwsh.exe windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS pwsh.exe windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS powershell.exe Windows record write exception and rejected readback both retained originals without a snapshot
+PASS powershell.exe Windows snapshot registration refused same-length main and journal drift and new WAL, preserved both versions until reconciliation
+PASS powershell.exe Windows snapshot deletion denied before any missing database was published
+PASS powershell.exe Windows read lock, exclusive creation and conflict detected before first write
+PASS powershell.exe Windows changed installation, truncation, snapshot hard link and excess ACL refused
+PASS powershell.exe Windows restored main and journal plus surviving WAL, audit and event files refused writes at snapshot close
+PASS powershell.exe Windows three databases, WAL, journal, complete retry, missing member and linked source
+PASS powershell.exe windowsSystem bound installation bytes held through recovery, changed bytes refused
+PASS powershell.exe windowsSystem uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS powershell.exe windowsSystem hard-linked record and identity refused, escaped duplicate host key refused
+PASS powershell.exe windowsSystem fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
+PASS powershell.exe windowsUser bound installation bytes held through recovery, changed bytes refused
+PASS powershell.exe windowsUser uninstall refused ambiguous flags, version, record links, duplicate and changed identity
+PASS powershell.exe windowsUser sign-in rejected conflicting listener, missing and duplicate host keys before mock launch
+PASS powershell.exe windowsUser hard-linked record and identity refused, escaped duplicate host key refused
+PASS powershell.exe windowsUser fresh and retained identity, orphan data, conflicting roots, duplicate keys and invalid active host
