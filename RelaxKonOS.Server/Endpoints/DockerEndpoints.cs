@@ -21,26 +21,26 @@ public static partial class DockerEndpoints
             ReadEngineAsync(http, false, async (engine, ct) => Results.Ok(await engine.GetStatusAsync(ct)), status: true));
         control.MapGet("/containers/{id}", (string id, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
         {
-            if (!FullId(id) || await engine.GetContainerAsync(id, ct) is not { } details || details.Id != id)
+            if (!DockerResourceCatalog.IsFullId(id) || await engine.GetContainerAsync(id, ct) is not { } details || details.Id != id)
                 return Results.NotFound();
             return Results.Ok(DockerApplicationResourcePolicy.IsManagedContainer(details) ? details with { Environment = [] } : details);
         }));
         control.MapGet("/networks/{id}", (string id, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
-            FullId(id) && await engine.GetNetworkAsync(id, ct) is { } details && details.Id == id
+            DockerResourceCatalog.IsFullId(id) && await engine.GetNetworkAsync(id, ct) is { } details && details.Id == id
                 ? Results.Ok(details) : Results.NotFound()));
         control.MapGet("/volumes/{name}", (string name, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
             await engine.GetVolumeAsync(name, ct) is { } details && details.Name == name
                 ? Results.Ok(details) : Results.NotFound()));
         control.MapGet("/containers/{id}/logs", (string id, int? tail, HttpContext http) => ReadEngineAsync(http, true, async (engine, ct) =>
         {
-            if (!FullId(id) || await engine.GetContainerAsync(id, ct) is not { } details || details.Id != id)
+            if (!DockerResourceCatalog.IsFullId(id) || await engine.GetContainerAsync(id, ct) is not { } details || details.Id != id)
                 return Results.NotFound();
             if (DockerApplicationResourcePolicy.IsManagedContainer(details))
                 throw new DockerStackException(DockerStackProblem.ApplicationResourceManaged);
             return await engine.GetContainerLogsAsync(id, tail ?? 200, ct) is { } logs ? Results.Ok(logs) : Results.NotFound();
         }));
         group.MapGet("/containers/{id}/stats", (string id, HttpContext http) => ReadEngineAsync(http, false, async (engine, ct) =>
-            FullId(id) && await engine.GetContainerStatsAsync(id, ct) is { } stats && stats.ContainerId == id
+            DockerResourceCatalog.IsFullId(id) && await engine.GetContainerStatsAsync(id, ct) is { } stats && stats.ContainerId == id
                 ? Results.Ok(stats) : Results.NotFound()));
         group.MapGet("/stacks", (HttpContext http) => ComposeReadAsync(http,
             static async (compose, ct) => Results.Ok(await compose.ListAsync(ct))));
@@ -109,8 +109,6 @@ public static partial class DockerEndpoints
             }));
         return app;
     }
-
-    private static bool FullId(string id) => id.Length == 64 && id.All(char.IsAsciiHexDigitLower);
 
     private static async Task<IResult> ReadEngineAsync(HttpContext http, bool manage,
         Func<IDockerEngineService, CancellationToken, Task<IResult>> read, bool status = false)

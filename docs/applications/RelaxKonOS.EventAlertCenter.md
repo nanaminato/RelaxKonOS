@@ -1,5 +1,7 @@
 # RelaxKonOS 事件与告警中心
 
+统一日志时间线按来源复核工作区权限。读取 Docker 容器日志需要当前控制权。若查询期间转移控制权，原窗口下次收到的结果会撤回容器日志，仍有权读取的来源继续显示。见[来源授权与交接验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#timeline-source-access)。
+
 > 本文统一维护产品设计、当前实现与验证边界。服务端事件账本和告警投影、授权查询/处理 API、部署及 Compose 的最小事件发布已实现；桌面目前提供摘要和告警列表。详情、处理交互、完整领域采集与可靠重放尚未全部实现。
 
 ## 1. 定位

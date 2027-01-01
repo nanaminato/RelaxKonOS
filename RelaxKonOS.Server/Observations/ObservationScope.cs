@@ -28,6 +28,11 @@ internal sealed record ObservationPolicy
     public static ObservationPolicy Squid { get; } = new("ProxyRead", ServerHostFeature.Proxy, false);
     public static ObservationPolicy Tailscale { get; } = new("TailscaleRead", ServerHostFeature.PrivilegedOperations, false);
     public static ObservationPolicy Firewall { get; } = new("FirewallRead", ServerHostFeature.Firewall, false);
+    public static ObservationPolicy Guardian { get; } = new(ProcessGuardianEndpoints.ReadPolicy, null, false);
+    public static ObservationPolicy Deployment { get; } =
+        new(ApplicationDeploymentEndpoints.ReadPolicy, ServerHostFeature.ApplicationDeployments, false);
+    public static ObservationPolicy Publication { get; } =
+        new(ApplicationDeploymentEndpoints.ReadPolicy, ServerHostFeature.WebServer, false);
     public static ObservationPolicy Docker { get; } = new("DockerRead", ServerHostFeature.Docker, false);
     public static ObservationPolicy Smb { get; } = new("FileServicesRead", ServerHostFeature.FileServices, false);
     public static ObservationPolicy Nginx { get; } = new(FileAuthorizationPolicies.Read, ServerHostFeature.WebServer, true);

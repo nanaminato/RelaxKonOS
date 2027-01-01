@@ -227,6 +227,9 @@ internal sealed class LogsTimelineView : DockPanel
         }
 
         if (targets.Length == 0) return Invalid(_sources.Values.First().Input, "timeline.missingSource");
+        if (targets.Any(target => target.Source == LogsTimelineSource.DockerContainer &&
+            !RelaxKonOS.Protocol.Docker.DockerResourceCatalog.IsFullId(target.ResourceId)))
+            return Invalid(_sources[LogsTimelineSource.DockerContainer].Input, "timeline.invalidContainer");
         if (!ReadDate(_from.Text, out var start)) return Invalid(_from, "timeline.invalidStart");
         var hasEnd = !string.IsNullOrWhiteSpace(_to.Text);
         if (follow && hasEnd) return Invalid(_to, "timeline.liveEnd");

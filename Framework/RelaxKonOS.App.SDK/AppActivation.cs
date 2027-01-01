@@ -126,6 +126,8 @@ public static class RelaxKonOsActivationUris
             uri.Query.AsSpan(1, split - 1), out var source) || !Enum.IsDefined(source)) return false;
         var id = Uri.UnescapeDataString(uri.Query[(split + 1)..]);
         if (id.Length is < 1 or > 128 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')) return false;
+        if (source == RelaxKonOS.Protocol.Observability.LogsTimelineSource.DockerContainer &&
+            !RelaxKonOS.Protocol.Docker.DockerResourceCatalog.IsFullId(id)) return false;
         target = new LogsTimelineTarget(source, id);
         return true;
     }

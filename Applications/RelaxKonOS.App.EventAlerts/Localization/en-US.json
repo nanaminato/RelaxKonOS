@@ -67,6 +67,7 @@
   "timeline.empty": "No entries sampled. Check source coverage below.",
   "timeline.before": "Coverage unverified before",
   "timeline.truncated": "truncated",
+  "timeline.invalidContainer": "Enter the full Docker container ID (64 lowercase hexadecimal characters). Container logs require control access.",
   "timeline.source.DockerContainer": "Docker container ID",
   "timeline.source.DockerStack": "Docker stack name",
   "timeline.source.Guardian": "Guardian workload ID",

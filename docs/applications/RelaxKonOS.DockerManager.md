@@ -1,5 +1,7 @@
 # RelaxKonOS DockerManager 设计
 
+统一日志时间线和单项容器日志都要求 Docker 控制权、完整的 64 位小写十六进制容器 ID 和相同的本机引擎授权。编排项目历史只需要读取权，应用部署托管的容器从部署来源查询。见[来源授权与交接验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#timeline-source-access)。
+
 ## 原生清单与 Compose 评审
 
 参与协作的任一 Core 进程有 Git 构建或取消清理未退出时，评审后的引擎变更和 Compose 发布在创建回执前返回 HTTP 409 `docker.engine_busy`，项目、应用和模板任务在排队前返回已有的操作冲突，目录安装还会在创建应用定义前检查。更新纯偏好可继续，撤销已应用的引擎代理仍需互斥。读取、评审和重取已有回执不占用写入名额。冲突解除后可用原请求重试，服务端仍会复核授权、时效和现场。
@@ -12,7 +14,7 @@ Linux 上，普通和受管项目的 `compose up`、普通项目的 `compose dow
 
 桌面 Docker 能力在调用前固定所需授权的修订，返回前再次核对连接、会话、授权和修订。只读调用只需要读取权，变更和管理回执需要读取与管理两项授权，Compose 选源、评审与发布另需文件读取权。期间撤权再授权也会拒绝把旧结果交给应用。已经派发的变更可能仍在服务端完成，应查询原回执或重新读取当前状态，不能据此重发。
 
-Docker 管理模块启用时，`GET /api/v1.0/docker/inventory` 使用当前主机 Docker CLI 选定的本机端点。Linux 支持 `unix:///var/run/docker.sock`，Windows 支持 `npipe:////./pipe/docker_engine`。远程上下文、未知引擎和主机权限不足时拒绝提供清单。每次读取在同一连接上核对引擎 ID，返回前再核对会话与端点。资源或项目覆盖不全时保留可信子集，禁止推断其余资源已删除。
+Docker 管理模块启用时，`GET /api/v1.0/docker/inventory` 使用当前主机 Docker CLI 选定的本机端点。Linux 支持 `unix:///var/run/docker.sock`，Windows 支持 `npipe:////./pipe/docker_engine` 与 `npipe:////./pipe/dockerDesktopLinuxEngine`，按选定管道连接。Windows Compose 源卸载仍只接受标准 docker_engine 管道。已确认 Docker Desktop Linux 引擎使用标准卷目录时，将盘符绑定源与虚拟机清单的 `/run/desktop/mnt/host/<盘符>/` 路径逐段比对，来源漂移、路径穿越和共享路径均拒绝清理。远程上下文、未知引擎和主机权限不足时拒绝提供清单。每次读取在同一连接上核对引擎 ID，返回前再核对会话与端点。资源或项目覆盖不全时保留可信子集，禁止推断其余资源已删除。
 
 资源管理页通过 GET /api/v1.0/docker/inventory/catalog 一次读取四类显示行。该入口要求 DockerRead 并使用同一套本机授权与引擎身份检查。容器和网络使用完整 ID，镜像按仓库与标签展开，大小以字节显示，创建时间使用 UTC。卷显示名称、驱动和挂载点。四类响应全部有效才返回结果，拒绝替换连接、卷警告、重复身份和不完整数据。标签字典、命令和 Compose 源路径不进入显示行。桌面端从同一次返回更新四组列表。引擎状态、单项详情和写入前的评审仍单独读取。原先四个列表 GET 已移除，失败后不回退到 CLI 列表。
 

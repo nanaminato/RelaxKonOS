@@ -1,0 +1,84 @@
+2027-01-01  Windows-11-10.0.26300-SP0
+Windows current user. No installation, SCM, Android device or Docker daemon changes.
+Production ASP.NET Core timeline handler, workspace policies and session validity. Fixture authentication and in-memory repositories.
+The live case uses a real Guardian process, authenticated pipe and a loopback ping workload. Docker transport and engine grants are test doubles.
+PowerShell from repository root
+dotnet build RelaxKonOS.Guardian.Agent --no-restore -v:q
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v:q
+dotnet build Tests/Client/RelaxKonOS.ApplicationLayout.Tests --no-restore -v:q
+
+& ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --logs-timeline-only
+exit 0
+PASS logs timeline: anonymous requests cannot reach any source
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: observer cannot read container logs but retains Guardian access
+PASS logs timeline: cross-source ordering includes offsets
+PASS logs timeline: Docker preserves original precision and flags long lines
+PASS logs timeline: truncated sources and disabled modules are visible
+PASS logs timeline: equal-time keyset pages do not repeat entries and secrets are removed
+PASS logs timeline: Guardian channel and source offset survive the query
+PASS logs timeline: each Docker read releases its work lease
+PASS logs timeline: names and short IDs are rejected before inspecting the engine
+PASS logs timeline: an interrupted Guardian source is distinct from empty observations
+PASS logs timeline: out-of-budget page requests are rejected
+PASS logs timeline: inspection of another full ID never dispatches a log read
+PASS logs timeline: deployment-owned containers never use the raw Docker source
+PASS logs timeline: grant changed during inspection prevents log dispatch
+PASS logs timeline: control transfer during inspection prevents log dispatch
+PASS logs timeline: engine grant replacement discards the pinned sample
+PASS logs timeline: control transfer during Guardian read removes prior Docker lines, coverage and cursor
+PASS logs timeline: rotating away older container entries leaves a visible coverage limit
+PASS logs timeline: the lease stays live while a source read is in progress
+PASS logs timeline: module stop cancels and releases the active source read
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+
+& ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --docker-resources-only
+exit 0
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+& ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --guardian-agent-live (Resolve-Path RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe).Path
+exit 0
+PASS Guardian missing claim ledger with empty history stayed missing and blocked keep/remove.
+PASS Guardian --check-uninstall keep/remove: empty 0/0, hard exit during script 66/66, empty history and same-boot Agent takeover 66/66.
+PASS: Guardian health requires the selected endpoint and authenticated response.
+PASS: Guardian continued serving 64 overlapping status reads after an abandoned connection.
+PASS: Guardian Agent 0.1.0 returned live status, workload and audit reads through Core IPC.
+PASS: Live Guardian recorded one failed workload, replayed it and processed acknowledgement.
+PASS logs timeline: anonymous requests cannot reach any source
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: live Guardian HTTP query returned original and post-handoff process output via authenticated IPC
+PASS logs timeline: expired live Guardian reader cannot retrieve the same history
+PASS controller hard exit, stable PID and creation time, continuous output, idempotent start and verified delete.
+PASS Guardian script receipt across Agent replacement, reordered environment, owner and intent conflicts.
+PASS consumed authorization reverted to pending blocks Agent boot launches and writes, preserving both runs and original controller.
+PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.
+PASS missing script ledger blocks old and new submissions without replacing state or disabling workload reads.
+
+& ./Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe --event-alerts-capability-only
+exit 0
+Event Alerts SDK authentication, grant, revocation and connection switch passed.
+
+& ./Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Debug/net10.0/RelaxKonOS.ApplicationLayout.Tests.exe --timeline-only
+exit 0
+PASS: zh-CN compact timeline, page retry, permission loss and live refresh.
+PASS: en-US compact timeline, page retry, permission loss and live refresh.
+PASS: ja-JP compact timeline, page retry, permission loss and live refresh.
+
+SHA256
+a621668ef503a1b1515c994cc935382703b6e7fbc3499772dd4e6d1841a9b8eb  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+bfbbb3e97006d6ff510a354cfd46b089b25f53da9b3179df27688b9a0ff72d6d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+0c4b0f28f10dcaa1995cd91b66e97f18f0b38b86a82d4b6c5f85ff7709767e66  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+f0e50127057f93563864b2e9a0079b8e60988b28a0bd1bc5b20282f9591beeed  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Debug/net10.0/RelaxKonOS.ApplicationLayout.Tests.dll
+97a10b6d04451cd35fa90dec3359ff09e6701c45ce188ef1dcc518243ecaf756  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+13f3b28b458684754468d058594f1d923e46ff02de55ed23db7444a1b4214d00  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Debug/net10.0/RelaxKonOS.App.EventAlerts.dll
+1779285d748aee2e27dbeb9869a56a624a00611e2a2e0405b28a5c730a71824c  timeline-container-zh-CN.png
+290fcfe1c8a9eaad574877c8eca99071fbe647545960b29d287ad541b7f9cd84  timeline-container-ja-JP.png
+94b8eca65c69bc26bc4ffb1f534ca1df4ad8d83f68af3032c0d2ba5bbbca2a8c  timeline-container-en-US.png

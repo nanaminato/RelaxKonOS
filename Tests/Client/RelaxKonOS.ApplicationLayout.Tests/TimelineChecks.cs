@@ -82,7 +82,12 @@ internal static class TimelineChecks
                     throw new Exception($"Timeline validation failed for {locale} {key} focus={expected.IsFocused} y={expected.TranslatePoint(default, fields)} viewport={fields.Viewport}");
             }
             Invalid(inputs[0], "timeline.missingSource");
-            inputs[0].Text = "draft";
+            inputs[0].Text = "short-id";
+            Invalid(inputs[0], "timeline.invalidContainer");
+            using (var invalidId = host.CaptureRenderedFrame() ?? throw new Exception("Container validation capture failed."))
+                invalidId.Save(Path.Combine(output, $"timeline-container-{locale}.png"));
+            var fullId = new string('a', 64);
+            inputs[0].Text = fullId;
             from.Text = "bad";
             expander.IsExpanded = false;
             Pump();
@@ -103,7 +108,7 @@ internal static class TimelineChecks
             Invalid(to, "timeline.order");
             to.Text = "2026-02-02T08:00:00Z";
             Invalid(from, "timeline.range");
-            if (inputs[0].Text != "draft") throw new Exception("Validation discarded the source.");
+            if (inputs[0].Text != fullId) throw new Exception("Validation discarded the source.");
             var cancel = actions.Children.OfType<Button>().Single(button => Equals(button.Content, strings["timeline.cancel"]));
             var initial = pending = new();
             live.IsChecked = true;
@@ -164,12 +169,12 @@ internal static class TimelineChecks
             expander.IsExpanded = true;
             Pump();
             var input = expander.GetVisualDescendants().OfType<TextBox>().First();
-            input.Text = "second";
+            input.Text = fullId;
             input.Focus();
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Pump();
-            if (calls.Count != 5 || calls.Last().Targets.All(t => t.ResourceId != "second"))
+            if (calls.Count != 5 || !calls.Last().Targets.Contains(new LogsTimelineTarget(LogsTimelineSource.DockerContainer, fullId)))
                 throw new Exception("Enter did not submit edited sources.");
 
             live.IsChecked = true;

@@ -77,6 +77,13 @@ internal static class EventAlertsCapabilityChecks
         transport.BeforeResponse = _ => permission.TimelineGranted = false;
         Check(await timeline.QueryTimelineAsync(query) is { Status: AppCapabilityResult.PermissionDenied, Page: null },
             "Revoking timeline permission discards an in-flight response.");
+        var fullId = new string('a', 64);
+        Check(RelaxKonOsActivationUris.TryReadLogsTimeline(
+                RelaxKonOsActivationUris.LogsTimeline(LogsTimelineSource.DockerContainer, fullId), out var container)
+            && container?.ResourceId == fullId &&
+            !RelaxKonOsActivationUris.TryReadLogsTimeline(
+                RelaxKonOsActivationUris.LogsTimeline(LogsTimelineSource.DockerContainer, "short"), out _),
+            "Docker timeline activation accepts only full container IDs.");
         var route = RelaxKonOsActivationUris.LogsTimeline(LogsTimelineSource.Guardian, "workload");
         Check(RelaxKonOsActivationUris.TryReadLogsTimeline(route, out var target)
             && target == query.Targets[0]

@@ -67,6 +67,7 @@
   "timeline.empty": "本次采样无记录，请检查来源状态。",
   "timeline.before": "此前的范围未核实",
   "timeline.truncated": "已截断",
+  "timeline.invalidContainer": "请输入完整的 Docker 容器 ID（64 位小写十六进制）。查看容器日志需要控制权。",
   "timeline.source.DockerContainer": "Docker 容器 ID",
   "timeline.source.DockerStack": "Docker 编排项目名",
   "timeline.source.Guardian": "Guardian 工作负载 ID",

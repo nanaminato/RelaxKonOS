@@ -18,9 +18,11 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private bool inventoryTimedOut;
     internal DockerProcessStamp? DaemonProcess { get; private set; }
 
+    private const string DesktopLinuxEngine = "npipe:////./pipe/dockerDesktopLinuxEngine";
+
     internal static bool Supports(string selected) =>
         OperatingSystem.IsLinux() && selected == "unix:///var/run/docker.sock" ||
-        OperatingSystem.IsWindows() && selected == "npipe:////./pipe/docker_engine";
+        OperatingSystem.IsWindows() && selected is WindowsEngine or DesktopLinuxEngine;
 
     // Resolving the selected local CLI context is safe while stopped. Querying /info
     // would connect to the activation socket and can itself start the service.
@@ -41,7 +43,11 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     {
         var service = await AuthorizeServiceAsync(engine, scope, ct);
         if (service == null) return null;
-        var selected = service.Endpoint;
+        return service with { EngineId = await ReadEngineIdAsync(service.Endpoint, health, ct) };
+    }
+
+    internal static async Task<string> ReadEngineIdAsync(string selected, DockerApiHealth? health, CancellationToken ct)
+    {
         using var reader = Open(selected, trackProcess: health != null);
         var attempt = health?.EngineInfo.Begin();
         try
@@ -52,7 +58,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             ct.ThrowIfCancellationRequested();
             if (reader.DaemonProcess != null && attempt is long number) await health!.EngineInfo.ReportAsync(number, true);
             ct.ThrowIfCancellationRequested();
-            return service with { EngineId = id };
+            return id;
         }
         catch (TimeoutException) when (reader.DaemonProcess != null && !ct.IsCancellationRequested)
         {
@@ -229,12 +235,12 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             }, localProbe: expected != null);
             return reader;
         }
-        if (OperatingSystem.IsWindows() && endpoint == "npipe:////./pipe/docker_engine")
+        if (OperatingSystem.IsWindows() && (endpoint == WindowsEngine || endpoint == DesktopLinuxEngine && expected == null))
         {
             LocalDockerInventoryReader? reader = null;
             reader = new(endpoint, async ct =>
             {
-                var pipe = new NamedPipeClientStream(".", "docker_engine", PipeDirection.InOut,
+                var pipe = new NamedPipeClientStream(".", endpoint == DesktopLinuxEngine ? "dockerDesktopLinuxEngine" : "docker_engine", PipeDirection.InOut,
                     PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
                 try
                 {

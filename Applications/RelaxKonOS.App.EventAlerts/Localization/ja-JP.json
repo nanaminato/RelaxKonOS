@@ -67,6 +67,7 @@
   "timeline.empty": "サンプルに記録がありません。ソースの状態を確認してください。",
   "timeline.before": "これより前は未確認",
   "timeline.truncated": "切り詰め済み",
+  "timeline.invalidContainer": "Docker コンテナーの完全な ID（小文字の 16 進数 64 桁）を入力してください。ログの参照には制御権が必要です。",
   "timeline.source.DockerContainer": "Docker コンテナー ID",
   "timeline.source.DockerStack": "Docker スタック名",
   "timeline.source.Guardian": "Guardian ワークロード ID",

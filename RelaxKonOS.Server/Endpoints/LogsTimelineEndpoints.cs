@@ -8,6 +8,7 @@ using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Observability;
+using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.ProcessGuardian;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
@@ -28,43 +29,58 @@ internal static class LogsTimelineEndpoints
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(8192));
 
     private static async Task<IResult> QueryAsync(LogsTimelineQuery query, HttpContext http,
-        IAuthorizationService authorization, IServerModeResolver mode, RelaxKonOS.Server.Startup.ServerModules modules,
+        IAuthorizationService authorization, ObservationScopeFactory scopes, IServerModeResolver mode, RelaxKonOS.Server.Startup.ServerModules modules,
         IObservabilitySanitizer sanitizer, IResidentModuleWorkLeaseSource leases)
     {
         if (!IsValid(query))
             return Results.Problem(statusCode: 400, title: "Invalid timeline query.",
                 extensions: new Dictionary<string, object?> { ["problemCode"] = "logs-timeline.invalid-query" });
         http.Response.Headers.CacheControl = "no-store";
+        var admissions = new Dictionary<LogsTimelineTarget, ObservationScope>();
         var entries = new List<LogsTimelineEntry>();
+
+        async Task<bool> Current(LogsTimelineTarget target, ObservationScope expected, CancellationToken ct) =>
+            await scopes.CreateAsync(http.User, expected.Policy, ct) == expected &&
+            (target.Source != LogsTimelineSource.DockerContainer ||
+                (await authorization.AuthorizeAsync(http.User, null, DockerInventoryEndpoints.ManagePolicy)).Succeeded);
+
         var statuses = new List<LogsTimelineSourceStatus>();
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
         budget.CancelAfter(TimeSpan.FromSeconds(15));
         foreach (var target in query.Targets.Distinct())
         {
             var sample = new Sample(target, sanitizer);
-            var (module, feature) = target.Source switch
+            var (module, policy) = target.Source switch
             {
                 LogsTimelineSource.DockerContainer or LogsTimelineSource.DockerStack =>
-                    (RelaxKonOS.Server.Startup.ServerModules.DockerId, (ServerHostFeature?)ServerHostFeature.Docker),
-                LogsTimelineSource.Website or LogsTimelineSource.WebsiteSite => (RelaxKonOS.Server.Startup.ServerModules.WebServerId, ServerHostFeature.WebServer),
-                LogsTimelineSource.Deployment => (RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId, ServerHostFeature.ApplicationDeployments),
-                _ => (null, null)
+                    (RelaxKonOS.Server.Startup.ServerModules.DockerId, ObservationPolicy.Docker),
+                LogsTimelineSource.Website or LogsTimelineSource.WebsiteSite =>
+                    (RelaxKonOS.Server.Startup.ServerModules.WebServerId, ObservationPolicy.Publication),
+                LogsTimelineSource.Deployment => (RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId, ObservationPolicy.Deployment),
+                LogsTimelineSource.Guardian => (null, ObservationPolicy.Guardian),
+                _ => throw new InvalidOperationException()
             };
-            if (target.Source is LogsTimelineSource.Website or LogsTimelineSource.WebsiteSite or LogsTimelineSource.Deployment
-                && !(await authorization.AuthorizeAsync(http.User, null, ApplicationDeploymentEndpoints.ReadPolicy)).Succeeded)
+            if (policy.Feature is { } required && (!mode.Supports(required)
+                || (mode.Mode == ServerMode.User && !OperatingSystem.IsWindows() && required != ServerHostFeature.ApplicationDeployments)))
+            {
+                var allowed = (await authorization.AuthorizeAsync(http.User, null, policy.ReadPolicy)).Succeeded &&
+                    (target.Source != LogsTimelineSource.DockerContainer ||
+                        (await authorization.AuthorizeAsync(http.User, null, DockerInventoryEndpoints.ManagePolicy)).Succeeded);
+                statuses.Add(allowed ? new(target, LogsTimelineCoverage.Unavailable, "host-feature-unavailable")
+                    : new(target, LogsTimelineCoverage.Denied, "permission-denied"));
+                continue;
+            }
+            var scope = await scopes.CreateAsync(http.User, policy, http.RequestAborted);
+            if (scope is null || target.Source == LogsTimelineSource.DockerContainer &&
+                !(await authorization.AuthorizeAsync(http.User, null, DockerInventoryEndpoints.ManagePolicy)).Succeeded)
             {
                 statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Denied, "permission-denied"));
                 continue;
             }
+            admissions.Add(target, scope);
             if (module is not null && !modules.IsEnabled(module))
             {
                 statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Unavailable, "module-disabled"));
-                continue;
-            }
-            if (feature is { } required && (!mode.Supports(required)
-                || (mode.Mode == ServerMode.User && !OperatingSystem.IsWindows() && required != ServerHostFeature.ApplicationDeployments)))
-            {
-                statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Unavailable, "host-feature-unavailable"));
                 continue;
             }
             try
@@ -76,7 +92,12 @@ internal static class LogsTimelineEndpoints
                     CancellationTokenSource.CreateLinkedTokenSource(budget.Token, lease.Stopping);
                 var token = stopping?.Token ?? budget.Token;
                 token.ThrowIfCancellationRequested();
-                await ReadAsync(sample, http.RequestServices, token);
+                async Task RequireCurrent()
+                {
+                    if (!await Current(target, scope, token)) throw new UnauthorizedAccessException();
+                }
+                await RequireCurrent();
+                await ReadAsync(sample, http.RequestServices, scope, RequireCurrent, token);
                 token.ThrowIfCancellationRequested();
                 entries.AddRange(sample.Entries);
                 statuses.Add(sample.Status);
@@ -86,7 +107,7 @@ internal static class LogsTimelineEndpoints
                 statuses.Add(new LogsTimelineSourceStatus(target, LogsTimelineCoverage.Unavailable, "read-interrupted"));
             }
             catch (Exception ex) when (ex is ModuleUnavailableException or GuardianReadException or DockerStackException
-                or ApplicationDeploymentException or WebsitePublicationException or IOException or UnauthorizedAccessException
+                or DockerReadException or TimeoutException or ApplicationDeploymentException or WebsitePublicationException or IOException or UnauthorizedAccessException
                 or System.Text.Json.JsonException)
             {
                 // Stable source codes carry no paths, credentials, or stack traces.
@@ -101,6 +122,17 @@ internal static class LogsTimelineEndpoints
                     LogsTimelineCoverage.Unavailable, reason));
             }
         }
+        // A later source may have waited on I/O while an earlier grant was revoked.
+        // Remove both its entries and coverage metadata before computing the cursor.
+        for (var index = 0; index < statuses.Count; index++)
+        {
+            var target = statuses[index].Target;
+            if (admissions.TryGetValue(target, out var scope) && !await Current(target, scope, http.RequestAborted))
+            {
+                entries.RemoveAll(entry => entry.Target == target);
+                statuses[index] = new(target, LogsTimelineCoverage.Denied, "permission-denied");
+            }
+        }
         return Results.Ok(Page(query, entries, statuses));
     }
 
@@ -111,6 +143,7 @@ internal static class LogsTimelineEndpoints
             && query.Before.Key is { Length: 64 } && query.Before.Key.All(char.IsAsciiHexDigit))
         && query.Targets.All(target => target is not null && Enum.IsDefined(target.Source)
             && target.ResourceId is { Length: > 0 and <= 128 }
+            && (target.Source != LogsTimelineSource.DockerContainer || RelaxKonOS.Protocol.Docker.DockerResourceCatalog.IsFullId(target.ResourceId))
             && target.ResourceId.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
             && (target.Source is not (LogsTimelineSource.Website or LogsTimelineSource.Deployment)
                 || Guid.TryParseExact(target.ResourceId, "D", out var id) && id != Guid.Empty));
@@ -137,21 +170,30 @@ internal static class LogsTimelineEndpoints
         return new LogsTimelinePage(page, statuses, candidates.Length > page.Count && last is not null ? new LogsTimelineCursor(last.At, last.Key) : null);
     }
 
-    private static async Task ReadAsync(Sample sample, IServiceProvider services, CancellationToken ct)
+    private static async Task ReadAsync(Sample sample, IServiceProvider services, ObservationScope scope,
+        Func<Task> requireCurrent, CancellationToken ct)
     {
         var id = sample.Target.ResourceId;
         switch (sample.Target.Source)
         {
             case LogsTimelineSource.DockerContainer:
-                var engine = services.GetRequiredService<IDockerEngineService>();
+                var reader = services.GetRequiredService<DockerEndpointReader>();
+                var grant = await reader.Authorize(scope, false, ct);
+                if (grant?.Scope != scope) throw new UnauthorizedAccessException();
+                await requireCurrent();
+                var engine = reader.Pin(grant.Endpoint);
                 var container = await engine.GetContainerAsync(id, ct);
-                if (container is null) { sample.Unavailable("container-unavailable"); return; }
+                if (container is null || container.Id != id) { sample.Unavailable("container-unavailable"); return; }
                 if (DockerApplicationResourcePolicy.IsManagedContainer(container))
                 {
                     sample.Unavailable("use-deployment-source");
                     return;
                 }
-                var docker = await engine.GetContainerLogsAsync(container.Id, Tail, ct);
+                await requireCurrent();
+                if (await reader.Authorize(scope, false, ct) != grant) throw new UnauthorizedAccessException();
+                await requireCurrent();
+                var docker = await engine.GetContainerLogsAsync(id, Tail, ct);
+                if (await reader.Authorize(scope, false, ct) != grant) throw new UnauthorizedAccessException();
                 if (docker is null) { sample.Unavailable("container-logs-unavailable"); return; }
                 sample.AddTimestamped(docker.Lines, docker.Truncated);
                 break;
@@ -196,7 +238,8 @@ internal static class LogsTimelineEndpoints
                     || deploymentOutput.Length > Tail;
                 try
                 {
-                    var logs = await manager.LogsAsync(Guid.Parse(id), Tail, ct);
+                    var logs = await services.GetRequiredService<DeploymentLogEngine>()
+                        .ReadAsync(manager, Guid.Parse(id), Tail, requireCurrent, ct);
                     sample.AddTimestamped(logs.Lines, logs.Truncated);
                     // The source cannot distinguish no current output from an unavailable container.
                     if (logs.Lines.Count == 0) sample.Incomplete("deployment-log-tail-unverified");
