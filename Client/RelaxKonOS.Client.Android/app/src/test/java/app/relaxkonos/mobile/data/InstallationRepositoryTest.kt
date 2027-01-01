@@ -165,8 +165,8 @@ class InstallationRepositoryTest {
         assertTrue(repository.pending(owner).isEmpty())
     }
     private suspend fun signIn(account: String = "alice", privileged: Boolean = true, capability: String = ServerCapabilities.WEB_SERVER): SessionState.Active {
-        val login = loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(capability), privilegedOperations = privileged)) }
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(login.copy(userName = account)) }
+        val login = loginSession(userName = account).let { it.copy(server = it.server.copy(capabilities = setOf(capability), privilegedOperations = privileged)) }
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
@@ -448,7 +448,7 @@ class InstallationRepositoryTest {
     }
     @Test fun `explicit recovery reveals only the verified owner record`() = runTest {
         val owner = signIn()
-        val bob = owner.copy(userName = "bob")
+        val bob = owner.copy(userName = "bob", userId = loginSession(userName = "bob").userId)
         for (account in listOf(owner, bob)) {
             index.record(account, OperationDomain.Installation, "Nginx", id)
             index.hide(account, index.forOwner(account).single())

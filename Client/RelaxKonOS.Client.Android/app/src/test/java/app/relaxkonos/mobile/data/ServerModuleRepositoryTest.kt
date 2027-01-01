@@ -60,7 +60,8 @@ class ServerModuleRepositoryTest {
             assertEquals("AwaitingRestart", reopened.recover(owner, listOf(fact)).single().operation?.state)
             assertEquals(1, applies); assertEquals(1, reads)
             assertTrue(references.read(owner.copy(serviceId = "other")).isEmpty())
-            assertTrue(references.read(owner.copy(userName = "other")).isEmpty())
+            assertEquals(references.read(owner), references.read(owner.copy(userName = "renamed")))
+        assertTrue(references.read(owner.copy(userId = "other-id")).isEmpty())
             assertTrue(references.read(owner.copy(workspaceId = "other")).isEmpty())
             session.login(ServerConnectionIdentityRules.direct("https://other.test"), "alice", "pw".toCharArray()) {}
             assertTrue(runCatching { repository.apply(owner, plan) }.isFailure)
@@ -127,7 +128,7 @@ class ServerModuleRepositoryTest {
                     .put("privileges", org.json.JSONArray()).put("appliedOperationId", JSONObject.NULL).toString()
                 references.savePackage(owner, ModulePackagesWire.plan(raw))
                 assertEquals(id, references.readPackages(owner).single().id)
-                assertTrue(references.readPackages(owner.copy(userName = "other")).isEmpty())
+                assertTrue(references.readPackages(owner.copy(userId = "other-id")).isEmpty())
                 references.resolvePackage(owner, id)
             }
             assertTrue(references.readPackages(owner).isEmpty())

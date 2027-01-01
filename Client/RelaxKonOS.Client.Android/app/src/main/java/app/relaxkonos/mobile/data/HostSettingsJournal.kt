@@ -5,7 +5,7 @@ import app.relaxkonos.mobile.core.net.*
 import java.io.*
 
 /** Lookup metadata only. Environment values, plan differences and credentials are never persisted. */
-data class HostSettingsReference(val serviceId: String, val account: String, val kind: HostSettingKind, val id: String,
+data class HostSettingsReference(val serviceId: String, val userId: String, val workspaceId: String, val kind: HostSettingKind, val id: String,
     val target: HostSettingsTarget, val expiresAt: String, val unresolved: Boolean)
 class FileHostSettingsStorage(private val directory: File) : InstallationRequestStorage {
     private val file get() = File(directory, "host-settings.bin")
@@ -17,28 +17,28 @@ class FileHostSettingsStorage(private val directory: File) : InstallationRequest
     }
 }
 class HostSettingsJournal(private val storage: InstallationRequestStorage) {
-    @Synchronized fun references(owner: SessionState.Active) = read().filter { it.serviceId == owner.serviceId && it.account == owner.userName }.reversed()
+    @Synchronized fun references(owner: SessionState.Active) = read().filter { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId }.reversed()
     @Synchronized fun record(owner: SessionState.Active, kind: HostSettingKind, plan: HostSettingsPlan): HostSettingsReference {
         val rows = read()
-        require(rows.none { it.serviceId == owner.serviceId && it.account == owner.userName && it.unresolved })
-        val entry = HostSettingsReference(owner.serviceId, owner.userName, kind, plan.id, plan.target, plan.expiresAt, true)
+        require(rows.none { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId && it.unresolved })
+        val entry = HostSettingsReference(owner.serviceId, owner.userId, owner.workspaceId, kind, plan.id, plan.target, plan.expiresAt, true)
         val kept = rows.filter { it.unresolved } + rows.filterNot { it.unresolved }.takeLast(99 - rows.count { it.unresolved })
         require(kept.size < 100)
         write(kept + entry); return entry
     }
     @Synchronized fun resolved(entry: HostSettingsReference) = write(read().map { if (same(it, entry)) it.copy(unresolved = false) else it })
     @Synchronized fun beginRollback(entry: HostSettingsReference): HostSettingsReference {
-        val rows = read(); require(rows.any { same(it, entry) }); require(rows.none { it.serviceId == entry.serviceId && it.account == entry.account && it.unresolved })
+        val rows = read(); require(rows.any { same(it, entry) }); require(rows.none { it.serviceId == entry.serviceId && it.userId == entry.userId && it.workspaceId == entry.workspaceId && it.unresolved })
         val updated = entry.copy(unresolved = true); write(rows.map { if (same(it, entry)) updated else it }); return updated
     }
-    private fun same(a: HostSettingsReference, b: HostSettingsReference) = a.serviceId == b.serviceId && a.account == b.account && a.id == b.id
+    private fun same(a: HostSettingsReference, b: HostSettingsReference) = a.serviceId == b.serviceId && a.userId == b.userId && a.workspaceId == b.workspaceId && a.id == b.id
     private fun read(): List<HostSettingsReference> {
         val bytes = storage.read() ?: return emptyList()
         require(bytes.size <= 1024 * 1024)
         return DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-            require(input.readInt() == 0x524B5331)
+            require(input.readInt() == 0x524B6103)
             List(input.readInt().also { require(it in 0..100) }) {
-                HostSettingsReference(input.readUTF(), input.readUTF(), HostSettingKind.valueOf(input.readUTF()), HostSettingsRules.id(input.readUTF()),
+                HostSettingsReference(input.readUTF(), input.readUTF(), input.readUTF(), HostSettingKind.valueOf(input.readUTF()), HostSettingsRules.id(input.readUTF()),
                     HostSettingsTarget(input.readUTF(), input.readUTF(), input.readUTF().ifEmpty { null }), input.readUTF().also { IsoInstant.requireEpochMillis(it) }, input.readBoolean())
             }.also { require(input.available() == 0) }
         }
@@ -46,8 +46,8 @@ class HostSettingsJournal(private val storage: InstallationRequestStorage) {
     private fun write(rows: List<HostSettingsReference>) {
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { out ->
-            out.writeInt(0x524B5331); out.writeInt(rows.size)
-            rows.forEach { out.writeUTF(it.serviceId); out.writeUTF(it.account); out.writeUTF(it.kind.name); out.writeUTF(it.id)
+            out.writeInt(0x524B6103); out.writeInt(rows.size)
+            rows.forEach { out.writeUTF(it.serviceId); out.writeUTF(it.userId); out.writeUTF(it.workspaceId); out.writeUTF(it.kind.name); out.writeUTF(it.id)
                 out.writeUTF(it.target.resourceId); out.writeUTF(it.target.scope); out.writeUTF(it.target.platformIdentity.orEmpty()); out.writeUTF(it.expiresAt); out.writeBoolean(it.unresolved) }
         }; storage.write(buffer.toByteArray())
     }

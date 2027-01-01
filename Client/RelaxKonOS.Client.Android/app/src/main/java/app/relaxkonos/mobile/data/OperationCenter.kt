@@ -201,14 +201,14 @@ class OperationCenter(
     suspend fun cancel(owner: SessionState.Active, item: ObservedOperation): ApiResult<*> {
         verify(owner)
         if (!item.cancellable || item.check != OperationCheck.Verified ||
-            item.reference.serviceId != owner.serviceId || item.reference.account != owner.userName ||
+            !item.reference.belongsTo(owner) ||
             OperationDestinations.capability(item.reference.domain, item.reference.resourceId) !in owner.capabilities) {
             return ApiResult.Transport("Cancellation is unavailable for this operation.")
         }
         return when (item.reference.domain) {
             OperationDomain.Deployment -> {
                 val key = java.util.UUID.nameUUIDFromBytes(
-                    "cancel:${owner.serviceId}:${owner.userName}:${item.reference.operationId}".toByteArray(Charsets.UTF_8)).toString()
+                    "cancel:${owner.serviceId}:${owner.userId}:${owner.workspaceId}:${item.reference.operationId}".toByteArray(Charsets.UTF_8)).toString()
                 deployments.cancel(owner, item.reference.resourceId, item.reference.operationId, key)
             }
             OperationDomain.Certificate -> {
@@ -356,7 +356,7 @@ class OperationCenter(
 
     private fun reference(owner: SessionState.Active, domain: OperationDomain, resourceId: String, operationId: String) =
         index.forOwner(owner).firstOrNull { it.domain == domain && it.operationId == operationId }
-            ?: OperationReference(owner.serviceId, owner.userName, domain, resourceId, operationId, System.currentTimeMillis())
+            ?: OperationReference(owner.serviceId, owner.userId, owner.workspaceId, domain, resourceId, operationId, System.currentTimeMillis())
 
     private fun unknown(reference: OperationReference, check: OperationCheck) =
         ObservedOperation(reference, check, reference.resourceId,

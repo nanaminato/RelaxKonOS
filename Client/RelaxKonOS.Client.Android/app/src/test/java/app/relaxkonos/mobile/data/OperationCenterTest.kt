@@ -58,11 +58,14 @@ class OperationCenterTest {
         val owner = session.state.value as SessionState.Active
         val original = InstallationOperation(id, InstallationService.Nginx, InstallationKind.Install,
             InstallationState.Running, InstallationStage.Preparing, null, null, 1L, null, null, true)
-        val item = ObservedOperation(OperationReference(owner.serviceId, owner.userName, OperationDomain.Installation,
+        val item = ObservedOperation(OperationReference(owner.serviceId, owner.userId, owner.workspaceId, OperationDomain.Installation,
             original.service.name, id, 1L), OperationCheck.Verified, "Nginx", cancellable = true, installation = original)
         var calls = 0
         gateway.onCancelInstallation = { _, _ -> calls++; ApiResult.Success(original.copy(kind = InstallationKind.Repair)) }
         assertTrue(center.cancel(owner, item.copy(installation = null)) is ApiResult.Transport)
+        for (foreign in listOf(item.reference.copy(userId = "other"), item.reference.copy(workspaceId = "other"))) {
+            assertTrue(center.cancel(owner, item.copy(reference = foreign)) is ApiResult.Transport)
+        }
         assertTrue(center.cancel(owner, item.copy(reference = item.reference.copy(operationId = "other"))) is ApiResult.Transport)
         assertTrue(center.cancel(owner, item.copy(installation = original.copy(service = InstallationService.Smb))) is ApiResult.Transport)
         assertEquals(0, calls)

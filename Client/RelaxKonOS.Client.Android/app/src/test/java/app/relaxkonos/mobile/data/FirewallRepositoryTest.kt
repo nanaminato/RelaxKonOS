@@ -30,7 +30,7 @@ class FirewallRepositoryTest {
     private val facts = FirewallFacts(status, FirewallRules(emptyList(), "A".repeat(64), "complete", true))
     private val change = FirewallChange(FirewallChangeKind.Enabled, enabled = false)
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account, server = it.server.copy(capabilities = setOf(ServerCapabilities.FIREWALL), privilegedOperations = manage)) }) }
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(userName = account).let { it.copy( server = it.server.copy(capabilities = setOf(ServerCapabilities.FIREWALL), privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
         gateway.onFirewallPolicy = { ApiResult.Success(status) }; gateway.onFirewallRules = { ApiResult.Success(facts.snapshot) }

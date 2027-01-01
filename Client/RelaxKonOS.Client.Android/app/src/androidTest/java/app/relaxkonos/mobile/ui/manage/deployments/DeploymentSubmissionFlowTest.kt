@@ -19,6 +19,8 @@ import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.UUID
+import app.relaxkonos.mobile.testing.finishReviewHost
+import androidx.lifecycle.ViewModelStore
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -80,7 +82,10 @@ class DeploymentSubmissionFlowTest {
         rule.onNodeWithText(first.name).performScrollTo().performClick()
         rule.waitUntil(5_000) { browser.state.value.detail is ApiResult.Success }
     }
-    @After fun cleanup() { rule.runOnUiThread { scope.cancel() } }
+    @After fun cleanup() {
+        rule.runOnUiThread { scope.cancel() }
+        rule.activityRule.scenario.finishReviewHost(ViewModelStore())
+    }
     @Test fun applicationRowsCannotSwitchDuringRollbackLifecycleOrDeleteAndRecoverAfterDefinitiveRejection() {
         show()
         repeat(3) { index ->

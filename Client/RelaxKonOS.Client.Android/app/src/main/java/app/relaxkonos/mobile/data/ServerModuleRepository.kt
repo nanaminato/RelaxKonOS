@@ -13,7 +13,7 @@ import org.json.JSONArray
 /** Unresolved public plans live in device-private, non-backed-up storage, never alongside tokens. */
 class ServerModuleReferences(private val directory: File) {
     private fun scope(owner: SessionState.Active): File {
-        val identity = JSONArray().put(owner.serviceId).put(owner.userName).put(owner.workspaceId).toString()
+        val identity = JSONArray().put(2).put(owner.serviceId).put(owner.userId).put(owner.workspaceId).toString()
         val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(directory, "$digest.json")
     }

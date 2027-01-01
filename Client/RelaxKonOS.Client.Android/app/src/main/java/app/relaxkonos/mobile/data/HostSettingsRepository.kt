@@ -79,7 +79,7 @@ class HostSettingsRepository(private val gateway: RelaxKonGateway, private val s
         else require(target == HostSettingsTarget("host/environment/machine","hostMachine",null) || target.scope == "hostUser" &&
             !target.platformIdentity.isNullOrBlank() && target.resourceId == "host/environment/user/${target.platformIdentity}")
     }
-    private fun verifyReference(owner: SessionState.Active, ref: HostSettingsReference) { verify(owner); require(ref.serviceId == owner.serviceId && ref.account == owner.userName && references(owner).any { it.id == ref.id }); validateTarget(ref.kind, ref.target) }
+    private fun verifyReference(owner: SessionState.Active, ref: HostSettingsReference) { verify(owner); require(ref.serviceId == owner.serviceId && ref.userId == owner.userId && ref.workspaceId == owner.workspaceId && references(owner).any { it.id == ref.id }); validateTarget(ref.kind, ref.target) }
     private fun manage(owner: SessionState.Active) { verify(owner); require(owner.privilegedOperations) }
     private fun verify(owner: SessionState.Active) { if (session.state.value !== owner) throw CancellationException("Settings session changed") }
     private suspend fun <T> read(owner: SessionState.Active, call: suspend (String,String)->ApiResult<T>): ApiResult<T> {

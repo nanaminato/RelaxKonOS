@@ -672,6 +672,20 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 在已有客户端的平板上使用 `-PrelaxkonIsolatedReview=true` 构建独立 Debug 客户端和测试 APK。检查输出包名为 `app.relaxkonos.mobile.statelesscheck` 和对应的 `.test` 后再安装。运行脚本时指定 `-IsolatedReview`。窗口归属使用目标应用包名，测试不得清空或覆盖原有客户端。此选项不改变 Release 包名。
 
+### 部署、Docker 和网站的待处理记录
+
+登录读取 `user.id` 与 `workspace.id`，两者均要求非零、完整的 UUID，统一按小写保存。部署控制、Docker 引擎与镜像源、原生资源、Compose、Web 服务、站点变更和网站发布按服务标识、账号 ID 和工作区查找原记录，再核对目标与操作。显示名变化不影响找回，同名新账号和另一工作区不得查到、覆盖或清除原请求。部署控制 JSON 使用版本 2，其他上述二进制记录更换格式标识，拒绝旧记录，不推断其归属。Nginx 本地作用域和 Docker、Web 服务取消键也使用稳定身份。
+
+运维中心索引使用 RKO4，仅保存远端记录的定位信息。按服务、账号 ID 和工作区共同核对列表、隐藏与恢复、最后验证时间、目标跳转和取消。旧索引不再解析，须从服务端重新发现。检查 `OperationIndexTest`、`OperationCenterTest` 和 `OperationDestinationsTest`，另在隔离包执行 `operations.OperationsRecoveryFlowTest` 共 16 项。
+
+`PendingRequestOwnershipTest` 对备份恢复、证书、防火墙、主机设置、安装请求、代理、脚本、SMB、隧道逐一重建本地记录。相同目标分别由同名新账号、其他工作区和另一服务提交后，原账号改名仍能找回自己的请求。各二进制记录使用独立的新格式标识。旧文件不参与恢复。备份请求索引视未知格式为空，其他未决写入日志拒绝未知格式。这里修改的是客户端请求归属，不改变组件版本、安装、升级、回滚或卸载过程。
+
+Tailscale 操作引用、服务端模块计划、Squid 待处理文件、通知归属及已读标识也使用稳定身份。上传续传和文件预览的本地缓存使用新作用域，不按显示名接回旧缓存。已登录用户的展示名称和脚本执行账号仍取原字段。复核 `firewall.FirewallDraftRecoveryTest` 与 `proxy.ProxyEditorRecoveryTest` 各 1 项。这两个用例只检查草稿和未验证状态，不能证明实际防火墙或代理写入成功。
+
+执行 `LoginIdentityTest`、`DeploymentControlJournalTest`、`WebsitePublicationRequestsTest` 和 `DockerWebRecoveryScopeTest`。在下面的恢复专项包上复核界面时，分别使用 `adb -s <设备> shell am instrument -w -r -e class app.relaxkonos.mobile.ui.manage.<类路径> app.relaxkonos.mobile.statelesscheck.recovery.test/androidx.test.runner.AndroidJUnitRunner`。类路径依次为 `deployments.DeploymentSubmissionFlowTest`、`websites.WebsitePublicationRecoveryFlowTest`、`websites.WebsitePrerequisiteRecoveryFlowTest` 和 `websites.NginxTaskFlowTest`。核对 5、13、2、13 项成功且无跳过。测试使用模拟网关。Nginx 完整间隔用例在同一任务内用第二个不透明 Activity 覆盖原页面并等待原页面进入 CREATED，恢复到 RESUMED 后检查下一次轮询间隔。退出时等待原 Activity 销毁，避免中间页面滞留。
+
+### 隔离恢复包与进程中断
+
 进程中断和文件选择器恢复专项使用独立包 `app.relaxkonos.mobile.statelesscheck.recovery` 与对应的 `.test`。构建时同时指定 `-PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true`，不与组件验收或平板交接构建混用。安装前检查两个 APK 的 output-metadata.json 和设备上目标用户的包清单，签名不符时保留已有数据。运行脚本按用例类选择恢复包，禁止在一次调用中混入普通仪器用例。
 
 维护进程恢复须确认测试 APK 包含 `MaintenanceProcessRecoveryTest`。使用 `tools/Run-MaintenanceProcessReview.ps1 -Device <序列号> -IsolatedReview`。准备进程写完检查点后会被刻意终止。只计入新进程的恢复结果，核对原操作、零重复提交和测试文件清理。请勿对日常客户端执行中断测试。
@@ -698,11 +712,11 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 Guardian 使用 Windows 开发机，从仓库根目录执行 `dotnet build RelaxKonOS.Guardian.Agent`，然后按上述步骤使用 `-Kind guardian`。脚本启动两个独立 Agent 子进程，分别使用私有数据目录、命名管道和通信密钥，使用当前 Windows 账户的 SID 校验运行身份。仅源端预置一份已停用定义，不启动负载。目标端的恢复、列表回读走实际 HTTP 和 Agent，要求 JUnit 单项通过、宿主输出 `PASS device guardian recovery`，且恰好导出和恢复各一次，目标定义一致、开机启动关闭、没有 PID 和重启。测试会经局域网返回该账户的运行名称和测试路径。仅在可信测试网络和授权设备上执行。
 
-部署定义也可在有 Docker Desktop Linux 引擎和本地 `busybox:1.37` 的 Windows 开发机运行。先按上文安装隔离测试包并构建服务端测试，再执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <本机私网IPv4> -DeploymentImageId <缓存镜像完整sha256标识>`。脚本用同一 Windows 主机上的两个隔离目录运行临时系统模式宿主，私网只向指定设备开放一次导出和一次恢复。测试应用挂载独占命名卷，手机用系统文件选择器保存并重新选择密文，核对应用 ID 和字节并确认恢复。收到设备成功回执后，服务端还应确认源宿主停服后原容器可用、两版修订齐全、回滚成功。随后只在回环地址重启接收端，核对日志、撤权、带卷删除与重放。对比运行前后的完整容器 ID 和卷名，勿清理其他应用资源。
+部署定义也可在有 Docker Desktop Linux 引擎和本地 `busybox:1.37` 的 Windows 开发机运行。先按上文安装隔离测试包并构建服务端测试，再执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <本机私网IPv4> -DeploymentMode system -DeploymentImageId <缓存镜像完整sha256标识>`。再以 `-DeploymentMode user` 单独复核个人模式。脚本用同一 Windows 主机上的两个隔离目录运行指定模式的临时宿主，私网只向指定设备开放一次导出和一次恢复。测试应用挂载独占命名卷，手机用系统文件选择器保存并重新选择密文，核对应用 ID 和字节并确认恢复。收到设备成功回执后，服务端还应确认源宿主停服后原容器可用、两版修订齐全、回滚成功。随后只在回环地址重启接收端，核对日志、撤权、带卷删除与重放。对比运行前后的完整容器 ID 和卷名，勿清理其他应用资源。
 
 2027-01-01 在 SM-S9380、Android 16 主用户上运行隔离包，单项通过。确认两个测试包的哈希后卸载了本轮安装的隔离包。此项使用一次性测试授权，不覆盖正式登录、物理断网或换机迁移。[服务端证据和安装模式边界](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#deployment-engine-recovery)。
 
-远端方式使用独立 Linux 测试宿主和本地缓存的 `busybox:1.37`，在该机运行 Server 测试的 `--deployment-device-review <镜像完整ID> <宿主私网IPv4> <设备私网IPv4>`。测试会创建、替换、回滚并删除临时容器，需具备 Docker 权限。工作负载端口仅监听回环。两个临时 HTTP 服务分别只允许平板向本轮应用导出和恢复各一次。
+远端方式使用独立 Linux 测试宿主和本地缓存的 `busybox:1.37`，在该机运行 Server 测试的 `--deployment-device-review system <镜像完整ID> <宿主私网IPv4> <设备私网IPv4>`。测试会创建、替换、回滚并删除临时容器，需具备 Docker 权限。工作负载端口仅监听回环。两个临时 HTTP 服务分别只允许平板向本轮应用导出和恢复各一次。
 
 由测试控制程序私下读取 Linux 进程输出中以 `READY ` 开头的一行，通过标准输入交给独立进程 `pwsh -NoProfile -File ./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <宿主私网IPv4>`。该行含临时授权，不写入日志。只有 JUnit 单项通过且脚本正常输出 `DONE` 时，才将 `DONE` 送回 Linux 进程的标准输入。要求宿主报告 `PASS device deployment recovery` 并最终正常退出。核对原容器 ID、两份修订、活动修订、源端停止后健康响应、回滚和删除保护。该项不迁移 Docker 运行时、卷或密钥。
 

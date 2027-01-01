@@ -161,7 +161,7 @@ internal fun FilesViewModel.cancelImagePreview() {
 internal fun FilesViewModel.loadImagePreview(entry: RemoteEntry, authorize: Boolean) {
     val generation = previewGeneration
     val owner = container.activeSession ?: return
-    val scope = "${owner.serviceId}\u0000${owner.userName}\u0000${owner.workspaceId}"
+    val scope = "preview-v2\u0000${owner.serviceId}\u0000${owner.userId}\u0000${owner.workspaceId}"
     val request = ImagePreviewRequest(
         isCurrent = { generation == previewGeneration && container.activeSession === owner },
         onFailure = { preview = ImagePreview.Unavailable(UiMessage(R.string.files_preview_failed), false) },

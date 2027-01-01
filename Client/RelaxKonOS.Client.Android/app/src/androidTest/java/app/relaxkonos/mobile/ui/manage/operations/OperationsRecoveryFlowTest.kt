@@ -14,6 +14,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import app.relaxkonos.mobile.testing.finishReviewHost
+import app.relaxkonos.mobile.testing.whileReviewHostStopped
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -58,7 +60,7 @@ class OperationsRecoveryFlowTest {
     private val hiddenIds = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
-    @After fun cleanup() { rule.runOnUiThread { store.clear() } }
+    @After fun cleanup() = rule.activityRule.scenario.finishReviewHost(store)
     private fun show(includeSecond: Boolean = false, withDetails: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -69,7 +71,7 @@ class OperationsRecoveryFlowTest {
         session = AuthSession(gateway)
         runBlocking { session.login(ServerConnectionIdentityRules.direct("https://operations-review.invalid"), "review", "test".toCharArray()) {} }
         owner = session.state.value as SessionState.Active
-        val item = ObservedOperation(OperationReference(owner.serviceId, owner.userName, OperationDomain.Deployment,
+        val item = ObservedOperation(OperationReference(owner.serviceId, owner.userId, owner.workspaceId, OperationDomain.Deployment,
             "22222222-2222-2222-2222-222222222222", "11111111-1111-1111-1111-111111111111", 1),
             OperationCheck.Verified, "review-operation", state = "running", cancellable = true,
             stage = "review-stage".takeIf { withDetails }, progress = 47.takeIf { withDetails },
@@ -336,11 +338,11 @@ class OperationsRecoveryFlowTest {
         val before = refreshReads.get()
         rule.mainClock.autoAdvance = false
         try {
-            rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            assertEquals(Lifecycle.State.CREATED, rule.activityRule.scenario.state)
-            android.os.SystemClock.sleep(5_600)
-            assertEquals(before, refreshReads.get())
-            rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            activity.whileReviewHostStopped {
+                assertEquals(Lifecycle.State.CREATED, activity.lifecycle.currentState)
+                android.os.SystemClock.sleep(5_600)
+                assertEquals(before, refreshReads.get())
+            }
         } finally { rule.mainClock.autoAdvance = true }
         rule.waitUntil(8_000) { refreshReads.get() > before }
         rule.runOnIdle {

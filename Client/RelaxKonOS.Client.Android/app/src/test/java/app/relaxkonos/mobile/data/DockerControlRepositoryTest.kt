@@ -54,7 +54,7 @@ class DockerControlRepositoryTest {
     }
 
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(userName = account).let { it.copy(
             server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         gateway.onDockerStatus = { ApiResult.Success(status) }; gateway.onDockerMirrors = { ApiResult.Success(facts.mirrors) }

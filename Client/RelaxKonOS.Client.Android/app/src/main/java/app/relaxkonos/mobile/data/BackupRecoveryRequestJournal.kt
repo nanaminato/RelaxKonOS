@@ -13,7 +13,7 @@ import java.util.UUID
  * The remote manifest remains authoritative; this journal never stores a backup key, plaintext,
  * credential, response body, or a claim that the request succeeded.
  */
-data class PendingBackupRequest(val serviceId: String, val account: String, val applicationId: String, val idempotencyKey: String)
+data class PendingBackupRequest(val serviceId: String, val userId: String, val workspaceId: String, val applicationId: String, val idempotencyKey: String)
 
 interface BackupRecoveryRequestStorage {
     fun read(): ByteArray?
@@ -39,19 +39,19 @@ class BackupRecoveryRequestJournal(private val storage: BackupRecoveryRequestSto
     fun begin(owner: SessionState.Active, applicationId: String): PendingBackupRequest {
         require(applicationId.isNotBlank() && applicationId.length <= 128)
         val current = read()
-        return current.firstOrNull { it.serviceId == owner.serviceId && it.account == owner.userName && it.applicationId == applicationId }
-            ?: PendingBackupRequest(owner.serviceId, owner.userName, applicationId, UUID.randomUUID().toString()).also { entry ->
+        return current.firstOrNull { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId && it.applicationId == applicationId }
+            ?: PendingBackupRequest(owner.serviceId, owner.userId, owner.workspaceId, applicationId, UUID.randomUUID().toString()).also { entry ->
                 write((listOf(entry) + current).take(MAXIMUM_ENTRIES))
             }
     }
 
     @Synchronized
     fun pending(owner: SessionState.Active, applicationId: String): PendingBackupRequest? = read()
-        .firstOrNull { it.serviceId == owner.serviceId && it.account == owner.userName && it.applicationId == applicationId }
+        .firstOrNull { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId && it.applicationId == applicationId }
 
     @Synchronized
     fun complete(owner: SessionState.Active, applicationId: String, idempotencyKey: String) {
-        write(read().filterNot { it.serviceId == owner.serviceId && it.account == owner.userName &&
+        write(read().filterNot { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId &&
             it.applicationId == applicationId && it.idempotencyKey == idempotencyKey })
     }
 
@@ -62,8 +62,8 @@ class BackupRecoveryRequestJournal(private val storage: BackupRecoveryRequestSto
             val count = input.readInt()
             if (count !in 0..MAXIMUM_ENTRIES) return emptyList()
             List(count) {
-                PendingBackupRequest(input.readUTF(), input.readUTF(), input.readUTF(), input.readUTF()).also { entry ->
-                    require(entry.serviceId.length in 1..128 && entry.account.length in 1..256 && entry.applicationId.length in 1..128
+                PendingBackupRequest(input.readUTF(), input.readUTF(), input.readUTF(), input.readUTF(), input.readUTF()).also { entry ->
+                    require(entry.serviceId.length in 1..128 && entry.userId.length in 1..128 && entry.workspaceId.length in 1..128 && entry.applicationId.length in 1..128
                         && entry.idempotencyKey.length in 1..128)
                 }
             }
@@ -77,7 +77,7 @@ class BackupRecoveryRequestJournal(private val storage: BackupRecoveryRequestSto
             output.writeInt(entries.size)
             entries.forEach { entry ->
                 output.writeUTF(entry.serviceId)
-                output.writeUTF(entry.account)
+                output.writeUTF(entry.userId); output.writeUTF(entry.workspaceId)
                 output.writeUTF(entry.applicationId)
                 output.writeUTF(entry.idempotencyKey)
             }
@@ -86,7 +86,7 @@ class BackupRecoveryRequestJournal(private val storage: BackupRecoveryRequestSto
     }
 
     private companion object {
-        const val MAGIC = 0x524B4231
+        const val MAGIC = 0x524B6100
         const val MAXIMUM_ENTRIES = 100
     }
 }

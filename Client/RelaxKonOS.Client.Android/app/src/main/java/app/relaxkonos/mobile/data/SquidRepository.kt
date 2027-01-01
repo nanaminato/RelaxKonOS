@@ -146,7 +146,7 @@ class SquidRepository(private val gateway: RelaxKonGateway, private val session:
         }.generateKey()
     }
     private fun file(owner: SessionState.Active): File {
-        val identity = JSONObject().put("service", owner.serviceId).put("user", owner.userName).put("workspace", owner.workspaceId).toString()
+        val identity = JSONObject().put("service", owner.serviceId).put("userId", owner.userId).put("workspace", owner.workspaceId).toString()
         val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(directory, "squid-$key.json")
     }

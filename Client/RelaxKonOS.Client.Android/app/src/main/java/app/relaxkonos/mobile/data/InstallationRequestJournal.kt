@@ -12,7 +12,7 @@ import java.util.UUID
 
 /** No options, paths, package bytes or credentials: only recovery lookup keys and a request digest. */
 data class PendingInstallationRequest(
-    val serviceId: String, val account: String, val service: InstallationService, val kind: InstallationKind,
+    val serviceId: String, val userId: String, val workspaceId: String, val service: InstallationService, val kind: InstallationKind,
     val key: String, val fingerprint: String, val attempted: Boolean = false, val operationId: String? = null,
 )
 
@@ -39,19 +39,19 @@ class FileInstallationRequestStorage(private val directory: File) : Installation
 class InstallationRequestJournal(private val storage: InstallationRequestStorage) {
     @Synchronized
     fun pending(owner: SessionState.Active): List<PendingInstallationRequest> = read().filter {
-        it.serviceId == owner.serviceId && it.account == owner.userName
+        it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId
     }
 
     @Synchronized
     fun begin(owner: SessionState.Active, service: InstallationService, kind: InstallationKind, fingerprint: String, key: String = ""): PendingInstallationRequest {
         val entries = read()
-        val existing = entries.firstOrNull { it.serviceId == owner.serviceId && it.account == owner.userName && it.service == service }
+        val existing = entries.firstOrNull { it.serviceId == owner.serviceId && it.userId == owner.userId && it.workspaceId == owner.workspaceId && it.service == service }
         if (existing != null) {
             require(existing.kind == kind && existing.fingerprint == fingerprint && (key.isEmpty() || existing.key == key)) { "Resolve the original installation request first." }
             return existing
         }
         require(entries.size < 100) { "Installation recovery journal is full." }
-        return PendingInstallationRequest(owner.serviceId, owner.userName, service, kind, key.ifEmpty { UUID.randomUUID().toString() }, fingerprint)
+        return PendingInstallationRequest(owner.serviceId, owner.userId, owner.workspaceId, service, kind, key.ifEmpty { UUID.randomUUID().toString() }, fingerprint)
             .also { write(entries + it) }
     }
 
@@ -69,16 +69,16 @@ class InstallationRequestJournal(private val storage: InstallationRequestStorage
     }
 
     private fun same(a: PendingInstallationRequest, b: PendingInstallationRequest) =
-        a.serviceId == b.serviceId && a.account == b.account && a.service == b.service && a.key == b.key
+        a.serviceId == b.serviceId && a.userId == b.userId && a.workspaceId == b.workspaceId && a.service == b.service && a.key == b.key
 
     private fun read(): List<PendingInstallationRequest> {
         val bytes = storage.read() ?: return emptyList()
         return DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-            require(input.readInt() == 0x524B4931)
+            require(input.readInt() == 0x524B6104)
             val count = input.readInt()
             require(count in 0..100)
             List(count) {
-                PendingInstallationRequest(input.readUTF(), input.readUTF(), InstallationService.valueOf(input.readUTF()),
+                PendingInstallationRequest(input.readUTF(), input.readUTF(), input.readUTF(), InstallationService.valueOf(input.readUTF()),
                     InstallationKind.valueOf(input.readUTF()), input.readUTF(), input.readUTF(), input.readBoolean(),
                     input.readUTF().takeIf { it.isNotEmpty() })
             }
@@ -88,10 +88,10 @@ class InstallationRequestJournal(private val storage: InstallationRequestStorage
     private fun write(entries: List<PendingInstallationRequest>) {
         val bytes = ByteArrayOutputStream()
         DataOutputStream(bytes).use { output ->
-            output.writeInt(0x524B4931)
+            output.writeInt(0x524B6104)
             output.writeInt(entries.size)
             entries.forEach {
-                output.writeUTF(it.serviceId); output.writeUTF(it.account); output.writeUTF(it.service.name)
+                output.writeUTF(it.serviceId); output.writeUTF(it.userId); output.writeUTF(it.workspaceId); output.writeUTF(it.service.name)
                 output.writeUTF(it.kind.name); output.writeUTF(it.key); output.writeUTF(it.fingerprint)
                 output.writeBoolean(it.attempted); output.writeUTF(it.operationId.orEmpty())
             }

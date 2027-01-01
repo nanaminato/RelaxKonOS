@@ -20,7 +20,7 @@ class HostSettingsRepositoryTest {
     private val plan=HostSettingsPlan("ca57b835-8242-47bb-8a2b-c3a5f4658a6b",target,revision,"2099-10-01T00:00:00Z",listOf(HostSettingsDifference("host.time.zone","Old","New")),"hostTimeChange","host/time","immediate","settings.time.affects_host_time_display")
     private val applied=HostSettingsOperation(plan.id,"host.time.zone",target,"applied","2026-10-01T00:00:00Z",revision,null,"immediate")
     private suspend fun login(name:String="alice"):SessionState.Active {
-        gateway.onLogin={_,_,_->ApiResult.Success(loginSession().let{it.copy(userName=name,server=it.server.copy(privilegedOperations=true))})}
+        gateway.onLogin={_,_,_->ApiResult.Success(loginSession(userName=name).let{it.copy(server=it.server.copy(privilegedOperations=true))})}
         session.login(ServerConnectionIdentityRules.direct("https://host.test"),name,"pw".toCharArray()){}
         return session.state.value as SessionState.Active
     }

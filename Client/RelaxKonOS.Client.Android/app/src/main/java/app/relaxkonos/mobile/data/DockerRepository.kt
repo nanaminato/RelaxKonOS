@@ -124,7 +124,7 @@ class DockerRepository(
         read(owner) { url, token -> gateway.dockerStackOperationDiagnostics(url, token, operationId) }
 
     suspend fun cancelStackOperation(owner: SessionState.Active, project: String, operationId: String): ApiResult<DockerStackOperation> {
-        val key = UUID.nameUUIDFromBytes("cancel:${owner.serviceId}:${owner.userName}:$operationId".toByteArray(Charsets.UTF_8)).toString()
+        val key = UUID.nameUUIDFromBytes("cancel:${owner.serviceId}:${owner.userId}:${owner.workspaceId}:$operationId".toByteArray(Charsets.UTF_8)).toString()
         return read(owner) { url, token -> checked(gateway.dockerStackOperationCancel(url, token, operationId, key)) {
             it.operationId == operationId && it.projectName == project
         } }

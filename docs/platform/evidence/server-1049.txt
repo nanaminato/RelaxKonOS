@@ -1,0 +1,197 @@
+2027-01-01 +08:00 | 1049 | local Windows .NET test host | isolated fixtures, no platform uninstall
+Command: dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <switch>
+SHA256 16ffb1839a2999478d5491cd903670f9776014409d966b6708c6ac68fe479fc3
+PASS lines are diagnostics, not distinct device tests. The original machine logs are local only.
+
+--observations-only | exit 0 | PASS lines 51 | log sha256 a6e8497b5ac9cb349f7d3aec27a2169bce65936dc98d3620faf0be8a1c60e297
+PASS: Permission identity, scope, explicit denial and temporary grant expiration.
+PASS UFW default reject, enabled scope, single direction and before-state binding.
+PASS firewall guard platform, Windows identity, generation, scope and UFW isolation.
+PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.
+PASS Firewall policy review separation, stale grants, evidence, inactive UFW and mixed Windows profiles.
+PASS Windows application, package and service exclusions preserved without identity disclosure.
+PASS Windows missing or empty scope withheld revisions, unknown negation refused editing.
+PASS Firewall scoped references, reorder, duplicate families, policy takeover, filter gaps and revocation.
+PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.
+PASS Firewall policy HTTP redaction, roles, stale scope, exact grant and GET-only recovery.
+PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.
+PASS component HTTP state, plan and release error: late principal replacement, revocation and controller handoff.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+PASS six installation and credential writes after handoff, two expired receipt reads denied.
+PASS PostgreSQL partial Helper outage and inventory drift discard staged maintenance and schedules.
+PASS PostgreSQL contradictory instance, reserved port, version or revision discards the full maintenance batch.
+PASS MySQL invalid owner, revision or package version retains only native rows.
+PASS exact PostgreSQL and MySQL maintenance identity, schedule isolation and Helper loss.
+PASS MySQL profile trust file validation, revision and VerifyFull.
+PASS SQL profile scope, duplicates, literal address and native loopback checks.
+PASS database observation generation isolation.
+PASS backup settlement rechecks claimed slot, owner and absence of a prior digest.
+PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.
+PASS database container candidates, stopped daemon, Engine change, credential and maintenance isolation.
+PASS database HTTP authorization, redaction, role boundaries, target replacement, restore trial and Linux discovery.
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS subscription handoff rejects invalid history before executor readiness.
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS vault rejects zero, short and oversized export keys and refuses zero-key recovery.
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+PASS Squid authenticated listener submission, explicit confirmation, immutable receipt after generation change.
+PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.
+PASS Squid isolated HTTP observation without snapshots, authorization, partial coverage and late invalidation.
+PASS Tailscale HTTP principal replacement denied during review and before and after node read.
+PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.
+PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.
+PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.
+PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS Engine HTTP review while building, 409 before dispatch, one host call after drain, replay during build
+PASS reviewed Compose HTTP 409 before reservation, original retry and read-only replay during Git build
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker catalog rejects absent or changed grants and partial reads, preserves registry ports and multiple tags.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+PASS Compose file authorization, closed pinned input protocol, bounded reads, reply validation and revocation.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+
+--nginx-native-only | exit 0 | PASS lines 26 | log sha256 05429f0f78c61ddca313943f2e76a36c777f39c8c1202019daa9736da632e8c6
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS Windows Nginx TLS reload pins nested includes, content and identity, blocks writers and unapproved paths.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks
+PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed
+PASS Windows publication recovery rechecks reload proof after graph recovery, rejects worker replacement and timeout, retries without reload
+PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint
+PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss
+PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup
+PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart
+PASS 38 native site checkpoints, invalid stage, refresh and probe evidence refused for each.
+PASS Nginx missing evidence before and after graph read, late membership revocation and 503 semantics.
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+
+--docker-resources-only | exit 0 | PASS lines 7 | log sha256 d8f1c999c21599286e0afca3c52ca603717ff4143b15a39abfb36bcfbfe9247e
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+
+--module-background-ownership-only | exit 0 | PASS lines 58 | log sha256 a312ecf02113bce8c50eb4a8d4e827feeed41b594f32595f1dd18c88edee7eb1
+PASS MB05 OWNER 1: Certificate construction and disabled inspection do not perform startup recovery or rewrite the pending ledger
+PASS MB05 OWNER 2: Explicit certificate startup recovery runs under one real admission and preserves the original interrupted outcome
+PASS MB05 OWNER 3: Automatic renewal with a new daily key returns the original interrupted receipt without new work
+PASS MB05 OWNER 4: An explicitly authorized renewal can establish a new known outcome
+PASS MB05 OWNER 5: Automatic renewal can resume after a subsequent successful renewal
+PASS MB05 OWNER 6: Unknown certificate startup recovery is quarantined without replacing or clearing its unreadable ledger
+PASS MB05 OWNER 7: Certificate Hosted startup returns with a quarantined module instead of failing the unrelated host lifecycle
+PASS MB05 OWNER 8: Website startup isolates an unavailable certificate dependency and refuses publication before invoking its application port
+PASS MB05 OWNER 9: Pre-cancelled certificate admission creates neither a queued record nor a work owner
+PASS MB05 OWNER 10: Certificate action owns a real resident work lease after returning its queued receipt
+PASS MB05 OWNER 11: Disconnecting the admission caller cannot cancel an already accepted certificate action
+PASS MB05 OWNER 12: Certificate creation replay returns the original operation without executing or retaining a second action
+PASS MB05 OWNER 13: Certificate cancellation requests cancellation without declaring an unfinished action terminal
+PASS MB05 OWNER 14: Certificate Stop timeout retains real action responsibility
+PASS MB05 OWNER 15: Only actual action completion persists terminal cancellation and returns its lease
+PASS MB05 OWNER 16: Certificate disable inspection reads final persisted state without rewriting recovery records
+PASS MB05 OWNER 17: Coordinator stop cannot detach an ACME call that does not support cancellation
+PASS MB05 OWNER 18: ACME task lifetime propagates cancellation after its actual Task completes
+PASS MB05 OWNER 19: One hundred synchronously completed tasks leave no registered work or retained lease
+PASS MB05 OWNER 20: Stop budget cannot discard background admission whose actual lease acquisition has not returned
+PASS MB05 OWNER 21: Late stopped admission returns protection without publishing work or leaving a pending owner
+PASS MB05 OWNER 22: Terminal persistence failure retains the action owner and prevents an unverified successful receipt
+PASS MB05 OWNER 23: Repeated Stop reports quarantined cleanup responsibility without releasing or replaying it
+PASS MB05 OWNER 24: Unconfirmed challenge cleanup retains its owner and lease rather than declaring successful issuance
+PASS MB05 OWNER 25: Repeated Stop reports quarantined cleanup responsibility without releasing or replaying it
+PASS MB05 OWNER 26: Unresolved background completion quarantines the real coordinator generation and retains protection
+PASS MB05 OWNER 27: A quarantined generation refuses another side-effect owner without discarding original responsibility
+PASS MB05 OWNER 28: Clean Docker startup opens the original ledger without resolving Compose
+PASS MB05 OWNER 29: Docker queued work retains a real lease while its Compose action is in progress
+PASS MB05 OWNER 30: Docker Stop timeout preserves a non-cooperative Compose task
+PASS MB05 OWNER 31: Docker shutdown keeps the original receipt and lease through asynchronous scope cleanup
+PASS MB05 OWNER 32: Docker actual shutdown completion preserves its durable active record for original restart observation
+PASS MB05 OWNER 33: Docker restart observes the original operation and never replays Compose
+PASS MB05 OWNER 34: Website startup opens the durable ledger without constructing the execution graph
+PASS MB05 OWNER 35: Website publication retains a real lease during application observation
+PASS MB05 OWNER 36: Same-domain admission rejects competing applications before opening another execution and preserves the original receipt
+PASS MB05 OWNER 37: Website Stop timeout retains its actual observation task
+PASS MB05 OWNER 38: Website Stop holds the original work lease through asynchronous execution scope cleanup
+PASS MB05 OWNER 39: Website stopping leaves a durable active record after actual observation ends
+PASS MB05 OWNER 40: Website restart marks the original publication interrupted without replaying its observation or side effects
+PASS MB05 OWNER 41: Website stop retains work while the site provider returns its committed result
+PASS MB05 OWNER 42: Website shutdown finishes catalog association for the already applied site before releasing its lease
+PASS MB05 OWNER 43: A draft cannot release a published site or its loopback port for descriptor recovery
+PASS MB05 OWNER 44: A mismatched draft prevents publication before a new receipt but still allows exact replay
+PASS MB05 OWNER 45: Website startup and same-key retry preserve the original receipt after the application record disappears
+PASS MB05 OWNER 46: A fresh request for the missing application creates neither a receipt nor a site action
+PASS MB05 OWNER 47: Website recovery, receipt replay and a rejected request never construct another execution scope
+PASS MB05 OWNER 48: Website HTTPS verification owns its lease while real TLS response headers are pending
+PASS MB05 OWNER 49: Website execution retains its generation across real in-flight TLS work
+PASS MB05 OWNER 50: Stopping drains the real HTTPS request and leaves the original active receipt for recovery
+PASS MB05 OWNER 51: Drained website execution is collected and never loads into the default context
+PASS MB05 OWNER 52: Website recovery does not repeat real HTTPS verification or the site application
+PASS MB05 OWNER 53: Website association failure keeps its lease while compensation is still running
+PASS MB05 OWNER 54: Unknown website compensation survives restart and remains visible to the disable guard
+PASS MB05 OWNER 55: Unknown website compensation blocks a conflicting publication without replaying the original effect
+PASS MB05 OWNER 56: Website cancellation during site application preserves the last durable configuring stage
+PASS MB05 OWNER 57: Website recovery keeps an interrupted configuring receipt visible to the disable guard
+PASS MB05 OWNER 58: Website recovery blocks conflicts without replaying or compensating an unverified site application
+
+--backup-recovery-only | exit 0 | PASS lines 2 | log sha256 6f569d96d5104b982b54ffe548431961d2477e7c2e49f86f6a67a719bbe41333
+PASS missing, stale and duplicate ledgers, replacement identity, collision, restart and failed-write cleanup.
+PASS backup recovery, retention and orphan preservation
+
+--p5-uninstall-only | exit 0 | PASS lines 39 | log sha256 dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS: Windows personal stop signal shuts down the current user's test host.
+PASS P5 offline definition backup revocation, mode, shutdown seal, replaced object and single-use receipt.
+PASS P5 custom backup scope, registration withdrawal, invalid inventory, exact target and receipt.
+PASS P5 interruption after ledger commit, SQLite rollback, replay denial, replacement retained and keyless recovery.
+PASS P5 ordered backup batch, missing last object, ledger substitution, in-place sibling drift and two receipts.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS mode-bound FRPC preflight, old syntax, foreign host and Linux personal refusal.
+PASS tunnel uninstall purpose, cancellation, one stop check per profile, two drafts, late rotation and single-use token removal.
+PASS: P5 proxy authorization, exact shared file, replaced audit, ordered commit and later drift.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root False
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root False
+PASS P5 ordered certificate batch, distinct roots, last item drift and receipts, custom root True
+PASS P5 certificate handoff, revalidation, single-use and scoped receipt, custom root True
+PASS P5 stopped inbound credential handoff, ownership, supersession, isolation and replay.
+PASS P5 principal review, supersession across kinds, exact offline commit and scoped receipts.
+PASS P5 revoked subscription review, retain-only shutdown, scoped receipt and sibling preservation.
+PASS P5 subscription receipt trigger and foreign key blocked after preflight, both receipts retained.
+PASS P5 disabled draft review, exact stage six revision, scoped receipt and replay.
+PASS P5 empty inbound retirement binds revision, count, generation, controller, plan and expiry.
+PASS inbound external checkpoint accepts sealed retirement without reactivation.
+PASS P5 stage six empty retirement, separate online proof, cancellation, stale generation, seal drift, retained replay metadata.
+PASS personal Nginx elevation pipe checks expiry, grant loss, unconfirmed journal and single receipt commit.
+PASS Windows Nginx retention review binds exact inventory, scope, explicit confirmation and last Windows slot.
+PASS Windows Nginx recovery binds the first plan, requires new consent and cannot substitute a committed receipt.
+PASS Windows Nginx receipt requires the original account, workspace and schema, and rolls back with the transaction.
+PASS Windows Nginx missing parent returns empty inventory, a conflicting file or active root remains blocked.
+PASS Windows Nginx recovery accepts only original remaining members and stores no entry names.
+PASS Windows retained Nginx bound root, empty folders, bytes and same-content replacement.
+PASS Windows Nginx preflight refused delete-denying readers of content and witness without changing the tree or journal.
+PASS Windows retained Nginx refused hard links, open writers, file and directory streams and binary reappearance.
+PASS Nginx package cleanup refuses hard links and identical replacements and preserves external files.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.

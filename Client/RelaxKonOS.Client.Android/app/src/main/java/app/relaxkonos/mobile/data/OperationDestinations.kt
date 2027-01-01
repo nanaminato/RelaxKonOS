@@ -24,7 +24,7 @@ object OperationDestinations {
     }
 
     fun operation(owner: SessionState.Active, reference: OperationReference): OperationTarget? {
-        if (reference.serviceId != owner.serviceId || reference.account != owner.userName) return null
+        if (!reference.belongsTo(owner)) return null
         if (capability(reference.domain, reference.resourceId) !in owner.capabilities) return null
         val target = when (reference.domain) {
             OperationDomain.Deployment, OperationDomain.Backup -> OperationTarget(OperationDestination.Deployment, reference.resourceId)

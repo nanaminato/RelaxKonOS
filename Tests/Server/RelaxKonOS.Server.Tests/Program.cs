@@ -131,9 +131,9 @@ if (args is ["--logs-timeline-only"])
     await LogsTimelineChecks.RunAsync();
     return;
 }
-if (args is ["--deployment-device-review", var deviceImageId, var linuxAddress, var tabletAddress])
+if (args is ["--deployment-device-review", "system" or "user", var deviceImageId, var linuxAddress, var tabletAddress])
 {
-    await DeploymentRuntimeLiveChecks.RunAsync(deviceImageId, device: new(linuxAddress, tabletAddress), mountedMode: "system");
+    await DeploymentRuntimeLiveChecks.RunAsync(deviceImageId, device: new(linuxAddress, tabletAddress), mountedMode: args[1]);
     return;
 }
 if (args is ["--deployment-cli-worker", var cliPhase, var cliProject])

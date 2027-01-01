@@ -20,14 +20,16 @@ class ScriptRequestJournalTest {
         ScriptRequestJournal(storage).begin(owner, pending)
         val journal = ScriptRequestJournal(storage)
         assertEquals(pending, journal.pending(owner))
-        assertNull(journal.pending(owner.copy(userName = "bob")))
+        assertEquals(journal.pending(owner), journal.pending(owner.copy(userName = "renamed")))
+        assertNull(journal.pending(owner.copy(workspaceId = "different")))
+        assertNull(journal.pending(owner.copy(userId = "other-id")))
         assertNull(journal.pending(owner.copy(serviceId = "https://other")))
         val cancellation = PendingScriptRequest("22222222-2222-2222-2222-222222222222", true)
-        journal.begin(owner.copy(userName = "bob"), cancellation)
-        assertEquals(cancellation, ScriptRequestJournal(storage).pending(owner.copy(userName = "bob")))
+        journal.begin(owner.copy(userId = "other-id"), cancellation)
+        assertEquals(cancellation, ScriptRequestJournal(storage).pending(owner.copy(userId = "other-id")))
         journal.complete(owner, pending)
         assertNull(journal.pending(owner))
-        assertEquals(cancellation, journal.pending(owner.copy(userName = "bob")))
+        assertEquals(cancellation, journal.pending(owner.copy(userId = "other-id")))
     }
 
     @Test fun `pending request cannot be replaced or cleared by another ID or kind`() {

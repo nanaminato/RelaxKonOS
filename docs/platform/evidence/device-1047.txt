@@ -1,0 +1,111 @@
+2027-01-01 +08:00 | 1047 | Windows host, physical SM-X510 (owner profile), LAN, no reverse tunnel
+Runtime tests use isolated service directories, synthetic authorization and short-lived private endpoints.
+No OS service installation or platform uninstall. No second physical server. Docker Desktop Linux engine.
+Android reproduction and test classes: Client/RelaxKonOS.Client.Android/docs/development/Verification.md
+Gradle 9.7.1 offline :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+-PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true
+Focused filters *Deployment* *Web* *Docker* *Nginx* *AuthSession* *Login* = 384, 54 suites, zero skipped/errors/failures.
+Full JVM suite = 2199, 271 suites, zero skipped/errors/failures. Do not sum with filtered tests.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet: exit 0, 37 warnings.
+App and instrumentation SHA-256 matched installed base.apk on device (pm path --user 0 + sha256sum).
+de58bddaea58a25714b4a241aa1892cdd944c9d48eb90cb25ee7c593b4d5a07f  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+a47e43a2fa3458dde0cc46744a139410a462fc932aef11d87ac7cb44323c6a92  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+16ffb1839a2999478d5491cd903670f9776014409d966b6708c6ac68fe479fc3  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+e9f69e7fcee332850590d316baa15de4ccb5b84e0538d9ae6c2cd98be0712ced  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe
+f3af3e086507201328c7803253ced431f764a989bb99e6ab357f6b0962b33973  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+
+Initial attempts excluded: installed statelesscheck signature mismatch; isolated recovery suffix used instead.
+Initial startup output before READY; runner corrected. EmptyActivity stalls in publication, deployment and Nginx; isolated runs stopped.
+Host destruction now awaited. Initial Nginx pause trial used a real task switch. Individual pause retest 6.246 s, excluded from totals.
+All results below require the expected OK count, status 0 per test, no skips and instrumentation code -1.
+UI uses fake gateways. Maintenance uses a synthetic responder. The interrupted writer is excluded.
+For each local deployment run: Run-DeviceRecoveryReview.ps1 -Kind deployment -DeploymentMode <system|user> -DeploymentImageId <local busybox:1.37 image ID> -Device <device> -ServerAddress <host LAN address>.
+Shared host source and target use the same Docker engine. No volume transfer to a different machine.
+Recovery runs (maintenance, both deployments, subscriptions and Guardian) used the same application APK,
+instrumentation c861fbc798c1e669f9b35c58ef7518733a661a26102078c596fec3be73f3448d.
+An earlier real task switch passed alone but stalled in the suite; excluded. UI rerun covers the host with a second Activity in the same task.
+
+NginxTaskFlowTest: 13 run, 1 failure in 63.171 s. siteEditorNamesTheTargetAndKeepsDraftUntilDiscard
+discard warning not displayed at first assertion. Failed run SHA256 e6d4baa70c6e0712af9c24bca1c3e16087926eb252303be74c8324d51c55808c
+
+DeploymentSubmissionFlowTest | local log sha256 826fee4ad6debe70ecd8c1e8fd1b5978e60e36039e84e53247e0305b12f82751
+  applicationRowsCannotSwitchDuringRollbackLifecycleOrDeleteAndRecoverAfterDefinitiveRejection
+  unknownRollbackSurvivesRefreshAndSelectionAndExplicitRetryUsesOriginalKey
+  deleteRejectsChangedReviewAndRetriesOnlyPersistedVersion
+  removedApplicationStillHasAnExplicitPendingRequestEntry
+  atomicRequestJournalRestoresExactReferenceOnAndroidFilesystem
+Time: 11.836
+OK (5 tests)
+INSTRUMENTATION_CODE: -1
+
+WebsitePublicationRecoveryFlowTest | local log sha256 f358eb1489e21e5d242ce53f6c896f7e356994d838f55496dac33ce926a3d03e
+  hiddenPublicationRecordsStopQueriesAndResumeSameTaskWhenShown
+  backgroundStopsPublicationQueriesAndForegroundResumesOriginalTask
+  localStorageFailureKeepsReceiptVisibleAndAllowsVerificationRetry
+  cancelledHistoryCanRetryWithoutPublishing
+  stoppedApplicationHistoryCanBeSelectedWithoutWebServer
+  prerequisiteRefreshRemovesRecordsForUnavailableApplication
+  noTargetAndAuthoritativeEmptyHistoryHaveDistinctFeedback
+  historyEntryOpensOriginalOperationWithSelectableId
+  cancelledLookupCanRetryOriginalOperationWithoutPublishing
+  identicalNonterminalRepliesContinuePollingUntilTerminal
+  pendingPublicationCanBeVerifiedByOriginalIdWithoutPublishing
+  fourthReturnedHistoryRecordRemainsAccessible
+  failedHistoryCanRetryWithoutPublishing
+Time: 35.709
+OK (13 tests)
+INSTRUMENTATION_CODE: -1
+
+WebsitePrerequisiteRecoveryFlowTest | local log sha256 4a0bdb1096c911ca1d8254c33bde6465bfdbd1541e63b9583fc0f34552ea595a
+  failedReadOffersExplicitRecoveryWithoutExceptionDetails
+  cancelledReadOffersExplicitRecovery
+Time: 4.059
+OK (2 tests)
+INSTRUMENTATION_CODE: -1
+INSTRUMENTATION_STATUS: maintenanceRecoveryPid=5479
+INSTRUMENTATION_STATUS: maintenanceWriterPid=5177
+
+last-maintenance/recover | local log sha256 ba7c6e3cd02416eae2f10f1c58b6123eab38d0f484505a10eeefdd88b725f22c
+  recoverInNewProcessWithoutReplaying
+Time: 13.247
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+Validated live writer PID 5177; ending that application process.
+Preparation was deliberately terminated after its checkpoint; it is not a completed JUnit test.
+Recovery passed its one JUnit test in a new process; fixture cleaned.
+
+system-deployment | local log sha256 58dce6091e7f3e5313a9d3741078e2be590bfac11033a5a56c37b0b27e43c30c
+  localDocumentRoundTripRequiresConfirmation
+Time: 5.547
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+containersUnchanged=True volumesUnchanged=True
+
+user-deployment | local log sha256 c90ab1e59459de83a9f1b79b93989d21b47227dab6a05fa5837d03c14274f479
+  localDocumentRoundTripRequiresConfirmation
+Time: 10.139
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+containersUnchanged=True volumesUnchanged=True
+
+subscription | local log sha256 fca81a554f44c50cbd46b7a6d89c4fe548612f7a372306679c3acee4f6612abf
+  proxyRequiresFreshSourceBeforeRestore
+Time: 5.353
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device subscription recovery across separate databases and protection rings.
+
+guardian | local log sha256 ca122a7ae74b7babb699f4e6978723f782afb7752d79371d0d403be8d301e12c
+  guardianRequiresSelectionAndStoppedReadback
+Time: 4.453
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device guardian recovery across two isolated Agents, restored once and stopped.

@@ -246,7 +246,7 @@ class InstallationRepository(
             !reviewed.state.active || !reviewed.cancellable || !matchesLocalIdentity(owner, reviewed))
             return@withLock ApiResult.Transport(null)
         val operationId = InstallationRoutes.operationId(reviewed.operationId)
-        val key = UUID.nameUUIDFromBytes("installation-cancel:${owner.serviceId}:${owner.userName}:$operationId".toByteArray(Charsets.UTF_8)).toString()
+        val key = UUID.nameUUIDFromBytes("installation-cancel:${owner.serviceId}:${owner.userId}:${owner.workspaceId}:$operationId".toByteArray(Charsets.UTF_8)).toString()
         read(owner) { url, token -> gateway.cancelInstallation(url, token, operationId, key) }.let { result ->
             if (result is ApiResult.Success) {
                 if (result.value.operationId != operationId || result.value.service != reviewed.service ||
@@ -276,7 +276,7 @@ class InstallationRepository(
     suspend fun recover(owner: SessionState.Active, pending: PendingInstallationRequest): ApiResult<InstallationOperation?> =
         mutations.withLock {
             verify(owner)
-            require(pending.serviceId == owner.serviceId && pending.account == owner.userName)
+            require(pending.serviceId == owner.serviceId && pending.userId == owner.userId && pending.workspaceId == owner.workspaceId)
             if (pending !in journal.pending(owner)) return@withLock ApiResult.Transport(null)
             if (pending.operationId == null) active(owner, pending.service) else recoverLinked(owner, pending)
         }

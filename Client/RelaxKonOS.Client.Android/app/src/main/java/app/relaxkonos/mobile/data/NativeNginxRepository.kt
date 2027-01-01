@@ -27,7 +27,7 @@ class NativeNginxRepository(
     }
 
     private fun file(owner: SessionState.Active): File {
-        val identity = JSONArray(listOf(owner.serviceId, owner.userName, owner.workspaceId)).toString()
+        val identity = JSONArray(listOf("v2", owner.serviceId, owner.userId, owner.workspaceId)).toString()
         val name = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
         return File(directory, "nginx-$name.pending")
     }

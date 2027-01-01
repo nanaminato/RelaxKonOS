@@ -26,3 +26,33 @@ internal fun ActivityScenario<ComponentActivity>.finishReviewHost(store: ViewMod
     check(destroyed.await(15, TimeUnit.SECONDS)) { "Review host did not finish" }
     instrumentation.waitForIdleSync()
 }
+
+// Keep the covering activity in the test task. Background launch limits can otherwise
+// prevent a stopped host from returning to the foreground on a tablet.
+internal fun ComponentActivity.whileReviewHostStopped(checkBackground: () -> Unit) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val stopped = CountDownLatch(1)
+    val resumed = CountDownLatch(1)
+    val observer = object : DefaultLifecycleObserver {
+        override fun onStop(owner: LifecycleOwner) = stopped.countDown()
+        override fun onResume(owner: LifecycleOwner) {
+            if (stopped.count == 0L) resumed.countDown()
+        }
+    }
+    val monitor = instrumentation.addMonitor(ComponentActivity::class.java.name, null, false)
+    try {
+        instrumentation.runOnMainSync {
+            lifecycle.addObserver(observer)
+            startActivity(android.content.Intent(this, ComponentActivity::class.java))
+        }
+        val cover = checkNotNull(monitor.waitForActivityWithTimeout(5_000))
+        try {
+            check(stopped.await(5, TimeUnit.SECONDS)) { "Review host did not stop" }
+            checkBackground()
+        } finally { instrumentation.runOnMainSync { cover.finish() } }
+        check(resumed.await(5, TimeUnit.SECONDS)) { "Review host did not resume" }
+    } finally {
+        instrumentation.removeMonitor(monitor)
+        instrumentation.runOnMainSync { lifecycle.removeObserver(observer) }
+    }
+}

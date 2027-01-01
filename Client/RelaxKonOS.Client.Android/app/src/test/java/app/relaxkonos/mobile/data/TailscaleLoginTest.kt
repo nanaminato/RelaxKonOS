@@ -68,7 +68,7 @@ class TailscaleLoginTest {
     private val elevations = ElevationRepository(gateway,session,CredentialVault(InMemoryVaultStorage(),FakeVaultCrypto()),UsageMemoryStore(InMemoryUsageMemoryStorage()))
     private val repository = TailscaleLoginRepository(gateway,session,elevations,references) { instant ?: Instant.now() }
     private suspend fun login(account: String = "alice",manage: Boolean = true): SessionState.Active {
-        base.onLogin = { _,_,_ -> ApiResult.Success(loginSession().let { it.copy(userName = account,server = it.server.copy(capabilities = setOf(ServerCapabilities.TAILSCALE),privilegedOperations = manage)) }) }
+        base.onLogin = { _,_,_ -> ApiResult.Success(loginSession(userName = account).let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.TAILSCALE),privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"),account,"pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }

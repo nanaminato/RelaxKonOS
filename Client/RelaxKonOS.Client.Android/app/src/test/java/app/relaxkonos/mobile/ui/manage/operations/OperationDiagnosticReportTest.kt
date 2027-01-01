@@ -14,7 +14,7 @@ class OperationDiagnosticReportTest {
     @Test
     fun `report identifies its owner and bounds diagnostic output`() {
         val item = ObservedOperation(
-            OperationReference("server-1", "alice", OperationDomain.Script, "task-1", "task-1", 1000L),
+            OperationReference("server-1", "account-id", "workspace-id", OperationDomain.Script, "task-1", "task-1", 1000L),
             OperationCheck.Verified, "run.sh", "failed", checkedAtMillis = 2000L,
         )
         val report = JSONObject(OperationDiagnosticReport.create(item, List(101) { "x".repeat(600) }, true))

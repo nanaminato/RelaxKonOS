@@ -50,7 +50,7 @@ class WebSiteRepository(private val gateway: RelaxKonGateway, private val sessio
         if (!review.current()) return@withLock conflict()
         val withdrawn = intent.withdrawn
         val bytes = intent.definition?.body()?.toByteArray() ?: "delete:${intent.id}:${withdrawn?.updatedAt}".toByteArray()
-        val pending = journal.begin(PendingSiteMutation(owner.serviceId, owner.userName, owner.workspaceId, review.operationId,
+        val pending = journal.begin(PendingSiteMutation(owner.serviceId, owner.userId, owner.workspaceId, review.operationId,
             intent.instance, intent.id, withdrawn != null, digest(bytes), withdrawn?.updatedAt ?: intent.definition?.expectedUpdatedAt))
         if (pending.attempted) return@withLock recover(owner, pending)
         val result = elevations.withElevation("nginxConfigurationWrite", intent.instance, provider) { url, token ->

@@ -69,7 +69,7 @@ class AlertNotificationStore(context: Context) {
 
     private fun policyKey(serviceId: String): String = "policy." + digest(serviceId)
     private fun historyKey(owner: SessionState.Active): String =
-        "seen." + digest(owner.serviceId + "\u001f" + owner.userName)
+        "seen." + digest(owner.serviceId + "\u001f" + owner.userId + "\u001f" + owner.workspaceId)
 
     private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

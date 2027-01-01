@@ -569,7 +569,7 @@ class AppContainer(context: Context) {
     private fun uploadServerKey(): String? {
         val active = session.state.value as? SessionState.Active ?: return null
         val device = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        return "${active.serviceId}|${active.userName}|${active.workspaceName}|$device"
+        return "upload-v2|${active.serviceId}|${active.userId}|${active.workspaceId}|$device"
     }
 
     /**

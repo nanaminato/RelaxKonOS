@@ -1,0 +1,166 @@
+2027-01-01 +08:00 | physical SM-X510, owner profile, Windows development PC, local LAN
+1048 | intermediate, excluded from 1049 totals
+App sha256 63ea4f968d96d4334bb9811a4be75427a0da19359c6bb9196146f794c9b03ab5
+Runner sha256 0bde732dcef2d783dd98741ae6a9d6309e16d75a26dd1203151056455ad123e2
+Deployment UI 5, publication 13, prerequisites 2 passed. Nginx 13 run, 2 failed (old draft after reload, discard warning absent).
+Operations stalled at EmptyActivity during backgroundStopsPollingAndResumeReadsOriginalTasks, stopped, excluded.
+Runner sha256 55a7e08bad5c58d51466fb0517ff5a355e64f88993d89751b630ca84150c04b7
+After using a second Activity and synchronizing dialog focus: operations 16/16 in 52.806 s; Nginx 12/13, reload button off-screen.
+dbd15133eef2f728273cb098b58fad4a1c942e486d4d7bed0cc2f47239fbe072  device-1048-NginxTaskFlowTest.log
+833c9bd57f63a422e22f5771c7765f505d001c9db017041db9ea9e5086709ac5  device-1048-OperationsRecoveryFlowTest.log
+24c8e4711120c3ff674b694dc3e62f295d626dc6e1ec4b4b6a84b824bb06a3a3  device-1048-focus-NginxTaskFlowTest.log
+12bd91f2e64dc63c6cc6e6f1e805412d81432ecad40e60ca4b316c9e9a40f3df  device-1048-focus-OperationsRecoveryFlowTest.log
+
+1049 | current app and instrumentation SHA-256 matched base.apk on device via pm path --user 0 and sha256sum.
+UI changes: wait for focused dialog before scrolling, require visible enabled button, click once, check draft and confirmation.
+Gradle 9.7.1 offline -PrelaxkonIsolatedReview=true -PrelaxkonProcessReview=true :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest
+Initial JVM suite: 9 failures from test identities. Updated synthetic account IDs. Added PendingRequestOwnershipTest.
+Final :app:testDebugUnitTest | 272 suites | 2201 tests | 0 failures | 0 errors | 0 skipped
+Run device classes as documented in Client/RelaxKonOS.Client.Android/docs/development/Verification.md.
+7 UI classes use synthetic gateways. Local recovery tools use temporary credentials and two hosts on the same PC.
+Maintenance uses a synthetic responder. Only the new-process recovery counts. No complete platform install or uninstall.
+Use Run-DeviceRecoveryReview.ps1 -Kind <subscription|guardian|deployment> -Device <device> -ServerAddress <private IPv4>.
+For deployment append -DeploymentMode <system|user> -DeploymentImageId <full local ID>. Run each mode separately.
+Run-MaintenanceProcessReview.ps1 -Device <device> -IsolatedReview -OutputDirectory <empty output directory>.
+Test host SHA-256 is recorded in server-1049.txt. Docker Desktop Linux engine, cached busybox:1.37.
+b569450c98c43e56d747e021cda233da02f75f1e5419e2933090dea82ba58baa  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+6405e38cd8b0bbe039a2e60b1a1f8a3140db39af0b17dc9c400054e773a53af8  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+
+NginxTaskFlowTest | local log sha256 c57c4dd9de42f50160475bc69cb574937e7a83ebaaaacc30a833c63d788a9eea
+  failedReadRemovesCancelEntryAndExplicitRefreshRecoversOriginalTask
+  loadDefinitionOnlyConfirmsBeforeOverwritingEdits
+  backgroundStopsAutomaticTaskReadsAndForegroundResumes
+  confirmationPausesObservationAndBackgroundRevokesBothTaskTypes
+  siteEditorNamesTheTargetAndKeepsDraftUntilDiscard
+  pausedTaskObservationRestartsWithFullInterval
+  mismatchedCancelAndPollDoNotReplaceTheReviewedInstallation
+  instanceActionsCheckStatusAndNameTheTargetBeforeSubmission
+  identicalSnapshotsContinuePollingWithoutBusyFrames
+  deletingSiteReviewsTargetAndRejectsOldRevision
+  taskReplacementWithdrawsOldConfirmationAndButtonCancelsOnlyNewTask
+  staleInstanceOffersRefreshWithoutRepeatingTheAction
+  operationLookupChecksIdBeforeKeyboardSearch
+Time: 52.099
+OK (13 tests)
+INSTRUMENTATION_CODE: -1
+
+FirewallDraftRecoveryTest | local log sha256 474d08d8a560164c27cff126522cf95343eff5e9e7be03c6aaa9b4c7f62b60a2
+  unverifiedFactsKeepRuleVisibleAndRefreshLocksWhileBusy
+Time: 1.992
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+
+ProxyEditorRecoveryTest | local log sha256 bfd88fd2daba27c20741612dd8f116138342a226c1787526fdb9c9816357a1c8
+  failedSubmissionAndListReloadKeepNameAndShowUncertainResult
+Time: 3.601
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+
+OperationsRecoveryFlowTest | local log sha256 3a7fcbba65bcd75402116bfca50d295ff874a340fb41c9997c4ad9b3c4505aa9
+  cancelledReadEnablesExplicitRefreshAndWithdrawsVerifiedFacts
+  oldCancelCloseCannotDismissReopenedReview
+  pausedApprovalsAreWithdrawnAndOldCallbacksCannotExecute
+  cancelledInstallationLookupRestoresPageRefreshWithoutWriting
+  queuedTaskOnlyShowsRunningAfterTheHostReportsIt
+  backgroundStopsPollingAndResumeReadsOriginalTasks
+  interruptedRefreshWithdrawsDetailsUntilTheSelectedTaskIsVerifiedAgain
+  repeatedImmediateReadFailureReopensFeedback
+  oldHideCancelCannotDismissReopenedReview
+  reloginClearsOldReportAndApprovalAndRejectsOldExport
+  reportPickerReturnsToOriginalTaskAndBusyExportCannotReopen
+  changingSelectionWithdrawsHideAndFreshReviewNamesTheTarget
+  cancelledCancelRemovesOldActionAndReadOnlyRefreshNeverResends
+  completedTaskReloadsDiagnosticsInFullPage
+  failedDiagnosticsHasReadOnlyRetryAndExportPreviewUsesRecoveredData
+  suspendedExportRejectsDuplicateAndCancellationRestoresButton
+Time: 50.956
+OK (16 tests)
+INSTRUMENTATION_CODE: -1
+
+DeploymentSubmissionFlowTest | local log sha256 7b21a7f77032072027948367c9eb6e1097efb8566fc97aff3761ff9671d22dba
+  applicationRowsCannotSwitchDuringRollbackLifecycleOrDeleteAndRecoverAfterDefinitiveRejection
+  unknownRollbackSurvivesRefreshAndSelectionAndExplicitRetryUsesOriginalKey
+  deleteRejectsChangedReviewAndRetriesOnlyPersistedVersion
+  removedApplicationStillHasAnExplicitPendingRequestEntry
+  atomicRequestJournalRestoresExactReferenceOnAndroidFilesystem
+Time: 11.12
+OK (5 tests)
+INSTRUMENTATION_CODE: -1
+
+WebsitePublicationRecoveryFlowTest | local log sha256 fd58dbdcce4780f94d68a29321d5b0ba1250ad24c7219de70b150b0862dae234
+  hiddenPublicationRecordsStopQueriesAndResumeSameTaskWhenShown
+  backgroundStopsPublicationQueriesAndForegroundResumesOriginalTask
+  localStorageFailureKeepsReceiptVisibleAndAllowsVerificationRetry
+  cancelledHistoryCanRetryWithoutPublishing
+  stoppedApplicationHistoryCanBeSelectedWithoutWebServer
+  prerequisiteRefreshRemovesRecordsForUnavailableApplication
+  noTargetAndAuthoritativeEmptyHistoryHaveDistinctFeedback
+  historyEntryOpensOriginalOperationWithSelectableId
+  cancelledLookupCanRetryOriginalOperationWithoutPublishing
+  identicalNonterminalRepliesContinuePollingUntilTerminal
+  pendingPublicationCanBeVerifiedByOriginalIdWithoutPublishing
+  fourthReturnedHistoryRecordRemainsAccessible
+  failedHistoryCanRetryWithoutPublishing
+Time: 33.95
+OK (13 tests)
+INSTRUMENTATION_CODE: -1
+
+WebsitePrerequisiteRecoveryFlowTest | local log sha256 752ba0274fa786e357b0df12c31ba8da534da7cdb229cf0c4838f977f1e83093
+  failedReadOffersExplicitRecoveryWithoutExceptionDetails
+  cancelledReadOffersExplicitRecovery
+Time: 3.852
+OK (2 tests)
+INSTRUMENTATION_CODE: -1
+INSTRUMENTATION_STATUS: maintenanceRecoveryPid=24853
+INSTRUMENTATION_STATUS: maintenanceWriterPid=24691
+
+maintenance/recover | local log sha256 62bcfa8317e9e3a03c1159aa5337a831837842c16b9f85f0c6ac4ba68ec528d9
+  recoverInNewProcessWithoutReplaying
+Time: 2.633
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+Validated live writer PID 24691; ending that application process.
+Preparation was deliberately terminated after its checkpoint; it is not a completed JUnit test.
+Recovery passed its one JUnit test in a new process; fixture cleaned.
+
+system-deployment | local log sha256 91088cf0037e081d49e058dab862a6672704cc52fbb785bceef63f9e2ddb53e9
+  localDocumentRoundTripRequiresConfirmation
+Time: 9.958
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+containersUnchanged=True volumesUnchanged=True
+
+user-deployment | local log sha256 4b25194729ccb7c76733307006959e86124d04b9546f70d03a45e3a12cc24cc1
+  localDocumentRoundTripRequiresConfirmation
+Time: 5.569
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device deployment recovery, same live container with volume, two revisions, healthy after source stop.
+PASS recovered rollback with the original port and revision.
+PASS restarted host reattached same container/revision, native no-store logs redacted, revoked scope denied.
+PASS reader and missing scope 403, stale and foreign workspace 409, exact replay, detail 404, container and volume absent.
+containersUnchanged=True volumesUnchanged=True
+
+subscription | local log sha256 fb3521e93003ac20e8d462bca62f704c48878f7373b3af6ca99635ec00ce6666
+  proxyRequiresFreshSourceBeforeRestore
+Time: 9.313
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device subscription recovery across separate databases and protection rings.
+
+guardian | local log sha256 270a4c36e900a220bd90d3e47fe1f0cf6f9ad4dd54f4223f7d1e303ce1741a2b
+  guardianRequiresSelectionAndStoppedReadback
+Time: 4.413
+OK (1 test)
+INSTRUMENTATION_CODE: -1
+PASS device guardian recovery across two isolated Agents, restored once and stopped.
+
+Cleanup: both installed recovery package hashes rechecked. Removed only this run's two temporary packages from user 0.
+Both removals returned Success. No recovery package remained in that profile.
+Pre-existing isolated base and test SHA-256 before and after remained:
+6ad71a93301f72ea0a2af9778fc71393d6b6ea05e6ad8ca3742104bff9d6e69c
+e87d8a526ba040f69a0b42443db4742b8f5838f43cf1e2d266b5981b319fc7fe

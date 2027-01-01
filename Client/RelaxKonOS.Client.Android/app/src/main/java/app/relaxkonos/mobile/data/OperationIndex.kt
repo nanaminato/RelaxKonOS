@@ -12,14 +12,18 @@ enum class OperationDomain { Deployment, Website, Compose, Script, Backup, Insta
 /** Only lookup keys are persisted. The remote domain record owns state, progress and diagnostics. */
 data class OperationReference(
     val serviceId: String,
-    val account: String,
+    val userId: String,
+    val workspaceId: String,
     val domain: OperationDomain,
     val resourceId: String,
     val operationId: String,
     val seenAtMillis: Long,
     val hidden: Boolean = false,
     val lastVerifiedAtMillis: Long? = null,
-)
+) {
+    internal fun belongsTo(owner: SessionState.Active): Boolean =
+        serviceId == owner.serviceId && userId == owner.userId && workspaceId == owner.workspaceId
+}
 
 interface OperationIndexStorage {
     fun read(): ByteArray?
@@ -43,18 +47,18 @@ class FileOperationIndexStorage(private val directory: File) : OperationIndexSto
 class OperationIndex(private val storage: OperationIndexStorage) {
     @Synchronized
     fun forOwner(owner: SessionState.Active): List<OperationReference> =
-        read().filter { it.serviceId == owner.serviceId && it.account == owner.userName && !it.hidden }
+        read().filter { it.belongsTo(owner) && !it.hidden }
             .sortedByDescending { it.seenAtMillis }
 
     /** Hidden references still bind a recovered operation to its original resource. */
     @Synchronized
     internal fun resourceFor(owner: SessionState.Active, domain: OperationDomain, operationId: String): String? =
-        read().firstOrNull { it.serviceId == owner.serviceId && it.account == owner.userName &&
+        read().firstOrNull { it.belongsTo(owner) &&
             it.domain == domain && it.operationId == operationId }?.resourceId
 
     @Synchronized
     fun isHidden(owner: SessionState.Active, domain: OperationDomain, operationId: String): Boolean =
-        read().any { it.serviceId == owner.serviceId && it.account == owner.userName &&
+        read().any { it.belongsTo(owner) &&
             it.domain == domain && it.operationId == operationId && it.hidden }
 
     @Synchronized
@@ -62,19 +66,19 @@ class OperationIndex(private val storage: OperationIndexStorage) {
         require(resourceId.length in 1..128 && operationId.length in 1..128)
         require(resourceId.none { it.code < 32 || it.code == 127 } && operationId.none { it.code < 32 || it.code == 127 })
         val current = read()
-        if (current.any { it.serviceId == owner.serviceId && it.account == owner.userName &&
+        if (current.any { it.belongsTo(owner) &&
                 it.domain == domain && it.operationId == operationId }) return
-        val entry = OperationReference(owner.serviceId, owner.userName, domain, resourceId, operationId, System.currentTimeMillis())
+        val entry = OperationReference(owner.serviceId, owner.userId, owner.workspaceId, domain, resourceId, operationId, System.currentTimeMillis())
         write((listOf(entry) + current).take(MAX_RECORDS))
     }
 
     @Synchronized
     fun hide(owner: SessionState.Active, reference: OperationReference) {
-        if (reference.serviceId != owner.serviceId || reference.account != owner.userName) return
+        if (!reference.belongsTo(owner)) return
         val current = read()
-        val updated = if (current.any { it.serviceId == owner.serviceId && it.account == owner.userName &&
+        val updated = if (current.any { it.belongsTo(owner) &&
                 it.domain == reference.domain && it.operationId == reference.operationId }) {
-            current.map { if (it.serviceId == owner.serviceId && it.account == owner.userName &&
+            current.map { if (it.belongsTo(owner) &&
                     it.domain == reference.domain && it.operationId == reference.operationId) it.copy(hidden = true) else it }
         } else listOf(reference.copy(hidden = true)) + current
         write(updated.take(MAX_RECORDS))
@@ -83,16 +87,16 @@ class OperationIndex(private val storage: OperationIndexStorage) {
     /** Explicit recovery may show a previously hidden reference after the host verified it. */
     @Synchronized
     fun reveal(owner: SessionState.Active, domain: OperationDomain, operationId: String) {
-        write(read().map { if (it.serviceId == owner.serviceId && it.account == owner.userName &&
+        write(read().map { if (it.belongsTo(owner) &&
             it.domain == domain && it.operationId == operationId) it.copy(hidden = false) else it })
     }
 
     @Synchronized
     fun markVerified(owner: SessionState.Active, domain: OperationDomain, operationId: String, atMillis: Long) {
         val current = read()
-        if (current.none { it.serviceId == owner.serviceId && it.account == owner.userName &&
+        if (current.none { it.belongsTo(owner) &&
                 it.domain == domain && it.operationId == operationId }) return
-        write(current.map { if (it.serviceId == owner.serviceId && it.account == owner.userName &&
+        write(current.map { if (it.belongsTo(owner) &&
                 it.domain == domain && it.operationId == operationId) it.copy(lastVerifiedAtMillis = atMillis) else it })
     }
 
@@ -104,10 +108,10 @@ class OperationIndex(private val storage: OperationIndexStorage) {
                 val count = input.readInt()
                 if (count !in 0..MAX_RECORDS) return emptyList()
                 List(count) {
-                    OperationReference(input.readUTF(), input.readUTF(), OperationDomain.valueOf(input.readUTF()),
+                    OperationReference(input.readUTF(), input.readUTF(), input.readUTF(), OperationDomain.valueOf(input.readUTF()),
                         input.readUTF(), input.readUTF(), input.readLong(), input.readBoolean(),
                         input.readLong().takeIf { it > 0L })
-                }
+                }.also { require(input.available() == 0) }
             }
         } catch (_: Exception) {
             emptyList()
@@ -121,7 +125,8 @@ class OperationIndex(private val storage: OperationIndexStorage) {
             output.writeInt(entries.size)
             entries.forEach {
                 output.writeUTF(it.serviceId)
-                output.writeUTF(it.account)
+                output.writeUTF(it.userId)
+                output.writeUTF(it.workspaceId)
                 output.writeUTF(it.domain.name)
                 output.writeUTF(it.resourceId)
                 output.writeUTF(it.operationId)
@@ -134,7 +139,7 @@ class OperationIndex(private val storage: OperationIndexStorage) {
     }
 
     private companion object {
-        const val MAGIC = 0x524B4F33
+        const val MAGIC = 0x524B4F34
         const val MAX_RECORDS = 200
     }
 }

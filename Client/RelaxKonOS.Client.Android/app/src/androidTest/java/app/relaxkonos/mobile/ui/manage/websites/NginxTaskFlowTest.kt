@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.ui.manage.websites
 
 import app.relaxkonos.mobile.testing.finishReviewHost
+import app.relaxkonos.mobile.testing.whileReviewHostStopped
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -204,8 +205,27 @@ class NginxTaskFlowTest {
         rule.runOnIdle { assertEquals(listOf("east/portal/${latestSite.updatedAt}"), deleted) }
     }
 
+    private fun SemanticsNodeInteraction.clickSiteDialog(scroll: Boolean = false) {
+        rule.waitForIdle()
+        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.isRoot())
+            .inRoot(object : org.hamcrest.TypeSafeMatcher<androidx.test.espresso.Root>() {
+                override fun describeTo(description: org.hamcrest.Description) {
+                    description.appendText("focused site dialog")
+                }
+                override fun matchesSafely(root: androidx.test.espresso.Root) =
+                    androidx.test.espresso.matcher.RootMatchers.isDialog().matches(root) && root.decorView.hasWindowFocus()
+            }).check { _, error -> if (error != null) throw error }
+        if (scroll) {
+            performScrollTo()
+            rule.waitForIdle()
+        }
+        rule.waitUntil(5_000) { isDisplayed() }
+        assertIsEnabled().assertIsDisplayed().performClick()
+    }
+
     @Test fun loadDefinitionOnlyConfirmsBeforeOverwritingEdits() {
-        start()
+        start("sites")
+        rule.runOnIdle { model.select("east") }
         val server = WebServer("east", "nginx", "managed", null, true, true, "test",
             "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)
         rule.runOnIdle {
@@ -214,42 +234,45 @@ class NginxTaskFlowTest {
         }
         rule.waitUntil(5_000) { !model.state.busy && model.state.sites[server.id] is ApiResult.Success }
         val load = hasText(text(R.string.websites_site_reload)) and hasClickAction()
-        rule.onNode(load).performScrollTo().performClick()
+        rule.onNode(load).clickSiteDialog(scroll = true)
         val latest = WebSiteDraft.from(latestSite)
         val edited = latest.copy(name = "Local edits")
         rule.runOnIdle {
             assertEquals(latest, model.state.siteDraft)
             model.updateSiteDraft(edited)
         }
-        rule.onNode(load).performScrollTo().performClick()
+        rule.onNode(load).clickSiteDialog(scroll = true)
         rule.onNodeWithText(text(R.string.websites_site_reload_confirm)).assertIsDisplayed()
-        rule.onNode(hasText(text(R.string.common_cancel)) and hasClickAction()).performClick()
+        rule.onNode(hasText(text(R.string.common_cancel)) and hasClickAction()).clickSiteDialog()
         rule.runOnIdle { assertEquals(edited, model.state.siteDraft) }
-        rule.onNode(load).performScrollTo().performClick()
-        rule.onNode(load and hasAnyAncestor(hasAnyDescendant(hasText(text(R.string.websites_site_reload_confirm))))).performClick()
+        rule.onNode(load).clickSiteDialog(scroll = true)
+        rule.onNode(load and hasAnyAncestor(hasAnyDescendant(hasText(text(R.string.websites_site_reload_confirm))))).clickSiteDialog()
         rule.runOnIdle { assertEquals(latest, model.state.siteDraft); assertEquals(latest, model.state.initialSiteDraft) }
     }
 
     @Test fun siteEditorNamesTheTargetAndKeepsDraftUntilDiscard() {
-        start()
+        start("sites")
+        rule.runOnIdle { model.select("east") }
         val server = WebServer("east", "nginx", "managed", null, true, true, "test",
             "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)
         fun button(id: Int) = rule.onNode(hasText(text(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
         rule.runOnIdle { model.editSite(server) }
-        button(R.string.common_close).performClick()
+        button(R.string.common_close).clickSiteDialog()
         rule.runOnIdle { assertNull(model.state.siteDraft); model.editSite(server) }
         val draft = requireNotNull(model.state.siteDraft).copy(name = "East portal", rootPath = "/srv/www",
             bindings = listOf(SiteBindingDraft("example.org")))
         rule.runOnIdle { model.updateSiteDraft(draft) }
-        button(R.string.common_save).performClick()
+        button(R.string.common_save).clickSiteDialog()
         button(R.string.websites_site_apply).assertIsDisplayed()
         rule.onNode(hasText(draft.name) and !hasSetTextAction()).assertIsDisplayed()
-        button(R.string.common_cancel).performClick()
+        button(R.string.common_cancel).clickSiteDialog()
         rule.runOnIdle { assertEquals(draft, model.state.siteDraft) }
-        button(R.string.common_close).performClick()
-        rule.onNodeWithText(text(R.string.websites_site_discard_confirm)).assertIsDisplayed()
+        button(R.string.common_close).clickSiteDialog()
+        val warning = rule.onNodeWithText(text(R.string.websites_site_discard_confirm))
+        rule.waitUntil(5_000) { warning.isDisplayed() }
+        warning.assertIsDisplayed()
         rule.onNodeWithText(text(R.string.websites_site_discard_pending)).assertDoesNotExist()
-        button(R.string.websites_site_discard).performClick()
+        button(R.string.websites_site_discard).clickSiteDialog()
         rule.runOnIdle { assertNull(model.state.siteDraft); assertTrue(sent.isEmpty()) }
     }
 
@@ -403,13 +426,13 @@ class NginxTaskFlowTest {
         rule.mainClock.autoAdvance = false
         try {
             rule.mainClock.advanceTimeBy(1_000)
-            rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-            paused = pollClockTimes.size
-            rule.mainClock.advanceTimeBy(4_000)
-            android.os.SystemClock.sleep(2_000)
-            assertEquals(paused, pollClockTimes.size)
-            resumedAt = rule.mainClock.currentTime
-            rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            rule.activity.whileReviewHostStopped {
+                paused = pollClockTimes.size
+                rule.mainClock.advanceTimeBy(4_000)
+                android.os.SystemClock.sleep(2_000)
+                assertEquals(paused, pollClockTimes.size)
+                resumedAt = rule.mainClock.currentTime
+            }
         } finally { rule.mainClock.autoAdvance = true }
         rule.waitUntil(6_000) { pollClockTimes.size > paused }
         val interval = pollClockTimes[paused] - resumedAt

@@ -37,7 +37,7 @@ class ForegroundAlertNotifier(
 ) {
     private var observer: Job? = null
 
-    fun ownerToken(owner: SessionState.Active): String = digest(owner.serviceId + "\u001f" + owner.userName)
+    fun ownerToken(owner: SessionState.Active): String = digest(owner.serviceId + "\u001f" + owner.userId + "\u001f" + owner.workspaceId)
 
     fun start() {
         if (observer?.isActive == true) return
@@ -46,7 +46,7 @@ class ForegroundAlertNotifier(
             session.state.collectLatest { owner ->
                 val previous = previousOwner
                 if (previous != null && (owner !is SessionState.Active ||
-                    previous.serviceId != owner.serviceId || previous.userName != owner.userName)) {
+                    previous.serviceId != owner.serviceId || previous.userId != owner.userId || previous.workspaceId != owner.workspaceId)) {
                     clearForOwner(previous)
                 }
                 previousOwner = owner as? SessionState.Active
@@ -99,7 +99,7 @@ class ForegroundAlertNotifier(
 
     private fun clearForOwner(owner: SessionState.Active) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
-        val prefix = "rk-alert." + digest(owner.serviceId + "\u001f" + owner.userName) + "."
+        val prefix = "rk-alert." + digest(owner.serviceId + "\u001f" + owner.userId + "\u001f" + owner.workspaceId) + "."
         manager.activeNotifications.filter { it.tag?.startsWith(prefix) == true }
             .forEach { manager.cancel(it.tag, it.id) }
     }
@@ -141,7 +141,7 @@ class ForegroundAlertNotifier(
         notificationPrefix(owner, requireNotNull(AlertNotificationCategories.forType(alert.type))) + digest(alert.id)
 
     private fun notificationPrefix(owner: SessionState.Active, category: AlertNotificationCategory): String =
-        "rk-alert." + digest(owner.serviceId + "\u001f" + owner.userName) + "." + category.name + "."
+        "rk-alert." + digest(owner.serviceId + "\u001f" + owner.userId + "\u001f" + owner.workspaceId) + "." + category.name + "."
 
     private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray(Charsets.UTF_8)).take(16).joinToString("") { "%02x".format(it) }

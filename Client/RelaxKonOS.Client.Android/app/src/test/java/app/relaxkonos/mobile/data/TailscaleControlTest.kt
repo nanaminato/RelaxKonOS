@@ -79,7 +79,7 @@ class TailscaleControlTest {
     private val elevations = ElevationRepository(gateway,session,CredentialVault(InMemoryVaultStorage(),FakeVaultCrypto()),UsageMemoryStore(InMemoryUsageMemoryStorage()))
     private val repository = TailscaleControlRepository(gateway,session,elevations,references) { instant ?: Instant.now() }
     private suspend fun signIn(account: String = "alice", manage: Boolean = true): SessionState.Active {
-        base.onLogin = { _,_,_ -> ApiResult.Success(loginSession().let { it.copy(userName = account,server = it.server.copy(capabilities = setOf(ServerCapabilities.TAILSCALE),privilegedOperations = manage)) }) }
+        base.onLogin = { _,_,_ -> ApiResult.Success(loginSession(userName = account).let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.TAILSCALE),privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"),account,"pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
@@ -191,7 +191,7 @@ class TailscaleControlTest {
         val owner = signIn(); val plan = plan(owner)
         references.remember(owner,plan.operationId,TailscaleReferencePhase.Executing)
         assertEquals(TailscaleReferencePhase.Executing,TailscaleOperationReferences(storage).read(owner).single().phase)
-        listOf(owner.copy(serviceId = "other"),owner.copy(userName = "other"),owner.copy(workspaceId = "other")).forEach { assertTrue(references.read(it).isEmpty()) }
+        listOf(owner.copy(serviceId = "other"),owner.copy(userId = "other-id"),owner.copy(workspaceId = "other")).forEach { assertTrue(references.read(it).isEmpty()) }
         val text = storage.bytes!!.decodeToString()
         assertFalse(text.contains("acceptDns")); assertFalse(text.contains("Prepared")); assertFalse(text.contains("pw"))
     }

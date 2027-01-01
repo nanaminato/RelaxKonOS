@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory)][string]$Device,
     [Parameter(Mandatory)][ipaddress]$ServerAddress,
     [ValidatePattern('^sha256:[0-9a-f]{64}$')][string]$DeploymentImageId,
+    [ValidateSet('system','user')][string]$DeploymentMode,
     [string]$AdbPath = 'adb'
 )
 
@@ -16,6 +17,9 @@ function Invoke-DeviceAdb {
     ($output -join [Environment]::NewLine).Trim()
 }
 if ($DeploymentImageId -and $Kind -ne 'deployment') { throw 'An image is only valid for deployment review.' }
+if ([bool]$DeploymentImageId -ne [bool]$DeploymentMode) {
+    throw 'Local deployment review requires both the image and mode. Remote review takes neither.'
+}
 $remoteDeployment = $Kind -eq 'deployment' -and !$DeploymentImageId
 if ($remoteDeployment) { $startup = [Console]::ReadLine() }
 if ((Invoke-DeviceAdb @('shell','am','get-current-user')) -ne '0') {
@@ -55,6 +59,7 @@ if ($Kind -eq 'guardian') {
     $test = 'guardianRequiresSelectionAndStoppedReadback'
 } elseif ($Kind -eq 'deployment') {
     $fixture.StartInfo.ArgumentList.Add('--deployment-device-review')
+    $fixture.StartInfo.ArgumentList.Add($DeploymentMode.ToLowerInvariant())
     $fixture.StartInfo.ArgumentList.Add($DeploymentImageId)
     $test = 'localDocumentRoundTripRequiresConfirmation'
 } else {

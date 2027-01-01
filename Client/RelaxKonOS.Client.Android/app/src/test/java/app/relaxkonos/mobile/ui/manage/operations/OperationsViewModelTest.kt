@@ -61,7 +61,7 @@ class OperationsViewModelTest {
         return owner
     }
     private fun item(owner: SessionState.Active) = ObservedOperation(
-        OperationReference(owner.serviceId, owner.userName, OperationDomain.Compose, "certificate", "operation", 1, lastVerifiedAtMillis = verifiedAt),
+        OperationReference(owner.serviceId, owner.userId, owner.workspaceId, OperationDomain.Compose, "certificate", "operation", 1, lastVerifiedAtMillis = verifiedAt),
         OperationCheck.Verified, "certificate", state = operationState, cancellable = true)
     private fun otherItem(owner: SessionState.Active) = item(owner).let { it.copy(reference = it.reference.copy(operationId = "other")) }
     @Test fun `repeated read failures have distinct feedback events across relogin`() = runTest {

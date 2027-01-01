@@ -170,7 +170,7 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
     }
     suspend fun cancel(owner: SessionState.Active, id: String): ApiResult<WebServerOperation> = mutations.withLock {
         val canonical = InstallationRoutes.canonicalId(id)
-        val key = UUID.nameUUIDFromBytes("webserver-cancel:${owner.serviceId}:${owner.userName}:$canonical".toByteArray()).toString()
+        val key = UUID.nameUUIDFromBytes("webserver-cancel:${owner.serviceId}:${owner.userId}:${owner.workspaceId}:$canonical".toByteArray()).toString()
         read(owner) { url, token -> gateway.cancelWebServerOperation(url, token, canonical, key) }.let { result ->
             if (result is ApiResult.Success) {
                 if (result.value.operationId != canonical) return@withLock ApiResult.Transport(null)

@@ -162,7 +162,7 @@ class TunnelRepository(private val gateway: RelaxKonGateway, private val session
         }
     private suspend fun <T> mutate(owner: SessionState.Active, action: TunnelMutation, id: String?, profileId: String?, call: suspend () -> ApiResult<T>): ApiResult<T> = mutations.withLock {
         verify(owner); require(owner.privilegedOperations)
-        val pending = PendingTunnelMutation(owner.serviceId, owner.userName, action, id?.let(InstallationRoutes::canonicalId), profileId?.let(InstallationRoutes::canonicalId))
+        val pending = PendingTunnelMutation(owner.serviceId, owner.userId, owner.workspaceId, action, id?.let(InstallationRoutes::canonicalId), profileId?.let(InstallationRoutes::canonicalId))
         if (!journal.begin(pending)) return@withLock ApiResult.Problem(409, "tunnel.observation_pending", null)
         val result = call(); verify(owner)
         if (result is ApiResult.Success || result is ApiResult.Problem && result.status in setOf(400, 401, 403, 404, 409)) journal.complete(pending)

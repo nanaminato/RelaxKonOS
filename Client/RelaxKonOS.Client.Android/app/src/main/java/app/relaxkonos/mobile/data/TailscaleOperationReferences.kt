@@ -39,9 +39,9 @@ class FileTailscaleReferenceStorage(private val directory: File, private val nam
     }
 }
 enum class TailscaleReferencePhase { Known, Executing, Closing }
-data class TailscaleReference(val host: String, val account: String, val workspace: String, val operationId: String,
+data class TailscaleReference(val host: String, val userId: String, val workspace: String, val operationId: String,
     val phase: TailscaleReferencePhase) {
-    fun belongsTo(owner: SessionState.Active) = host == owner.serviceId && account == owner.userName && workspace == owner.workspaceId
+    fun belongsTo(owner: SessionState.Active) = host == owner.serviceId && userId == owner.userId && workspace == owner.workspaceId
 }
 /** Only identity and unresolved-submission markers persist. Facts, configurations and grants never do. */
 class TailscaleOperationReferences(private val storage: TailscaleReferenceStorage) {
@@ -58,7 +58,7 @@ class TailscaleOperationReferences(private val storage: TailscaleReferenceStorag
             val old = entries.indexOfLast { it.phase == TailscaleReferencePhase.Known }
             require(old >= 0); entries.removeAt(old)
         }
-        entries.add(0,TailscaleReference(owner.serviceId,owner.userName,owner.workspaceId,id,phase))
+        entries.add(0,TailscaleReference(owner.serviceId,owner.userId,owner.workspaceId,id,phase))
         save(entries)
     }
     /** Drop only a new submission which the reviewed endpoint explicitly refused before dispatch. */
@@ -76,20 +76,20 @@ class TailscaleOperationReferences(private val storage: TailscaleReferenceStorag
         val bytes = storage.read() ?: return emptyList()
         require(bytes.size <= 262144)
         return DataInputStream(ByteArrayInputStream(bytes)).use { input ->
-            require(input.readInt() == 0x524B5431)
+            require(input.readInt() == 0x524B6109)
             val count = input.readInt().also { require(it in 0..256) }
             List(count) { TailscaleReference(input.readUTF(),input.readUTF(),input.readUTF(),input.readUTF().also(TailscaleWire::id),
                 TailscaleReferencePhase.valueOf(input.readUTF())) }.also { entries ->
-                require(input.available() == 0 && entries.all { it.host.isNotBlank() && it.account.isNotBlank() && it.workspace.isNotBlank() })
-                require(entries.distinctBy { listOf(it.host,it.account,it.workspace,it.operationId) }.size == entries.size)
+                require(input.available() == 0 && entries.all { it.host.isNotBlank() && it.userId.isNotBlank() && it.workspace.isNotBlank() })
+                require(entries.distinctBy { listOf(it.host,it.userId,it.workspace,it.operationId) }.size == entries.size)
             }
         }
     }
     private fun save(entries: List<TailscaleReference>) {
         val buffer = ByteArrayOutputStream()
         DataOutputStream(buffer).use { output ->
-            output.writeInt(0x524B5431); output.writeInt(entries.size)
-            entries.forEach { output.writeUTF(it.host); output.writeUTF(it.account); output.writeUTF(it.workspace); output.writeUTF(it.operationId); output.writeUTF(it.phase.name) }
+            output.writeInt(0x524B6109); output.writeInt(entries.size)
+            entries.forEach { output.writeUTF(it.host); output.writeUTF(it.userId); output.writeUTF(it.workspace); output.writeUTF(it.operationId); output.writeUTF(it.phase.name) }
         }
         storage.write(buffer.toByteArray())
     }

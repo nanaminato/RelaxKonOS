@@ -16,7 +16,7 @@ class OperationDestinationsTest {
 
     private fun owner(vararg capabilities: String) = SessionState.Active("server", "https://example.test", "alice", "workspace",
         capabilities.toSet(), "linux", ExecutionEligibility(true, null, true), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
-    private fun reference(domain: OperationDomain, resource: String = "target") = OperationReference("server", "alice", domain, resource, "original-op", 0)
+    private fun reference(domain: OperationDomain, resource: String = "target") = OperationReference("server", owner().userId, owner().workspaceId, domain, resource, "original-op", 0)
 
     @Test fun `first batch installation links exist only for delivered forms and current capability`() {
         val owner = owner(ServerCapabilities.WEB_SERVER, ServerCapabilities.TUNNELS, ServerCapabilities.PROXY, ServerCapabilities.DOCKER)
@@ -31,7 +31,7 @@ class OperationDestinationsTest {
     @Test fun `SMB installation links only to delivered form with file services capability`() {
         assertEquals(OperationTarget(OperationDestination.Smb), OperationDestinations.installation(owner(ServerCapabilities.FILE_SERVICES), "Smb"))
         assertNull(OperationDestinations.installation(owner(), "Smb"))
-        val other = reference(OperationDomain.Installation, "Smb").copy(account = "bob")
+        val other = reference(OperationDomain.Installation, "Smb").copy(userId = "bob")
         assertNull(OperationDestinations.operation(owner(ServerCapabilities.FILE_SERVICES), other))
     }
 

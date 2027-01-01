@@ -16,7 +16,29 @@ class OperationIndexTest {
     private fun owner(service: String, account: String) = SessionState.Active(
         service, "http://127.0.0.1:20000", account, "workspace", emptySet(), "linux",
         ExecutionEligibility(true, null, true),
-     userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111")
+        userId = java.util.UUID.nameUUIDFromBytes(account.toByteArray()).toString(), workspaceId = "11111111-1111-1111-1111-111111111111")
+
+    @Test
+    fun sameNameAndWorkspaceChangesCannotAdoptHiddenOrVerifiedOperations() {
+        val storage = MemoryStorage()
+        val index = OperationIndex(storage)
+        val original = owner("host", "alice")
+        val domain = OperationDomain.Deployment
+        index.record(original, domain, "resource", "op")
+        val item = index.forOwner(original).single()
+        for (peer in listOf(original.copy(workspaceId = "peer"), original.copy(userId = "other"))) {
+            assertTrue(index.forOwner(peer).isEmpty())
+            assertEquals(null, index.resourceFor(peer, domain, "op"))
+            index.hide(peer, item)
+            index.markVerified(peer, domain, "op", 100)
+            assertEquals(item, index.forOwner(original).single())
+            index.record(peer, domain, "other", "op")
+            index.hide(peer, index.forOwner(peer).single())
+            index.reveal(original, domain, "op")
+            assertTrue(index.isHidden(peer, domain, "op"))
+        }
+        assertEquals(item, OperationIndex(storage).forOwner(original.copy(userName = "renamed")).single())
+    }
 
     @Test
     fun `references survive restart and remain isolated by server and account`() {

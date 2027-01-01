@@ -20,7 +20,7 @@ class ProxyRepositoryTest {
     private val repository = ProxyRepository(gateway, session, index, journal)
     private val id = "11111111-1111-1111-1111-111111111111"
     private suspend fun signIn(account: String = "alice", manage: Boolean = true, controller: Boolean = true): SessionState.Active {
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account, controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.PROXY), privilegedOperations = manage)) }) }
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(userName = account).let { it.copy( controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.PROXY), privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
