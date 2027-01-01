@@ -42,7 +42,7 @@ public static partial class AppSettingsEndpoints
 
             context.Response.Headers.ETag = ToETag(found.Revision);
             return Results.Ok(ToDto(found));
-        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Application settings");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy).WithTags("Application settings");
 
         app.MapPut(AppSettingsApiRoutes.Document, (
             string appId, string scope, string key, PutAppSettingsRequest request, HttpContext context,
@@ -69,7 +69,7 @@ public static partial class AppSettingsEndpoints
                 if (RegistrySettingsReader.Read(registry, owner.UserId, RegistryScope.Workspace, owner.ScopeId,
                         WorkspaceConfigurationRegistry.ExplorerPath) is null)
                     return Results.Problem(statusCode: 409, title: "settings.invalid_document");
-                var savedEntry = registry.CompareExchange(new RegistryEntry
+                var savedEntry = registry.CompareExchange(SettingsAccess.From(context).RequireControl, new RegistryEntry
                 {
                     UserId = owner.UserId, Scope = RegistryScope.Workspace, ScopeId = owner.ScopeId,
                     Path = WorkspaceConfigurationRegistry.ExplorerPath, Name = "(Default)", ValueType = RegistryValueType.Json,
@@ -79,7 +79,7 @@ public static partial class AppSettingsEndpoints
                 context.Response.Headers.ETag = ToETag(savedEntry.Revision);
                 return Results.Ok(new AppSettingsDocumentDto(resolvedScope, key, request.Value, request.SchemaVersion, savedEntry.Revision, savedEntry.DesiredUpdatedAt));
             }
-            var result = settings.Upsert(new AppSetting
+            var result = settings.Upsert(SettingsAccess.From(context).RequireControl, new AppSetting
             {
                 UserId = owner.UserId,
                 Scope = resolvedScope,
@@ -95,9 +95,9 @@ public static partial class AppSettingsEndpoints
             var saved = result.Setting!;
             context.Response.Headers.ETag = ToETag(saved.Revision);
             return Results.Ok(ToDto(saved));
-        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
 
-        app.MapDelete(AppSettingsApiRoutes.Application, (string appId, ClaimsPrincipal principal, IAppSettingsRepository settings, IRegistryRepository registry, IWorkspaceRepository workspaces) =>
+        app.MapDelete(AppSettingsApiRoutes.Application, (string appId, HttpContext context, ClaimsPrincipal principal, IAppSettingsRepository settings, IRegistryRepository registry, IWorkspaceRepository workspaces) =>
         {
             if (!AppIdPattern().IsMatch(appId))
                 return Results.BadRequest(new { message = "Invalid application id." });
@@ -106,12 +106,12 @@ public static partial class AppSettingsEndpoints
             if (!Guid.TryParse(subject, out var userId))
                 return Results.Unauthorized();
 
-            var deleted = settings.DeleteForApp(userId, appId);
+            var deleted = settings.DeleteForApp(SettingsAccess.From(context).RequireControl, userId, appId);
             if (appId == "relaxkonos.explorer")
                 foreach (var entry in registry.List(userId, RegistryScope.Workspace).Where(entry => entry.Path == WorkspaceConfigurationRegistry.ExplorerPath))
-                    if (registry.Delete(userId, entry.Scope, entry.ScopeId, entry.Path, entry.Name)) deleted++;
+                    if (registry.Delete(SettingsAccess.From(context).RequireControl, userId, entry.Scope, entry.ScopeId, entry.Path, entry.Name)) deleted++;
             return Results.Ok(new { deleted });
-        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Application settings");
 
         return app;
     }

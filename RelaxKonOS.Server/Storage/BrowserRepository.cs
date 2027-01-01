@@ -9,10 +9,10 @@ public interface IBrowserRepository
 {
     // ── bookmarks ──
     IReadOnlyList<Bookmark> ListBookmarks(Guid userId, int offset, int limit, string? url = null);
-    Bookmark UpsertBookmark(Guid userId, string title, string url);
+    Bookmark UpsertBookmark(Action requireControl, Guid userId, string title, string url);
     IReadOnlyList<Bookmark> SnapshotBookmarks(Guid userId);
     int? MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries, Func<bool> mayCommit);
-    bool DeleteBookmark(Guid userId, Guid bookmarkId);
+    bool DeleteBookmark(Action requireControl, Guid userId, Guid bookmarkId);
     internal BrowserInventory InspectBookmarks(Guid userId);
     internal bool RemoveBookmarks(Guid userId, Guid workspaceId, BookmarkRemovalReceipt receipt,
         Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit);
@@ -20,8 +20,8 @@ public interface IBrowserRepository
 
     // ── history ──
     IReadOnlyList<HistoryEntry> ListHistory(Guid userId, int offset, int limit);
-    HistoryEntry UpsertHistory(Guid userId, string title, string url);
-    bool DeleteHistory(Guid userId, Guid entryId);
+    HistoryEntry UpsertHistory(Action requireControl, Guid userId, string title, string url);
+    bool DeleteHistory(Action requireControl, Guid userId, Guid entryId);
     internal BrowserInventory InspectHistory(Guid userId);
     internal bool RemoveHistory(Guid userId, Guid workspaceId, HistoryRemovalReceipt receipt,
         Func<BrowserInventory, Func<int>, bool> execute, Func<bool> canCommit);
@@ -68,40 +68,47 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
             var pending = entries.DistinctBy(item => NormalizeUrl(item.Url))
                 .Where(item => !_bookmarks.ContainsKey((userId, NormalizeUrl(item.Url)))).ToArray();
             if (!mayCommit()) return null;
-            foreach (var item in pending) UpsertBookmark(userId, item.Title, item.Url);
+            foreach (var item in pending) UpsertBookmarkLocked(userId, item.Title, item.Url);
             return pending.Length;
         }
     }
 
-    public Bookmark UpsertBookmark(Guid userId, string title, string url)
+    public Bookmark UpsertBookmark(Action requireControl, Guid userId, string title, string url)
     {
         lock (_gate)
         {
-            (Guid userId, string url) key = (userId, NormalizeUrl(url));
-            if (_bookmarks.TryGetValue(key, out var existing))
-            {
-                // 同 URL：更新 Title（不重置 CreatedAt）
-                existing.Title = string.IsNullOrWhiteSpace(title) ? existing.Title : title.Trim();
-                return Copy(existing);
-            }
-            var bm = new Bookmark
-            {
-                Id = Guid.NewGuid(),
-                UserId = userId,
-                Title = DeriveTitle(title, url),
-                Url = key.url,
-                CreatedAt = DateTimeOffset.UtcNow,
-            };
-            _bookmarks[key] = bm;
-            _bookmarkById[bm.Id] = bm;
-            return Copy(bm);
+            requireControl();
+            return UpsertBookmarkLocked(userId, title, url);
         }
     }
 
-    public bool DeleteBookmark(Guid userId, Guid bookmarkId)
+    private Bookmark UpsertBookmarkLocked(Guid userId, string title, string url)
+    {
+        (Guid userId, string url) key = (userId, NormalizeUrl(url));
+        if (_bookmarks.TryGetValue(key, out var existing))
+        {
+            // 同 URL：更新 Title（不重置 CreatedAt）
+            existing.Title = string.IsNullOrWhiteSpace(title) ? existing.Title : title.Trim();
+            return Copy(existing);
+        }
+        var bm = new Bookmark
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Title = DeriveTitle(title, url),
+            Url = key.url,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+        _bookmarks[key] = bm;
+        _bookmarkById[bm.Id] = bm;
+        return Copy(bm);
+    }
+
+    public bool DeleteBookmark(Action requireControl, Guid userId, Guid bookmarkId)
     {
         lock (_gate)
         {
+            requireControl();
             if (!_bookmarkById.TryGetValue(bookmarkId, out var bm) || bm.UserId != userId) return false;
             _bookmarkById.Remove(bookmarkId);
             _bookmarks.Remove((userId, bm.Url), out _);
@@ -162,10 +169,11 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
         }
     }
 
-    public HistoryEntry UpsertHistory(Guid userId, string title, string url)
+    public HistoryEntry UpsertHistory(Action requireControl, Guid userId, string title, string url)
     {
         lock (_gate)
         {
+            requireControl();
             (Guid userId, string url) key = (userId, NormalizeUrl(url));
             var now = DateTimeOffset.UtcNow;
             if (_history.TryGetValue(key, out var existing))
@@ -191,10 +199,11 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
         }
     }
 
-    public bool DeleteHistory(Guid userId, Guid entryId)
+    public bool DeleteHistory(Action requireControl, Guid userId, Guid entryId)
     {
         lock (_gate)
         {
+            requireControl();
             if (!_historyById.TryGetValue(entryId, out var h) || h.UserId != userId) return false;
             _historyById.Remove(entryId);
             _history.Remove((userId, h.Url), out _);

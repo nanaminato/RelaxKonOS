@@ -1,0 +1,205 @@
+1055 | 2027-01-01 UTC+08 | Windows x64 | isolated test data
+Initial expanded HTTP fixture failed at $.linkOpenTarget (default JSON options). Repeated with RelaxKonOsJsonOptions.Default.
+Commands (PowerShell, repository root)
+$p='Tests/Server/RelaxKonOS.Server.Tests';
+dotnet build $p --no-restore -v quiet *> artifacts/browser-1055-build.log;
+if($LASTEXITCODE){rg -m6 'error (CS|MSB)' artifacts/browser-1055-build.log;
+exit 1};
+$peer=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path;
+& $peer --browser-capability-only *> artifacts/browser-1055-capability.log;
+Write-Output "capability $LASTEXITCODE";
+& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" --browser-desktop-sync $peer *> artifacts/browser-1055-joint.log;
+Write-Output "sync $LASTEXITCODE";
+Get-Content artifacts/browser-1055-joint.log -Tail 5;
+dotnet "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll" --optimization-only *> artifacts/browser-1055-server.log;
+Write-Output "server $LASTEXITCODE";
+foreach($t in @('p5-uninstall-only','quiet-settings-only','registry-access-only','settings-only')){& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" "--$t" *> "artifacts/browser-1055-$t.log";
+Write-Output "$t $LASTEXITCODE"}
+& Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1 -Bin Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0 *> artifacts/browser-1055-handoff.log
+$p='Tests/Client/RelaxKonOS.WindowPreviews.Tests'
+dotnet build $p -c Release --no-restore -v quiet *> artifacts/browser-1055-ui-build.log
+foreach($theme in 'light','dark'){python Tests/Client/verify-browser-native.py "$p/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe" --shells $theme *> "artifacts/browser-1055-$theme.log"}
+
+SHA256
+5272c1c3bae69961228ef4d9cd2f9914906b387ac88113587b9eeb39510f7088  RelaxKonOS.Server/Endpoints/BrowserEndpoints.cs
+f7699f5a50c489e72b7b3b379a2101a46f9c9134f352a13c24b4c8dd7bec1ee8  RelaxKonOS.Server/Storage/BrowserRepository.cs
+cfb9ab5174c70465d1553193588e24d455cfd9130d2e9c3dd814ea9cdaf67638  RelaxKonOS.Server/Storage/Sqlite/SqliteBrowserRepository.cs
+4688713d4cb7237818e4328cf84ad0e865a98e19af0c8ece36befdd55b512efc  RelaxKonOS.Server/Storage/RegistryRepository.cs
+4be3311524ee1a707a3fb3b33b7f43be5c866b76cde540954a2fa037423037eb  RelaxKonOS.Server/Storage/Sqlite/SqliteRegistryRepository.cs
+a122f13505de45385808cdf50306a9e1d27a5c4490343ca56da70cca25694007  RelaxKonOS.Server/Registry/CachedSqliteRegistryRepository.cs
+13068460691f5e17073677210b591b82459ab3cf6e48ac4e7b2afe09663c5cce  RelaxKonOS.Server/Registry/WorkspaceConfigurationRegistry.cs
+5db35e815959977d84194e3426d04df07040306a22798c912e3b93bf130b445b  Tests/Server/RelaxKonOS.Server.Tests/BrowserDesktopSyncChecks.cs
+a9d6e5107e176e563eb243d30ef3c20a6c4faaef5f985f36a118c99f9e991a7a  Tests/Server/RelaxKonOS.Server.Tests/OptimizationChecks.cs
+851845f9269ad080db337d1508c1b81347b15d0cd55d69f41f45c13619d672f3  Tests/Server/RelaxKonOS.Server.Tests/QuietSettingsVerification.cs
+920bb18079e4dc45d7568a130f4dcc8fcf87c27b7db212dda67ffadc46dc6eb8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+394893d4660f56239716435fe749542143ca665c024945f96fa02cdc4f7b7aaa  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+f2f0d6cac7b9e90088dfbe80d44ffc90c2417c719f0d8a274068b2b3c6041a5c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+48930a089cce64adea340e1734e6cd018c94a74ba859c1c62c99d67a77d2c75a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+f3e2dd01513cc8198a7b0506debd86e61214d6a2a2beadbb78ac8ba6224abb1d  Tests/Deployment/WindowsPersonalBrowserHandoffChecks.ps1
+43850152b6f3ffeef8d5ee18f2d4b37672235605edfa12d51d95608d4d84ca1c  Tests/Client/verify-browser-native.py
+
+5fb9de348ed9f06c7ac4fee4cb6a01a6d8fb31e908a96d12cbd288490614613f  artifacts/browser-1055-build.log
+    7 个警告
+    0 个错误
+
+已用时间 00:00:06.66
+
+0a45311f44181cc1a8f05b564fd1f54209aecca76b2a9e27065a6f7240dc8e25  artifacts/browser-1055-capability.log
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/browser-1055-joint.log
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+4fdf62d42c9242bf248f49c2e1c376b156cda9a5c75bded9523398f4d85ad893  artifacts/browser-1055-server.log
+PASS InMemoryBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS InMemoryBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS browser reads and writes refused changes to session, workspace, device, application or user during authorization.
+PASS browser preferences reject foreign workspace and revoked writer without changing history consent.
+PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/browser-1055-p5-uninstall-only.log
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+
+ce65c47014abb4c0d9dd84c0b2fae33e9d1e43934d5975866e1a00b4f9e51b5f  artifacts/browser-1055-quiet-settings-only.log
+PASS revoked browser preference did not enter the pending registry or notify readers.
+
+049219e9e0b65d5cba41e07b1018c6dd9dff72f86413431d2680ee7b681bab48  artifacts/browser-1055-registry-access-only.log
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+ebe692dd5fd8549bc7d27182e7fc6287b4438e68789d24649aa90d309c3f36b8  artifacts/browser-1055-settings-only.log
+Settings verification passed: stale writes, parallel writers, tenant isolation, corrupt data, SQLite restart.
+
+770848bad31e718e44b134a1be9a796de420c7d292c18f4a837aa78cee22d5b9  artifacts/browser-1055-handoff.log
+PASS WindowsUser retain pwsh stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete pwsh stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser rejected changed executable and nonzero exit, kept runtime and blocked platform removal
+PASS WindowsUser retain Windows PowerShell stop signal, shutdown seal, two SQLite removals, 6 checkpoints and replay refusal
+PASS WindowsUser delete Windows PowerShell stop signal, shutdown seal, two SQLite removals, 7 checkpoints and replay refusal
+PASS WindowsUser scope refusal before data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser scope refusal after data approval, six completed steps, correct recovery flag and replay refused
+PASS WindowsUser pwsh shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser Windows PowerShell shutdown seal, bookmarks, history, two ordered backup removals, sibling bytes intact, replay refused
+PASS WindowsUser pwsh locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+PASS WindowsUser Windows PowerShell locked final backup blocked program removal, six checkpoints, replacement retained, original recovered without key, both receipts stable and replay refused
+
+a73e39946c135005f8976767a2aa9f007b41ebd3694d757e50451947258a13e0  artifacts/browser-1055-ui-build.log
+    142 个警告
+    0 个错误
+
+已用时间 00:01:42.23
+
+a818714821367b10118e59385750e102d5022aa96d714fd60172e90eeb241141  artifacts/browser-1055-light.log
+Screens: 1, render scale: 1
+PASS Light relaxkonos.windows-like page
+PASS Light relaxkonos.windows-like connection info
+PASS Light relaxkonos.windows-like connection info dismissed
+PASS Light relaxkonos.windows-like before preview
+PASS Light relaxkonos.windows-like taskbar preview
+PASS Light relaxkonos.windows-like taskbar preview dismissed
+PASS Light relaxkonos.windows-like launcher
+PASS Light relaxkonos.windows-like launcher dismissed
+PASS Light relaxkonos.windows-like overview
+PASS Light relaxkonos.windows-like overview dismissed
+PASS Light relaxkonos.windows-like full screen
+PASS Light relaxkonos.windows-like regular window over full screen
+PASS Light relaxkonos.windows-like full screen reactivated
+PASS Light relaxkonos.windows-like regular size restored
+PASS Light relaxkonos.macos-like page
+PASS Light relaxkonos.macos-like connection info
+PASS Light relaxkonos.macos-like connection info dismissed
+PASS Light relaxkonos.macos-like launcher
+PASS Light relaxkonos.macos-like launcher dismissed
+PASS Light relaxkonos.macos-like overview
+PASS Light relaxkonos.macos-like overview dismissed
+PASS Light relaxkonos.macos-like full screen
+PASS Light relaxkonos.macos-like regular window over full screen
+PASS Light relaxkonos.macos-like full screen reactivated
+PASS Light relaxkonos.macos-like regular size restored
+PASS Light relaxkonos.ubuntu-like page
+PASS Light relaxkonos.ubuntu-like connection info
+PASS Light relaxkonos.ubuntu-like connection info dismissed
+PASS Light relaxkonos.ubuntu-like launcher
+PASS Light relaxkonos.ubuntu-like launcher dismissed
+PASS Light relaxkonos.ubuntu-like overview
+PASS Light relaxkonos.ubuntu-like overview dismissed
+PASS Light relaxkonos.ubuntu-like full screen
+PASS Light relaxkonos.ubuntu-like regular window over full screen
+PASS Light relaxkonos.ubuntu-like full screen reactivated
+PASS Light relaxkonos.ubuntu-like regular size restored
+PASS Light com.example.windows11-desktop page
+PASS Light com.example.windows11-desktop connection info
+PASS Light com.example.windows11-desktop connection info dismissed
+PASS Light com.example.windows11-desktop launcher
+PASS Light com.example.windows11-desktop launcher dismissed
+PASS Light com.example.windows11-desktop before quick settings
+PASS Light com.example.windows11-desktop quick settings
+PASS Light com.example.windows11-desktop quick settings dismissed
+PASS Light com.example.windows11-desktop overview
+PASS Light com.example.windows11-desktop overview dismissed
+PASS Light com.example.windows11-desktop full screen
+PASS Light com.example.windows11-desktop regular window over full screen
+PASS Light com.example.windows11-desktop full screen reactivated
+PASS Light com.example.windows11-desktop regular size restored
+
+08b9857ff7dfce5d10e6d29d9535e83df6098f1dd25ddb5ac44bab9379adea60  artifacts/browser-1055-dark.log
+Screens: 1, render scale: 1
+PASS Dark relaxkonos.windows-like page
+PASS Dark relaxkonos.windows-like connection info
+PASS Dark relaxkonos.windows-like connection info dismissed
+PASS Dark relaxkonos.windows-like before preview
+PASS Dark relaxkonos.windows-like taskbar preview
+PASS Dark relaxkonos.windows-like taskbar preview dismissed
+PASS Dark relaxkonos.windows-like launcher
+PASS Dark relaxkonos.windows-like launcher dismissed
+PASS Dark relaxkonos.windows-like overview
+PASS Dark relaxkonos.windows-like overview dismissed
+PASS Dark relaxkonos.windows-like full screen
+PASS Dark relaxkonos.windows-like regular window over full screen
+PASS Dark relaxkonos.windows-like full screen reactivated
+PASS Dark relaxkonos.windows-like regular size restored
+PASS Dark relaxkonos.macos-like page
+PASS Dark relaxkonos.macos-like connection info
+PASS Dark relaxkonos.macos-like connection info dismissed
+PASS Dark relaxkonos.macos-like launcher
+PASS Dark relaxkonos.macos-like launcher dismissed
+PASS Dark relaxkonos.macos-like overview
+PASS Dark relaxkonos.macos-like overview dismissed
+PASS Dark relaxkonos.macos-like full screen
+PASS Dark relaxkonos.macos-like regular window over full screen
+PASS Dark relaxkonos.macos-like full screen reactivated
+PASS Dark relaxkonos.macos-like regular size restored
+PASS Dark relaxkonos.ubuntu-like page
+PASS Dark relaxkonos.ubuntu-like connection info
+PASS Dark relaxkonos.ubuntu-like connection info dismissed
+PASS Dark relaxkonos.ubuntu-like launcher
+PASS Dark relaxkonos.ubuntu-like launcher dismissed
+PASS Dark relaxkonos.ubuntu-like overview
+PASS Dark relaxkonos.ubuntu-like overview dismissed
+PASS Dark relaxkonos.ubuntu-like full screen
+PASS Dark relaxkonos.ubuntu-like regular window over full screen
+PASS Dark relaxkonos.ubuntu-like full screen reactivated
+PASS Dark relaxkonos.ubuntu-like regular size restored
+PASS Dark com.example.windows11-desktop page
+PASS Dark com.example.windows11-desktop connection info
+PASS Dark com.example.windows11-desktop connection info dismissed
+PASS Dark com.example.windows11-desktop launcher
+PASS Dark com.example.windows11-desktop launcher dismissed
+PASS Dark com.example.windows11-desktop before quick settings
+PASS Dark com.example.windows11-desktop quick settings
+PASS Dark com.example.windows11-desktop quick settings dismissed
+PASS Dark com.example.windows11-desktop overview
+PASS Dark com.example.windows11-desktop overview dismissed
+PASS Dark com.example.windows11-desktop full screen
+PASS Dark com.example.windows11-desktop regular window over full screen
+PASS Dark com.example.windows11-desktop full screen reactivated
+PASS Dark com.example.windows11-desktop regular size restored

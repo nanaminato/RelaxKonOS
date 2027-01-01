@@ -1,0 +1,194 @@
+1058 | Windows x64 | 2027-01-02 UTC+08 | isolated HTTP, test identity and temporary data
+Uses local Registry 1.0.2 archive and SHA256 from 1057. The packaged test exercises user registry, not an actual host admin grant.
+Commands in PowerShell from repository root
+$p='Tests/Server/RelaxKonOS.Server.Tests';
+dotnet build $p --no-restore -v quiet *> artifacts/settings-1058-build.log;
+if($LASTEXITCODE){rg -m15 'error (CS|MSB)' artifacts/settings-1058-build.log;
+exit 1};
+ & "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" --quiet-settings-only *> artifacts/settings-1058-initial.log;
+Write-Output "initial $LASTEXITCODE";
+$runner=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path;
+$archive=(Resolve-Path artifacts/settings-1057/relaxkonos.registry.roapp).Path;
+& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --registry-access-only $runner $archive *> artifacts/settings-1058-package.log;
+Write-Output "package $LASTEXITCODE";
+Get-Content artifacts/settings-1058-package.log -Tail 4;
+$peer=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path;
+& $peer --browser-capability-only *> artifacts/settings-1058-capability.log;
+Write-Output "capability $LASTEXITCODE";
+& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" --browser-desktop-sync $peer *> artifacts/settings-1058-joint.log;
+Write-Output "sync $LASTEXITCODE";
+Get-Content artifacts/settings-1058-joint.log -Tail 5;
+dotnet "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll" --optimization-only *> artifacts/settings-1058-server.log;
+Write-Output "server $LASTEXITCODE";
+foreach($t in @('session-valid-only','registry-access-only','quiet-settings-only','p5-uninstall-only','settings-only')){& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" "--$t" *> "artifacts/settings-1058-$t.log";
+Write-Output "$t $LASTEXITCODE"}
+
+SHA256
+e38831e05c88ea1e5844190bd2562ab026e96ba3b7d2f6500772b41e41f8f4b2  RelaxKonOS.Server/Endpoints/SettingsAccess.cs
+94add6795feebc019e7794cefef57339c6aa551f2b8a7a00b31129dcc9a8e8a0  RelaxKonOS.Server/Endpoints/ServerRuntimeEndpoints.cs
+7ce2af1cc56a9bb8c60db64ba14454106cac110d916145b02348114106beceb2  RelaxKonOS.Server/Endpoints/RegistryEndpoints.cs
+4975af59f49769a5d1e86b9531d36476afa80ae8b406c9cdbdd1a492d5ca3f4b  RelaxKonOS.Server/Settings/ServerRuntimeSettingsStore.cs
+79e88ce4e8c35345b64fc376e3c4924690a8e08321e3ac5b5979f1215d4b0106  RelaxKonOS.Server/Startup/ServerPipeline.cs
+7a3606a2e9861852affec51684601f6f73f0e86659d372f63f0fc449e7a4760e  RelaxKonOS.Server/Startup/AuthenticationServiceRegistration.cs
+3121402194d55ccf1e91e0660053df7c1c1c9037774f0877fbe428e59916c262  RelaxKonOS.Server/Identity/SessionValidityService.cs
+e29ad3b795cf8c0a6a28f2eae4046dc8713bb65a461d4383779f95d7afed5d0a  Tests/Server/RelaxKonOS.Server.Tests/QuietSettingsVerification.cs
+4cdaeaac42e7950dbf4597aca2776996ef97fb7e9276e2c6f4e3e8a5e079cac4  Tests/Server/RelaxKonOS.Server.Tests/SessionValidChecks.cs
+2d394ec2cabcc61faecd212c00def24e0a44586fbc1721f3229c6df484ac25df  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+aa6c4ee846108a8c2a6e58f2b52fb7cb3968d29b4385f9f06cf94bc0d58f33fc  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+f2f0d6cac7b9e90088dfbe80d44ffc90c2417c719f0d8a274068b2b3c6041a5c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+48930a089cce64adea340e1734e6cd018c94a74ba859c1c62c99d67a77d2c75a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+7757edaff0703975e71133130ea3bb439287b2d6abcec6fb7a32fc7a9c59193c  artifacts/settings-1057/relaxkonos.registry.roapp
+
+d23f00560f9b4a3ce7a15ca956630a5f5138c0f510ec91436ddb1405bb82d321  artifacts/settings-1058-build.log  exit=0  2027-01-02T00:03:06
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.26
+
+a6582aca399da0369ae1ace691f2f2a52cebfa4ab764748dea7fa0be9317305a  artifacts/settings-1058-initial.log  exit=0  2027-01-02T00:03:10
+PASS revoked browser preference did not enter the pending registry or notify readers.
+PASS server runtime elevated observer read only, late read denied, flushed candidate discarded on grant loss or session replacement.
+PASS: Workspace environment HTTP ownership, no-store, typed snapshots, required revisions and conflict problems.
+PASS workspace late read and preference write denied, revoked wallpaper removed without advancing revision.
+PASS terminal settings denied at commit and retained revision zero.
+PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.
+PASS window layouts denied at commit and retained revision zero.
+PASS: Window layout default, required revision, normalization and competing writers.
+PASS: Wallpaper CAS, injected SQLite failure, restart, rapid reversal and cleanup retry.
+Settings notifications passed: two connections, cross-user subscription denial, reconnect snapshot invalidation, value-free payload.
+Settings HTTP verification passed: built-in layout switches followed by color/wallpaper saves, exact validation fields, structured 400/428/409, correlated failure logs at zero sampling, full palette import/save, cross-user denial, registry bypass rejection, built-in wallpapers without image blobs.
+PASS: quiet event-driven persistence, burst batching, shutdown flush, instance-owned audited runtime settings and protected API.
+
+3fb6957f66e18e5f016df2f68495f57346e230cab758a62cd86733056e7afb15  artifacts/settings-1058-package.log  exit=0  2027-01-02T00:03:20
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS Registry desktop baseline 12h verified after first SQLite reopen.
+The installed Registry read the saved time format and restored its default over loopback HTTP.
+relaxkonos.registry: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS: the packaged Registry's default-value write survived reopening SQLite.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+72fb8509b8bdece53bdb5c614dd5909c7d91edfaecba6bb18b99703e4fb8d7ec  artifacts/settings-1058-session-valid-only.log  exit=0  2027-01-02T00:03:37
+PASS sessionValid: enabled by default
+PASS sessionValid: no grant before administrator verification
+PASS sessionValid: verified token authorizes another capability and resource
+PASS sessionValid: verified token also authorizes the file grant layer
+PASS sessionValid: new and refreshed tokens do not inherit verification
+PASS sessionValid: subject cannot borrow another token grant
+PASS sessionValid: grant is bound to the authenticated session
+PASS sessionValid: security version changes cannot reuse verification
+PASS sessionValid: expired tokens cannot reuse verification
+PASS sessionValid: missing token expiry cannot obtain session authority
+PASS sessionValid: unknown capabilities remain denied
+PASS sessionValid: disabling takes effect immediately
+PASS sessionValid: disabled mode retains the original short scoped grant
+PASS sessionValid: verification while disabled stays capability scoped
+PASS sessionValid: reenabling does not resurrect remembered authority
+PASS sessionValid: fresh verification works after reenabling
+PASS sessionValid: server restart does not retain verified tokens
+PASS sessionValid: logout revocation clears broad and scoped grants
+PASS sessionValid: unrecognized authentication cannot promote a grant
+PASS sessionValid: switch survives restart
+PASS sessionValid: setting requires a boolean
+PASS sessionValid: workspace control alone cannot suppress a critical incident
+PASS sessionValid: current device holds a live grant
+PASS sessionValid: Only active event readers may subscribe.
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: live workspace can subscribe to guardian logs
+PASS sessionValid: Guardian deduplication retains no plaintext and preserves entry boundaries
+PASS sessionValid: handed-over device can still observe but cannot control
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: takeover preserves existing log observation
+PASS sessionValid: same device must match the granted session
+PASS sessionValid: expired workspace controller lease
+PASS sessionValid: persisted live session can reuse verification
+PASS sessionValid: two distinct logins can observe the same Guardian workload
+PASS sessionValid: independent observer can subscribe
+PASS sessionValid: another device can subscribe
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: expired sessions lose observation access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: expired alert subscription rejected
+PASS sessionValid: revocation during a Guardian read only removes the expired login
+PASS sessionValid: expired login cannot trigger an initial or idle Guardian read
+PASS sessionValid: revoked log viewers cannot receive changed snapshots or resubscribe
+PASS sessionValid: persisted session revocation blocks remembered and scoped authorization
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: alert recipients match current workspace access
+PASS sessionValid: Restored login requires explicit resubscription.
+PASS sessionValid: reactivation cannot restore an expired subscription
+PASS sessionValid: reactivating a session does not resurrect rejected token memory
+PASS sessionValid: alert recipients match current workspace access
+PASS alert delivery checks live workspace, observer role, takeover, cancellation, disconnect, logout, no resurrection and security version.
+PASS sessionValid: security-version revocation is rechecked against current user state
+PASS critical suppression grant binds the reviewed alert, version, expiry and UTF-8 reason.
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+0a45311f44181cc1a8f05b564fd1f54209aecca76b2a9e27065a6f7240dc8e25  artifacts/settings-1058-capability.log  exit=0  2027-01-02T00:03:21
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/settings-1058-joint.log  exit=0  2027-01-02T00:03:24
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+5e0f9b8ced563645a7d401f75367362fc98f633b0e9d3c2f9c77532abc6671a3  artifacts/settings-1058-server.log  exit=0  2027-01-02T00:03:36
+PASS InMemoryBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS InMemoryBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS browser reads and writes refused changes to session, workspace, device, application or user during authorization.
+PASS browser preferences reject foreign workspace and revoked writer without changing history consent.
+PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/settings-1058-p5-uninstall-only.log  exit=0  2027-01-02T00:03:50
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+
+a6582aca399da0369ae1ace691f2f2a52cebfa4ab764748dea7fa0be9317305a  artifacts/settings-1058-quiet-settings-only.log  exit=0  2027-01-02T00:03:42
+PASS revoked browser preference did not enter the pending registry or notify readers.
+PASS server runtime elevated observer read only, late read denied, flushed candidate discarded on grant loss or session replacement.
+PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.
+
+587eee58b35991bb8eed6abda7a4aaae47f9cd35805c4b15d38293f57ad17741  artifacts/settings-1058-registry-access-only.log  exit=0  2027-01-02T00:03:39
+Registry sqlite=False cold=0 workspace=0/0 device=0/0
+PASS InMemoryRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS InMemoryRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+d8b35b719e61a9959dc4f8f5b483bc72bd7557efafd92b2ff575042607c7588f  artifacts/settings-1058-settings-only.log  exit=0  2027-01-02T00:03:53
+PASS encrypted environment rollback after SQL write and reopen.
+PASS: Workspace environment durable encrypted storage, empty/delete semantics, version conflicts, independent writers, identity isolation and corrupt-data preservation.
+PASS: Workspace terminal latest snapshot, existing-session preservation, closed Helper request shape and administrator isolation.
+PASS: Terminal backend document migration, registry round trip and registry choices.
+PASS: Native Windows ConPTY child observes Workspace value and excludes Server-only process environment. No host settings changed.
+PASS: Workspace environment HTTP ownership, no-store, typed snapshots, required revisions and conflict problems.
+PASS workspace late read and preference write denied, revoked wallpaper removed without advancing revision.
+PASS terminal settings denied at commit and retained revision zero.
+PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.
+PASS window layouts denied at commit and retained revision zero.
+PASS: Window layout default, required revision, normalization and competing writers.
+PASS: Wallpaper CAS, injected SQLite failure, restart, rapid reversal and cleanup retry.
+Settings notifications passed: two connections, cross-user subscription denial, reconnect snapshot invalidation, value-free payload.
+Settings HTTP verification passed: built-in layout switches followed by color/wallpaper saves, exact validation fields, structured 400/428/409, correlated failure logs at zero sampling, full palette import/save, cross-user denial, registry bypass rejection, built-in wallpapers without image blobs.
+Settings verification passed: stale writes, parallel writers, tenant isolation, corrupt data, SQLite restart.

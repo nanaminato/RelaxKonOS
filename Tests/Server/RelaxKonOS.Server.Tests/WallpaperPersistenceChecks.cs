@@ -31,7 +31,7 @@ internal static class WallpaperPersistenceChecks
         WorkspacePreferencesDto Select(string? id)
         {
             var key = id is null ? WorkspacePreferencesDto.DefaultWallpaperKey : WorkspacePreferencesDto.CustomWallpaperPrefix + id;
-            return service.Save(workspace, service.Read(workspace) with { WallpaperKey = key }, "test")
+            return service.Save(static () => { }, workspace, service.Read(workspace) with { WallpaperKey = key }, "test")
                 ?? throw new InvalidOperationException("Wallpaper selection unexpectedly conflicted.");
         }
 
@@ -41,7 +41,7 @@ internal static class WallpaperPersistenceChecks
         var initial = Select(a);
         TestAssert.Assert(await Flush(), "Could not persist the first wallpaper.");
         Select(b);
-        TestAssert.Assert(service.Save(workspace, initial, "stale") is null && store.Exists(workspace.Id, a),
+        TestAssert.Assert(service.Save(static () => { }, workspace, initial, "stale") is null && store.Exists(workspace.Id, a),
             "Pending or stale write removed the durable image.");
         await db.Database.ExecuteSqlRawAsync("CREATE TRIGGER fail_wallpaper BEFORE UPDATE ON registry_entries BEGIN SELECT RAISE(ABORT, 'test outage'); END;");
         TestAssert.Assert(!await Flush() && store.Exists(workspace.Id, a) && store.Exists(workspace.Id, b),
@@ -61,7 +61,7 @@ internal static class WallpaperPersistenceChecks
         TestAssert.Assert(await Flush() && store.Exists(workspace.Id, a) && !store.Exists(workspace.Id, b),
             "Switching back before flush removed the selected image or retained the superseded one.");
         var obsolete = service.Read(workspace) with { WallpaperKey = WorkspacePreferencesDto.CustomWallpaperPrefix + b };
-        TestAssert.Assert(service.Save(workspace, obsolete, "test") is null, "A removed image was reselected.");
+        TestAssert.Assert(service.Save(static () => { }, workspace, obsolete, "test") is null, "A removed image was reselected.");
 
         // A directory occupying the old file path deterministically rejects File.Delete on all platforms.
         var path = Path.Combine(root, "data", "wallpapers", workspace.Id.ToString("D"), a + ".img");

@@ -56,12 +56,57 @@ internal static class RegistryAccessChecks
             factory = new PooledDbContextFactory<RelaxKonOsDbContext>(options);
             await using var db = await factory.CreateDbContextAsync();
             await db.Database.EnsureCreatedAsync();
+            var direct = new SqliteRegistryRepository(db);
+            int notified = 0;
+            direct.Changed += _ => notified++;
+            var sample = new RegistryEntry
+            {
+                UserId = Guid.NewGuid(), Scope = RegistryScope.Workspace, ScopeId = Guid.NewGuid(),
+                Path = WorkspaceConfigurationRegistry.BrowserPath, Name = WorkspaceConfigurationRegistry.DefaultValueName,
+                ValueType = RegistryValueType.Json, ValueJson = "{}", DesiredUpdatedAt = DateTimeOffset.UtcNow
+            };
+            static void Reject(Action write)
+            {
+                try { write(); }
+                catch (UnauthorizedAccessException) { return; }
+                throw new InvalidOperationException("Unverified registry commit.");
+            }
+            static void Deny() => throw new UnauthorizedAccessException();
+            Reject(() => direct.CompareExchange(Deny, sample, 0));
+            Check(direct.List(sample.UserId).Count == 0 &&
+                notified == 0, "Revoked SQLite insert committed.");
+            Check(direct.CompareExchange(static () => { }, sample, 0)?.Revision == 1, "Authorized retry failed.");
+            RegistryEntry Current() => direct.Find(sample.UserId, sample.Scope, sample.ScopeId, sample.Path, sample.Name)!;
+            var patch = Current();
+            patch.ValueJson = """{"historyEnabled":false}""";
+            Reject(() => direct.CompareExchange(Deny, patch, 1));
+            await db.SaveChangesAsync();
+            Check(Current() is { Revision: 1, ValueJson: "{}" } && notified == 1 &&
+                direct.List(sample.UserId).Single().ValueJson == "{}", "Denied edit remained tracked.");
+            Check(direct.CompareExchange(static () => { }, patch, 1)?.Revision == 2 && notified == 2,
+                "Authorized SQLite edit did not commit once.");
+            var key = new RegistryKey { UserId = sample.UserId, Scope = sample.Scope, ScopeId = sample.ScopeId,
+                Path = sample.Path, CreatedBy = "fixture", CreatedAt = DateTimeOffset.UtcNow };
+            Reject(() => direct.CreateKey(Deny, key));
+            Check(!await db.RegistryKeys.AnyAsync(x => x.UserId == sample.UserId), "Denied SQLite key was persisted.");
+            direct.CreateKey(static () => { }, key);
+            Reject(() => direct.Rename(Deny, sample.UserId, sample.Scope, sample.ScopeId, sample.Path, sample.Name, "Changed", 2));
+            Reject(() => direct.Delete(Deny, sample.UserId, sample.Scope, sample.ScopeId, sample.Path, sample.Name));
+            Reject(() => direct.DeleteKeyTree(Deny, sample.UserId, sample.Scope, sample.ScopeId, sample.Path));
+            await db.SaveChangesAsync();
+            Check(Current().Revision == 2 && direct.List(sample.UserId).Single().Name == sample.Name && notified == 2 &&
+                await db.RegistryKeys.AnyAsync(x => x.UserId == sample.UserId), "SQLite rejected mutation survived rollback.");
+            Console.WriteLine("PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.");
+            Console.WriteLine("PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.");
         }
         IRegistryRepository registry = factory is null ? new InMemoryRegistryRepository() : new CachedSqliteRegistryRepository(factory);
         var privileges = new TestHostAccountPrivilegeService();
         var store = new HostElevationSessionStore(privileges, new UploadSessionChecks.SystemMode(), new HostElevationSessionState());
+        int revokeAt = 0;
+        int expireGrantAt = 0;
+        var session = Guid.NewGuid();
         ClaimsPrincipal Principal() => new(new ClaimsIdentity([new Claim("sub", owner.ToString("D")),
-            new Claim("role", "controller"), new Claim("jti", "registry-test"), new Claim("amr", "system"), new Claim("device_id", device.ToString("D")), new Claim("workspace_id", ownWorkspace.Id.ToString("D"))], "test"));
+            new Claim("sid", session.ToString("D")), new Claim("role", "controller"), new Claim("jti", "registry-test"), new Claim("amr", "system"), new Claim("device_id", device.ToString("D")), new Claim("workspace_id", ownWorkspace.Id.ToString("D"))], "test"));
         await using var app = CreateHost(registry);
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
@@ -108,6 +153,14 @@ internal static class RegistryAccessChecks
             "Reading default settings initialized persisted roots.");
         Check(initial.All(field => field is { Revision: 0, AppliedRevision: null, Source: RegistryValueSource.Default,
             DesiredUpdatedAt: null, AppliedAt: null }), "Projected fields reported a stored revision or timestamp.");
+        var browser = (await Read(WorkspaceConfigurationRegistry.BrowserPath)).Single(x => x.Name == "historyEnabled");
+        revokeAt = 2;
+        using (var denied = await Write(browser.Path, browser.Name, JsonSerializer.SerializeToElement(false),
+            browser.Revision, type: RegistryValueType.Boolean))
+            Check(denied.StatusCode == HttpStatusCode.Forbidden && revokeAt == 0 && changes == 0 &&
+                registry.List(owner).Count == 0 && (await Read(browser.Path)).All(x => x.Revision == 0),
+                "A revoked registry writer changed browser history consent.");
+        Console.WriteLine($"PASS {registry.GetType().Name} revoked browser field write kept revision zero without notifications.");
         var time = initial.Single(entry => entry.Name == "timeFormat");
         Check(initial.Any(entry => entry.Name == "language") && !initial.Any(entry => entry.Name == "desktopExperience" || entry.Name == "(Default)"), "Desktop settings were not exposed as editable fields.");
         var writes = await Task.WhenAll(
@@ -124,6 +177,12 @@ internal static class RegistryAccessChecks
         using (var deniedWrite = await Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), 1, other)) Check(deniedWrite.StatusCode == HttpStatusCode.Forbidden, "Cross-user write bypassed elevation.");
         Check(registry.List(other).Count == 0, "Rejected cross-user write had side effects.");
         store.Grant(Principal(), HostElevationCapability.RegistryManage, "registry/users/" + other.ToString("D"), false, "test-admin-password");
+        expireGrantAt = 2;
+        using (var expired = await Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), 0, other))
+            Check(expired.StatusCode == HttpStatusCode.Forbidden && expireGrantAt == 0 && registry.List(other).Count == 0,
+                "Expired target elevation allowed a registry write.");
+        Console.WriteLine("PASS target-specific registry elevation lost at commit blocked the edit.");
+        store.Grant(Principal(), HostElevationCapability.RegistryManage, "registry/users/" + other.ToString("D"), false, "test-admin-password");
         var elevated = (await Read(time.Path, other)).Single(entry => entry.Name == "timeFormat");
         using (var allowed = await Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), elevated.Revision, other)) Check(allowed.IsSuccessStatusCode, "Target-specific elevation did not allow the write.");
         Check(registry.Find(other, RegistryScope.Workspace, otherWorkspace.Id, time.Path, "(Default)")!.DesiredUpdatedBy == owner.ToString("D"), "Audit recorded the target user instead of the actor.");
@@ -137,9 +196,33 @@ internal static class RegistryAccessChecks
         async Task<HttpResponseMessage> RenameValue(string path, string name, string newName, long revision, Guid? target = null) =>
             await http.PostAsJsonAsync(RegistryApiRoutes.ForUser(RegistryApiRoutes.RenameValue, target ?? owner),
                 new RenameRegistryEntryRequest(RegistryScope.Workspace, path, name, newName, revision), RelaxKonOsJsonOptions.Default);
+        async Task Refuse(Func<Task<HttpResponseMessage>> send, string operation)
+        {
+            var before = changes;
+            revokeAt = 2;
+            using var response = await send();
+            Check(response.StatusCode == HttpStatusCode.Forbidden && revokeAt == 0 &&
+                response.Headers.CacheControl?.NoStore == true && before == changes, $"Revocation failed for {operation}.");
+        }
+        const string customPath = @"Workspace\Custom";
+        var keysRoute = RegistryApiRoutes.ForUser(RegistryApiRoutes.Keys, owner);
+        Task<HttpResponseMessage> CreateKey() => http.PostAsJsonAsync(keysRoute,
+            new CreateRegistryKeyRequest(RegistryScope.Workspace, customPath), RelaxKonOsJsonOptions.Default);
+        await Refuse(CreateKey, "create key");
+        Check(!(await Children("workspace", "Workspace")).Contains(customPath), "Denied key remained.");
+        using (var key = await CreateKey()) key.EnsureSuccessStatusCode();
+        await Refuse(() => Write(customPath, "Alpha", JsonSerializer.SerializeToElement("denied"), 0), "create value");
+        Check((await Read(customPath)).Length == 0, "Denied custom value remained.");
         using (var created = await Write("Workspace\\Custom", "Alpha", JsonSerializer.SerializeToElement("one"), 0))
             Check(created.IsSuccessStatusCode, "A custom workspace value could not be created.");
         var custom = (await Read("Workspace\\Custom")).Single(x => x.Name == "Alpha");
+        await Refuse(() => Write(customPath, "Alpha", JsonSerializer.SerializeToElement("denied"), custom.Revision), "edit value");
+        await Refuse(() => RenameValue(customPath, "Alpha", "Blocked", custom.Revision), "rename");
+        await Refuse(() => http.DeleteAsync(Values(customPath) + "&name=Alpha"), "delete value");
+        await Refuse(() => http.DeleteAsync(keysRoute + "?scope=workspace&path=" + Uri.EscapeDataString(customPath)), "delete tree");
+        Check((await Read(customPath)).Single() is { Name: "Alpha", Revision: 1 } original && original.DesiredValue.GetString() == "one",
+            "Denied custom edit changed content.");
+        Console.WriteLine($"PASS {registry.GetType().Name} rejected key creation, insert, edit, rename, value and tree deletion.");
         Check(custom.Schema is { CanRename: true, CanDelete: true }, "A custom value must be renameable and deletable.");
         using (var renamed = await RenameValue("Workspace\\Custom", "Alpha", "Beta", custom.Revision))
             Check(renamed.IsSuccessStatusCode, "A custom value could not be renamed.");
@@ -166,6 +249,25 @@ internal static class RegistryAccessChecks
         using (var saved = await Write(explorer.Path, explorer.Name, JsonSerializer.SerializeToElement(true), explorer.Revision, type: RegistryValueType.Boolean)) Check(saved.IsSuccessStatusCode, "Explorer cache option was not registry-editable.");
         var document = (await http.GetFromJsonAsync<AppSettingsDocumentDto>(documentRoute, RelaxKonOsJsonOptions.Default))!;
         Check(document.SchemaVersion == 3 && document.Value.GetProperty("FileListCacheEnabled").GetBoolean(), "Explorer settings API did not read the same canonical registry value.");
+        async Task<HttpResponseMessage> SaveDocument(string route, JsonElement value, long revision, int schema)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Put, route);
+            request.Headers.TryAddWithoutValidation("If-Match", $"\"{revision}\"");
+            request.Content = JsonContent.Create(new PutAppSettingsRequest(value, schema), options: RelaxKonOsJsonOptions.Default);
+            return await http.SendAsync(request);
+        }
+        await Refuse(() => SaveDocument(documentRoute, document.Value, document.Revision, document.SchemaVersion), "Explorer view");
+        Check((await Read(explorer.Path)).All(x => x.Revision == document.Revision), "Rejected Explorer write changed revision.");
+        var privateRoute = documentRoute.Replace("relaxkonos.explorer", "example.test");
+        var remove = AppSettingsApiRoutes.Application.Replace("{appId}", "example.test");
+        var value = JsonSerializer.SerializeToElement(new { size = 7 });
+        await Refuse(() => SaveDocument(privateRoute, value, 0, 1), "private insert");
+        using (var createdSetting = await SaveDocument(privateRoute, value, 0, 1)) createdSetting.EnsureSuccessStatusCode();
+        await Refuse(() => SaveDocument(privateRoute, value, 1, 1), "private update");
+        await Refuse(() => http.DeleteAsync(remove), "private removal");
+        Check((await http.GetFromJsonAsync<AppSettingsDocumentDto>(privateRoute, RelaxKonOsJsonOptions.Default))!.Revision == 1,
+            "Revoked update or removal modified settings.");
+        Console.WriteLine("PASS Explorer projection and private document insert, edit and deletion denied at commit.");
         var context = (await http.GetFromJsonAsync<RegistryContextDto>(RegistryApiRoutes.Context, RelaxKonOsJsonOptions.Default))!;
         Check(context.DeviceId == device, "Registry context must expose the authenticated client's device.");
         string DeviceValues(string path, Guid? user = null) => RegistryApiRoutes.ForUser(RegistryApiRoutes.Values, user ?? owner) + "?scope=device&path=" + Uri.EscapeDataString(path);
@@ -202,7 +304,7 @@ internal static class RegistryAccessChecks
         var scrollback = (await Read(cursor.Path)).Single(field => field.Name == "scrollbackLines");
         using (var saved = await Write(scrollback.Path, scrollback.Name, JsonSerializer.SerializeToElement(0), scrollback.Revision, type: RegistryValueType.Number)) Check(saved.IsSuccessStatusCode, "Zero scrollback is a valid preference.");
         using (var invalid = await Write(scrollback.Path, scrollback.Name, JsonSerializer.SerializeToElement(1.5), scrollback.Revision, type: RegistryValueType.Number)) Check(invalid.StatusCode == HttpStatusCode.BadRequest, "Scrollback must be an integer.");
-        var damaged = registry.Upsert(new RegistryEntry
+        var damaged = registry.Upsert(static () => { }, new RegistryEntry
         {
             UserId = third, Scope = RegistryScope.Workspace, ScopeId = thirdWorkspace.Id,
             Path = explorer.Path, Name = "(Default)", ValueType = RegistryValueType.Json, ValueJson = "{",
@@ -214,12 +316,25 @@ internal static class RegistryAccessChecks
         Check(invalidRead.StatusCode == HttpStatusCode.Conflict && invalidEdit.StatusCode == HttpStatusCode.Conflict &&
             registry.Find(third, damaged.Scope, thirdWorkspace.Id, damaged.Path, damaged.Name)!.ValueJson == "{",
             "Damaged roots must not become defaults or be overwritten.");
+        // The concurrent first-write test deliberately permits either language or timeFormat to win.
+        // Establish the desktop fixture independently, using the latest revision through the public API.
+        if (desktopRunner is not null)
+        {
+            var before = (await Read(time.Path)).Single(x => x.Name == time.Name);
+            using var prepared = await Write(time.Path, time.Name, JsonSerializer.SerializeToElement("12h"), before.Revision);
+            prepared.EnsureSuccessStatusCode();
+        }
         await app.StopAsync();
         if (factory is not null && desktopRunner is not null && archive is not null)
         {
             privileges.Level = HostAccountPrivilege.StandardUser;
             await using var restarted = CreateHost(new CachedSqliteRegistryRepository(factory));
             await restarted.StartAsync();
+            using var beforeDesktop = new HttpClient { BaseAddress = new Uri(restarted.Urls.Single()) };
+            var baseline = (await beforeDesktop.GetFromJsonAsync<RegistryEntryDto[]>(Values(time.Path), RelaxKonOsJsonOptions.Default))!
+                .Single(x => x.Name == time.Name);
+            Check(baseline.DesiredValue.GetString() == "12h", "Desktop baseline was not persisted.");
+            Console.WriteLine("PASS Registry desktop baseline 12h verified after first SQLite reopen.");
             await EventAlertChecks.RunDesktopPackageAsync(desktopRunner, archive, "RK_TEST_REGISTRY_PORT", new Uri(restarted.Urls.Single()).Port,
                 new("RK_TEST_REGISTRY_USER", owner.ToString("D")));
             await restarted.StopAsync();
@@ -227,7 +342,8 @@ internal static class RegistryAccessChecks
             await verified.StartAsync();
             using var afterDesktop = new HttpClient { BaseAddress = new Uri(verified.Urls.Single()) };
             var persisted = await afterDesktop.GetFromJsonAsync<RegistryEntryDto[]>(Values(time.Path), RelaxKonOsJsonOptions.Default);
-            Check(persisted?.Single(entry => entry.Name == "timeFormat").DesiredValue.GetString() == "24h",
+            Check(persisted?.Single(entry => entry.Name == "timeFormat") is { } reset &&
+                reset.DesiredValue.GetString() == "24h" && reset.Revision == baseline.Revision + 1,
                 "The packaged Registry's reset did not survive reopening SQLite.");
             await verified.StopAsync();
             Console.WriteLine("PASS: the packaged Registry's default-value write survived reopening SQLite.");
@@ -241,13 +357,22 @@ internal static class RegistryAccessChecks
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Services.AddSingleton(new RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore(Path.Combine(root, "settings.json")));
             builder.Services.AddAuthorization(options =>
-                RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+                RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (principal, control) =>
+                {
+                    if (expireGrantAt != 0 && Interlocked.Decrement(ref expireGrantAt) == 0) store.Revoke(principal);
+                    return !control || revokeAt == 0 || Interlocked.Decrement(ref revokeAt) != 0;
+                }));
             builder.Services.AddSingleton<IUserRepository>(users);
             builder.Services.AddSingleton<IWorkspaceRepository>(workspaces);
             builder.Services.AddSingleton(repository);
             if (repository is CachedSqliteRegistryRepository cache) builder.Services.AddHostedService(_ => cache);
             builder.Services.AddSingleton<IHostElevationSessionStore>(store);
-            builder.Services.AddSingleton<IAppSettingsRepository, InMemoryAppSettingsRepository>();
+            if (factory is null) builder.Services.AddSingleton<IAppSettingsRepository, InMemoryAppSettingsRepository>();
+            else
+            {
+                builder.Services.AddScoped(_ => factory.CreateDbContext());
+                builder.Services.AddScoped<IAppSettingsRepository, SqliteAppSettingsRepository>();
+            }
             builder.Services.ConfigureHttpJsonOptions(options => { foreach (var converter in RelaxKonOsJsonOptions.Default.Converters) options.SerializerOptions.Converters.Add(converter); });
             var host = builder.Build();
             host.Use((request, next) => { request.User = Principal(); return next(request); });

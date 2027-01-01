@@ -12,8 +12,9 @@ public sealed class SqliteAppSettingsRepository(RelaxKonOsDbContext db) : IAppSe
             setting.UserId == userId && setting.Scope == scope && setting.ScopeId == scopeId
             && setting.AppId == appId && setting.Key == key);
 
-    public AppSettingsWriteResult Upsert(AppSetting setting, long? expectedRevision)
+    public AppSettingsWriteResult Upsert(Action requireControl, AppSetting setting, long? expectedRevision)
     {
+        using var transaction = db.Database.BeginTransaction();
         var existing = db.AppSettings.FirstOrDefault(value =>
             value.UserId == setting.UserId && value.Scope == setting.Scope && value.ScopeId == setting.ScopeId
             && value.AppId == setting.AppId && value.Key == setting.Key);
@@ -40,6 +41,8 @@ public sealed class SqliteAppSettingsRepository(RelaxKonOsDbContext db) : IAppSe
         try
         {
             db.SaveChanges();
+            requireControl();
+            transaction.Commit();
             return new AppSettingsWriteResult(setting, false);
         }
         catch (DbUpdateConcurrencyException)
@@ -51,9 +54,15 @@ public sealed class SqliteAppSettingsRepository(RelaxKonOsDbContext db) : IAppSe
             // A concurrent create violates the unique key and is equivalent to a revision conflict.
             return AppSettingsWriteResult.Conflict;
         }
+        finally { db.Entry(setting).State = EntityState.Detached; }
     }
 
-    public int DeleteForApp(Guid userId, string appId) => db.AppSettings
-        .Where(setting => setting.UserId == userId && setting.AppId == appId)
-        .ExecuteDelete();
+    public int DeleteForApp(Action requireControl, Guid userId, string appId)
+    {
+        using var transaction = db.Database.BeginTransaction();
+        var deleted = db.AppSettings.Where(setting => setting.UserId == userId && setting.AppId == appId).ExecuteDelete();
+        requireControl();
+        transaction.Commit();
+        return deleted;
+    }
 }

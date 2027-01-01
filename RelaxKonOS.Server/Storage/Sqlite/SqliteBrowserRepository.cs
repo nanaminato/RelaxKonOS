@@ -60,14 +60,29 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
         return added;
     }
 
-    public Bookmark UpsertBookmark(Guid userId, string title, string url)
+    // Check the original controller after acquiring the SQLite writer and staging the change.
+    // A denied operation rolls back on disposal and must not remain tracked by this request.
+    private void Commit(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction,
+        object entity, Action requireControl)
     {
+        try
+        {
+            _db.SaveChanges();
+            requireControl();
+            transaction.Commit();
+        }
+        finally { _db.Entry(entity).State = EntityState.Detached; }
+    }
+
+    public Bookmark UpsertBookmark(Action requireControl, Guid userId, string title, string url)
+    {
+        using var transaction = _db.Database.BeginTransaction();
         var normalizedUrl = (url ?? string.Empty).Trim();
         var existing = _db.Bookmarks.FirstOrDefault(b => b.UserId == userId && b.Url == normalizedUrl);
         if (existing is not null)
         {
             if (!string.IsNullOrWhiteSpace(title)) existing.Title = title.Trim();
-            _db.SaveChanges();
+            Commit(transaction, existing, requireControl);
             return existing;
         }
         var bm = new Bookmark
@@ -79,16 +94,17 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
             CreatedAt = DateTimeOffset.UtcNow,
         };
         _db.Bookmarks.Add(bm);
-        _db.SaveChanges();
+        Commit(transaction, bm, requireControl);
         return bm;
     }
 
-    public bool DeleteBookmark(Guid userId, Guid bookmarkId)
+    public bool DeleteBookmark(Action requireControl, Guid userId, Guid bookmarkId)
     {
+        using var transaction = _db.Database.BeginTransaction();
         var bm = _db.Bookmarks.FirstOrDefault(b => b.Id == bookmarkId && b.UserId == userId);
         if (bm is null) return false;
         _db.Bookmarks.Remove(bm);
-        _db.SaveChanges();
+        Commit(transaction, bm, requireControl);
         return true;
     }
 
@@ -173,8 +189,9 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
             .AsNoTracking()
             .ToList();
 
-    public HistoryEntry UpsertHistory(Guid userId, string title, string url)
+    public HistoryEntry UpsertHistory(Action requireControl, Guid userId, string title, string url)
     {
+        using var transaction = _db.Database.BeginTransaction();
         var normalizedUrl = (url ?? string.Empty).Trim();
         var now = DateTimeOffset.UtcNow;
         var existing = _db.History.FirstOrDefault(h => h.UserId == userId && h.Url == normalizedUrl);
@@ -183,7 +200,7 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
             existing.VisitCount++;
             existing.LastVisitedAt = now;
             if (!string.IsNullOrWhiteSpace(title)) existing.Title = title.Trim();
-            _db.SaveChanges();
+            Commit(transaction, existing, requireControl);
             return existing;
         }
         var h = new HistoryEntry
@@ -197,16 +214,17 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
             LastVisitedAt = now,
         };
         _db.History.Add(h);
-        _db.SaveChanges();
+        Commit(transaction, h, requireControl);
         return h;
     }
 
-    public bool DeleteHistory(Guid userId, Guid entryId)
+    public bool DeleteHistory(Action requireControl, Guid userId, Guid entryId)
     {
+        using var transaction = _db.Database.BeginTransaction();
         var h = _db.History.FirstOrDefault(x => x.Id == entryId && x.UserId == userId);
         if (h is null) return false;
         _db.History.Remove(h);
-        _db.SaveChanges();
+        Commit(transaction, h, requireControl);
         return true;
     }
 

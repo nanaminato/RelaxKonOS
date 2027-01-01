@@ -1,4 +1,3 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
@@ -20,48 +19,97 @@ public static class BrowserEndpoints
     private static readonly Lock[] HistoryLocks = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
     private static Lock HistoryLock(Guid user) => HistoryLocks[user.GetHashCode() & 63];
 
-    public static IEndpointRouteBuilder MapBrowserEndpoints(this IEndpointRouteBuilder app)
+    private sealed class AccessEnded : Exception;
+
+    private sealed class BrowserAccess(HttpContext context, ClaimsPrincipal principal, BusinessRemovalScope login,
+        IAuthorizationService authorization)
     {
-        static async ValueTask<object?> ReadCurrent(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+        public BusinessRemovalScope Login { get; } = login;
+        private readonly string? _app = principal.FindFirstValue("app_id");
+
+        public bool Matches() => ReferenceEquals(context.User, principal) &&
+            BusinessRemovalScope.From(principal) == Login && principal.FindFirstValue("app_id") == _app &&
+            principal.Claims.Where(c => c.Type is "sub" or ClaimTypes.NameIdentifier)
+                .All(c => Guid.TryParse(c.Value, out var id) && id == Login.UserId);
+
+        public async Task<bool> CurrentAsync(string policy)
         {
-            var context = invocation.HttpContext;
-            context.Response.Headers.CacheControl = "no-store";
-            var result = await next(invocation);
-            var authorization = context.RequestServices.GetRequiredService<IAuthorizationService>();
-            return (await authorization.AuthorizeAsync(context.User, null, ReadPolicy)).Succeeded ? result : Results.Forbid();
+            context.RequestAborted.ThrowIfCancellationRequested();
+            if (!Matches() || !(await authorization.AuthorizeAsync(principal, null, policy).ConfigureAwait(false)).Succeeded)
+                return false;
+            context.RequestAborted.ThrowIfCancellationRequested();
+            return Matches();
         }
 
-        app.MapGet(BrowserApiRoutes.Settings, (ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
+        public void RequireControl()
         {
-            var workspace = workspaces.FindByUserId(GetUserId(principal));
+            if (!CurrentAsync(ManagePolicy).GetAwaiter().GetResult()) throw new AccessEnded();
+        }
+    }
+
+    private static BrowserAccess Access(HttpContext context) =>
+        context.Features.Get<BrowserAccess>() ?? throw new AccessEnded();
+
+    private static async ValueTask<object?> CheckCurrent(EndpointFilterInvocationContext invocation,
+        EndpointFilterDelegate next, string policy)
+    {
+        var context = invocation.HttpContext;
+        context.Response.Headers.CacheControl = "no-store";
+        var principal = context.User;
+        if (BusinessRemovalScope.From(principal) is not { } login) return Results.Forbid();
+        var access = new BrowserAccess(context, principal, login,
+            context.RequestServices.GetRequiredService<IAuthorizationService>());
+        if (!access.Matches()) return Results.Forbid();
+        context.Features.Set(access);
+        try
+        {
+            var result = await next(invocation);
+            return await access.CurrentAsync(policy) ? result : Results.Forbid();
+        }
+        catch (AccessEnded) { return Results.Forbid(); }
+    }
+
+    public static IEndpointRouteBuilder MapBrowserEndpoints(this IEndpointRouteBuilder app)
+    {
+        static ValueTask<object?> ReadCurrent(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+            => CheckCurrent(invocation, next, ReadPolicy);
+        static ValueTask<object?> ManageCurrent(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+            => CheckCurrent(invocation, next, ManagePolicy);
+
+        app.MapGet(BrowserApiRoutes.Settings, (HttpContext context, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
+        {
+            var workspace = workspaces.FindByUserId(Access(context).Login.UserId);
             if (workspace is null) return Results.NotFound();
+            if (workspace.Id != Access(context).Login.WorkspaceId) return Results.Forbid();
             try { return Results.Ok(ReadSettings(registry, workspace)); }
             catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         })
         .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent)
         .WithTags("Browser");
 
-        app.MapPut(BrowserApiRoutes.Settings, (BrowserSettingsDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
+        app.MapPut(BrowserApiRoutes.Settings, (BrowserSettingsDto request, HttpContext context, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
-            var workspace = workspaces.FindByUserId(GetUserId(principal));
-            if (workspace is null)
-                return Results.NotFound();
+            var workspace = workspaces.FindByUserId(Access(context).Login.UserId);
+            if (workspace is null) return Results.NotFound();
+            if (workspace.Id != Access(context).Login.WorkspaceId) return Results.Forbid();
 
             var settings = request.Normalize();
             lock (HistoryLock(workspace.UserId))
-                WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.BrowserPath, settings, workspace.UserId.ToString("D"));
+            {
+                WorkspaceConfigurationRegistry.Write(Access(context).RequireControl, registry, workspace, WorkspaceConfigurationRegistry.BrowserPath, settings, workspace.UserId.ToString("D"));
+            }
             return Results.Ok(settings);
         })
-        .RequireAuthorization(ManagePolicy)
+        .RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent)
         .WithTags("Browser");
 
         // ── bookmarks ──
 
-        app.MapPost(BrowserApiRoutes.Backup, async (HttpContext context, IBrowserRepository repo, IAuthorizationService authorization,
+        app.MapPost(BrowserApiRoutes.Backup, (HttpContext context, IBrowserRepository repo,
             IUserRepository users, IConfiguration config) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var id = GetUserId(context.User);
+            var id = Access(context).Login.UserId;
             using var scope = BusinessRecovery.Open(config, users.FindById(id));
             if (scope is null) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
             var rows = repo.SnapshotBookmarks(id);
@@ -72,19 +120,18 @@ public static class BrowserEndpoints
                 return Results.Problem(statusCode: 409, title: "InvalidBookmark");
             var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
                 BrowserStateBoundary.BookmarkDomain, scope.HostId, scope.SubjectId, 0, scope.Key, payload));
-            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
             if (!scope.StillBound(config, users.FindById(id))) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
             return data.Length <= BrowserBackup.MaximumBytes ? Results.Ok(new BrowserBackup(data))
                 : Results.Problem(statusCode: 413, title: "BackupTooLarge");
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
-        app.MapPost(BrowserApiRoutes.Restore, (BrowserBackup request, HttpContext context, IAuthorizationService authorization,
+        app.MapPost(BrowserApiRoutes.Restore, (BrowserBackup request, HttpContext context,
             IBrowserRepository repo, IUserRepository users, IConfiguration config) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             if (request.Data is not { Length: > 0 and <= BrowserBackup.MaximumBytes })
                 return Results.Problem(statusCode: 400, title: "InvalidBackup");
-            var id = GetUserId(context.User);
+            var id = Access(context).Login.UserId;
             using var scope = BusinessRecovery.Open(config, users.FindById(id));
             if (scope is null) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
             StateRestoreResult<BrowserExportBundle> result;
@@ -100,45 +147,44 @@ public static class BrowserEndpoints
             if (result.Value is not { } payload || !BrowserStateBoundary.ValidBackup(payload))
                 return Results.Problem(statusCode: 400, title: "InvalidBookmark");
             var entries = payload.Bookmarks;
-            var authorized = false;
             bool MayCommit()
             {
-                authorized = authorization.AuthorizeAsync(context.User, null, ManagePolicy).GetAwaiter().GetResult().Succeeded;
-                var bound = authorized && scope.StillBound(config, users.FindById(id));
+                Access(context).RequireControl();
+                var bound = scope.StillBound(config, users.FindById(id));
                 context.RequestAborted.ThrowIfCancellationRequested();
                 return bound;
             }
             var added = repo.MergeBookmarks(id, entries.Select(b => new CreateBookmarkRequest(b.Title, b.Url)).ToArray(), MayCommit);
             if (added is not int count)
-                return authorized ? Results.Problem(statusCode: 409, title: "KeyUnavailable") : Results.Forbid();
+                return Results.Problem(statusCode: 409, title: "KeyUnavailable");
             return Results.Ok(new BrowserRestoreResult(count, entries.Count - count));
-        }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         // GET bookmarks — bounded, ordered pages; optional exact URL lookup
-        app.MapGet(BrowserApiRoutes.Bookmarks, (int? offset, int? limit, string? url, ClaimsPrincipal principal, IBrowserRepository repo) =>
-            Results.Ok(repo.ListBookmarks(GetUserId(principal), offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize, url).Select(b => b.ToDto())))
+        app.MapGet(BrowserApiRoutes.Bookmarks, (int? offset, int? limit, string? url, HttpContext context, IBrowserRepository repo) =>
+            Results.Ok(repo.ListBookmarks(Access(context).Login.UserId, offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize, url).Select(b => b.ToDto())))
            .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent)
            .WithTags("Browser");
 
         // POST bookmarks — 新增（同 URL 则更新 Title）
-        app.MapPost(BrowserApiRoutes.BookmarksCreate, (CreateBookmarkRequest req, ClaimsPrincipal principal, IBrowserRepository repo) =>
+        app.MapPost(BrowserApiRoutes.BookmarksCreate, (CreateBookmarkRequest req, HttpContext context, IBrowserRepository repo) =>
         {
             if (!BrowserStateBoundary.IsSafe(req.Url) || req.Title is not { Length: <= 8192 })
                 return Problem(400, "invalid-input", "Expected an HTTP(S) bookmark without user information.");
-            var bm = repo.UpsertBookmark(GetUserId(principal), req.Title, req.Url);
+            var bm = repo.UpsertBookmark(Access(context).RequireControl, Access(context).Login.UserId, req.Title, req.Url);
             return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/bookmarks/{bm.Id}", bm.ToDto());
         })
-        .RequireAuthorization(ManagePolicy)
+        .RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent)
         .WithTags("Browser");
 
         // DELETE bookmarks/{id} — 删除单条
-        app.MapDelete(BrowserApiRoutes.BookmarksDelete, (Guid id, ClaimsPrincipal principal, IBrowserRepository repo) =>
+        app.MapDelete(BrowserApiRoutes.BookmarksDelete, (Guid id, HttpContext context, IBrowserRepository repo) =>
         {
-            return repo.DeleteBookmark(GetUserId(principal), id)
+            return repo.DeleteBookmark(Access(context).RequireControl, Access(context).Login.UserId, id)
                 ? Results.NoContent()
                 : Problem(404, "not-found", $"No bookmark with id={id} (or it belongs to another user).");
         })
-        .RequireAuthorization(ManagePolicy)
+        .RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent)
         .WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.UninstallReview, (HttpContext context, IBrowserRepository repo) =>
@@ -146,105 +192,104 @@ public static class BrowserEndpoints
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             if (context.RequestServices.GetService<BusinessUninstall>() == null) return Results.Conflict();
             return Results.Ok(BookmarkRemoval.Review(scope, repo.InspectBookmarks(scope.UserId), uninstall: true));
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.UninstallAuthorize, (HttpContext context, BookmarkRemovalRequest request) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             var result = context.RequestServices.GetService<BusinessUninstall>()?
                 .Authorize(scope, context.User, request, context.RequestAborted);
             return result == null ? Results.Conflict() : Results.Ok(result);
-        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.UninstallRevoke, (HttpContext context, RelaxKonOS.Protocol.Common.RevokeUninstallRequest request) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             if (!BrowserApiRoutes.IsUninstallAuthorizationId(request.AuthorizationId)) return Results.BadRequest();
             return context.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, context.User, request.AuthorizationId) == true
                 ? Results.NoContent() : Results.NotFound();
-        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.RemovalReview, (HttpContext context, IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
-            var state = repo.InspectBookmarks(GetUserId(context.User));
+            var scope = Access(context).Login;
+            var state = repo.InspectBookmarks(Access(context).Login.UserId);
             return Results.Ok(BookmarkRemoval.Review(scope, state));
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.RemovalApply, (HttpContext context, BookmarkRemovalRequest request,
-            IBrowserRepository repo, IAuthorizationService authorization) =>
+            IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
-            bool Current() => authorization.AuthorizeAsync(context.User, null, ManagePolicy)
-                .GetAwaiter().GetResult().Succeeded;
+            var scope = Access(context).Login;
+            bool Current() => Access(context).CurrentAsync(ManagePolicy).GetAwaiter().GetResult();
             var receipt = BookmarkRemoval.Apply(scope, repo, request, Current, context.RequestAborted);
             return receipt == null ? Results.Conflict() : Results.Ok(receipt);
-        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
-        app.MapGet(BrowserApiRoutes.RemovalReceipt, async (HttpContext context, string planId,
-            IBrowserRepository repo, IAuthorizationService authorization) =>
+        app.MapGet(BrowserApiRoutes.RemovalReceipt, (HttpContext context, string planId,
+            IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.NotFound();
             var receipt = repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, planId);
-            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
             return receipt == null ? Results.NotFound() : Results.Ok(receipt);
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         // ── history ──
 
         // GET history — bounded pages ordered by LastVisitedAt and ID
-        app.MapGet(BrowserApiRoutes.History, (int? offset, int? limit, ClaimsPrincipal principal, IBrowserRepository repo) =>
+        app.MapGet(BrowserApiRoutes.History, (int? offset, int? limit, HttpContext context, IBrowserRepository repo) =>
         {
-            return Results.Ok(repo.ListHistory(GetUserId(principal), offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize).Select(h => h.ToDto()));
+            return Results.Ok(repo.ListHistory(Access(context).Login.UserId, offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize).Select(h => h.ToDto()));
         })
         .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent)
         .WithTags("Browser");
 
         // POST history — 记录一次访问（同 URL 则 VisitCount++）
-        app.MapPost(BrowserApiRoutes.HistoryCreate, (CreateHistoryEntryRequest req, ClaimsPrincipal principal,
+        app.MapPost(BrowserApiRoutes.HistoryCreate, (CreateHistoryEntryRequest req, HttpContext context,
             IBrowserRepository repo, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             if (string.IsNullOrWhiteSpace(req.Url))
                 return Problem(400, "invalid-input", "url is required");
-            var id = GetUserId(principal);
+            var id = Access(context).Login.UserId;
             lock (HistoryLock(id))
             {
                 var workspace = workspaces.FindByUserId(id);
                 if (workspace is null) return Results.NotFound();
+                if (workspace.Id != Access(context).Login.WorkspaceId) return Results.Forbid();
                 try
                 {
                     if (!ReadSettings(registry, workspace).HistoryEnabled)
                         return Results.Problem(statusCode: 409, title: "HistoryDisabled");
                 }
                 catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
-                var h = repo.UpsertHistory(id, req.Title, req.Url);
+                var h = repo.UpsertHistory(Access(context).RequireControl, id, req.Title, req.Url);
                 return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/history/{h.Id}", h.ToDto());
             }
         })
-        .RequireAuthorization(ManagePolicy)
+        .RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent)
         .WithTags("Browser");
 
         // DELETE history/{id} — 删除单条
-        app.MapDelete(BrowserApiRoutes.HistoryDelete, (Guid id, ClaimsPrincipal principal, IBrowserRepository repo) =>
+        app.MapDelete(BrowserApiRoutes.HistoryDelete, (Guid id, HttpContext context, IBrowserRepository repo) =>
         {
-            return repo.DeleteHistory(GetUserId(principal), id)
+            return repo.DeleteHistory(Access(context).RequireControl, Access(context).Login.UserId, id)
                 ? Results.NoContent()
                 : Problem(404, "not-found", $"No history entry with id={id} (or it belongs to another user).");
         })
-        .RequireAuthorization(ManagePolicy)
+        .RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent)
         .WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.HistoryUninstallReview, (HttpContext context, IBrowserRepository repo) =>
@@ -252,79 +297,68 @@ public static class BrowserEndpoints
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             if (context.RequestServices.GetService<BusinessUninstall>() == null) return Results.Conflict();
             return Results.Ok(HistoryRemoval.Review(scope, repo.InspectHistory(scope.UserId), uninstall: true));
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.HistoryUninstallAuthorize, (HttpContext context, HistoryRemovalRequest request) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             var result = context.RequestServices.GetService<BusinessUninstall>()?
                 .AuthorizeHistory(scope, context.User, request, context.RequestAborted);
             return result == null ? Results.Conflict() : Results.Ok(result);
-        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.HistoryUninstallRevoke, (HttpContext context, RelaxKonOS.Protocol.Common.RevokeUninstallRequest request) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             if (!BrowserApiRoutes.IsHistoryUninstallAuthorizationId(request.AuthorizationId)) return Results.BadRequest();
             return context.RequestServices.GetService<BusinessUninstall>()?.Revoke(scope, context.User, request.AuthorizationId) == true
                 ? Results.NoContent() : Results.NotFound();
-        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
-        app.MapPost(BrowserApiRoutes.HistoryRemovalReview, async (HttpContext context, IBrowserRepository repo, IAuthorizationService authorization) =>
+        app.MapPost(BrowserApiRoutes.HistoryRemovalReview, (HttpContext context, IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             var state = repo.InspectHistory(scope.UserId);
-            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
             return Results.Ok(HistoryRemoval.Review(scope, state));
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         app.MapPost(BrowserApiRoutes.HistoryRemovalApply, (HttpContext context, HistoryRemovalRequest request,
-            IBrowserRepository repo, IAuthorizationService authorization) =>
+            IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
-            bool Current() => authorization.AuthorizeAsync(context.User, null, ManagePolicy)
-                .GetAwaiter().GetResult().Succeeded;
+            var scope = Access(context).Login;
+            bool Current() => Access(context).CurrentAsync(ManagePolicy).GetAwaiter().GetResult();
             var receipt = HistoryRemoval.Apply(scope, repo, request, Current, context.RequestAborted);
             return receipt == null ? Results.Conflict() : Results.Ok(receipt);
-        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).WithMetadata(new RequestSizeLimitAttribute(8192)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
-        app.MapGet(BrowserApiRoutes.HistoryRemovalReceipt, async (HttpContext context, string planId,
-            IBrowserRepository repo, IAuthorizationService authorization) =>
+        app.MapGet(BrowserApiRoutes.HistoryRemovalReceipt, (HttpContext context, string planId,
+            IBrowserRepository repo) =>
         {
             context.Response.Headers.CacheControl = "no-store";
             context.Response.Headers["Referrer-Policy"] = "no-referrer";
             if (context.Request.QueryString.HasValue) return Results.BadRequest();
-            if (BusinessRemovalScope.From(context.User) is not { } scope) return Results.Forbid();
+            var scope = Access(context).Login;
             if (!BrowserApiRoutes.IsRemovalPlanId(planId)) return Results.NotFound();
             var receipt = repo.FindHistoryRemoval(scope.UserId, scope.WorkspaceId, planId);
-            if (!(await authorization.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return Results.Forbid();
             return receipt == null ? Results.NotFound() : Results.Ok(receipt);
-        }).RequireAuthorization(ManagePolicy).WithTags("Browser");
+        }).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
         return app;
-    }
-
-    private static Guid GetUserId(ClaimsPrincipal principal)
-    {
-        var sub = principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
-                  ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                  ?? throw new InvalidOperationException("The JWT has no sub claim.");
-        return Guid.Parse(sub);
     }
 
     private static BrowserSettingsDto ReadSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace) =>

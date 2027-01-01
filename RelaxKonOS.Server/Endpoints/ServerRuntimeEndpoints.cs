@@ -13,20 +13,20 @@ public static class ServerRuntimeEndpoints
         app.MapGet(ServerRuntimeRoutes.Settings, (HttpContext http, IHostElevationSessionStore grants, ServerRuntimeSettingsStore settings) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return grants.IsGranted(http.User, HostElevationCapability.ServerRuntimeConfigure, ServerRuntimeRoutes.ElevationTarget)
+            return SettingsAccess.From(http).BindElevation(grants, HostElevationCapability.ServerRuntimeConfigure, ServerRuntimeRoutes.ElevationTarget)
                 ? Results.Ok(settings.Current) : Denied();
-        }).RequireAuthorization();
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy);
         app.MapPut(ServerRuntimeRoutes.Settings, (PutServerRuntimeFieldRequest request, HttpContext http, IHostElevationSessionStore grants, ServerRuntimeSettingsStore settings) =>
         {
-            if (!grants.IsGranted(http.User, HostElevationCapability.ServerRuntimeConfigure, ServerRuntimeRoutes.ElevationTarget)) return Denied();
+            if (!SettingsAccess.From(http).BindElevation(grants, HostElevationCapability.ServerRuntimeConfigure, ServerRuntimeRoutes.ElevationTarget)) return Denied();
             if (!Guid.TryParse(http.User.FindFirstValue("sub") ?? http.User.FindFirstValue(ClaimTypes.NameIdentifier), out var actor)) return Results.Unauthorized();
             try
             {
-                var saved = settings.Save(request, actor);
+                var saved = settings.Save(SettingsAccess.From(http).RequireControl, request, actor);
                 return saved is null ? Results.Problem(statusCode: 409, title: "settings.revision_conflict") : Results.Ok(saved);
             }
             catch (ArgumentException) { return Results.BadRequest(new { message = "Invalid server runtime setting." }); }
-        }).RequireAuthorization();
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy);
         return app;
     }
     private static IResult Denied() => Results.Problem(statusCode: 403,

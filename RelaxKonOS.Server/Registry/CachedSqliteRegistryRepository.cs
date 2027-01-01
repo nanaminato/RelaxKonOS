@@ -75,35 +75,41 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
     public RegistryEntry? Find(Guid userId, RegistryScope scope, Guid scopeId, string path, string name) =>
         _entries.TryGetValue(new EntryKey(userId, scope, scopeId, path, name), out var entry) ? Copy(entry) : null;
 
-    public RegistryEntry Upsert(RegistryEntry entry)
+    public RegistryEntry Upsert(Action requireControl, RegistryEntry entry)
     {
-        var key = EntryKey.From(entry);
         lock (_gate)
         {
-            var saved = Copy(entry);
-            saved.Revision = _entries.TryGetValue(key, out var current) ? current.Revision + 1 : Math.Max(1, saved.Revision);
-            // PendingSync makes the delayed-persistence state explicit to API consumers.
-            saved.State = RegistryEntryState.PendingSync;
-            saved.AppliedRevision = null;
-            saved.AppliedAt = null;
-            saved.LastErrorCode = null;
-            saved.LastErrorMessage = null;
-            if (wallpapers is not null && current is not null && TryWallpaper(current, out var oldId) && oldId is not null)
-            {
-                if (!_retiredWallpapers.TryGetValue(key, out var candidates))
-                    _retiredWallpapers[key] = candidates = new(StringComparer.OrdinalIgnoreCase);
-                candidates.Add(oldId);
-            }
-            _entries[key] = saved;
-            _deleted.Remove(key);
-            _dirty.Add(key);
-            SignalFlush();
-            Notify(saved);
-            return Copy(saved);
+            requireControl();
+            return UpsertLocked(entry);
         }
     }
 
-    public RegistryEntry? CompareExchange(RegistryEntry entry, long expectedRevision)
+    private RegistryEntry UpsertLocked(RegistryEntry entry)
+    {
+        var key = EntryKey.From(entry);
+        var saved = Copy(entry);
+        saved.Revision = _entries.TryGetValue(key, out var current) ? current.Revision + 1 : Math.Max(1, saved.Revision);
+        // PendingSync makes the delayed-persistence state explicit to API consumers.
+        saved.State = RegistryEntryState.PendingSync;
+        saved.AppliedRevision = null;
+        saved.AppliedAt = null;
+        saved.LastErrorCode = null;
+        saved.LastErrorMessage = null;
+        if (wallpapers is not null && current is not null && TryWallpaper(current, out var oldId) && oldId is not null)
+        {
+            if (!_retiredWallpapers.TryGetValue(key, out var candidates))
+                _retiredWallpapers[key] = candidates = new(StringComparer.OrdinalIgnoreCase);
+            candidates.Add(oldId);
+        }
+        _entries[key] = saved;
+        _deleted.Remove(key);
+        _dirty.Add(key);
+        SignalFlush();
+        Notify(saved);
+        return Copy(saved);
+    }
+
+    public RegistryEntry? CompareExchange(Action requireControl, RegistryEntry entry, long expectedRevision)
     {
         lock (_gate)
         {
@@ -112,15 +118,17 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
             // A delayed request must not restore a reference already collected after a flush.
             if (wallpapers is not null && TryWallpaper(entry, out var id) && id is not null
                 && !wallpapers.Exists(entry.ScopeId, id)) return null;
-            return Upsert(entry);
+            requireControl();
+            return UpsertLocked(entry);
         }
     }
 
-    public bool Delete(Guid userId, RegistryScope scope, Guid scopeId, string path, string name)
+    public bool Delete(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name)
     {
         var key = new EntryKey(userId, scope, scopeId, path, name);
         lock (_gate)
         {
+            requireControl();
             if (!_entries.TryRemove(key, out _)) return false;
             _dirty.Remove(key);
             _deleted.Add(key);
@@ -129,13 +137,14 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
         }
     }
 
-    public RegistryEntry? Rename(Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision)
+    public RegistryEntry? Rename(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision)
     {
         var source = new EntryKey(userId, scope, scopeId, path, name);
         var target = new EntryKey(userId, scope, scopeId, path, newName);
         lock (_gate)
         {
             if (!_entries.TryGetValue(source, out var current) || current.Revision != expectedRevision) return null;
+            requireControl();
             if (source != target && _entries.ContainsKey(target)) return null;
             var saved = Copy(current);
             saved.Name = newName;
@@ -158,23 +167,18 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
         }
     }
 
-    public void SeedSynced(RegistryEntry entry)
-    {
-        var key = EntryKey.From(entry);
-        _entries.TryAdd(key, Copy(entry));
-    }
-
     public IReadOnlyList<RegistryKey> ListChildKeys(Guid userId, RegistryScope scope, Guid scopeId, string parentPath) =>
         _keys.Values.Concat(_entries.Values.Select(x => new RegistryKey { UserId = x.UserId, Scope = x.Scope, ScopeId = x.ScopeId, Path = x.Path }))
             .Where(x => x.UserId == userId && x.Scope == scope && x.ScopeId == scopeId && IsDirectChild(x.Path, parentPath))
             .GroupBy(x => x.Path, StringComparer.Ordinal).Select(x => Copy(x.First())).OrderBy(x => x.Path, StringComparer.Ordinal).ToArray();
 
-    public RegistryKey CreateKey(RegistryKey key)
+    public RegistryKey CreateKey(Action requireControl, RegistryKey key)
     {
         var keyId = KeyKey.From(key);
         lock (_gate)
         {
             if (_keys.TryGetValue(keyId, out var existing)) return Copy(existing);
+            requireControl();
             var saved = Copy(key);
             _keys[keyId] = saved;
             _deletedKeys.Remove(keyId);
@@ -184,7 +188,7 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
         }
     }
 
-    public bool DeleteKeyTree(Guid userId, RegistryScope scope, Guid scopeId, string path)
+    public bool DeleteKeyTree(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path)
     {
         var prefix = path + "\\";
         lock (_gate)
@@ -194,6 +198,7 @@ public sealed class CachedSqliteRegistryRepository(IDbContextFactory<RelaxKonOsD
             var keyKeys = _keys.Keys.Where(x => x.UserId == userId && x.Scope == scope && x.ScopeId == scopeId
                 && (x.Path == path || x.Path.StartsWith(prefix, StringComparison.Ordinal))).ToArray();
             if (entryKeys.Length == 0 && keyKeys.Length == 0) return false;
+            requireControl();
             foreach (var key in entryKeys)
             {
                 _entries.TryRemove(key, out _);

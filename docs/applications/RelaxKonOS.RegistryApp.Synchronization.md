@@ -38,6 +38,8 @@ polling 模式额外按配置间隔读取配置并恢复桌面快照。manual �
 
 读取和修改使用独立接口 `GET/PUT /api/v1.0/server/runtime-settings`，要求 `ServerRuntimeConfigure` 能力和精确目标 `server/runtime-settings`。当前宿主管理员自动授权；普通账户使用现有管理员提权流程。用户注册表管理授权不能代替服务器运行管理授权。
 
+访问服务器实例时，管理员和持有精确目标提权的用户均须通过当前工作区会话校验。观察端可读，只有当前控制端可写。成功响应前再次复核授权。保存时先刷新候选文件，再复核初始会话、控制权和实例管理提权，最后替换正式文件。若复核失败则返回 403，清理候选文件，保留原配置和审计，不发布变更通知。正式文件替换后的撤权可以阻止响应，无法回滚已发布的配置。见[验收 1058](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#settings-1058)。
+
 服务器实例 ID、版本、参数及审计记录独立保存在 `data/server-runtime-settings.json`。文件原子替换并完成磁盘刷新后，运行时才采用新快照。PUT 必须携带 InstanceId 和 ExpectedRevision；实例不匹配、版本冲突、未知字段、字段类型错误（数值字段要求整数、sessionValid 要求布尔值）或越界值不能修改配置。审计记录真实操作者、修改前后参数、时间与版本，保留最近 64 条记录。初始默认配置的 UpdatedBy 为空，表示尚无用户修改。
 
 参数修改用于随后调度的批次；已经等待中的批次仍按其启动时的延迟执行，不重启服务端或 PTY。

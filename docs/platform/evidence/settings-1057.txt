@@ -1,0 +1,157 @@
+1057 | Windows x64 | 2027-01-01 to 2027-01-02 UTC+08 | isolated data, test principals, localhost HTTP
+WindowsUser running path version 0.2.4, PersonalHelper running. No WindowsSystem RelaxKonOS service found.
+No adb devices. Remote acceptance connection file absent. No installed instance modified.
+First package load lacked .sha256. After adding checksum, the concurrent first-write case had no guaranteed 12h baseline.
+Final tests explicitly wrote 12h via the current HTTP revision and checked it after restart before loading the package.
+Commands in PowerShell from repository root
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.Registry/RelaxKonOS.App.Registry.csproj --configuration Release --output artifacts/settings-1057/relaxkonos.registry.roapp *> artifacts/settings-1057-pack.log;
+Write-Output "pack $LASTEXITCODE";
+Get-Content artifacts/settings-1057-pack.log -Tail 5
+$package='artifacts/settings-1057/relaxkonos.registry.roapp';
+(Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash.ToLowerInvariant() | Set-Content -Encoding ascii -LiteralPath "$package.sha256";
+
+$p='Tests/Server/RelaxKonOS.Server.Tests';
+dotnet build $p --no-restore -v quiet *> artifacts/settings-1057-build.log;
+if($LASTEXITCODE){rg -m15 'error (CS|MSB)' artifacts/settings-1057-build.log;
+exit 1};
+$runner=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path;
+$archive=(Resolve-Path artifacts/settings-1057/relaxkonos.registry.roapp).Path;
+& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --registry-access-only $runner $archive *> artifacts/settings-1057-package.log;
+Write-Output "package $LASTEXITCODE";
+Get-Content artifacts/settings-1057-package.log -Tail 4;
+$peer=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path;
+& $peer --browser-capability-only *> artifacts/settings-1057-capability.log;
+Write-Output "capability $LASTEXITCODE";
+& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" --browser-desktop-sync $peer *> artifacts/settings-1057-joint.log;
+Write-Output "sync $LASTEXITCODE";
+Get-Content artifacts/settings-1057-joint.log -Tail 5;
+dotnet "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll" --optimization-only *> artifacts/settings-1057-server.log;
+Write-Output "server $LASTEXITCODE";
+foreach($t in @('registry-access-only','quiet-settings-only','p5-uninstall-only','settings-only')){& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" "--$t" *> "artifacts/settings-1057-$t.log";
+Write-Output "$t $LASTEXITCODE"}
+$runner=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path;
+$archive=(Resolve-Path artifacts/settings-1057/relaxkonos.registry.roapp).Path;
+& Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --registry-access-only $runner $archive *> artifacts/settings-1057-repeat.log;
+Write-Output "package $LASTEXITCODE";
+Get-Content artifacts/settings-1057-repeat.log -Tail 4
+
+SHA256
+274c55991c6eb7d9618741cceab54d130880ccca1e425c366c11e7b235946d69  RelaxKonOS.Server/Endpoints/SettingsAccess.cs
+022ca02393e2f9a7d241c5c018fc903cb3da074f1aa95616c8f2c781566d5cca  RelaxKonOS.Server/Endpoints/RegistryEndpoints.cs
+dd230b26104752d4b6edb9b5466c7df2d73d231baac26dd4d9975982f0df8229  RelaxKonOS.Server/Endpoints/WorkspaceEndpoints.cs
+f072a69a6b273dda95a550ff833e6ffb0dea2d9c39288123cf3ecaf575ca4dee  RelaxKonOS.Server/Endpoints/AppSettingsEndpoints.cs
+91bb53b8336badc3212192b144ab396c56c3519fb978c153b708a64113359186  RelaxKonOS.Server/Storage/RegistryRepository.cs
+f1277acec498fc05827ce340eddc190b2448bdfabddfb5e0c6a8af81b18af9c9  RelaxKonOS.Server/Registry/CachedSqliteRegistryRepository.cs
+5871d3209bc4573dff36f3c112bbffd8c7fb9fbb0c449ab72b0929de311f84a8  RelaxKonOS.Server/Storage/Sqlite/SqliteRegistryRepository.cs
+3daf459271090ec45594c2eea88cfedc3dbb7131bbedda0e8f406228b1a63b2e  RelaxKonOS.Server/Storage/AppSettingsRepository.cs
+6bcf2d9502987f94fb1fad83b6760c5434d85b2ab74611153ca644816cc6eb7a  RelaxKonOS.Server/Storage/Sqlite/SqliteAppSettingsRepository.cs
+f93805994a0be77ce61fdfbef759ceb4b0d76036f16652f5e31eb87302c5f786  RelaxKonOS.Server/Settings/WorkspaceSettingsService.cs
+fa3c1234be9de8c8258b44d34e522d1031000c06f37408277049bdcba0071ebe  RelaxKonOS.Server/Settings/WorkspaceEnvironmentService.cs
+fdcda66471486a60f0117da18fe617f37752987190af349fdc3e029b76b4687c  Tests/Server/RelaxKonOS.Server.Tests/RegistryAccessChecks.cs
+00c210208f2a2ab2b8300e398b00247d9f6badad15efafe7d0a2b2f35dfd1144  Tests/Server/RelaxKonOS.Server.Tests/SettingsSystemVerification.cs
+68e9b869d129cfe8cb2252bc0d16ea6b150d556b3e43b0212cbf0c18d5ff0b9b  Tests/Server/RelaxKonOS.Server.Tests/WorkspaceEnvironmentChecks.cs
+eb690e86539be105e0a81ddc49fa89d1218bdc43dce2d90628ff5dd92bbc1025  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+e028474d63007972fa5681cf9ccdcafde087dd487a0f8ddc01ee7b13bba82259  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+f2f0d6cac7b9e90088dfbe80d44ffc90c2417c719f0d8a274068b2b3c6041a5c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+48930a089cce64adea340e1734e6cd018c94a74ba859c1c62c99d67a77d2c75a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+7757edaff0703975e71133130ea3bb439287b2d6abcec6fb7a32fc7a9c59193c  artifacts/settings-1057/relaxkonos.registry.roapp
+
+cbf5452ac8bb1ca087b366c676c89696f92feca0478f9d364dab38789bbc4fb0  artifacts/settings-1057-pack.log  exit=0  2027-01-01T23:55:45
+Built D:\RelaxKon\RelaxKonOS\artifacts\settings-1057\relaxkonos.registry.roapp
+
+95bbb64d50767fd1b1d6d0775fa6dcc377c6527b650f1c6a83fffb4303e27d31  artifacts/settings-1057-build.log  exit=0  2027-01-02T00:00:31
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.05
+
+3fb6957f66e18e5f016df2f68495f57346e230cab758a62cd86733056e7afb15  artifacts/settings-1057-package.log  exit=0  2027-01-02T00:00:42
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS Registry desktop baseline 12h verified after first SQLite reopen.
+The installed Registry read the saved time format and restored its default over loopback HTTP.
+relaxkonos.registry: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS: the packaged Registry's default-value write survived reopening SQLite.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+3fb6957f66e18e5f016df2f68495f57346e230cab758a62cd86733056e7afb15  artifacts/settings-1057-repeat.log  exit=0  2027-01-02T00:01:28
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS Registry desktop baseline 12h verified after first SQLite reopen.
+The installed Registry read the saved time format and restored its default over loopback HTTP.
+relaxkonos.registry: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS: the packaged Registry's default-value write survived reopening SQLite.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+0a45311f44181cc1a8f05b564fd1f54209aecca76b2a9e27065a6f7240dc8e25  artifacts/settings-1057-capability.log  exit=0  2027-01-02T00:00:43
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/settings-1057-joint.log  exit=0  2027-01-02T00:00:46
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+649203c33236cc5a345107506f65fb7a50ed918921aa8cabc2ef630af57163b0  artifacts/settings-1057-server.log  exit=0  2027-01-02T00:00:59
+PASS InMemoryBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS InMemoryBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS browser reads and writes refused changes to session, workspace, device, application or user during authorization.
+PASS browser preferences reject foreign workspace and revoked writer without changing history consent.
+PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/settings-1057-p5-uninstall-only.log  exit=0  2027-01-02T00:01:15
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+
+609b157722e5f099ef20fe0c3a6cd5c81b621bb0dffda456010d719d92213a6c  artifacts/settings-1057-quiet-settings-only.log  exit=0  2027-01-02T00:01:05
+PASS revoked browser preference did not enter the pending registry or notify readers.
+PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.
+
+587eee58b35991bb8eed6abda7a4aaae47f9cd35805c4b15d38293f57ad17741  artifacts/settings-1057-registry-access-only.log  exit=0  2027-01-02T00:01:02
+Registry sqlite=False cold=0 workspace=0/0 device=0/0
+PASS InMemoryRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS InMemoryRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+PASS direct SQLite key creation, rename and both deletes rolled back after SaveChanges.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS target-specific registry elevation lost at commit blocked the edit.
+PASS CachedSqliteRegistryRepository rejected key creation, insert, edit, rename, value and tree deletion.
+PASS Explorer projection and private document insert, edit and deletion denied at commit.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+d8b35b719e61a9959dc4f8f5b483bc72bd7557efafd92b2ff575042607c7588f  artifacts/settings-1057-settings-only.log  exit=0  2027-01-02T00:01:18
+PASS encrypted environment rollback after SQL write and reopen.
+PASS: Workspace environment durable encrypted storage, empty/delete semantics, version conflicts, independent writers, identity isolation and corrupt-data preservation.
+PASS: Workspace terminal latest snapshot, existing-session preservation, closed Helper request shape and administrator isolation.
+PASS: Terminal backend document migration, registry round trip and registry choices.
+PASS: Native Windows ConPTY child observes Workspace value and excludes Server-only process environment. No host settings changed.
+PASS: Workspace environment HTTP ownership, no-store, typed snapshots, required revisions and conflict problems.
+PASS workspace late read and preference write denied, revoked wallpaper removed without advancing revision.
+PASS terminal settings denied at commit and retained revision zero.
+PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.
+PASS window layouts denied at commit and retained revision zero.
+PASS: Window layout default, required revision, normalization and competing writers.
+PASS: Wallpaper CAS, injected SQLite failure, restart, rapid reversal and cleanup retry.
+Settings notifications passed: two connections, cross-user subscription denial, reconnect snapshot invalidation, value-free payload.
+Settings HTTP verification passed: built-in layout switches followed by color/wallpaper saves, exact validation fields, structured 400/428/409, correlated failure logs at zero sampling, full palette import/save, cross-user denial, registry bypass rejection, built-in wallpapers without image blobs.
+Settings verification passed: stale writes, parallel writers, tenant isolation, corrupt data, SQLite restart.

@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Protocol.Privileged;
 using System.IdentityModel.Tokens.Jwt;
@@ -22,7 +23,7 @@ public static partial class RegistryEndpoints
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             RegistryScope? parsed = null;
@@ -36,13 +37,13 @@ public static partial class RegistryEndpoints
             var backing = root is null ? null : RegistrySettingsReader.Read(registry, userId, parsed.Value, scopeId, root);
             if (root is not null && backing is null) return InvalidSettings();
             return Results.Ok((backing is null ? direct : direct.Concat(RegistryConfigurationFields.Values(backing, path))).Select(value => Describe(http, users, userId, scopeId, value)));
-        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
 
         app.MapGet(RegistryApiRoutes.Keys, (Guid userId, string? scope, string? path, HttpContext http, IHostElevationSessionStore elevations, IRegistryRepository registry, IWorkspaceRepository workspaces, IUserRepository users) =>
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             if (!Enum.TryParse<RegistryScope>(scope, true, out var parsed) || !Enum.IsDefined(parsed)
@@ -55,31 +56,31 @@ public static partial class RegistryEndpoints
             var backing = root is null ? null : RegistrySettingsReader.Read(registry, userId, parsed, scopeId, root);
             if (root is not null && backing is null) return InvalidSettings();
             return Results.Ok((backing is null ? direct : direct.Concat(RegistryConfigurationFields.Children(backing, path))).DistinctBy(key => key.Path).Select(key => Describe(http, users, userId, scopeId, key)));
-        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
 
         app.MapPost(RegistryApiRoutes.Keys, (Guid userId, CreateRegistryKeyRequest request, HttpContext http, IHostElevationSessionStore elevations, IRegistryRepository registry, IWorkspaceRepository workspaces, IUserRepository users) =>
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             if (request.Scope != RegistryScope.Workspace || !TryScopeId(principal, userId, workspaces, request.Scope, out var scopeId)
                 || !IsWorkspaceChildPath(request.Path) || RegistryConfigurationFields.Root(request.Scope, request.Path) is not null)
                 return Results.BadRequest(new { message = "Only keys below Workspace can be created." });
-            var saved = registry.CreateKey(new RelaxKonOS.Server.Domain.RegistryKey
+            var saved = registry.CreateKey(SettingsAccess.From(http).RequireControl, new RelaxKonOS.Server.Domain.RegistryKey
             {
                 UserId = userId, Scope = request.Scope, ScopeId = scopeId, Path = request.Path.Trim(),
                 CreatedAt = DateTimeOffset.UtcNow, CreatedBy = actorId.ToString("D"),
             });
             return Results.Ok(Describe(http, users, userId, scopeId, new RegistryKeyDto(saved.Scope, saved.Path)));
-        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
 
         app.MapGet(RegistryApiRoutes.Summary, (Guid userId, HttpContext http, IHostElevationSessionStore elevations, IRegistryRepository registry, IWorkspaceRepository workspaces, IUserRepository users) =>
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             var entries = registry.List(userId);
@@ -87,13 +88,13 @@ public static partial class RegistryEndpoints
                 entries.Count(x => x.State is RegistryEntryState.PendingSync or RegistryEntryState.Applying),
                 entries.Count(x => x.State == RegistryEntryState.Failed),
                 entries.Count(x => x.State == RegistryEntryState.RestartRequired)));
-        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
 
         app.MapPut(RegistryApiRoutes.Values, (Guid userId, PutRegistryEntryRequest request, HttpContext http, IHostElevationSessionStore elevations, IRegistryRepository registry, IWorkspaceRepository workspaces, IUserRepository users) =>
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             if (!TryScopeId(principal, userId, workspaces, request.Scope, out var scopeId)
@@ -123,14 +124,14 @@ public static partial class RegistryEndpoints
                 var patched = RegistryConfigurationFields.Patch(backing, request.Path, request.Name, request.Value);
                 if (patched is null) return Results.BadRequest(new { message = "Unknown or invalid configuration field." });
                 backing.ValueJson = patched; backing.DesiredUpdatedAt = now; backing.DesiredUpdatedBy = actorId.ToString("D");
-                var updated = registry.CompareExchange(backing, request.ExpectedRevision.Value);
+                var updated = registry.CompareExchange(SettingsAccess.From(http).RequireControl, backing, request.ExpectedRevision.Value);
                 return updated is null ? Results.Problem(statusCode: 409, title: "settings.revision_conflict")
                     : Results.Ok(Describe(http, users, userId, scopeId, RegistryConfigurationFields.Values(updated, request.Path).Single(entry => entry.Name == request.Name)));
             }
             if (root is not null) return Results.Problem(statusCode: 409, title: "settings.managed_value");
             if (request.Scope != RegistryScope.Workspace || !IsWorkspaceChildPath(request.Path)) return Results.BadRequest();
             var valueJson = request.Value.GetRawText();
-            var saved = registry.CompareExchange(new RelaxKonOS.Server.Domain.RegistryEntry
+            var saved = registry.CompareExchange(SettingsAccess.From(http).RequireControl, new RelaxKonOS.Server.Domain.RegistryEntry
             {
                 UserId = userId, Scope = request.Scope, ScopeId = scopeId, Path = request.Path.Trim(), Name = request.Name.Trim(),
                 ValueType = request.ValueType, ValueJson = valueJson, State = RegistryEntryState.Synced,
@@ -138,13 +139,13 @@ public static partial class RegistryEndpoints
             }, request.ExpectedRevision.Value);
             if (saved is null) return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
             return Results.Ok(Describe(http, users, userId, scopeId, ToDto(saved)));
-        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
 
         app.MapPost(RegistryApiRoutes.RenameValue, (Guid userId, RenameRegistryEntryRequest request, HttpContext http, IHostElevationSessionStore elevations, IRegistryRepository registry, IWorkspaceRepository workspaces, IUserRepository users) =>
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             if (!TryScopeId(principal, userId, workspaces, request.Scope, out var scopeId)
@@ -157,30 +158,30 @@ public static partial class RegistryEndpoints
             if (!VerifyWorkspaceOwner(request.Scope, userId, scopeId, workspaces, out var ownershipError))
                 return Results.BadRequest(new { message = ownershipError });
             if (request.ExpectedRevision <= 0) return Results.BadRequest();
-            var renamed = registry.Rename(userId, request.Scope, scopeId, request.Path, request.Name, request.NewName, request.ExpectedRevision);
+            var renamed = registry.Rename(SettingsAccess.From(http).RequireControl, userId, request.Scope, scopeId, request.Path, request.Name, request.NewName, request.ExpectedRevision);
             return renamed is null ? Results.Problem(statusCode: 409, title: "settings.revision_conflict")
                 : Results.Ok(Describe(http, users, userId, scopeId, ToDto(renamed)));
-        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
 
         app.MapDelete(RegistryApiRoutes.Values, (Guid userId, RegistryScope scope, string path, string name, HttpContext http, IHostElevationSessionStore elevations, IRegistryRepository registry, IWorkspaceRepository workspaces, IUserRepository users) =>
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             if (!TryScopeId(principal, userId, workspaces, scope, out var scopeId) || !PathPattern().IsMatch(path) || !(name == "(Default)" || NamePattern().IsMatch(name)))
                 return Results.BadRequest(new { message = "Invalid registry value." });
             if (RegistryConfigurationFields.Root(scope, path) is not null)
                 return Results.Problem(statusCode: 409, title: "settings.managed_value", detail: "Reset preferences through a versioned settings update.");
-            return registry.Delete(userId, scope, scopeId, path, name) ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
+            return registry.Delete(SettingsAccess.From(http).RequireControl, userId, scope, scopeId, path, name) ? Results.NoContent() : Results.NotFound();
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
 
         app.MapDelete(RegistryApiRoutes.Keys, (Guid userId, RegistryScope scope, string path, HttpContext http, IHostElevationSessionStore elevations, IRegistryRepository registry, IWorkspaceRepository workspaces, IUserRepository users) =>
         {
             var principal = http.User;
             if (!TryUserId(principal, out var actorId)) return Results.Unauthorized();
-            if (userId != actorId && !elevations.IsGranted(principal, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
+            if (userId != actorId && !SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, RegistryTarget(userId)))
                 return ElevationRequired();
             if (users.FindById(userId) is null) return Results.NotFound();
             if (scope != RegistryScope.Workspace || !TryScopeId(principal, userId, workspaces, scope, out var scopeId) || !IsWorkspaceChildPath(path))
@@ -188,8 +189,8 @@ public static partial class RegistryEndpoints
             if (RegistryConfigurationFields.Root(scope, path) is not null
                 || RegistrySchema.Definitions.Any(definition => definition.Path.StartsWith(path + "\\", StringComparison.Ordinal)))
                 return Results.Problem(statusCode: 409, title: "settings.managed_value", detail: "This key contains managed workspace preferences.");
-            return registry.DeleteKeyTree(userId, scope, scopeId, path) ? Results.NoContent() : Results.NotFound();
-        }).RequireAuthorization(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
+            return registry.DeleteKeyTree(SettingsAccess.From(http).RequireControl, userId, scope, scopeId, path) ? Results.NoContent() : Results.NotFound();
+        }).RequireSettingsAccess(WorkspaceEndpoints.ManagePolicy).WithTags("Registry");
         app.MapPost(RegistryApiRoutes.CheckElevation, (RegistryElevationQuery query, HttpContext http, IHostElevationSessionStore elevations) =>
         {
             http.Response.Headers.CacheControl = "no-store";
@@ -199,13 +200,13 @@ public static partial class RegistryEndpoints
             return Results.Ok((!query.Users || elevations.IsGranted(http.User, HostElevationCapability.RegistryManage, "registry/users"))
                 && (!query.ServerRuntime || elevations.IsGranted(http.User, HostElevationCapability.ServerRuntimeConfigure, ServerRuntimeRoutes.ElevationTarget))
                 && query.Owners.All(id => elevations.IsGranted(http.User, HostElevationCapability.RegistryManage, RegistryTarget(id))));
-        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
         app.MapGet(RegistryApiRoutes.Users, (HttpContext http, IUserRepository users, IWorkspaceRepository workspaces, IHostElevationSessionStore elevations) =>
         {
             if (!TryUserId(http.User, out var actorId)) return Results.Unauthorized();
-            if (!elevations.IsGranted(http.User, HostElevationCapability.RegistryManage, "registry/users")) return ElevationRequired();
+            if (!SettingsAccess.From(http).BindElevation(elevations, HostElevationCapability.RegistryManage, "registry/users")) return ElevationRequired();
             return Results.Ok(users.List().Select(user => new RegistryUserDto(user.Id, user.Username, user.Id == actorId, workspaces.FindByUserId(user.Id)?.Id)));
-        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
         app.MapGet(RegistryApiRoutes.Context, (HttpContext http, IUserRepository users, IWorkspaceRepository workspaces, IHostElevationSessionStore elevations, RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore runtime) =>
         {
             if (!TryUserId(http.User, out var actorId)) return Results.Unauthorized();
@@ -213,7 +214,7 @@ public static partial class RegistryEndpoints
             return user is null ? Results.NotFound() : Results.Ok(new RegistryContextDto(ServerId(http), actorId, user.Username,
                 workspaces.FindByUserId(actorId)?.Id, elevations.IsGranted(http.User, HostElevationCapability.RegistryManage, "registry/users"),
                 Guid.TryParse(http.User.FindFirstValue("device_id"), out var deviceId) ? deviceId : null, runtime.Current.InstanceId));
-        }).RequireAuthorization(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
+        }).RequireSettingsAccess(WorkspaceEndpoints.ReadPolicy).WithTags("Registry");
         return app;
     }
 
@@ -230,7 +231,8 @@ public static partial class RegistryEndpoints
             RegistryScope.Device when caller == userId && Guid.TryParse(principal.FindFirstValue("device_id"), out var device) => device,
             _ => Guid.Empty,
         };
-        return scopeId != Guid.Empty;
+        return scopeId != Guid.Empty && (scope != RegistryScope.Workspace || caller != userId
+            || BusinessRemovalScope.From(principal)?.WorkspaceId == scopeId);
     }
 
     // The server-issued origin identifies this connection's registry namespace.

@@ -27,7 +27,7 @@ internal static class SessionValidChecks
         void Configure(bool enabled)
         {
             var current = settings.Current;
-            settings.Save(new(current.InstanceId, "sessionValid", JsonSerializer.SerializeToElement(enabled), current.Revision), Guid.NewGuid());
+            settings.Save(static () => { }, new(current.InstanceId, "sessionValid", JsonSerializer.SerializeToElement(enabled), current.Revision), Guid.NewGuid());
         }
         Verify(settings.Current.Settings.SessionValid, "enabled by default");
         Verify(!store.IsGranted(principal, other, target), "no grant before administrator verification");
@@ -64,7 +64,7 @@ internal static class SessionValidChecks
         var currentSettings = settings.Current;
         try
         {
-            settings.Save(new(currentSettings.InstanceId, "sessionValid", JsonSerializer.SerializeToElement(1), currentSettings.Revision), Guid.NewGuid());
+            settings.Save(static () => { }, new(currentSettings.InstanceId, "sessionValid", JsonSerializer.SerializeToElement(1), currentSettings.Revision), Guid.NewGuid());
             throw new Exception("numeric sessionValid accepted");
         }
         catch (ArgumentException) { Verify(true, "setting requires a boolean"); }

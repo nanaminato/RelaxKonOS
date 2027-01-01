@@ -25,7 +25,7 @@ internal static async Task VerifyRegistryRuntimeCacheAsync(string root)
     await cache.StartAsync(CancellationToken.None);
     TestAssert.Assert(cache.Find(userId, RegistryScope.Workspace, workspaceId, "Workspace\\Custom\\Appearance", "(Default)")?.ValueJson == "14",
         "Registry cache did not hydrate SQLite state at startup.");
-    cache.CreateKey(new RegistryKey
+    cache.CreateKey(static () => { }, new RegistryKey
     {
         UserId = userId, Scope = RegistryScope.Workspace, ScopeId = workspaceId,
         Path = "Workspace\\Custom", CreatedAt = DateTimeOffset.UtcNow, CreatedBy = "test",
@@ -33,7 +33,7 @@ internal static async Task VerifyRegistryRuntimeCacheAsync(string root)
     TestAssert.Assert(cache.ListChildKeys(userId, RegistryScope.Workspace, workspaceId, "Workspace").Any(x => x.Path == "Workspace\\Custom"),
         "An empty registry key was not available from its direct parent.");
 
-    var updated = cache.Upsert(new RegistryEntry
+    var updated = cache.Upsert(static () => { }, new RegistryEntry
     {
         UserId = userId, Scope = RegistryScope.Workspace, ScopeId = workspaceId,
         Path = "Workspace\\Custom\\Appearance", Name = "(Default)", ValueType = RegistryValueType.Number,
@@ -59,7 +59,7 @@ internal static async Task VerifyRegistryRuntimeCacheAsync(string root)
     await restored.StartAsync(CancellationToken.None);
     TestAssert.Assert(restored.Find(userId, RegistryScope.Workspace, workspaceId, "Workspace\\Custom\\Appearance", "(Default)")?.ValueJson == "12",
         "Registry restart did not recover the synchronized value.");
-    TestAssert.Assert(restored.DeleteKeyTree(userId, RegistryScope.Workspace, workspaceId, "Workspace\\Custom"),
+    TestAssert.Assert(restored.DeleteKeyTree(static () => { }, userId, RegistryScope.Workspace, workspaceId, "Workspace\\Custom"),
         "Registry key deletion did not remove the cached key.");
     await restored.StopAsync(CancellationToken.None);
 }

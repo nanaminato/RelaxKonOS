@@ -30,7 +30,7 @@ internal static class WorkspaceTerminalChecks
         var environment = new WorkspaceEnvironmentService(directory, DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(directory, "keys"))));
         var workspaces = new InMemoryWorkspaceRepository();
         var workspace = workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = Guid.NewGuid() });
-        environment.Save(workspace, new("0", new([new("TERMINAL_VALUE", EnvironmentMutationKind.Set, "first")]), EnvironmentPathMode.Append));
+        environment.Save(static () => { }, workspace, new("0", new([new("TERMINAL_VALUE", EnvironmentMutationKind.Set, "first")]), EnvironmentPathMode.Append));
         var serviceCollection = new ServiceCollection().AddLogging().AddSignalR().Services;
         serviceCollection.AddScoped<IWorkspaceRepository>(_ => workspaces);
         using var services = serviceCollection.BuildServiceProvider();
@@ -40,7 +40,7 @@ internal static class WorkspaceTerminalChecks
         var execution = new UserExecutionContext(workspace.UserId, new(HostPlatformKind.Linux, "fixture", "test", directory));
         var first = await manager.GetOrCreateAsync(execution, null, request);
         Check(first.Created && factory.Last!.WorkspaceEnvironment!.Values.Single().Value == "first", "New terminals read Workspace overrides.");
-        environment.Save(workspace, new("1", new([new("TERMINAL_VALUE", EnvironmentMutationKind.Set, "second")]), EnvironmentPathMode.Append));
+        environment.Save(static () => { }, workspace, new("1", new([new("TERMINAL_VALUE", EnvironmentMutationKind.Set, "second")]), EnvironmentPathMode.Append));
         var restored = await manager.GetOrCreateAsync(execution, first.Session.SessionId, request);
         Check(!restored.Created && factory.Calls == 1 && factory.Last!.WorkspaceEnvironment!.Values.Single().Value == "first", "Restoring an existing terminal does not restart or replace its environment.");
         var second = await manager.GetOrCreateAsync(execution, null, request);

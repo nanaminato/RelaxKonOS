@@ -119,12 +119,12 @@ internal static class BookmarkUninstallChecks
                 new("security_version", "0"), new("amr", "system"), new("exp", now.AddMinutes(5).ToUnixTimeSeconds().ToString())
             }, "test"));
             IBrowserRepository repo = new SqliteBrowserRepository(db);
-            repo.UpsertBookmark(scope.UserId, "one", "https://one.example/");
+            repo.UpsertBookmark(static () => { }, scope.UserId, "one", "https://one.example/");
             if (servePersonal && OperatingSystem.IsWindows())
             {
                 HostGlobalMigrationRunner.MigrateAsync(db.Database.GetConnectionString()!, default).GetAwaiter().GetResult();
                 HostStorageChecks.SeedModuleState(directory);
-                repo.UpsertHistory(scope.UserId, "two", "https://two.example/");
+                repo.UpsertHistory(static () => { }, scope.UserId, "two", "https://two.example/");
                 var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
                 service.Initialize(db);
                 using var host = new HostBuilder().ConfigureServices(services =>
@@ -155,7 +155,7 @@ internal static class BookmarkUninstallChecks
                 host.StopAsync().GetAwaiter().GetResult();
                 return;
             }
-            repo.UpsertBookmark(foreign, "other", "https://other.example/");
+            repo.UpsertBookmark(static () => { }, foreign, "other", "https://other.example/");
             BookmarkRemovalRequest Review() => new(BookmarkRemoval.Review(scope,
                 repo.InspectBookmarks(scope.UserId), uninstall: true), BookmarkRemovalReview.Target);
 
@@ -188,7 +188,7 @@ internal static class BookmarkUninstallChecks
             session.Status = SessionStatus.Active;
             var changed = Handoff(false);
             TestAssert.True(changed.Inspect(true) != null, "A clean stop must seal live approval.");
-            repo.UpsertBookmark(scope.UserId, "two", "https://two.example/");
+            repo.UpsertBookmark(static () => { }, scope.UserId, "two", "https://two.example/");
             TestAssert.True(!changed.Apply("browser.bookmarks", null, default), "A changed inventory must not be deleted.");
             var selected = Handoff(false);
             var plan = selected.Inspect(true)!.Single().PlanId;
@@ -204,7 +204,7 @@ internal static class BookmarkUninstallChecks
                 repo.InspectBookmarks(scope.UserId).Count == 0 && repo.InspectBookmarks(foreign).Count == 1 &&
                 repo.FindBookmarkRemoval(scope.UserId, scope.WorkspaceId, plan) == new BookmarkRemovalReceipt(plan, "browser.bookmarks", 2),
                 "Consume single-account approval once and preserve the other account.");
-            repo.UpsertBookmark(scope.UserId, "keep", "https://conflict.example/");
+            repo.UpsertBookmark(static () => { }, scope.UserId, "keep", "https://conflict.example/");
             var before = repo.InspectBookmarks(scope.UserId);
             var other = repo.InspectBookmarks(foreign);
             var conflict = Handoff(false);
@@ -297,9 +297,9 @@ internal static class BookmarkUninstallChecks
     {
         IBrowserRepository repo = new SqliteBrowserRepository(db);
         var owner = scope.UserId;
-        repo.UpsertHistory(foreign, "other", "https://other.example/");
-        repo.UpsertHistory(owner, "one", "https://one.example/");
-        repo.UpsertBookmark(owner, "preserve", "https://one.example/");
+        repo.UpsertHistory(static () => { }, foreign, "other", "https://other.example/");
+        repo.UpsertHistory(static () => { }, owner, "one", "https://one.example/");
+        repo.UpsertBookmark(static () => { }, owner, "preserve", "https://one.example/");
         BusinessUninstall Start()
         {
             var service = new BusinessUninstall(factory, validity, NullLogger<BusinessUninstall>.Instance);
@@ -328,7 +328,7 @@ internal static class BookmarkUninstallChecks
         TestAssert.True(new OfflineBusinessRemoval(directory, history.AuthorizationId, true).Inspect(true) == null &&
             !both.Apply(HistoryRemovalReview.Target, null, default) &&
             both.Apply(BookmarkRemovalReview.Target, null, default), "History allowed cross-account purge or early execution.");
-        repo.UpsertHistory(owner, "one", "https://one.example/");
+        repo.UpsertHistory(static () => { }, owner, "one", "https://one.example/");
         TestAssert.True(!both.Apply(HistoryRemovalReview.Target, null, default) &&
             repo.FindBookmarkRemoval(owner, scope.WorkspaceId, bookmarks.PlanId)?.Removed == 1 &&
             repo.FindHistoryRemoval(owner, scope.WorkspaceId, history.PlanId) == null &&

@@ -27,9 +27,9 @@ public static class WorkspaceConfigurationRegistry
             ?? throw new InvalidDataException("Invalid workspace settings.");
     }
 
-    public static void Write<T>(IRegistryRepository registry, Workspace workspace, string path, T value, string updatedBy)
+    public static void Write<T>(Action requireControl, IRegistryRepository registry, Workspace workspace, string path, T value, string updatedBy)
     {
-        registry.Upsert(new RegistryEntry
+        registry.Upsert(requireControl, new RegistryEntry
         {
             UserId = workspace.UserId, Scope = RegistryScope.Workspace, ScopeId = workspace.Id,
             Path = path, Name = DefaultValueName, ValueType = RegistryValueType.Json,

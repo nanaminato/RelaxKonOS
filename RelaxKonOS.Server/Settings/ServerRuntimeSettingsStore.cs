@@ -26,10 +26,10 @@ public sealed class ServerRuntimeSettingsStore
         else
         {
             _document = new StoredDocument(new ServerRuntimeSnapshot(Guid.NewGuid(), 1, ServerRuntimeSettings.Default, null, DateTimeOffset.UtcNow), []);
-            Persist(_document);
+            Persist(_document, static () => { });
         }
     }
-    public ServerRuntimeSnapshot? Save(PutServerRuntimeFieldRequest request, Guid actor)
+    public ServerRuntimeSnapshot? Save(Action requireControl, PutServerRuntimeFieldRequest request, Guid actor)
     {
         ServerRuntimeSnapshot saved;
         lock (_gate)
@@ -47,13 +47,13 @@ public sealed class ServerRuntimeSettingsStore
             saved = new ServerRuntimeSnapshot(_document.Current.InstanceId, _document.Current.Revision + 1, settings, actor, DateTimeOffset.UtcNow);
             var audit = new Audit(actor, saved.UpdatedAt, _document.Current.Settings, settings, saved.Revision);
             var next = new StoredDocument(saved, [.. _document.History.TakeLast(63), audit]);
-            Persist(next);
+            Persist(next, requireControl);
             _document = next;
         }
         Changed?.Invoke();
         return saved;
     }
-    private void Persist(StoredDocument document)
+    private void Persist(StoredDocument document, Action beforeReplace)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -64,6 +64,7 @@ public sealed class ServerRuntimeSettingsStore
                 JsonSerializer.Serialize(stream, document, RelaxKonOsJsonOptions.Default);
                 stream.Flush(flushToDisk: true);
             }
+            beforeReplace();
             File.Move(temporary, _path, overwrite: true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }

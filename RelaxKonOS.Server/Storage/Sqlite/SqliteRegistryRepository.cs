@@ -17,8 +17,9 @@ public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistry
     }
     public RegistryEntry? Find(Guid userId, RegistryScope scope, Guid scopeId, string path, string name) =>
         db.RegistryEntries.Find(userId, scope, scopeId, path, name);
-    public RegistryEntry Upsert(RegistryEntry entry)
+    public RegistryEntry Upsert(Action requireControl, RegistryEntry entry)
     {
+        using var transaction = db.Database.BeginTransaction();
         var existing = Find(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Name);
         if (existing is null) db.RegistryEntries.Add(entry);
         else
@@ -35,21 +36,31 @@ public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistry
             existing.LastErrorMessage = entry.LastErrorMessage;
             entry = existing;
         }
-        db.SaveChanges();
+        try
+        {
+            db.SaveChanges();
+            requireControl();
+            transaction.Commit();
+        }
+        finally { db.Entry(entry).State = EntityState.Detached; }
         Notify(entry);
         return entry;
     }
-    public bool Delete(Guid userId, RegistryScope scope, Guid scopeId, string path, string name)
+    public bool Delete(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name)
     {
+        using var transaction = db.Database.BeginTransaction();
         var entry = Find(userId, scope, scopeId, path, name);
         if (entry is null) return false;
         db.RegistryEntries.Remove(entry);
         db.SaveChanges();
+        requireControl();
+        transaction.Commit();
         return true;
     }
 
-    public RegistryEntry? Rename(Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision)
+    public RegistryEntry? Rename(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision)
     {
+        using var transaction = db.Database.BeginTransaction();
         var entry = Find(userId, scope, scopeId, path, name);
         if (entry is null || entry.Revision != expectedRevision) return null;
         if (newName != name && Find(userId, scope, scopeId, path, newName) is not null) return null;
@@ -61,34 +72,52 @@ public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistry
             AppliedRevision = entry.AppliedRevision, AppliedAt = entry.AppliedAt,
             LastErrorCode = entry.LastErrorCode, LastErrorMessage = entry.LastErrorMessage,
         };
-        using var transaction = db.Database.BeginTransaction();
         db.RegistryEntries.Remove(entry);
         db.SaveChanges();
         db.Entry(entry).State = EntityState.Detached;
         db.RegistryEntries.Add(renamed);
-        try { db.SaveChanges(); transaction.Commit(); Notify(renamed); return renamed; }
+        try
+        {
+            db.SaveChanges();
+            requireControl();
+            transaction.Commit();
+        }
         catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 })
         {
             transaction.Rollback();
-            db.Entry(renamed).State = EntityState.Detached;
             return null;
         }
+        finally { db.Entry(renamed).State = EntityState.Detached; }
+        Notify(renamed);
+        return renamed;
     }
 
-    public RegistryEntry? CompareExchange(RegistryEntry entry, long expectedRevision)
+    public RegistryEntry? CompareExchange(Action requireControl, RegistryEntry entry, long expectedRevision)
     {
+        // The caller may have patched a tracked Find result. A rejected edit must not leak into a later SaveChanges.
+        var tracked = db.ChangeTracker.Entries<RegistryEntry>().FirstOrDefault(x => x.Entity.UserId == entry.UserId
+            && x.Entity.Scope == entry.Scope && x.Entity.ScopeId == entry.ScopeId && x.Entity.Path == entry.Path && x.Entity.Name == entry.Name);
+        if (tracked is not null) tracked.State = EntityState.Detached;
+        using var transaction = db.Database.BeginTransaction();
         if (expectedRevision == 0)
         {
             if (db.RegistryEntries.AsNoTracking().Any(x => x.UserId == entry.UserId && x.Scope == entry.Scope
                 && x.ScopeId == entry.ScopeId && x.Path == entry.Path && x.Name == entry.Name)) return null;
             entry.Revision = 1;
             db.RegistryEntries.Add(entry);
-            try { db.SaveChanges(); Notify(entry); return entry; }
+            try
+            {
+                db.SaveChanges();
+                requireControl();
+                transaction.Commit();
+            }
             catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 })
             {
-                db.Entry(entry).State = EntityState.Detached;
                 return null;
             }
+            finally { db.Entry(entry).State = EntityState.Detached; }
+            Notify(entry);
+            return entry;
         }
         var count = db.RegistryEntries.Where(x => x.UserId == entry.UserId && x.Scope == entry.Scope
             && x.ScopeId == entry.ScopeId && x.Path == entry.Path && x.Name == entry.Name
@@ -104,18 +133,11 @@ public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistry
                 .SetProperty(x => x.LastErrorCode, entry.LastErrorCode)
                 .SetProperty(x => x.LastErrorMessage, entry.LastErrorMessage));
         if (count == 0) return null;
-        var tracked = db.ChangeTracker.Entries<RegistryEntry>().FirstOrDefault(x => x.Entity.UserId == entry.UserId
-            && x.Entity.Scope == entry.Scope && x.Entity.ScopeId == entry.ScopeId && x.Entity.Path == entry.Path && x.Entity.Name == entry.Name);
-        if (tracked is not null) tracked.State = EntityState.Detached;
+        requireControl();
+        transaction.Commit();
         var saved = Find(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Name);
         if (saved is not null) Notify(saved);
         return saved;
-    }
-    public void SeedSynced(RegistryEntry entry)
-    {
-        if (Find(entry.UserId, entry.Scope, entry.ScopeId, entry.Path, entry.Name) is not null) return;
-        db.RegistryEntries.Add(entry);
-        db.SaveChanges();
     }
     public IReadOnlyList<RegistryKey> ListChildKeys(Guid userId, RegistryScope scope, Guid scopeId, string parentPath)
     {
@@ -124,16 +146,24 @@ public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistry
             .Where(x => x.UserId == userId && x.Scope == scope && x.ScopeId == scopeId && x.Path.StartsWith(prefix))
             .AsEnumerable().Where(x => x.Path[(prefix.Length)..].IndexOf('\\') < 0).OrderBy(x => x.Path, StringComparer.CurrentCulture).ToArray();
     }
-    public RegistryKey CreateKey(RegistryKey key)
+    public RegistryKey CreateKey(Action requireControl, RegistryKey key)
     {
+        using var transaction = db.Database.BeginTransaction();
         var existing = db.RegistryKeys.Find(key.UserId, key.Scope, key.ScopeId, key.Path);
         if (existing is not null) return existing;
         db.RegistryKeys.Add(key);
-        db.SaveChanges();
-        return key;
+        try
+        {
+            db.SaveChanges();
+            requireControl();
+            transaction.Commit();
+            return key;
+        }
+        finally { db.Entry(key).State = EntityState.Detached; }
     }
-    public bool DeleteKeyTree(Guid userId, RegistryScope scope, Guid scopeId, string path)
+    public bool DeleteKeyTree(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path)
     {
+        using var transaction = db.Database.BeginTransaction();
         var prefix = path + "\\";
         var keys = db.RegistryKeys.Where(x => x.UserId == userId && x.Scope == scope && x.ScopeId == scopeId && (x.Path == path || x.Path.StartsWith(prefix))).ToArray();
         var entries = db.RegistryEntries.Where(x => x.UserId == userId && x.Scope == scope && x.ScopeId == scopeId && (x.Path == path || x.Path.StartsWith(prefix))).ToArray();
@@ -141,6 +171,8 @@ public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistry
         db.RegistryKeys.RemoveRange(keys);
         db.RegistryEntries.RemoveRange(entries);
         db.SaveChanges();
+        requireControl();
+        transaction.Commit();
         return true;
     }
 }

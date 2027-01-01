@@ -1,0 +1,71 @@
+1056 | Windows x64 | 2027-01-01 UTC+08 | isolated registry fixtures
+$p='Tests/Server/RelaxKonOS.Server.Tests';
+dotnet build $p --no-restore -v quiet *> artifacts/browser-1056-build.log;
+if($LASTEXITCODE){rg -m6 'error (CS|MSB)' artifacts/browser-1056-build.log;
+exit 1};
+$peer=(Resolve-Path Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe).Path;
+& $peer --browser-capability-only *> artifacts/browser-1056-capability.log;
+Write-Output "capability $LASTEXITCODE";
+& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" --browser-desktop-sync $peer *> artifacts/browser-1056-joint.log;
+Write-Output "sync $LASTEXITCODE";
+Get-Content artifacts/browser-1056-joint.log -Tail 5;
+dotnet "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll" --optimization-only *> artifacts/browser-1056-server.log;
+Write-Output "server $LASTEXITCODE";
+foreach($t in @('registry-access-only','quiet-settings-only','p5-uninstall-only','settings-only')){& "$p/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe" "--$t" *> "artifacts/browser-1056-$t.log";
+Write-Output "$t $LASTEXITCODE"}
+
+SHA256
+70c529de864f326944596ff8b54be5e897b1d32942d9eaa5091731ad27ed57b8  RelaxKonOS.Server/Endpoints/RegistryEndpoints.cs
+9d4067298144a1eba61532a35abc2b2392467e77d5b68c957d2787c8b4a2ce7d  RelaxKonOS.Server/Storage/RegistryRepository.cs
+7ce5da44f23bd327c6a71e4add88890af82909c8fa0a15c39a1f061614bde1a5  RelaxKonOS.Server/Storage/Sqlite/SqliteRegistryRepository.cs
+b7174f2d9ac36fb935f6e00578dba27ecf9ac257d27edf48ace5ae78417d22d3  RelaxKonOS.Server/Registry/CachedSqliteRegistryRepository.cs
+4eefce3ebcffac3d99ef7ff554bb66f1044c0d64dcf1e5e401d719a13aff2d0b  Tests/Server/RelaxKonOS.Server.Tests/RegistryAccessChecks.cs
+a56ae4e5d1fae3001a264ee42986d1355e770b536635a155b7fea2ca9dddf320  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+604a7ec82cd36307bab31619f2c56ae837f16ee58d5457e829842c87203269d8  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+
+319c014d13d8894919d0ead77d1efd9bbfea37298729f3772f9ddb2257fd79e4  artifacts/browser-1056-build.log
+    17 个警告
+    0 个错误
+
+已用时间 00:00:10.14
+
+0a45311f44181cc1a8f05b564fd1f54209aecca76b2a9e27065a6f7240dc8e25  artifacts/browser-1056-capability.log
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/browser-1056-joint.log
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+80895445eb1c477d5966a45a7f19b063946826119ef245357e0320d505520b68  artifacts/browser-1056-server.log
+PASS InMemoryBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository revoked add, edit, visit and delete leave both collections unchanged.
+PASS SqliteBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS InMemoryBrowserRepository rollback at final restore check, 501-row retry and replay.
+PASS browser reads and writes refused changes to session, workspace, device, application or user during authorization.
+PASS browser preferences reject foreign workspace and revoked writer without changing history consent.
+PASS reviewed bookmark removal, 549 records, session binding, confirmation, replay refusal and receipt lookup.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/browser-1056-p5-uninstall-only.log
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS: P5 bookmark receipt conflict rolled back, isolated both accounts and required fresh authority after restart.
+PASS P5 history purpose, cancellation, ordered bookmark commit, visit drift, fresh approval and account isolation.
+PASS: P5 bookmark handoff, logout, supersession, drift, account isolation and single-use commit.
+
+ce65c47014abb4c0d9dd84c0b2fae33e9d1e43934d5975866e1a00b4f9e51b5f  artifacts/browser-1056-quiet-settings-only.log
+PASS revoked browser preference did not enter the pending registry or notify readers.
+
+6a5bf0880f7562b5235cb25758f59ffaf667d7979fe2bce541c8bb44546d8a88  artifacts/browser-1056-registry-access-only.log
+Registry sqlite=False cold=0 workspace=0/0 device=0/0
+PASS InMemoryRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+PASS SQLite revoked browser insert and tracked update rolled back, retry notified once per commit.
+Registry sqlite=True cold=0 workspace=0/0 device=0/0
+PASS CachedSqliteRegistryRepository revoked browser field write kept revision zero without notifications.
+PASS: registry fields, nested options, canonical Explorer settings, cross-user elevation, administrator authorization, audit, revision conflicts and custom-value rename.
+
+ebe692dd5fd8549bc7d27182e7fc6287b4438e68789d24649aa90d309c3f36b8  artifacts/browser-1056-settings-only.log
+Settings verification passed: stale writes, parallel writers, tenant isolation, corrupt data, SQLite restart.

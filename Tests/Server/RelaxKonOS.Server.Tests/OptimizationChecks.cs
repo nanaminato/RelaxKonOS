@@ -44,20 +44,20 @@ internal static class OptimizationChecks
         var memory = new InMemoryBrowserRepository();
         VerifyOwnership(memory);
         var user = Guid.NewGuid();
-        Parallel.For(0, 1000, _ => memory.UpsertHistory(user, "Same", "https://same.test"));
+        Parallel.For(0, 1000, _ => memory.UpsertHistory(static () => { }, user, "Same", "https://same.test"));
         TestAssert.Equal(1000, memory.ListHistory(user, 0, 1).Single().VisitCount, "Concurrent visits must not lose increments");
-        Parallel.For(0, 1000, _ => memory.UpsertBookmark(user, "Same", "https://same.test"));
+        Parallel.For(0, 1000, _ => memory.UpsertBookmark(static () => { }, user, "Same", "https://same.test"));
         TestAssert.Equal(1, memory.ListBookmarks(user, 0, 500).Count, "Concurrent upserts must not leave duplicate IDs");
-        TestAssert.True(memory.DeleteBookmark(user, memory.ListBookmarks(user, 0, 1).Single().Id), "Concurrent bookmark remains deletable");
+        TestAssert.True(memory.DeleteBookmark(static () => { }, user, memory.ListBookmarks(user, 0, 1).Single().Id), "Concurrent bookmark remains deletable");
         TestAssert.Equal(0, memory.ListBookmarks(user, 0, 1).Count, "Deletion clears both indexes");
-        var snapshot = memory.UpsertHistory(user, "Copy", "https://snapshot.test");
-        memory.UpsertHistory(user, "Copy", "https://snapshot.test");
+        var snapshot = memory.UpsertHistory(static () => { }, user, "Copy", "https://snapshot.test");
+        memory.UpsertHistory(static () => { }, user, "Copy", "https://snapshot.test");
         TestAssert.Equal(1, snapshot.VisitCount, "Returned history snapshots are immutable relative to later writes");
         var race = new BusinessRemovalScope(user, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Parallel.For(0, 500, i =>
         {
-            var entry = memory.UpsertBookmark(user, "Race", $"https://race.test/{i % 20}");
-            if (i % 3 == 0) memory.DeleteBookmark(user, entry.Id);
+            var entry = memory.UpsertBookmark(static () => { }, user, "Race", $"https://race.test/{i % 20}");
+            if (i % 3 == 0) memory.DeleteBookmark(static () => { }, user, entry.Id);
             if (i % 7 == 0)
             {
                 var review = BookmarkRemoval.Review(race, ((IBrowserRepository)memory).InspectBookmarks(user));
@@ -65,7 +65,7 @@ internal static class OptimizationChecks
             }
         });
         foreach (var entry in memory.ListBookmarks(user, 0, 500))
-            TestAssert.True(memory.DeleteBookmark(user, entry.Id), "Every remaining URL index has a deletable ID after mixed writes");
+            TestAssert.True(memory.DeleteBookmark(static () => { }, user, entry.Id), "Every remaining URL index has a deletable ID after mixed writes");
 
         var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite($"Data Source={Path.Combine(root, "browser.db")}").Options;
         using var db = new RelaxKonOsDbContext(options);
@@ -84,16 +84,16 @@ internal static class OptimizationChecks
                 data.MergeBookmarks(restoreId, entries, () => true) == 0, "Retry after canceled restore lost rows.");
             Console.WriteLine($"PASS {data.GetType().Name} rollback at final restore check, 501-row retry and replay.");
             var scope = new BusinessRemovalScope(subject, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-            data.UpsertHistory(subject, "one", "https://one.example/");
-            data.UpsertHistory(foreign, "other", "https://one.example/");
+            data.UpsertHistory(static () => { }, subject, "one", "https://one.example/");
+            data.UpsertHistory(static () => { }, foreign, "other", "https://one.example/");
             HistoryRemovalReview PreviewHistory() => HistoryRemoval.Review(scope, data.InspectHistory(subject));
             HistoryRemovalReceipt? Remove(HistoryRemovalReview plan) =>
                 HistoryRemoval.Apply(scope, data, new(plan, plan.DataId), () => true, default);
             var before = PreviewHistory();
-            data.UpsertHistory(subject, "one", "https://one.example/");
+            data.UpsertHistory(static () => { }, subject, "one", "https://one.example/");
             TestAssert.True(Remove(before) == null, "Visit increment must invalidate history review");
             before = PreviewHistory();
-            data.UpsertHistory(subject, "two", "https://two.example/");
+            data.UpsertHistory(static () => { }, subject, "two", "https://two.example/");
             TestAssert.True(Remove(before) == null && Remove(HistoryRemoval.Review(scope, data.InspectHistory(subject),
                 new EarlierReview())) == null, "Changed or expired history review accepted");
             var history = PreviewHistory();
@@ -126,17 +126,17 @@ internal static class OptimizationChecks
                 TestAssert.True(persisted.FindHistoryRemoval(subject, scope.WorkspaceId, history.PlanId) == cleared,
                     "History receipt must survive a fresh database connection");
             }
-            data.UpsertBookmark(foreign, "foreign", "https://other.example/");
-            data.UpsertBookmark(subject, "first", "https://one.example/");
+            data.UpsertBookmark(static () => { }, foreign, "foreign", "https://other.example/");
+            data.UpsertBookmark(static () => { }, subject, "first", "https://one.example/");
             var review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));
             BookmarkRemovalReceipt? Apply(BookmarkRemovalReview plan, bool allow = true) =>
                 BookmarkRemoval.Apply(scope, data, new(plan, plan.DataId), () => allow, default);
             var expired = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject), new EarlierReview());
             TestAssert.True(Apply(expired) == null && data.InspectBookmarks(subject).Count == 1, "Expired proof accepted");
-            data.UpsertBookmark(subject, "changed", "https://one.example/");
+            data.UpsertBookmark(static () => { }, subject, "changed", "https://one.example/");
             TestAssert.True(Apply(review) == null, "Title change must invalidate removal");
             review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));
-            data.UpsertBookmark(subject, "added", "https://two.example/");
+            data.UpsertBookmark(static () => { }, subject, "added", "https://two.example/");
             TestAssert.True(Apply(review) == null && data.InspectBookmarks(subject).Count == 2, "New bookmark lost");
             review = BookmarkRemoval.Review(scope, data.InspectBookmarks(subject));
             TestAssert.True(Apply(review, false) == null && data.InspectBookmarks(subject).Count == 2, "Lost controller deleted rows");
@@ -209,16 +209,33 @@ internal static class OptimizationChecks
     private static void VerifyOwnership(IBrowserRepository repo)
     {
         var owner = Guid.NewGuid(); var other = Guid.NewGuid();
-        var bookmark = repo.UpsertBookmark(owner, "Owned", "https://owned.test");
-        var history = repo.UpsertHistory(owner, "Owned", "https://owned.test");
-        TestAssert.True(!repo.DeleteBookmark(other, bookmark.Id), "Foreign bookmark deletion must be rejected");
-        TestAssert.True(!repo.DeleteHistory(other, history.Id), "Foreign history deletion must be rejected");
+        var bookmark = repo.UpsertBookmark(static () => { }, owner, "Owned", "https://owned.test");
+        var history = repo.UpsertHistory(static () => { }, owner, "Owned", "https://owned.test");
+        static void Revoked() => throw new UnauthorizedAccessException();
+        foreach (var denied in new Action[]
+        {
+            () => repo.UpsertBookmark(Revoked, owner, "changed", bookmark.Url),
+            () => repo.UpsertBookmark(Revoked, owner, "new", "https://denied.test"),
+            () => repo.DeleteBookmark(Revoked, owner, bookmark.Id),
+            () => repo.UpsertHistory(Revoked, owner, "changed", history.Url),
+            () => repo.UpsertHistory(Revoked, owner, "new", "https://denied.test"),
+            () => repo.DeleteHistory(Revoked, owner, history.Id)
+        })
+        {
+            try { denied(); throw new Exception("Revoked browser mutation succeeded."); }
+            catch (UnauthorizedAccessException) { }
+            TestAssert.True(repo.ListBookmarks(owner, 0, 10) is [{ Title: "Owned" }] &&
+                repo.ListHistory(owner, 0, 10) is [{ Title: "Owned", VisitCount: 1 }], "Denied mutation persisted.");
+        }
+        Console.WriteLine($"PASS {repo.GetType().Name} revoked add, edit, visit and delete leave both collections unchanged.");
+        TestAssert.True(!repo.DeleteBookmark(static () => { }, other, bookmark.Id), "Foreign bookmark deletion must be rejected");
+        TestAssert.True(!repo.DeleteHistory(static () => { }, other, history.Id), "Foreign history deletion must be rejected");
         TestAssert.Equal(1, repo.ListBookmarks(owner, 0, 100).Count, "Foreign deletion preserves bookmark");
-        TestAssert.True(repo.DeleteBookmark(owner, bookmark.Id), "Owner can delete after foreign rejection");
-        TestAssert.True(repo.DeleteHistory(owner, history.Id), "Owner can delete history after foreign rejection");
-        TestAssert.True(!repo.DeleteBookmark(owner, bookmark.Id), "Repeated bookmark delete is false");
+        TestAssert.True(repo.DeleteBookmark(static () => { }, owner, bookmark.Id), "Owner can delete after foreign rejection");
+        TestAssert.True(repo.DeleteHistory(static () => { }, owner, history.Id), "Owner can delete history after foreign rejection");
+        TestAssert.True(!repo.DeleteBookmark(static () => { }, owner, bookmark.Id), "Repeated bookmark delete is false");
         TestAssert.Equal(0, repo.InspectHistory(owner).Count, "Both history indexes are cleared");
-        for (var i = 0; i < 12; i++) repo.UpsertHistory(owner, $"History {i}", $"https://history.test/{i}");
+        for (var i = 0; i < 12; i++) repo.UpsertHistory(static () => { }, owner, $"History {i}", $"https://history.test/{i}");
         TestAssert.Equal(1, repo.ListHistory(owner, 0, 0).Count, "History zero limit is bounded");
         TestAssert.Equal(5, repo.ListHistory(owner, 0, 5).Count, "History page size is honored");
         TestAssert.True(!repo.ListHistory(owner, 0, 5).Select(x => x.Id).Intersect(repo.ListHistory(owner, 5, 5).Select(x => x.Id)).Any(), "History pages do not overlap");
@@ -299,8 +316,8 @@ internal static class OptimizationChecks
         var repo = new InMemoryBrowserRepository();
         for (var i = 0; i < 550; i++)
         {
-            repo.UpsertBookmark(owner, $"Page {i:D3}", $"https://http.test/{i}");
-            repo.UpsertHistory(owner, $"Page {i:D3}", $"https://http.test/{i}");
+            repo.UpsertBookmark(static () => { }, owner, $"Page {i:D3}", $"https://http.test/{i}");
+            repo.UpsertHistory(static () => { }, owner, $"Page {i:D3}", $"https://http.test/{i}");
         }
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -336,10 +353,20 @@ internal static class OptimizationChecks
         var current = true;
         var control = true;
         int revokeAfter = 0;
+        string? replaceClaim = null;
+        int checks = 0;
         builder.Services.AddAuthorization(options =>
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(
-                options, (_, write) => current && (!write || control) &&
-                    (revokeAfter == 0 || --revokeAfter > 0)));
+                options, (principal, write) =>
+                {
+                    if (replaceClaim is { } key && ++checks == 2)
+                    {
+                        var identity = (ClaimsIdentity)principal.Identity!;
+                        if (identity.FindFirst(key) is { } previous) identity.RemoveClaim(previous);
+                        identity.AddClaim(new Claim(key, Guid.NewGuid().ToString()));
+                    }
+                    return current && (!write || control) && (revokeAfter == 0 || --revokeAfter > 0);
+                }));
         await using var app = builder.Build();
         app.UseAuthentication(); app.UseAuthorization(); app.MapBrowserEndpoints();
         await app.StartAsync();
@@ -348,7 +375,7 @@ internal static class OptimizationChecks
             TestAssert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode, "Browser collections require authentication");
         var sessionId = Guid.NewGuid();
         var deviceId = Guid.NewGuid();
-        var workspaceId = Guid.NewGuid();
+        var workspaceId = workspaces.FindByUserId(owner)!.Id;
         string Token(Guid user, string role = "controller") => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
             claims: [new Claim(JwtRegisteredClaimNames.Sub, user.ToString("D")), new Claim("role", role),
                 new Claim("sid", sessionId.ToString()), new Claim("device_id", deviceId.ToString()),
@@ -357,6 +384,21 @@ internal static class OptimizationChecks
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         var first = await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks);
         TestAssert.Equal(100, first!.Length, "HTTP defaults to a bounded bookmark page");
+        foreach (var keyName in new[] { "sid", "workspace_id", "device_id", "app_id", ClaimTypes.NameIdentifier })
+        {
+            replaceClaim = keyName;
+            checks = 0;
+            using var denied = await http.GetAsync(BrowserApiRoutes.Bookmarks);
+            TestAssert.True(denied.StatusCode == HttpStatusCode.Forbidden && denied.Headers.CacheControl?.NoStore == true,
+                "A changed browser origin received the original rows.");
+            checks = 0;
+            using var change = await http.PostAsJsonAsync(BrowserApiRoutes.BookmarksCreate,
+                new CreateBookmarkRequest("denied", "https://denied.test/"));
+            TestAssert.True(change.StatusCode == HttpStatusCode.Forbidden && repo.SnapshotBookmarks(owner).Count == 550,
+                "A changed origin wrote to the original account.");
+            replaceClaim = null;
+        }
+        Console.WriteLine("PASS browser reads and writes refused changes to session, workspace, device, application or user during authorization.");
         TestAssert.Equal(500, (await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks + "?limit=10000"))!.Length, "HTTP enforces bookmark maximum");
         var next = await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks + "?offset=100&limit=100");
         TestAssert.True(!first.Select(x => x.Id).Intersect(next!.Select(x => x.Id)).Any(), "HTTP bookmark offset reaches the next page");
@@ -369,6 +411,21 @@ internal static class OptimizationChecks
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         using (var deleted = await http.DeleteAsync(BrowserApiRoutes.BookmarksDelete.Replace("{id}", first[0].Id.ToString("D"))))
             TestAssert.Equal(HttpStatusCode.NoContent, deleted.StatusCode, "HTTP owner can delete after rejection");
+        var registeredWorkspace = workspaceId;
+        workspaceId = Guid.NewGuid();
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        using (var foreignSettings = await http.GetAsync(BrowserApiRoutes.Settings))
+            TestAssert.Equal(HttpStatusCode.Forbidden, foreignSettings.StatusCode, "Foreign workspace preferences disclosed.");
+        using (var foreignWrite = await http.PutAsJsonAsync(BrowserApiRoutes.Settings, BrowserSettingsDto.Default))
+            TestAssert.Equal(HttpStatusCode.Forbidden, foreignWrite.StatusCode, "Foreign workspace settings accepted.");
+        workspaceId = registeredWorkspace;
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        revokeAfter = 2;
+        using (var denied = await http.PutAsJsonAsync(BrowserApiRoutes.Settings, BrowserSettingsDto.Default with { HistoryEnabled = false }))
+            TestAssert.Equal(HttpStatusCode.Forbidden, denied.StatusCode, "Late revocation ignored for settings.");
+        TestAssert.True((await http.GetFromJsonAsync<BrowserSettingsDto>(BrowserApiRoutes.Settings))!.HistoryEnabled,
+            "Revocation left a modified browser preference.");
+        Console.WriteLine("PASS browser preferences reject foreign workspace and revoked writer without changing history consent.");
         using var settings = await http.PutAsJsonAsync(BrowserApiRoutes.Settings, BrowserSettingsDto.Default with { HistoryEnabled = false });
         settings.EnsureSuccessStatusCode();
         using var bulk = await http.DeleteAsync(BrowserApiRoutes.History);
@@ -479,7 +536,13 @@ internal static class OptimizationChecks
         using (var revoked = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file))
             TestAssert.True(revoked.StatusCode == HttpStatusCode.Forbidden && repo.SnapshotBookmarks(owner).Count == 0,
                 "Revoked restore modified the account.");
-        Console.WriteLine("PASS browser late read, export and restore revocation, duplicate recovery subject refusal.");
+        replaceClaim = "sid";
+        checks = 0;
+        using (var stale = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file))
+            TestAssert.True(stale.StatusCode == HttpStatusCode.Forbidden && repo.SnapshotBookmarks(owner).Count == 0,
+                "Replaced session restored another session's bookmarks.");
+        replaceClaim = null;
+        Console.WriteLine("PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.");
         using var recovered = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
         TestAssert.Equal(new BrowserRestoreResult(549, 0), (await recovered.Content.ReadFromJsonAsync<BrowserRestoreResult>())!, "Restore spans multiple pages");
         using var replay = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);

@@ -52,7 +52,7 @@ public sealed class WorkspaceEnvironmentService
         return Snapshot(workspace, revision, document);
     }
 
-    public WorkspaceEnvironmentSnapshot Save(Workspace workspace, WorkspaceEnvironmentUpdate request)
+    public WorkspaceEnvironmentSnapshot Save(Action requireControl, Workspace workspace, WorkspaceEnvironmentUpdate request)
     {
         if (string.IsNullOrEmpty(request.ExpectedRevision)) throw new SettingsException(428, "settings.revision_required");
         if (!long.TryParse(request.ExpectedRevision, NumberStyles.None, CultureInfo.InvariantCulture, out var expected) || expected < 0)
@@ -84,6 +84,7 @@ public sealed class WorkspaceEnvironmentService
         command.Parameters.AddWithValue("$revision", checked(revision + 1));
         command.Parameters.AddWithValue("$document", protectedBytes);
         if (command.ExecuteNonQuery() != 1) throw new SettingsException(404, "settings.workspace_not_found");
+        requireControl();
         transaction.Commit();
         return Snapshot(workspace, revision + 1, next);
     }

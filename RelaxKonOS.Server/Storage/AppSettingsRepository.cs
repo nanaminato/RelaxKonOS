@@ -7,8 +7,8 @@ namespace RelaxKonOS.Server.Storage;
 public interface IAppSettingsRepository
 {
     AppSetting? Find(Guid userId, AppSettingsScope scope, Guid scopeId, string appId, string key);
-    AppSettingsWriteResult Upsert(AppSetting setting, long? expectedRevision);
-    int DeleteForApp(Guid userId, string appId);
+    AppSettingsWriteResult Upsert(Action requireControl, AppSetting setting, long? expectedRevision);
+    int DeleteForApp(Action requireControl, Guid userId, string appId);
 }
 
 public sealed record AppSettingsWriteResult(AppSetting? Setting, bool IsConflict)
@@ -28,7 +28,7 @@ public sealed class InMemoryAppSettingsRepository : IAppSettingsRepository
             return _items.TryGetValue((userId, scope, scopeId, appId, key), out var value) ? Copy(value) : null;
     }
 
-    public AppSettingsWriteResult Upsert(AppSetting setting, long? expectedRevision)
+    public AppSettingsWriteResult Upsert(Action requireControl, AppSetting setting, long? expectedRevision)
     {
         var tuple = (setting.UserId, setting.Scope, setting.ScopeId, setting.AppId, setting.Key);
         lock (_gate)
@@ -48,17 +48,19 @@ public sealed class InMemoryAppSettingsRepository : IAppSettingsRepository
 
             setting.UpdatedAt = DateTimeOffset.UtcNow;
             var saved = Copy(setting);
+            requireControl();
             _items[tuple] = saved;
             return new AppSettingsWriteResult(Copy(saved), false);
         }
     }
 
-    public int DeleteForApp(Guid userId, string appId)
+    public int DeleteForApp(Action requireControl, Guid userId, string appId)
     {
         lock (_gate)
         {
             var keys = _items.Keys.Where(key => key.UserId == userId
                 && key.AppId.Equals(appId, StringComparison.Ordinal)).ToArray();
+            requireControl();
             foreach (var key in keys)
                 _items.TryRemove(key, out _);
             return keys.Length;

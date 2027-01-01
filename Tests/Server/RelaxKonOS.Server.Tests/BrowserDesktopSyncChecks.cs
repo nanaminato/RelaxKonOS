@@ -1,3 +1,6 @@
+using System.Net.Http.Json;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using RelaxKonOS.Protocol.Browser;
 using System.Diagnostics;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -8,6 +11,21 @@ using RelaxKonOS.Server.Storage.Sqlite;
 
 internal static class BrowserDesktopSyncChecks
 {
+    private sealed class StagedBrowserChange : SaveChangesInterceptor
+    {
+        internal Action? Next;
+        public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
+        {
+            if (Interlocked.Exchange(ref Next, null) is { } action)
+            {
+                TestAssert.True(result > 0 && eventData.Context?.Database.CurrentTransaction != null,
+                    "Expected an uncommitted SQLite mutation.");
+                action();
+            }
+            return result;
+        }
+    }
+
     internal static async Task RunAsync(string runner)
     {
         var root = Directory.CreateTempSubdirectory("rk-browser-sync-");
@@ -45,9 +63,10 @@ internal static class BrowserDesktopSyncChecks
             config[binding + "KeyFile"] = path;
             builder.Services.AddSingleton<IUserRepository>(users);
             builder.Services.AddSingleton<IWorkspaceRepository>(workspaces);
-            builder.Services.AddSingleton<IRegistryRepository, InMemoryRegistryRepository>();
+            builder.Services.AddScoped<IRegistryRepository, SqliteRegistryRepository>();
+            var staged = new StagedBrowserChange();
             builder.Services.AddDbContext<RelaxKonOsDbContext>(o =>
-                o.UseSqlite($"Data Source={Path.Combine(root.FullName, "browser.db")};Pooling=False"));
+                o.AddInterceptors(staged).UseSqlite($"Data Source={Path.Combine(root.FullName, "browser.db")};Pooling=False"));
             builder.Services.AddScoped<IBrowserRepository, SqliteBrowserRepository>();
             var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
             builder.Services.AddAuthentication("Bearer").AddJwtBearer(o =>
@@ -75,6 +94,63 @@ internal static class BrowserDesktopSyncChecks
             app.UseAuthorization();
             app.MapBrowserEndpoints();
             await app.StartAsync(ct);
+            string Token(int i) => new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+                claims: [new Claim("sub", user.Id.ToString()), new Claim("role", "controller"),
+                    new Claim("sid", sessions[i].ToString()), new Claim("device_id", devices[i].ToString()),
+                    new Claim("workspace_id", workspace.ToString())], expires: DateTime.UtcNow.AddMinutes(3),
+                signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
+            using (var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) })
+            {
+                http.DefaultRequestHeaders.Authorization = new("Bearer", Token(0));
+                var record = new CreateBookmarkRequest("test", "https://temporary.example/");
+                async Task<BookmarkDto[]> Read() =>
+                    await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks, ct) ?? throw new InvalidDataException();
+                using var created = await http.PostAsJsonAsync(BrowserApiRoutes.BookmarksCreate, record, ct);
+                created.EnsureSuccessStatusCode();
+                var bookmark = (await Read()).Single();
+                var route = BrowserApiRoutes.Bookmarks + "/" + bookmark.Id;
+                using var exported = await http.PostAsync(BrowserApiRoutes.Backup, null, ct);
+                exported.EnsureSuccessStatusCode();
+                var backup = await exported.Content.ReadFromJsonAsync<BrowserBackup>(ct) ?? throw new InvalidDataException();
+
+                void Transfer() => Volatile.Write(ref control, 1);
+                async Task Denied(HttpResponseMessage response, int expected)
+                {
+                    using (response)
+                        TestAssert.True(response.StatusCode == System.Net.HttpStatusCode.Forbidden &&
+                            response.Headers.CacheControl?.NoStore == true && Volatile.Read(ref control) == 1,
+                            "Transfer after staging did not reject the old writer.");
+                    http.DefaultRequestHeaders.Authorization = new("Bearer", Token(1));
+                    TestAssert.Equal(expected, (await Read()).Length, "New controller observed a rolled-back row.");
+                    Volatile.Write(ref control, 0);
+                    http.DefaultRequestHeaders.Authorization = new("Bearer", Token(0));
+                }
+
+                staged.Next = Transfer;
+                await Denied(await http.PutAsJsonAsync(BrowserApiRoutes.Settings,
+                    BrowserSettingsDto.Default with { HistoryEnabled = false }, RelaxKonOsJsonOptions.Default, ct), 1);
+                TestAssert.True((await http.GetFromJsonAsync<BrowserSettingsDto>(BrowserApiRoutes.Settings, RelaxKonOsJsonOptions.Default, ct))!.HistoryEnabled,
+                    "Stale controller changed SQLite browser preferences.");
+                staged.Next = Transfer;
+                await Denied(await http.DeleteAsync(route, ct), 1);
+                staged.Next = Transfer;
+                await Denied(await http.PostAsJsonAsync(BrowserApiRoutes.BookmarksCreate, record with { Title = "changed" }, ct), 1);
+                TestAssert.Equal(bookmark.Title, (await Read()).Single().Title, "Denied edit changed the bookmark.");
+                using var removed = await http.DeleteAsync(route, ct);
+                removed.EnsureSuccessStatusCode();
+                staged.Next = Transfer;
+                await Denied(await http.PostAsJsonAsync(BrowserApiRoutes.BookmarksCreate, record, ct), 0);
+                staged.Next = Transfer;
+                await Denied(await http.PostAsJsonAsync(BrowserApiRoutes.Restore, backup, ct), 0);
+                var alternate = Path.Combine(root.FullName, "alternate.key");
+                BusinessRecoveryKeyChecks.Create(alternate, RandomNumberGenerator.GetBytes(32));
+                staged.Next = () => config[binding + "KeyFile"] = alternate;
+                using var changedKey = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, backup, ct);
+                TestAssert.True(changedKey.StatusCode == System.Net.HttpStatusCode.Conflict && (await Read()).Length == 0,
+                    "Restore committed after changing its key binding.");
+                config[binding + "KeyFile"] = path;
+                Console.WriteLine("PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.");
+            }
             async Task Expect(int i, string marker)
             {
                 if (await peers[i].StandardOutput.ReadLineAsync(ct) == marker) return;
@@ -94,11 +170,7 @@ internal static class BrowserDesktopSyncChecks
                     CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true
                 }) ?? throw new InvalidOperationException();
                 peers.Add(peer);
-                var token = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
-                    claims: [new Claim("sub", user.Id.ToString()), new Claim("role", "controller"),
-                        new Claim("sid", sessions[i].ToString()), new Claim("device_id", devices[i].ToString()),
-                        new Claim("workspace_id", workspace.ToString())], expires: DateTime.UtcNow.AddMinutes(3),
-                    signingCredentials: new SigningCredentials(key, SecurityAlgorithms.HmacSha256)));
+                var token = Token(i);
                 foreach (var value in new[] { app.Urls.Single(), user.Id.ToString(), workspace.ToString(),
                     devices[i].ToString(), sessions[i].ToString(), token, i == 0 ? "writer" : "reader" })
                     await peer.StandardInput.WriteLineAsync(value);

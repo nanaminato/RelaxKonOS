@@ -103,8 +103,9 @@ internal static class SettingsSystemVerification
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
+        int revokeAt = 0;
         builder.Services.AddAuthorization(options =>
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => revokeAt == 0 || Interlocked.Decrement(ref revokeAt) != 0));
         builder.Services.AddSignalR();
         builder.Services.AddSingleton(new RelaxKonOS.Server.Settings.ServerRuntimeSettingsStore(Path.Combine(root, "runtime-settings.json")));
         builder.Services.AddSingleton<SettingsSubscriptions>();
@@ -141,7 +142,7 @@ internal static class SettingsSystemVerification
         {
             var subject = context.Request.Headers["X-Test-Subject"].FirstOrDefault() ?? owner.ToString();
             context.User = new ClaimsPrincipal(new ClaimsIdentity([
-                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString()), new Claim("role", "controller"), new Claim("jti", "registry-test")
+                new Claim(ClaimTypes.NameIdentifier, subject), new Claim("workspace_id", workspace.Id.ToString()), new Claim("sid", Guid.NewGuid().ToString()), new Claim("device_id", Guid.NewGuid().ToString()), new Claim("role", "controller"), new Claim("jti", "registry-test")
             ], "settings-test"));
             await next(context);
         });
@@ -182,6 +183,26 @@ internal static class SettingsSystemVerification
             Check(initial is { Revision: 0, PersistedRevision: null }, "HTTP GET must project defaults without a durable revision.");
             Check(initial!.WallpaperKey == WorkspacePreferencesDto.DefaultWallpaperKey,
                 "A workspace without a wallpaper preference must use the bundled photograph.");
+            revokeAt = 2;
+            using (var late = await http.GetAsync(route))
+                Check((int)late.StatusCode == 403 && late.Headers.CacheControl?.NoStore == true, "Late read was returned.");
+            revokeAt = 2;
+            using (var rejectedWrite = await http.PutAsJsonAsync(route, WithMode(initial!, ThemeKind.Dark), RelaxKonOsJsonOptions.Default))
+                Check((int)rejectedWrite.StatusCode == 403 && revokeAt == 0, "Late preference write allowed.");
+            var beforeImages = Directory.GetFiles(root, "*.img", SearchOption.AllDirectories);
+            using (var upload = new HttpRequestMessage(HttpMethod.Post, WorkspaceApiRoutes.Wallpaper.Replace("{id}", workspace.Id.ToString())))
+            {
+                upload.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
+                upload.Content = new MultipartFormDataContent { { new ByteArrayContent([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]), "file", "test.png" } };
+                revokeAt = 2;
+                using var rejectedWrite = await http.SendAsync(upload);
+                Check((int)rejectedWrite.StatusCode == 403 && revokeAt == 0 &&
+                    Directory.GetFiles(root, "*.img", SearchOption.AllDirectories).Order().SequenceEqual(beforeImages.Order()),
+                    "Revoked wallpaper left an unpublished file.");
+            }
+            Check((await http.GetFromJsonAsync<WorkspacePreferencesDto>(route, RelaxKonOsJsonOptions.Default))!.Revision == 0,
+                "Revocation advanced the preference revision.");
+            Console.WriteLine("PASS workspace late read and preference write denied, revoked wallpaper removed without advancing revision.");
             using var missing = await http.PutAsJsonAsync(route, initial! with { Revision = null }, RelaxKonOsJsonOptions.Default);
             Check((int)missing.StatusCode == 428, "HTTP PUT without revision must return 428.");
             using var saved = await http.PutAsJsonAsync(route, WithMode(initial!, ThemeKind.Dark), RelaxKonOsJsonOptions.Default);
@@ -297,8 +318,8 @@ internal static class SettingsSystemVerification
             Check(paletteSaved.IsSuccessStatusCode, "A full imported palette could not be saved through the preference endpoint.");
             var auth = DispatchProxy.Create<ClientAuth.IAuthSession, DesktopLogin>();
             ((DesktopLogin)auth).Initialize(http.BaseAddress!.AbsoluteUri, owner, workspace.Id);
-            await VerifyTerminalSettingsAsync(http, workspace.Id, owner, auth);
-            await VerifyWindowLayoutsAsync(http, workspace.Id, auth);
+            await VerifyTerminalSettingsAsync(http, workspace.Id, owner, auth, () => revokeAt = 2);
+            await VerifyWindowLayoutsAsync(http, workspace.Id, auth, () => revokeAt = 2);
             await VerifyWallpaperHttpAsync(http, workspace.Id, route, auth);
             await WallpaperPersistenceChecks.RunAsync(root, app.Services.GetRequiredService<WorkspaceWallpaperStore>());
             await SettingsNotificationsVerification.RunAsync(address, owner, workspace.Id, async () =>
@@ -370,7 +391,7 @@ internal static class SettingsSystemVerification
         };
     }
 
-    private static async Task VerifyTerminalSettingsAsync(HttpClient http, Guid id, Guid owner, ClientAuth.IAuthSession auth)
+    private static async Task VerifyTerminalSettingsAsync(HttpClient http, Guid id, Guid owner, ClientAuth.IAuthSession auth, Action revokeBeforeCommit)
     {
         var changes = new desktopclient::RelaxKonOS.Client.Services.PresentationSettingsChanges();
         var client = new desktopclient::RelaxKonOS.Client.Apps.Terminal.TerminalSettingsClient(http, auth, changes);
@@ -382,6 +403,12 @@ internal static class SettingsSystemVerification
         Check((int)missing.StatusCode == 428, "Terminal write lacked a revision guard.");
         var notifications = 0;
         changes.TerminalSaved += (_, _, _) => notifications++;
+        revokeBeforeCommit();
+        using (var denied = await http.PutAsJsonAsync(route,
+            new WorkspaceSettingsUpdate<TerminalSettingsDto>(initial.Value with { FontSize = 19 }, 0), RelaxKonOsJsonOptions.Default))
+            Check(denied.StatusCode == HttpStatusCode.Forbidden && (await client.GetAsync(server, "test", id)).Revision == 0,
+                "Terminal accepted an edit after controller transfer.");
+        Console.WriteLine("PASS terminal settings denied at commit and retained revision zero.");
         var saved = await client.SaveAsync(server, "test", id, new(initial.Value with { FontSize = 18 }, 0));
         Check(saved.Revision == 1 && saved.Value.FontSize == 18, "Terminal write lost its revision.");
         try
@@ -405,7 +432,7 @@ internal static class SettingsSystemVerification
         Console.WriteLine("PASS: Terminal appearance revision, registry conflict, stale draft rejection and notification isolation.");
     }
 
-    private static async Task VerifyWindowLayoutsAsync(HttpClient http, Guid id, ClientAuth.IAuthSession auth)
+    private static async Task VerifyWindowLayoutsAsync(HttpClient http, Guid id, ClientAuth.IAuthSession auth, Action revokeBeforeCommit)
     {
         var client = new desktopclient::RelaxKonOS.Client.Services.WindowLayout.WindowLayoutClient(http, auth);
         var server = http.BaseAddress!.AbsoluteUri;
@@ -421,6 +448,10 @@ internal static class SettingsSystemVerification
         }
         Check(await Put(null, value) == 428 && await Put(-1, value) == 400 &&
             await Put(0, new([new("bad", -1, 1)])) == 400, "Invalid layout write passed validation.");
+        revokeBeforeCommit();
+        Check(await Put(initial.Revision, value) == 403 && (await client.GetAsync(server, "test", id)).Revision == 0,
+            "Window layouts changed after controller transfer.");
+        Console.WriteLine("PASS window layouts denied at commit and retained revision zero.");
         var first = await client.SaveAsync(server, "test", id, new(value, initial.Revision));
         Check(first.Revision == 1 && first.Value.Windows.Single().Width == 800, "Layout was not normalized.");
         Check(await Put(0, new([])) == 409, "Stale layout replaced a current root.");
@@ -465,12 +496,12 @@ internal static class SettingsSystemVerification
         var initial = service.Read(workspace);
         Check(initial is { Revision: 0, PersistedRevision: null } && registry.List(workspace.UserId).Count == 0,
             "Reading default preferences created a registry entry.");
-        var changed = service.Save(workspace, WithMode(initial, ThemeKind.Dark), "test")!;
+        var changed = service.Save(static () => { }, workspace, WithMode(initial, ThemeKind.Dark), "test")!;
         Check(changed.Revision > initial.Revision, "A successful mutation must advance the revision.");
-        Check(service.Save(workspace, initial with { Language = "ja-JP" }, "stale") is null,
+        Check(service.Save(static () => { }, workspace, initial with { Language = "ja-JP" }, "stale") is null,
             "A stale draft must not overwrite another client's theme.");
         Check(ModeOf(service.Read(workspace)) == ThemeKind.Dark, "Conflict handling lost the committed theme.");
-        changed = service.Save(workspace, changed with { Language = WorkspacePreferencesDto.LanguageFollowSystem }, "language")!;
+        changed = service.Save(static () => { }, workspace, changed with { Language = WorkspacePreferencesDto.LanguageFollowSystem }, "language")!;
         Check(changed.Language == WorkspacePreferencesDto.LanguageFollowSystem,
             "The follow-system language preference was not retained.");
         var other = new Workspace { Id = workspace.Id, UserId = Guid.NewGuid() };
@@ -481,13 +512,13 @@ internal static class SettingsSystemVerification
             var successes = 0;
             Parallel.For(0, 32, _ =>
             {
-                if (service.Save(workspace, changed with { Region = "ja-JP" }, "parallel") is not null)
+                if (service.Save(static () => { }, workspace, changed with { Region = "ja-JP" }, "parallel") is not null)
                     Interlocked.Increment(ref successes);
             });
             Check(successes == 1, "Exactly one writer may commit against a shared revision.");
         }
         var corrupt = new Workspace { Id = Guid.NewGuid(), UserId = Guid.NewGuid() };
-        WorkspaceConfigurationRegistry.Write(registry, corrupt, WorkspaceConfigurationRegistry.DesktopPath, new { malformed = true }, "test");
+        WorkspaceConfigurationRegistry.Write(static () => { }, registry, corrupt, WorkspaceConfigurationRegistry.DesktopPath, new { malformed = true }, "test");
         try { service.Read(corrupt); throw new Exception("Corrupt preferences were silently replaced with defaults."); }
         catch (InvalidDataException) { }
         Check(registry.Find(corrupt.UserId, RelaxKonOS.Protocol.Registry.RegistryScope.Workspace, corrupt.Id,

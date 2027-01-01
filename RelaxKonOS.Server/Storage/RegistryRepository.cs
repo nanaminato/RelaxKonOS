@@ -10,16 +10,15 @@ public interface IRegistryRepository
     event Action<RelaxKonOS.Protocol.Hubs.RegistrySettingsChanged>? Changed;
     IReadOnlyList<RegistryEntry> List(Guid userId, RegistryScope? scope = null);
     RegistryEntry? Find(Guid userId, RegistryScope scope, Guid scopeId, string path, string name);
-    RegistryEntry Upsert(RegistryEntry entry);
-    RegistryEntry? CompareExchange(RegistryEntry entry, long expectedRevision);
+    RegistryEntry Upsert(Action requireControl, RegistryEntry entry);
+    RegistryEntry? CompareExchange(Action requireControl, RegistryEntry entry, long expectedRevision);
 
     /// <summary>Renames one existing value in place. Returns null when the revision is stale or the new name is taken.</summary>
-    RegistryEntry? Rename(Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision);
-    bool Delete(Guid userId, RegistryScope scope, Guid scopeId, string path, string name);
-    void SeedSynced(RegistryEntry entry);
+    RegistryEntry? Rename(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision);
+    bool Delete(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name);
     IReadOnlyList<RegistryKey> ListChildKeys(Guid userId, RegistryScope scope, Guid scopeId, string parentPath);
-    RegistryKey CreateKey(RegistryKey key);
-    bool DeleteKeyTree(Guid userId, RegistryScope scope, Guid scopeId, string path);
+    RegistryKey CreateKey(Action requireControl, RegistryKey key);
+    bool DeleteKeyTree(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path);
 }
 
 /// <summary>Development fallback with the same tenant key as SQLite.</summary>
@@ -35,20 +34,27 @@ public sealed class InMemoryRegistryRepository : IRegistryRepository
         .OrderBy(x => x.Scope).ThenBy(x => x.Path, StringComparer.Ordinal).ThenBy(x => x.Name, StringComparer.Ordinal).Select(Copy).ToArray();
     public RegistryEntry? Find(Guid userId, RegistryScope scope, Guid scopeId, string path, string name) =>
         _entries.TryGetValue((userId, scope, scopeId, path, name), out var entry) ? Copy(entry) : null;
-    public RegistryEntry Upsert(RegistryEntry entry)
+    public RegistryEntry Upsert(Action requireControl, RegistryEntry entry)
     {
         lock (_gate)
         {
-            var saved = _entries.AddOrUpdate(Key(entry), _ => Copy(entry), (_, current) =>
-            {
-                entry.Revision = current.Revision + 1;
-                return Copy(entry);
-            });
-            Notify(saved);
-            return Copy(saved);
+            requireControl();
+            return UpsertLocked(entry);
         }
     }
-    public RegistryEntry? CompareExchange(RegistryEntry entry, long expectedRevision)
+
+    private RegistryEntry UpsertLocked(RegistryEntry entry)
+    {
+        var saved = _entries.AddOrUpdate(Key(entry), _ => Copy(entry), (_, current) =>
+        {
+            entry.Revision = current.Revision + 1;
+            return Copy(entry);
+        });
+        Notify(saved);
+        return Copy(saved);
+    }
+
+    public RegistryEntry? CompareExchange(Action requireControl, RegistryEntry entry, long expectedRevision)
     {
         lock (_gate)
         {
@@ -56,14 +62,19 @@ public sealed class InMemoryRegistryRepository : IRegistryRepository
             if (revision != expectedRevision) return null;
             var next = Copy(entry);
             next.Revision = revision + 1;
-            return Upsert(next);
+            requireControl();
+            return UpsertLocked(next);
         }
     }
-    public bool Delete(Guid userId, RegistryScope scope, Guid scopeId, string path, string name)
+    public bool Delete(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name)
     {
-        lock (_gate) return _entries.TryRemove((userId, scope, scopeId, path, name), out _);
+        lock (_gate)
+        {
+            requireControl();
+            return _entries.TryRemove((userId, scope, scopeId, path, name), out _);
+        }
     }
-    public RegistryEntry? Rename(Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision)
+    public RegistryEntry? Rename(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path, string name, string newName, long expectedRevision)
     {
         lock (_gate)
         {
@@ -71,6 +82,7 @@ public sealed class InMemoryRegistryRepository : IRegistryRepository
             if (!_entries.TryGetValue(source, out var current) || current.Revision != expectedRevision) return null;
             var target = (userId, scope, scopeId, path, newName);
             if (newName != name && _entries.ContainsKey(target)) return null;
+            requireControl();
             _entries.TryRemove(source, out _);
             var renamed = Copy(current);
             renamed.Name = newName;
@@ -80,20 +92,24 @@ public sealed class InMemoryRegistryRepository : IRegistryRepository
             return Copy(renamed);
         }
     }
-    public void SeedSynced(RegistryEntry entry)
-    {
-        lock (_gate) _entries.TryAdd(Key(entry), Copy(entry));
-    }
     public IReadOnlyList<RegistryKey> ListChildKeys(Guid userId, RegistryScope scope, Guid scopeId, string parentPath) =>
         _keys.Values.Concat(_entries.Values.Select(x => new RegistryKey { UserId = x.UserId, Scope = x.Scope, ScopeId = x.ScopeId, Path = x.Path }))
             .Where(x => x.UserId == userId && x.Scope == scope && x.ScopeId == scopeId && IsDirectChild(x.Path, parentPath))
             .GroupBy(x => x.Path, StringComparer.Ordinal).Select(x => Copy(x.First())).OrderBy(x => x.Path, StringComparer.Ordinal).ToArray();
-    public RegistryKey CreateKey(RegistryKey key) => Copy(_keys.GetOrAdd(Key(key), _ => Copy(key)));
-    public bool DeleteKeyTree(Guid userId, RegistryScope scope, Guid scopeId, string path)
+    public RegistryKey CreateKey(Action requireControl, RegistryKey key)
+    {
+        lock (_gate)
+        {
+            requireControl();
+            return Copy(_keys.GetOrAdd(Key(key), _ => Copy(key)));
+        }
+    }
+    public bool DeleteKeyTree(Action requireControl, Guid userId, RegistryScope scope, Guid scopeId, string path)
     {
         lock (_gate)
         {
             var prefix = path + "\\";
+            requireControl();
             var removed = false;
             foreach (var key in _keys.Keys.Where(x => x.Item1 == userId && x.Item2 == scope && x.Item3 == scopeId && (x.Item4 == path || x.Item4.StartsWith(prefix, StringComparison.Ordinal))).ToArray())
                 removed |= _keys.TryRemove(key, out _);
