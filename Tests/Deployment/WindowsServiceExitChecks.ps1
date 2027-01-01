@@ -1,6 +1,7 @@
 # Exercise the bootstrap function with a synthetic SCM and a real process handle.
 [CmdletBinding()]
-param([string]$Script = (Join-Path $PSScriptRoot '../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1'))
+param([string]$Script)
+if (!$Script) { $Script = Join-Path $PSScriptRoot '../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1' }
 $ErrorActionPreference = 'Stop'
 $tokens = $errors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile((Resolve-Path $Script).Path, [ref]$tokens, [ref]$errors)
@@ -11,6 +12,14 @@ foreach ($name in 'Get-RemovalHash','Get-ServiceStamp','Test-ServiceRegistration
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $true)
     . ([scriptblock]::Create($definition.Extent.Text))
+}
+. (Join-Path $PSScriptRoot '../../deployment/windows/RelaxKonOSDeploymentVerification.ps1')
+$ownedServices = @{ RelaxKonOSServer = @{Executable='C:\Fixture\server.exe';Account='LocalService';Command='owned'} }
+$bindingDrift = $false
+function Invoke-CimMethod {
+    [CmdletBinding()]param($InputObject,$MethodName)
+    if ($MethodName -ne 'GetOwnerSid') { throw 'Unexpected process lookup.' }
+    [pscustomobject]@{ReturnValue=0;Sid='S-1-5-19'}
 }
 $frozenServices = @{}
 $startup = 'Auto'
@@ -33,13 +42,16 @@ function sc.exe($action,$Name) {
     $script:LASTEXITCODE = 0
 }
 function Get-CimInstance($ClassName, $Filter) {
+    if ($ClassName -eq 'Win32_Process' -and $Filter -eq "ProcessId=$($child.Id)") {
+        return [pscustomobject]@{ ExecutablePath='C:\Fixture\server.exe';CommandLine=$(if ($bindingDrift) {'foreign'} else {'owned'}) }
+    }
     if ($ClassName -ne 'Win32_Service' -or $Filter -cne "Name='RelaxKonOSServer'") { throw 'Wrong query.' }
     $script:queries++
     [pscustomobject]@{
         ProcessId = if ($idle) { 0 } elseif ($drift -and $script:queries -gt 1) { $PID + 1 } else { $child.Id }
         Name = 'RelaxKonOSServer'
         PathName = if ($foreign) { 'changed' } else { 'owned' }
-        StartName = 'LocalSystem'
+        StartName = 'NT AUTHORITY\LocalService'
         State = if ($idle) { 'Stopped' } else { 'Running' }
         StartMode = $startup
         DelayedAutoStart = $delayed
@@ -62,7 +74,7 @@ function Stop-Service($Name) {
     $script:stopped = $true
 }
 $registrations = @{ RelaxKonOSServer = Get-ServiceStamp ([pscustomobject]@{
-    Name='RelaxKonOSServer'; PathName='owned'; StartName='LocalSystem'; StartMode='Auto'
+    Name='RelaxKonOSServer'; PathName='owned'; StartName='NT AUTHORITY\LocalService'; StartMode='Auto'
 }) }
 $original = $registrations.RelaxKonOSServer
 $released = $false
@@ -86,6 +98,13 @@ try {
 
 $child = Get-Process -Id $PID
 try {
+    $bindingDrift = $true
+    $stopped = $rejected = $false
+    try { Stop-RegisteredService 'RelaxKonOSServer' } catch { $rejected = $_.Exception.Message -like '*configuration mismatch*' }
+    Restore-Registrations
+    if (!$rejected -or $stopped -or $startup -ne 'Auto') { throw 'Process role drift was not safely refused.' }
+    Write-Output 'PASS process role drift blocked before stop and registration restored'
+    $bindingDrift = $false
     foreach ($foreign in @($true, $false)) {
         $drift = !$foreign
         $queries = 0

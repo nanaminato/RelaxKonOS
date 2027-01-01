@@ -642,6 +642,15 @@ def read(path):
         return json.load(stream, object_pairs_hook=unique)
 def guard(condition):
     require(condition, "Unresolved transaction, workload, mount or retained component dependency.", 66)
+def require_inbound_detached():
+    message = "Detach inbound recovery policy and relay before removing Core and the expiry worker."
+    require(not os.path.lexists("/run/relaxkonos-inbound-checkpoint.sock"), message, 66)
+    for unit in ("server", "proxy-expiry"):
+        # Never forward systemd environment contents to logs or the uninstall receipt.
+        settings = subprocess.check_output(["systemctl", "show", "relaxkonos-"+unit+".service",
+            "-p", "Environment,PassEnvironment"], stderr=subprocess.DEVNULL, timeout=5)
+        require(b"RELAXKONOS_INBOUND_RECOVERY_" not in settings, message, 66)
+
 def verify_worker(unit, fragment, binary, execution):
     import pwd
     marker = {"proxy-expiry": b"# RelaxKonOS proxy credential expiry",
@@ -729,6 +738,8 @@ try:
         guard(stat.S_ISREG(info.st_mode) and not info.st_uid and not info.st_mode & 0o077 and info.st_nlink == 1)
         with open(path, encoding="utf-8") as env:
             items = [line.rstrip("\n").split("=", 1) for line in env if "=" in line]
+        require(not any(key.strip().startswith("RELAXKONOS_INBOUND_RECOVERY_") for key, _ in items),
+                "Detach inbound recovery settings from the environment file before uninstall.", 66)
         keys = unique(items)
         guard(len(base64.b64decode(keys["Jwt__Secret"], validate=True)) >= 32)
         guard(len(base64.b64decode(keys["Observability__AuditHmacKey"], validate=True)) >= 32)
@@ -814,6 +825,8 @@ try:
     # Keep Helper available to resume a partially detached FRP bundle.
     if "frp" not in selected.split(","):
         guard(not os.path.lexists("/var/lib/relaxkonos-components/frp-removal.json"))
+    if installed:
+        require_inbound_detached()
     # Stop granting scheduled downloads before removing the executor. Never remove operator policy.
     guard(not os.path.lexists("/etc/relaxkonos/subscription-refresh.json"))
     # Even a stopped service could start again without the Server's credential expiry worker.

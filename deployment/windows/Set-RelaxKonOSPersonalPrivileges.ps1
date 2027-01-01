@@ -216,7 +216,7 @@ $binary = '"' + $executable + '" --windows-service --config "' + $configPath + '
 Set-HelperService -BinaryPath $binary
 Start-Service -Name $service
 (Get-Service -Name $service).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
-Assert-WindowsServicePayload $service $executable
+Assert-WindowsServicePayload $service $executable $true LocalSystem $binary
 if ($request.addFirewallRule) {
     Set-ManagedPersonalFirewall $request.listenUrl
 }
@@ -236,6 +236,8 @@ if ($request.addFirewallRule) {
         $restoredBinary = '"' + (Join-Path $payload 'RelaxKonOS.PrivilegedHelper.exe') + '" --windows-service --config "' + $configPath + '"'
         Set-HelperService -BinaryPath $restoredBinary
         Start-Service -Name $service
+        (Get-Service -Name $service).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+        Assert-WindowsServicePayload $service $executable $true LocalSystem $restoredBinary
     } else {
         if ($failedService) { & sc.exe delete $service | Out-Null }
         if ($publishedDigest) {

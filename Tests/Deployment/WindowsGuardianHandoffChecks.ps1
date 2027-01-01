@@ -28,6 +28,11 @@ function Get-CimInstance {
     if ($ClassName -eq 'Win32_Process' -and $Filter -eq 'ProcessId=342') { return $script:running }
     throw 'Unexpected test query.'
 }
+function Invoke-CimMethod {
+    [CmdletBinding()]param($InputObject,$MethodName)
+    if ($MethodName -ne 'GetOwnerSid' -or $InputObject -ne $script:running) { throw 'Unexpected process query.' }
+    [pscustomobject]@{ReturnValue=0; Sid='S-1-5-18'}
+}
 function Get-Acl { [CmdletBinding()]param($LiteralPath) $script:acl }
 function sc.exe {
     if (($args -join ' ') -ne 'showsid RelaxKonOSServer') { throw 'Unexpected SCM operation' }

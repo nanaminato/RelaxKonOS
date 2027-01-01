@@ -7,7 +7,7 @@ namespace RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 [SupportedOSPlatform("windows")]
 internal static class WindowsIntegrationProbe
 {
-    public static IReadOnlyList<IntegrationFact> Read(bool personal, string program, string version)
+    public static IReadOnlyList<IntegrationFact> Read(bool personal, string program, string data, string version, string? listenUrl)
     {
         if (personal)
         {
@@ -24,21 +24,20 @@ internal static class WindowsIntegrationProbe
         if (manager == 0) throw new UnauthorizedAccessException();
         try
         {
-            return [Query(manager, "RelaxKonOSServer", ResourceKind.Server, program, @"server\RelaxKonOS.Server.exe"),
-                Query(manager, "RelaxKonOSCertificateRenewal", ResourceKind.CertificateRenewalService, program,
-                    $@"versions\{version}\server\RelaxKonOS.Server.exe"),
-                Query(manager, "RelaxKonOSSubscriptionRefresh", ResourceKind.SubscriptionRefreshService, program,
-                    $@"versions\{version}\server\RelaxKonOS.Server.exe"),
-                Query(manager, "RelaxKonOSTunnelWatch", ResourceKind.TunnelWatch, program,
-                    $@"versions\{version}\server\RelaxKonOS.Server.exe"),
-                Query(manager, "RelaxKonOSProxyExpiry", ResourceKind.ProxyExpiry, program, @"server\RelaxKonOS.Server.exe"),
-                Query(manager, "RelaxKonOSGuardian", ResourceKind.Guardian, program, $@"guardian-service\{version}\RelaxKonOS.Guardian.Agent.exe"),
-                Query(manager, "RelaxKonOSPrivilegedHelper", ResourceKind.Helper, program, @"privileged-helper\RelaxKonOS.PrivilegedHelper.exe")];
+            IntegrationFact Service(string name, ResourceKind kind) =>
+                Query(manager, name, kind, program, data, version, listenUrl);
+            return [Service("RelaxKonOSServer", ResourceKind.Server),
+                Service("RelaxKonOSCertificateRenewal", ResourceKind.CertificateRenewalService),
+                Service("RelaxKonOSSubscriptionRefresh", ResourceKind.SubscriptionRefreshService),
+                Service("RelaxKonOSTunnelWatch", ResourceKind.TunnelWatch),
+                Service("RelaxKonOSProxyExpiry", ResourceKind.ProxyExpiry),
+                Service("RelaxKonOSGuardian", ResourceKind.Guardian),
+                Service("RelaxKonOSPrivilegedHelper", ResourceKind.Helper)];
         }
         finally { CloseServiceHandle(manager); }
     }
 
-    private static IntegrationFact Query(nint manager, string name, ResourceKind kind, string root, string suffix)
+    private static IntegrationFact Query(nint manager, string name, ResourceKind kind, string root, string data, string version, string? listenUrl)
     {
         var service = OpenServiceW(manager, name, 4);
         if (service == 0)
@@ -54,24 +53,38 @@ internal static class WindowsIntegrationProbe
             } : Finding.Unknown;
             using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + name, false);
             var command = key?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
-            var executable = command?.StartsWith('"') == true ? command.Split('"').ElementAtOrDefault(1)
-                : command?.Split(' ').FirstOrDefault();
-            var matches = kind == ResourceKind.Guardian
-                ? string.Equals(Path.Combine(root, suffix), executable, StringComparison.OrdinalIgnoreCase)
-                : ImpactPaths.CompareNames(root, executable, true) == PathRelation.Contains &&
-                executable!.EndsWith(@"\" + suffix, StringComparison.OrdinalIgnoreCase);
-            if (kind == ResourceKind.CertificateRenewalService)
-                matches = command == $"\"{Path.Combine(root, suffix)}\" certificate-renewal-worker" &&
-                    string.Equals(key?.GetValue("ObjectName") as string, @"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
-            if (kind == ResourceKind.SubscriptionRefreshService)
-                matches = command == $"\"{Path.Combine(root, suffix)}\" subscription-refresh-worker" &&
-                    string.Equals(key?.GetValue("ObjectName") as string, @"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
-            if (kind == ResourceKind.TunnelWatch)
-                matches = command == $"\"{Path.Combine(root, suffix)}\" tunnel-watch-worker" &&
-                    string.Equals(key?.GetValue("ObjectName") as string, @"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
+            var account = key?.GetValue("ObjectName", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+            var matches = MatchesRegistration(kind, root, data, version, listenUrl, command, account);
             return new(kind, Finding.Present, matches ? Finding.Present : Finding.Unknown, running);
         }
         finally { CloseServiceHandle(service); }
+    }
+
+    internal static bool MatchesRegistration(ResourceKind kind, string root, string data, string version,
+        string? listenUrl, string? command, string? account)
+    {
+        var expectedAccount = kind is ResourceKind.Guardian or ResourceKind.Helper ? "LocalSystem" : @"NT AUTHORITY\LocalService";
+        if (!string.Equals(account, expectedAccount, StringComparison.OrdinalIgnoreCase)) return false;
+        var payload = Path.Combine(root, "versions", version);
+        var executable = kind switch
+        {
+            ResourceKind.Guardian => Path.Combine(root, "guardian-service", version, "RelaxKonOS.Guardian.Agent.exe"),
+            ResourceKind.Helper => Path.Combine(payload, "privileged-helper", "RelaxKonOS.PrivilegedHelper.exe"),
+            _ => Path.Combine(payload, "server", "RelaxKonOS.Server.exe")
+        };
+        var arguments = kind switch
+        {
+            ResourceKind.Server when Uri.TryCreate(listenUrl, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+                => $"--urls \"{uri.AbsoluteUri.TrimEnd('/')}\"",
+            ResourceKind.Guardian => $"--config \"{Path.Combine(data, "guardian", "guardian.json")}\"",
+            ResourceKind.Helper => $"--windows-service --config \"{Path.Combine(data, "privileged-helper", "helper.json")}\"",
+            ResourceKind.ProxyExpiry => "proxy-expiry-worker",
+            ResourceKind.CertificateRenewalService => "certificate-renewal-worker",
+            ResourceKind.SubscriptionRefreshService => "subscription-refresh-worker",
+            ResourceKind.TunnelWatch => "tunnel-watch-worker",
+            _ => null
+        };
+        return arguments != null && command == $"\"{executable}\" {arguments}";
     }
 
     [StructLayout(LayoutKind.Sequential)]

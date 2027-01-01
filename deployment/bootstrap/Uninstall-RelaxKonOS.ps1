@@ -473,18 +473,29 @@ function Assert-Registrations([switch] $Stopped, [switch] $AllowMaintenanceHelpe
     }
 }
 
+function Assert-OfflinePoliciesDetached($machine) {
+    $recovery = $machine.OpenSubKey('SOFTWARE\RelaxKonOS')
+    if ($recovery) {
+        try {
+            if ($recovery.GetValueNames() -contains 'InboundRecovery') {
+                throw 'Complete inbound recovery and verify both services before uninstalling.'
+            }
+        } finally { $recovery.Dispose() }
+    }
+    $policy = $machine.OpenSubKey('SOFTWARE\Policies\RelaxKonOS')
+    if ($policy) {
+        try {
+            if ($policy.GetValueNames() -contains 'SubscriptionRefresh') {
+                throw 'Remove the SubscriptionRefresh policy value and verify pending draft writes before uninstalling.'
+            }
+        } finally { $policy.Dispose() }
+    }
+}
 function Assert-ProxyServerIndependent {
     if ($Mode -ne 'windowsSystem') { return }
     $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
     try {
-        $policy = $machine.OpenSubKey('SOFTWARE\Policies\RelaxKonOS')
-        if ($policy) {
-            try {
-                if ($policy.GetValueNames() -contains 'SubscriptionRefresh') {
-                    throw 'Remove the SubscriptionRefresh policy value and verify pending draft writes before uninstalling.'
-                }
-            } finally { $policy.Dispose() }
-        }
+        Assert-OfflinePoliciesDetached $machine
     } finally { $machine.Dispose() }
     $services = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services')
     if (-not $services) { throw 'Cannot verify service registrations.' }
@@ -632,56 +643,30 @@ if ($KeepGuardian) {
         -not $state.guardianEnabled -or $state.autoStart -isnot [bool] -or -not $state.autoStart) {
         throw 'Cannot keep Guardian without automatic system service startup or during component removal.'
     }
+}
+if ($Mode -eq 'windowsSystem') {
     # Bind the helper source to this engine. Execute only the bytes already checked.
     $verifyPath = Join-Path $InstallRoot 'deployment\windows\RelaxKonOSDeploymentVerification.ps1'
     $verification = [IO.File]::ReadAllText($verifyPath).Replace([string][char]13 + [char]10, [string][char]10)
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($verification))).Replace('-','') }
     finally { $sha.Dispose() }
-    if ($hash -cne 'C1809E89993DC1EB2D52509FA6ADAC150EB9C4E3C7A6E622A39CB3D9C3753D40') { throw 'Guardian verifier mismatch.' }
+    if ($hash -cne 'A45325EAC240657B2CCAD2EAB65BFDB7004CD10ABDFB0A9735180A85AB5F739F') { throw 'Service verifier mismatch.' }
     . ([scriptblock]::Create($verification))
+}
+if ($KeepGuardian) {
     $listen = [Uri]$state.listenUrl
     $healthUrl = $listen.Scheme + '://127.0.0.1:' + $listen.Port + '/healthz'
     $retainedAgent = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -CheckHost
 }
 if ($Mode -eq 'windowsSystem') {
-    $ownedServices = @{
-        RelaxKonOSCertificateRenewal = 'server\RelaxKonOS.Server.exe'
-        RelaxKonOSSubscriptionRefresh = 'server\RelaxKonOS.Server.exe'
-        RelaxKonOSTunnelWatch = 'server\RelaxKonOS.Server.exe'
-        RelaxKonOSProxyExpiry = 'server\RelaxKonOS.Server.exe'
-        RelaxKonOSServer = 'server\RelaxKonOS.Server.exe'
-        RelaxKonOSGuardian = $null
-        RelaxKonOSPrivilegedHelper = 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
-    }
+    $ownedServices = Get-WindowsServicePolicies $activePayload $DataRoot $state.listenUrl
     foreach ($name in $ownedServices.Keys) {
         $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
         if (-not $service) { continue }
+        $policy = $ownedServices[$name]
+        Assert-WindowsServiceBinding $service $policy.Executable $policy.Account $policy.Command
         $registrations[$name] = Get-ServiceStamp $service
-        $binary = if ($name -eq 'RelaxKonOSGuardian') {
-            Join-Path $InstallRoot ("guardian-service\" + $state.version + '\RelaxKonOS.Guardian.Agent.exe')
-        } else { Join-Path $activePayload $ownedServices[$name] }
-        if ($service.PathName -notmatch ('^"' + [regex]::Escape($binary) + '"(?:\s|$)')) {
-            throw "Service ownership mismatch: $name"
-        }
-        if ($name -eq 'RelaxKonOSCertificateRenewal' -and (
-            $service.StartName -ne 'NT AUTHORITY\LocalService' -or
-            $service.PathName -cne ('"' + $binary + '" certificate-renewal-worker'))) {
-            throw 'Certificate renewal identity or command mismatch.'
-        }
-        if ($name -eq 'RelaxKonOSSubscriptionRefresh' -and (
-            $service.StartName -ne 'NT AUTHORITY\LocalService' -or
-            $service.PathName -cne ('"' + $binary + '" subscription-refresh-worker'))) {
-            throw 'Subscription refresh identity or command mismatch.'
-        }
-        if ($name -eq 'RelaxKonOSTunnelWatch' -and (
-            $service.StartName -ne 'NT AUTHORITY\LocalService' -or
-            $service.PathName -cne ('"' + $binary + '" tunnel-watch-worker'))) {
-            throw 'Tunnel watch identity or command mismatch.'
-        }
-        if ($name -eq 'RelaxKonOSProxyExpiry' -and $service.PathName -ne ('"' + $binary + '" proxy-expiry-worker')) {
-            throw 'Proxy expiry service arguments do not match the installed worker.'
-        }
     }
     Assert-GuardianTasks
     Assert-GuardianJournals
@@ -1014,6 +999,9 @@ function Stop-RegisteredService([string] $Name) {
             $current = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop
             if (!$current -or $current.ProcessId -ne $process.Id -or $process.HasExited -or
                 !(Test-ServiceRegistration $Name $current)) { throw "Service changed: $Name" }
+            $policy = $ownedServices[$Name]
+            Assert-WindowsServiceBinding $current $policy.Executable $policy.Account $policy.Command
+            if ($process.HasExited) { throw "Service exited: $Name" }
             Stop-Service -Name $Name -ErrorAction Stop
         } elseif ($registration.ProcessId -ne 0) {
             throw "Service changed: $Name"

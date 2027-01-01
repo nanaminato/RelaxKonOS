@@ -466,10 +466,10 @@ action_install_like() {
       if [[ $operation_kind == repair && $(state_flag "$(mode_install_state "$options_mode")" installed) != true ]]; then
         run_engine bash "$staging_root/relaxkonos-deploy.sh" --recover-state "$(system_install_root)" "$(system_data_root)" || status=$?
       elif [[ $operation_kind == rollback ]]; then
-        engine=$(system_engine_path)
+        engine=$(system_engine_path) || launcher_fail not_supported "the selected deployment engine lacks Linux system worker preflight"
         run_engine bash "$engine" --mode system --action rollback --non-interactive --install-root "$(system_install_root)" --data-root "$(system_data_root)" || status=$?
       else
-        engine=$(system_engine_path)
+        engine=$(system_engine_path) || launcher_fail not_supported "the selected deployment engine lacks Linux system worker preflight"
         arguments=(bash "$engine" --mode system --non-interactive --language "$options_language" --install-root "$(system_install_root)" --data-root "$(system_data_root)")
         [[ "$options_auto_start" == null ]] || arguments+=(--auto-start "$options_auto_start")
         [[ "$options_guardian_enabled" == null ]] || arguments+=(--guardian-enabled "$options_guardian_enabled")
@@ -639,7 +639,7 @@ action_uninstall() {
       fi
       ;;
     linuxSystem)
-      engine=$(system_uninstall_engine_path)
+      engine=$(system_uninstall_engine_path) || launcher_fail not_supported "the selected uninstall engine lacks inbound recovery checks"
       local component_args=()
       if [[ $options_guardian_enabled == true ]]; then component_args=(--keep-guardian); fi
       [[ -z $options_remove_components ]] || component_args=(--remove-components "$options_remove_components")

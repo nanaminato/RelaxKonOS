@@ -52,7 +52,7 @@ authenticate_sudo() {
 script_raw=${BASH_SOURCE[0]}
 staging_root=$(cd -- "$(dirname -- "$script_raw")" && pwd -P)
 request_path=$staging_root/request.json
-package_root=$staging_root/package
+package_root=
 if (( EUID == 0 )); then
   journal_root=/var/lib/relaxkonos-deployment
 else

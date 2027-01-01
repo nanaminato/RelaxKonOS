@@ -1,0 +1,185 @@
+2027-01-01 +08:00 · 1041–1042 · 6e4f5107f 加工作区修改
+Windows x64 · PowerShell · 已有离线 Linux 镜像 rk-stateless-local:1012-agent
+以下命令按用途汇总。1041 先验证能力与启动器，1042 增加本次激活与开机策略分离。发布包、激活测试和独立进程结果以 1042 为准。
+主机未执行 systemctl 或安装卸载。Linux 容器未挂载宿主服务套接字，仅用临时目录。模拟 systemctl 的测试在 linux_worker_payload_checks.py 中。
+$ErrorActionPreference='Stop'; & ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1042 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-policy-linux-1042 *> artifacts/policy-1042-release.log;Get-ChildItem artifacts/stateless-policy-linux-1042 | Select-Object Name,Length
+$bundle=(Resolve-Path artifacts/stateless-policy-linux-1042/RelaxKonOS-0.3.0-dev.stateless1042-linux-x64-server).Path;$test=(Resolve-Path Tests/Deployment/linux_worker_payload_checks.py).Path;docker run --rm --network none --user 1656:1656 --pull never --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=16m -v "${bundle}:/bundle:ro" -v "${test}:/checks.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /checks.py /bundle *> artifacts/policy-1042-linux.log;Write-Output "payload $LASTEXITCODE";Get-Content artifacts/policy-1042-linux.log -Tail 18
+$srv=(Resolve-Path artifacts/stateless-policy-linux-1042/RelaxKonOS-0.3.0-dev.stateless1042-linux-x64-server/payload/linux/server).Path
+@'
+from pathlib import Path
+import uuid,os,subprocess,base64,time
+exe='/server/RelaxKonOS.Server'
+os.chdir('/tmp')
+for name in ('appsettings.json','appsettings.Production.json'):
+    source=Path('/server')/name
+    if source.exists(): Path(name).write_bytes(source.read_bytes())
+os.environ.update(HOME='/tmp',DOTNET_ENVIRONMENT='Production',PrivilegedHelper__SocketPath='/run/relaxkonos/privileged.sock',
+ Observability__InstanceId=str(uuid.uuid4()), Observability__LogDirectory='/tmp/logs',Observability__AuditDatabasePath='/tmp/audit.db',
+ Observability__AuditHmacKey=base64.b64encode(os.urandom(48)).decode(),Storage__DatabasePath='/tmp/server.db')
+for cmd in ('proxy-expiry-worker','docker-watch-worker','guardian-watch-worker','tunnel-watch-worker','certificate-renewal-once','postgresql-backup-once','subscription-refresh-once'):
+    rc=subprocess.run([exe,cmd,'extra'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10).returncode
+    print('invalid argument',cmd,rc)
+    assert rc==64
+for policy in ('invalid',''):
+    env=dict(os.environ)
+    if policy: env['RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT']=policy
+    with subprocess.Popen([exe,'proxy-expiry-worker'],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as child:
+        try:
+            result=child.wait(timeout=4)
+            print('expiry exit',result)
+            assert policy and result==66
+        except subprocess.TimeoutExpired:
+            try:
+                assert not policy
+                assert not any(line.split()[3]=='0A' for net in ['tcp','tcp6'] for line in Path('/proc/net/'+net).read_text().splitlines()[1:])
+                print('PASS isolated expiry alive 4s, no Core or TCP listener')
+            finally:
+                child.terminate()
+                assert child.wait(timeout=6)==0
+'@ | docker run -i --rm --network none --pull never --user 1656:1656 --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m -v "${srv}:/server:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu - *> artifacts/policy-1042-worker.log;Write-Output "worker $LASTEXITCODE";Get-Content artifacts/policy-1042-worker.log -Tail 14
+$sources=foreach($file in @('Tests/Deployment/installation_option_checks.py','Tests/Deployment/launcher_removal_checks.py','deployment/launcher/relaxkonos-deploy.sh')){'-v';"$(Resolve-Path $file):/repo/${file}:ro"}
+docker run --rm --network none --pull never --user 1656:1656 --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=16m @sources --entrypoint /bin/bash rk-stateless-local:1012-agent -c 'set -e; bash -n /repo/deployment/launcher/relaxkonos-deploy.sh; cd /repo/Tests/Deployment; python3 -B installation_option_checks.py; python3 -B launcher_removal_checks.py' *> artifacts/policy-1041-launcher-linux.log;Write-Output "launcher $LASTEXITCODE";Get-Content artifacts/policy-1041-launcher-linux.log -Tail 16
+& ./Tests/Deployment/VersionedEngineChecks.ps1 *> artifacts/policy-1041-engines.log;Get-Content artifacts/policy-1041-engines.log -Tail 4
+foreach($name in 'service_payload_checks','guardian_configuration_checks','certificate_repair_checks','release_inventory_checks','package_source_checks'){python -B "Tests/Deployment/$name.py" *> "artifacts/policy-1041-$name.log";Write-Output "$name $LASTEXITCODE";Get-Content "artifacts/policy-1041-$name.log" -Tail 4};python deployment/launcher/build_launchers.py --check;Write-Output "launcher $LASTEXITCODE"
+foreach($name in 'installation_option_checks','launcher_removal_checks','certificate_repair_checks','selective_uninstall_validation_checks'){python -B "Tests/Deployment/$name.py" *> "artifacts/policy-1041-$name.log";Write-Output "$name $LASTEXITCODE";Get-Content "artifacts/policy-1041-$name.log" -Tail 4};python deployment/launcher/build_launchers.py --check;Write-Output "launcher $LASTEXITCODE"; & ./Tests/Deployment/VersionedEngineChecks.ps1 *> artifacts/policy-1041-engines.log;Get-Content artifacts/policy-1041-engines.log -Tail 6
+python -B Tests/Deployment/installation_option_checks.py InstallationOptionChecks.test_missing_worker_checks_rejected_before_dispatch *> artifacts/policy-1041-rejected.log;Write-Output "support $LASTEXITCODE";Get-Content artifacts/policy-1041-rejected.log -Tail 10;dotnet build Tests/Client/RelaxKonOS.ServerCenter.Tests --no-restore -v:q *> artifacts/policy-1041-preview-build.log;if($LASTEXITCODE){rg 'error ' artifacts/policy-1041-preview-build.log | Select-Object -First 4;exit 1}; & Tests/Client/RelaxKonOS.ServerCenter.Tests/bin/Debug/net10.0/RelaxKonOS.ServerCenter.Tests.exe --uninstall-preview-only *> artifacts/policy-1041-preview.log;Write-Output "preview $LASTEXITCODE";Get-Content artifacts/policy-1041-preview.log -Tail 9
+$ErrorActionPreference='Stop'; & ./deployment/launcher/Build-Launchers.ps1 -OutputDirectory artifacts/stateless-policy-linux-1041/launcher; & E:/environments/Android/gradle-9.7.1/bin/gradle.bat -p Client/RelaxKonOS.Client.Android :app:generateDeploymentAssets --offline --no-daemon *> artifacts/policy-1041-android.log; if($LASTEXITCODE){Get-Content artifacts/policy-1041-android.log -Tail 16;exit 1};$name='relaxkonos-deploy.sh';$digests=foreach($folder in 'deployment/launcher','artifacts/stateless-policy-linux-1041/launcher','Client/RelaxKonOS.Client.Android/app/build/generated/deploymentAssets'){(Get-FileHash "$folder/$name").Hash};$digests | Out-File artifacts/policy-1041-digests.log;Get-Content artifacts/policy-1041-digests.log
+$bundle=(Resolve-Path artifacts/stateless-policy-linux-1042/RelaxKonOS-0.3.0-dev.stateless1042-linux-x64-server).Path;$zip=(Get-FileHash "$bundle.zip").Hash;if($zip -ne ((Get-Content "$bundle.zip.sha256" -Raw) -split '\s+')[0]){throw "archive"};"archive SHA256 $zip";foreach($f in 'deployment/bootstrap/install-relaxkonos.sh','deployment/bootstrap/uninstall-relaxkonos.sh','deployment/linux/install-relaxkonos-services.sh','deployment/verify-release-inventory.py'){$src=(Get-Content $f -Raw).Replace("`r`n","`n");$out=(Get-Content "$bundle/$f" -Raw).Replace("`r`n","`n");if($src -cne $out){throw $f};"PASS $f $((Get-FileHash "$bundle/$f").Hash)"};$digests=foreach($f in 'deployment/launcher','artifacts/stateless-policy-linux-1042/launcher','Client/RelaxKonOS.Client.Android/app/build/generated/deploymentAssets'){(Get-FileHash "$f/relaxkonos-deploy.sh").Hash};if(($digests | Sort-Object -Unique).Count -ne 1){throw "launcher"};"PASS launcher SHA256 $($digests[0])"
+
+artifacts\policy-1042-digests.log
+archive SHA256 40CC741069FF48F94BE221825083E5DE6A4B03F61735A833A94A8154EE581221
+PASS deployment/bootstrap/install-relaxkonos.sh 886820DC4E0A8641D579C76C8726449ED57E0B184FB3534FEFC2A7B05323D9A6
+PASS deployment/bootstrap/uninstall-relaxkonos.sh 9A81BB1823F08493A31A089B8475F2D25D0E9EAD06DD085368C2B52E55CD6F0B
+PASS deployment/linux/install-relaxkonos-services.sh 6131E3057BFF04D6B39A27FC15438A31BA0B45DD02DBB8004FEF48CE279D5A28
+PASS deployment/verify-release-inventory.py 4309FF87E349902D151EB9CE76A11AA8AD03C4BD28B00A1E58B99F3F60188A45
+PASS launcher SHA256 C4971733AC0136CAC48833E5E5BA9B64C4DD54F5A5FAA834C4E2E1D001847A87
+
+artifacts\policy-1042-linux.log
+PASS inventory 0.3.0-dev.stateless1042
+PASS published worker capabilities, Bash syntax and pre-stop ordering
+PASS install, upgrade, configure, repair with and without bundle, rollback
+PASS invalid fallback, installed runtime, retained repair engine and rollback engine rejected
+PASS missing, false, numeric and string refused RelaxKonOS.InboundRecoveryPolicy
+PASS missing, false, numeric and string refused RelaxKonOS.DockerServiceAndApiWatch
+PASS missing, false, numeric and string refused RelaxKonOS.GuardianHeartbeat
+PASS missing, false, numeric and string refused RelaxKonOS.TunnelWatchService
+PASS missing, false, numeric and string refused RelaxKonOS.CertificateRenewalService
+PASS missing, false, numeric and string refused RelaxKonOS.PostgreSqlBackupService
+PASS missing, false, numeric and string refused RelaxKonOS.SubscriptionRefreshService
+PASS duplicate properties and symlink rejected
+PASS recovery in generated files blocked, external drop-in untouched
+PASS activation and persistence true Guardian true 10 units
+PASS activation and persistence true Guardian false 9 units
+PASS activation and persistence false Guardian true 10 units
+PASS activation and persistence false Guardian false 9 units
+PASS 36 inactive and boot policy mismatch cases
+
+artifacts\policy-1042-worker.log
+invalid argument proxy-expiry-worker 64
+invalid argument docker-watch-worker 64
+invalid argument guardian-watch-worker 64
+invalid argument tunnel-watch-worker 64
+invalid argument certificate-renewal-once 64
+invalid argument postgresql-backup-once 64
+invalid argument subscription-refresh-once 64
+expiry exit 66
+PASS isolated expiry alive 4s, no Core or TCP listener
+
+artifacts\policy-1041-launcher-linux.log
+........
+----------------------------------------------------------------------
+Ran 8 tests in 40.112s
+
+OK
+..
+----------------------------------------------------------------------
+Ran 2 tests in 4.958s
+
+OK
+
+artifacts\policy-1041-engines.log
+PASS: versioned current deployment engines, staged package precedence, missing engine rejection.
+
+artifacts\policy-1041-rejected.log
+.
+----------------------------------------------------------------------
+Ran 1 test in 8.201s
+
+OK
+
+artifacts\policy-1041-android.log
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.7.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+> Task :app:generateDeploymentAssets
+
+BUILD SUCCESSFUL in 7s
+1 actionable task: 1 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.7.1/userguide/configuration_cache_enabling.html
+
+artifacts\policy-1041-service_payload_checks.log
+......
+----------------------------------------------------------------------
+Ran 6 tests in 1.271s
+
+OK
+
+artifacts\policy-1041-certificate_repair_checks.log
+....
+----------------------------------------------------------------------
+Ran 4 tests in 1.007s
+
+OK
+
+artifacts\policy-1041-guardian_configuration_checks.log
+...
+----------------------------------------------------------------------
+Ran 3 tests in 1.011s
+
+OK
+
+artifacts\policy-1041-release_inventory_checks.log
+.............
+----------------------------------------------------------------------
+Ran 13 tests in 4.528s
+
+OK
+
+artifacts\policy-1041-package_source_checks.log
+...............
+----------------------------------------------------------------------
+Ran 15 tests in 0.093s
+
+OK
+
+artifacts\policy-1041-selective_uninstall_validation_checks.log
+......
+----------------------------------------------------------------------
+Ran 6 tests in 387.877s
+
+OK
+
+artifacts\policy-1041-preview.log
+PASS: 128 decoupled uninstall combinations, invalid requests, platform order and independent UI selection.
+PASS: Target paths, database and backup, dependency timing, cleanup order and personal modes.
+PASS: Preview supersession, stale error, invalidation, cancellation, disposal and redaction.
+PASS: Remote preview initial state, refresh, option invalidation, two cancellations and target change.
+PASS: SSH preview requires existing trust, rejects changed key and credential, preserves target and trust files.
+PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.
+PASS: Windows preview blocked malformed inbound policy and subscription grants independently.
+PASS Windows local preview detects orphan and pending receipt files without opening a locked pair.
+PASS Windows local preview reports missing script key as unknown and identifies the locked key by metadata.
+PASS: Local Windows metadata, locked database, Nginx, deployment, backup, tunnel and proxy storage, read-only snapshots, identity isolation and bounded state.
+PASS personal Windows SSH preview detected external Nginx journal and staging without reading contents.
+PASS Windows preview blocks isolated inbound, pending proxy and retained configuration without reading content.
+PASS Windows PowerShell preview detects orphan and pending receipt files without opening a locked pair.
+PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx, deployment, backup, tunnel and proxy storage, invalid actor, ID and duplicate locator.
+PASS: Source launcher and engine digests for four modes.
+
+SHA256
+038da8d1fa6bc81c18f57d60c520eb94c5afefbc2cefda1bb6a5e897961ac36c  Tests/Deployment/linux_worker_payload_checks.py
+1531deef4b9c3135557bfe6cafb0797c46813e1e44d12f293cfc5304c9624e48  Tests/Deployment/linux_system_guardian_live.py
+eb8bea93213536a757607de378ee2854ca531cfffae7eb3fa4180db1b873be68  Tests/Deployment/installation_option_checks.py
+badc75ded5924714033797bb85c3c6c0b5d98329ea0370e7d36238096b493bc3  Tests/Deployment/VersionedEngineChecks.ps1
+5540d031198e549cd26a0328e344fbc27476d4a75c57940c1d32e4f2969e6ca5  Tests/Deployment/certificate_repair_checks.py
+7ab7621c37ca7dc8918b6cccf7e2d2f82aad7746b93d7537eab277149c526dc2  RelaxKonOS.Server/RelaxKonOS.Server.csproj
+8ce1f2115161fb40492cf5d6127a2e05c9e10d960e84b0eefe4172ad89d31b02  artifacts/policy-1042-release.log

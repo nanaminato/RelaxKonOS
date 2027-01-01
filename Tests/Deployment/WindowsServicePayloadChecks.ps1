@@ -21,6 +21,50 @@ finally { $sha.Dispose() }
 $uninstallText = [IO.File]::ReadAllText((Join-Path $repository 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'))
 Check ($uninstallText.Contains("if (`$hash -cne '$pinned')")) 'Guardian handoff verifier digest needs updating.'
 
+# Exercise both production policy checks against a private registry root.
+& {
+    foreach ($item in @{
+        'Assert-OfflinePoliciesDetached' = 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'
+        'Test-OfflinePolicy' = 'Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/WindowsUninstallFacts.ps1'
+    }.GetEnumerator()) {
+        $errors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository $item.Value), [ref]$null, [ref]$errors)
+        Check (!$errors.Count) 'Offline policy script must parse.'
+        $node = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $item.Key }, $true)
+        . ([scriptblock]::Create($node.Extent.Text))
+    }
+    $rootName = 'Software\RelaxKonOS.Tests.' + [guid]::NewGuid().ToString('N')
+    $user = [Microsoft.Win32.RegistryKey]::OpenBaseKey('CurrentUser', 'Registry64')
+    $fixture = $user.CreateSubKey($rootName)
+    try {
+        Assert-OfflinePoliciesDetached $fixture
+        Check (!(Test-OfflinePolicy $fixture)) 'Absent policies blocked preview.'
+        $recovery = $fixture.CreateSubKey('SOFTWARE\RelaxKonOS')
+        $grant = $fixture.CreateSubKey('SOFTWARE\Policies\RelaxKonOS')
+        try {
+            $recovery.SetValue('inboundrecovery', 0)
+            Check (Test-OfflinePolicy $fixture) 'Preview ignored malformed recovery policy.'
+            Reject { Assert-OfflinePoliciesDetached $fixture } 'Uninstall ignored recovery policy.'
+            $grant.SetValue('SubscriptionRefresh', '[]')
+            $recovery.DeleteValue('InboundRecovery')
+            Check (Test-OfflinePolicy $fixture) 'Preview ignored subscription authorization.'
+            Reject { Assert-OfflinePoliciesDetached $fixture } 'Uninstall ignored subscription authorization.'
+            $grant.DeleteValue('SubscriptionRefresh')
+            $recovery.SetValue('Unrelated', 1)
+            Check (!(Test-OfflinePolicy $fixture)) 'Unrelated value blocked preview.'
+            Assert-OfflinePoliciesDetached $fixture
+        } finally {
+            $recovery.Dispose()
+            $grant.Dispose()
+        }
+    } finally {
+        $fixture.Dispose()
+        $user.DeleteSubKeyTree($rootName)
+        $user.Dispose()
+    }
+    Write-Output 'PASS Windows SSH preview and uninstall engine agreed on absent, malformed inbound, subscription and unrelated registry values.'
+}
+
 # Read only the production functions. All SCM and installation state calls are local fixtures.
 & {
     $tokens = $errors = $null
@@ -257,6 +301,20 @@ $fresh = New-OfflineWorkerSettings 'C:\Data\server' $null
 Check ($fresh.Server.Mode -eq 'system' -and $fresh.PrivilegedHelper.UserExecutionBackend -eq 'disabled' -and
     -not $fresh.PrivilegedHelper.SharedSecret) 'Fresh worker received authority.'
 $root = 'C:\Program Files\RelaxKonOS\versions\0.1.5'
+# Read only this test runner. Do not log the account, SID, or command line.
+$self = Get-CimInstance Win32_Process -Filter "ProcessId=$PID" -ErrorAction Stop
+$selfOwner = Invoke-CimMethod -InputObject $self -MethodName GetOwnerSid -ErrorAction Stop
+$selfSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Check ($selfOwner.ReturnValue -eq 0 -and $selfOwner.Sid -eq $selfSid) 'Native process owner query failed.'
+if ($selfSid -notin 'S-1-5-18','S-1-5-19') {
+    $foreignService = [pscustomobject]@{ State='Running'; ProcessId=$PID; PathName=$self.CommandLine
+        StartName='NT AUTHORITY\LocalService' }
+    $refused = $false
+    try { Assert-WindowsServiceBinding $foreignService $self.ExecutablePath LocalService $self.CommandLine }
+    catch { $refused = $_.Exception.Message -eq 'Running service identity mismatch.' }
+    Check $refused 'An ordinary user process passed as LocalService.'
+    Write-Output 'PASS native CIM owner matches caller and rejects impersonated service registration.'
+}
 $script:services = @{}
 $script:processes = @{}
 $script:reads = 0
@@ -274,74 +332,155 @@ function Get-CimInstance {
     if ($ClassName -eq 'Win32_Process') { return $script:processes[[int]($Filter -replace 'ProcessId=', '')] }
     throw "Unexpected CIM class $ClassName"
 }
+function Invoke-CimMethod {
+    [CmdletBinding()]param($InputObject, $MethodName)
+    if ($MethodName -ne 'GetOwnerSid') { throw 'Unexpected method.' }
+    [pscustomobject]@{ ReturnValue = $InputObject.OwnerResult; Sid = $InputObject.OwnerSid }
+}
 function Set-Fixture([string] $Name, [string] $Executable, [int] $Number) {
-    $script:services[$Name] = [pscustomobject]@{ State = 'Running'; StartName = 'NT AUTHORITY\LocalService'; ProcessId = $Number; PathName = ('"' + $Executable + '" --config "C:\Data\config.json"') }
-    $script:processes[$Number] = [pscustomobject]@{ ExecutablePath = $Executable }
+    $system = $Name -in 'RelaxKonOSPrivilegedHelper','RelaxKonOSGuardian' -or $Name -like 'RelaxKonOSPersonalHelper-*'
+    $account = if ($system) { 'LocalSystem' } else { 'NT AUTHORITY\LocalService' }
+    $sid = if ($system) { 'S-1-5-18' } else { 'S-1-5-19' }
+    $script:services[$Name] = [pscustomobject]@{ State = 'Running'; StartMode = 'Auto'; StartName = $account; ProcessId = $Number; PathName = ('"' + $Executable + '" --config "C:\Data\config.json"') }
+    if ($Name -eq 'RelaxKonOSServer') { $script:services[$Name].PathName = '"' + $Executable + '" --urls "http://localhost:5000"' }
+    if ($Name -eq 'RelaxKonOSGuardian') { $script:services[$Name].PathName = '"' + $Executable + '" --config "C:\Data\guardian\guardian.json"' }
+    if ($Name -eq 'RelaxKonOSPrivilegedHelper') { $script:services[$Name].PathName = '"' + $Executable + '" --windows-service --config "C:\Data\privileged-helper\helper.json"' }
+    $script:processes[$Number] = [pscustomobject]@{ ExecutablePath = $Executable
+        CommandLine = $script:services[$Name].PathName; OwnerSid = $sid; OwnerResult = 0 }
     $script:reads = 0
 }
 $server = Join-Path $root 'server\RelaxKonOS.Server.exe'
 $helper = Join-Path $root 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
 $guardian = 'C:\Program Files\RelaxKonOS\guardian-service\0.1.5\RelaxKonOS.Guardian.Agent.exe'
+$fixturePolicies = Get-WindowsServicePolicies $root 'C:\Data' 'http://localhost:5000'
+$probe = Join-Path $repository 'Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/WindowsUninstallFacts.ps1'
+$tree = [Management.Automation.Language.Parser]::ParseFile($probe,[ref]$null,[ref]$null)
+$definition = $tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-IntegrationRegistration'},$true)
+. ([scriptblock]::Create($definition.Extent.Text))
+foreach ($item in $fixturePolicies.Keys) {
+    $kind = $item.Replace('RelaxKonOS','').Replace('PrivilegedHelper','Helper').Replace('CertificateRenewal','CertificateRenewalService').Replace('SubscriptionRefresh','SubscriptionRefreshService')
+    $itemPolicy = $fixturePolicies[$item]
+    $owner = if ($itemPolicy.Account -eq 'LocalSystem') { 'LocalSystem' } else { 'NT AUTHORITY\LocalService' }
+    $url = 'http://localhost:5000/'
+    Check (Test-IntegrationRegistration $kind $itemPolicy.Executable $itemPolicy.Command $owner 'C:\Data' $url) "SSH rejected $item."
+    Check (!(Test-IntegrationRegistration $kind $itemPolicy.Executable $itemPolicy.Command 'NetworkService' 'C:\Data' $url)) "SSH accepted foreign owner for $item."
+    Check (!(Test-IntegrationRegistration $kind $itemPolicy.Executable ($itemPolicy.Command + ' --foreign') $owner 'C:\Data' $url)) "SSH accepted foreign role for $item."
+    Check (!(Test-IntegrationRegistration $kind $itemPolicy.Executable ($itemPolicy.Command.Replace('0.1.5','0.1.4')) $owner 'C:\Data' $url)) "SSH accepted wrong version for $item."
+}
+Write-Output 'PASS seven SSH service registrations matched deployment policy and rejected wrong role, version and account.'
+
 Set-Fixture RelaxKonOSServer $server 101
 Set-Fixture RelaxKonOSCertificateRenewal $server 105
 $renewal = $script:services.RelaxKonOSCertificateRenewal
 $renewal.PathName = '"' + $server + '" certificate-renewal-worker'
 $renewal.StartName = 'LocalSystem'
-Reject { Assert-WindowsServicePayload RelaxKonOSCertificateRenewal $server } 'Wrong worker identity accepted.'
+Reject { Assert-WindowsServicePayload RelaxKonOSCertificateRenewal $server $true LocalService $fixturePolicies.RelaxKonOSCertificateRenewal.Command } 'Wrong worker identity accepted.'
 $renewal.StartName = 'NT AUTHORITY\LocalService'
 $renewal.PathName += ' --urls http://localhost'
-Reject { Assert-WindowsServicePayload RelaxKonOSCertificateRenewal $server } 'Unexpected worker arguments accepted.'
+Reject { Assert-WindowsServicePayload RelaxKonOSCertificateRenewal $server $true LocalService $fixturePolicies.RelaxKonOSCertificateRenewal.Command } 'Unexpected worker arguments accepted.'
 $renewal.PathName = '"' + $server + '" certificate-renewal-worker'
 Set-Fixture RelaxKonOSSubscriptionRefresh $server 106
 $subscription = $script:services.RelaxKonOSSubscriptionRefresh
 $subscription.PathName = '"' + $server + '" subscription-refresh-worker'
 $subscription.StartName = 'LocalSystem'
-Reject { Assert-WindowsServicePayload RelaxKonOSSubscriptionRefresh $server } 'Wrong worker identity accepted.'
+Reject { Assert-WindowsServicePayload RelaxKonOSSubscriptionRefresh $server $true LocalService $fixturePolicies.RelaxKonOSSubscriptionRefresh.Command } 'Wrong worker identity accepted.'
 $subscription.StartName = 'NT AUTHORITY\LocalService'
 $subscription.PathName += ' --urls http://localhost'
-Reject { Assert-WindowsServicePayload RelaxKonOSSubscriptionRefresh $server } 'Unexpected worker arguments accepted.'
+Reject { Assert-WindowsServicePayload RelaxKonOSSubscriptionRefresh $server $true LocalService $fixturePolicies.RelaxKonOSSubscriptionRefresh.Command } 'Unexpected worker arguments accepted.'
 $subscription.PathName = '"' + $server + '" subscription-refresh-worker'
 Set-Fixture RelaxKonOSTunnelWatch $server 107
 $tunnelWatch = $script:services.RelaxKonOSTunnelWatch
 $tunnelWatch.PathName = '"' + $server + '" tunnel-watch-worker'
 $tunnelWatch.StartName = 'LocalSystem'
-Reject { Assert-WindowsServicePayload RelaxKonOSTunnelWatch $server } 'Wrong worker identity accepted.'
+Reject { Assert-WindowsServicePayload RelaxKonOSTunnelWatch $server $true LocalService $fixturePolicies.RelaxKonOSTunnelWatch.Command } 'Wrong worker identity accepted.'
 $tunnelWatch.StartName = 'NT AUTHORITY\LocalService'
 $tunnelWatch.PathName += ' --urls http://localhost'
-Reject { Assert-WindowsServicePayload RelaxKonOSTunnelWatch $server } 'Unexpected worker arguments accepted.'
+Reject { Assert-WindowsServicePayload RelaxKonOSTunnelWatch $server $true LocalService $fixturePolicies.RelaxKonOSTunnelWatch.Command } 'Unexpected worker arguments accepted.'
 $tunnelWatch.PathName = '"' + $server + '" tunnel-watch-worker'
 Set-Fixture RelaxKonOSProxyExpiry $server 104
 $script:services.RelaxKonOSProxyExpiry.PathName = '"' + $server + '" proxy-expiry-worker'
 Set-Fixture RelaxKonOSPrivilegedHelper $helper 102
 Set-Fixture RelaxKonOSGuardian $guardian 103
-Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true
+foreach ($item in $script:services.Values) { $script:processes[$item.ProcessId].CommandLine = $item.PathName }
+Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000'
 Check $true 'Current system services pass.'
 foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSTunnelWatch', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
     $service = $script:services[$component]
     $original = $service.PathName
     $service.PathName = $original.Replace('0.1.5', 'gitfix')
-    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true } "Old $component service configuration must fail."
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Old $component service configuration must fail."
     $service.PathName = $original
     $process = $script:processes[[int]$service.ProcessId]
     $original = $process.ExecutablePath
     $process.ExecutablePath = $original.Replace('0.1.5', 'gitfix')
-    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true } "Old $component running process must fail."
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Old $component running process must fail."
     $process.ExecutablePath = $original
 }
+foreach ($item in $script:services.Keys) {
+    $svc = $script:services[$item]
+    $process = $script:processes[$svc.ProcessId]
+    $svc.StartMode = 'Manual'
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Unexpected manual mode accepted for $item."
+    $svc.StartMode = 'Auto'
+    $saved = $svc.StartName
+    $svc.StartName = 'NetworkService'
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Unexpected service account accepted for $item."
+    $svc.StartName = $saved
+    $process.CommandLine += ' --unexpected'
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Wrong process arguments accepted for $item."
+    $process.CommandLine = $svc.PathName
+    $saved = $process.OwnerSid
+    $process.OwnerSid = 'S-1-5-20'
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Wrong running account accepted for $item."
+    $process.OwnerSid = $saved
+    $process.OwnerResult = 2
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Failed SID query accepted for $item."
+    $process.OwnerResult = 0
+}
+foreach ($item in $script:services.Keys) {
+    if ($item -ne 'RelaxKonOSPrivilegedHelper') { $script:services[$item].StartMode = 'Manual' }
+}
+Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $false 'http://localhost:5000'
+Check $true 'Manual mode still requires running services and automatic Helper.'
+$script:services.RelaxKonOSPrivilegedHelper.StartMode = 'Manual'
+Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $false 'http://localhost:5000' } 'Manual Helper accepted.'
+foreach ($svc in $script:services.Values) { $svc.StartMode = 'Auto' }
+$script:services.RelaxKonOSProxyExpiry.PathName = '"' + $server + '" PROXY-EXPIRY-WORKER'
+$script:processes[104].CommandLine = $script:services.RelaxKonOSProxyExpiry.PathName
+Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } 'Wrong case in expiry command accepted.'
+$script:services.RelaxKonOSProxyExpiry.PathName = '"' + $server + '" proxy-expiry-worker'
+$script:processes[104].CommandLine = $script:services.RelaxKonOSProxyExpiry.PathName
+foreach ($item in $script:services.Keys) {
+    $svc = $script:services[$item]
+    $process = $script:processes[$svc.ProcessId]
+    $saved = $svc.PathName
+    $svc.PathName += ' --foreign'
+    $process.CommandLine = $svc.PathName
+    Reject { Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true $true 'http://localhost:5000' } "Consistent but foreign role accepted for $item."
+    $svc.PathName = $process.CommandLine = $saved
+    $svc.State = 'Stopped'
+    $number = $svc.ProcessId
+    $svc.ProcessId = 0
+    $policyItem = $fixturePolicies[$item]
+    Assert-WindowsServiceBinding $svc $policyItem.Executable $policyItem.Account $policyItem.Command
+    $svc.ProcessId = $number
+    Reject { Assert-WindowsServiceBinding $svc $policyItem.Executable $policyItem.Account $policyItem.Command } "Stopped $item retained a PID."
+    $svc.State = 'Running'
+}
 $script:services.Remove('RelaxKonOSGuardian')
-Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $false
+Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $false $true 'http://localhost:5000'
 Check $true 'Unselected Guardian is not required.'
 $script:services.RelaxKonOSServer.PathName = $server + ' --urls http://localhost:5000'
-Reject { Assert-WindowsServicePayload RelaxKonOSServer $server } 'Unquoted service path with spaces must fail.'
+Reject { Assert-WindowsServicePayload RelaxKonOSServer $server $true LocalService $fixturePolicies.RelaxKonOSServer.Command } 'Unquoted service path with spaces must fail.'
 Set-Fixture RelaxKonOSServer $server 101
 $script:processes[101].ExecutablePath = $null
-Reject { Assert-WindowsServicePayload RelaxKonOSServer $server } 'Unavailable process path must fail closed.'
+Reject { Assert-WindowsServicePayload RelaxKonOSServer $server $true LocalService $fixturePolicies.RelaxKonOSServer.Command } 'Unavailable process path must fail closed.'
 Set-Fixture RelaxKonOSServer $server 101
 $script:services.RelaxKonOSServer.ProcessId = 0
-Reject { Assert-WindowsServicePayload RelaxKonOSServer $server } 'Stopped service must fail.'
+Reject { Assert-WindowsServicePayload RelaxKonOSServer $server $true LocalService $fixturePolicies.RelaxKonOSServer.Command } 'Stopped service must fail.'
 Set-Fixture RelaxKonOSServer $server 101
 $script:changeDuringRead = $true
-Reject { Assert-WindowsServicePayload RelaxKonOSServer $server } 'SCM process change during inspection must fail.'
+Reject { Assert-WindowsServicePayload RelaxKonOSServer $server $true LocalService $fixturePolicies.RelaxKonOSServer.Command } 'SCM process change during inspection must fail.'
 $script:changeDuringRead = $false
 Assert-DeploymentExecutablePath $server.ToUpperInvariant() $server 'Case-insensitive Windows path'
 Check $true 'Path case does not change identity.'
@@ -351,7 +490,7 @@ $script:runtime = [pscustomobject]@{ pid = 201; executable = $server; startedAtU
 $script:personalProcess = [pscustomobject]@{ Path = $server; StartTime = $script:started }
 function Get-Content { [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw, [string] $Encoding) $script:runtime | ConvertTo-Json }
 function Get-Process { [CmdletBinding()] param([int] $Id) $script:personalProcess }
-Assert-WindowsDeploymentPayload $root windowsUser 'C:\Data' $false
+Assert-WindowsDeploymentPayload $root windowsUser 'C:\Data' $false $true 'http://localhost:5000'
 Check $true 'Current personal runtime passes.'
 $script:runtime.executable = $server.Replace('0.1.5', 'gitfix')
 Reject { Assert-WindowsPersonalPayload 'C:\Data' $server } 'Old personal runtime record must fail.'
@@ -374,7 +513,7 @@ try {
     $script:personalProcess.Path = $unicodeExe
     $script:runtime.executable = $unicodeExe
     [IO.File]::WriteAllText($recordFile, ($script:runtime | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
-    Assert-WindowsDeploymentPayload $unicodeRoot windowsUser $testData $false
+    Assert-WindowsDeploymentPayload $unicodeRoot windowsUser $testData $false $true 'http://localhost:5000'
     Check $true 'Personal runtime must match the UTF-8 executable path.'
     Reject { Assert-WindowsPersonalPayload $testData $server } 'Changed personal executable path must still fail.'
     'PASS personal runtime verified a Unicode executable path and rejected a different path'
@@ -408,16 +547,25 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
             'C:\versions\active\server\RelaxKonOS.Server.runtimeconfig.json' { $activeMarker }
             default { throw 'Unexpected runtime path.' }
         }
-        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.DockerServiceAndApiWatch":' + $dockerMarker + ',"RelaxKonOS.GuardianHeartbeat":' + $heartbeatMarker + ',"RelaxKonOS.TunnelWatchService":' + $watchMarker + ',"RelaxKonOS.SubscriptionRefreshService":' + $subscriptionMarker + ',"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
+        $inbound = if ($LiteralPath -like '*\active\*') { $currentInbound } else { $candidateInbound }
+        $property = if ($inbound) { '"RelaxKonOS.InboundRecoveryPolicy":' + $inbound + ',' } else { '' }
+        return '{"runtimeOptions":{"configProperties":{' + $property + '"RelaxKonOS.DockerServiceAndApiWatch":' + $dockerMarker + ',"RelaxKonOS.GuardianHeartbeat":' + $heartbeatMarker + ',"RelaxKonOS.TunnelWatchService":' + $watchMarker + ',"RelaxKonOS.SubscriptionRefreshService":' + $subscriptionMarker + ',"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
     }
     $dockerMarker = $heartbeatMarker = $agentMarker = 'true'
     $watchMarker = 'true'
     $subscriptionMarker = 'true'
+    $currentInbound = $candidateInbound = 'true'
     foreach ($Action in @('upgrade', 'rollback')) {
         $targetMarker = 'true'
         $activeMarker = 'true'
         Assert-ActivationPayloads 'C:\candidate'
         foreach ($bad in @('false','null','1','"true"','[true]')) {
+            $candidateInbound = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Candidate lacks shared recovery support.'
+            $candidateInbound = 'true'
+            $currentInbound = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Fallback lacks shared recovery support.'
+            $currentInbound = 'true'
             $dockerMarker = $bad
             Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid Docker watch capability accepted.'
             $dockerMarker = 'true'
@@ -444,12 +592,39 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
             $targetMarker = 'true'
         }
     }
+    $candidateInbound = ''
+    foreach ($Action in @('install','upgrade','repair','rollback')) {
+        Reject { Assert-ActivationPayloads 'C:\candidate' } 'Missing inbound recovery property.'
+    }
+    $candidateInbound = 'true'
+    $currentInbound = ''
+    $Action = 'rollback'
+    Reject { Assert-ActivationPayloads 'C:\candidate' } 'Missing recovery property in current version.'
     $Action = 'repair'
     $activeMarker = 'false'
     Assert-ActivationPayloads 'C:\candidate'
     $Mode = 'windowsUser'
+    $candidateInbound = ''
     $targetMarker = 'false'
     Assert-ActivationPayloads 'C:\candidate'
+}
+& {
+    $node = $bootstrap.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Assert-ExistingServiceBindings'}, $true)
+    . ([scriptblock]::Create($node.Extent.Text))
+    $DataRoot = 'C:\Data'
+    $url = 'http://localhost:5000'
+    Set-Fixture RelaxKonOSServer $server 101
+    Assert-ExistingServiceBindings $root $url $false
+    Reject { Assert-ExistingServiceBindings $root $url $true } 'Fresh installation would take over registered services.'
+    foreach ($item in $script:services.Keys) {
+        $entry = $script:services[$item]
+        $proc = $script:processes[$entry.ProcessId]
+        $saved = $proc.CommandLine
+        $proc.CommandLine += ' --foreign'
+        Reject { Assert-ExistingServiceBindings $root $url $false } "Activation would stop a foreign $item process."
+        $proc.CommandLine = $saved
+    }
+    Write-Output 'PASS activation rejected service takeover and mismatched running roles before dispatch.'
 }
 $health = $bootstrap.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-LoopbackHealth' }, $true)
 Invoke-Expression $health.Extent.Text
@@ -463,7 +638,7 @@ function Invoke-WebRequest {
 }
 function Get-InstalledEnginePath { $verification }
 function Get-VersionRoot([string] $v) { $root.Replace('0.1.5', $v) }
-$Mode = 'windowsSystem'; $GuardianSelected = $false; $DataRoot = 'C:\Data'; $targetVersion = '0.1.5'
+$Mode = 'windowsSystem'; $GuardianSelected = $false; $AutoStartSelected = $true; $DataRoot = 'C:\Data'; $targetVersion = '0.1.5'
 Set-Fixture RelaxKonOSServer $server 101
 $script:processes[101].ExecutablePath = $server.Replace('0.1.5', 'gitfix')
 $WarningPreference = 'SilentlyContinue'

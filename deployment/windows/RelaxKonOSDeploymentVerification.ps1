@@ -10,43 +10,70 @@ function Assert-DeploymentExecutablePath([string] $Actual, [string] $Expected, [
     }
 }
 
-function Assert-WindowsServicePayload([string] $Name, [string] $ExpectedExecutable) {
-    if ($Name -notmatch '^[A-Za-z0-9_.-]+$') { throw 'Invalid managed service name.' }
-    $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $Name + "'") -ErrorAction Stop
-    if (-not $service -or $service.State -ne 'Running' -or $service.ProcessId -le 0) {
-        throw "$Name has no running service process."
+function Get-WindowsServicePolicies([string] $VersionRoot, [string] $DataRoot, [string] $ListenUrl) {
+    $server = Join-Path $VersionRoot 'server\RelaxKonOS.Server.exe'
+    $install = Split-Path -Parent (Split-Path -Parent $VersionRoot)
+    $guardian = Get-GuardianProgramPath $install (Split-Path -Leaf $VersionRoot)
+    $helper = Join-Path $VersionRoot 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
+    $guardianConfig = Join-Path $DataRoot 'guardian\guardian.json'
+    $helperConfig = Join-Path $DataRoot 'privileged-helper\helper.json'
+    $uri = [Uri]$ListenUrl
+    if (!$uri.IsAbsoluteUri -or $uri.Scheme -notin 'http','https') { throw 'Invalid service URL.' }
+    $policies = @{
+        RelaxKonOSServer = @{ Executable=$server; Account='LocalService'; Command=('"'+$server+'" --urls "'+$uri.AbsoluteUri.TrimEnd('/')+'"') }
+        RelaxKonOSGuardian = @{ Executable=$guardian; Account='LocalSystem'; Command=('"'+$guardian+'" --config "'+$guardianConfig+'"') }
+        RelaxKonOSPrivilegedHelper = @{ Executable=$helper; Account='LocalSystem'; Command=('"'+$helper+'" --windows-service --config "'+$helperConfig+'"') }
     }
-    # Require an unambiguous executable token; do not interpret the command line as PowerShell.
-    $command = [string]$service.PathName
-    $match = [regex]::Match($command, '^\s*"([^"\r\n]+\.exe)"(?:\s|$)|^\s*([^\s"]+\.exe)(?:\s|$)', 'IgnoreCase')
-    if (-not $match.Success) { throw "$Name has an ambiguous service executable path. Quote paths containing spaces." }
-    $configured = if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[2].Value }
-    Assert-DeploymentExecutablePath $configured $ExpectedExecutable "$Name startup configuration"
-    if ($Name -eq 'RelaxKonOSProxyExpiry' -and $command -ne ('"' + $ExpectedExecutable + '" proxy-expiry-worker')) {
-        throw 'Unexpected proxy expiry command.'
+    $workers = @{
+        RelaxKonOSProxyExpiry = 'proxy-expiry-worker'
+        RelaxKonOSCertificateRenewal = 'certificate-renewal-worker'
+        RelaxKonOSSubscriptionRefresh = 'subscription-refresh-worker'
+        RelaxKonOSTunnelWatch = 'tunnel-watch-worker'
     }
-    if ($Name -eq 'RelaxKonOSCertificateRenewal' -and (
-            $command -cne ('"' + $ExpectedExecutable + '" certificate-renewal-worker') -or
-            $service.StartName -ne 'NT AUTHORITY\LocalService')) {
-        throw 'Unexpected certificate renewal command or identity.'
+    foreach ($name in $workers.Keys) {
+        $policies[$name] = @{ Executable=$server; Account='LocalService'; Command=('"'+$server+'" '+$workers[$name]) }
     }
-    if ($Name -eq 'RelaxKonOSSubscriptionRefresh' -and (
-            $command -cne ('"' + $ExpectedExecutable + '" subscription-refresh-worker') -or
-            $service.StartName -ne 'NT AUTHORITY\LocalService')) {
-        throw 'Unexpected subscription refresh command or identity.'
+    return $policies
+}
+
+function Assert-WindowsServiceBinding($Service, [string] $ExpectedExecutable,
+        [ValidateSet('LocalService','LocalSystem')][string] $Account, [string] $ExpectedCommand) {
+    $expectedName = if ($Account -eq 'LocalSystem') { 'LocalSystem' } else { 'NT AUTHORITY\LocalService' }
+    $expectedSid = if ($Account -eq 'LocalSystem') { 'S-1-5-18' } else { 'S-1-5-19' }
+    if (@($Service).Count -ne 1 -or !$Account -or !$ExpectedCommand -or
+        $Service.StartName -ne $expectedName -or $Service.PathName -cne $ExpectedCommand) {
+        throw 'Unexpected service account or command.'
     }
-    if ($Name -eq 'RelaxKonOSTunnelWatch' -and (
-            $command -cne ('"' + $ExpectedExecutable + '" tunnel-watch-worker') -or
-            $service.StartName -ne 'NT AUTHORITY\LocalService')) {
-        throw 'Unexpected tunnel watch command or identity.'
-    }
-    $serviceProcessId = [int]$service.ProcessId
+    if ($Service.State -eq 'Stopped' -and $Service.ProcessId -eq 0) { return }
+    if ($Service.State -ne 'Running' -or $Service.ProcessId -le 0) { throw 'Unstable service process.' }
+    $serviceProcessId = [int]$Service.ProcessId
     $process = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$serviceProcessId" -ErrorAction Stop
-    Assert-DeploymentExecutablePath ([string]$process.ExecutablePath) $ExpectedExecutable "$Name running process"
-    # Fail closed if SCM changed the process during inspection.
+    if (@($process).Count -ne 1 -or $process.CommandLine -cne $ExpectedCommand) {
+        throw 'Running service configuration mismatch.'
+    }
+    Assert-DeploymentExecutablePath ([string]$process.ExecutablePath) $ExpectedExecutable 'Running service'
+    $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid -ErrorAction Stop
+    if ($null -eq $owner.ReturnValue -or $owner.ReturnValue -ne 0 -or $owner.Sid -ne $expectedSid) {
+        throw 'Running service identity mismatch.'
+    }
+}
+
+function Assert-WindowsServicePayload([string] $Name, [string] $ExpectedExecutable,
+        [bool] $Automatic, [string] $Account, [string] $ExpectedCommand) {
+    if (!$PSBoundParameters.ContainsKey('Automatic') -or $Name -notmatch '^[A-Za-z0-9_.-]+$') {
+        throw 'Invalid managed service policy.'
+    }
+    $expectedMode = if ($Automatic) { 'Auto' } else { 'Manual' }
+    $service = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $Name + "'") -ErrorAction Stop
+    if (@($service).Count -ne 1 -or $service.State -ne 'Running' -or $service.StartMode -ne $expectedMode) {
+        throw "$Name is not running with the requested startup mode."
+    }
+    Assert-WindowsServiceBinding $service $ExpectedExecutable $Account $ExpectedCommand
     $confirmed = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $Name + "'") -ErrorAction Stop
-    if ($confirmed.StartName -ne $service.StartName -or $confirmed.State -ne 'Running' -or $confirmed.ProcessId -ne $serviceProcessId -or $confirmed.PathName -ne $service.PathName) {
-        throw "$Name changed during deployment verification; retry after the service has settled."
+    if (@($confirmed).Count -ne 1 -or $confirmed.StartMode -ne $expectedMode -or
+        $confirmed.StartName -ne $service.StartName -or $confirmed.State -ne 'Running' -or
+        $confirmed.ProcessId -ne $service.ProcessId -or $confirmed.PathName -cne $ExpectedCommand) {
+        throw "$Name changed during deployment verification."
     }
 }
 
@@ -64,22 +91,20 @@ function Assert-WindowsPersonalPayload([string] $DataRoot, [string] $ExpectedExe
     }
 }
 
-function Assert-WindowsDeploymentPayload([string] $VersionRoot, [string] $Mode, [string] $DataRoot, [bool] $GuardianEnabled) {
+function Assert-WindowsDeploymentPayload([string] $VersionRoot, [string] $Mode, [string] $DataRoot, [bool] $GuardianEnabled, [bool] $AutoStart, [string] $ListenUrl) {
+    if (!$PSBoundParameters.ContainsKey('AutoStart')) { throw 'Missing deployment startup policy.' }
     $server = Join-Path $VersionRoot 'server\RelaxKonOS.Server.exe'
     if ($Mode -eq 'windowsUser') {
         Assert-WindowsPersonalPayload $DataRoot $server
         return
     }
     if ($Mode -ne 'windowsSystem') { throw 'Unsupported Windows deployment mode.' }
-    Assert-WindowsServicePayload 'RelaxKonOSServer' $server
-    Assert-WindowsServicePayload 'RelaxKonOSProxyExpiry' $server
-    Assert-WindowsServicePayload 'RelaxKonOSCertificateRenewal' $server
-    Assert-WindowsServicePayload 'RelaxKonOSSubscriptionRefresh' $server
-    Assert-WindowsServicePayload 'RelaxKonOSTunnelWatch' $server
-    Assert-WindowsServicePayload 'RelaxKonOSPrivilegedHelper' (Join-Path $VersionRoot 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe')
-    if ($GuardianEnabled) {
-        $install = Split-Path -Parent (Split-Path -Parent $VersionRoot)
-        Assert-WindowsServicePayload 'RelaxKonOSGuardian' (Get-GuardianProgramPath $install (Split-Path -Leaf $VersionRoot))
+    $policies = Get-WindowsServicePolicies $VersionRoot $DataRoot $ListenUrl
+    foreach ($name in $policies.Keys) {
+        if ($name -eq 'RelaxKonOSGuardian' -and !$GuardianEnabled) { continue }
+        $policy = $policies[$name]
+        $automatic = $AutoStart -or $name -eq 'RelaxKonOSPrivilegedHelper'
+        Assert-WindowsServicePayload $name $policy.Executable $automatic $policy.Account $policy.Command
     }
 }
 
@@ -165,7 +190,7 @@ function Get-GuardianHandoff([string] $Root, [string] $Data, [string] $Version, 
         $registration.PathName -ne ('"' + $exe + '" --config "' + $config + '"')) {
         throw 'Independent Guardian registration mismatch.'
     }
-    Assert-WindowsServicePayload 'RelaxKonOSGuardian' $exe
+    Assert-WindowsServicePayload 'RelaxKonOSGuardian' $exe $true LocalSystem $registration.PathName
     $running = Get-CimInstance Win32_Process -Filter ("ProcessId=" + [int]$registration.ProcessId) -ErrorAction Stop
     if ($running.CommandLine -ne $registration.PathName -or $running.ExecutablePath -ne $exe) {
         throw 'Running Guardian configuration mismatch.'

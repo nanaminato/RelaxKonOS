@@ -85,7 +85,7 @@
     "uninstall_preview.CertificateRenewal": "証明書更新タイマーとサービス",
     "uninstall_preview.PostgreSqlSchedule": "PostgreSQL バックアップタイマーとサービス",
     "uninstall_preview.SubscriptionRefresh": "サブスクリプション更新タイマーとサービス",
-    "uninstall_preview.OfflineJobBlocked": "Revoke subscription refresh authorization and wait for pending jobs and database operations to finish. On Linux system installations, also disable scheduled PostgreSQL backups and check the timers.",
+    "uninstall_preview.OfflineJobBlocked": "サブスクリプション更新の承認を取り消し、処理の完了を待ってください。Windows システム版では受信設定の復旧を確認し、復旧ポリシーを削除してください。Linux システム版では PostgreSQL 自動バックアップを無効にし、タイマーを確認してください。",
     "uninstall_preview.ProxyServerRegistered": "管理対象の sing-box サービスは資格情報の期限確認に Server を使用します。先にサービスの登録を解除してください。",
     "uninstall_preview.GuardianBusy": "スクリプトの終了またはキャンセルの完了を確認してください。Guardian を削除する場合は、先にワークロードを引き継ぐか削除してください。",
     "uninstall_preview.DataBlocked": "データを削除できません。プラットフォームのデータベースのパス、保留中のトランザクション、保持対象のコンポーネントを確認してください。",

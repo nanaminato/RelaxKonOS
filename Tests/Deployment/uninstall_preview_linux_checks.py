@@ -16,11 +16,35 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
           "UninstallPreview/LinuxUninstallFacts.py")
 
 
+class InboundUninstallTests(unittest.TestCase):
+    def test_system_policy_guard(self):
+        import subprocess
+        script = Path(__file__).resolve().parents[2] / "deployment/bootstrap/uninstall-relaxkonos.sh"
+        block = script.read_text(encoding="utf-8").split("def require(ok, message=", 1)[1]
+        world = dict(sys=sys, os=os, subprocess=subprocess)
+        exec("def require(ok, message=" + block.split("def verify_worker(", 1)[0], world)
+        check = world["require_inbound_detached"]
+        with patch("os.path.lexists", return_value=False) as relay, patch("subprocess.check_output") as query:
+            query.return_value = b"Environment=HOME=/srv/server\nPassEnvironment=\n"
+            check()
+            self.assertEqual([args.args[0][2] for args in query.call_args_list],
+                             ["relaxkonos-server.service", "relaxkonos-proxy-expiry.service"])
+            for sequence in ([b"Environment=RELAXKONOS_INBOUND_RECOVERY_URL=private-fixture"],
+                             [b"", b"PassEnvironment=RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT"], []):
+                relay.return_value = not sequence
+                query.side_effect = sequence
+                with contextlib.redirect_stderr(io.StringIO()) as output, self.assertRaises(SystemExit) as raised:
+                    check()
+                self.assertEqual(raised.exception.code, 66)
+                self.assertNotIn("private-fixture", output.getvalue())
+                relay.assert_called_with("/run/relaxkonos-inbound-checkpoint.sock")
+
+
 class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), aliases=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
-                subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
+                subscription_policy=False, relay=False, override=None, missing_active=False, runtime_path=None, certificates=False,
                 changed_job=None, compose=False, samba=None, nginx=False, retained=None, recovery=None, inbound=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
@@ -108,6 +132,10 @@ class PreviewTests(unittest.TestCase):
                 raise FileNotFoundError()
             if missing_active and path == "/program/versions/v1/server/RelaxKonOS.Server":
                 raise FileNotFoundError()
+            if path == "/run/relaxkonos-inbound-checkpoint.sock":
+                if relay:
+                    return SimpleNamespace(st_mode=stat.S_IFSOCK)
+                raise FileNotFoundError()
             if path == "/etc/relaxkonos/subscription-refresh.json" and not subscription_policy:
                 raise FileNotFoundError()
             if path == "/etc/systemd/system/relaxkonos-sing-box.service":
@@ -168,6 +196,8 @@ class PreviewTests(unittest.TestCase):
         table = [("8:1", "/", "/")] + [("8:2", "/", m) for m in mounts] + [
             ("8:1", name, "/private-export-" + str(i)) for i, name in enumerate(aliases)]
         def status(unit):
+            if unit in ("relaxkonos-server.service", "relaxkonos-proxy-expiry.service"):
+                return dict(DropInPaths="/run/recovery.conf" if unit == override else "", NeedDaemonReload="no")
             if unit == "smbd.service":
                 if user:
                     raise AssertionError("Personal preview inspected system Samba")
@@ -570,6 +600,10 @@ class PreviewTests(unittest.TestCase):
         self.assertIsNone(blocked({}))
         self.assertIsNone(self.collect(True)[0]["offlineJobBlocked"])
         self.assertTrue(self.collect(subscription_policy=True)[0]["offlineJobBlocked"])
+        self.assertTrue(self.collect(relay=True)[0]["offlineJobBlocked"])
+        self.assertIsNone(self.collect(True, relay=True)[0]["offlineJobBlocked"])
+        for role in ("server", "proxy-expiry"):
+            self.assertTrue(self.collect(override=f"relaxkonos-{role}.service")[0]["offlineJobBlocked"])
         for job in ("postgresql-backup", "certificate-renewal", "subscription-refresh"):
             for suffix in ("timer", "service"):
                 self.assertTrue(self.collect(override=f"relaxkonos-{job}.{suffix}")[0]["offlineJobBlocked"])

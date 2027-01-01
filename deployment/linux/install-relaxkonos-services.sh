@@ -325,6 +325,10 @@ DATA_ROOT="$(realpath -m -- "$DATA_ROOT")"
 command -v sudo >/dev/null || { echo "sudo is required for the privileged helper." >&2; exit 1; }
 command -v visudo >/dev/null || { echo "visudo is required for validating the privileged-helper sudoers rule." >&2; exit 1; }
 
+[[ $(basename -- "$SERVER_EXECUTABLE") == RelaxKonOS.Server ]] || exit 65
+python3 -I "$(dirname -- "${BASH_SOURCE[0]}")/../verify-release-inventory.py" --linux-system-workers \
+  "$(dirname -- "$SERVER_EXECUTABLE")" "${BASH_SOURCE[0]}" || exit 65
+
 # Check before creating the service account or populating certificate directories.
 # The direct service installer also runs outside the release bootstrap.
 SERVER_DATA="$DATA_ROOT/server"
@@ -579,6 +583,8 @@ try:
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o077:
             sys.exit(65)
         pairs = [line.rstrip("\n").split("=", 1) for line in source if "=" in line]
+    if any(key.strip().startswith("RELAXKONOS_INBOUND_RECOVERY_") for key, _ in pairs):
+        sys.exit(65)
     keys = dict(pairs)
     if len(keys) != len(pairs) or not uuid.UUID(keys["Observability__InstanceId"]).int:
         sys.exit(65)
@@ -1112,19 +1118,26 @@ bash "$MODULE_HOST_INSTALLER" "$MODULE_HOST" "$SERVER_DATA/module-management/pac
 systemctl daemon-reload
 units=(relaxkonos-privileged-helper.service relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-tunnel-watch.service relaxkonos-server.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer)
 [[ "$GUARDIAN_ENABLED" != true ]] || units+=(relaxkonos-guardian.service)
+# Startup preference affects the next boot. Both settings must leave the
+# current installation healthy, including independent workers and timers.
 if [[ "$AUTO_START" == true ]]; then
   systemctl enable "${units[@]}"
-  # restart (not start) so an upgrade always runs the newly installed Helper binary.
-  systemctl restart relaxkonos-privileged-helper.service
-  systemctl restart relaxkonos-proxy-expiry.service
-  systemctl restart relaxkonos-docker-watch.service
-  systemctl restart relaxkonos-guardian-watch.service
-  systemctl restart relaxkonos-tunnel-watch.service
-  systemctl start "${units[@]}"
+  expected_state=enabled
 else
   systemctl disable "${units[@]}"
-  systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-proxy-expiry.service relaxkonos-docker-watch.service relaxkonos-guardian-watch.service relaxkonos-tunnel-watch.service relaxkonos-privileged-helper.service 2>/dev/null || true
+  expected_state=disabled
 fi
+for role in privileged-helper proxy-expiry docker-watch guardian-watch tunnel-watch; do
+  systemctl restart "relaxkonos-$role.service"
+done
+systemctl start "${units[@]}"
+for unit in "${units[@]}"; do
+  systemctl is-active --quiet "$unit" &&
+    [[ $(systemctl show "$unit" -p UnitFileState --value) == "$expected_state" ]] || {
+      echo "Service activation or boot policy mismatch: $unit" >&2
+      exit 70
+    }
+done
 if [[ "$DOCKER_ACCESS" == true ]]; then
   # Supplementary groups are captured when systemd spawns the process. A restart is required
   # even when the account was already present in the docker group before this deployment.

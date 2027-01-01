@@ -82,17 +82,27 @@ Debian 13 实机发现 0.1.4 已发布、Helper 已更新，但 Server/Guardian 
 
 后续系统模式部署的健康检查同时读取 systemd MainPID 和 `/proc/<pid>/exe`，核对实际 Server 与所选 Guardian 的可执行文件属于目标发布版本。即使旧进程的 HTTP 健康正常，也不能发布成功状态；错误说明要求检查 ExecStart/WorkingDirectory 覆盖。不会自动删除用户自定义 drop-in，也不保留旧协议兼容解析。新增 6 项路径核验回归、原有 2 项配置失败恢复检查及 Bash 语法检查通过。此脚本改动在仓库，已发布的 0.1.4 归档保持原样。
 
+### Linux 持续任务与版本切换
+
+[系统版切换检查](../../deployment/README.md#linux-系统版持续任务与切换)在停服前核对候选程序及对应安装脚本。升级、回滚还要验证故障时恢复的版本。切换后独立监控服务必须运行目标程序，定时器和服务逐项验证活动状态与开机策略。关闭自动启动仍要保证本次运行。使用旧版引擎的系统安装或卸载请求在 SSH 调度前返回 not_supported。个人版不注册这些系统任务。见[按模式验收](RelaxKonOS.StatelessApplications.Acceptance.md#workers-1042)。
+
 ### Windows 运行版本核验
 
 系统版启动 Server 超时时，安装器最多额外调用一次 Start-Service。只接受本次启动以来系统日志中唯一对应服务的 Service Control Manager 7009 事件。最多检查 12 次，间隔 500 毫秒，等待事件可读和原进程退出。每次发现该事件后都要确认服务已停止、PID 为零、命令行与安装目标相同且账户为 LocalService。若仍有相同命令或无法读取命令行的 Server 进程，则继续等待。证据缺失、注册不符、事件重复或再次启动失败时，安装仍失败。该处理不修改系统级超时时间，后续进程版本和健康核验保持不变。
 
-系统模式的安装引擎在启动服务后，以及 bootstrap 的 HTTP 健康检查通过后，均核验 Server、特权 Helper 和已选择的 Guardian。共享脚本 `deployment/windows/RelaxKonOSDeploymentVerification.ps1` 读取 `Win32_Service.PathName` 与服务 PID 对应的 `Win32_Process.ExecutablePath`，要求配置与实际进程均指向目标版本目录。带空格的服务执行路径必须引用；路径不可读、进程缺失、服务在核验期间切换 PID 均失败，不以 HTTP 健康替代版本一致性。失败沿用已有升级回退和配置恢复流程。
+Windows 系统版核对 Core、代理到期、证书续期、订阅刷新、FRPC 监测、特权 Helper 及选中的 Guardian。安装和卸载共用 `deployment/windows/RelaxKonOSDeploymentVerification.ps1`。新装拒绝接管同名服务，Guardian 单独核对保留交接。升级、回滚、配置和修复在调度前对照当前安装记录检查已有注册和运行进程。Helper 与 Guardian 使用 LocalSystem，其余使用 LocalService。Helper 必须自动启动，其余跟随开机选项。关闭开机自启仍要求当前进程已运行。
+
+安装后和 HTTP 健康检查通过后均核对完整注册命令、启动方式、服务 PID、实际可执行路径、进程命令行及 GetOwnerSid 返回的运行身份。核验后复读服务登记。任一项不符或不可读均不能确认激活。失败沿用升级回退与配置恢复流程。个人 Helper 启动及失败恢复也会验证进程和服务身份。
 
 个人模式核对 `runtime.json` 的目标执行路径、PID、实际进程路径和启动时间，防止旧记录、旧版本或 PID 复用。独立启动命令不再直接复用仍在运行的其他版本；正常部署先安全停止已记录的旧实例再启动目标版本。个人 Helper 的配置和实际进程由现有 UAC 管理员安装步骤核验，检查失败进入现有 Helper 恢复分支，个人 Server 不因此提权。日期核验同时适用于 PowerShell 5.1 的 JSON 字符串和 PowerShell 7 的 DateTime 值。
 
-Windows Server 发布包必须携带共享核验脚本；打包缺失时拒绝生成发布物。bootstrap 保留 UTF-8 BOM，确保 PowerShell 5.1 正确解析多语言文本。28 项受控核验在 PowerShell 5.1 与 7 均通过，覆盖三个服务的新旧配置/进程、未选择 Guardian、PID 变化、个人实例复用、健康接口正常但版本错误和脚本缺失。原有个人启动、Guardian 选择/配置恢复及证书升级检查通过。没有对本机服务做安装或重启；真实 Windows 系统与个人模式的升级/修复/回滚仍需部署验收。后续重新打包才会包含这些检查，不改写已有发布归档。
+Windows Server 发布包必须携带共享核验脚本，缺失时拒绝生成发布物。bootstrap 保留 UTF-8 BOM，确保 PowerShell 5.1 正确解析多语言文本。系统卸载器只运行与固定摘要相符的核验脚本。桌面本机和 SSH 预览只检查注册账户及命令，进程身份由执行端核对。详见[分模式验收 1043](RelaxKonOS.StatelessApplications.Acceptance.md#identity-1043)。
 
 ## 业务卸载预检
+
+LinuxSystem 执行端核对入站恢复变量和独立中继，SSH 预览限于中继路径及服务配置元数据。个人版不查询这两项系统服务。见[分模式验收 1040](RelaxKonOS.StatelessApplications.Acceptance.md#policy-1040)。
+
+WindowsSystem 的本地预览、远端预览和执行端均检查入站恢复与订阅刷新机器策略。任一策略仍存在时，保留与清除都须先解除策略，不能通过写入无效值绕过。个人版不依赖这些机器策略。见[分模式验收 1039](RelaxKonOS.StatelessApplications.Acceptance.md#policy-1039)。
 
 安装引擎调用 `check-business-uninstall <server 数据目录绝对路径> <有序授权列表> <retain|delete> <安装模式>`。最后一个参数按实际安装传入 `windowsSystem`、`windowsUser`、`linuxSystem` 或 `linuxUser`。缺少模式、宿主平台不符、附加参数或相对路径返回 64。拒绝业务授权或清空条件时返回 66 和 `business-check-blocked`。通过时返回 0 和 `business-check-ok`。
 
@@ -149,7 +159,7 @@ Windows 系统版和个人版通过 `RelaxKonOSDatabaseRecovery.ps1` 核对安�
 
 ### Windows 系统版订阅刷新
 
-Windows 系统版桌面本机和 SSH 预览读取 64 位注册表机器策略，仅核对 SubscriptionRefresh 值是否存在。策略存在时，保留或清空数据的卸载均在停服前拒绝。删除值后需另行核对在途写入和原回执。无法读取策略时预览不确定。服务身份核对使用当前安装版本路径、LocalService 和固定命令参数。详见[订阅恢复说明](../proxy/recovery.md#windows-系统版定时更新草稿)。
+Windows 系统版桌面本机和 SSH 预览读取 64 位注册表机器策略，核对 InboundRecovery 和 SubscriptionRefresh 值是否存在。策略存在时，保留或清空数据的卸载均在停服前拒绝。删除值后需另行核对在途写入和原回执。无法读取策略时预览不确定。服务身份核对使用当前安装版本路径、LocalService 和固定命令参数。详见[订阅恢复说明](../proxy/recovery.md#windows-系统版定时更新草稿)。
 
 ### Windows 系统版独立 Guardian
 

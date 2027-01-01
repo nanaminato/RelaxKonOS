@@ -81,6 +81,10 @@ $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.SubscriptionRefr
 if ($support -isnot [bool] -or -not $support) {
     throw 'Payload does not support subscription refresh services.'
 }
+$support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.InboundRecoveryPolicy'
+if ($support -isnot [bool] -or -not $support) {
+    throw 'Server payload cannot enforce the shared inbound recovery policy.'
+}
 $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.TunnelWatchService'
 if ($support -isnot [bool] -or -not $support) {
     throw 'Payload does not support tunnel watch services.'
@@ -780,14 +784,14 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName, $renewalName, $subscriptionName, $tunnelWatchName)
     if ($GuardianEnabled) { $startedServices += $GuardianServiceName }
     foreach ($startedService in $startedServices) { (Get-Service -Name $startedService).WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) }
-    Assert-WindowsServicePayload $PrivilegedHelperServiceName $PrivilegedHelperExecutable
-    Assert-WindowsServicePayload $ServerServiceName $ServerExecutable
-    Assert-WindowsServicePayload $expiryServiceName $ServerExecutable
-    Assert-WindowsServicePayload $renewalName $ServerExecutable
-    Assert-WindowsServicePayload $subscriptionName $ServerExecutable
-    Assert-WindowsServicePayload $tunnelWatchName $ServerExecutable
+    Assert-WindowsServicePayload $PrivilegedHelperServiceName $PrivilegedHelperExecutable $true LocalSystem ('"'+$PrivilegedHelperExecutable+'" --windows-service --config "'+$privilegedConfig+'"')
+    Assert-WindowsServicePayload $ServerServiceName $ServerExecutable $AutoStart LocalService $serverCommand
+    Assert-WindowsServicePayload $expiryServiceName $ServerExecutable $AutoStart LocalService $expiryBinary
+    Assert-WindowsServicePayload $renewalName $ServerExecutable $AutoStart LocalService $renewalCommand
+    Assert-WindowsServicePayload $subscriptionName $ServerExecutable $AutoStart LocalService $subscriptionCommand
+    Assert-WindowsServicePayload $tunnelWatchName $ServerExecutable $AutoStart LocalService $tunnelWatchCommand
     if ($GuardianEnabled) {
-        Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable
+        Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable $AutoStart LocalSystem ('"'+$GuardianExecutable+'" --config "'+$guardianConfig+'"')
         if ($reattach) {
             $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $GuardianVersion $healthUrl -Reattach -CheckHost
             if ($confirmed.ProcessId -ne $retainedAgent.ProcessId) { throw 'Retained Guardian was restarted.' }

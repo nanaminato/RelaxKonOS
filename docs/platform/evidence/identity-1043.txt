@@ -1,0 +1,191 @@
+1043 · 2027-01-01 +08:00 · Windows x64 · 6e4f5107f 加工作区修改
+PowerShell 命令。Windows PowerShell 5.1 复跑日志带 51 前缀。夹具使用合成注册和临时目录，未改变真实服务。
+真实 CIM 查询限于测试进程及产品服务注册。进程退出测试使用真实短时进程句柄，服务与身份查询模拟。
+ServerCenter 测试构建 12 个警告，0 个错误。发布包 279549424 字节。升级和回滚能力检查使用同一组程序。
+$PSVersionTable.PSVersion
+$ErrorActionPreference='Stop';foreach($suite in 'WindowsServicePayloadChecks','WindowsGuardianHandoffChecks','WindowsServiceExitChecks') { & "./Tests/Deployment/$suite.ps1" *> "artifacts/identity-1043-$suite.log";Get-Content "artifacts/identity-1043-$suite.log" -Tail 3 };$ErrorActionPreference='Stop';foreach($suite in 'WindowsServicePayloadChecks','WindowsGuardianHandoffChecks','WindowsServiceExitChecks'){powershell.exe -NoProfile -NonInteractive -File "./Tests/Deployment/$suite.ps1" *> "artifacts/identity-1043-51-$suite.log"; $exit=$LASTEXITCODE;Get-Content "artifacts/identity-1043-51-$suite.log" -Tail 6;if($exit){exit $exit}}
+dotnet build Tests/Client/RelaxKonOS.ServerCenter.Tests --no-restore -v:q *> artifacts/identity-1043-preview-build.log;if($LASTEXITCODE){rg 'error ' artifacts/identity-1043-preview-build.log | Select-Object -First 4;exit 1}; & Tests/Client/RelaxKonOS.ServerCenter.Tests/bin/Debug/net10.0/RelaxKonOS.ServerCenter.Tests.exe --uninstall-preview-only *> artifacts/identity-1043-preview.log;Write-Output "preview $LASTEXITCODE";Get-Content artifacts/identity-1043-preview.log -Tail 9
+$ErrorActionPreference='Stop'; & ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1043 -Runtime win-x64 -PackageKind server -OutputDirectory artifacts/stateless-identity-win-1043 *> artifacts/identity-1043-release.log;Get-ChildItem artifacts/stateless-identity-win-1043 | Select-Object Name,Length
+$ErrorActionPreference='Stop'
+$bundle=(Get-Item artifacts/stateless-identity-win-1043/*-server).FullName
+if ((Get-FileHash "$bundle.zip").Hash -ne ((Get-Content "$bundle.zip.sha256" -Raw) -split '\s+')[0]){throw 'Bundle checksum'}
+$expected=@('deployment/bootstrap/Install-RelaxKonOS.ps1','deployment/bootstrap/Uninstall-RelaxKonOS.ps1','deployment/windows/Install-RelaxKonOSServices.ps1','deployment/windows/RelaxKonOSDeploymentVerification.ps1','deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1')
+foreach($f in $expected){if((Get-FileHash $f).Hash -ne (Get-FileHash (Join-Path $bundle $f)).Hash){throw 'Unexpected script'}}
+$payload=Join-Path $bundle 'payload/windows/server'
+$marker=(Get-Content -Raw (Join-Path $payload 'RelaxKonOS.Server.runtimeconfig.json') | ConvertFrom-Json).runtimeOptions.configProperties.'RelaxKonOS.InboundRecoveryPolicy'
+if($marker -isnot [bool] -or !$marker){throw 'Missing marker'}
+$errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $bundle $expected[0]),[ref]$null,[ref]$errors)
+if($errors.Count){throw $errors[0]}
+foreach($name in 'Get-StateValue','Assert-OfflineWorkerPayload','Assert-ActivationPayloads'){
+ $fn=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name},$true)
+ . ([ScriptBlock]::Create($fn.Extent.Text))
+}
+$Mode='windowsSystem'
+$existingState=[pscustomobject]@{version='fixture'}
+function Get-VersionRoot([string]$Version){if($Version -ne 'fixture'){throw 'Unexpected version'};return (Split-Path $payload)}
+foreach($GuardianSelected in $true,$false){
+ foreach($Action in 'install','configure','repair','upgrade','rollback'){
+  Assert-ActivationPayloads $payload
+  Write-Output "PASS published capability preflight $Action guardian=$GuardianSelected"
+ }
+}
+Write-Output 'PASS archive SHA256, five scripts identical, boolean marker true'
+$verifier=Join-Path $bundle $expected[3]
+$contents=[IO.File]::ReadAllText($verifier).Replace(([string][char]13+[char]10),[string][char]10)
+$pin=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($contents)))
+if(![IO.File]::ReadAllText((Join-Path $bundle $expected[1])).Contains($pin)){throw 'wrong verifier pin'}
+"PASS verifier pin $pin"
+"Archive SHA256 $((Get-FileHash "$bundle.zip").Hash)"
+. $verifier
+$services=Get-WindowsServicePolicies (Join-Path $env:ProgramFiles 'RelaxKonOS\versions\0.3.0-dev.stateless1043') (Join-Path $env:ProgramData 'RelaxKonOS') 'http://127.0.0.1:5000'
+if($services.Count -ne 7){throw 'wrong service count'}
+"Elevated $([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+foreach($name in ($services.Keys | Sort-Object)){
+ $entry = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
+ "SCM $name registered=$([bool]$entry)"
+}
+$ErrorActionPreference='Stop'; & ./Tests/Deployment/WindowsActivationChecks.ps1 *> artifacts/identity-1043-switch.log;Get-Content artifacts/identity-1043-switch.log -Tail 3;$helper=(Get-Item artifacts/stateless-identity-win-1043/*-server/deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1).FullName; & ./Tests/Deployment/WindowsPersonalHelperRetentionChecks.ps1 -Engine $helper *> artifacts/identity-1043-helper.log;Get-Content artifacts/identity-1043-helper.log -Tail 3
+$bundle=(Get-Item artifacts/stateless-identity-win-1043/*-server).FullName;python -IBu Tests/Deployment/windows_purge_checks.py --bundle $bundle *> artifacts/identity-1043-bundle-purge.log;Write-Output "bundle preflight $LASTEXITCODE";Get-Content artifacts/identity-1043-bundle-purge.log -Tail 5
+
+artifacts\identity-1043-activation.log
+PASS published capability preflight install guardian=True
+PASS published capability preflight configure guardian=True
+PASS published capability preflight repair guardian=True
+PASS published capability preflight upgrade guardian=True
+PASS published capability preflight rollback guardian=True
+PASS published capability preflight install guardian=False
+PASS published capability preflight configure guardian=False
+PASS published capability preflight repair guardian=False
+PASS published capability preflight upgrade guardian=False
+PASS published capability preflight rollback guardian=False
+PASS archive SHA256, five scripts identical, boolean marker true
+PASS verifier pin A45325EAC240657B2CCAD2EAB65BFDB7004CD10ABDFB0A9735180A85AB5F739F
+Archive SHA256 DCB63F93EFF986DE5B8A17962885AC7D16ADF736A09399363B13355B0C1F379F
+Elevated False
+SCM RelaxKonOSCertificateRenewal registered=False
+SCM RelaxKonOSGuardian registered=False
+SCM RelaxKonOSPrivilegedHelper registered=False
+SCM RelaxKonOSProxyExpiry registered=False
+SCM RelaxKonOSServer registered=False
+SCM RelaxKonOSSubscriptionRefresh registered=False
+SCM RelaxKonOSTunnelWatch registered=False
+
+artifacts\identity-1043-preview.log
+PASS: 128 decoupled uninstall combinations, invalid requests, platform order and independent UI selection.
+PASS: Target paths, database and backup, dependency timing, cleanup order and personal modes.
+PASS: Preview supersession, stale error, invalidation, cancellation, disposal and redaction.
+PASS: Remote preview initial state, refresh, option invalidation, two cancellations and target change.
+PASS: SSH preview requires existing trust, rejects changed key and credential, preserves target and trust files.
+PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.
+PASS seven local service registrations reject wrong role, version and account.
+PASS: Windows preview blocked malformed inbound policy and subscription grants independently.
+PASS Windows local preview detects orphan and pending receipt files without opening a locked pair.
+PASS Windows local preview reports missing script key as unknown and identifies the locked key by metadata.
+PASS: Local Windows metadata, locked database, Nginx, deployment, backup, tunnel and proxy storage, read-only snapshots, identity isolation and bounded state.
+PASS personal Windows SSH preview detected external Nginx journal and staging without reading contents.
+PASS Windows preview blocks isolated inbound, pending proxy and retained configuration without reading content.
+PASS Windows PowerShell preview detects orphan and pending receipt files without opening a locked pair.
+PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx, deployment, backup, tunnel and proxy storage, invalid actor, ID and duplicate locator.
+PASS: Source launcher and engine digests for four modes.
+
+artifacts\identity-1043-switch.log
+PASS: 157 Windows activation and recovery checks with simulated services.
+
+artifacts\identity-1043-helper.log
+PASS personal Helper preserved BOM-less UTF-8 roots and refused duplicate fields and malformed UTF-8
+PASS personal Helper refused locked, linked and read-only configuration before program removal
+PASS clean personal Helper removed its programs, configuration and empty root
+PASS personal Helper refused nested junction before touching programs or owner configuration
+PASS repeated Helper removal preserved active and retained Nginx, FRP configuration and binaries, and unrelated siblings
+
+artifacts\identity-1043-bundle-purge.log
+PASS Windows worker markers present, interactive and extra-argument launches refused
+PASS isolated Windows apphost refused ambient, omitted, empty, malformed and repeated selections
+PASS component preflight refused aliased lock, policy, package ledger and duplicate fields
+PASS mixed selection refused before dispatch, FRP-only inspection unchanged
+PASS Windows component-only preflight preserved unresolved transactions before shutdown
+PASS module state checked without initialization, startup recovery, state writes or cleanup receipt
+PASS Windows PowerShell tailscale.operations missing and pending blocked purge only, settled approved
+PASS Windows PowerShell tailscale.login missing and pending blocked purge only, settled approved
+PASS retained history blocked Windows data purge and allowed program removal with retention
+PASS retained bookmark blocked Windows data purge and allowed program removal with retention
+PASS Windows orphan subscription writer and slot rejected as unresolved database
+PASS FRPC definitions, credentials, unresolved publication, component guard and recovery on Windows
+PASS settled subscriptions and deployment state each required retention on Windows
+PASS Windows custom managed and preview sources retained and corrupt stack ledger refused
+PASS Windows custom Nginx storage protected, empty or transferred root allowed
+PASS retained custom certificate material blocked purge with empty certificate metadata
+PASS custom deployment catalog blocked data purge only, absence rechecked
+PASS orphan draft and substituted SMB ledger refused before purge
+PASS personal pre-approval purge refusal and retry, no grant after cancellation or program removal
+PASS personal retry across processes, one-use grant, changed proof, revision, plan and protected bytes rejected
+PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, in-place ledger update, late and post-stop refusal
+PASS published purge check refused database, module state and lock aliases
+PASS system and personal Compose projects, corrupt or linked ledgers refused before purge
+PASS managed certificate storage and all three retained certificate ledgers block purge
+PASS published Windows purge checks preserved six runtime paths with Mihomo selected
+PASS platform purge uses recorded module ledger and preserves startup evidence
+PASS scheduled subscription purge verifies writer, slot, operation and draft outcome
+PASS scheduler claims and missing backup proof blocked purge until settled
+PASS Windows SMB invalid creation receipt blocked purge and survived retention unchanged
+PASS both retained database locations rejected purge and retained their original bytes
+PASS firewall responsibility retained independently of pending operations
+PASS Docker and firewall require ordinary tables for purge, retention unaffected
+PASS Windows PowerShell purge guard, missing/corrupt database, WAL, twelve pending Docker operations, retention and completion
+
+artifacts\identity-1043-WindowsServicePayloadChecks.log
+PASS Windows SSH preview and uninstall engine agreed on absent, malformed inbound, subscription and unrelated registry values.
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS native CIM owner matches caller and rejects impersonated service registration.
+PASS seven SSH service registrations matched deployment policy and rejected wrong role, version and account.
+PASS personal runtime verified a Unicode executable path and rejected a different path
+PASS activation rejected service takeover and mismatched running roles before dispatch.
+PASS: 304 Windows deployment payload checks. No live services changed.
+
+artifacts\identity-1043-WindowsServiceExitChecks.log
+PASS service removal waited for the original process after SCM stopped
+PASS process role drift blocked before stop and registration restored
+PASS service registration and process replacement refused before stopping
+PASS stopped service without a process needs no further stop
+PASS idle services pinned until deletion or rollback with manual, delayed and disabled startup preserved
+PASS rollback refuses changed service identity and startup mode
+
+artifacts\identity-1043-WindowsGuardianHandoffChecks.log
+PASS simulated Guardian handoff, PID, roots, tasks, settings, retention and platform purge.
+
+artifacts\identity-1043-51-WindowsServicePayloadChecks.log
+PASS Windows SSH preview and uninstall engine agreed on absent, malformed inbound, subscription and unrelated registry values.
+PASS verified SCM cold start retry and ambiguous service rejection
+PASS native CIM owner matches caller and rejects impersonated service registration.
+PASS seven SSH service registrations matched deployment policy and rejected wrong role, version and account.
+PASS personal runtime verified a Unicode executable path and rejected a different path
+PASS activation rejected service takeover and mismatched running roles before dispatch.
+PASS: 304 Windows deployment payload checks. No live services changed.
+
+artifacts\identity-1043-51-WindowsServiceExitChecks.log
+PASS service removal waited for the original process after SCM stopped
+PASS process role drift blocked before stop and registration restored
+PASS service registration and process replacement refused before stopping
+PASS stopped service without a process needs no further stop
+PASS idle services pinned until deletion or rollback with manual, delayed and disabled startup preserved
+PASS rollback refuses changed service identity and startup mode
+
+artifacts\identity-1043-51-WindowsGuardianHandoffChecks.log
+PASS simulated Guardian handoff, PID, roots, tasks, settings, retention and platform purge.
+
+SHA256
+7fb70a0732b1f3e609e668797b2f5316ae380f997abceb856f32d23c86e24740  deployment/bootstrap/Install-RelaxKonOS.ps1
+fd4217bd98009200bd0222a2088982169ca179b5974e0cc290fad12c99dbdbff  deployment/bootstrap/Uninstall-RelaxKonOS.ps1
+958f7c641ed2ad6216557a8f290ee28d2bf245cd4e42cf702a37de952bf830d7  deployment/windows/RelaxKonOSDeploymentVerification.ps1
+3787571c6083d5b856abd0c7f060b463cfed3753e027af17b509f24201c9fde3  deployment/windows/Install-RelaxKonOSServices.ps1
+96e3b789bbd4cbd5966134e74108efb522c75c36965a0668beff10313bfe0a32  deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1
+28b0d5fc13d910290ccb523d344a9c5c5462b2721a99839a7c776404f2462e90  Tests/Deployment/WindowsServicePayloadChecks.ps1
+52114aba197a26b791b7b1dca1313986ff8652ac7d823d9b15b836ba96908edd  Tests/Deployment/WindowsServiceExitChecks.ps1
+6bc2a3dd0e85df79653b33a256290eb8c9bbddf0a2913ae1d41e484522ccb360  Tests/Deployment/WindowsGuardianHandoffChecks.ps1
+33836dc80678c499b96a197f628021f7bd7b83cb1aba3a38d07dd8253119b2f5  Tests/Client/RelaxKonOS.ServerCenter.Tests/LocalUninstallEvidenceChecks.cs
+36088b1a02f327033f3eada2d2fa21f2d56d3bcdb6f876eff85f659613dca02a  artifacts/identity-1043-preview-build.log
+bf925dda4125ad500823179d4d8ab0029cbad40308932e7d750dfb6c03407fad  artifacts/identity-1043-release.log
+2b49fd291c47739df38be1246d2b319249ace195aa2ad26597b0992ac5cce748  Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/WindowsIntegrationProbe.cs
+61008bce207ffc5a5b402e67dbded01b427414754797ff773e6456dc19afd781  Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LocalWindowsEvidenceReader.cs
+3ac3eb9adee0ad158a8fe08880dbb67b161bbc96da2cbfb0adfaf336f918716d  Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/WindowsUninstallFacts.ps1

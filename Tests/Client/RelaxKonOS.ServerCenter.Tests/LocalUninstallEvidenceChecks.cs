@@ -15,6 +15,48 @@ internal static class LocalUninstallEvidenceChecks
         Check(WindowsActiveShares.ShareOverlaps(@"C:\data", @"C:\data\"));
         Check(!WindowsActiveShares.ShareOverlaps(@"C:\app-other", @"C:\app"));
         Check(!WindowsActiveShares.ShareOverlaps(@"\\server\share", @"C:\app"));
+        const string server = @"""C:\Program Files\RK\versions\1\server\RelaxKonOS.Server.exe"" ";
+        foreach (var (kind, command) in new[]
+        {
+            (ResourceKind.Server, server + "--urls \"http://localhost:5000\""),
+            (ResourceKind.ProxyExpiry, server + "proxy-expiry-worker"),
+            (ResourceKind.SubscriptionRefreshService, server + "subscription-refresh-worker"),
+            (ResourceKind.CertificateRenewalService, server + "certificate-renewal-worker"),
+            (ResourceKind.TunnelWatch, server + "tunnel-watch-worker"),
+            (ResourceKind.Helper, @"""C:\Program Files\RK\versions\1\privileged-helper\RelaxKonOS.PrivilegedHelper.exe"" --windows-service --config ""C:\Data\privileged-helper\helper.json"""),
+            (ResourceKind.Guardian, @"""C:\Program Files\RK\guardian-service\1\RelaxKonOS.Guardian.Agent.exe"" --config ""C:\Data\guardian\guardian.json""")
+        })
+        {
+            var account = kind is ResourceKind.Guardian or ResourceKind.Helper ? "LocalSystem" : @"NT AUTHORITY\LocalService";
+            bool Matches(string value, string owner) => WindowsIntegrationProbe.MatchesRegistration(kind,
+                @"C:\Program Files\RK", @"C:\Data", "1", "http://localhost:5000/", value, owner);
+            Check(Matches(command, account));
+            Check(!Matches(command + " --foreign", account));
+            Check(!Matches(command.Replace(@"\1\", @"\2\"), account));
+            Check(!Matches(command, "NetworkService"));
+        }
+        Console.WriteLine("PASS seven local service registrations reject wrong role, version and account.");
+        var registryPath = @"Software\RelaxKonOS.Tests." + Guid.NewGuid().ToString("N");
+        using var user = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.CurrentUser,
+            Microsoft.Win32.RegistryView.Registry64);
+        try
+        {
+            using var machine = user.CreateSubKey(registryPath);
+            Check(!LocalWindowsEvidenceReader.HasOfflinePolicy(machine));
+            using var recovery = machine.CreateSubKey(@"SOFTWARE\RelaxKonOS");
+            using var grant = machine.CreateSubKey(@"SOFTWARE\Policies\RelaxKonOS");
+            recovery.SetValue("Other", 1);
+            Check(!LocalWindowsEvidenceReader.HasOfflinePolicy(machine));
+            recovery.SetValue("inboundrecovery", 0);
+            Check(LocalWindowsEvidenceReader.HasOfflinePolicy(machine));
+            grant.SetValue("SubscriptionRefresh", "[]");
+            recovery.DeleteValue("InboundRecovery");
+            Check(LocalWindowsEvidenceReader.HasOfflinePolicy(machine));
+            grant.DeleteValue("SubscriptionRefresh");
+            Check(!LocalWindowsEvidenceReader.HasOfflinePolicy(machine));
+            Console.WriteLine("PASS: Windows preview blocked malformed inbound policy and subscription grants independently.");
+        }
+        finally { user.DeleteSubKeyTree(registryPath); }
         var fixture = Directory.CreateTempSubdirectory("uninstall-preview-");
         try { await VerifyAsync(fixture.FullName); }
         finally { fixture.Delete(recursive: true); }
@@ -23,7 +65,7 @@ internal static class LocalUninstallEvidenceChecks
     private static async Task VerifyAsync(string root)
     {
         var identity = new WindowsPreviewIdentity("fixture-user", false, root, root, root);
-        static IReadOnlyList<IntegrationFact> Probe(bool personal, string program, string version) => personal
+        static IReadOnlyList<IntegrationFact> Probe(bool personal, string program, string data, string version, string? listenUrl) => personal
             ? [new(ResourceKind.Startup, Finding.Present, Finding.Present, Finding.Unknown)]
             : [new(ResourceKind.Server, Finding.Present, Finding.Present, Finding.Absent)];
         var reader = new LocalWindowsEvidenceReader(() => identity, Probe);

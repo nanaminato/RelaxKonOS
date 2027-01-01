@@ -4396,7 +4396,10 @@ function Test-InboundServiceCheckpoint([string]$Earlier) {
 # Called only with Guardian and both service processes stopped.
 function Test-InboundCheckpointPair($Keeper = $null, [switch]$CrossHost) {
     $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine','Registry64')
-    $policy = $machine.CreateSubKey('SOFTWARE\RelaxKonOS')
+    $acl = [System.Security.AccessControl.RegistrySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;LS)')
+    $policy = $machine.CreateSubKey('SOFTWARE\RelaxKonOS',
+        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $acl)
     $id = $instance.ToString('D')
     try {
         if ($policy.GetValueNames() -contains 'InboundRecovery') { throw 'Existing machine recovery policy.' }
@@ -4482,6 +4485,12 @@ function Invoke-InboundCheckpointPair {
         if (!$running[$unit] -or $running[$unit] -ne (Get-CimInstance Win32_Service -Filter "Name='$unit'").ProcessId -or
             (Get-Item -LiteralPath $keys[$unit]).GetValueNames() -contains 'Environment') { throw 'Unexpected restart or test environment.' }
     }
+    Assert-InboundFixturePolicy
+    $blocked = 'Complete inbound recovery and verify both services before uninstalling.'
+    Assert-Blocked @{} $blocked
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} $blocked
+    Assert-InboundFixturePolicy
+    Write-Output "PASS WindowsSystem $kind recovery blocked both retention and purge before service shutdown"
     if ($localKeeper -and $Keeper.Count -ne 4) { throw 'Unexpected HTTPS retry.' }
     Write-Output "PASS WindowsSystem $kind installed Core and expiry service accepted matching checkpoint with stable processes and HTTPS health"
 }

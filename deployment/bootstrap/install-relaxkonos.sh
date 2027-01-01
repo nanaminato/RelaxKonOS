@@ -329,6 +329,8 @@ def check_folder(path):
 
 def check_identity(data):
     keys = unique([line.split("=", 1) for line in data.decode().splitlines() if "=" in line])
+    if any(key.strip().startswith("RELAXKONOS_INBOUND_RECOVERY_") for key in keys):
+        sys.exit("Move inbound recovery settings to separate systemd drop-ins before deployment.")
     if not uuid.UUID(keys["Observability__InstanceId"]).int:
         raise ValueError()
     for name in ("Jwt__Secret", "Observability__AuditHmacKey"):
@@ -795,6 +797,29 @@ else
 fi
 [[ $INSTALLATION_ID =~ ^rki-[0-9a-f]{32}$ ]] || { echo 'Invalid installation identity.' >&2; exit 65; }
 
+# Check every version that may run, including automatic recovery after a
+# failed switch. A repair bundle replaces binaries but keeps the installed engine.
+check_system_workers() {
+  local verifier target server engine fallback
+  verifier="$(dirname -- "${BASH_SOURCE[0]}")/../verify-release-inventory.py"
+  target="$(version_root "$TARGET_VERSION")"
+  server="$target/server"
+  engine="$target/deployment/linux/install-relaxkonos-services.sh"
+  case "$ACTION" in
+    install|upgrade)
+      server="$BUNDLE_PATH/payload/linux/server"
+      engine="$BUNDLE_PATH/deployment/linux/install-relaxkonos-services.sh" ;;
+    repair)
+      if [[ -n "$BUNDLE_PATH" ]]; then server="$BUNDLE_PATH/payload/linux/server"; fi ;;
+  esac
+  python3 -I "$verifier" --linux-system-workers "$server" "$engine" || return 65
+  if [[ "$ACTION" == upgrade || "$ACTION" == rollback ]]; then
+    fallback="$(version_root "$RECORDED_VERSION")"
+    python3 -I "$verifier" --linux-system-workers "$fallback/server" \
+      "$fallback/deployment/linux/install-relaxkonos-services.sh" || return 65
+  fi
+}
+
 # --- activate ------------------------------------------------------------------------------------
 # The engine only ever passes its own versioned paths to the services installer; no caller-supplied
 # path, service name or command reaches the system service manager.
@@ -838,11 +863,6 @@ run_services_installer() { # version listenUrl
     overrides=$(systemctl show relaxkonos-docker-watch.service -p DropInPaths --value) || return 65
     [[ -z "$overrides" ]] || return 65
     systemctl stop relaxkonos-docker-watch.service || return 1
-    if ! grep -Fq 'docker-watch-worker' "$engine"; then
-      systemctl disable relaxkonos-docker-watch.service || return 1
-      rm -f -- "$watch"
-      systemctl daemon-reload || return 1
-    fi
   fi
   watch=/etc/systemd/system/relaxkonos-guardian-watch.service
   if [[ -e "$watch" || -L "$watch" ]]; then
@@ -851,11 +871,6 @@ run_services_installer() { # version listenUrl
     overrides=$(systemctl show relaxkonos-guardian-watch.service -p DropInPaths --value) || return 65
     [[ -z "$overrides" ]] || return 65
     systemctl stop relaxkonos-guardian-watch.service || return 1
-    if ! grep -Fq 'guardian-watch-worker' "$engine"; then
-      systemctl disable relaxkonos-guardian-watch.service || return 1
-      rm -f -- "$watch"
-      systemctl daemon-reload || return 1
-    fi
   fi
   watch=/etc/systemd/system/relaxkonos-tunnel-watch.service
   if [[ -e "$watch" || -L "$watch" ]]; then
@@ -864,26 +879,6 @@ run_services_installer() { # version listenUrl
     overrides=$(systemctl show relaxkonos-tunnel-watch.service -p DropInPaths --value) || return 65
     [[ -z "$overrides" ]] || return 65
     systemctl stop relaxkonos-tunnel-watch.service || return 1
-    if ! grep -Fq 'tunnel-watch-worker' "$engine"; then
-      systemctl disable relaxkonos-tunnel-watch.service || return 1
-      rm -f -- "$watch"
-      systemctl daemon-reload || return 1
-    fi
-  fi
-  if [[ -f /etc/systemd/system/relaxkonos-certificate-renewal.timer ]] && ! grep -Fq 'certificate-renewal-once' "$engine"; then
-    systemctl disable relaxkonos-certificate-renewal.timer || return 1
-    rm -f -- /etc/systemd/system/relaxkonos-certificate-renewal.{timer,service}
-    systemctl daemon-reload || return 1
-  fi
-  if [[ -f /etc/systemd/system/relaxkonos-postgresql-backup.timer ]] && ! grep -Fq 'postgresql-backup-once' "$engine"; then
-    systemctl disable relaxkonos-postgresql-backup.timer || return 1
-    rm -f -- /etc/systemd/system/relaxkonos-postgresql-backup.{timer,service}
-    systemctl daemon-reload || return 1
-  fi
-  if [[ -f /etc/systemd/system/relaxkonos-subscription-refresh.timer ]] && ! grep -Fq 'subscription-refresh-once' "$engine"; then
-    systemctl disable relaxkonos-subscription-refresh.timer || return 1
-    rm -f -- /etc/systemd/system/relaxkonos-subscription-refresh.{timer,service}
-    systemctl daemon-reload || return 1
   fi
   bash "$engine" "${arguments[@]}" || status=$?
   return $status
@@ -907,15 +902,9 @@ verify_health() {
     if curl "${arguments[@]}" "${LISTEN_SCHEME}://127.0.0.1:$SERVER_PORT/healthz" >/dev/null; then
       verify_service_payload relaxkonos-server.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
       verify_service_payload relaxkonos-proxy-expiry.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
-      if grep -Fq 'docker-watch-worker' "$(version_root "$TARGET_VERSION")/deployment/linux/install-relaxkonos-services.sh"; then
-        verify_service_payload relaxkonos-docker-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
-      fi
-      if grep -Fq 'guardian-watch-worker' "$(version_root "$TARGET_VERSION")/deployment/linux/install-relaxkonos-services.sh"; then
-        verify_service_payload relaxkonos-guardian-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
-      fi
-      if grep -Fq 'tunnel-watch-worker' "$(version_root "$TARGET_VERSION")/deployment/linux/install-relaxkonos-services.sh"; then
-        verify_service_payload relaxkonos-tunnel-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
-      fi
+      verify_service_payload relaxkonos-docker-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
+      verify_service_payload relaxkonos-guardian-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
+      verify_service_payload relaxkonos-tunnel-watch.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
       if [[ "$GUARDIAN_ENABLED" == true ]]; then
         verify_service_payload relaxkonos-guardian.service "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" || return 1
       fi
@@ -929,7 +918,7 @@ verify_health() {
 }
 
 # Never interrupt an in-flight CA order to replace its executable. Freeze the timer
-# before stopping Core and remove the owned pair if a rollback target lacks the worker.
+# before stopping Core. Unsupported targets have already been rejected.
 quiesce_offline_timers() {
   local unit file marker
   local -a timers=()
@@ -966,6 +955,7 @@ fi
 
 checked_snapshot="$(installation_snapshot)" || exit 65
 [[ "$checked_snapshot" == "$snapshot" ]] || { echo 'Installation identity changed during release verification.' >&2; exit 65; }
+if [[ "$ACTION" != repair ]]; then check_system_workers || exit 65; fi
 case "$ACTION" in
   install)
     if [[ -n "$retained_id" ]]; then
@@ -1059,6 +1049,7 @@ REPAIR_ZIP
       repaired_version=$(python3 "$(dirname "$0")/../verify-release-inventory.py" "$BUNDLE_PATH" server "$CURRENT_RUNTIME")
       [[ "$repaired_version" == "$TARGET_VERSION" ]] || { echo 'Repair package must match the installed version.' >&2; exit 65; }
     fi
+    check_system_workers || exit 65
     quiesce_offline_timers
     systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
     if [[ -n "$BUNDLE_PATH" ]]; then

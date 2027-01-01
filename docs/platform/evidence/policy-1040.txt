@@ -1,0 +1,114 @@
+1040 · Windows x64 / Linux 容器 · 2027-01-01 +08:00 · 6e4f5107f 加工作区修改
+仅在一次性容器中运行嵌入的 Linux 夹具，使用模拟 systemctl。以下为 PowerShell 命令。
+$p='Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py';$test='Tests/Deployment/uninstall_preview_linux_checks.py';$script='deployment/bootstrap/uninstall-relaxkonos.sh';docker run --rm --network none --pull never --user 1656:1656 -v "$(Resolve-Path $p):/repo/${p}:ro" -v "$(Resolve-Path $test):/repo/${test}:ro" -v "$(Resolve-Path $script):/repo/${script}:ro" --entrypoint /bin/bash rk-stateless-local:1012-agent -c 'bash -n /repo/deployment/bootstrap/uninstall-relaxkonos.sh && python3 -IBu /repo/Tests/Deployment/uninstall_preview_linux_checks.py -v' *> artifacts/policy-1040-linux.log;Write-Output "Linux $LASTEXITCODE";Get-Content artifacts/policy-1040-linux.log -Tail 12
+$mounts=foreach($file in @('Tests/Deployment/retained_component_checks.py','Tests/Deployment/linux_purge_sqlite_probe.py','deployment/bootstrap/uninstall-relaxkonos.sh')){'-v';"$(Resolve-Path $file):/repo/${file}:ro"}
+@'
+import sys, shutil, os, subprocess
+from pathlib import Path
+assert Path('/.dockerenv').exists() and os.getuid()==0
+sys.path.insert(0, '/repo/Tests/Deployment')
+from retained_component_checks import RetainedComponentChecks
+case=RetainedComponentChecks('test_inbound_policy_blocks_removal_before_stop')
+case.setUp()
+root=Path('/case')
+shutil.copytree(case.root,root,symlinks=True)
+for source, dest in [(root/'etc/relaxkonos','/etc/relaxkonos'),(root/'etc/systemd/system','/etc/systemd/system'),(case.root.parent/'local/lib/relaxkonos','/usr/local/lib/relaxkonos')]:
+    shutil.copytree(source,dest,dirs_exist_ok=True)
+assert not Path('/usr/bin/systemctl').exists()
+shutil.copy2(root/'systemctl','/usr/bin/systemctl')
+with open('/etc/passwd','a') as f: f.write('relaxkonos-server:x:0:0::/case/data:/bin/false\n')
+assert (root/'uninstall').read_bytes()==Path('/repo/deployment/bootstrap/uninstall-relaxkonos.sh').read_bytes()
+os.chdir(root)
+for path in [root/'relaxkonos-server.service.policy',root/'relaxkonos-proxy-expiry.service.policy',Path('/etc/relaxkonos/server.env'),Path('/run/relaxkonos-inbound-checkpoint.sock'),Path('/etc/relaxkonos/subscription-refresh.json')]:
+    previous=path.read_bytes() if path.exists() else None
+    with path.open('a') as f: f.write(' RELAXKONOS_INBOUND_RECOVERY_CHECKPOINT=private-fixture\n')
+    for flags in ([],['--remove-data']):
+        result=subprocess.run(['/bin/bash','/case/uninstall','--install-root','/case/program','--data-root','/case/data','--expected-installation-id',case.installation,'--non-interactive',*flags],capture_output=True,text=True,timeout=25)
+        assert "private-fixture" not in result.stdout+result.stderr
+        assert result.returncode==66 and ('inbound recovery' in result.stderr or path.name=='subscription-refresh.json'),(result.returncode,result.stderr[:400])
+        assert "stop " not in (root/'calls').read_text()
+        print('PASS before stop exit 66',path.name,flags or 'retain')
+    if previous is None: path.unlink()
+    else: path.write_bytes(previous)
+case.command=['/bin/bash']
+case.uninstall()
+print('PASS retention completed after detachment')
+case.doCleanups()
+'@ | docker run -i --rm --network none --user 0 --pull never @mounts --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu - *> artifacts/policy-1040-exec.log; Write-Output "fixture $LASTEXITCODE";Get-Content artifacts/policy-1040-exec.log -Tail 14
+dotnet build Tests/Client/RelaxKonOS.ServerCenter.Tests --no-restore -v:q *> artifacts/policy-1040-preview-build.log;if($LASTEXITCODE){rg 'error ' artifacts/policy-1040-preview-build.log | Select-Object -First 4;exit 1}; & Tests/Client/RelaxKonOS.ServerCenter.Tests/bin/Debug/net10.0/RelaxKonOS.ServerCenter.Tests.exe --uninstall-preview-only *> artifacts/policy-1040-preview.log;Write-Output "preview $LASTEXITCODE";Get-Content artifacts/policy-1040-preview.log -Tail 9
+artifacts\policy-1040-linux.log
+test_system_policy_guard (__main__.InboundUninstallTests.test_system_policy_guard) ... ok
+test_agent_and_core_journals_are_distinct_metadata_only (__main__.PreviewTests.test_agent_and_core_journals_are_distinct_metadata_only) ... ok
+test_bind_sources_are_reported_only_by_affected_role (__main__.PreviewTests.test_bind_sources_are_reported_only_by_affected_role) ... ok
+test_certificate_material_without_reading_keys (__main__.PreviewTests.test_certificate_material_without_reading_keys) ... ok
+test_compose_metadata_only (__main__.PreviewTests.test_compose_metadata_only) ... ok
+test_database_control_artifacts_only_block_system_data_purge (__main__.PreviewTests.test_database_control_artifacts_only_block_system_data_purge) ... ok
+test_database_coverage (__main__.PreviewTests.test_database_coverage) ... ok
+test_database_metadata_without_opening_ledger (__main__.PreviewTests.test_database_metadata_without_opening_ledger) ... ok
+test_deployment (__main__.PreviewTests.test_deployment) ... ok
+test_directory_snapshot (__main__.PreviewTests.test_directory_snapshot) ... ok
+test_fixed_runtime_lock_metadata (__main__.PreviewTests.test_fixed_runtime_lock_metadata) ... ok
+test_guardian_and_data_preflight (__main__.PreviewTests.test_guardian_and_data_preflight) ... ok
+test_inbound_artifacts_metadata_only (__main__.PreviewTests.test_inbound_artifacts_metadata_only) ... ok
+test_incomplete (__main__.PreviewTests.test_incomplete) ... ok
+test_integrations (__main__.PreviewTests.test_integrations) ... ok
+test_metadata_handle_binding (__main__.PreviewTests.test_metadata_handle_binding) ... ok
+test_nested_mihomo_ledger_alone_blocks_purge (__main__.PreviewTests.test_nested_mihomo_ledger_alone_blocks_purge) ... ok
+test_nested_mounts (__main__.PreviewTests.test_nested_mounts) ... ok
+test_nginx_metadata_only (__main__.PreviewTests.test_nginx_metadata_only) ... ok
+test_offline_integrations (__main__.PreviewTests.test_offline_integrations) ... ok
+test_offline_job_blockers (__main__.PreviewTests.test_offline_job_blockers) ... ok
+test_only_active_cleanup_executable_counts (__main__.PreviewTests.test_only_active_cleanup_executable_counts) ... ok
+test_orphan_names_without_opening_contents (__main__.PreviewTests.test_orphan_names_without_opening_contents) ... ok
+test_private_home_ledger_paths (__main__.PreviewTests.test_private_home_ledger_paths) ... ok
+test_proxy_service_registration (__main__.PreviewTests.test_proxy_service_registration) ... ok
+test_retained_business_directories (__main__.PreviewTests.test_retained_business_directories) ... ok
+test_samba_absence_needs_service_binary_and_process_checks (__main__.PreviewTests.test_samba_absence_needs_service_binary_and_process_checks) ... ok
+test_system (__main__.PreviewTests.test_system) ... ok
+test_system_recovery_scope (__main__.PreviewTests.test_system_recovery_scope) ... ok
+test_user (__main__.PreviewTests.test_user) ... ok
+test_user_manifest (__main__.PreviewTests.test_user_manifest) ... ok
+test_user_recovery_entry_is_never_read_or_reused (__main__.PreviewTests.test_user_recovery_entry_is_never_read_or_reused) ... ok
+test_user_state (__main__.PreviewTests.test_user_state) ... ok
+test_visible_smbd_and_hidden_process_table (__main__.PreviewTests.test_visible_smbd_and_hidden_process_table) ... ok
+test_worker_drift_invalidates_preview (__main__.PreviewTests.test_worker_drift_invalidates_preview) ... ok
+test_worker_registration_and_process_must_match (__main__.PreviewTests.test_worker_registration_and_process_must_match) ... ok
+
+----------------------------------------------------------------------
+Ran 36 tests in 1.834s
+
+OK
+artifacts\policy-1040-exec.log
+PASS before stop exit 66 relaxkonos-server.service.policy retain
+PASS before stop exit 66 relaxkonos-server.service.policy ['--remove-data']
+PASS before stop exit 66 relaxkonos-proxy-expiry.service.policy retain
+PASS before stop exit 66 relaxkonos-proxy-expiry.service.policy ['--remove-data']
+PASS before stop exit 66 server.env retain
+PASS before stop exit 66 server.env ['--remove-data']
+PASS before stop exit 66 relaxkonos-inbound-checkpoint.sock retain
+PASS before stop exit 66 relaxkonos-inbound-checkpoint.sock ['--remove-data']
+PASS before stop exit 66 subscription-refresh.json retain
+PASS before stop exit 66 subscription-refresh.json ['--remove-data']
+PASS retention completed after detachment
+artifacts\policy-1040-preview.log
+PASS: 128 decoupled uninstall combinations, invalid requests, platform order and independent UI selection.
+PASS: Target paths, database and backup, dependency timing, cleanup order and personal modes.
+PASS: Preview supersession, stale error, invalidation, cancellation, disposal and redaction.
+PASS: Remote preview initial state, refresh, option invalidation, two cancellations and target change.
+PASS: SSH preview requires existing trust, rejects changed key and credential, preserves target and trust files.
+PASS: Fixed Linux check, strict evidence decoding and combined SSH stream limit.
+PASS: Windows preview blocked malformed inbound policy and subscription grants independently.
+PASS Windows local preview detects orphan and pending receipt files without opening a locked pair.
+PASS Windows local preview reports missing script key as unknown and identifies the locked key by metadata.
+PASS: Local Windows metadata, locked database, Nginx, deployment, backup, tunnel and proxy storage, read-only snapshots, identity isolation and bounded state.
+PASS personal Windows SSH preview detected external Nginx journal and staging without reading contents.
+PASS Windows preview blocks isolated inbound, pending proxy and retained configuration without reading content.
+PASS Windows PowerShell preview detects orphan and pending receipt files without opening a locked pair.
+PASS: Windows PowerShell stdin probe, relocated roots, locked database, Nginx, deployment, backup, tunnel and proxy storage, invalid actor, ID and duplicate locator.
+PASS: Source launcher and engine digests for four modes.
+SHA256
+9a81bb1823f08493a31a089b8475f2d25d0e9ead06dd085368c2b52e55cd6f0b  deployment/bootstrap/uninstall-relaxkonos.sh
+40c2dedc40549b45d0f5cc6075bab34d9ed08e1d7cc974be6901d87744a04472  Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py
+40df7f4c38b506aeb218b77db5fde032700a7cf5092406c48f520b672ce460b7  Tests/Deployment/retained_component_checks.py
+54ab60868f9510265b18651e288d6647c2e3b91750856bb06594a95fbdf5bd19  Tests/Deployment/uninstall_preview_linux_checks.py
+6ac5523ea2ceeff435dc623903e0095f0ddc7511eee4067cb014a96806f3b591  Tests/Deployment/linux_purge_sqlite_probe.py

@@ -281,7 +281,7 @@ def unit_status(unit):
         properties += ",ExecStart,User,Group"
     elif any(unit == "relaxkonos-" + job + ".service" for _, job, _ in OFFLINE_JOBS):
         properties += ",ExecStart"
-    command = ["/usr/bin/systemctl", "--no-pager", "--no-ask-password", "show", "--property=" + properties, unit]
+    command = ["/usr/bin/systemctl", "--no-pager", "--no-ask-password", "show", "--all", "--property=" + properties, unit]
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"}) as child:
         try:
@@ -537,8 +537,14 @@ def main():
     def offline_job_blocked():
         if personal:
             return None
-        if any(job["blocked"] for job in jobs) or exists("/etc/relaxkonos/subscription-refresh.json"):
+        if (any(job["blocked"] for job in jobs) or exists("/etc/relaxkonos/subscription-refresh.json")
+                or exists("/run/relaxkonos-inbound-checkpoint.sock")):
             return True
+        # Keep private server.env and systemd Environment out of remote discovery.
+        for unit in ("relaxkonos-server.service", "relaxkonos-proxy-expiry.service"):
+            status = unit_status(unit)
+            if status["DropInPaths"] or status["NeedDaemonReload"] != "no":
+                return True
         require(all(job["blocked"] is False for job in jobs))
         root = "/var/lib/relaxkonos/postgresql-control"
         try:

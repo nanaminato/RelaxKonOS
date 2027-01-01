@@ -52,7 +52,7 @@ authenticate_sudo() {
 script_raw=${BASH_SOURCE[0]}
 staging_root=$(cd -- "$(dirname -- "$script_raw")" && pwd -P)
 request_path=$staging_root/request.json
-package_root=$staging_root/package
+package_root=
 if (( EUID == 0 )); then
   journal_root=/var/lib/relaxkonos-deployment
 else
@@ -1064,34 +1064,34 @@ cleanup_staged_payload() {
 }
 
 user_engine_path() {
-  [[ -x $package_root/deployment/user/relaxkon ]] && { printf '%s/deployment/user/relaxkon' "$package_root"; return; }
+  [[ -n $package_root && -x $package_root/deployment/user/relaxkon ]] && { printf '%s/deployment/user/relaxkon' "$package_root"; return; }
   local installed; installed="$(user_data_root)/server/current/user/relaxkon"
   [[ -x $installed ]] && { printf '%s' "$installed"; return; }
   launcher_fail not_supported "no User Mode deployment engine is available on this host"
 }
-system_engine_is_readable() {
-  # Engines run through bash and need read permission, not an executable bit.
-  # System installation scripts may be root-readable only. Resolve them with the
-  # same authenticated privileges that run_engine will use, not the SSH user's.
+system_engine_supports() {
+  local file=$1 requirement=$2
+  # Match the current invocation, not just a declaration or a comment. This
+  # rejects outdated engines; release inventory verification remains separate.
   if [[ $sudo_requested == true && $options_mode == linuxSystem && $EUID -ne 0 ]]; then
-    run_privileged test -f "$1" && run_privileged test -r "$1"
+    run_privileged test -f "$file" && run_privileged grep -Fxq -- "$requirement" "$file"
   else
-    [[ -f $1 && -r $1 ]]
+    [[ -f $file ]] && grep -Fxq -- "$requirement" "$file"
   fi
 }
 system_engine_path() {
-  [[ -f $package_root/deployment/bootstrap/install-relaxkonos.sh ]] && { printf '%s/deployment/bootstrap/install-relaxkonos.sh' "$package_root"; return; }
-  # The engine publishes its own deployment scripts beside the installation, so repair and rollback
-  # work over SSH without re-uploading a package.
-  local installed="$(system_install_root)/current/deployment/bootstrap/install-relaxkonos.sh"
-  system_engine_is_readable "$installed" && { printf '%s' "$installed"; return; }
-  launcher_fail not_supported "no System Mode deployment engine is available on this host"
+  local root=$package_root
+  if [[ -z $root ]]; then root="$(system_install_root)/current" || return 1; fi
+  local file="$root/deployment/bootstrap/install-relaxkonos.sh"
+  system_engine_supports "$file" 'if [[ "$ACTION" != repair ]]; then check_system_workers || exit 65; fi' || return 1
+  printf '%s' "$file"
 }
 system_uninstall_engine_path() {
-  [[ -f $package_root/deployment/bootstrap/uninstall-relaxkonos.sh ]] && { printf '%s/deployment/bootstrap/uninstall-relaxkonos.sh' "$package_root"; return; }
-  local installed="$(system_install_root)/current/deployment/bootstrap/uninstall-relaxkonos.sh"
-  system_engine_is_readable "$installed" && { printf '%s' "$installed"; return; }
-  launcher_fail not_supported "no System Mode uninstall engine is available on this host"
+  local root=$package_root
+  if [[ -z $root ]]; then root="$(system_install_root)/current" || return 1; fi
+  local file="$root/deployment/bootstrap/uninstall-relaxkonos.sh"
+  system_engine_supports "$file" '        require_inbound_detached()' || return 1
+  printf '%s' "$file"
 }
 
 run_engine() { # command...
@@ -1618,10 +1618,10 @@ action_install_like() {
       if [[ $operation_kind == repair && $(state_flag "$(mode_install_state "$options_mode")" installed) != true ]]; then
         run_engine bash "$staging_root/relaxkonos-deploy.sh" --recover-state "$(system_install_root)" "$(system_data_root)" || status=$?
       elif [[ $operation_kind == rollback ]]; then
-        engine=$(system_engine_path)
+        engine=$(system_engine_path) || launcher_fail not_supported "the selected deployment engine lacks Linux system worker preflight"
         run_engine bash "$engine" --mode system --action rollback --non-interactive --install-root "$(system_install_root)" --data-root "$(system_data_root)" || status=$?
       else
-        engine=$(system_engine_path)
+        engine=$(system_engine_path) || launcher_fail not_supported "the selected deployment engine lacks Linux system worker preflight"
         arguments=(bash "$engine" --mode system --non-interactive --language "$options_language" --install-root "$(system_install_root)" --data-root "$(system_data_root)")
         [[ "$options_auto_start" == null ]] || arguments+=(--auto-start "$options_auto_start")
         [[ "$options_guardian_enabled" == null ]] || arguments+=(--guardian-enabled "$options_guardian_enabled")
@@ -1791,7 +1791,7 @@ action_uninstall() {
       fi
       ;;
     linuxSystem)
-      engine=$(system_uninstall_engine_path)
+      engine=$(system_uninstall_engine_path) || launcher_fail not_supported "the selected uninstall engine lacks inbound recovery checks"
       local component_args=()
       if [[ $options_guardian_enabled == true ]]; then component_args=(--keep-guardian); fi
       [[ -z $options_remove_components ]] || component_args=(--remove-components "$options_remove_components")

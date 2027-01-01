@@ -120,11 +120,15 @@ Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `R
 
 Linux 系统版固定路径 `/var/lib/relaxkonos/proxy-server` 在删除运行时文件后可能仅剩 `state/instance.lock`。平台清空逐阶段复核目录和锁的身份，要求两个目录均归 root 所有且组和其他用户无写权限，锁须为 root 所有、权限 0600、单链接的空普通文件，且可以独占加锁。最终只解除该文件的链接并移除空目录。其他内容、额外链接、仍在使用的锁、非固定路径或仍注册的服务均会阻止清空。桌面预览只查元数据，锁占用由卸载器实测。
 
+Windows 系统版的安装与卸载会对照当前安装记录核对七类服务。即使两个进程都指向同一份 RelaxKonOS.Server.exe，也必须分别符合该服务的任务命令或监听地址。安装后核对运行账户及开机方式。卸载前先验证核验脚本摘要，再检查现有注册、进程路径、完整命令及运行账户。已停止的服务应没有进程。若出现不一致，先核实实际注册和安装记录，不能只凭 HTTP 健康状态继续操作。参见[服务核验与实测范围](../docs/platform/RelaxKonOS.InstallationManagement.Design.md#windows-运行版本核验)。
+
 Windows 系统版卸载在停止每个需移除的运行中服务前核对服务登记，并取得原进程句柄。复查登记与 PID 后才请求停服。服务控制管理器报告已停止后，卸载器最多再等待原进程 30 秒。进程未退出、归属不符或状态无法核实时中止后续移除。请先核对服务与回执，避免在进程尚未退出时删除程序文件。该检查不能排除其他进程占用文件。
 
 Windows 系统版卸载在冻结写入时暂时禁用本次要停止的服务，防止[已排队的故障恢复](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-changeserviceconfig2w)再次启动它们。选择组件清理时，Helper 保留到完成清理核验才冻结。保留的 Guardian 和独立组件不参与冻结。正常报错退出时只对本次更改且注册信息仍匹配的服务恢复原启动方式，不主动拉起服务。若卸载进程被强制终止，尚未删除的服务可能保持禁用。核对安装身份后可重新执行卸载，或用原安装包修复并核对启动方式。
 
 默认系统卸载保留组件的二进制、配置、托管标记、数据库、共享所有权记录和 Guardian 定义。Windows Nginx、Mihomo、FRP 使用独立 SCM 服务；Linux FRP 使用独立 systemd unit。卸载 Server/Guardian/Helper 不停止这些独立组件，原路径重装按持久化托管记录和实际服务状态恢复管理。
+
+清空平台数据前，四种安装模式都检查主库中的 SMB 终态回执，系统版 SMB 组件检查也核对同一份日志。仅把待处理位改为 0 不能结案。旧终态缺少当前校验值时须保留数据和服务密钥，勿删除操作记录。详见 [SMB 日志格式与核验边界](../docs/services/file-services/RelaxKonOS.FileServices.Smb.Operations.md)。
 
 Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。独立于平台数据目录的 Nginx 站点和 Squid 配置在平台清空后仍由原服务使用。可在隔离 Ubuntu 上用[系统版私有启动脚本](../Tests/Deployment/linux_system_guardian_boot.sh)的 `--native-services`（系统版）或 `--native-services-user`（普通用户运行个人版）场景核对保留、清空与重装期间的直连和代理访问。卸载时可以保留平台数据，也可以显式请求清空。平台数据与第三方组件分开选择。
 
@@ -425,6 +429,8 @@ Linux 系统版由持有 /run/relaxkonos-bootstrap.lock 的卸载器核对安装
 
 引擎在校验完成后输出一行 `uninstall-execution <JSON>`，其中 completed、failed 和 notExecuted 区分已完成、失败和未执行的步骤。步骤失败停止后续删除，管道中断或回执不符也会报错。进程退出、已删除的程序或部分清空的目录不会自动回滚。该回执仅覆盖本次本地执行，未提供跨进程断点续跑、四个根目录的原子事务或逐项业务数据销毁。
 
+Linux 系统版在保留或清除数据前都要确认入站恢复已结束。先确保业务可以安全脱离恢复来源，再解除 Core 和到期服务中的恢复变量，包括环境文件、直接设置和传递的变量，重新加载单元并确认两项服务状态。停用独立恢复中继并确认 /run/relaxkonos-inbound-checkpoint.sock 已释放。不要删除仍在使用的套接字。SSH 预览检查服务覆盖配置、重载状态和中继路径，不读取私有环境文件。执行端仍会独立检查。见[分模式验收](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#policy-1040)。
+
 Linux 系统版只调用当前版本的 Server 执行显式组件清理。省略 --remove-components 表示不选组件，显式空值、重复传参、重复组件或带换行的名称均拒绝。Linux SSH 预览还会检查订阅刷新授权文件，及续期、订阅刷新和 PostgreSQL 备份的服务与定时器。预览不能替代执行前检查。
 
 Linux System Mode 发布安装目录时，显式把安装、卸载和服务部署脚本设为 `0755`，避免 Windows 制作的 ZIP 经普通解压后没有执行位。服务器中心通过 Bash 执行安装与卸载引擎，按实际执行身份检查文件存在且可读；安装包缺少卸载引擎时，在安装前拒绝该包。
@@ -452,20 +458,29 @@ Linux System Mode 发布安装目录时，显式把安装、卸载和服务部�
 
 #### Windows 系统服务共享恢复策略
 
-Windows SCM 下的 Core 与独立到期服务只读 64 位视图 `HKLM\SOFTWARE\RelaxKonOS` 的 `InboundRecovery` 值。请在两个服务及 Guardian 停止、业务流量隔离时由管理员独占配置。确认键仅可信管理员与 SYSTEM 可写，两个服务账号可读。此值不随业务数据恢复。禁止在 SCM 服务或机器环境保留下述四个恢复变量，检测到任意一个均退出 66。先将两个进程一同更新到支持共享策略的版本，旧版不会读取此值。
+Windows SCM 下的 Core 与独立到期服务只读 64 位视图 `HKLM\SOFTWARE\RelaxKonOS` 的 `InboundRecovery` 值。请在两个服务及 Guardian 停止、业务流量隔离时由管理员独占配置。服务读取机器策略时核对所有者和访问控制。仅 Administrators、SYSTEM 或 TrustedInstaller 可拥有和写入该键，服务账号须能读取值和权限。已存在但权限不可信的键会阻止恢复检查，即使值为空或缺失也不能用作可信来源。此值不随业务数据恢复。禁止在 SCM 服务或机器环境保留下述四个恢复变量，检测到任意一个均退出 66。先将两个进程一同更新到支持共享策略的版本，旧版不会读取此值。
 
 在 64 位管理员 PowerShell 中，先通过可信渠道取得原安装的规范小写实例 ID 和已核实的参照或 HTTPS 来源。只选一种 `REG_MULTI_SZ` 顺序写入，HTTPS 各字段要求见下表。不要通过命令行实参或日志传递参照。
 
 ```powershell
 $path = 'HKLM:\SOFTWARE\RelaxKonOS'
-if (!(Test-Path -LiteralPath $path)) { New-Item -Path $path -ErrorAction Stop | Out-Null }
+$machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
+try {
+    $acl = [System.Security.AccessControl.RegistrySecurity]::new()
+    $acl.SetSecurityDescriptorSddlForm('O:BAD:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;LS)')
+    $policy = $machine.CreateSubKey('SOFTWARE\RelaxKonOS',
+        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $acl)
+    $policy.Dispose()
+} finally { $machine.Dispose() }
+# 仅新建键应用上述权限。已有键须独立核实归属和访问控制。
+Get-Acl -LiteralPath $path | Format-List Owner, AccessToString
 $rows = [string[]]@($instanceId, $checkpoint)
 # 在线核对时改用以下顺序，系统信任库模式省略第四项
 # $rows = [string[]]@($instanceId, $url, $pin, $caDer)
 New-ItemProperty -LiteralPath $path -Name InboundRecovery -PropertyType MultiString -Value $rows -ErrorAction Stop | Out-Null
 ```
 
-不要覆盖已有策略。两个服务每次启动各自读取同一个值，核对安装身份及账本后再次读取，发现变化即拒绝。注册表值跨服务和机器重启保留。核实两个服务、引擎和当前授权后，在解除隔离前复核值仍属于本次操作，用 `Remove-ItemProperty -LiteralPath $path -Name InboundRecovery -ErrorAction Stop` 撤下策略。值缺失表示正常启动，故必须独立保管配置并防止整机恢复同时撤掉策略。检查失败时保留隔离和策略。此检查不替代保管方对最新代次的独立确认。
+不要覆盖已有策略。保留卸载和清空卸载都要求先完成恢复并撤下该值，格式损坏也不能跳过。桌面本地和 Windows SSH 预览仅检查值是否存在。两个服务每次启动各自读取同一个值，核对安装身份及账本后再次读取，发现变化即拒绝。注册表值跨服务和机器重启保留。核实两个服务、引擎和当前授权后，在解除隔离前复核值仍属于本次操作，用 `Remove-ItemProperty -LiteralPath $path -Name InboundRecovery -ErrorAction Stop` 撤下策略。值缺失表示正常启动，故必须独立保管配置并防止整机恢复同时撤掉策略。检查失败时保留隔离和策略。此检查不替代保管方对最新代次的独立确认。
 
 ### 从独立保管方获取最新入站参照
 
@@ -732,9 +747,17 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 
 升级、修复和卸载会停止该服务。安装器检查运行时配置中的 RelaxKonOS.CertificateRenewalService 标记，拒绝向缺少此能力的旧程序注册该命令。回滚目标也需要具备此能力。服务启动验证会核对固定参数、运行账号与进程路径。尚未在 Windows SCM 上确认实际续期。
 
+## Linux 系统版持续任务与切换
+
+切换前核对入站到期、Docker、Guardian 心跳、FRPC、证书续期、PostgreSQL 备份、订阅刷新七项能力。Server 的 runtimeconfig.json 必须有对应布尔标记，服务安装脚本必须包含配套的启动命令。安装检查目标，配置检查当前版本，带包修复检查新程序和保留的服务安装脚本，升级和回滚还检查切换失败时要恢复的版本。缺少能力时在暂停定时器前拒绝，不会通过删除监控服务或定时器来继续切换。SSH 启动器拒绝使用缺少当前检查的系统引擎。直接安装服务也需要随包的 deployment/verify-release-inventory.py。
+
+不要把入站恢复变量写进安装器会重新生成的 server.env、Core 或到期服务主文件。按下文的恢复说明将同一套配置分别交给两个独立的 systemd drop-in，核对两项服务后再部署。检测到生成文件中仍有恢复配置时，先处理这些配置。预检不会代替业务恢复验证。
+
+自动启动只决定下次开机行为。本次部署会启动所选服务和三项定时器，逐项检查当前活动状态和开机策略。关闭自启后重启主机会中断这些任务，安排维护前请确认需要持续运行的任务有后续启动计划。见[验收范围](../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#workers-1042)。
+
 ## Linux 系统版服务名称核验
 
-启动器在读取已安装实例的状态和结果时，按固定名称查询 systemd 的 FragmentPath。仅列出配置路径位于 /etc/systemd/system 且名称匹配的 Server、Helper、代理凭据到期服务、证书续期、PostgreSQL 备份及订阅刷新的三组定时器和一次性服务。Guardian 还需安装记录标记启用。服务名称只说明查询到相应单元，不表示单元健康、任务完成或可授权卸载。未安装的实例和 Linux 个人版返回空清单。
+启动器在读取已安装实例的状态和结果时，按固定名称查询 systemd 的 FragmentPath。仅列出配置路径位于 /etc/systemd/system 且名称匹配的 Server、Helper、代理凭据到期服务、Docker、Guardian 心跳与 FRPC 监控服务、证书续期、PostgreSQL 备份及订阅刷新的三组定时器和一次性服务。Guardian 还需安装记录标记启用。服务名称只说明查询到相应单元，不表示单元健康、任务完成或可授权卸载。未安装的实例和 Linux 个人版返回空清单。
 
 ### Windows 系统版订阅刷新
 
@@ -759,7 +782,7 @@ Windows 系统版 Docker 监测默认关闭。只读服务状态监测使用 `Ev
 
 161 起安装 RelaxKonOSSubscriptionRefresh，使用 LocalService、单独的服务 SID 和 appsettings.subscription.json。服务与 Core 共用 SQLite，允许写 Server 数据目录的直接文件、代理配置的 profiles 子目录和代理日志。服务不具备 Helper 管道权限。仅在管理员[授权订阅](../docs/proxy/recovery.md#windows-系统版定时更新草稿)后运行任务。卸载前须撤回授权。
 
-升级和回滚前同时检查当前和目标程序的 RelaxKonOS.CertificateRenewalService 与 RelaxKonOS.SubscriptionRefreshService 布尔标记。缺少其中任一能力时拒绝切换，旧预览包无法直接升级或作为回滚目标。Windows 个人版不安装这两个服务。
+系统版安装和修复检查候选程序，升级和回滚同时检查当前与目标程序的能力。除证书、订阅和监测服务标记外，Server 的 runtimeconfig.json 必须包含布尔值为 true 的 `RelaxKonOS.InboundRecoveryPolicy`。无法执行共享恢复策略的旧包不能作为升级时的回退版本或回滚目标。Windows 个人版不安装这两个服务。
 
 ### 在隔离 Windows 上验收原生订阅刷新
 

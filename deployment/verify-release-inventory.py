@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -69,7 +70,55 @@ def verify(bundle, kind, runtime, skip_checks=False):
     return manifest["version"]
 
 
+# The system installer regenerates these files. Recovery policy belongs in
+# separate administrator-managed drop-ins, never in files about to be replaced.
+def check_system_workers(server, engine, etc=Path("/etc")):
+    roles = {
+        "proxy-expiry-worker": "InboundRecoveryPolicy",
+        "docker-watch-worker": "DockerServiceAndApiWatch",
+        "guardian-watch-worker": "GuardianHeartbeat",
+        "tunnel-watch-worker": "TunnelWatchService",
+        "certificate-renewal-once": "CertificateRenewalService",
+        "postgresql-backup-once": "PostgreSqlBackupService",
+        "subscription-refresh-once": "SubscriptionRefreshService",
+    }
+
+    def read(path):
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as file:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 1048576:
+                raise ValueError()
+            return file.read(1048576)
+
+    if server.is_symlink() or not stat.S_ISREG((server / "RelaxKonOS.Server").lstat().st_mode):
+        raise ValueError()
+    settings = json.loads(read(server / "RelaxKonOS.Server.runtimeconfig.json"), object_pairs_hook=unique_object)
+    properties = settings["runtimeOptions"]["configProperties"]
+    lines = set(read(engine).decode().splitlines())
+    for role, capability in roles.items():
+        if properties["RelaxKonOS." + capability] is not True or "ExecStart=$SERVER_EXECUTABLE " + role not in lines:
+            raise ValueError()
+    for name in ("relaxkonos/server.env", "systemd/system/relaxkonos-server.service",
+                 "systemd/system/relaxkonos-proxy-expiry.service"):
+        try:
+            contents = read(etc / name)
+        except FileNotFoundError:
+            continue
+        if b"RELAXKONOS_INBOUND_RECOVERY_" in contents:
+            raise ValueError()
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--linux-system-workers"]:
+        try:
+            server, engine = map(Path, sys.argv[2:])
+            check_system_workers(server, engine)
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            print("Cannot activate Linux system services. Check worker capabilities, unit commands and "
+                  "inbound recovery settings in generated files.", file=sys.stderr)
+            sys.exit(65)
+        sys.exit(0)
     parser = argparse.ArgumentParser()
     parser.add_argument("bundle")
     parser.add_argument("kind", choices=("server", "client"))

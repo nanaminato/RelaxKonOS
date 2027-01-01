@@ -26,10 +26,19 @@ internal sealed record WindowsPreviewIdentity(string Sid, bool Elevated, string 
 internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
 {
     private readonly Func<WindowsPreviewIdentity> _identity;
-    private readonly Func<bool, string, string, IReadOnlyList<IntegrationFact>> _integrations;
+    private readonly Func<bool, string, string, string, string?, IReadOnlyList<IntegrationFact>> _integrations;
+    internal static bool HasOfflinePolicy(Microsoft.Win32.RegistryKey machine)
+    {
+        using var recovery = machine.OpenSubKey(@"SOFTWARE\RelaxKonOS");
+        if (recovery?.GetValueNames().Contains("InboundRecovery", StringComparer.OrdinalIgnoreCase) == true)
+            return true;
+        using var policy = machine.OpenSubKey(@"SOFTWARE\Policies\RelaxKonOS");
+        return policy?.GetValueNames().Contains("SubscriptionRefresh", StringComparer.OrdinalIgnoreCase) == true;
+    }
+
     public LocalWindowsEvidenceReader() : this(WindowsPreviewIdentity.Capture, WindowsIntegrationProbe.Read) { }
     internal LocalWindowsEvidenceReader(Func<WindowsPreviewIdentity> identity,
-        Func<bool, string, string, IReadOnlyList<IntegrationFact>> integrations) => (_identity, _integrations) = (identity, integrations);
+        Func<bool, string, string, string, string?, IReadOnlyList<IntegrationFact>> integrations) => (_identity, _integrations) = (identity, integrations);
 
     internal static PreviewTargetBinding Bind(ServerHostSnapshotDto snapshot, long generation) =>
         new(PreviewEntry.LocalWindows, LocalWindowsServerInstaller.JournalHostId, generation,
@@ -358,14 +367,13 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             return services.GetSubKeyNames().Any(name =>
                 name.StartsWith("RelaxKonOSComponent-SingBox-", StringComparison.OrdinalIgnoreCase));
         });
-        Finding SubscriptionPolicy() => personal ? Finding.Unknown : Observe("uninstall.service.unknown", () =>
+        Finding OfflinePolicy() => personal ? Finding.Unknown : Observe("uninstall.service.unknown", () =>
         {
             using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine,
                 Microsoft.Win32.RegistryView.Registry64);
-            using var policy = machine.OpenSubKey(@"SOFTWARE\Policies\RelaxKonOS");
-            return policy?.GetValueNames().Contains("SubscriptionRefresh", StringComparer.OrdinalIgnoreCase) == true;
+            return HasOfflinePolicy(machine);
         });
-        var offlineBlocked = SubscriptionPolicy();
+        var offlineBlocked = OfflinePolicy();
         var registered = ProxyServerRegistration();
         var workloads = GuardianWork("workloads.json");
         var scriptsBusy = GuardianWork("scripts.json");
@@ -402,7 +410,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         });
         var shares = ReadShares(personal, program, data, ct);
         IReadOnlyList<IntegrationFact> integrations = [];
-        try { integrations = _integrations(personal, program, target.Version!); }
+        try { integrations = _integrations(personal, program, data, target.Version!, Text("listenUrl")); }
         catch (Exception e) when (ReadError(e) || e is System.Security.SecurityException)
         {
             Gap("uninstall.integration.denied");
@@ -413,7 +421,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         ct.ThrowIfCancellationRequested();
         if (scope != RecoveryScope() || shares != ReadShares(personal, program, data, ct) ||
             _identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
-            ResolveActive() != active || registered != ProxyServerRegistration() || offlineBlocked != SubscriptionPolicy() || workloads != GuardianWork("workloads.json") ||
+            ResolveActive() != active || registered != ProxyServerRegistration() || offlineBlocked != OfflinePolicy() || workloads != GuardianWork("workloads.json") ||
             scriptsBusy != GuardianWork("scripts.json") || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||

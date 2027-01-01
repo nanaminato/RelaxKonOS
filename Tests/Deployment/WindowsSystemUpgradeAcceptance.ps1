@@ -53,7 +53,7 @@ function Assert-Activation([string] $Version) {
         throw "Installation identity, configuration or TLS material changed on $Version."
     }
     . (Join-Path $program 'deployment\windows\RelaxKonOSDeploymentVerification.ps1')
-    Assert-WindowsDeploymentPayload (Join-Path $program "versions\$Version") windowsSystem $data $true
+    Assert-WindowsDeploymentPayload (Join-Path $program "versions\$Version") windowsSystem $data $true $true $record.listenUrl
     $health = Invoke-RestMethod -Uri "$address/healthz" -NoProxy -SkipCertificateCheck -TimeoutSec 10
     if ($health.status -ne 'healthy') { throw "No healthy response on $Version." }
 }

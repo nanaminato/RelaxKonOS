@@ -82,6 +82,7 @@ function Check-State {
     Assert-Fact ($record.schemaVersion -eq 1 -and $record.installed -is [bool] -and $record.installed)
     Assert-Fact ($record.mode -eq $expected.mode -and $record.installationId -ceq $expected.id -and $record.version -ceq $expected.version)
     Assert-Fact ((Get-LocalPath $record.installRoot) -eq $program -and (Get-LocalPath $record.dataRoot) -eq $data)
+    if (!$personal -and $record.Contains('listenUrl')) { return $record.listenUrl }
 }
 
 function Get-Digest {
@@ -233,15 +234,21 @@ function Get-ShareConflicts {
     return $hits
 }
 
+function Test-OfflinePolicy($machine) {
+    $policy = $machine.OpenSubKey('SOFTWARE\RelaxKonOS')
+    try { if ($policy -and $policy.GetValueNames() -contains 'InboundRecovery') { return $true } }
+    finally { if ($policy) { $policy.Dispose() } }
+    $policy = $machine.OpenSubKey('SOFTWARE\Policies\RelaxKonOS')
+    try { return $null -ne $policy -and $policy.GetValueNames() -contains 'SubscriptionRefresh' }
+    finally { if ($policy) { $policy.Dispose() } }
+}
 function Get-Blockers {
     $offlineJobBlocked = $null
     if (-not $personal) {
         try {
             $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
             try {
-                $policy = $machine.OpenSubKey('SOFTWARE\Policies\RelaxKonOS')
-                try { $offlineJobBlocked = $null -ne $policy -and $policy.GetValueNames() -contains 'SubscriptionRefresh' }
-                finally { if ($policy) { $policy.Dispose() } }
+                $offlineJobBlocked = Test-OfflinePolicy $machine
             } finally { $machine.Dispose() }
         } catch { $offlineJobBlocked = $null }
     }
@@ -356,6 +363,27 @@ function Get-Links {
     return $seen
 }
 
+function Test-IntegrationRegistration($kind, $payload, $cmd, $account, $data, $listenUrl) {
+    $owner = if ($kind -in 'Guardian','Helper') { 'LocalSystem' } else { 'NT AUTHORITY\LocalService' }
+    if ($account -isnot [string] -or $account -ne $owner -or $cmd -isnot [string]) { return $false }
+    $argument = switch ($kind) {
+        'Guardian' { '--config "' + $data + '\guardian\guardian.json"' }
+        'Helper' { '--windows-service --config "' + $data + '\privileged-helper\helper.json"' }
+        'Server' {
+            $uri = $null
+            if ($listenUrl -isnot [string] -or ![Uri]::TryCreate($listenUrl, 'Absolute', [ref]$uri) -or
+                $uri.Scheme -notin 'http','https') { return $false }
+            '--urls "' + $uri.AbsoluteUri.TrimEnd('/') + '"'
+        }
+        'CertificateRenewalService' { 'certificate-renewal-worker' }
+        'TunnelWatch' { 'tunnel-watch-worker' }
+        'SubscriptionRefreshService' { 'subscription-refresh-worker' }
+        'ProxyExpiry' { 'proxy-expiry-worker' }
+        default { return $false }
+    }
+    return $cmd -ceq ('"' + $payload + '" ' + $argument)
+}
+
 function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
     $row = @{ kind = $kind; installed = $null; associated = $null; running = $null }
     try {
@@ -386,7 +414,7 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
             if ($null -eq $key) { $row.installed = $false; return $row }
             try {
                 $cmd = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService','TunnelWatch')) { $account = $key.GetValue('ObjectName') }
+                $account = $key.GetValue('ObjectName', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
             }
             finally { $key.Dispose() }
             $service = Get-Service -Name $name -ErrorAction Stop
@@ -397,16 +425,10 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
             } finally { $service.Dispose() }
             if ($cmd -is [string] -and $cmd -match '^"([^"]+)"(?:\s|$)') {
                 $exe = Get-LocalPath $Matches[1]
-                $allowed = if ($kind -eq 'Guardian') { "$program\guardian-service\$($expected.version)\$suffix" }
-                    else { @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") }
-                if ($kind -in @('CertificateRenewalService','SubscriptionRefreshService','TunnelWatch')) {
-                    $payload = "$program\versions\$($expected.version)\$suffix"
-                    $argument = if ($kind -eq 'CertificateRenewalService') { 'certificate-renewal-worker' } elseif ($kind -eq 'TunnelWatch') { 'tunnel-watch-worker' } else { 'subscription-refresh-worker' }
-                    if ($account -ne 'NT AUTHORITY\LocalService' -or $cmd -cne ('"' + $payload + '" ' + $argument)) {
-                        return $row
-                    }
-                }
-                if ($exe -in $allowed -and (Get-Entry $exe) -eq 'file') {
+                $payload = if ($kind -eq 'Guardian') { "$program\guardian-service\$($expected.version)\$suffix" }
+                    else { "$program\versions\$($expected.version)\$suffix" }
+                if ((Test-IntegrationRegistration $kind $payload $cmd $account $data $serviceUrl) -and
+                    (Get-Entry $exe) -eq 'file') {
                     $row.associated = $true
                 }
             }
@@ -422,7 +444,7 @@ function Read-WindowsFacts {
     $sid = Check-Identity
     $program,$data = Get-Roots
     Assert-Fact ($program -ne $data -and -not $program.StartsWith($data + '\',[StringComparison]::OrdinalIgnoreCase) -and -not $data.StartsWith($program + '\',[StringComparison]::OrdinalIgnoreCase))
-    Check-State
+    $serviceUrl = Check-State
     $scope = Test-RecoveryScope
     $active = Get-Active
     $hash = Get-Digest
@@ -498,7 +520,7 @@ function Read-WindowsFacts {
             Read-Integration 'Helper' 'RelaxKonOSPrivilegedHelper' 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
         }
     )
-    Check-State
+    Assert-Fact ([object]::Equals($serviceUrl, (Check-State)))
     Assert-Fact ((Check-Identity) -eq $sid -and (Get-Active) -eq $active -and (Get-Digest) -eq $hash)
     if ($links -ne 'Unknown') { Assert-Fact ((Get-Links) -eq $links) }
     Assert-Fact ([object]::Equals($scope, (Test-RecoveryScope)))

@@ -61,7 +61,7 @@ exit {status}
                 self.assertIn('cleaned', result.stdout)
                 self.assertEqual('terminal:failed:failed' in result.stdout, state == 'running')
 
-    def run_mapping(self, mode, options, kind="install"):
+    def run_mapping(self, mode, options, kind="install", *, unsupported=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             request = {"schemaVersion": 1, "operationId": "12345678-1234-1234-1234-123456789abc",
@@ -89,7 +89,7 @@ require_expected_installation_id() {{ :; }}
 require_package() {{ :; }}
 save_managed_roots() {{ :; }}
 apply_firewall_choice() {{ :; }}
-system_engine_path() {{ printf '/engine'; }}
+system_engine_path() {{ {"return 1" if unsupported else "printf /engine"}; }}
 user_engine_path() {{ printf '/user-engine'; }}
 system_install_root() {{ printf '/srv/program'; }}
 system_data_root() {{ printf '/srv/data'; }}
@@ -109,11 +109,21 @@ run_engine() {{ printf '%s\\0' "$@" > "$staging_root/captured"; }}
             script = root / "check.sh"
             script.write_text(prelude + defaults + definitions + "\nparse_request\naction_install_like\n", encoding="utf-8", newline="\n")
             completed = subprocess.run([BASH, str(script)], capture_output=True, text=True)
+            if unsupported:
+                self.assertEqual(completed.returncode, 77, completed.stdout + completed.stderr)
+                self.assertIn("not_supported", completed.stderr)
+                self.assertFalse((root / "captured").exists())
+                return
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
             args = (root / "captured").read_bytes().decode().rstrip("\0").split("\0")
             policies = {name: (root / (name + ".txt")).read_text() for name in
                         ("fileRoots", "administratorFileRoots", "rootFileRoots") if (root / (name + ".txt")).exists()}
             return args, policies
+
+    def test_missing_worker_checks_rejected_before_dispatch(self):
+        self.run_mapping("linuxSystem", {"guardianEnabled": False}, unsupported=True)
+        self.run_mapping("linuxSystem", {"expectedInstallationId": "rki-0123456789abcdef0123456789abcdef"},
+                         kind="rollback", unsupported=True)
 
     def test_guardian_false_reaches_both_deployment_modes(self):
         args, _ = self.run_mapping("linuxSystem", {"guardianEnabled": False})

@@ -227,6 +227,10 @@ function Assert-OfflineWorkerPayload([string] $ServerDirectory) {
     if ($support -isnot [bool] -or -not $support) {
         throw 'This Windows system payload cannot run the dedicated subscription service.'
     }
+    $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.InboundRecoveryPolicy'
+    if ($support -isnot [bool] -or -not $support) {
+        throw 'Server payload cannot enforce the shared inbound recovery policy.'
+    }
     $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.TunnelWatchService'
     if ($support -isnot [bool] -or -not $support) {
         throw 'This Windows system payload cannot run the dedicated tunnel watch service.'
@@ -246,6 +250,19 @@ function Assert-OfflineWorkerPayload([string] $ServerDirectory) {
         if ($support -isnot [bool] -or -not $support) {
             throw 'Guardian payload lacks heartbeat support.'
         }
+    }
+}
+
+function Assert-ExistingServiceBindings([string] $VersionRoot, [string] $ListenUrl, [bool] $Fresh) {
+    $policies = Get-WindowsServicePolicies $VersionRoot $DataRoot $ListenUrl
+    foreach ($name in $policies.Keys) {
+        # A retained Guardian is checked against its handoff before reattachment.
+        if ($Fresh -and $name -eq 'RelaxKonOSGuardian') { continue }
+        $registration = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
+        if (!$registration) { continue }
+        if ($Fresh) { throw "Cannot replace an existing $name service during installation." }
+        $policy = $policies[$name]
+        Assert-WindowsServiceBinding $registration $policy.Executable $policy.Account $policy.Command
     }
 }
 
@@ -418,7 +435,7 @@ public static class RelaxKonOSDeploymentHealthProbe {
         if ($healthy) {
             try {
                 . (Get-InstalledEnginePath 'deployment\windows\RelaxKonOSDeploymentVerification.ps1')
-                Assert-WindowsDeploymentPayload (Get-VersionRoot $ExpectedVersion) $Mode $DataRoot $GuardianSelected
+                Assert-WindowsDeploymentPayload (Get-VersionRoot $ExpectedVersion) $Mode $DataRoot $GuardianSelected $AutoStartSelected $ListenUrl
             } catch {
                 Write-Warning ('Deployment runtime verification failed: ' + $_.Exception.Message)
                 return $false
@@ -814,6 +831,10 @@ try {
         }
     }
     $effectiveListenUrl = Get-ListenUrl $NetworkProfile $CertificateMode $ServerPort
+    if ($Mode -eq 'windowsSystem' -and $Action -ne 'install') {
+        . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDeploymentVerification.ps1')
+        Assert-ExistingServiceBindings (Get-VersionRoot (Get-StateValue $existingState 'version')) (Get-StateValue $existingState 'listenUrl') $false
+    }
     if ($Action -in @('install', 'upgrade')) {
         if ($NetworkProfile -eq 'lan') { Write-Warning $M.lan }
         if ($FileAccess -eq 'whitelist' -and -not $FileRootsFile) {
@@ -851,6 +872,8 @@ try {
             if (!$currentRecord) { Assert-NewServerStore $DataRoot }
             $reattach = $false
             if ($Mode -eq 'windowsSystem') {
+                . (Join-Path $PSScriptRoot '..\windows\RelaxKonOSDeploymentVerification.ps1')
+                Assert-ExistingServiceBindings (Get-VersionRoot $targetVersion) $effectiveListenUrl $true
                 $handoffFile = Join-Path $DataRoot 'guardian\handoff.json'
                 $reattach = Test-Path -LiteralPath $handoffFile -PathType Leaf -ErrorAction Stop
                 $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop

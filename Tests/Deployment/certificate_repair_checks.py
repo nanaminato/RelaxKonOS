@@ -17,11 +17,13 @@ class CertificateRepairChecks(unittest.TestCase):
     def test_managed_store_is_writable_and_separate_from_bootstrap(self):
         # Execute the installer's directory and environment preparation, intercepting
         # privileged filesystem operations so the test cannot change host policy.
-        directories = SERVICES.split('GUARDIAN_DATA="$DATA_ROOT/guardian"', 1)[1].split('SERVER_DATA_LINK=', 1)[0]
+        directories = '\n'.join(line for line in SERVICES.splitlines() if line.startswith((
+            'SERVER_DATA=', 'CERTIFICATE_DATA=', 'MANAGED_CERTIFICATE_DATA=',
+            'install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0700 "$MANAGED_CERTIFICATE_DATA"')))
         environment = SERVICES.split('cat >/etc/relaxkonos/server.env <<EOF\n', 1)[1].split('\nEOF', 1)[0]
         for data_root in ['/var/lib/relaxkonos', '/srv/custom-relaxkonos']:
             with self.subTest(data_root=data_root):
-                script = 'install() { printf "directory:%s\\n" "$*"; };\n' + directories + '\ncat <<EOF\n' + environment + '\nEOF\n'
+                script = 'set -e\ninstall() { printf "directory:%s\\n" "$*"; };\n' + directories + '\ncat <<EOF\n' + environment + '\nEOF\n'
                 result = subprocess.run([BASH, '-s'], input=script, text=True, capture_output=True, check=True,
                     env={**os.environ, 'DATA_ROOT': data_root, 'SERVICE_USER': 'server-test', 'SERVICE_GROUP': 'server-test',
                          'SERVER_EXECUTABLE': '/opt/relaxkonos/server/RelaxKonOS.Server', 'CERTIFICATE_MODE': 'none'})

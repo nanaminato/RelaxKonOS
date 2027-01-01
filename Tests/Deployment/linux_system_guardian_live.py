@@ -519,11 +519,7 @@ if Path('/opt/test-docker-watch-rollback').is_file():
     identity = install(source=bundle)
     roles = ['docker-watch', 'guardian-watch', 'tunnel-watch']
 
-    previous_units = (bundle/'deployment/linux/install-relaxkonos-services.sh').read_text()
-    old_roles = [role for role in roles if role + '-worker' in previous_units]
-    assert 'tunnel-watch' not in old_roles
-
-    def check_version(version, expected_roles):
+    def check_version(version):
         record = json.loads((data/'install-state.json').read_bytes())
         assert record['installed'] and record['version'] == version and record['installationId'] == identity
         active = program/'versions'/version
@@ -539,33 +535,26 @@ if Path('/opt/test-docker-watch-rollback').is_file():
             unit = f'relaxkonos-{role}.service'
             fragment = Path('/etc/systemd/system')/unit
             owner = Path('/run')/f'relaxkonos-{role}'/'owner'
-            watch = role in expected_roles
-            assert fragment.exists() == watch
             link = fragment.parent/'multi-user.target.wants'/unit
-            if watch:
-                assert link.samefile(fragment) and owner.is_file()
-                worker = pid(role)
-                assert (Path('/proc')/str(worker)/'exe').samefile(active/'server/RelaxKonOS.Server')
-            else:
-                assert not os.path.lexists(link) and not owner.parent.exists()
-                for command in ['list-unit-files', 'list-units']:
-                    rows = subprocess.check_output(['systemctl', command, '--all', '--no-legend',
-                                                    '--no-pager', '--plain', '--full'], text=True)
-                    assert not any(line.split()[:1] == [unit] for line in rows.splitlines()), command
-        print('PASS active Core and Helper, stable installation, healthy HTTP', version, 'monitors', ', '.join(expected_roles) or 'none')
+            assert link.samefile(fragment) and owner.is_file()
+            worker = pid(role)
+            assert (Path('/proc')/str(worker)/'exe').samefile(active/'server/RelaxKonOS.Server')
+        for job in ('certificate-renewal', 'postgresql-backup', 'subscription-refresh'):
+            subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-' + job + '.timer'], check=True)
+        print('PASS active Core and Helper, stable installation, healthy HTTP', version, 'monitors', ', '.join(roles))
 
-    check_version(old, old_roles)
+    check_version(old)
     for cycle in range(2):
         bundle = current
         run('install-relaxkonos.sh', '--mode', 'system', '--action', 'upgrade', '--bundle', str(current),
             '--expected-installation-id', identity)
-        check_version(new, roles)
+        check_version(new)
         if cycle == 0:
             workers = [pid(role) for role in roles]
             bundle = program/'current'
             run('install-relaxkonos.sh', '--mode', 'system', '--action', 'rollback',
                 '--expected-installation-id', identity)
-            check_version(old, old_roles)
+            check_version(old)
             assert all(not Path(f'/proc/{worker}').exists() for worker in workers)
     remove('--remove-data')
     assert not program.exists() and not data.exists()

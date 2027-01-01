@@ -54,7 +54,7 @@ function Test-ActiveRelease([string]$Stage,[string]$Version,[string]$Previous) {
         $record.installationId -cnotmatch '^rki-[a-f0-9]{32}$' -or $record.installRoot -ine $program -or
         $record.dataRoot -ine $data -or [string]$record.previousVersion -cne $Previous -or
         $junction.LinkType -ne 'Junction' -or $junction.Target -ine $root) { throw 'Incorrect active record or junction.' }
-    Assert-WindowsDeploymentPayload $root 'windowsSystem' $data $false
+    Assert-WindowsDeploymentPayload $root 'windowsSystem' $data $false $true $record.listenUrl
     if ((Invoke-RestMethod "http://127.0.0.1:$port/healthz" -TimeoutSec 8).status -ne 'healthy') { throw 'Core is not healthy.' }
     $roles = @{ host='RelaxKonOSServer'; 'tunnel-watch'='RelaxKonOSTunnelWatch'; 'proxy-expiry'='RelaxKonOSProxyExpiry'
         renewal='RelaxKonOSCertificateRenewal'; subscription='RelaxKonOSSubscriptionRefresh' }
