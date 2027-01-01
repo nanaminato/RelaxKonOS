@@ -15,7 +15,6 @@ public sealed record WindowsSmbOwnershipRecord(string Id, string Name, string Pa
     public bool HasCreationReceipt => CreationOperation is { } id && id != Guid.Empty &&
         CreationSnapshot is { Length: 64 } hash && hash.All(Uri.IsHexDigit);
 }
-public sealed record WindowsSmbServerSecurityRecord(string SnapshotHash, bool ReconciliationRequired);
 public interface IWindowsSmbOwnershipLedger
 {
     Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct);
@@ -24,8 +23,6 @@ public interface IWindowsSmbOwnershipLedger
     Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct);
     Task<bool> TryReleaseUnsentAsync(WindowsSmbOwnershipRecord reservation, CancellationToken ct);
     Task<bool> TryCompleteAsync(WindowsSmbOwnershipRecord reservation, string fingerprint, CancellationToken ct);
-    Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct);
-    Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct);
 }
 
 /// <summary>Host-global ownership boundary. It records only ownership/snapshots, never a desired share configuration.</summary>
@@ -48,15 +45,40 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
 
     private static WindowsSmbOwnershipRecord Read(SqliteDataReader row)
     {
-        Guid? Operation(int index) => row.IsDBNull(index) ? null :
-            Guid.TryParseExact(row.GetString(index), "N", out var id) && id != Guid.Empty
-                ? id : throw new InvalidDataException();
-        var name = row.GetString(1);
-        if ((!row.IsDBNull(5) || !row.IsDBNull(6) || !row.IsDBNull(7)) &&
-            (row.IsDBNull(8) || row.GetString(8) != name.ToUpperInvariant()))
-            throw new InvalidDataException("Inconsistent SMB reservation name.");
-        return new(row.GetString(0), name, row.GetString(2), row.GetString(3),
-            row.GetBoolean(4), Operation(5), row.IsDBNull(6) ? null : row.GetString(6), Operation(7));
+        string Text(int index) => row.GetValue(index) is string value && !value.Contains('\0')
+            ? value : throw new InvalidDataException("Invalid SMB ledger text.");
+        Guid? Operation(int index)
+        {
+            if (row.IsDBNull(index)) return null;
+            var value = Text(index);
+            return Guid.TryParseExact(value, "N", out var id) && id != Guid.Empty && id.ToString("N") == value
+                ? id : throw new InvalidDataException("Invalid SMB operation.");
+        }
+        var name = Text(1);
+        var creation = Operation(5);
+        var pending = Operation(7);
+        var original = row.IsDBNull(6) ? null : Text(6);
+        var path = Text(2);
+        var current = Text(3);
+        if (string.IsNullOrWhiteSpace(name) || Text(0) != name || Text(8) != name.ToUpperInvariant() ||
+            creation == null || !Digest(path) || row.GetValue(4) is not long flag ||
+            flag != (pending.HasValue ? 1L : 0L) ||
+            (creation == pending ? original != null || current != "" :
+                original == null || !Digest(original) || !Digest(current)))
+            throw new InvalidDataException("Inconsistent SMB ownership receipt.");
+        return new(name, name, path, current, pending.HasValue, creation, original, pending);
+    }
+
+    private static bool Digest(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
+
+    // Reuse the caller's read transaction, including committed WAL frames.
+    internal static bool Settled(SqliteCommand check)
+    {
+        check.CommandText = Select;
+        using var rows = check.ExecuteReader();
+        while (rows.Read())
+            if (Read(rows).ReconciliationRequired) return false;
+        return true;
     }
 
     public async Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct)
@@ -87,7 +109,7 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
     public async Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct)
     {
         if (operation == Guid.Empty || string.IsNullOrWhiteSpace(name) ||
-            pathHash.Length != 64 || !pathHash.All(Uri.IsHexDigit)) return false;
+            name.Contains('\0') || !Digest(pathHash)) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
         command.CommandText = """
@@ -105,7 +127,8 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
 
     public async Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct)
     {
-        if (expected.ReconciliationRequired || expected.PendingOperation != null || !expected.HasCreationReceipt ||
+        if (expected.Id != expected.Name || !Digest(expected.PathHash) || !Digest(expected.SnapshotHash) ||
+            expected.ReconciliationRequired || expected.PendingOperation != null || !expected.HasCreationReceipt ||
             operation == Guid.Empty || operation == expected.CreationOperation) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
@@ -136,7 +159,6 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
 
     private async Task<bool> SettleAsync(WindowsSmbOwnershipRecord reservation, string? fingerprint, CancellationToken ct)
     {
-        static bool Digest(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);
         if (!reservation.ReconciliationRequired || reservation.Id != reservation.Name ||
             reservation.PendingOperation is not Guid operation || operation == Guid.Empty ||
             reservation.CreationOperation is not Guid creation || creation == Guid.Empty ||
@@ -174,18 +196,6 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
-    public async Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct)
-    {
-        await using var connection = await OpenAsync(ct); await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT snapshot_hash, reconciliation_required FROM smb_windows_server_security_ledger WHERE ledger_id=1;";
-        await using var row = await command.ExecuteReaderAsync(ct); return await row.ReadAsync(ct) ? new WindowsSmbServerSecurityRecord(row.GetString(0), row.GetBoolean(1)) : null;
-    }
-    public async Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct)
-    {
-        await using var connection = await OpenAsync(ct, write: true); await using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO smb_windows_server_security_ledger(ledger_id, snapshot_hash, reconciliation_required, updated_at) VALUES(1,$snapshot,$reconcile,$now) ON CONFLICT(ledger_id) DO UPDATE SET snapshot_hash=$snapshot,reconciliation_required=$reconcile,updated_at=$now;";
-        command.Parameters.AddWithValue("$snapshot", record.SnapshotHash); command.Parameters.AddWithValue("$reconcile", record.ReconciliationRequired); command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O")); await command.ExecuteNonQueryAsync(ct);
-    }
     public static string PathHash(string path) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(path))));
 
     private async Task<SqliteConnection> OpenAsync(CancellationToken ct, bool write = false)

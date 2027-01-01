@@ -1,0 +1,54 @@
+1032 · 2027-01-01 +08:00 · Windows x64 · 3924062cb 加工作区修改
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+最终构建 exit 0，17 warnings，0 errors。增加原生检查时出现 CS0104，已显式选择 FileServices.ShareReferences 后重跑。
+$runner='Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+五项命令各自 exit 0，以下摘录最终日志。原生观察使用本机 Helper stdio，台账使用临时 SQLite。未创建、修改或移除 Windows 共享。
+
+& $runner --file-services-only
+PASS SMB unsent creation parent, no native dispatch or replay, name released
+PASS SMB unsent creation parent-audit, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-replaced, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-incomplete, no native dispatch or replay, marker retained
+PASS SMB unsent creation original actor, no retry dispatch, audited rejection released name
+PASS SMB unsent creation original actor, no retry dispatch, audit gap retained marker
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+
+& $runner --host-storage-only
+PASS SMB purge rejected eight inconsistent receipts and kept settlement distinct from ownership release.
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+PASS SMB same-generation ciphertext replacement retained evidence and target lock.
+
+& $runner --smb-samples-only
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+
+& $runner --p5-uninstall-only
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+
+& $runner --smb-windows-inventory (Resolve-Path RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe).Path
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native parent and private SQLite reservation: complete=True, changed operation and path refused, exact release restored previous coverage.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+
+SHA256
+5ff6af460857a11cd4753780771b6f98927894d12561e94c0a6fd6c62ed7c5ff  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+15e8086218f4b4b078e8d87ecf57c0862f5f125c81b8b85366e9fc68d8febfd1  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+3e5f77d36c7ee3c75c9ca40e2491da545bea3aad4dc59009f166b5d1ff8aa5c3  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+fc5531da20c38c89c56aa0d3e52fcd24c701566d8ee0afa4f9989a2a2e983ab1  artifacts/smb-1032-build.log
+666c55d4510f47abfe6b711cad606736b3a0bb7ebbc3fc6e156103201a16df5f  artifacts/smb-1032-file-services-only.log
+4fefbd9a1e52dd5458c9674701187c082c035b10a14152857b4d8b3a36a583ba  artifacts/smb-1032-host-storage-only.log
+dd9ccb816d60c03c634b9845fce64b76248b2ffc9c44639f88e5ab88efb79317  artifacts/smb-1032-smb-samples-only.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/smb-1032-p5-uninstall-only.log
+ae8ec5fe0eee6bc7e20975ce070bb2befcd4de2f6a817cd2c054c3674775eed1  artifacts/smb-1032-smb-windows-inventory.log

@@ -18,6 +18,10 @@ internal sealed record ShareRecovery(string Provider, string Name, string? Descr
 internal sealed record ShareJournalEntry(Guid HostRun, string Owner, string Target, string IntentDigest, long Generation,
     ShareRecovery? Recovery, ShareChangeResult Result)
 {
+    // Local compare-and-swap token. Never include it in the encrypted payload or HTTP receipt.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string ProtectedRecord { get; init; } = "";
+
     internal bool Pending => Result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching
         or ShareOperationStage.NativeCommitted or ShareOperationStage.Unknown or ShareOperationStage.ReconciliationRequired;
 }
@@ -78,7 +82,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
             INSERT INTO smb_share_operations(operation_id, owner_hash, target_hash, pending, generation, protected_record)
             VALUES ($id, $owner, $target, 1, 0, $record) ON CONFLICT DO NOTHING;
             """;
-        Bind(command, entry);
+        entry = Bind(command, entry);
         if (await command.ExecuteNonQueryAsync(ct) == 1) return (ShareReservation.Accepted, entry);
 
         var existing = await FindAsync(scope, operationId, ct);
@@ -131,11 +135,13 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
 
     private ShareJournalEntry Decode(SqliteDataReader row, Guid id, string owner)
     {
-        var bytes = Protector(id, owner).Unprotect((byte[])row[3]);
+        if (row[3] is not byte[] ciphertext) throw new InvalidDataException();
+        var bytes = Protector(id, owner).Unprotect(ciphertext);
         var entry = JsonSerializer.Deserialize<ShareJournalEntry>(bytes);
-        if (entry?.Result == null || entry.HostRun == Guid.Empty || entry.Owner != owner || entry.Result.OperationId != id || entry.Target != row.GetString(0)
-            || entry.Pending != row.GetBoolean(1) || entry.Generation != row.GetInt64(2)) throw new InvalidDataException();
-        return entry;
+        if (entry?.Result == null || entry.HostRun == Guid.Empty || entry.Owner != owner || entry.Result.OperationId != id || row[0] is not string target || entry.Target != target
+            || row[1] is not long pending || pending != (entry.Pending ? 1L : 0L)
+            || row[2] is not long generation || entry.Generation != generation) throw new InvalidDataException();
+        return entry with { ProtectedRecord = Convert.ToBase64String(ciphertext) };
     }
 
     internal async Task<ShareJournalEntry> AdvanceAsync(ShareJournalEntry prior, ShareChangeResult result, CancellationToken ct)
@@ -149,9 +155,11 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         await using var command = connection.CreateCommand();
         command.CommandText = """
             UPDATE smb_share_operations SET pending=$pending, generation=generation+1, protected_record=$record
-            WHERE operation_id=$id AND owner_hash=$owner AND target_hash=$target AND generation=$prior AND pending=1;
+            WHERE operation_id=$id AND owner_hash=$owner AND target_hash=$target AND generation=$prior AND pending=1
+                AND protected_record=$previous;
             """;
-        Bind(command, next);
+        next = Bind(command, next);
+        command.Parameters.AddWithValue("$previous", Convert.FromBase64String(prior.ProtectedRecord));
         command.Parameters.AddWithValue("$pending", next.Pending);
         command.Parameters.AddWithValue("$prior", prior.Generation);
         if (await command.ExecuteNonQueryAsync(ct) != 1) throw new InvalidOperationException("Stale SMB operation.");
@@ -198,7 +206,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
             ? ShareRecoveryObservation.ExpectedAfter : ShareRecoveryObservation.Different;
     }
 
-    private void Bind(SqliteCommand command, ShareJournalEntry entry)
+    private ShareJournalEntry Bind(SqliteCommand command, ShareJournalEntry entry)
     {
         var id = entry.Result.OperationId;
         var bytes = Protector(id, entry.Owner).Protect(JsonSerializer.SerializeToUtf8Bytes(entry));
@@ -206,6 +214,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         command.Parameters.AddWithValue("$owner", entry.Owner);
         command.Parameters.AddWithValue("$target", entry.Target);
         command.Parameters.AddWithValue("$record", bytes);
+        return entry with { ProtectedRecord = Convert.ToBase64String(bytes) };
     }
 
     private static bool Transition(ShareChangeResult before, ShareChangeResult after)

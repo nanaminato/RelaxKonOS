@@ -128,7 +128,7 @@ private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteCo
         VALUES('fixture','fixture','fixture','private-fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
         """);
     foreach (var column in new[] { "pending_draft_identity", "pending_draft_previous_identity",
-        "pending_draft_retrieved_at", "pending_draft_operation_id" })
+        "pending_draft_retrieved_at", "pending_draft_operation_id", "pending_draft_executor", "pending_draft_slot" })
     {
         Run($"UPDATE proxy_subscriptions SET {column}='orphan'");
         Deny(column, retainedSubscription: true);
@@ -994,6 +994,23 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     File.WriteAllText(package, "invalid");
     TestAssert.Assert(Inspect() is [{ ResourceId: "platform.modules" }], "Corrupt package ledger allowed purge.");
     File.Delete(package);
+    var smbHash = new string('A', 64);
+    foreach (var change in new[] { "creation_operation=NULL", "creation_snapshot=creation_snapshot || char(0) || 'suffix'",
+        "snapshot_hash=CAST(snapshot_hash AS BLOB)", "normalized_name='other'", "share_name='other'",
+        "pending_operation=creation_operation", "path_hash='broken'", "reconciliation_required=1" })
+    {
+        Run($"""
+            INSERT INTO smb_windows_ownership_ledger
+            (share_id,share_name,path_hash,snapshot_hash,reconciliation_required,updated_at,normalized_name,creation_operation,creation_snapshot)
+            VALUES ('fixture','fixture','{smbHash}','{smbHash}',0,CURRENT_TIMESTAMP,'FIXTURE','{Guid.NewGuid():N}','{smbHash}')
+            """);
+        TestAssert.Assert(PurgeSafety.InspectDatabase(root).Settled && !PurgeSafety.SmbOwnershipEmpty(file),
+            "A complete SMB receipt must be settled but still owned.");
+        Run("UPDATE smb_windows_ownership_ledger SET " + change);
+        TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Inconsistent SMB receipt allowed purge: " + change);
+        Run("DELETE FROM smb_windows_ownership_ledger");
+    }
+    Console.WriteLine("PASS SMB purge rejected eight inconsistent receipts and kept settlement distinct from ownership release.");
     await using (var context = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                      .UseSqlite(connectionString).Options))
     {
@@ -1003,15 +1020,31 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         var backup = Guid.NewGuid();
         var now = DateTimeOffset.UtcNow;
         await tasks.ProvisionAsync(default);
-        TestAssert.Assert(await tasks.TryClaimSlotAsync(Guid.NewGuid(), now, "mihomo.draft.offline", refresh, default)
+        TestAssert.Assert(await tasks.TryClaimSlotAsync(Guid.NewGuid(), DateTimeOffset.FromUnixTimeSeconds(3600), "mihomo.draft.offline", refresh, default)
             && Inspect() is [{ ResourceId: "platform.database" }], "A task without a draft intent must still block purge.");
         await backups.ProvisionAsync(default);
-        TestAssert.Assert(backups.TryClaim(Guid.NewGuid(), Guid.NewGuid(), now, backup) &&
+        var instance = Guid.NewGuid();
+        var schedule = new RelaxKonOS.Protocol.Databases.PostgreSqlBackupSchedule(Guid.NewGuid(), true, 1, 1, false, "18", now);
+        TestAssert.Assert(PostgreSqlBackupHandoff.Reserve(context, instance, schedule, backup, true, TimeProvider.System, default) &&
             await tasks.CompleteSlotAsync(refresh, false, default) && !PurgeSafety.InspectDatabase(root).Settled,
             "Finishing a task released an unrelated backup claim.");
-        TestAssert.Assert(await backups.CompleteAsync(backup, BackupClaimState.Completed, new string('A', 64), default)
+        var pendingBackup = await backups.InspectSlotAsync(schedule.Id, instance, now, default);
+        TestAssert.Assert(pendingBackup != null && await backups.CompleteAsync(pendingBackup, BackupClaimState.Completed, new string('A', 64), default)
             && PurgeSafety.InspectDatabase(root).Settled, "Completed scheduler claims blocked purge.");
-        Run("UPDATE db_backup_claims SET ManifestDigest=NULL");
+        foreach (var change in new[] { "SlotUtc=3601", "ExecutorId='unknown'", "OperationId='bad'",
+            "TaskId=TaskId || char(0)", "ExecutorId='mihomo.fetch.core',State='Completed'" })
+        {
+            Run("CREATE TEMP TABLE saved_claim AS SELECT * FROM p4_task_claims; UPDATE p4_task_claims SET " + change);
+            TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Invalid scheduler evidence allowed purge: " + change);
+            Run("DELETE FROM p4_task_claims; INSERT INTO p4_task_claims SELECT * FROM saved_claim; DROP TABLE saved_claim");
+        }
+        Console.WriteLine("PASS subscription purge refused invalid slot, executor, operation, task and completed fetch.");
+        Run("UPDATE db_backup_claims SET ManifestDigest=ManifestDigest || char(0) || 'hidden'");
+        TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Trailing NUL hidden in a backup digest allowed purge.");
+        Run("UPDATE db_backup_claims SET State='Failed'");
+        TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "A failed claim carrying a digest allowed purge.");
+        Console.WriteLine("PASS purge blocked embedded NUL and contradictory failed backup evidence.");
+        Run("UPDATE db_backup_claims SET State='Completed', ManifestDigest=NULL");
         TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Missing completed backup evidence allowed purge.");
         Run("UPDATE db_backup_claims SET ManifestDigest='invalid'");
         TestAssert.Assert(!PurgeSafety.InspectDatabase(root).Settled, "Invalid backup digest allowed purge.");
@@ -1070,6 +1103,15 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     TestAssert.Assert(!PurgeSafety.SmbOwnershipEmpty(file) && !PurgeSafety.DockerSettled(file)
         && !PurgeSafety.InspectDatabase(root).Settled, "Unknown host schema allowed cleanup or deactivation.");
     Run($"DELETE FROM relaxkonos_host_schema_migrations WHERE version={futureVersion}");
+    Run("""
+        DELETE FROM relaxkonos_host_schema_migrations WHERE version=46;
+        ALTER TABLE proxy_subscriptions DROP COLUMN pending_draft_executor;
+        ALTER TABLE proxy_subscriptions DROP COLUMN pending_draft_slot;
+        ALTER TABLE proxy_subscriptions DROP COLUMN last_draft_executor;
+        ALTER TABLE proxy_subscriptions DROP COLUMN last_draft_slot;
+        """);
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+        "Hosts without draft schedule checkpoints can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=45; DROP TABLE git_build_roots");
     TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.SmbOwnershipEmpty(file) && !PurgeSafety.InspectDatabase(root).Settled,
         "Pre-Git build inventory schema can migrate but cannot purge.");
@@ -1386,13 +1428,13 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var pending = await queue.GetAsync(batchId, default);
     TestAssert.Assert(pending is { State: ProxyOperationState.Interrupted, Stage: "batch_pending", CompletedAt: null }
         && (await queue.InspectResponsibilitiesAsync(default)).Count == 1, "Missing draft proof must retain the original batch responsibility.");
-    var timestamp = DateTimeOffset.UtcNow.AddMinutes(1);
+    var timestamp = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 3600 * 3600);
     const string yaml = "proxies: []\n";
     var candidate = ProxyDraftRefreshRecovery.Mark(yaml, childId);
     var intent = new ProxyDraftRefreshIntent(created.Id, profile.Id, childId,
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(candidate))), timestamp);
-    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(intent, null, default)
-        && !await repository.PrepareDraftRefreshAsync(intent with { OperationId = batchId }, null, default),
+    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(intent, default)
+        && !await repository.PrepareDraftRefreshAsync(intent with { OperationId = batchId }, default),
         "The original draft intent must exclude another writer.");
     var path = ProxyDraftRefreshRecovery.ProfilePath(paths, profile.Id);
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -1437,7 +1479,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var singleCandidate = ProxyDraftRefreshRecovery.Mark(yaml, singleId);
     var singleIntent = intent with { OperationId = singleId, Identity = Convert.ToHexString(
         System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(singleCandidate))) };
-    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(singleIntent, null, default), "Single draft refresh must use the same checkpoint.");
+    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(singleIntent, default), "Single draft refresh must use the same checkpoint.");
     await File.WriteAllTextAsync(path, singleCandidate);
     var singleReceipt = await reopened.GetAsync(singleId, default);
     TestAssert.Assert(singleReceipt is { State: ProxyOperationState.Succeeded, Stage: "completed", CompletedAt: not null }
@@ -1452,7 +1494,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var unappliedIntent = intent with { OperationId = unappliedId, Identity = Convert.ToHexString(
         System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(stagedYaml))),
         PreviousIdentity = await ProxyDraftRefreshRecovery.ReadIdentityAsync(path, default) };
-    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(unappliedIntent, null, default), "The unapplied draft must reserve its original ID.");
+    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(unappliedIntent, default), "The unapplied draft must reserve its original ID.");
     var missingStage = await reopened.GetAsync(unappliedId, default);
     TestAssert.Assert(missingStage is { Stage: "publication_pending", CompletedAt: null },
         "An unchanged target with no stage is insufficient before a cleanup decision.");
@@ -1492,33 +1534,58 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
         var claims = new ContinuousTaskClaims(context);
         await claims.ProvisionAsync(default);
         var fetch = SubscriptionSchedule.FetchExecutor(true);
-        var interrupted = intent with { OperationId = Guid.NewGuid() };
+        var interrupted = intent with { OperationId = Guid.NewGuid(), Schedule = new(timestamp.ToUnixTimeSeconds(), true) };
         TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, timestamp, fetch, interrupted.OperationId, default)
-            && !await repository.PrepareDraftRefreshAsync(interrupted, false, default)
-            && !await repository.PrepareDraftRefreshAsync(interrupted with { ProfileId = Guid.NewGuid() }, true, default)
+            && !await repository.PrepareDraftRefreshAsync(interrupted with { Schedule = new(timestamp.ToUnixTimeSeconds(), false) }, default)
+            && !await repository.PrepareDraftRefreshAsync(interrupted with { ProfileId = Guid.NewGuid() }, default)
             && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, interrupted.OperationId,
-                SubscriptionSchedule.FetchExecutor(false), default)
+                SubscriptionSchedule.FetchExecutor(false), timestamp.ToUnixTimeSeconds(), default)
+            && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, interrupted.OperationId,
+                fetch, timestamp.AddHours(1).ToUnixTimeSeconds(), default)
             && !await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, Guid.NewGuid(), default)
             && !await SubscriptionSchedule.ReconcileFetchAsync(context, Guid.NewGuid(), interrupted.OperationId, default)
             && await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, interrupted.OperationId, default)
             && !await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, interrupted.OperationId, default)
-            && !await repository.PrepareDraftRefreshAsync(interrupted, true, default)
+            && !await repository.PrepareDraftRefreshAsync(interrupted, default)
             && !await claims.TryClaimSlotAsync(created.Id, timestamp, fetch, Guid.NewGuid(), default)
             && await repository.ReadDraftRefreshIntentAsync(interrupted.OperationId, default) == null,
             "A rejected draft must roll back promotion. Only the matching fetch may close, without replay.");
-        var scheduled = intent with { OperationId = Guid.NewGuid() };
         var next = timestamp.AddHours(1);
+        var scheduled = intent with { OperationId = Guid.NewGuid(), Schedule = new(next.ToUnixTimeSeconds(), true) };
         TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, next, fetch, scheduled.OperationId, default)
-            && await repository.PrepareDraftRefreshAsync(scheduled, true, default)
+            && !await repository.PrepareDraftRefreshAsync(scheduled with { Schedule = new(timestamp.ToUnixTimeSeconds(), true) }, default)
+            && await repository.PrepareDraftRefreshAsync(scheduled, default)
             && await repository.ReadDraftRefreshIntentAsync(scheduled.OperationId, default) == scheduled
             && (await claims.InspectSlotAsync(created.Id, next, default))?.ExecutorId == SubscriptionSchedule.DraftExecutor(true)
             && !await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, scheduled.OperationId, default)
             && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId,
-                SubscriptionSchedule.DraftExecutor(true), default),
+                SubscriptionSchedule.DraftExecutor(true), next.ToUnixTimeSeconds(), default),
             "A committed draft must no longer be closable as a download failure.");
+        foreach (var (replace, restore) in new[]
+        {
+            ("UPDATE p4_task_claims SET ExecutorId='mihomo.draft.core' WHERE State='Pending'",
+             "UPDATE p4_task_claims SET ExecutorId='mihomo.draft.offline' WHERE State='Pending'"),
+            ("UPDATE p4_task_claims SET SlotUtc=SlotUtc+3600 WHERE State='Pending'",
+             "UPDATE p4_task_claims SET SlotUtc=SlotUtc-3600 WHERE State='Pending'"),
+            ("ALTER TABLE p4_task_claims RENAME TO hidden_claims", "ALTER TABLE hidden_claims RENAME TO p4_task_claims"),
+            ("CREATE TABLE held AS SELECT * FROM p4_task_claims WHERE State='Pending'; DELETE FROM p4_task_claims WHERE State='Pending'",
+             "INSERT INTO p4_task_claims SELECT * FROM held; DROP TABLE held")
+        })
+        {
+            command.CommandText = replace;
+            await command.ExecuteNonQueryAsync();
+            TestAssert.Assert(!await repository.CommitPreparedDraftRefreshAsync(scheduled, default)
+                && !await repository.CommitPreparedDraftRefreshAsync(scheduled with { Schedule = null }, default)
+                && await repository.ReadDraftRefreshIntentAsync(scheduled.OperationId, default) == scheduled
+                && await repository.ReadDraftRefreshReceiptAsync(scheduled.OperationId, created.Id, default) == null,
+                "Scheduled checkpoint changed ownership or became a manual draft.");
+            command.CommandText = restore;
+            await command.ExecuteNonQueryAsync();
+        }
+        Console.WriteLine("PASS subscription draft preserved across writer change, slot drift, missing table and missing claim.");
         command.CommandText = "UPDATE p4_task_claims SET ExecutorId='mihomo.fetch.offline' WHERE State='Pending'";
         await command.ExecuteNonQueryAsync();
-        TestAssert.Assert(!await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId, fetch, default),
+        TestAssert.Assert(!await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId, fetch, next.ToUnixTimeSeconds(), default),
             "Conflicting intent evidence must block interrupted fetch recovery.");
         TestAssert.Assert(!await repository.CommitPreparedDraftRefreshAsync(scheduled, default)
             && await repository.ReadDraftRefreshIntentAsync(scheduled.OperationId, default) == scheduled,
@@ -1551,6 +1618,13 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
         command.CommandText = "UPDATE p4_task_claims SET State='Pending' WHERE State='Completed'";
         await command.ExecuteNonQueryAsync();
         var writer = SubscriptionSchedule.DraftExecutor(true);
+        command.CommandText = "UPDATE p4_task_claims SET SlotUtc=SlotUtc+3600,ExecutorId='mihomo.draft.core' WHERE State='Pending'";
+        await command.ExecuteNonQueryAsync();
+        TestAssert.Assert(!await SubscriptionSchedule.VerifyDraftSlotAsync(context, created.Id, scheduled.OperationId,
+                next.AddHours(1), SubscriptionSchedule.DraftExecutor(false), true, default),
+            "A moved claim inherited a prior writer's receipt.");
+        command.CommandText = "UPDATE p4_task_claims SET SlotUtc=SlotUtc-3600,ExecutorId='mihomo.draft.offline' WHERE State='Pending'";
+        await command.ExecuteNonQueryAsync();
         TestAssert.Assert(!await SubscriptionSchedule.VerifyDraftSlotAsync(context, created.Id, scheduled.OperationId,
                 next, writer, false, default)
             && !await SubscriptionSchedule.VerifyDraftSlotAsync(context, created.Id, scheduled.OperationId,
@@ -1560,27 +1634,41 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
             && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Completed",
             "Only the matching receipt and writer may settle a pending claim after restart.");
 
-        var abandoned = unappliedIntent with { OperationId = Guid.NewGuid() };
         next = next.AddHours(1);
+        var abandoned = unappliedIntent with { OperationId = Guid.NewGuid(), Schedule = new(next.ToUnixTimeSeconds(), false) };
         TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, next, SubscriptionSchedule.FetchExecutor(false),
                 abandoned.OperationId, default)
-            && !await repository.PrepareDraftRefreshAsync(abandoned, null, default)
-            && await repository.PrepareDraftRefreshAsync(abandoned, false, default)
-            && await repository.BeginDraftAbandonmentAsync(abandoned, default)
+            && !await repository.PrepareDraftRefreshAsync(abandoned with { Schedule = null }, default)
+            && await repository.PrepareDraftRefreshAsync(abandoned, default)
+            && await repository.BeginDraftAbandonmentAsync(abandoned, default), "Missing draft abandonment decision.");
+        command.CommandText = "UPDATE p4_task_claims SET ExecutorId='mihomo.draft.offline' WHERE State='Pending'";
+        await command.ExecuteNonQueryAsync();
+        try
+        {
+            await repository.ReadDraftRefreshIntentAsync(abandoned.OperationId, default);
+            throw new InvalidOperationException("Changed writer resumed stage cleanup.");
+        }
+        catch (InvalidDataException) { }
+        TestAssert.Assert(!await repository.CompleteDraftAbandonmentAsync(abandoned, next, default),
+            "A changed writer closed the abandonment.");
+        command.CommandText = "UPDATE p4_task_claims SET ExecutorId='mihomo.draft.core' WHERE State='Pending'";
+        await command.ExecuteNonQueryAsync();
+        TestAssert.Assert(await repository.ReadDraftRefreshIntentAsync(abandoned.OperationId, default) == (abandoned with { Abandoning = true })
             && await repository.CompleteDraftAbandonmentAsync(abandoned, next, default)
             && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Failed"
             && await repository.ReadDraftRefreshReceiptAsync(abandoned.OperationId, created.Id, default)
                 == new ProxyDraftRefreshReceipt(false, next),
             "A manual draft must not appropriate a scheduler ID. Abandonment must fail the original online slot.");
+        Console.WriteLine("PASS subscription restart rejects a moved receipt and refuses stage cleanup by a changed writer.");
         var manual = intent with { OperationId = Guid.NewGuid() };
-        TestAssert.Assert(await repository.PrepareDraftRefreshAsync(manual, null, default)
+        TestAssert.Assert(await repository.PrepareDraftRefreshAsync(manual, default)
             && await repository.CommitPreparedDraftRefreshAsync(manual, default)
             && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Failed",
             "A later manual receipt must not reopen or change the scheduled slot.");
 
         var revokedId = Guid.NewGuid();
         var published = ProxyDraftRefreshRecovery.Mark(yaml, revokedId);
-        var revoked = unappliedIntent with { OperationId = revokedId, Identity = Convert.ToHexString(
+        var revoked = unappliedIntent with { OperationId = revokedId, Schedule = new(next.AddHours(1).ToUnixTimeSeconds(), false), Identity = Convert.ToHexString(
             System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(published))) };
         next = next.AddHours(1);
         Task<bool> CloseDraft(Guid subscription, Guid operation, bool withdrawn = true) =>
@@ -1589,7 +1677,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
         TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, next, SubscriptionSchedule.FetchExecutor(false),
                 revokedId, default)
             && !await CloseDraft(created.Id, revokedId)
-            && await repository.PrepareDraftRefreshAsync(revoked, false, default)
+            && await repository.PrepareDraftRefreshAsync(revoked, default)
             && !await CloseDraft(created.Id, revokedId), "An unapplied draft cannot be closed as published.");
         await File.WriteAllTextAsync(path, published);
         var residue = ProxyDraftRefreshRecovery.StagedPath(paths, revokedId);
@@ -1618,7 +1706,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
             var checkedAfterValidation = false;
             var draft = new ProxyQueuedDraftRefresh(created.Id, op, timestamp)
             {
-                Schedule = new(revoked.Identity, true, token =>
+                Schedule = new(revoked.Identity, new(next.AddHours(1).ToUnixTimeSeconds(), true), token =>
                 {
                     checkedAfterValidation = engine.LastValidatedConfiguration?.Contains(op.ToString("N")) == true &&
                         publication.Gate.CurrentCount == 0;
@@ -1637,7 +1725,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
             else
                 TestAssert.Assert(problem == ProxyProblemCodes.RecoveryRequired && await File.ReadAllTextAsync(path) == published
                     && await repository.ReadDraftRefreshReceiptAsync(op, created.Id, default) == null
-                    && await SubscriptionSchedule.FailFetchAsync(context, created.Id, op, fetch, default),
+                    && await SubscriptionSchedule.FailFetchAsync(context, created.Id, op, fetch, next.ToUnixTimeSeconds(), default),
                     "Withdrawal during validation must leave the previous draft and no writer claim.");
         }
     }

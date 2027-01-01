@@ -285,11 +285,13 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         }
         // Only this invocation can prove it never called the publisher. A
         // rejection returned by the publisher is not sufficient evidence.
-        if (releaseUnsent && reservation != null && stage == ShareOperationStage.Rejected)
+        if (releaseUnsent && reservation != null &&
+            stage is ShareOperationStage.Rejected or ShareOperationStage.Conflict)
         {
             try
             {
-                if (await ledger!.TryReleaseUnsentAsync(reservation, ct)) ledgerState = ShareRecordState.NotRequired;
+                if (reservation.PendingOperation == id && await ledger!.TryReleaseUnsentAsync(reservation, ct))
+                    ledgerState = ShareRecordState.NotRequired;
                 else stage = ShareOperationStage.ReconciliationRequired;
             }
             catch (Exception) { stage = ShareOperationStage.ReconciliationRequired; }

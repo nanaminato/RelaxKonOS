@@ -21,7 +21,7 @@ public static partial class FileServiceChecks
 
     private static async Task CheckConditionalCreationAsync(IServiceProvider services, ClaimsPrincipal user)
     {
-        foreach (var scenario in new[] { "normal", "collision", "drift", "lost", "audit", "replaced", "revoked", "revoked-audit" })
+        foreach (var scenario in new[] { "normal", "parent", "parent-audit", "parent-replaced", "parent-incomplete", "collision", "drift", "lost", "audit", "replaced", "revoked", "revoked-audit" })
         {
             var native = new FakeWindowsPlatform { ChangeAfterWrite = scenario == "drift", LoseCreationReceipt = scenario == "lost" };
             var ledger = new FakeWindowsLedger();
@@ -55,6 +55,31 @@ public static partial class FileServiceChecks
             native.CreationProof = new string('B', 64);
             if (scenario == "replaced")
                 audit.AfterNativeAudit = () => ledger.ReplaceReservedPath(location.Name);
+            if (scenario.StartsWith("parent", StringComparison.Ordinal))
+            {
+                audit.FailAudit = scenario == "parent-audit";
+                if (scenario == "parent-replaced")
+                    audit.AfterNativeAudit = () => ledger.ReplaceReservedPath(location.Name);
+                ledger.AfterReserve = () =>
+                {
+                    native.Shares.Add(new("Other", "Other", location.Path, "external", false, true, false, [], false));
+                    if (scenario == "parent-incomplete") native.Complete = false;
+                };
+                var conflict = ((Ok<ShareChangeResult>)await execution.ApplyAsync(http, request, default)).Value!;
+                var repeated = ((Ok<ShareChangeResult>)await execution.ApplyAsync(http, request, default)).Value!;
+                var reserved = await ledger.GetAsync(location.Name, default);
+                Check(conflict == repeated && native.CreationCalls == 0 && native.Shares.Single().Name == "Other" &&
+                    conflict.NativeCommitted == false && (scenario == "parent"
+                        ? conflict.Stage == ShareOperationStage.Conflict && reserved == null &&
+                            conflict.LedgerState == ShareRecordState.NotRequired
+                        : conflict.Stage == ShareOperationStage.ReconciliationRequired &&
+                            reserved?.PendingOperation == request.OperationId &&
+                            (scenario != "parent-replaced" || reserved.PathHash == new string('0', 64))),
+                    "SMB parent drift lost evidence or leaked an unsent reservation: " + scenario);
+                Console.WriteLine("PASS SMB unsent creation " + scenario + ", no native dispatch or replay, " +
+                    (reserved == null ? "name released" : "marker retained"));
+                continue;
+            }
             if (scenario == "collision")
                 ledger.AfterReserve = () => native.Shares.Add(new(location.Name, location.Name, location.Path, "external",
                     false, true, false, [], false));

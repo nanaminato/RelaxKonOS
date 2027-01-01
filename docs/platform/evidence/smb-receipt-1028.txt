@@ -1,0 +1,40 @@
+2027-01-01 +08:00 · 3924062cb + 工作区改动 · Windows x64
+本机 Helper stdio 读取原生清单，使用隔离的临时 SQLite，不修改共享。清理测试使用复制的 apphost 或私有管道，无服务安装和卸载。
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+首轮 17 warnings 0 errors，增加原生测试后增量构建 7 warnings 0 errors。
+$runner='Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+& $runner --host-storage-only  # exit 0
+PASS SMB purge rejected eight inconsistent receipts and kept settlement distinct from ownership release.
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+& $runner --file-services-only  # exit 0
+PASS FILE SERVICES: Windows lifecycle returns its operation without claiming share ownership
+PASS FILE SERVICES: Ledger failure hid native shares or granted management
+& $runner --smb-samples-only  # exit 0
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+& $runner --p5-uninstall-only  # exit 0
+
+& $runner --smb-windows-inventory (Resolve-Path RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe).Path  # exit 0
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+
+python -IBu Tests/Deployment/windows_purge_checks.py  # exit 0
+完整回执允许预检。追加 NUL 和后缀后保留返回 0，清空返回 66，核对原创建操作和摘要，撤销测试记录后清空预检返回 0。
+PASS Windows SMB invalid creation receipt blocked purge and survived retention unchanged
+
+python -IBu Tests/Deployment/uninstall_sqlite_revision_checks.py RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe  # exit 0
+同一文件、同一大小、WAL 内将已结案共享当前摘要从 64 个 D 更新为 64 个 E。新预检成功，原计划拒绝，回执退出 66。
+PASS user stable approval
+PASS user smb-receipt before programs denied
+PASS user smb-receipt before data denied
+PASS system stable approval
+PASS system smb-receipt before programs denied
+PASS system smb-receipt before data denied
+
+SHA-256 (原生及管道测试时)
+3e5f77d36c7ee3c75c9ca40e2491da545bea3aad4dc59009f166b5d1ff8aa5c3  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+38d65c642dd728676eadaac18a884ff0d36a77b3065ca2af8213368a34d80ce5  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.dll
+0975682799231c7cf1631b19afdd05242e930b7614921fffb30afcb6350582fc  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+2d7b1fbed431ddd3faefee1171b808fa957a1a9adfac3b938b61bd66e73fa4ee  Tests/Deployment/windows_purge_checks.py
+079e569238806b9aa3a2183c16fad323e7ee8b6dacae281b57d9930269b05ff4  Tests/Deployment/uninstall_sqlite_revision_checks.py

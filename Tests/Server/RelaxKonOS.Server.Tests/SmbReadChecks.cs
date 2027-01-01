@@ -1,6 +1,8 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Server.FileServices;
+using ShareReferences = RelaxKonOS.Server.FileServices.ShareReferences;
 
 internal static class SmbReadChecks
 {
@@ -25,6 +27,67 @@ internal static class SmbReadChecks
         Console.WriteLine($"Windows SMB read-only observation complete={inventory.Complete} rows={inventory.Items.Count} " +
             $"readable={inventory.Items.Count(item => item.Dacl != SmbDaclState.Unreadable)}");
         TestAssert.Assert(inventory.Complete, "Incomplete native Windows share inventory.");
+        var temporary = Directory.CreateTempSubdirectory("smb-native-ledger-");
+        try
+        {
+            var path = Path.Combine(temporary.FullName, "host.db");
+            var connection = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = path, Pooling = false };
+            await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), deadline.Token);
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = path
+            }).Build();
+            WindowsSmbOwnershipLedger Open() => new(config, new TestHostEnvironment(temporary.FullName));
+            var provider = new WindowsSmbFileServiceProvider(adapter, Open());
+            var before = await provider.ObserveSharesAsync(deadline.Token);
+            TestAssert.Assert(before.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status ==
+                ObservationSourceStatus.Succeeded, "Empty SMB ledger not readable.");
+            var name = "Reserved-" + Guid.NewGuid().ToString("N");
+            var revision = ShareReferences.CreationRevision(before, name);
+            var operation = Guid.NewGuid();
+            TestAssert.Assert(await Open().TryReserveCreationAsync(name, WindowsSmbOwnershipLedger.PathHash(temporary.FullName),
+                operation, deadline.Token), "Could not reserve an isolated SMB name.");
+            var reserved = await Open().GetAsync(name, deadline.Token) ?? throw new InvalidDataException();
+            var publicView = await provider.ObserveSharesAsync(deadline.Token);
+            var privateView = await provider.ObserveParentAsync(reserved, deadline.Token);
+            var replaced = reserved with { PathHash = new string('0', 64) };
+            var wrongView = await provider.ObserveParentAsync(replaced, deadline.Token);
+            var other = Guid.NewGuid();
+            var foreign = reserved with { CreationOperation = other, PendingOperation = other };
+            var foreignView = await provider.ObserveParentAsync(foreign, deadline.Token);
+            TestAssert.Assert(ShareReferences.CreationRevision(publicView, name) == null &&
+                ShareReferences.CreationRevision(privateView, name) == revision &&
+                ShareReferences.CreationRevision(wrongView, name) == null &&
+                ShareReferences.CreationRevision(foreignView, name) == null &&
+                !await Open().TryReleaseUnsentAsync(foreign, deadline.Token) &&
+                !await Open().TryReleaseUnsentAsync(replaced, deadline.Token) &&
+                await Open().GetAsync(name, deadline.Token) == reserved &&
+                await Open().TryReleaseUnsentAsync(reserved, deadline.Token) &&
+                await Open().GetAsync(name, deadline.Token) == null &&
+                ShareReferences.CreationRevision(await provider.ObserveSharesAsync(deadline.Token), name) == revision,
+                "Isolated SMB reservation suppressed unrelated evidence or lost its original parent.");
+            Console.WriteLine($"PASS Windows native parent and private SQLite reservation: " +
+                $"complete={revision != null}, changed operation and path refused, exact release restored previous coverage.");
+            await using var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString());
+            await db.OpenAsync(deadline.Token);
+            await using var insert = db.CreateCommand();
+            insert.CommandText = """
+                INSERT INTO smb_windows_ownership_ledger
+                    (share_id,share_name,path_hash,snapshot_hash,reconciliation_required,updated_at,normalized_name,creation_operation,creation_snapshot)
+                VALUES ('fixture','fixture',$hash,$hash,0,CURRENT_TIMESTAMP,'FIXTURE',$id,$hash || char(0) || 'hidden')
+                """;
+            insert.Parameters.AddWithValue("$hash", new string('B', 64));
+            insert.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("N"));
+            await insert.ExecuteNonQueryAsync(deadline.Token);
+            var after = await provider.ObserveSharesAsync(deadline.Token);
+            TestAssert.Assert(after.Summary.Outcome == ObservationOutcome.Partial &&
+                after.Summary.Sources.Single(s => s.SourceId == "windows.netshare").Status == ObservationSourceStatus.Succeeded &&
+                after.Summary.Sources.Single(s => s.SourceId == "windows.ownership").Status == ObservationSourceStatus.Failed &&
+                after.Items.All(i => i.Ownership == ShareOwnershipEvidence.Unknown && !i.Resource.Value.Managed),
+                "Malformed ownership hid native observations or supplied ownership.");
+            Console.WriteLine($"PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows={after.Items.Count}.");
+        }
+        finally { temporary.Delete(recursive: true); }
     }
 
     internal static async Task RunAsync()

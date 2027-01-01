@@ -50,7 +50,14 @@ internal sealed partial class ShareChangeExecution
                 return ShareWriteOutcome.Rejected;
             }
             var parent = await new WindowsSmbFileServiceProvider(plan.Platform, ledger).ObserveParentAsync(reservation, ct);
-            if (ShareReferences.CreationRevision(parent, share.Name) != revision) return ShareWriteOutcome.Conflict;
+            var currentRevision = ShareReferences.CreationRevision(parent, share.Name);
+            if (currentRevision != revision)
+            {
+                // A different valid parent still proves the name is free. A collision,
+                // missing evidence or a replaced reservation yields no revision.
+                releaseUnsent = currentRevision != null;
+                return ShareWriteOutcome.Conflict;
+            }
             if (!await Authorized() || await directories.ReadAsync(actor, scope, share.Path, ct) != plan.Target.Directory ||
                 await ledger.GetAsync(share.Name, ct) != reservation || !await Authorized())
             {

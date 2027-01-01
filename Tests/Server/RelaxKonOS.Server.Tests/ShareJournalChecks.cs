@@ -182,5 +182,36 @@ internal static class ShareJournalChecks
         TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 0,
             "Cleartext SMB recovery data was persisted.");
         Console.WriteLine("PASS SMB protected operations, durable replay, target exclusion and conditional transitions.");
+
+        var reserved = (await journal.ReserveAsync(owner, Guid.NewGuid(), intent, "replace",
+            recovery with { Name = "replace" }, default)).Entry!;
+        var active = await journal.AdvanceAsync(reserved, reserved.Result with
+            { Stage = ShareOperationStage.Dispatching, NativeCommitted = null }, default);
+        command.Parameters.AddWithValue("$id", active.Result.OperationId.ToString("N"));
+        command.CommandText = "SELECT protected_record FROM smb_share_operations WHERE operation_id=$id";
+        var original = (byte[])(await command.ExecuteScalarAsync())!;
+        var replacement = original.ToArray();
+        replacement[^1] ^= 1;
+        command.CommandText = "UPDATE smb_share_operations SET protected_record=$bytes WHERE operation_id=$id";
+        var parameter = command.Parameters.AddWithValue("$bytes", replacement);
+        TestAssert.Assert(await command.ExecuteNonQueryAsync() == 1, "Missing SMB replacement fixture.");
+        var rejected = active.Result with { Stage = ShareOperationStage.Rejected, NativeCommitted = false,
+            LedgerState = ShareRecordState.NotRequired, AuditState = ShareRecordState.Recorded };
+        try
+        {
+            await journal.AdvanceAsync(active, rejected, default);
+            throw new Exception("A same-generation replaced SMB recovery record was overwritten.");
+        }
+        catch (InvalidOperationException) { }
+        command.CommandText = "SELECT protected_record FROM smb_share_operations WHERE operation_id=$id AND pending=1";
+        TestAssert.Assert((await command.ExecuteScalarAsync()) is byte[] retained && retained.SequenceEqual(replacement) &&
+            (await reopened.ReserveAsync(owner, Guid.NewGuid(), intent, "blocked", recovery with { Name = "replace" },
+                default)).Status == ShareReservation.Busy, "Changed SMB recovery evidence was lost or unlocked.");
+        parameter.Value = original;
+        command.CommandText = "UPDATE smb_share_operations SET protected_record=$bytes WHERE operation_id=$id";
+        TestAssert.Assert(await command.ExecuteNonQueryAsync() == 1 &&
+            !(await journal.AdvanceAsync((await journal.FindAsync(owner, active.Result.OperationId, default))!, rejected, default)).Pending,
+            "Exact SMB receipt could not settle after restoring fixture data.");
+        Console.WriteLine("PASS SMB same-generation ciphertext replacement retained evidence and target lock.");
     }
 }

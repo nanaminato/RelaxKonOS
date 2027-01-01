@@ -150,9 +150,10 @@ public static partial class FileServiceChecks
         Check(provider.MaximumConcurrentLifecycleCalls == 1, "Manager serializes concurrent SMB mutations");
         var windows = new FakeWindowsPlatform(); var windowsLedger = new FakeWindowsLedger();
         var windowsProvider = new WindowsSmbFileServiceProvider(windows, windowsLedger);
-        var lifecycle = await windowsProvider.LifecycleAsync(SmbLifecycleAction.Start, Guid.NewGuid(), CancellationToken.None);
-        Check(lifecycle.Succeeded && await windowsLedger.GetServerSecurityAsync(CancellationToken.None) is null,
-            "Windows lifecycle leaves global policy ownership untouched");
+        var startOperation = Guid.NewGuid();
+        var lifecycle = await windowsProvider.LifecycleAsync(SmbLifecycleAction.Start, startOperation, CancellationToken.None);
+        Check(lifecycle.Succeeded && lifecycle.OperationId == startOperation && (await windowsLedger.ListAsync(default)).Count == 0,
+            "Windows lifecycle returns its operation without claiming share ownership");
         // Share fingerprint lifecycle: the ledger must hold the digest, and that same digest is what
         // drift comparison and the Helper's expected-snapshot check consume.
         var sharePlatform = new FakeWindowsPlatform(); var shareLedger = new FakeWindowsLedger();
@@ -434,7 +435,6 @@ public static partial class FileServiceChecks
     private sealed class FakeWindowsLedger : IWindowsSmbOwnershipLedger
     {
         private readonly Dictionary<string, WindowsSmbOwnershipRecord> _shares = new(StringComparer.Ordinal);
-        private WindowsSmbServerSecurityRecord? _security;
         public Action? AfterReserve;
         public void ReplaceReservedPath(string name) =>
             _shares[name] = _shares[name] with { PathHash = new string('0', 64) };
@@ -478,7 +478,5 @@ public static partial class FileServiceChecks
         public Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct) =>
             Offline ? throw new IOException("private ledger error") : Task.FromResult<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>>(_shares);
         public Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct) { _shares[record.Id] = record; return Task.CompletedTask; }
-        public Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct) => Task.FromResult(_security);
-        public Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct) { _security = record; return Task.CompletedTask; }
     }
 }

@@ -5,6 +5,12 @@
 
 部署、回滚、诊断和卸载步骤见 [SMB 管理员指南](./RelaxKonOS.FileServices.Smb.Administrator.md)。
 
+Windows 共享创建完成名称预留后会重新枚举。若清单完整、目标名称仍空闲，但其他共享变化导致父修订不一致，服务端在调用 Helper 创建前停止。审计成功且原预留逐字段匹配时，只释放本次未派发的名称，回执记为冲突。客户端须重新读取和评审。遇到同名对象、清单不完整、预留被替换或审计失败时保留待核对状态。此规则不授权移除原生共享。
+
+Windows 和 Samba 的操作日志按操作号、所有者、目标、代次、待处理标记及上一版密文一起条件更新。若同代密文被替换，旧执行方不能覆盖证据或解除目标占用。重启后的观察结果不用于自动重发。见[预留与恢复记录验证](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#smb-reservation-1032)。
+
+Windows 共享观察与平台清理共用台账读取规则。共享 ID、名称、规范化名称、路径摘要、创建操作及原始和当前摘要必须一致。创建预留只有在待执行操作等于创建操作时才能缺少原始摘要，此时当前摘要必须为空。修改预留必须保留两个摘要。待执行操作与待核对标志必须同时存在或同时解除。损坏记录使归属来源失败并阻止清空，仍可保留数据。完整记录可结案，仍会阻止要求零归属的组件清理。已移除全机安全策略台账的业务读写接口，卸载检查仍保留对存量记录的只读核验。详见[第 1028 轮实测](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#smb-receipt-1028)。
+
 ## 本轮验收记录（2026-09-10）
 
 - Goal 0：已审计 Protocol、Host elevation、Linux one-shot Helper、Windows LocalSystem pipe、HostGlobal ledger、审计、应用注册和本地化；本文件冻结支持矩阵、固定资源、超时与保留期，并记录了威胁处理。
