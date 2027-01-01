@@ -91,6 +91,9 @@ internal static class DockerWatchHost
             finally { _gate.Release(); }
         }
 
+        internal Task WithGenerationAsync(object? generation, Func<CancellationToken, Task> action, CancellationToken ct) =>
+            WithOwnershipAsync((stamp, token) => stamp == generation ? action(token) : Task.CompletedTask, ct);
+
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             if (!options.Enabled) return;
@@ -108,7 +111,7 @@ internal static class DockerWatchHost
                 // Core atomically rewrites state on startup even at the same revision.
                 // A fresh scope resets debounce and API caches at every handoff.
                 Task CommitAsync(Func<CancellationToken, Task> commit, CancellationToken ct) =>
-                    WithOwnershipAsync((stamp, token) => stamp == generation ? commit(token) : Task.CompletedTask, ct);
+                    WithGenerationAsync(generation, commit, ct);
 
                 async Task SampleAsync(object stamp, CancellationToken token)
                 {

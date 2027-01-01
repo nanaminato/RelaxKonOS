@@ -188,6 +188,18 @@ internal static class DockerInventoryWireChecks
                     container.Id, container.Names, container.State, container.ImageID, container.Image, container.Status,
                     container.Labels, container.Mounts, Ports = (object?)null, HostConfig = new { NetworkMode = mode }
                 } }),
+                "/v1.47/containers/json?all=1" when mode is "duplicate-port" or "invalid-address" => JsonSerializer.Serialize(new[] { new
+                {
+                    container.Id, container.Names, container.State, container.ImageID, container.Image, container.Status,
+                    container.Labels, container.Mounts,
+                    Ports = mode == "duplicate-port" ? new[] { container.Ports[0], container.Ports[0] } :
+                        new[] { new { Type = "tcp", PrivatePort = 80, PublicPort = 8080, IP = "private-invalid-host" } }
+                } }),
+                "/v1.47/networks" when mode is "empty-driver" or "empty-scope" => JsonSerializer.Serialize(new[] { new
+                {
+                    Id = new string('b', 64), Name = "test", Driver = mode == "empty-driver" ? " " : "bridge",
+                    Scope = mode == "empty-scope" ? "" : "local"
+                } }),
                 "/v1.47/containers/json?all=1" when mode == "duplicates" => JsonSerializer.Serialize(new[] { container, container }),
                 "/v1.47/info" => mode == "duplicate" ? """{"ID":"hidden","ID":"engine-a"}""" : """{"ID":"engine-a"}""",
                 "/v1.47/containers/json?all=1" => JsonSerializer.Serialize(new[] { container }),
@@ -239,7 +251,14 @@ internal static class DockerInventoryWireChecks
             (await Read("bridge")).Summary.Outcome == ObservationOutcome.Partial,
             "Only an explicitly disabled network can explain null port bindings");
         Console.WriteLine("PASS Docker null ports accepted for network none and refused for bridge.");
-        foreach (var scenario in new[] { "ok", "restart", "warnings", "duplicates", "disconnect" })
+        string[] malformed = ["duplicate-port", "invalid-address", "empty-driver", "empty-scope"];
+        foreach (var scenario in malformed)
+        {
+            var incomplete = await Read(scenario);
+            TestAssert.Assert(incomplete.Summary.Outcome == ObservationOutcome.Partial && incomplete.Items.Count == 3 &&
+                !JsonSerializer.Serialize(incomplete).Contains("private-invalid-host"), "Invalid Engine facts survived " + scenario);
+        }
+        foreach (var scenario in malformed.Concat(["ok", "restart", "warnings", "duplicates", "disconnect"]))
         {
             mode = scenario;
             var priorConnections = connections;
@@ -403,11 +422,12 @@ internal static class DockerInventoryWireChecks
         }
         Console.WriteLine("PASS Docker handoff stopped all five follow-up requests at their individual boundaries.");
         TestAssert.Assert(await Probe("restart") == null, "Changed identity established a healthy baseline.");
-        foreach (var scenario in new[] { "warnings", "duplicates", "redirect", "disconnect", "duplicate" })
+        foreach (var scenario in malformed.Concat(["warnings", "duplicates", "redirect", "disconnect", "duplicate"]))
         {
             try { await Probe(scenario); throw new Exception("Unverified inventory accepted: " + scenario); }
             catch (Exception error) when (error is DockerReadException or IOException or JsonException) { }
         }
+        Console.WriteLine("PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.");
         Console.WriteLine("PASS Docker background read requires four complete lists and matching engine identity.");
     }
 }

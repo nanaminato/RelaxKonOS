@@ -115,14 +115,14 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     internal Task DrainAsync() => Task.WhenAll([Info.Pending, Inventory.Pending, Ping.Pending,
         Version.Pending, NetworkInspect.Pending, .. Resources.Select(item => item.Probe.Pending)]);
 
-    // Confirm and record only under the same host generation that started the read.
+    // Check the host generation before dispatch and before committing the result.
     internal delegate Task OwnershipGuard(Func<CancellationToken, Task> commit, CancellationToken ct);
 
     internal void ScheduleLocalProbes(DockerServiceSample? sample, CancellationToken ct, OwnershipGuard? guard = null)
     {
         if (!options.HasDockerProbes || ct.IsCancellationRequested || sample is not { State: DockerServiceState.Running }
             || DockerProcessStamp.RunningService()?.TrackObservation(requireService: true) is not { } current) return;
-        ScheduleReads((probe, read) => _ = ScheduleProbe(probe, sample, current, read, SampleAsync, ct, guard), guard);
+        ScheduleReads((probe, read) => _ = ScheduleProbe(probe, sample, current, read, SampleAsync, ct, guard), current, guard);
     }
 
     // SCM exposes no systemd activation history. Record only observed edges.
@@ -148,12 +148,12 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             await ObserveWindowsAsync(id, sample, ReadWindows, budget);
         budget.ThrowIfCancellationRequested();
         if (sample?.Running is not { } service) return;
+        bool Current() => DockerProcessStamp.RunningService() == service;
         ScheduleReads((probe, read) =>
         {
             if (probe.Enabled && probe.Pending.IsCompleted && !ct.IsCancellationRequested)
-                probe.Pending = ProbeAsync(probe, read, _ => Task.FromResult(DockerProcessStamp.RunningService() == service),
-                    () => DockerProcessStamp.RunningService() == service, ct, guard);
-        }, guard);
+                probe.Pending = ProbeAsync(probe, read, _ => Task.FromResult(Current()), Current, ct, guard);
+        }, Current, guard);
     }
 
     internal async Task ObserveWindowsAsync(Guid id, WindowsSample? sample, Func<WindowsSample?> confirm, CancellationToken ct)
@@ -181,7 +181,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             });
     }
 
-    private void ScheduleReads(Action<Probe, Func<CancellationToken, Task<bool?>>> schedule, OwnershipGuard? guard)
+    private void ScheduleReads(Action<Probe, Func<CancellationToken, Task<bool?>>> schedule, Func<bool> current, OwnershipGuard? guard)
     {
         schedule(Info, LocalDockerInventoryReader.ProbeLocalInfoAsync);
         schedule(Ping, LocalDockerInventoryReader.ProbeLocalPingAsync);
@@ -189,19 +189,21 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         schedule(NetworkInspect, LocalDockerInventoryReader.ProbeLocalNetworkInspectAsync);
         foreach (var (probe, target) in Resources)
             schedule(probe, token => LocalDockerInventoryReader.ProbeResourceAsync(target, token));
-        schedule(Inventory, token => LocalDockerInventoryReader.ProbeLocalInventoryAsync(token, StillOwnerAsync));
+        schedule(Inventory, token => LocalDockerInventoryReader.ProbeLocalInventoryAsync(token,
+            next => CanReadAsync(current, guard, next)));
+    }
 
-        async Task<bool> StillOwnerAsync(CancellationToken token)
+    private static async Task<bool> CanReadAsync(Func<bool> current, OwnershipGuard? guard, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return false;
+        if (guard == null) return current() && !ct.IsCancellationRequested;
+        var allowed = false;
+        await guard(budget =>
         {
-            if (guard == null) return true;
-            var current = false;
-            await guard(budget =>
-            {
-                current = !budget.IsCancellationRequested;
-                return Task.CompletedTask;
-            }, token);
-            return current && !token.IsCancellationRequested;
-        }
+            allowed = !budget.IsCancellationRequested && current() && !budget.IsCancellationRequested;
+            return Task.CompletedTask;
+        }, ct);
+        return allowed && !ct.IsCancellationRequested;
     }
 
     internal Task ScheduleProbe(Probe probe, DockerServiceSample? sample, Func<bool> current, Func<CancellationToken, Task<bool?>> read,
@@ -213,7 +215,7 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         return probe.Pending;
     }
 
-    private async Task ProbeAsync(Probe probe,
+    internal async Task ProbeAsync(Probe probe,
         Func<CancellationToken, Task<bool?>> read,
         Func<CancellationToken, Task<bool>> confirm, Func<bool> current, CancellationToken ct, OwnershipGuard? guard)
     {
@@ -227,6 +229,9 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
             using var lease = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             var files = new PinnedDirectoryReader([data]);
             files.VerifySharedFile(path, lease.SafeFileHandle, files.IdentifySharedFile(path));
+            // Acquiring and verifying the per-source lease can outlive the service sample.
+            // Release the short ownership guard before awaiting the Engine.
+            if (!await CanReadAsync(current, guard, ct)) return;
             var source = probe.Observation;
             var attempt = source.Begin();
             if (await read(ct) is not bool healthy || ct.IsCancellationRequested) return;

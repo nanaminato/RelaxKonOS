@@ -144,12 +144,13 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
     {
         EngineResourceKind.Container => FullId(row.Id) && ImageId(row.ImageId)
             && !string.IsNullOrWhiteSpace(row.State) && row.Mounts != null &&
-            row.Ports != null && row.Ports.All(p => p.Protocol is "tcp" or "udp" or "sctp" &&
-                p.Target is > 0 and <= 65535 && (p.Published == null || p.Published is > 0 and <= 65535)) &&
+            row.Ports != null && row.Ports.Distinct().Count() == row.Ports.Count && row.Ports.All(p => p.Protocol is "tcp" or "udp" or "sctp" &&
+                p.Target is > 0 and <= 65535 && (p.Published == null ? p.Address.Length == 0 :
+                    p.Published is > 0 and <= 65535 && System.Net.IPAddress.TryParse(p.Address, out _))) &&
             row.Mounts.All(m => m.Type is "volume" or "bind" or "tmpfs" &&
                 (m.Type == "tmpfs" || !string.IsNullOrWhiteSpace(m.Source)) && !string.IsNullOrWhiteSpace(m.Destination)) &&
             row.Mounts.DistinctBy(m => m.Destination).Count() == row.Mounts.Count,
-        EngineResourceKind.Network => FullId(row.Id),
+        EngineResourceKind.Network => FullId(row.Id) && !string.IsNullOrWhiteSpace(row.Driver) && !string.IsNullOrWhiteSpace(row.Scope),
         EngineResourceKind.Image => ImageId(row.Id),
         EngineResourceKind.Volume => !string.IsNullOrWhiteSpace(row.Driver) && !string.IsNullOrWhiteSpace(row.Scope)
             && System.Text.RegularExpressions.Regex.IsMatch(row.Created, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$")

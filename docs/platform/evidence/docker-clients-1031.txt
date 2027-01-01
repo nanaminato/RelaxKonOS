@@ -1,0 +1,86 @@
+1031 · 2027-01-01 +08:00 · Windows · 3924062cb 加工作区修改
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v:q
+& Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.exe --docker-inventory-only
+构建和执行均 exit 0。下列输出来自本机测试程序，使用模拟 HTTP/资源能力。
+PASS Desktop Compose batch dialog reveals codes in order and clears both on hide.
+PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.
+PASS Docker native inventory wide and compact layouts.
+PASS Docker Compose receipt lookup, invalid IDs, unresolved operation and late reply.
+PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.
+PASS Docker native inventory partial, missing source, empty, denied, late and retired states.
+PASS Desktop Compose uninstall SDK permissions, protected POST bodies and no-store checks.
+PASS Desktop Docker catalog uses one authorized read and discards late rows after revocation.
+PASS desktop Docker SDK propagates 401 and 403 for catalog and detail reads.
+Docker inventory SDK permission checks and connection binding passed.
+PASS build upload consent, target, RUN warning, cancellation and original receipt.
+PASS archive selection, upload consent, redacted review, revocation and receipt recovery
+Docker engine confirmation, cancellation, exclusion and status verification passed.
+PASS Docker resolution rejection, revocation and single original receipt lookup.
+Docker container actions, exact targets, cancellation and refresh invalidation passed.
+PASS Desktop Compose source discard, edited target invalidation and independent confirmation.
+PASS Desktop Compose small clock offset, local five-minute display cap and excessive lifetime refusal.
+PASS Desktop Compose uninstall target edits, project binding, expiry, close and ambiguous issue/revoke.
+PASS Desktop Compose ordered batch, cancel before issue, lost second grant and independent revocations.
+Compose project review, cancellation, refresh invalidation and independent restarts passed.
+PASS desktop Docker denial clears rows and selection, transient failures keep disabled rows.
+Docker submission, deletion target, selection and refresh checks passed.
+
+工作目录 Client/RelaxKonOS.Client.Android，Gradle 9.7.1
+gradle --offline --console=plain :app:testDebugUnitTest --tests '*Docker*'
+gradle --offline --console=plain -PrelaxkonIsolatedReview=true :app:assembleDebug :app:assembleDebugAndroidTest
+两次 Gradle 均 exit 0。最初失败的评审用例改用当前清单，同内容刷新用例在修复状态相等策略后复测通过。
+DockerControlHttpTest tests=1 failures=0 errors=0 skipped=0
+DockerControlWireTest tests=4 failures=0 errors=0 skipped=0
+DockerImageArchiveTest tests=4 failures=0 errors=0 skipped=0
+DockerInventoryTest tests=5 failures=0 errors=0 skipped=0
+DockerRequestLookupHttpTest tests=1 failures=0 errors=0 skipped=0
+DockerResourceHttpTest tests=3 failures=0 errors=0 skipped=0
+DockerResourceWireTest tests=3 failures=0 errors=0 skipped=0
+DockerWireTest tests=4 failures=0 errors=0 skipped=0
+DockerComposeRecoveryTest tests=11 failures=0 errors=0 skipped=0
+DockerControlRepositoryTest tests=18 failures=0 errors=0 skipped=0
+DockerResourceRepositoryTest tests=23 failures=0 errors=0 skipped=0
+DockerControlViewModelTest tests=31 failures=0 errors=0 skipped=0
+DockerInstallationLookupTest tests=2 failures=0 errors=0 skipped=0
+DockerLabelsTest tests=5 failures=0 errors=0 skipped=0
+DockerResourceDraftTest tests=1 failures=0 errors=0 skipped=0
+DockerResourceViewModelTest tests=21 failures=0 errors=0 skipped=0
+DockerViewModelTest tests=26 failures=0 errors=0 skipped=0
+
+ADB 启动前未连接实体设备。专用 AVD docker1031，API 37，x86_64，隔离网关。
+adb -s emulator-5580 install -r app/build/outputs/apk/debug/app-debug.apk
+adb -s emulator-5580 install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+& ./tools/Run-Instrumentation.ps1 -Device emulator-5580 -Classes app.relaxkonos.mobile.ui.manage.docker.DockerResourceCancellationFlowTest -ExpectedTests 18 -IsolatedReview
+INSTRUMENTATION_STATUS: test=cancelledRefreshRemovesActionsUntilExplicitRecovery
+INSTRUMENTATION_STATUS: test=resumedEditorRejectsOldCallbacksBeforeRedrawAndPreservesCurrentSubmission
+INSTRUMENTATION_STATUS: test=oldDiscardCannotClearNewDecisionOrDraft
+INSTRUMENTATION_STATUS: test=resourceCreationClosesSubmittedDraftAndUsesOneVerification
+INSTRUMENTATION_STATUS: test=oldDiscardCancelCannotWithdrawReopenedDecision
+INSTRUMENTATION_STATUS: test=hiddenAndPausedResourceDetailsRemaskSensitiveLabels
+INSTRUMENTATION_STATUS: test=hiddenResourcePageWithdrawsConfirmationAndPreservesVolumeDraft
+INSTRUMENTATION_STATUS: test=oldReviewCannotConfirmEditedSnapshot
+INSTRUMENTATION_STATUS: test=renameReviewShowsBothNamesAndExactIdBeforeSubmitting
+INSTRUMENTATION_STATUS: test=pausedResourceConfirmationRequiresNewReviewAndKeepsDraft
+INSTRUMENTATION_STATUS: test=oldCloseCannotDismissReopenedVolumeReview
+INSTRUMENTATION_STATUS: test=cancelledCreationKeepsMarkerAndRefreshDoesNotReplay
+INSTRUMENTATION_STATUS: test=hiddenReadFailureDoesNotCoverOtherResourcePageAndStillRequiresRefresh
+INSTRUMENTATION_STATUS: test=backgroundStatsTimerStopsWithoutComposeFramesAndResumes
+INSTRUMENTATION_STATUS: test=repeatedImmediateReadFailureReopensResourceFeedback
+INSTRUMENTATION_STATUS: test=discardedDraftReviewCannotCreateConfirmationForNewEditor
+INSTRUMENTATION_STATUS: test=resourceReceiptSurvivesVerificationFailureAndRefreshCannotReplayCreation
+INSTRUMENTATION_STATUS: test=discardedFieldCallbackCannotOverwriteNewDraft
+Time: 78.918
+OK (18 tests)
+INSTRUMENTATION_CODE: -1
+已关闭临时模拟器。未验实体手机与已安装服务。
+SHA256
+dd6b226cae8a4af391c9788864b0c7533469debbc147cab01b365b83ead4e4b6  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+ae55644382514b2e6b983c0e04c67b284ad285b7225b1e95561e29115de8b422  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.App.Docker.dll
+3bb1e19af60233cb0f94ac7c3d19b5ada17c66f970b60295ed5a9adc69c0de06  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+6489a382a25490936ebb751afe9544a73c5674971e4820bc63358dc3728d4a38  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+55330968abe7c10ec1f748bdab81edb8ebb16ef08bc540a3d5b57638787543d3  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+f76796fa9efe5140ea973db99c0dffd8dcbec9c10af17e60864921d187a227d1  artifacts/docker-1031-desktop.log
+8a48c641193f4e4711e19c8861fd0d3731cdb61922c161730e32cf36edd99fc0  artifacts/docker-1031-build.log
+3560e8e29bfec1607eeeee916d2c93ec08c0d1db4fa20888680c6fce10764cfc  artifacts/docker-1031-android.log
+63cd78139f82fd56f237c1e2c1a5ff80ad89568f4702839614985501d928ea50  artifacts/docker-1031-apk.log
+b16058f8aacce54303b1115f21b52cf39a0f1c4a0b4ccec3b6ef4cd2eef3998a  artifacts/docker-1031-ui.log

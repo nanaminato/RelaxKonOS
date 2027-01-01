@@ -6,6 +6,47 @@ using static RelaxKonOS.Protocol.Docker.EngineResourceKind;
 
 internal static class DockerObservationChecks
 {
+    internal static async Task CheckBindingsAsync(string container, int published)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        var scope = new ObservationScope(Environment.MachineName, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), "docker", ObservationPolicy.Docker, null);
+        var engine = new DockerCliEngineService(new(), new DisabledDockerProxyResolver(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerCliEngineService>.Instance);
+        var grant = await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, null, ct)
+            ?? throw new Exception("Missing local Engine grant.");
+        using var reader = LocalDockerInventoryReader.Open(grant.Endpoint);
+        IReadOnlyList<EngineFact>? evidence = null;
+        var snapshot = await new DockerEngineObservation(reader, TimeProvider.System)
+            .ObserveAsync(grant, ct, rows => evidence = rows);
+        TestAssert.Assert(snapshot.Resources.Summary.Outcome == ObservationOutcome.Complete &&
+            evidence!.Single(r => r.Kind == Container && r.Id == container).Ports is
+                [{ Protocol: "tcp", Target: 5432, Address: "127.0.0.1", Published: var host }] && host == published,
+            "Missing native binding or incomplete inventory.");
+        var catalog = await LocalDockerInventoryReader.CatalogAsync(grant, null, ct);
+        TestAssert.Assert(catalog != null && catalog.Containers.Single(c => c.Id == container).State == "running" &&
+            catalog.Networks.Any(n => n.Name == "bridge" && n.Driver == "bridge" && n.Scope == "local"),
+            "Catalog missing the live container or bridge.");
+        using var probe = LocalDockerInventoryReader.Open(grant.Endpoint);
+        TestAssert.Assert(await probe.CheckInventoryAsync(ct) == true &&
+            grant == await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, null, ct),
+            "Unattended inventory or final Engine check failed.");
+        Console.WriteLine("PASS native Engine grant, exact loopback port, bridge driver and scope, catalog and background inventory.");
+        var root = Directory.CreateTempSubdirectory("docker-stats-handoff-");
+        try
+        {
+            var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions
+                { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) });
+            await TunnelAlertChecks.DockerStandbyAsync(root.FullName, sanitizer, container, grant.Endpoint);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            root.Delete(recursive: true);
+        }
+    }
+
     internal static async Task LiveAsync(string executable, string sha256)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -66,7 +107,7 @@ internal static class DockerObservationChecks
         var stopped = new EngineFact(Container, "api", new string('b', 64), "exited",
             Mounts: [new("bind", "/private-token", "/app", false), new("volume", "data", "/data", true)],
             Ports: [], Compose: new("team", "/private-root", "/private-files", "api"), ImageId: image);
-        reader.Rows = [stopped, volume, new(Image, "repo:tag", image, ""), new(Network, "internal", new string('c', 64), "")];
+        reader.Rows = [stopped, volume, new(Image, "repo:tag", image, ""), new(Network, "internal", new string('c', 64), "", "bridge", "local")];
         var full = await Read();
         var wire = JsonSerializer.Serialize(full);
         var copy = JsonSerializer.Deserialize<Observation<ObservedResource<DockerResourceItem>>>(wire)!;

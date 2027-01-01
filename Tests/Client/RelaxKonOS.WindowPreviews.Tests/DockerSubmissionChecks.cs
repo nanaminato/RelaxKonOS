@@ -277,6 +277,15 @@ internal static class DockerSubmissionChecks
         actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.ImageApplies == 0, "An alternate tag inherited an approval.");
         actions.SelectedImage = stub.Images[1];
+        actions.RequestDeletionConfirmationAsync = _ =>
+        {
+            actions.SelectedImage = stub.Images[0];
+            actions.SelectedImage = stub.Images[1];
+            return Task.FromResult(true);
+        };
+        actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ImageApplies == 0, "Returning to the original tag must require a fresh review.");
+        actions.SelectedImage = stub.Images[1];
         actions.RequestDeletionConfirmationAsync = _ => Task.FromResult(true);
         actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(stub.ImageApplies == 1 && stub.ImageLookups == 1, "A timeout must query the original image operation once.");
@@ -316,14 +325,29 @@ internal static class DockerSubmissionChecks
             "A successful refresh re-enables actions.");
         var logs = actions.LoadContainerLogsCommand.ExecuteAsync(null);
         actions.SelectedContainer = new("other", "other", "image", "running", "ok");
+        actions.SelectedContainer = stub.Inventory[0];
         stub.Logs.SetResult(new(["previous"], false));
         logs.GetAwaiter().GetResult();
-        Check(!actions.HasContainerLogs, "Old logs cannot attach to a new selection.");
+        Check(!actions.HasContainerLogs, "Old logs cannot attach after returning to the same container.");
+        actions.SelectedContainer = new("other", "other", "image", "running", "ok");
         var stats = actions.LoadContainerStatsCommand.ExecuteAsync(null);
         actions.SelectedContainer = stub.Inventory[0];
         stub.Stats.SetResult(new("other", "10%", "1", "2", "3"));
         stats.GetAwaiter().GetResult();
         Check(!actions.HasContainerStats, "Old metrics cannot attach to a new selection.");
+        stub.DenyInventory = true;
+        actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(actions.InventoryRefreshFailed && !actions.InventoryLoaded && !actions.ShowEmptyContainers &&
+            actions.Containers.Count + actions.Images.Count + actions.Networks.Count + actions.Volumes.Count +
+            actions.Stacks.Count + actions.AvailableNetworks.Count == 0 && actions.SelectedContainer == null &&
+            actions.SelectedImage == null && actions.SelectedVolume == null && actions.SelectedNetwork == null &&
+            actions.SelectedStack == null && !actions.StartEngineCommand.CanExecute(null),
+            "Authorization denial must retire displayed resources and controls, not present an empty success.");
+        stub.DenyInventory = false;
+        actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(actions.InventoryLoaded && actions.Containers.Count == 1 && actions.SelectedContainer == null,
+            "Fresh authorized inventory restored an old selection.");
+        Console.WriteLine("PASS desktop Docker denial clears rows and selection, transient failures keep disabled rows.");
         stub.Images = [stub.Images[0]];
         stub.Networks = [];
         stub.Volumes = [];
@@ -744,6 +768,7 @@ public class DockerSubmissionStub : DispatchProxy
     public Func<string, Task<IReadOnlyList<DockerStackOperationDto>>> History =
         _ => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);
     public bool FailInventory;
+    public bool DenyInventory;
     public bool EngineAvailable = true;
     public Action? AfterEngineAction;
     private DockerStatusDto Status() => new(EngineAvailable, EngineAvailable ? "" : "docker.unavailable", "test", "test", "test");
@@ -955,7 +980,8 @@ public class DockerSubmissionStub : DispatchProxy
             return Task.FromResult<DockerVolumeDetailsDto?>(null);
         }
         if (method.Name == "GetCatalogAsync")
-            return FailInventory ? Task.FromException<DockerResourceCatalog>(new IOException("offline")) :
+            return DenyInventory ? Task.FromException<DockerResourceCatalog>(new UnauthorizedAccessException()) :
+                FailInventory ? Task.FromException<DockerResourceCatalog>(new IOException("offline")) :
                 Task.FromResult(new DockerResourceCatalog(Inventory, Images, Networks, Volumes));
         if (method.Name == "GetContainerAsync")
         {

@@ -1,0 +1,41 @@
+1030 · 2027-01-01 +08:00 · 3924062cb 加工作区修改 · Windows 本机
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+最终构建 17 warnings，0 errors。以下三组分别 exit 0。
+$runner='Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+& $runner --observations-only
+PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.
+PASS Engine HTTP review while building, 409 before dispatch, one host call after drain, replay during build
+PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+& $runner --docker-observation-only
+PASS Docker null ports accepted for network none and refused for bridge.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.
+PASS Docker background read requires four complete lists and matching engine identity.
+& $runner --docker-resources-only
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+HTTP 回环使用测试身份、真实权限策略与 SQLite、模拟 Engine 控制器。首次与末次引擎授权分别推进用户安全版本。
+清单、目录均返回 403 空体。受理后的第四次引擎授权期间撤权，原调用 403，无派发，更新测试身份后重放取得 refused。
+docker-observation 在最后一次调整资源不存在与冲突响应前运行。该调整后重跑 observations 和 docker-resources。
+本机 Docker Desktop Linux Engine，固定 desktop-linux 命名管道，无镜像下载。两脚本分别 exit 0。
+端口测试仅运行 sleep，127.0.0.1 随机宿主端口映射到 5432/tcp，核对原生读取与 docker port 的一致性。
+数据库测试使用 network none，未发布数据库端口。仅输出一次性名称、版本和断言。
+& ./Tests/Deployment/WindowsDockerBindings.ps1
+PASS native Engine grant, exact loopback port, bridge driver and scope, catalog and background inventory.
+PASS no remaining fixture rk-port-8f8d41d2b2e44aa88347bff5f3697e8f
+& ./Tests/Deployment/WindowsDatabaseContainers.ps1
+PASS rk-pg-699c9dfc5ddb4044a6fb7c3c986f6695 postgres:18-bookworm SQL version 18.6 (Debian 18.6-1.pgdg12+2)
+PASS rk-my-699c9dfc5ddb4044a6fb7c3c986f6695 mysql:8.4 SQL version 8.4.13
+PASS PostgreSql live Docker Desktop candidate rk-pg-699c9dfc5ddb4044a6fb7c3c986f6695, running, no credentials, connection, catalog or maintenance rights.
+PASS MySql live Docker Desktop candidate rk-my-699c9dfc5ddb4044a6fb7c3c986f6695, running, no credentials, connection, catalog or maintenance rights.
+PASS no remaining fixtures 699c9dfc5ddb4044a6fb7c3c986f6695
+
+SHA-256 (最终构建及实测脚本)
+02205174fbc67dac01a86daf3de21fdb55e3a165930fe5554213ef3b95445140  Tests/Deployment/WindowsDockerBindings.ps1
+3d97a3fb1ec22570910dfd5442d1a4abb89cb140fd804da93c70f9783ab46c00  Tests/Deployment/WindowsDatabaseContainers.ps1
+8b7d6a6cf0d35248ce9298116295349bfa5519ecbcb3e129fef87f87bcb41718  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+67fdc82023fc2e531d8dc749fbd1603307d5d44fee3fc5e67b5348c9b5efaaba  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll

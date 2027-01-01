@@ -366,6 +366,13 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public Task<DockerStackOperationDto?> GetStackOperationByRequestAsync(string requestKey, CancellationToken cancellationToken = default) =>
         TrySendAsync<DockerStackOperationDto>(DockerApiRoutes.StackOperationByRequest, cancellationToken, requestKey);
 
+    private static void RequireReadAccess(HttpResponseMessage response)
+    {
+        if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            throw new UnauthorizedAccessException(LocalizedText.Get(response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                ? "docker.error.read_permission" : "docker.error.not_signed_in"));
+    }
+
     private static string FullId(string id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitLower)
         ? id : throw new ArgumentException("A full Docker resource ID is required.", nameof(id));
 
@@ -378,6 +385,7 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
         using var response = await http.SendAsync(request, cancellationToken);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        RequireReadAccess(response);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken);
     }
@@ -397,6 +405,7 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         if (idempotencyKey is not null) request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
         if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken);
+        if (method == HttpMethod.Get) RequireReadAccess(response);
         if (!response.IsSuccessStatusCode)
             throw new DockerStackRequestException(await ReadProblemCodeAsync(response, "docker.operation_failed", cancellationToken));
         return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)

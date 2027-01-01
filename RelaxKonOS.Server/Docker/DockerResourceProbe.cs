@@ -21,8 +21,7 @@ internal sealed class DockerResourceProbe
     internal static DockerResourceProbe? ContainerInspect(string? id) =>
         !HasFullId(id, "container") ? null : new($"containers/{id}/json", row =>
             Matches(row, "Id", id!) && row.TryGetProperty("State", out var state) &&
-            state.ValueKind == JsonValueKind.Object && state.TryGetProperty("Status", out var status) &&
-            status.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(status.GetString()));
+            state.ValueKind == JsonValueKind.Object && HasText(state, "Status"));
 
     internal static DockerResourceProbe? ContainerStats(string? id) =>
         !HasFullId(id, "container") ? null : new($"containers/{id}/stats?stream=false&one-shot=true", row =>

@@ -35,6 +35,36 @@ class DockerResourceViewModelTest {
         gateway.onDockerStatus = { ApiResult.Success(facts.status) }
         gateway.onDockerCatalog = { ApiResult.Success(DockerResourceCatalog(emptyList(), emptyList(), emptyList(), emptyList())) }
     }
+    @Test fun oldCatalogCannotOpenReviewAfterIdenticalRefresh() = runTest {
+        login(); runCurrent(); model.refresh(); advanceUntilIdle()
+        val owner = requireNotNull(model.state.owner)
+        val old = requireNotNull(model.state.facts)
+        model.refresh(); advanceUntilIdle()
+        assertEquals(old, model.state.facts)
+        model.requestChange(owner, old, null, change); advanceUntilIdle()
+        assertNull(model.confirmation)
+        model.requestChange(owner, requireNotNull(model.state.facts), null, change); advanceUntilIdle()
+        assertNotNull(model.confirmation)
+    }
+
+    @Test fun refusedStatsRetireCatalogDetailsAndReview() = runTest {
+        login(); runCurrent()
+        val id = "a".repeat(64)
+        gateway.onDockerContainerDetails = { ApiResult.Success(DockerContainerDetails(id, "review", "image", "", "running", "running", "", "", "",
+            emptyList(), emptyList(), emptyList(), emptyList(), emptyMap())) }
+        for (status in listOf(401, 403)) {
+            gateway.onDockerContainerStats = { ApiResult.Success(DockerContainerStats(id, "0", "0", "0", "0")) }
+            model.refresh(); advanceUntilIdle()
+            model.select(DockerResourceKind.Containers, id); advanceUntilIdle()
+            assertNotNull(model.state.stats)
+            val old = model.state
+            gateway.onDockerContainerStats = { ApiResult.Problem(status, "docker.denied", null) }
+            model.pollStats(); advanceUntilIdle()
+            assertNull(model.state.facts); assertNull(model.state.target); assertNull(model.state.stats)
+            assertFalse(model.state.busy); assertFalse(model.archiveCurrent(old))
+        }
+    }
+
     @Test fun onlyVisibleSessionBoundResolutionCanReleaseMarker() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         val owner = requireNotNull(model.state.owner)
@@ -131,7 +161,7 @@ class DockerResourceViewModelTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var sends = 0
         gateway.onDockerResourceChange = { sends++; throw CancellationException("private write") }
-        model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), null, change)
         runCurrent()
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
         assertNull(model.state.facts); assertEquals(1, model.state.pending.size)
@@ -153,7 +183,7 @@ class DockerResourceViewModelTest {
     }
     private suspend fun TestScope.review(): ResourceConfirmation {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
-        model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), null, change)
         runCurrent()
         return requireNotNull(model.confirmation)
     }
@@ -167,7 +197,7 @@ class DockerResourceViewModelTest {
         val old = review()
         val close = { model.dismissConfirmation(old) }
         close()
-        model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), null, change)
         runCurrent()
         val fresh = requireNotNull(model.confirmation)
         close(); assertSame(fresh, model.confirmation)
@@ -179,7 +209,7 @@ class DockerResourceViewModelTest {
         val old = review()
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         val owner = requireNotNull(model.state.owner)
-        model.requestChange(owner, facts, null, change)
+        model.requestChange(owner, requireNotNull(model.state.facts), null, change)
         runCurrent()
         val fresh = requireNotNull(model.confirmation)
         model.withdrawReview(old.owner); assertSame(fresh, model.confirmation)
@@ -189,7 +219,7 @@ class DockerResourceViewModelTest {
         val old = review(); var sends = 0
         gateway.onDockerResourceChange = { sends++; ApiResult.Transport(null) }
         model.refresh(); advanceUntilIdle(); assertNull(model.confirmation)
-        model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), null, change)
         runCurrent()
         val fresh = requireNotNull(model.confirmation)
         model.change(old); advanceUntilIdle(); assertEquals(0, sends)
@@ -198,7 +228,7 @@ class DockerResourceViewModelTest {
     @Test fun `stopped review cannot execute and fresh confirmation is consumed once`() = runTest {
         val old = review(); model.stop(); model.change(old); advanceUntilIdle()
         model.refresh(); advanceUntilIdle()
-        model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), null, change)
         runCurrent()
         val fresh = requireNotNull(model.confirmation); var sends = 0
         gateway.onDockerResourceChange = { sends++; ApiResult.Transport(null) }
@@ -223,13 +253,13 @@ class DockerResourceViewModelTest {
         model.dismissConfirmation(review())
         val owner = requireNotNull(model.state.owner)
         val proposal = DockerResourceChange(DockerResourceAction.CreateNetwork, value = "demo", driver = "bridge")
-        model.requestChange(owner, facts, null, proposal)
+        model.requestChange(owner, requireNotNull(model.state.facts), null, proposal)
         advanceUntilIdle()
         val old = requireNotNull(model.confirmation)
         val proof = old.change.review as DockerNetworkCreationReview
         assertFalse(proof.matches(proposal.copy(driver = "overlay")))
         model.dismissConfirmation(old)
-        model.requestChange(owner, facts, null, proposal)
+        model.requestChange(owner, requireNotNull(model.state.facts), null, proposal)
         advanceUntilIdle()
         val current = requireNotNull(model.confirmation)
         assertNotEquals(proof.operationId, current.change.review?.operationId)
@@ -247,11 +277,11 @@ class DockerResourceViewModelTest {
             emptyList(), emptyList(), emptyList(), emptyList(), emptyMap())) }
         gateway.onDockerContainerStats = { target -> ApiResult.Success(DockerContainerStats(target, "0", "0", "0", "0")) }
         model.select(DockerResourceKind.Containers, id); advanceUntilIdle()
-        model.requestChange(requireNotNull(model.state.owner), facts, model.state.target,
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), model.state.target,
             DockerResourceChange(DockerResourceAction.Stop, target = id))
         advanceUntilIdle()
         val old = requireNotNull(model.confirmation)
-        model.requestChange(requireNotNull(model.state.owner), facts, model.state.target,
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), model.state.target,
             DockerResourceChange(DockerResourceAction.DeleteContainer, target = id))
         val unapproved = requireNotNull(model.confirmation)
         assertNull(unapproved.change.review)
@@ -263,7 +293,7 @@ class DockerResourceViewModelTest {
         assertTrue((deleteReview.change.review as DockerContainerReview).force)
         model.updateForce(deleteReview, false)
         assertNull(requireNotNull(model.confirmation).change.review)
-        model.requestChange(requireNotNull(model.state.owner), facts, model.state.target, old.change.copy(review = null))
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), model.state.target, old.change.copy(review = null))
         advanceUntilIdle()
         model.updateForce(requireNotNull(model.confirmation), true)
         advanceUntilIdle()
@@ -321,7 +351,7 @@ class DockerResourceViewModelTest {
     }
     private val successfulReceipt = DockerOperation(true, "", listOf("created"), false)
     private fun TestScope.submitVolume() {
-        model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        model.requestChange(requireNotNull(model.state.owner), requireNotNull(model.state.facts), null, change)
         runCurrent()
         model.change(requireNotNull(model.confirmation))
     }

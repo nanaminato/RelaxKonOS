@@ -66,7 +66,14 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         }
 
         // No retry on grant failure or an ambiguous transport outcome.
-        var result = await action();
+        T result;
+        try { result = await action(); }
+        catch when (required is [CoreAppPermissions.ServerDockerRead])
+        {
+            // A failed refresh must not retain stale rows if access expired during I/O.
+            CheckAccess();
+            throw;
+        }
         CheckAccess();
         return result;
     }

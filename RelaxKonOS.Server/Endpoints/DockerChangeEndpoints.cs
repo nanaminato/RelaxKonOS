@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Docker;
@@ -78,9 +77,8 @@ internal static class DockerChangeEndpoints
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
             var scope = await scopes.CreateAsync(context.User, ObservationPolicy.Docker, ct);
             if (scope == null) return Results.Forbid();
-            var grant = await authorize(scope, ct);
-            if (grant == null || grant.Scope != scope) return Results.Forbid();
-            var policies = services.GetRequiredService<IAuthorizationService>();
+            var grant = await DockerInventoryEndpoints.ResolveGrantAsync(context, scopes, scope, authorize, ct);
+            if (grant == null) return Results.Forbid();
             var journal = services.GetRequiredService<DockerChangeJournal<TChange, TSnapshot>>();
             var clock = services.GetRequiredService<TimeProvider>();
             long Now() => clock.GetUtcNow().ToUnixTimeSeconds();
@@ -88,9 +86,7 @@ internal static class DockerChangeEndpoints
                 VolumeSnapshot.Permitted(volume, services.GetRequiredService<IConfiguration>());
             async Task<bool> Current(CancellationToken token) =>
                 DriverAllowed() &&
-                (await policies.AuthorizeAsync(context.User, null, DockerInventoryEndpoints.ManagePolicy)).Succeeded &&
-                await scopes.CreateAsync(context.User, ObservationPolicy.Docker, token) == scope &&
-                await authorize(scope, token) == grant;
+                await DockerInventoryEndpoints.ResolveGrantAsync(context, scopes, scope, authorize, token) == grant && DriverAllowed();
 
             try
             {
@@ -133,9 +129,9 @@ internal static class DockerChangeEndpoints
                 if (change is DockerImageOperationRequest pull)
                     engine.PullTarget = ImagePullSnapshot.Resolve(services, grant, pull);
                 var before = await TSnapshot.InspectAsync(engine, grant, change!, ct);
+                if (!await Current(ct)) return Results.Forbid();
                 if (before == null) return Results.NotFound();
                 if (!before.Matches(change!)) return Conflict();
-                if (!await Current(ct)) return Results.Forbid();
                 if (commit == null)
                 {
                     var proof = DockerChangeProof<TChange>.Issue(grant, change!, before.Revision, Now());

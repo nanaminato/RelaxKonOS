@@ -4,6 +4,12 @@
 
 ## 原生清单与 Compose 评审
 
+桌面端读取清单时，任一并行请求被拒都要撤下已有资源和选择，禁止把拒绝显示为空清单。短暂读取故障保留禁用行，重新读取成功后才允许操作。容器详情、日志、统计、网络和卷详情只接受当前选择对应的回包。镜像、网络和卷删除在评审和确认后都核对选择版本，切回原对象也需重新确认。见[客户端验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-clients-1031)。
+
+原生清单、目录、资源操作、冲突处置、镜像导出与 Compose 评审和应用在引擎授权调用前后复核当前 Docker 观察作用域。写入和管理读取还复核管理策略。来源选择与预览同样检查有效用户文件作用域。若派发前的最终复核发现权限变化，已预留操作以拒绝结案，不能凭同一操作号重新派发。
+
+容器端口绑定不得重复。发布端口须有可解析的 IP 地址，未发布端口不应携带绑定地址。网络驱动和作用域均须非空。不符合要求的来源不能用于完整目录或确认后台恢复。见[本机实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-grants-1030)。
+
 Docker Desktop 在网络禁用时可能返回 `Ports: null`。只在 `HostConfig.NetworkMode` 明确为 `none` 时按无端口处理。端口字段缺失或其他网络模式返回空值时，清单仍不完整。数据库管理器只使用获得 Docker 读取授权后的完整本机清单，按镜像来源提示容器候选。参见[断网实测与负例](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-observation-1024)。
 
 参与协作的任一 Core 进程有 Git 构建或取消清理未退出时，评审后的引擎变更和 Compose 发布在创建回执前返回 HTTP 409 `docker.engine_busy`，项目、应用和模板任务在排队前返回已有的操作冲突，目录安装还会在创建应用定义前检查。更新纯偏好可继续，撤销已应用的引擎代理仍需互斥。读取、评审和重取已有回执不占用写入名额。冲突解除后可用原请求重试，服务端仍会复核授权、时效和现场。

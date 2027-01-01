@@ -229,6 +229,8 @@ Guardian Agent 心跳、Docker 服务、引擎信息、版本、资源清单、�
 
 ### 8.4 Docker
 
+Core 与独立监测共用 11 类 API 探测。拿到每个来源的排他文件锁后、首次读引擎之前，重新检查服务进程身份。独立进程同时核对宿主执行权和启动代次。清单读取的五次后续请求分别复核。等待引擎回包期间只保留来源锁，Core 可以接管。旧代次回包不能确认或恢复告警。见[首次读取与交接验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-standby-1033)。
+
 主动 API 探测以及交互式引擎信息、清单读取在等待写锁后再次核对原生进程。Windows 复查运行中的独立服务、PID 和进程创建时间。Linux 记录 dockerd 的进程启动时钟并拒绝已退出或身份不明的进程，后台采样还要复查服务身份。写事务内只核对本机进程，不再发起 Engine 或 Helper 请求。初始健康基线、告警及解除都受此检查保护。失效样本回滚且不推进本地请求序号，不发布通知。见[写锁与进程退出验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-observation-generation)。
 
 Windows 系统版可单独启用 `DockerServiceProbeEnabled`。只读取 SCM 的 `docker` 独立进程服务，连续两次确认会话 0 的同一 dockerd.exe 进程及创建时间后建立基线。已建立基线后，连续 `DockerStoppedSamples` 次明确停止且 PID 为零才报告停服。服务未安装、拒绝访问、共享进程、过渡状态和进程证据不符都会中断计数。恢复要求再次连续两次确认运行。每个转换在 SQLite 提交前重新核对现场，独立监测与 Core 共享同一安装实例检查点。只报告已观察到的转换，无法补推两次采样之间的停服。服务恢复不会关闭独立的 API 超时事件。

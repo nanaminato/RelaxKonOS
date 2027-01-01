@@ -27,8 +27,9 @@ public sealed partial class DockerManagerViewModel
         var container = SelectedContainer; if (container is null) return;
         await RunQuietReadAsync(text.Get("docker.container.logs"), async () =>
         {
+            var revision = _containerSelectionRevision;
             var logs = await resources.GetContainerLogsAsync(container.Id);
-            if (SelectedContainer?.Id != container.Id) return true;
+            if (revision != _containerSelectionRevision || !ReferenceEquals(SelectedContainer, container)) return true;
             if (logs is null) return false;
             ContainerLogs = string.Join(Environment.NewLine, logs.Lines);
             StatusText = text.Ref("docker.action.succeeded", OperationText("logs"), container.Names);
@@ -40,8 +41,9 @@ public sealed partial class DockerManagerViewModel
         var container = SelectedContainer; if (container is null) return;
         await RunQuietReadAsync(text.Get("docker.container.stats"), async () =>
         {
+            var revision = _containerSelectionRevision;
             var stats = await resources.GetContainerStatsAsync(container.Id);
-            if (SelectedContainer?.Id != container.Id) return true;
+            if (revision != _containerSelectionRevision || !ReferenceEquals(SelectedContainer, container)) return true;
             if (stats is null) return false;
             ContainerStats = text.Format("docker.stats.summary", stats.CpuPercent, stats.MemoryUsage, stats.NetworkIo, stats.BlockIo);
             StatusText = text.Ref("docker.action.succeeded", OperationText("stats"), container.Names);
@@ -116,8 +118,9 @@ public sealed partial class DockerManagerViewModel
         var loaded = false;
         await RunQuietReadAsync(text.Get("docker.resource.details"), async () =>
         {
+            var revision = _containerSelectionRevision;
             var details = await resources.GetContainerAsync(container.Id);
-            if (SelectedContainer?.Id != container.Id) return true;
+            if (revision != _containerSelectionRevision || !ReferenceEquals(SelectedContainer, container)) return true;
             ContainerDetails = details;
             if (details is null) return false;
             ContainerDetailsText = FormatContainerDetails(details);

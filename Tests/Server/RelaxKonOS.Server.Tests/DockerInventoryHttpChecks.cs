@@ -21,7 +21,7 @@ using RelaxKonOS.Server.Identity;
 
 internal static class DockerInventoryHttpChecks
 {
-    internal static async Task RunAsync(ObservationScopeFactory factory, ClaimsPrincipal principal)
+    internal static async Task RunAsync(ObservationScopeFactory factory, ClaimsPrincipal principal, Action revoke, Action refresh)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -70,17 +70,27 @@ internal static class DockerInventoryHttpChecks
         bool selected = false, rotate = false, partial = true;
         var generation = Guid.NewGuid();
         var calls = 0;
-        app.MapDockerInventory((scope, _) => Task.FromResult(selected
-            ? new DockerReadGrant(scope, generation, "local", "engine") : null), async (grant, ct) =>
+        var catalogCalls = 0;
+        var revokeAt = 0;
+        async Task<DockerReadGrant?> Authorize(ObservationScope scope, CancellationToken ct)
+        {
+            if (!selected) return null;
+            var grant = new DockerReadGrant(scope, generation, "local", "engine");
+            await Task.Yield();
+            ct.ThrowIfCancellationRequested();
+            if (revokeAt > 0 && --revokeAt == 0) revoke();
+            return grant;
+        }
+        app.MapDockerInventory(Authorize, async (grant, ct) =>
         {
             calls++;
             var result = await new DockerEngineObservation(new Reader(partial), TimeProvider.System).ObserveAsync(grant, ct);
             if (rotate) generation = Guid.NewGuid();
             return result;
         });
-        app.MapDockerCatalog((scope, _) => Task.FromResult(selected
-            ? new DockerReadGrant(scope, generation, "local", "engine") : null), async (grant, ct) =>
+        app.MapDockerCatalog(Authorize, async (grant, ct) =>
         {
+            catalogCalls++;
             var rows = new LocalDockerInventoryReader.CatalogRows();
             using var container = JsonDocument.Parse("""{"Image":"demo","Status":"Up","Labels":{"private":"secret"}}""");
             rows.Add(new(EngineResourceKind.Container, "app", new string('a', 64), "running"), container.RootElement);
@@ -93,9 +103,14 @@ internal static class DockerInventoryHttpChecks
         app.MapDockerSourceReview((scope, _) => Task.FromResult<DockerReadGrant?>(
             new(scope, generation, "local", "engine")), (grant, ct) =>
             new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
-        app.MapDockerEngineChanges((scope, _) => Task.FromResult<DockerReadGrant?>(
-            new(scope, generation, OperatingSystem.IsWindows() ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock",
-                "local-docker-service")));
+        var revokeEngineAt = 0;
+        app.MapDockerEngineChanges(async (scope, _) =>
+        {
+            await Task.Yield();
+            if (revokeEngineAt > 0 && --revokeEngineAt == 0) revoke();
+            return new(scope, generation, OperatingSystem.IsWindows() ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock",
+                "local-docker-service");
+        });
         var receiptEngine = "engine";
         app.MapReviewedCompose((scope, _) => Task.FromResult<DockerReadGrant?>(
             new(scope, generation, "local", receiptEngine)), (grant, ct) =>
@@ -186,6 +201,19 @@ internal static class DockerInventoryHttpChecks
                     TestAssert.Assert((await refused.Content.ReadAsStringAsync()).Contains("docker.engine_busy") &&
                         controller.Requests.Count == 0, "Engine control dispatched during Git build");
                 }
+                using var extraReview = await Post(DockerApiRoutes.EngineReview, new DockerEngineChange("start", false), HttpStatusCode.OK);
+                var extraCommit = new DockerChangeCommit<DockerEngineChange>(
+                    (await extraReview.Content.ReadFromJsonAsync<DockerChangeReview<DockerEngineChange>>(RelaxKonOsJsonOptions.Default))!, true);
+                // Initial grant, first inspection, reservation and final pre-dispatch grant.
+                revokeEngineAt = 4;
+                using var revoked = await Post(DockerApiRoutes.EngineApply, extraCommit, HttpStatusCode.Forbidden);
+                TestAssert.Assert(revokeEngineAt == 0 && controller.Requests.Count == 0,
+                    "Engine dispatch crossed revocation during final authorization.");
+                refresh();
+                using var refusedReplay = await Post(DockerApiRoutes.EngineApply, extraCommit, HttpStatusCode.OK);
+                TestAssert.Assert(controller.Requests.Count == 0 && (await refusedReplay.Content.ReadAsStringAsync()).Contains("refused"),
+                    "Revoked reservation was dispatched or lost its refusal.");
+                Console.WriteLine("PASS Docker Engine final pre-dispatch revocation, no controller call and durable refused replay.");
                 using var started = await Post(DockerApiRoutes.EngineApply, commit, HttpStatusCode.OK);
                 using (LocalEngineWrites.TryBuild() ?? throw new Exception("Engine slot leaked"))
                 using (var prior = await Post(DockerApiRoutes.EngineApply, commit, HttpStatusCode.OK))
@@ -294,6 +322,20 @@ internal static class DockerInventoryHttpChecks
         using var stale = await Read("observer");
         TestAssert.Assert(stale.StatusCode == HttpStatusCode.Forbidden && calls == 3, "Late Engine response escaped scope");
         Console.WriteLine("PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.");
+        rotate = false;
+        foreach (var route in new[] { DockerApiRoutes.Inventory, DockerApiRoutes.Catalog })
+        foreach (var boundary in new[] { 1, 2 })
+        {
+            var before = calls + catalogCalls;
+            revokeAt = boundary;
+            using var deniedAfterProbe = await Read("observer", route);
+            TestAssert.Assert(deniedAfterProbe.StatusCode == HttpStatusCode.Forbidden && revokeAt == 0 &&
+                calls + catalogCalls == before + boundary - 1 &&
+                (await deniedAfterProbe.Content.ReadAsByteArrayAsync()).Length == 0,
+                "Revocation during Docker Engine authorization allowed a read or disclosed inventory.");
+            refresh();
+        }
+        Console.WriteLine("PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.");
     }
 
     private sealed class Deployment : IHostElevationSessionStore, IReviewedComposeHost, IDisposable

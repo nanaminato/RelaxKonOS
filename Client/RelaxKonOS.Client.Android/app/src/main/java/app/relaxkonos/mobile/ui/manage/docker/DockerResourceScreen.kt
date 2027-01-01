@@ -74,13 +74,13 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
         }
     }
     fun openEditor(value: DockerResourceDraft) {
-        if (currentInteraction() && ready && !model.state.busy && model.state.facts == facts &&
+        if (currentInteraction() && ready && !model.state.busy && model.state.facts === facts &&
             draftEditor === observedEditor && draft == null && leave == null && model.confirmation == null) {
             draftEditor = Any(); draft = value
         }
     }
     fun confirm(change: DockerResourceChange) {
-        if (currentInteraction() && ready && !model.state.busy && leave == null && model.state.facts == facts)
+        if (currentInteraction() && ready && !model.state.busy && leave == null && model.state.facts === facts)
             facts?.let { model.requestChange(requireNotNull(owner), it, target.takeIf { change.target != null }, change) }
     }
     LaunchedEffect(owner, state.owner) { if (visible && owner != null) model.refresh() }

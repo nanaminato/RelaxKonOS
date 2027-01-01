@@ -1,0 +1,41 @@
+1033 · 2027-01-01 +08:00 · Windows x64 · 3924062cb 加工作区修改
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+最终增量构建 exit 0，7 warnings，0 errors。
+$runner='Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+实际 Docker Desktop Linux Engine，临时 sleep 容器，仅绑定 127.0.0.1。统计使用实际 Engine GET，结果在测试中延迟交付。
+宿主执行权和代次使用临时目录中的 ModuleManagementStore，进程身份和确认回调由测试注入。未在 SCM 下运行。
+& ./Tests/Deployment/WindowsDockerBindings.ps1
+PASS native Engine grant, exact loopback port, bridge driver and scope, catalog and background inventory.
+PASS Docker Desktop container statistics before and after Core ownership, exactly two reads, one confirmation.
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS no remaining fixture rk-port-20c8006666f84345a59f51d051e82aef
+
+& $runner --event-alerts-only  # exit 0
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS Docker generation changed during SQLite writer waits: baseline, timeout and recovery rolled back, two valid edges notified once.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS two processes, eleven Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+& $runner --docker-observation-only  # exit 0
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+& $runner --observations-only  # exit 0
+PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.
+PASS Docker inventory and catalog refused session revocation during initial and final Engine authorization.
+Component permissions, identity, busy and partial-source checks passed.
+
+SHA256
+9ff9f8380bb0feb12ef2ccaa54f98aec9e32687e4fe3b546b30d8e738db3026d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+cc9027f61128ba25cc1eb4538e1c19af8af98875bc8678bd230bad60679b9565  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+02205174fbc67dac01a86daf3de21fdb55e3a165930fe5554213ef3b95445140  Tests/Deployment/WindowsDockerBindings.ps1
+917f4cbac105e832db09d87105c6e8e5e205a4d1730e5a91d24790dfeef5d608  artifacts/docker-1033-build.log
+65649799295855fd617c343e9930eb69b77c9512f110c3a3fcca9962444fca90  artifacts/docker-1033-live.log
+c738c6ada3667a1b161dd933d4ddbf1d354f71a1eb9e996a606e05f2b54977e0  artifacts/docker-1033-event-alerts-only.log
+e9714700816385957fb601ebbe748eef4fd193023ba2f1e503f819ad62c92201  artifacts/docker-1033-docker-observation-only.log
+e37451851c532bb11c930d4b34d276f3903b091bf4ff1a04985ec52d65303c54  artifacts/docker-1033-observations-only.log

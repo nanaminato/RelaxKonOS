@@ -296,12 +296,15 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (IsLoading) return;
         IsLoading = true;
         Task<DockerStatusDto>? statusTask = null;
+        Task? refresh = null;
         try
         {
             statusTask = resources.GetStatusAsync();
             var catalogTask = resources.GetCatalogAsync();
             var stacksTask = resources.ListStacksAsync();
-            await Task.WhenAll(statusTask, catalogTask, stacksTask);
+            refresh = Task.WhenAll(statusTask, catalogTask, stacksTask);
+            await refresh;
+            if (WorkspaceLifetime.IsCancellationRequested) return;
             ApplyEngineStatus(await statusTask);
             var selectedId = SelectedContainer?.Id;
             SelectedContainer = null;
@@ -335,6 +338,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         catch (Exception exception)
         {
             InventoryRefreshFailed = true;
+            // Await rethrows only one failure. A concurrent transport failure must
+            // not hide an authorization refusal from a different inventory source.
+            if (exception is UnauthorizedAccessException ||
+                refresh?.Exception?.Flatten().InnerExceptions.Any(e => e is UnauthorizedAccessException) == true)
+            {
+                ForgetInventory();
+                return;
+            }
             // A stopped engine may still report its status while inventory calls fail.
             if (statusTask is { IsCompletedSuccessfully: true }) ApplyEngineStatus(await statusTask);
             else
@@ -346,6 +357,30 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             }
         }
         finally { IsLoading = false; }
+    }
+
+    private void ForgetInventory()
+    {
+        InventoryLoaded = false;
+        InventoryRefreshFailed = true;
+        _engineObservation = null;
+        EngineStatusFailed = true;
+        IsDockerAvailable = false;
+        SelectedContainer = null;
+        SelectedImage = null;
+        SelectedNetwork = null;
+        SelectedVolume = null;
+        SelectedStack = null;
+        Containers.Clear();
+        Images.Clear();
+        Networks.Clear();
+        Volumes.Clear();
+        Stacks.Clear();
+        AvailableNetworks.Clear();
+        ResourceDetailsText = string.Empty;
+        InvalidatePreview();
+        OnPropertyChanged(nameof(RunningContainerCount));
+        StatusText = text.Ref("docker.status.failed", text.Get("docker.error.not_signed_in"));
     }
 
     private static void Replace<T>(ObservableCollection<T> target, IEnumerable<T> values)
@@ -473,6 +508,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
         catch (Exception exception)
         {
+            if (exception is UnauthorizedAccessException) ForgetInventory();
             StatusText = text.Ref("docker.action.failed", operationName, exception.Message);
             await ShowErrorAsync(StatusText);
         }

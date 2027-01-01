@@ -30,6 +30,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         val id = snapshot.target?.takeIf { it.kind == DockerResourceKind.Images }?.id ?: return null
         if (snapshot.facts?.images?.none { it.id == id } != false) return null
         val result = resources.export(requireNotNull(snapshot.owner), id)
+        if (archiveCurrent(snapshot) && denied(result)) return null
         return (result as? ApiResult.Success)?.value?.takeIf { archiveCurrent(snapshot) && it.imageId == id }
     }
 
@@ -54,8 +55,8 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
     }
     fun requestChange(owner: SessionState.Active, facts: DockerResourceFacts, target: DockerResourceTarget?, change: DockerResourceChange) {
         if (session.state.value !== owner || state.owner !== owner || !owner.privilegedOperations || state.busy ||
-            state.facts != facts || !facts.status.available || state.pending.isNotEmpty() || state.blocked != null ||
-            change.target != null && (target == null || target != state.target)) return
+            state.facts !== facts || !facts.status.available || state.pending.isNotEmpty() || state.blocked != null ||
+            change.target != null && (target == null || target !== state.target)) return
         if (change.action == DockerResourceAction.DeleteContainer &&
                 target?.container?.state == "running" && !change.force) {
             confirmation = ResourceConfirmation(owner, facts, target, change)
@@ -66,7 +67,8 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         work {
             val result = resources.review(owner, target, change)
             verify(owner)
-            if (version != reviewGeneration || state.target != selected || state.facts != facts) return@work
+            if (version != reviewGeneration || state.target !== selected || state.facts !== facts) return@work
+            if (denied(result)) return@work
             if (result is ApiResult.Success && result.value.matches(change))
                 confirmation = ResourceConfirmation(owner, facts, target, change.copy(review = result.value))
             else state = state.copy(problem = problem(result) ?: "docker.resources.facts_changed")
@@ -102,7 +104,8 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
 
     private var job: Job? = null
     private var generation = 0
-    var state by mutableStateOf(DockerResourceState()); private set
+    // Equal catalog bytes may come from a new authorization and a new selection.
+    var state by mutableStateOf(DockerResourceState(), referentialEqualityPolicy()); private set
     init { viewModelScope.launch { session.state.collect { next ->
         if (next !== state.owner) { confirmation = null; job?.cancel(); generation++; state = DockerResourceState(owner = next as? SessionState.Active) }
     } } }
@@ -111,6 +114,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
     fun select(kind: DockerResourceKind, id: String) = work { owner ->
         state = state.copy(target = null, stats = null, logs = null, result = null)
         val result = resources.target(owner, kind, id); verify(owner)
+        if (denied(result)) return@work
         state = state.copy(target = (result as? ApiResult.Success)?.value, problem = problem(result))
         if (kind == DockerResourceKind.Containers && result is ApiResult.Success) readStats(owner, id)
     }
@@ -118,17 +122,19 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
     fun logs() = work { owner ->
         val target = state.target?.takeIf { it.kind == DockerResourceKind.Containers } ?: return@work
         val result = resources.logs(owner, target.id); verify(owner)
+        if (denied(result)) return@work
         state = state.copy(logs = (result as? ApiResult.Success)?.value, problem = problem(result))
     }
     fun change(review: ResourceConfirmation) {
         if (confirmation !== review || review.change.review == null) return
         confirmation = null
-        if (session.state.value !== review.owner || state.owner !== review.owner || state.facts != review.facts ||
-            review.target != null && state.target != review.target) return
+        if (session.state.value !== review.owner || state.owner !== review.owner || state.facts !== review.facts ||
+            review.target != null && state.target !== review.target) return
         state = state.copy(result = null)
         work { owner ->
             val outcome = resources.change(owner, review.facts, review.target, review.change); verify(owner)
             val result = outcome.result
+            if (denied(result)) return@work
             val success = result is ApiResult.Success && result.value.success
             state = state.copy(target = null, stats = null, logs = null, result = (result as? ApiResult.Success)?.value,
                 saved = state.saved + if (success) 1 else 0)
@@ -146,6 +152,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         state = state.copy(unresolved = null, accepted = null)
         val result = resources.pendingResolutions(owner)
         verify(owner)
+        if (denied(result)) return@work
         state = state.copy(unresolved = (result as? ApiResult.Success)?.value, problem = problem(result))
     }
 
@@ -156,6 +163,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
             if (!owner.privilegedOperations) return@work
             val result = resources.reviewResolution(owner, target)
             verify(owner)
+            if (denied(result)) return@work
             if (version == reviewGeneration)
                 state = state.copy(resolution = (result as? ApiResult.Success)?.value, problem = problem(result))
         }
@@ -182,6 +190,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
     }
     private suspend fun readStats(owner: SessionState.Active, id: String) {
         val result = resources.stats(owner, id); verify(owner)
+        if (denied(result)) return
         state = state.copy(stats = (result as? ApiResult.Success)?.value, problem = problem(result))
     }
     private suspend fun load(owner: SessionState.Active) {
@@ -189,6 +198,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         showFacts(owner, result)
     }
     private suspend fun showFacts(owner: SessionState.Active, result: ApiResult<DockerResourceFacts>) {
+        if (denied(result)) return
         val gateResult = try { if (owner.privilegedOperations) gate.check(owner) else ApiResult.Success(Unit) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { ApiResult.Transport(null) }
@@ -202,6 +212,17 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         state = state.copy(facts = (result as? ApiResult.Success)?.value, pending = pending,
             blocked = problem(gateResult), problem = problem(result))
     }
+    // A rejected resource read cannot leave earlier details or an actionable review visible.
+    // The durable operation journal is independent and is re-read by work's finally block.
+    private fun denied(result: ApiResult<*>): Boolean {
+        if (result !is ApiResult.Problem || (result.status != 401 && result.status != 403)) return false
+        reviewGeneration++
+        confirmation = null
+        state = DockerResourceState(owner = state.owner, busy = state.busy, pending = state.pending,
+            feedbackVersion = state.feedbackVersion, problem = result.code)
+        return true
+    }
+
     private fun problem(result: ApiResult<*>): String? = when (result) {
         is ApiResult.Problem -> result.code; is ApiResult.Transport -> "docker.control.unverified"; is ApiResult.Success -> null
     }

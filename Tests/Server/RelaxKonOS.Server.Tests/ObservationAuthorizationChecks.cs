@@ -97,7 +97,13 @@ internal static class ObservationAuthorizationChecks
         await P4StatelessChecks.RunAsync();
         await SquidObservationHttpChecks.RunAsync(factory, principal);
         await TailscaleObservationHttpChecks.RunAsync(factory, principal);
-        await DockerInventoryHttpChecks.RunAsync(factory, principal);
+        await DockerInventoryHttpChecks.RunAsync(factory, principal,
+            revoke: () => { user.SecurityVersion++; users.Update(user); },
+            refresh: () =>
+            {
+                identity.RemoveClaim(identity.FindFirst("security_version")!);
+                identity.AddClaim(new("security_version", user.SecurityVersion.ToString()));
+            });
         await ComposeUserSourceChecks.RunAsync(factory, principal);
         if (await Read(ObservationPolicy.Docker) is not Ok<int> || reads != 2)
             throw new Exception("Docker observer denied");

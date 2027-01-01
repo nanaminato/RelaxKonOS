@@ -1020,6 +1020,11 @@ if (OperatingSystem.IsWindows() && args is ["--database-containers-live", var pg
     await DatabaseHttpChecks.LiveContainersAsync(pgName, mysqlName);
     return;
 }
+if (args is ["--docker-bindings-live", var bindingContainer, var bindingPort])
+{
+    await DockerObservationChecks.CheckBindingsAsync(bindingContainer, int.Parse(bindingPort));
+    return;
+}
 if (args is ["--docker-inventory-live", var liveRenderer, var rendererDigest])
 {
     await DockerObservationChecks.LiveAsync(liveRenderer, rendererDigest);

@@ -1220,10 +1220,17 @@ internal static class EventAlertChecks
         await DockerSamples(true, true);
         stalledProbe.SetResult(false);
         await inflight;
-        var deniedCommit = false;
         await standby.ScheduleProbe(standby.Info, activeSample, static () => true, OtherRead, Confirm, default,
-            (_, _) => { deniedCommit = true; return Task.CompletedTask; });
-        TestAssert.Assert(deniedCommit && foreignReads == 1 && await ApiEvents() == 2,
+            (_, _) => Task.CompletedTask);
+        await standby.ScheduleProbe(standby.Info, activeSample, static () => false, OtherRead, Confirm, default);
+        await standby.ScheduleProbe(standby.Info, activeSample, static () => true, OtherRead, Confirm, default,
+            (check, _) => check(new CancellationToken(true)));
+        TestAssert.Assert(foreignReads == 0 && await ApiEvents() == 2,
+            "A stale generation, replaced service or expired ownership budget initiated an Engine request.");
+        var guards = 0;
+        await standby.ScheduleProbe(standby.Info, activeSample, static () => true, OtherRead, Confirm, default,
+            (check, token) => ++guards == 1 ? check(token) : Task.CompletedTask);
+        TestAssert.Assert(guards == 2 && foreignReads == 1 && await ApiEvents() == 2,
             "Lost ownership advanced a checkpoint or prevented the next owner from probing.");
         Console.WriteLine("PASS Docker Core and standby share probe locks and reject late observations after handoff.");
         await docker.ScheduleProbe(docker.Info, activeSample, static () => true, _ => throw new UnauthorizedAccessException(), Confirm, default);

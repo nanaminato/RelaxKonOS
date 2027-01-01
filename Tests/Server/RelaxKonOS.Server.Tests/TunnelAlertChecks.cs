@@ -144,7 +144,8 @@ internal static class TunnelAlertChecks
         Console.WriteLine("PASS Windows tunnel standby rejects interactive startup, foreign storage and elevated channels.");
     }
 
-    private static async Task DockerStandbyAsync(string root, ObservabilitySanitizer sanitizer)
+    internal static async Task DockerStandbyAsync(string root, ObservabilitySanitizer sanitizer,
+        string? liveContainer = null, string? liveEndpoint = null)
     {
         var host = Directory.CreateDirectory(Path.Combine(root, "docker-watch-host")).FullName;
         var config = new ConfigurationBuilder().Build();
@@ -155,7 +156,7 @@ internal static class TunnelAlertChecks
         services.AddSingleton<IObservabilitySanitizer>(sanitizer);
         services.AddSingleton(new EventAlertsOptions
         {
-            DockerVersionProbeEnabled = true, DockerContainerStatsId = new string('b', 64)
+            DockerVersionProbeEnabled = true, DockerContainerStatsId = liveContainer ?? new string('b', 64)
         });
         services.AddSingleton<OfflineGeneration>();
         services.AddStandbyEventStore();
@@ -183,9 +184,55 @@ internal static class TunnelAlertChecks
         var first = observed;
         TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed == first,
             "Docker standby lost a stable generation.");
-        using (var core = new ModuleManagementStore(config, host)) { }
+        var reads = 0;
+        var confirms = 0;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (source, target) = monitor.Resources.Single();
+        var successfulReads = 0;
+        Task Probe(object? generation) => monitor.ProbeAsync(source, async token =>
+        {
+            reads++;
+            if (liveEndpoint != null)
+            {
+                using var reader = RelaxKonOS.Server.Docker.LocalDockerInventoryReader.Open(liveEndpoint);
+                if (await reader.CheckResourceAsync(target, token) != true)
+                {
+                    started.TrySetException(new InvalidDataException("Unverified Docker Desktop statistics."));
+                    return null;
+                }
+                successfulReads++;
+            }
+            started.TrySetResult();
+            return await pending.Task;
+        }, _ => { confirms++; return Task.FromResult(true); }, () => true, default,
+            (action, token) => standby.WithGenerationAsync(generation, action, token));
+        Task? flight = null;
+        TestAssert.Assert(await standby.WithOwnershipAsync((stamp, _) =>
+        {
+            flight = Probe(stamp);
+            return Task.CompletedTask;
+        }, default), "Docker sample lease unavailable.");
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        using (var core = new ModuleManagementStore(config, host))
+        {
+            pending.SetResult(true);
+            await flight!.WaitAsync(TimeSpan.FromSeconds(5));
+            await Probe(first);
+            TestAssert.Assert(reads == 1 && confirms == 0, "Core ownership allowed a late commit or new Docker read.");
+        }
+        await Probe(first);
+        TestAssert.Assert(reads == 1 && confirms == 0, "Previous generation dispatched after Core exited.");
         TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed != first,
             "Docker standby accepted a generation across a Core restart.");
+        await Probe(observed);
+        TestAssert.Assert(reads == 2 && confirms == 1, "The current generation failed to resume Docker checks.");
+        if (liveEndpoint != null)
+        {
+            TestAssert.Assert(successfulReads == 2, "Docker Desktop did not verify both generations.");
+            Console.WriteLine("PASS Docker Desktop container statistics before and after Core ownership, exactly two reads, one confirmation.");
+        }
+        Console.WriteLine("PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.");
         Console.WriteLine("PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.");
     }
 

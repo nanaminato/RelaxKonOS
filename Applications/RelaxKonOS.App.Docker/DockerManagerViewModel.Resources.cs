@@ -13,7 +13,8 @@ public sealed partial class DockerManagerViewModel
         var image = SelectedImage;
         if (image == null || !CanDeleteImage) return;
         var change = new DockerImageRemoval(image.Id, $"{image.Repository}:{image.Tag}");
-        bool Current() => ReferenceEquals(image, SelectedImage) && CanDeleteImage;
+        var selection = _imageSelection;
+        bool Current() => selection == _imageSelection && ReferenceEquals(image, SelectedImage) && CanDeleteImage;
         DockerChangeReview<DockerImageRemoval> review;
         try
         {
@@ -25,6 +26,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
+            if (error is UnauthorizedAccessException) ForgetInventory();
             StatusText = text.Ref("docker.status.failed", error.Message);
             await ShowErrorAsync(StatusText);
             return;
@@ -63,6 +65,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
+            if (error is UnauthorizedAccessException) ForgetInventory();
             StatusText = text.Ref("docker.status.failed", error.Message);
             return false;
         }
@@ -78,7 +81,8 @@ public sealed partial class DockerManagerViewModel
         var network = SelectedNetwork;
         if (network == null || !CanDeleteNetwork) return;
         var change = new DockerNetworkRemoval(network.Id, network.Name, network.Driver, network.Scope);
-        bool Current() => ReferenceEquals(network, SelectedNetwork) && CanDeleteNetwork;
+        var selection = _networkSelection;
+        bool Current() => selection == _networkSelection && ReferenceEquals(network, SelectedNetwork) && CanDeleteNetwork;
         DockerChangeReview<DockerNetworkRemoval> review;
         try
         {
@@ -90,6 +94,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
+            if (error is UnauthorizedAccessException) ForgetInventory();
             StatusText = text.Ref("docker.status.failed", error.Message);
             await ShowErrorAsync(StatusText);
             return;
@@ -108,12 +113,13 @@ public sealed partial class DockerManagerViewModel
     {
         var network = SelectedNetwork;
         if (network is null) return;
+        var selection = _networkSelection;
         ResourceDetailsText = string.Empty;
         var loaded = false;
         await RunQuietReadAsync(text.Get("docker.resource.details"), async () =>
         {
             var details = await resources.GetNetworkAsync(network.Id);
-            if (SelectedNetwork?.Id != network.Id) return true;
+            if (selection != _networkSelection || !ReferenceEquals(network, SelectedNetwork)) return true;
             if (details is null) return false;
 
             ResourceDetailsTitle = text.Format("docker.resource.network_details", network.Name);
@@ -126,8 +132,10 @@ public sealed partial class DockerManagerViewModel
             await ShowResourceDetailsAsync();
     }
     private bool CanLoadNetworkDetails => SelectedNetwork is not null && !IsLoading && !InventoryRefreshFailed;
+    private long _networkSelection;
     partial void OnSelectedNetworkChanged(DockerNetworkDto? value)
     {
+        _networkSelection++;
         ResourceDetailsText = string.Empty;
         DeleteNetworkCommand.NotifyCanExecuteChanged();
         LoadNetworkDetailsCommand.NotifyCanExecuteChanged();
@@ -155,6 +163,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
+            if (error is UnauthorizedAccessException) ForgetInventory();
             StatusText = text.Ref("docker.status.failed", error.Message);
             return false;
         }
@@ -170,7 +179,8 @@ public sealed partial class DockerManagerViewModel
         var volume = SelectedVolume;
         if (volume == null || !CanDeleteVolume) return;
         var change = new DockerVolumeChange(volume.Name, volume.Driver, "remove");
-        bool Current() => ReferenceEquals(volume, SelectedVolume) && CanDeleteVolume;
+        var selection = _volumeSelection;
+        bool Current() => selection == _volumeSelection && ReferenceEquals(volume, SelectedVolume) && CanDeleteVolume;
         DockerChangeReview<DockerVolumeChange> review;
         try
         {
@@ -183,6 +193,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
+            if (error is UnauthorizedAccessException) ForgetInventory();
             StatusText = text.Ref("docker.status.failed", error.Message);
             await ShowErrorAsync(StatusText);
             return;
@@ -202,12 +213,13 @@ public sealed partial class DockerManagerViewModel
     {
         var volume = SelectedVolume;
         if (volume is null) return;
+        var selection = _volumeSelection;
         ResourceDetailsText = string.Empty;
         var loaded = false;
         await RunQuietReadAsync(text.Get("docker.resource.details"), async () =>
         {
             var details = await resources.GetVolumeAsync(volume.Name);
-            if (SelectedVolume?.Name != volume.Name) return true;
+            if (selection != _volumeSelection || !ReferenceEquals(volume, SelectedVolume)) return true;
             if (details is null) return false;
 
             ResourceDetailsTitle = text.Format("docker.resource.volume_details", volume.Name);
@@ -220,8 +232,10 @@ public sealed partial class DockerManagerViewModel
             await ShowResourceDetailsAsync();
     }
     private bool CanLoadVolumeDetails => SelectedVolume is not null && !IsLoading && !InventoryRefreshFailed;
+    private long _volumeSelection;
     partial void OnSelectedVolumeChanged(DockerVolumeDto? value)
     {
+        _volumeSelection++;
         ResourceDetailsText = string.Empty;
         DeleteVolumeCommand.NotifyCanExecuteChanged();
         LoadVolumeDetailsCommand.NotifyCanExecuteChanged();

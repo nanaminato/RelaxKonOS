@@ -159,9 +159,10 @@ public sealed partial class DockerManagerViewModel
             Replace(StackOperations, operations.Select(operation =>
                 new StackOperationRow(operation, this)));
         }
-        catch (Exception)
+        catch (Exception error)
         {
             if (read != _stackRead) return;
+            if (error is UnauthorizedAccessException) { ForgetInventory(); return; }
             StackDetailsFailed = true;
         }
         finally

@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Docker;
@@ -58,17 +57,14 @@ internal static class DockerResolutionEndpoints
                 return DockerEndpoints.Problem("docker.validation_failed", 400);
             var services = context.RequestServices;
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
-            var policies = services.GetRequiredService<IAuthorizationService>();
             try
             {
                 var scope = await scopes.CreateAsync(context.User, ObservationPolicy.Docker, ct);
                 if (scope == null) return Results.Forbid();
-                var grant = await authorize(scope, ct);
-                if (grant == null || grant.Scope != scope) return Results.Forbid();
+                var grant = await DockerInventoryEndpoints.ResolveGrantAsync(context, scopes, scope, authorize, ct);
+                if (grant == null) return Results.Forbid();
                 async Task<bool> Current() =>
-                    (await policies.AuthorizeAsync(context.User, null, DockerInventoryEndpoints.ManagePolicy)).Succeeded &&
-                    await scopes.CreateAsync(context.User, ObservationPolicy.Docker, ct) == scope &&
-                    await authorize(scope, ct) == grant;
+                    await DockerInventoryEndpoints.ResolveGrantAsync(context, scopes, scope, authorize, ct) == grant;
 
                 if (target != null)
                     return await resource!.HandleAsync(services, grant, target.OperationId, commit, Current, ct);

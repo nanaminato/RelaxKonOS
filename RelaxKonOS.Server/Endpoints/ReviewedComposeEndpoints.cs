@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Protocol.Privileged;
@@ -41,18 +40,15 @@ internal static class ReviewedComposeEndpoints
 
             var services = context.RequestServices;
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
-            var policies = services.GetRequiredService<IAuthorizationService>();
             var principal = context.User;
             var scope = await scopes.CreateAsync(principal, ObservationPolicy.Docker, ct);
             if (scope == null) return Results.Forbid();
-            var grant = await authorize(scope, ct);
-            if (grant == null || grant.Scope != scope) return Results.Forbid();
+            var grant = await DockerInventoryEndpoints.ResolveGrantAsync(context, scopes, scope, authorize, ct);
+            if (grant == null) return Results.Forbid();
             var journal = services.GetRequiredService<ComposeDeploymentJournal>();
 
             async Task<bool> Current(CancellationToken token) =>
-                (await policies.AuthorizeAsync(principal, null, policy)).Succeeded &&
-                await scopes.CreateAsync(principal, ObservationPolicy.Docker, token) == scope &&
-                await authorize(scope, token) == grant;
+                await DockerInventoryEndpoints.ResolveGrantAsync(context, scopes, scope, authorize, token) == grant;
 
             try
             {

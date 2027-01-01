@@ -10,6 +10,34 @@ internal static class DockerInventoryEndpoints
 {
     internal const string ManagePolicy = "DockerManage";
 
+    // Resolving the CLI context and /info can outlive a session or a controller grant.
+    // Check both sides of that I/O, including the last probe before returning a receipt.
+    internal static async Task<DockerReadGrant?> ResolveGrantAsync(HttpContext context,
+        ObservationScopeFactory scopes, ObservationScope scope,
+        Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
+        CancellationToken ct, bool manage = true, ObservationScope? files = null)
+    {
+        async Task<bool> AllowedAsync()
+        {
+            ct.ThrowIfCancellationRequested();
+            if (manage && !(await context.RequestServices.GetRequiredService<IAuthorizationService>()
+                    .AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded) return false;
+            if (files != null && await scopes.CreateAsync(context.User, ObservationPolicy.ReadFile, ct) != files)
+                return false;
+            return await scopes.CreateAsync(context.User, ObservationPolicy.Docker, ct) == scope;
+        }
+
+        if (scope.SessionId is not Guid session || session == Guid.Empty || scope.DeviceId == Guid.Empty ||
+            scope.SubjectId == Guid.Empty || scope.WorkspaceId == Guid.Empty || !await AllowedAsync()) return null;
+        var result = await authorize(scope, ct);
+        ct.ThrowIfCancellationRequested();
+        if (result == null || result.Scope != scope || result.Generation == Guid.Empty ||
+            string.IsNullOrWhiteSpace(result.Endpoint) || string.IsNullOrWhiteSpace(result.EngineId) ||
+            !await AllowedAsync()) return null;
+        ct.ThrowIfCancellationRequested();
+        return result;
+    }
+
     // The host supplies a grant for the already selected Engine.
     internal static void MapDockerInventory(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
@@ -31,12 +59,12 @@ internal static class DockerInventoryEndpoints
         {
             var scope = await scopes.CreateAsync(context.User, policy, ct);
             if (scope == null) return Results.Forbid();
-            var grant = await authorize(scope, ct);
-            if (grant == null || grant.Scope != scope) return Results.Forbid();
+            var grant = await ResolveGrantAsync(context, scopes, scope, authorize, ct, manage: false);
+            if (grant == null) return Results.Forbid();
             var result = await observe(grant, ct);
             ct.ThrowIfCancellationRequested();
-            if (await scopes.CreateAsync(context.User, policy, ct) != scope ||
-                await authorize(scope, ct) != grant) return Results.Forbid();
+            if (await ResolveGrantAsync(context, scopes, scope, authorize, ct, manage: false) != grant)
+                return Results.Forbid();
             ct.ThrowIfCancellationRequested();
             if (result is null) return DockerEndpoints.Problem("docker.inventory_unavailable", 503);
             return Results.Ok(result);
@@ -65,20 +93,16 @@ internal static class DockerInventoryEndpoints
 
             var services = context.RequestServices;
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
-            var policies = services.GetRequiredService<IAuthorizationService>();
             var scope = await scopes.CreateAsync(context.User, ObservationPolicy.Docker, ct);
             if (scope == null) return Results.Forbid();
             var fileScope = await scopes.CreateAsync(context.User, ObservationPolicy.ReadFile, ct);
             if (fileScope?.Execution == null || fileScope with { Policy = scope.Policy, Execution = null } != scope)
                 return Results.Forbid();
-            var grant = await authorize(scope, ct);
-            if (grant == null || grant.Scope != scope) return Results.Forbid();
+            var grant = await ResolveGrantAsync(context, scopes, scope, authorize, ct, files: fileScope);
+            if (grant == null) return Results.Forbid();
 
             async Task<bool> Current(DockerReadGrant expected, CancellationToken token) =>
-                (await policies.AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded &&
-                await scopes.CreateAsync(context.User, ObservationPolicy.Docker, token) == scope &&
-                await scopes.CreateAsync(context.User, ObservationPolicy.ReadFile, token) == fileScope &&
-                await authorize(scope, token) == expected;
+                await ResolveGrantAsync(context, scopes, scope, authorize, token, files: fileScope) == expected;
 
             var access = new ComposeUserSourceAccess(context.User, scopes, services.GetRequiredService<IUserExecutionTransport>());
             var sources = new DockerComposeSources(access, observe, services.GetRequiredService<TimeProvider>());

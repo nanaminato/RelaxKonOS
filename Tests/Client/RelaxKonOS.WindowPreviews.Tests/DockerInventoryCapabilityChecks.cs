@@ -192,6 +192,15 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetCatalogAsync());
         Check(transport.Requests == 26, "A catalog read retried after a permission change.");
         Console.WriteLine("PASS Desktop Docker catalog uses one authorized read and discards late rows after revocation.");
+        transport.BeforeResponse = null;
+        foreach (var statusCode in new[] { HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden })
+        {
+            transport.Denied = statusCode;
+            await RejectAsync<UnauthorizedAccessException>(() => capability.GetCatalogAsync());
+            await RejectAsync<UnauthorizedAccessException>(() => capability.GetContainerStatsAsync(fullId));
+        }
+        transport.Denied = null;
+        Console.WriteLine("PASS desktop Docker SDK propagates 401 and 403 for catalog and detail reads.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetCatalogAsync());
@@ -199,11 +208,11 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerChangeAsync(commit));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 27 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 31 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 27 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 31 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -240,6 +249,7 @@ internal static class DockerInventoryCapabilityChecks
         private readonly Guid _mirrorId = Guid.NewGuid();
         public int Requests { get; private set; }
         public bool Protect = true;
+        public HttpStatusCode? Denied;
         private readonly DockerSourceUninstallReview _source = new("other", "uplan-" + new string('a', 32),
             new string('A', 64), "proof", DateTimeOffset.UtcNow.AddMinutes(4));
         public Action? BeforeResponse { get; set; }
@@ -251,6 +261,7 @@ internal static class DockerInventoryCapabilityChecks
                 "The Docker capability did not use the captured authenticated connection.");
             Requests++;
             BeforeResponse?.Invoke();
+            if (Denied is { } denied) return new HttpResponseMessage(denied);
             if (request.RequestUri!.AbsolutePath.Contains("/sources/"))
             {
                 Check(request.Method == HttpMethod.Post && request.RequestUri.Query == "", "Expected body-only POST.");
