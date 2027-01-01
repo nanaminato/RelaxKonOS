@@ -15,7 +15,7 @@ public sealed record ProxyQueuedSubscriptionActivation(Guid OperationId, Guid Su
 public sealed record ProxyQueuedDraftRefresh(Guid SubscriptionId, Guid OperationId, DateTimeOffset RetrievedAt)
 {
     internal ScheduledDraft? Schedule { get; init; }
-    internal sealed record ScheduledDraft(string Identity, bool Offline, Func<CancellationToken, Task<bool>> StillEligibleAsync);
+    internal sealed record ScheduledDraft(string Identity, ProxyDraftSchedule Claim, Func<CancellationToken, Task<bool>> StillEligibleAsync);
 }
 
 /// <summary>Serializes raw-YAML application. Raw configuration is never returned through public contracts.</summary>
@@ -103,7 +103,7 @@ public sealed class ProxyConfigurationTransactionService(
                     if (subscriptions is null) return ProxyProblemCodes.NotSupported;
                     intent = new ProxyDraftRefreshIntent(draft.SubscriptionId, profileId, draft.OperationId,
                         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(validationYaml))), draft.RetrievedAt,
-                        await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, cancellationToken));
+                        await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, cancellationToken), Schedule: draft.Schedule?.Claim);
                     // A fetch or native validation can overlap an edit, activation or
                     // grant withdrawal. Recheck under the gate before promoting the
                     // fetch to a writer. Rejected fetches have no durable draft intent.
@@ -113,7 +113,7 @@ public sealed class ProxyConfigurationTransactionService(
                          !await expected.StillEligibleAsync(cancellationToken)))
                         return ProxyProblemCodes.RecoveryRequired;
                     preparingDraft = true;
-                    if (!await subscriptions.PrepareDraftRefreshAsync(intent, draft.Schedule?.Offline, cancellationToken))
+                    if (!await subscriptions.PrepareDraftRefreshAsync(intent, cancellationToken))
                     {
                         preparingDraft = false;
                         return ProxyProblemCodes.ConfigApplyFailed;

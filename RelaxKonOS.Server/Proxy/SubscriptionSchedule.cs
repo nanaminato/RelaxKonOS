@@ -37,17 +37,17 @@ internal static class SubscriptionSchedule
     {
         var claims = new ContinuousTaskClaims(db);
         if (await claims.PendingAsync(id, ct) is not [var pending] || pending.OperationId != operation) return false;
-        return await FailFetchAsync(db, id, operation, pending.ExecutorId, ct);
+        return await FailFetchAsync(db, id, operation, pending.ExecutorId, pending.SlotUtc, ct);
     }
 
     internal static async Task<bool> FailFetchAsync(RelaxKonOsDbContext db, Guid id, Guid operation,
-        string executor, CancellationToken ct)
+        string executor, long slot, CancellationToken ct)
     {
-        if (executor != FetchExecutor(true) && executor != FetchExecutor(false)) return false;
+        if (slot % 3600 != 0 || executor != FetchExecutor(true) && executor != FetchExecutor(false)) return false;
         var key = operation.ToString("D");
         return await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE p4_task_claims SET State='Failed'
-            WHERE TaskId={id} AND OperationId={operation} AND ExecutorId={executor} AND State='Pending'
+            WHERE TaskId={id} AND OperationId={operation} AND ExecutorId={executor} AND SlotUtc={slot} AND State='Pending'
               AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions
                   WHERE pending_draft_operation_id={key} COLLATE NOCASE
                      OR last_draft_refresh_operation_id={key} COLLATE NOCASE)
@@ -74,6 +74,8 @@ internal static class SubscriptionSchedule
               AND EXISTS (SELECT 1 FROM proxy_subscriptions
                   WHERE subscription_id={subscriptionKey} AND last_draft_refresh_operation_id={receiptKey}
                     AND pending_draft_operation_id IS NULL AND pending_draft_abandoning=0
+                    AND pending_draft_executor IS NULL AND pending_draft_slot IS NULL
+                    AND last_draft_executor={writer} AND last_draft_slot={row.SlotUtc}
                     AND (last_draft_not_applied_at IS NULL)={applied})
             """, token) == 1;
     }
@@ -180,7 +182,7 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
                     !await SubscriptionSchedule.VerifyDraftSlotAsync(db, id, prior.OperationId, DateTimeOffset.FromUnixTimeSeconds(prior.SlotUtc),
                         prior.ExecutorId, recovered.Receipt.Applied, ct)) return "pending";
             }
-            else if (!await SubscriptionSchedule.FailFetchAsync(db, id, prior.OperationId, prior.ExecutorId, ct))
+            else if (!await SubscriptionSchedule.FailFetchAsync(db, id, prior.OperationId, prior.ExecutorId, prior.SlotUtc, ct))
                 return "pending";
         }
 
@@ -222,7 +224,7 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
             phase = "draft";
             var draft = new ProxyQueuedDraftRefresh(id, operation, DateTimeOffset.UtcNow)
             {
-                Schedule = new(previous, offline, StillEligibleAsync)
+                Schedule = new(previous, new(slot.ToUnixTimeSeconds(), offline), StillEligibleAsync)
             };
             var problem = await drafts.StoreAsync(profile.Id, download.Content, ct, draft);
             if (problem != null) return await FailAsync(problem);
@@ -252,7 +254,7 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
         {
             var closed = ok
                 ? await SubscriptionSchedule.VerifyDraftSlotAsync(db, id, operation, slot, SubscriptionSchedule.DraftExecutor(offline), true, CancellationToken.None)
-                : await SubscriptionSchedule.FailFetchAsync(db, id, operation, fetch, CancellationToken.None);
+                : await SubscriptionSchedule.FailFetchAsync(db, id, operation, fetch, slot.ToUnixTimeSeconds(), CancellationToken.None);
             return !closed ? "pending" : ok ? "completed" : "failed";
         }
     }

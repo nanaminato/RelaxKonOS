@@ -52,6 +52,16 @@ internal static class SubscriptionHandoffChecks
         await reader.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE p4_task_claims SET ExecutorId='mihomo.draft.offline', State='Completed' WHERE OperationId={next}
             """);
+        await reader.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE p4_task_claims SET SlotUtc=SlotUtc+1 WHERE OperationId={first}
+            """);
+        var readiness = 0;
+        TestAssert.Assert(!await Claim(2, false, Guid.NewGuid(), _ => Task.FromResult(++readiness > 0)) && readiness == 0,
+            "A malformed earlier claim was hidden by a later valid receipt.");
+        await reader.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE p4_task_claims SET SlotUtc=SlotUtc-1 WHERE OperationId={first}
+            """);
+        Console.WriteLine("PASS subscription handoff rejects invalid history before executor readiness.");
         TestAssert.Assert(!await Claim(-1, false, Guid.NewGuid()), "Clock reversal allowed a historical slot.");
         var contenders = await Task.WhenAll(Task.Run(() => Claim(2, false, Guid.NewGuid())),
             Task.Run(() => Claim(2, true, Guid.NewGuid())));

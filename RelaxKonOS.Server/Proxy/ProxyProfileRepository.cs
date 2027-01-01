@@ -174,8 +174,9 @@ public sealed class SqliteProxyProfileRepository(IHostEnvironment environment, I
         command.Transaction = transaction;
         command.CommandText = """
             UPDATE proxy_subscriptions SET last_updated_at=$updated,updated_at=$updated,
-                last_draft_refresh_operation_id=NULL,last_draft_not_applied_at=NULL
-            WHERE subscription_id=$subscription AND profile_id=$profile AND pending_draft_operation_id IS NULL;
+                last_draft_refresh_operation_id=NULL,last_draft_not_applied_at=NULL,last_draft_executor=NULL,last_draft_slot=NULL
+            WHERE subscription_id=$subscription AND profile_id=$profile AND pending_draft_operation_id IS NULL
+              AND pending_draft_executor IS NULL AND pending_draft_slot IS NULL;
             """;
         command.Parameters.AddWithValue("$updated", refresh.RetrievedAt.ToString("O"));
         command.Parameters.AddWithValue("$subscription", refresh.SubscriptionId.ToString("D"));
@@ -210,7 +211,8 @@ public sealed class SqliteProxyProfileRepository(IHostEnvironment environment, I
         command.Transaction = transaction;
         command.CommandText = """
             SELECT 1 FROM proxy_subscriptions
-            WHERE subscription_id=$subscription AND profile_id=$profile AND pending_draft_operation_id IS NULL;
+            WHERE subscription_id=$subscription AND profile_id=$profile AND pending_draft_operation_id IS NULL
+              AND pending_draft_executor IS NULL AND pending_draft_slot IS NULL;
             """;
         command.Parameters.AddWithValue("$subscription", subscription.ToString("D"));
         command.Parameters.AddWithValue("$profile", selection.ProfileId.ToString("D"));

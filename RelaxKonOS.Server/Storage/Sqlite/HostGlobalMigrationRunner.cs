@@ -7,7 +7,7 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 /// user/workspace DbContext: certificates and web servers are machine resources, not tenants.</summary>
 internal static class HostGlobalMigrationRunner
 {
-    internal const int LatestVersion = 45;
+    internal const int LatestVersion = 46;
 
     public static async Task MigrateAsync(string connectionString, CancellationToken cancellationToken,
         string[]? deploymentRoots = null, string? certificateRoot = null, string? composeRoot = null, string? nginxRoot = null,
@@ -684,6 +684,17 @@ internal static class HostGlobalMigrationRunner
                     relative_path TEXT NOT NULL PRIMARY KEY
                 ) STRICT;
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (45, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
+        if (!await IsAppliedAsync(connection, transaction, 46, cancellationToken))
+        {
+            // Never infer the owner of an interrupted write from a mutable claim.
+            await ExecuteAsync(connection, transaction, """
+                ALTER TABLE proxy_subscriptions ADD COLUMN pending_draft_executor TEXT;
+                ALTER TABLE proxy_subscriptions ADD COLUMN pending_draft_slot INTEGER;
+                ALTER TABLE proxy_subscriptions ADD COLUMN last_draft_executor TEXT;
+                ALTER TABLE proxy_subscriptions ADD COLUMN last_draft_slot INTEGER;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (46, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
         // Record before a writer can start. Configuration changes never relinquish

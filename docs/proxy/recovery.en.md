@@ -56,6 +56,10 @@ Check `journalctl -u relaxkonos-subscription-refresh.service -u relaxkonos-serve
 
 ## Scheduled draft receipts
 
+Before a new scheduled claim or individual removal, the server checks the subscription’s claim history. A platform purge checks all subscriptions. Only draft writers can report success. The last scheduled receipt must match the task, operation, writer, UTC hour and outcome. A manual receipt cannot reuse a scheduled operation or carry a slot. If the checks fail, retain the data until the discrepancy is resolved. See the [acceptance record](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#subscription-evidence-1034).
+
+HostGlobal 46 records the original writer and UTC hour in both the draft intent and the receipt. Manual operations explicitly use `manual` with no slot. A changed writer, moved slot or missing scheduled claim prevents settlement. Resolve pending drafts on the original version before upgrading. Migration leaves unknown ownership unresolved. Even an orphaned pending writer or slot blocks subscription removal and platform data purge. See the [acceptance record](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#subscription-1029).
+
 Starting with build 151, the scheduled draft receipt and the final slot state commit in one SQLite transaction. An applied draft completes the slot. Confirmed abandonment fails it. A manual refresh cannot reuse a scheduler operation ID. File replacement is separate from the database commit. If that commit fails after a rename, keep the original pending slot and draft intent. The next authorized worker checks the operation marker, content digest and staging file before closing the same operation. Keep unresolved evidence intact and avoid forced retries.
 
 ## Reconcile an interrupted fetch after revocation

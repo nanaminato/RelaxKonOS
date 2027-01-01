@@ -117,6 +117,8 @@ function Wait-Native([int]$index, [string]$executor, [string]$state, [string]$pr
     $path = $drafts[$index].Path
     $receipt = Sql "SELECT COALESCE(last_draft_refresh_operation_id,'') FROM proxy_subscriptions WHERE subscription_id='$id' AND pending_draft_operation_id IS NULL"
     if ($state -eq 'Completed') {
+        $bound = Sql "SELECT COUNT(*) FROM proxy_subscriptions s JOIN p4_task_claims c ON c.TaskId=s.subscription_id COLLATE NOCASE WHERE s.subscription_id='$id' AND c.OperationId='$operation' AND s.last_draft_executor=c.ExecutorId AND s.last_draft_slot=c.SlotUtc AND s.pending_draft_executor IS NULL AND s.pending_draft_slot IS NULL"
+        if ($bound -ne 1) { throw 'Scheduled draft receipt changed owner or slot.' }
         $text = [IO.File]::ReadAllText($path)
         if ($receipt -cne $operation.ToLowerInvariant() -or
             !$text.StartsWith('# RelaxKonOS draft refresh ' + ([guid]$operation).ToString('N')) -or
@@ -189,7 +191,7 @@ try {
         Sql @"
 BEGIN IMMEDIATE;
 UPDATE p4_task_claims SET SlotUtc=SlotUtc-3600 WHERE OperationId='$($prior[$i])';
-UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00' WHERE subscription_id=lower('$task');
+UPDATE proxy_subscriptions SET last_draft_slot=last_draft_slot-3600,last_updated_at='2024-01-01T00:00:00.0000000+00:00' WHERE subscription_id=lower('$task');
 COMMIT;
 "@
     }

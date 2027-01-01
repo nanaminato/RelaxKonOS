@@ -15,7 +15,7 @@ public interface IProxySubscriptionRepository
     Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, CancellationToken cancellationToken);
     Task<ProxySubscriptionDto> RestoreInactiveAsync(string name, string profileName, string url,
         ProxySubscriptionDownloadRoute route, Func<Task> requireCurrent, CancellationToken ct);
-    Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, bool? scheduledOffline, CancellationToken ct);
+    Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> BeginDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> CompleteDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, DateTimeOffset completedAt, CancellationToken ct);
@@ -25,8 +25,10 @@ public interface IProxySubscriptionRepository
 }
 
 public sealed record ProxySubscriptionRecord(ProxySubscriptionDto Subscription, string Url, ProxySubscriptionDownloadRoute DownloadRoute);
+public sealed record ProxyDraftSchedule(long SlotUtc, bool Offline);
 public sealed record ProxyDraftRefreshIntent(Guid SubscriptionId, Guid ProfileId, Guid OperationId,
-    string Identity, DateTimeOffset RetrievedAt, string? PreviousIdentity = null, bool Abandoning = false);
+    string Identity, DateTimeOffset RetrievedAt, string? PreviousIdentity = null, bool Abandoning = false,
+    ProxyDraftSchedule? Schedule = null);
 public sealed record ProxyDraftRefreshReceipt(bool Applied, DateTimeOffset At);
 
 public sealed class SqliteProxySubscriptionRepository(
@@ -137,14 +139,16 @@ public sealed class SqliteProxySubscriptionRepository(
         return new(id, name, profile, false, null, now, now);
     }
 
-    public Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, bool? scheduledOffline, CancellationToken ct) =>
+    public Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
         WriteDraftRefreshAsync(intent, """
             UPDATE proxy_subscriptions
             SET pending_draft_operation_id=$operation,pending_draft_identity=$identity,pending_draft_retrieved_at=$retrieved,
-                pending_draft_previous_identity=$previous,pending_draft_abandoning=0
+                pending_draft_previous_identity=$previous,pending_draft_abandoning=0,
+                pending_draft_executor=$executor,pending_draft_slot=$slot
             WHERE subscription_id=$id AND profile_id=$profile AND pending_draft_operation_id IS NULL
+              AND pending_draft_executor IS NULL AND pending_draft_slot IS NULL
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
-            """, ct, preparing: true, scheduledOffline: scheduledOffline);
+            """, ct, preparing: true);
 
     public Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
         WriteDraftRefreshAsync(intent, CommitDraftSql, ct, applied: true);
@@ -152,8 +156,10 @@ public sealed class SqliteProxySubscriptionRepository(
     private const string CommitDraftSql = """
             UPDATE proxy_subscriptions
             SET last_updated_at=$retrieved,updated_at=$retrieved,last_draft_refresh_operation_id=$operation,last_draft_not_applied_at=NULL,
+                last_draft_executor=$executor,last_draft_slot=$slot,pending_draft_executor=NULL,pending_draft_slot=NULL,
                 pending_draft_operation_id=NULL,pending_draft_identity=NULL,pending_draft_retrieved_at=NULL,pending_draft_previous_identity=NULL
             WHERE subscription_id=$id AND profile_id=$profile AND pending_draft_operation_id=$operation
+              AND pending_draft_executor=$executor AND pending_draft_slot IS $slot
               AND pending_draft_identity=$identity AND pending_draft_retrieved_at=$retrieved
               AND pending_draft_previous_identity IS $previous AND pending_draft_abandoning=0
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
@@ -163,6 +169,7 @@ public sealed class SqliteProxySubscriptionRepository(
         WriteDraftRefreshAsync(intent, """
             UPDATE proxy_subscriptions SET pending_draft_abandoning=1
             WHERE subscription_id=$id AND profile_id=$profile AND pending_draft_operation_id=$operation
+              AND pending_draft_executor=$executor AND pending_draft_slot IS $slot
               AND pending_draft_identity=$identity AND pending_draft_retrieved_at=$retrieved
               AND pending_draft_previous_identity=$previous AND pending_draft_abandoning=0
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
@@ -172,23 +179,25 @@ public sealed class SqliteProxySubscriptionRepository(
         WriteDraftRefreshAsync(intent, """
             UPDATE proxy_subscriptions
             SET last_draft_refresh_operation_id=$operation,last_draft_not_applied_at=$abandoned,
+                last_draft_executor=$executor,last_draft_slot=$slot,pending_draft_executor=NULL,pending_draft_slot=NULL,
                 pending_draft_operation_id=NULL,pending_draft_identity=NULL,pending_draft_retrieved_at=NULL,
                 pending_draft_previous_identity=NULL,pending_draft_abandoning=0
             WHERE subscription_id=$id AND profile_id=$profile AND pending_draft_operation_id=$operation
+              AND pending_draft_executor=$executor AND pending_draft_slot IS $slot
               AND pending_draft_identity=$identity AND pending_draft_retrieved_at=$retrieved
               AND pending_draft_previous_identity=$previous AND pending_draft_abandoning=1
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
             """, ct, completedAt, applied: false);
 
     private async Task<bool> WriteDraftRefreshAsync(ProxyDraftRefreshIntent intent, string sql, CancellationToken ct,
-        DateTimeOffset? abandoned = null, bool preparing = false, bool? scheduledOffline = null, bool? applied = null)
+        DateTimeOffset? abandoned = null, bool preparing = false, bool? applied = null)
     {
         await using var connection = await OpenAsync(ct);
         // A scheduled writer must promote its own fetch and reserve the draft in
         // the same commit. An interrupted fetch can then be failed without guessing
         // whether a replacement may have started. Manual drafts need no task table.
         using var transaction = connection.BeginTransaction();
-        if (!await ApplyDraftAsync(connection, transaction, intent, sql, ct, abandoned, preparing, scheduledOffline, applied))
+        if (!await ApplyDraftAsync(connection, transaction, intent, sql, ct, abandoned, preparing, applied))
             return false;
         transaction.Commit();
         return true;
@@ -196,16 +205,19 @@ public sealed class SqliteProxySubscriptionRepository(
 
     private static async Task<bool> ApplyDraftAsync(SqliteConnection connection, SqliteTransaction transaction,
         ProxyDraftRefreshIntent intent, string sql, CancellationToken ct, DateTimeOffset? abandoned,
-        bool preparing, bool? scheduledOffline, bool? applied)
+        bool preparing, bool? applied)
     {
-        if (scheduledOffline is { } offline)
+        if (intent.Schedule is { } schedule && schedule.SlotUtc % 3600 != 0) return false;
+        if (preparing && intent.Schedule is { } scheduled)
         {
+            var offline = scheduled.Offline;
             await using var claim = connection.CreateCommand();
             claim.Transaction = transaction;
             claim.CommandText = """
                 UPDATE p4_task_claims SET ExecutorId=$writer
-                WHERE TaskId=$task AND OperationId=$op AND ExecutorId=$fetch AND State='Pending'
+                WHERE TaskId=$task AND OperationId=$op AND ExecutorId=$fetch AND SlotUtc=$slot AND State='Pending'
                 """;
+            claim.Parameters.AddWithValue("$slot", scheduled.SlotUtc);
             claim.Parameters.AddWithValue("$task", intent.SubscriptionId);
             claim.Parameters.AddWithValue("$op", intent.OperationId);
             claim.Parameters.AddWithValue("$fetch", SubscriptionSchedule.FetchExecutor(offline));
@@ -215,6 +227,7 @@ public sealed class SqliteProxySubscriptionRepository(
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = sql;
+        BindSchedule(command, intent.Schedule);
         command.Parameters.AddWithValue("$id", intent.SubscriptionId.ToString("D"));
         command.Parameters.AddWithValue("$profile", intent.ProfileId.ToString("D"));
         command.Parameters.AddWithValue("$operation", intent.OperationId.ToString("D"));
@@ -223,18 +236,25 @@ public sealed class SqliteProxySubscriptionRepository(
         command.Parameters.AddWithValue("$previous", (object?)intent.PreviousIdentity ?? DBNull.Value);
         if (abandoned is { } completedAt) command.Parameters.AddWithValue("$abandoned", completedAt.ToString("O"));
         if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
-        return await CheckDraftClaimAsync(connection, transaction, intent, preparing, scheduledOffline, applied, ct);
+        return await CheckDraftClaimAsync(connection, transaction, intent, applied, ct);
+    }
+
+    private static void BindSchedule(SqliteCommand command, ProxyDraftSchedule? schedule)
+    {
+        command.Parameters.AddWithValue("$executor", schedule == null ? "manual" : SubscriptionSchedule.DraftExecutor(schedule.Offline));
+        command.Parameters.AddWithValue("$slot", (object?)schedule?.SlotUtc ?? DBNull.Value);
     }
 
     // A receipt can be superseded by the next manual edit. Close its scheduled
     // slot in the receipt transaction, including when recovering an interrupted write.
-    private static async Task<bool> CheckDraftClaimAsync(SqliteConnection connection, SqliteTransaction transaction,
-        ProxyDraftRefreshIntent intent, bool preparing, bool? scheduledOffline, bool? applied, CancellationToken ct)
+    private static async Task<bool> CheckDraftClaimAsync(SqliteConnection connection, SqliteTransaction? transaction,
+        ProxyDraftRefreshIntent intent, bool? applied, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='p4_task_claims' COLLATE NOCASE)";
-        if (await command.ExecuteScalarAsync(ct) is 0L) return true; // Manual drafts before first scheduled run.
+        command.CommandText = "SELECT COALESCE((SELECT type FROM sqlite_schema WHERE name='p4_task_claims' COLLATE NOCASE),'missing')";
+        var kind = await command.ExecuteScalarAsync(ct);
+        if (kind is not "table") return kind is "missing" && intent.Schedule == null;
 
         command.Parameters.AddWithValue("$op", intent.OperationId);
         command.Parameters.AddWithValue("$task", intent.SubscriptionId);
@@ -246,19 +266,20 @@ public sealed class SqliteProxySubscriptionRepository(
         command.Parameters.AddWithValue("$offline", SubscriptionSchedule.DraftExecutor(true));
         command.Parameters.AddWithValue("$online", SubscriptionSchedule.DraftExecutor(false));
         var matches = (long)(await command.ExecuteScalarAsync(ct))!;
-        if (matches == 0) return !scheduledOffline.HasValue; // Manual draft.
-        if (matches != 1 || preparing && !scheduledOffline.HasValue) return false;
+        if (intent.Schedule == null) return matches == 0;
+        if (matches != 1) return false;
+        BindSchedule(command, intent.Schedule);
         if (!applied.HasValue)
         {
             command.CommandText = """
                 SELECT EXISTS(SELECT 1 FROM p4_task_claims
-                    WHERE TaskId=$task AND OperationId=$op AND State='Pending' AND ExecutorId IN ($offline,$online))
+                    WHERE TaskId=$task AND OperationId=$op AND State='Pending' AND ExecutorId=$executor AND SlotUtc=$slot)
                 """;
             return await command.ExecuteScalarAsync(ct) is 1L;
         }
         command.CommandText = """
             UPDATE p4_task_claims SET State=$state
-            WHERE TaskId=$task AND OperationId=$op AND State='Pending' AND ExecutorId IN ($offline,$online)
+            WHERE TaskId=$task AND OperationId=$op AND State='Pending' AND ExecutorId=$executor AND SlotUtc=$slot
             """;
         command.Parameters.AddWithValue("$state", applied.Value ? "Completed" : "Failed");
         return await command.ExecuteNonQueryAsync(ct) == 1;
@@ -277,7 +298,7 @@ public sealed class SqliteProxySubscriptionRepository(
         command.Transaction = transaction;
         command.CommandText = """
             SELECT subscription_id,profile_id,pending_draft_identity,pending_draft_retrieved_at,
-                pending_draft_previous_identity,pending_draft_abandoning
+                pending_draft_previous_identity,pending_draft_abandoning,pending_draft_executor,pending_draft_slot
             FROM proxy_subscriptions WHERE pending_draft_operation_id=$operation;
             """;
         command.Parameters.AddWithValue("$operation", operationId.ToString("D"));
@@ -294,8 +315,23 @@ public sealed class SqliteProxySubscriptionRepository(
         if (!IsDigest(identity) || previous is not null && !IsDigest(previous) || abandoning is not (0 or 1)
             || abandoning == 1 && previous is null)
             throw new InvalidDataException("Invalid draft abandonment checkpoint.");
-        var intent = new ProxyDraftRefreshIntent(subscription, profile, operationId, identity, retrieved, previous, abandoning == 1);
+        ProxyDraftSchedule? schedule = (row.GetValue(6), row.GetValue(7)) switch
+        {
+            ("manual", DBNull) => null,
+            (string owner, long slot) when slot % 3600 == 0 && owner == SubscriptionSchedule.DraftExecutor(true) => new(slot, true),
+            (string owner, long slot) when slot % 3600 == 0 && owner == SubscriptionSchedule.DraftExecutor(false) => new(slot, false),
+            _ => throw new InvalidDataException("Invalid draft executor checkpoint.")
+        };
+        var intent = new ProxyDraftRefreshIntent(subscription, profile, operationId, identity, retrieved, previous, abandoning == 1, schedule);
         if (await row.ReadAsync(ct)) throw new InvalidDataException("Duplicate draft refresh checkpoint.");
+        await row.DisposeAsync();
+        if (intent.Abandoning && transaction == null)
+        {
+            // A resumed abandonment may unlink the stage without another decision write.
+            // Revalidate the writer even if the decision was durable before the crash.
+            if (!await CheckDraftClaimAsync(connection, null, intent, null, ct))
+                throw new InvalidDataException("Unverified draft abandonment claim.");
+        }
         return intent;
     }
 
@@ -322,7 +358,7 @@ public sealed class SqliteProxySubscriptionRepository(
         if (intent is not { Abandoning: false, PreviousIdentity: not null } || intent.SubscriptionId != taskId ||
             !await ProxyDraftRefreshRecovery.VerifyPublishedAsync(paths, intent, ct) ||
             !await ApplyDraftAsync(connection, transaction, intent, CommitDraftSql, ct,
-                abandoned: null, preparing: false, scheduledOffline: null, applied: true) ||
+                abandoned: null, preparing: false, applied: true) ||
             !stillRevoked()) return false;
         transaction.Commit();
         return true;
@@ -354,7 +390,7 @@ public sealed class SqliteProxySubscriptionRepository(
     {
         await using var connection = await OpenAsync(ct);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT 1 FROM proxy_subscriptions WHERE profile_id=$profile AND pending_draft_operation_id IS NOT NULL;";
+        command.CommandText = "SELECT 1 FROM proxy_subscriptions WHERE profile_id=$profile AND (pending_draft_operation_id IS NOT NULL OR pending_draft_executor IS NOT NULL OR pending_draft_slot IS NOT NULL);";
         command.Parameters.AddWithValue("$profile", profileId.ToString("D"));
         return await command.ExecuteScalarAsync(ct) is not null;
     }

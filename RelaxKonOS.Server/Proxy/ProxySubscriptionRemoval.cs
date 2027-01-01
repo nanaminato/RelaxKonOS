@@ -199,14 +199,7 @@ public sealed partial class ProxyRecordRemoval(IHostEnvironment environment, IOp
         if (tables == null) return null;
         var key = id.ToString("D");
         query.Parameters.AddWithValue("$id", key);
-        if (tables.Contains("p4_task_claims"))
-        {
-            query.CommandText = """
-                SELECT 1 FROM p4_task_claims WHERE TaskId=$id COLLATE NOCASE
-                    AND (State IS NULL OR State COLLATE BINARY NOT IN ('Completed','Failed')) LIMIT 1
-                """;
-            if (query.ExecuteScalar() != null) return null;
-        }
+        if (!SubscriptionClaimEvidence.Settled(tx, tables.Contains("p4_task_claims"), id)) return null;
 
         // Bind all persisted subscription fields, including encrypted source bytes,
         // without unprotecting them. An absent profile is an explicit review state.
@@ -216,6 +209,7 @@ public sealed partial class ProxyRecordRemoval(IHostEnvironment environment, IOp
             WHERE s.subscription_id=$id COLLATE NOCASE
               AND s.pending_draft_operation_id IS NULL AND s.pending_draft_identity IS NULL
               AND s.pending_draft_previous_identity IS NULL AND s.pending_draft_retrieved_at IS NULL
+              AND s.pending_draft_executor IS NULL AND s.pending_draft_slot IS NULL
               AND s.pending_draft_abandoning IS 0 AND (p.profile_id IS NULL OR p.is_active IS 0)
               AND NOT EXISTS (SELECT 1 FROM proxy_profile_publication
                   WHERE profile_id=s.profile_id COLLATE NOCASE)

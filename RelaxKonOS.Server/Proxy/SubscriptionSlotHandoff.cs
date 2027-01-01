@@ -39,18 +39,15 @@ internal sealed class SubscriptionSlotHandoff : ITaskHandoffHost
             operation, "Pending");
         var claims = new ContinuousTaskClaims(db);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Validate the full history and the most recent draft in this writer
+        // transaction before choosing an executor or making a network request.
+        if (!SubscriptionClaimEvidence.Settled((Microsoft.Data.Sqlite.SqliteTransaction)transaction.GetDbTransaction(),
+                provisioned: true, id)) return false;
         var prior = await db.Database.SqlQuery<TaskClaimRow>($"""
             SELECT TaskId, SlotUtc, ExecutorId, OperationId, State FROM p4_task_claims
             WHERE TaskId={id} COLLATE NOCASE ORDER BY SlotUtc DESC LIMIT 1
             """).SingleOrDefaultAsync(ct);
-        // A clock rollback, an ambiguous identity or an unresolved earlier slot
-        // must not authorize a new batch, even on the same executor.
-        if (await db.Database.SqlQuery<int>($"""
-            SELECT 1 AS Value FROM p4_task_claims WHERE TaskId={id} COLLATE NOCASE
-              AND (TaskId COLLATE BINARY <> {id} OR State IS NULL OR State COLLATE BINARY NOT IN ('Completed','Failed'))
-            """).AnyAsync(ct)) return false;
-        if (prior != null && (prior.SlotUtc >= target.SlotUtc || prior.SlotUtc % 3600 != 0 ||
-            prior.OperationId == Guid.Empty || !ValidOwner(prior, true) && !ValidOwner(prior, false))) return false;
+        if (prior != null && prior.SlotUtc >= target.SlotUtc) return false;
 
         var changingOwner = prior != null && !ValidOwner(prior, offline);
         if (prior == null || !changingOwner)

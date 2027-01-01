@@ -214,7 +214,10 @@ replaced = target(first).read_bytes()
 assert b'test-2' in replaced and hits['/first'] == 2
 proof = """SELECT c.OperationId,c.State,s.pending_draft_operation_id,s.last_draft_refresh_operation_id
            FROM p4_task_claims c JOIN proxy_subscriptions s ON s.subscription_id=c.TaskId COLLATE NOCASE
-           WHERE c.TaskId=? COLLATE NOCASE"""
+           WHERE c.TaskId=? COLLATE NOCASE AND
+           ((c.State='Pending' AND s.pending_draft_executor=c.ExecutorId AND s.pending_draft_slot=c.SlotUtc)
+            OR (c.State='Completed' AND s.last_draft_executor=c.ExecutorId AND s.last_draft_slot=c.SlotUtc
+                AND s.pending_draft_executor IS NULL AND s.pending_draft_slot IS NULL))"""
 with closing(sqlite3.connect(data/'identity.db')) as db:
     (operation, state, intent, receipt), = db.execute(proof, (first['id'],)).fetchall()
     assert state == 'Pending' and intent == operation.lower() and receipt is None
@@ -324,7 +327,7 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
     for row in (first, second):
         assert db.execute("UPDATE p4_task_claims SET SlotUtc=SlotUtc-3600 "
                           "WHERE TaskId=? COLLATE NOCASE AND State='Completed'", (row['id'],)).rowcount == 1
-        assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00' "
+        assert db.execute("UPDATE proxy_subscriptions SET last_draft_slot=last_draft_slot-3600,last_updated_at='2024-01-01T00:00:00.0000000+00:00' "
                           "WHERE subscription_id=?", (row['id'],)).rowcount == 1
         old[row['id']], = history(db, row)
     db.commit()
@@ -349,8 +352,9 @@ for row, owner in ((first, 'mihomo.draft.core'), (second, 'mihomo.draft.offline'
         previous, current = history(db, row)
         assert previous == old[row['id']] and current[0] > previous[0] and current[1] != previous[1]
         assert current[2:] == (owner, 'Completed')
-        assert db.execute('SELECT pending_draft_operation_id, last_draft_refresh_operation_id '
-                          'FROM proxy_subscriptions WHERE subscription_id=?', (row['id'],)).fetchone() == (None, current[1].lower())
+        assert db.execute('SELECT pending_draft_operation_id,last_draft_refresh_operation_id,last_draft_slot,last_draft_executor '
+                          'FROM proxy_subscriptions WHERE subscription_id=?', (row['id'],)).fetchone() == (
+                              None, current[1].lower(), current[0], owner)
     assert 'test-3' in api('proxy/subscriptions/' + row['id'] + '/content')['content']
 stop()
 run('already_completed')

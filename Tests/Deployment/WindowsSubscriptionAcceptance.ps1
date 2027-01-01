@@ -105,8 +105,8 @@ BEGIN IMMEDIATE;
 INSERT INTO proxy_profiles(profile_id,name,engine_id,is_active,revision,created_at,updated_at)
  VALUES ('$profile','offline-$i','mihomo',0,1,'$retrieved','$retrieved');
 INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at,
- pending_draft_operation_id,pending_draft_identity,pending_draft_retrieved_at,pending_draft_previous_identity)
- VALUES ('$task','fixture-$i','$profile','unreadable-fixture','$retrieved','$retrieved','$op','$digest','$retrieved','$previous');
+ pending_draft_operation_id,pending_draft_identity,pending_draft_retrieved_at,pending_draft_previous_identity,pending_draft_executor,pending_draft_slot)
+ VALUES ('$task','fixture-$i','$profile','unreadable-fixture','$retrieved','$retrieved','$op','$digest','$retrieved','$previous','mihomo.draft.core',$slot);
 INSERT INTO p4_task_claims VALUES ('$($ids[$i])',$slot,'mihomo.draft.core','$($ops[$i])','Pending');
 COMMIT;
 "@
@@ -115,7 +115,7 @@ function Assert-Receipt([int]$i) {
     $fixture = $drafts[$i]
     $op = $ops[$i].ToLowerInvariant()
     $task = $ids[$i].ToLowerInvariant()
-    $found = Sql "SELECT COUNT(*) FROM proxy_subscriptions WHERE subscription_id='$task' AND last_draft_refresh_operation_id='$op' AND pending_draft_operation_id IS NULL AND last_updated_at='$($fixture.Retrieved)'"
+    $found = Sql "SELECT COUNT(*) FROM proxy_subscriptions WHERE subscription_id='$task' AND last_draft_refresh_operation_id='$op' AND pending_draft_operation_id IS NULL AND pending_draft_executor IS NULL AND pending_draft_slot IS NULL AND last_draft_executor='mihomo.draft.core' AND last_draft_slot=$slot AND last_updated_at='$($fixture.Retrieved)'"
     if ($found -ne 1 -or (Claim $i) -ne 'Completed' -or (Get-FileHash -LiteralPath $fixture.Path).Hash -cne $fixture.Digest) {
         throw 'Draft identity, original slot or receipt changed.'
     }

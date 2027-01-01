@@ -330,11 +330,17 @@ internal static class SubscriptionRecoveryChecks
                 var claims = new ContinuousTaskClaims(db);
                 await claims.ProvisionAsync(default);
                 var operation = Guid.NewGuid();
-                Check(await claims.TryClaimSlotAsync(item.Id, DateTimeOffset.UtcNow, SubscriptionSchedule.FetchExecutor(true),
+                Check(await claims.TryClaimSlotAsync(item.Id, DateTimeOffset.FromUnixTimeSeconds(3600), SubscriptionSchedule.FetchExecutor(true),
                     operation, default), "claim setup");
                 Check(await Apply(plan) == HttpStatusCode.Conflict && await store.GetAsync(item.Id, default) != null,
                     "pending claim ignored");
                 Check(await claims.CompleteSlotAsync(operation, false, default), "claim close");
+
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE p4_task_claims SET State='Completed' WHERE OperationId={operation}");
+                Check(await Apply(plan) == HttpStatusCode.Conflict && await store.GetAsync(item.Id, default) != null,
+                    "completed fetch allowed removal without a draft writer");
+                await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE p4_task_claims SET State='Failed' WHERE OperationId={operation}");
+                Console.WriteLine("PASS subscription removal rejected a completed fetch without draft ownership.");
 
                 // Inject a receipt collision after review. The DELETE must roll back.
                 var receiptKey = item.Id.ToString("D");

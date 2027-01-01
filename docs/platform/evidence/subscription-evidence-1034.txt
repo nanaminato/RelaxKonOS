@@ -1,0 +1,89 @@
+1034 · 2027-01-01 +08:00 · 3924062cb 加工作区修改 · Mihomo
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+最终构建 exit 0，17 warnings，0 errors。以下各组 exit 0。
+$runner='Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe'
+& $runner --host-storage-only
+PASS subscription purge refused invalid slot, executor, operation, task and completed fetch.
+PASS subscription draft preserved across writer change, slot drift, missing table and missing claim.
+PASS subscription restart rejects a moved receipt and refuses stage cleanup by a changed writer.
+& $runner --subscription-recovery-only
+PASS subscription HTTP export refused shared key permissions.
+PASS subscription export refused a zero recovery key without issuing a backup.
+PASS subscription restore rolled back both rows on late role loss and recovery binding change.
+PASS subscription removal rejected a completed fetch without draft ownership.
+PASS subscription removal: session, role, active, revision, audit, orphan, pending claim, rollback, concurrent replay, receipt and retained profiles.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+& $runner --proxy-subscription-boundary-only
+Subscription background boundary checks passed: 44
+& $runner --p5-uninstall-only
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+& $runner --purge-ledger-cli-only
+PASS isolated purge CLI, certificate scans, deployment handoff and web receipts.
+& $runner --observations-only
+PASS subscription handoff rejects invalid history before executor readiness.
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+
+Windows · 临时数据库和真实 PowerShell 预检。两个协调器通过私有管道运行，无系统服务停机或实际卸载。
+python -IBu Tests/Deployment/windows_purge_checks.py  # exit 0
+PASS Windows orphan subscription writer and slot rejected as unresolved database
+PASS scheduled subscription purge verifies writer, slot, operation and draft outcome
+PASS scheduler claims and missing backup proof blocked purge until settled
+
+python -IBu Tests/Deployment/uninstall_sqlite_revision_checks.py RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe  # exit 0
+PASS user stable approval
+PASS user subscription-claim before programs denied
+PASS user subscription-claim before data denied
+PASS system stable approval
+PASS system subscription-claim before programs denied
+PASS system subscription-claim before data denied
+
+Linux x64 · 调度交接和清理均修改 Core，发布完整 Server。
+& ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1034 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-db-linux-1034
+以下命令在仓库根目录运行，使用本机缓存的隔离测试镜像，没有 Docker 套接字挂载。
+$server=(Get-Item artifacts/stateless-db-linux-1034/*-server/payload/linux/server).FullName;$test=(Resolve-Path Tests/Server/subscription-offline-receipt.py).Path;docker run --rm --network none --pull never --user 0 --tmpfs /etc/relaxkonos:rw,noexec,nosuid,nodev,mode=0755,size=1m --tmpfs /fixture:rw,exec,nosuid,nodev,mode=0700,uid=1654,gid=1654,size=900m --tmpfs /etc/relaxkonos/proxy:rw,noexec,nosuid,nodev,mode=0700,uid=1654,gid=1654,size=1m -w /fixture -v "${server}:/candidate:ro" -v "${test}:/test.py:ro" --entrypoint python3 rk-stateless-local:1012-agent -IBu /test.py
+exit 0
+PASS changed owner 75
+PASS changed slot 75
+PASS missing checkpoint owner 78
+PASS original revoked draft 0
+PASS replay 75
+PASS offline pass 1 original Core receipt, no new slot
+PASS offline pass 2 original Core receipt, no new slot
+
+LinuxUser · 首次运行 exit 1，新增测试在插入订阅之前更新它，临时脚本 Python 第 52 行影响行数断言失败。
+第二次仅调整样本顺序，重新生成临时 machine-id 和 PAM 身份。包 SHA-256 未变。只读挂载脚本目录含 Tests/Deployment 下三个 LF 脚本，run.py 在容器内设随机密码后降为 UID/GID 1654，等脚本请求后以 stdin 交付。无真实用户凭据。
+$bundle=(Get-Item artifacts/stateless-db-linux-1034/*-server.zip).FullName;$tests=(Resolve-Path artifacts/isolated-user-tests-1034b).Path;$machine=Join-Path $tests 'machine-id';docker run --rm --init --network none --pull never --user 0 --tmpfs /var/tmp:rw,exec,nosuid,nodev,mode=1777,size=2600m -v "${bundle}:/candidate.zip:ro" -v "${tests}:/tests:ro" -v "${machine}:/etc/machine-id:ro" --entrypoint python3 rk-stateless-local:1012-agent -IBu /tests/run.py 5c762fcf9d2825410ae099bb2a8bec1ee316efd3a4450bfa0c51374be0768ca3 true --authenticated
+exit 0
+PASS Core consumed both Guardian events and acknowledged the committed sequence
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS LinuxUser partial restore blocked five actions and both uninstall paths without transfer or launch 2 0a24597be82740a4b3ce27253f9880b2
+PASS installed SignalR repeat subscription, one committed acknowledgement, no stale replay notification 4ee86413-0836-4f63-a039-b948ff2329df 2
+PASS LinuxUser orphan subscription writer and slot blocked purge before shutdown
+PASS LinuxUser subscription writer and slot conflicts distinguished from settled retention before shutdown
+PASS LinuxUser reported both retained subscription and profile before stop
+PASS all twelve pending Docker operations and both orphan and settled subscription states blocked user purge before shutdown
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS detached independent user Agent and process group after platform purge d05c8aefc3f54aad996ca4c0412fb9f1 4 de1c5087d12a49d28723f476608e62c7
+PASS takeover preserves authorized reads, denies former control and isolates Git references
+PASS revoked login cannot negotiate the installed event alert hub
+PASS same-device login grants only the new session control, peer logout revokes named reads
+
+SHA256
+5c762fcf9d2825410ae099bb2a8bec1ee316efd3a4450bfa0c51374be0768ca3  artifacts/stateless-db-linux-1034/RelaxKonOS-0.3.0-dev.stateless1034-linux-x64-server.zip
+9c227a7892d0524b5e2d9860398a9bf1bf0a169b4cd77344cfd95258e466c716  RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.dll
+e285ce463042387409857ac7841ced05c21e6c10999df2227408bb2ef5fd36ab  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+6152e23ad0c3f0fe686c675bc2d22e4712b4b23173f72eb74420ac48bc12c2b0  Tests/Deployment/windows_purge_checks.py
+21f076b568479a68d722b8731639c9900e8a47afd0bb7ea258bfbaf95e42261c  Tests/Deployment/uninstall_sqlite_revision_checks.py
+20793af12ce172af8b56a18091548904e8a1c4ff721c604411b89d5f8b7d6c88  Tests/Server/subscription-offline-receipt.py
+e0450f730e299b03c789fa5f0af9ec60a79eae43630141103abfcb5e01c1c5f3  artifacts/isolated-user-tests-1034b/linux_user_stateless_acceptance.sh
+6ff1d0e5952c5ab616420c14df18ab49b6ce9fc5be08f450a580109ea6e7d6fb  artifacts/subscription-1034-build.log
+67358d065f317f48980e1b778c47a99543558a1b5d489944bf7d07ce0951c3db  artifacts/subscription-1034-host-storage-only.log
+aa6eb8ff1101e1ed60b32421580d3248e949a7525f9d38ce09e6761bd0acacae  artifacts/subscription-1034-subscription-recovery-only.log
+571e04dcc566f02042dd3a66954bb1ccd2c5df3dc3514782e8e9d50886473942  artifacts/subscription-1034-proxy-subscription-boundary-only.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/subscription-1034-p5-uninstall-only.log
+0b9082383cd6447c5b2fb1e3683882691f552eea252c92fb2e706fee23b72011  artifacts/subscription-1034-purge-ledger-cli-only.log
+18fabd8d50a551b171e14e74d0421aa314908f09194f68194853e42747ea7c35  artifacts/subscription-1034-observations-only.log
+5c9ebe95c6bbdf029f88795e462c596f4c97c9c2a9e1b3f01f3b4d23f1be1d1a  artifacts/subscription-1034-purge.log
+1a3d759e639e7f67ef33a56a2ddb9c0984de590787509d51b848d93231db9cf2  artifacts/subscription-1034-revision.log
+b16e2ac36c2541dba5c3b8f172263a668d0d0c585202de9bed526c98ab07fee3  artifacts/db-1034-offline.log
+17932e87ecac410089655fca957bb2db6710a1b5d5450d833f301801a9abcd6c  artifacts/subscription-1034-linux-repeat.log

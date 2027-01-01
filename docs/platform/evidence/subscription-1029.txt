@@ -1,0 +1,60 @@
+2027-01-01 +08:00 · 3924062cb + 工作区改动 · HostGlobal 46
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q
+exit 0 · 17 warnings，补充重启测试后增量构建 7 warnings
+Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe
+--host-storage-only / --observations-only / --subscription-recovery-only / --proxy-subscription-boundary-only / --p5-uninstall-only / --purge-ledger-cli-only 分别 exit 0
+PASS host schema 46 Docker, firewall and SMB journal checks, future schema refusal and pre-Git migration
+PASS subscription draft preserved across writer change, slot drift, missing table and missing claim.
+PASS subscription restart rejects a moved receipt and refuses stage cleanup by a changed writer.
+PASS subscription handoff, readiness loss, cancellation, slot race and clock reversal.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+Subscription background boundary checks passed: 44
+
+Windows 本机 · 临时目录，无服务停机和卸载
+python -IBu Tests/Deployment/windows_purge_checks.py  exit 0
+python -IBu Tests/Deployment/uninstall_sqlite_revision_checks.py RelaxKonOS.Server/bin/Debug/net10.0/RelaxKonOS.Server.exe  exit 0
+PASS Windows orphan subscription writer and slot rejected as unresolved database
+PASS user stable approval
+PASS user smb-receipt before programs denied
+PASS user smb-receipt before data denied
+PASS system stable approval
+PASS system smb-receipt before programs denied
+PASS system smb-receipt before data denied
+
+Linux x64 · 共享存储迁移、Core 调度与独立进程改动，发布完整 Server
+& ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1029 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-db-linux-1029
+Server ZIP SHA-256 5e6d5e657d74c7efe32233ed43da3c82771e278b21930398ca6c7b7c2c51cbfb
+Docker Desktop · 断网临时容器 · 仅根进程创建私有测试授权，运行 Server 前降为 UID/GID 1654。
+PowerShell 从仓库根目录执行。人工构造已发布且尚未结案的 SQLite 最小投影，订阅来源不可解密，不包含宿主数据。
+$server=(Get-Item artifacts/stateless-db-linux-1029/*-server/payload/linux/server).FullName
+$test=(Resolve-Path Tests/Server/subscription-offline-receipt.py).Path
+docker run --rm --network none --pull never --user 0 --tmpfs /etc/relaxkonos:rw,noexec,nosuid,nodev,mode=0755,size=1m --tmpfs /fixture:rw,exec,nosuid,nodev,mode=0700,uid=1654,gid=1654,size=900m --tmpfs /etc/relaxkonos/proxy:rw,noexec,nosuid,nodev,mode=0700,uid=1654,gid=1654,size=1m -w /fixture -v "${server}:/candidate:ro" -v "${test}:/test.py:ro" --entrypoint python3 rk-stateless-local:1012-agent -IBu /test.py
+exit 0
+PASS changed owner 75
+PASS changed slot 75
+PASS missing checkpoint owner 78
+PASS original revoked draft 0
+PASS replay 75
+PASS offline pass 1 original Core receipt, no new slot
+PASS offline pass 2 original Core receipt, no new slot
+
+LinuxUser · 首轮 exit 1，新增脚本第 90 行只接受单个阻止原因；同一记录也会保留 proxy.subscriptions。
+修订断言后要求同时返回两个原因，不改发布包。容器启动参数及临时 PAM 输入方式同 1026。
+bash /tests/linux_user_stateless_acceptance.sh /candidate.zip 5e6d5e657d74c7efe32233ed43da3c82771e278b21930398ca6c7b7c2c51cbfb true --authenticated
+复跑 exit 0，两个独立残留场景均核对退出 66、原 PID、运行状态、原值及两个阻止原因。
+PASS independent Agent and same child across uninstall and reinstall, purge = False
+PASS LinuxUser PostgreSQL embedded NUL and failed-with-digest claims blocked purge before shutdown
+PASS LinuxUser orphan subscription writer and slot blocked purge before shutdown
+PASS LinuxUser reported both retained subscription and profile before stop
+PASS independent Agent and same child across uninstall and reinstall, purge = True
+PASS LinuxUser single configured recovery after reinstall ca2d2981203142be814ed6725d8d7b39 4 5 eb0527f9b4e84c54a457175e2da21fd4
+PASS external key and encrypted bookmark survive full purge with new user database
+PASS takeover preserves authorized reads, denies former control and isolates Git references
+PASS same-device login grants only the new session control, peer logout revokes named reads
+
+SHA-256
+20793af12ce172af8b56a18091548904e8a1c4ff721c604411b89d5f8b7d6c88  subscription-offline-receipt.py
+d6e3aa92ac2d66b4131fa6314fdd4651e0356ec911b839eedf4883eda2fb5da7  linux_user_stateless_acceptance.sh
+d2c265bd3e0a35833a3ad1f444af1fd0096d3f32266afb17246e1a15635770f7  windows_purge_checks.py
+2d9cbf30484e264b872ad93ae67758225848bc8517906aa3953cc3ed7f589d09  uninstall_sqlite_revision_checks.py
+22569f907162295261a52d2badf41ea71150c121ae8a78cac5be5f9757e5d0c3  RelaxKonOS.Server.dll
