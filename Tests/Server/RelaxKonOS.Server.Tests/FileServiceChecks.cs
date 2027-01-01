@@ -445,6 +445,15 @@ public static partial class FileServiceChecks
             return Task.FromResult(reserved);
         }
 
+        public Task<bool> TryReleaseUnsentAsync(WindowsSmbOwnershipRecord reservation, CancellationToken ct)
+        {
+            if (_shares.GetValueOrDefault(reservation.Name) != reservation) return Task.FromResult(false);
+            if (reservation.HasCreationReceipt)
+                _shares[reservation.Name] = reservation with { PendingOperation = null, ReconciliationRequired = false };
+            else _shares.Remove(reservation.Name);
+            return Task.FromResult(true);
+        }
+
         internal bool FailCompletion;
         public Task<bool> TryCompleteAsync(WindowsSmbOwnershipRecord reservation, string fingerprint, CancellationToken ct)
         {

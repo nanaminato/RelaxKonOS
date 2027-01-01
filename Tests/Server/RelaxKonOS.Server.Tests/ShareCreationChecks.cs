@@ -21,7 +21,7 @@ public static partial class FileServiceChecks
 
     private static async Task CheckConditionalCreationAsync(IServiceProvider services, ClaimsPrincipal user)
     {
-        foreach (var scenario in new[] { "normal", "collision", "drift", "lost", "audit", "replaced" })
+        foreach (var scenario in new[] { "normal", "collision", "drift", "lost", "audit", "replaced", "revoked", "revoked-audit" })
         {
             var native = new FakeWindowsPlatform { ChangeAfterWrite = scenario == "drift", LoseCreationReceipt = scenario == "lost" };
             var ledger = new FakeWindowsLedger();
@@ -58,6 +58,26 @@ public static partial class FileServiceChecks
             if (scenario == "collision")
                 ledger.AfterReserve = () => native.Shares.Add(new(location.Name, location.Name, location.Path, "external",
                     false, true, false, [], false));
+            if (scenario is "revoked" or "revoked-audit")
+            {
+                audit.FailAudit = scenario == "revoked-audit";
+                ledger.AfterReserve = () => http.User = new ClaimsPrincipal();
+                Check(await execution.ApplyAsync(http, request, default) is ForbidHttpResult && audit.LastActor == user,
+                    "Creation outcome or audit moved to a replacement caller.");
+                http.User = user;
+                ledger.AfterReserve = null;
+                var rejected = ((Ok<ShareChangeResult>)await execution.ApplyAsync(http, request, default)).Value!;
+                var marker = await ledger.GetAsync(location.Name, default);
+                Check(native.CreationCalls == 0 && native.Shares.Count == 0 && rejected.NativeCommitted == false &&
+                    (audit.FailAudit ? marker?.PendingOperation == request.OperationId &&
+                        rejected.Stage == ShareOperationStage.ReconciliationRequired :
+                        marker == null && rejected.Stage == ShareOperationStage.Rejected &&
+                        rejected.LedgerState == ShareRecordState.NotRequired),
+                    "Unsent creation lost the audit barrier or retained an unused name.");
+                Console.WriteLine("PASS SMB unsent creation original actor, no retry dispatch, " +
+                    (audit.FailAudit ? "audit gap retained marker" : "audited rejection released name"));
+                continue;
+            }
             var result = ((Ok<ShareChangeResult>)await execution.ApplyAsync(http, request, default)).Value!;
             var replay = ((Ok<ShareChangeResult>)await execution.ApplyAsync(http, request, default)).Value!;
             var owner = await ledger.GetAsync(location.Name, default);

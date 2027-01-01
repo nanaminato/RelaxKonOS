@@ -364,11 +364,27 @@ public static partial class FileServiceChecks
             await ledger.UpsertAsync(replaced, default);
             Check(await execution.ApplyAsync(Context(), stale, default) is Conflict && fixture.Writes == 3,
                 "Changing only the creation receipt did not invalidate a managed review.");
+            var cancelled = await Prepare("reviewed");
+            var replacedCaller = Context();
+            ledger.AfterReserve = () => replacedCaller.User = new ClaimsPrincipal();
+            Check(await execution.ApplyAsync(replacedCaller, cancelled, default) is ForbidHttpResult &&
+                fixture.LastActor == user && await ledger.GetAsync(fixture.Name, default) == replaced &&
+                await execution.ApplyAsync(Context(), cancelled, default) is Ok<ShareChangeResult>
+                    { Value.Stage: ShareOperationStage.Rejected, Value.NativeCommitted: false } && fixture.Writes == 3,
+                "Revoked SMB edit retained its reservation, leaked its receipt or changed audit actor.");
+            ledger.AfterReserve = null;
+            Console.WriteLine("PASS SMB unsent edit restores prior ownership and preserves original audit actor");
             var managed = await Prepare("reviewed");
+            var duringWrite = Context();
+            fixture.Dispatched = () => duringWrite.User = new ClaimsPrincipal();
+            Check(await execution.ApplyAsync(duringWrite, managed, default) is ForbidHttpResult && fixture.LastActor == user,
+                "SMB changed the audit actor or exposed the committed result after dispatch.");
+            fixture.Dispatched = null;
             Check(await execution.ApplyAsync(Context(), managed, default) is Ok<ShareChangeResult>
                 { Value.Stage: ShareOperationStage.ConfigurationOnly, Value.LedgerState: ShareRecordState.Recorded } &&
                 fixture.Writes == 4 && await ledger.GetAsync(fixture.Name, default) == (replaced with { SnapshotHash = fixture.Revision }),
                 "Reviewed remark did not preserve creation evidence and advance only the current digest.");
+            Console.WriteLine("PASS SMB dispatched edit audits original actor and limits readback to authorized replay");
             foreach (var beforeDispatch in new[] { true, false })
             {
                 fixture.Name = beforeDispatch ? "reserved-before" : "reserved-after";

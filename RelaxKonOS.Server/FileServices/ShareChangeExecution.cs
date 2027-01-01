@@ -101,21 +101,28 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
     {
         var scope = await reads.CaptureManagementAsync(context, ct);
         if (scope == null) return Results.Forbid();
+        async Task<IResult> ReplayAsync()
+        {
+            var result = await reads.OperationAsync(context, journal, operationId, ct);
+            return scope == await reads.CaptureManagementAsync(context, ct) ? result : Results.Forbid();
+        }
+
         await FileServiceManager.SmbGate.WaitAsync(ct);
         try
         {
             if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             var existing = await journal.FindAsync(scope, operationId, ct);
+            if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             if (existing != null)
             {
                 if (existing.IntentDigest != digest) return Results.Conflict();
-                return await reads.OperationAsync(context, journal, operationId, ct);
+                return await ReplayAsync();
             }
             if (!Elevated(context.User)) return ElevationRequired();
             var (error, plan) = await evaluate();
+            if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             if (error != null) return error;
             if (plan == null) return Results.Conflict();
-            if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             if (!Elevated(context.User)) return ElevationRequired();
             if (!await audit.AvailableAsync(ct))
                 return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
@@ -125,16 +132,17 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             if (scope != await reads.CaptureManagementAsync(context, ct)) return Results.Forbid();
             if (!Elevated(context.User)) return ElevationRequired();
             ct.ThrowIfCancellationRequested();
+            var actor = context.User;
             var reservation = await journal.ReserveReviewedAsync(scope, operationId, digest, plan.Recovery, ct);
             if (reservation.Status == ShareReservation.Replay)
-                return await reads.OperationAsync(context, journal, operationId, ct);
+                return await ReplayAsync();
             if (reservation.Status != ShareReservation.Accepted) return Results.Conflict();
             // Receipt ownership has transferred. Do not allow a disconnected client to cancel
             // the native operation or the final evidence/audit writes.
             var entry = plan switch
             {
-                CreationSubmission create => await ExecuteCreationAsync(context, scope, reservation.Entry!, create.Plan),
-                Publication publish => await ExecuteAsync(context, scope, reservation.Entry!, publish),
+                CreationSubmission create => await ExecuteCreationAsync(context, actor, scope, reservation.Entry!, create.Plan),
+                Publication publish => await ExecuteAsync(context, actor, scope, reservation.Entry!, publish),
                 _ => throw new InvalidOperationException()
             };
             if (scope != await reads.CaptureManagementAsync(context, CancellationToken.None))
@@ -149,7 +157,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         finally { FileServiceManager.SmbGate.Release(); }
     }
 
-    private async Task<ShareJournalEntry> ExecuteAsync(HttpContext context, ObservationScope scope, ShareJournalEntry entry,
+    private async Task<ShareJournalEntry> ExecuteAsync(HttpContext context, ClaimsPrincipal actor, ObservationScope scope, ShareJournalEntry entry,
         Publication plan)
     {
         var id = entry.Result.OperationId;
@@ -161,6 +169,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         {
             Stage = ShareOperationStage.Dispatching, NativeCommitted = null, LedgerState = ledgerState
         }, ct);
+        var releaseUnsent = false;
         ShareWriteOutcome outcome;
         string? publishedRevision = null;
         try
@@ -186,6 +195,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                     (pending == null || await ledger!.GetAsync(pending.Id, ct) == pending) &&
                     scope == await reads.CaptureManagementAsync(context, ct) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef);
+                releaseUnsent = !stillAuthorized && pending != null;
                 var receipt = stillAuthorized ? await plan.Publish(id) : new SharePatchReceipt(ShareWriteOutcome.Rejected);
                 outcome = receipt.Outcome;
                 if (plan.Samba != null) publishedRevision = receipt.PublishedRevision;
@@ -209,7 +219,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 var original = plan.Target.Resource;
                 var after = current.Items.SingleOrDefault(x => x.Resource.ProviderId == original.ProviderId &&
                     x.Resource.Value.Id == original.Value.Id);
-                var directory = await directories.ReadAsync(context.User, scope, original.Value.Path, ct);
+                var directory = await directories.ReadAsync(actor, scope, original.Value.Path, ct);
                 var removed = !compensated && plan.Samba?.Query.RemoveDefinition == true;
                 var matches = removed
                     ? publishedRevision != null && after == null && directory == plan.Directory &&
@@ -235,13 +245,13 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             }
             catch (Exception) { verification = ShareVerificationState.Unknown; }
         }
-        return await FinishAsync(context, entry, plan.AuditAction, pending, expected,
-            ledgerState, outcome, verification);
+        return await FinishAsync(actor, entry, plan.AuditAction, pending, expected,
+            ledgerState, outcome, verification, releaseUnsent);
     }
 
-    private async Task<ShareJournalEntry> FinishAsync(HttpContext context, ShareJournalEntry entry,
+    private async Task<ShareJournalEntry> FinishAsync(ClaimsPrincipal actor, ShareJournalEntry entry,
         string action, WindowsSmbOwnershipRecord? reservation, string expected, ShareRecordState ledgerState,
-        ShareWriteOutcome outcome, ShareVerificationState verification)
+        ShareWriteOutcome outcome, ShareVerificationState verification, bool releaseUnsent)
     {
         var id = entry.Result.OperationId;
         var ct = CancellationToken.None;
@@ -258,13 +268,13 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 ShareOperationStage.ReconciliationRequired,
             _ => ShareOperationStage.Unknown
         };
-        if (ledgerState == ShareRecordState.Pending && outcome is ShareWriteOutcome.Conflict or ShareWriteOutcome.Rejected)
+        if (!releaseUnsent && ledgerState == ShareRecordState.Pending && outcome is ShareWriteOutcome.Conflict or ShareWriteOutcome.Rejected)
             stage = ShareOperationStage.ReconciliationRequired;
         var auditState = ShareRecordState.Recorded;
         try
         {
             var success = stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly;
-            await audit.WriteAsync(context.User, reservation == null ? action : action + "-native",
+            await audit.WriteAsync(actor, reservation == null ? action : action + "-native",
                 entry.Target + "." + entry.IntentDigest,
                 success, success ? null : "smb." + stage.ToString().ToLowerInvariant(), id, ct);
         }
@@ -272,6 +282,17 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         {
             auditState = ShareRecordState.Failed;
             stage = ShareOperationStage.ReconciliationRequired;
+        }
+        // Only this invocation can prove it never called the publisher. A
+        // rejection returned by the publisher is not sufficient evidence.
+        if (releaseUnsent && reservation != null && stage == ShareOperationStage.Rejected)
+        {
+            try
+            {
+                if (await ledger!.TryReleaseUnsentAsync(reservation, ct)) ledgerState = ShareRecordState.NotRequired;
+                else stage = ShareOperationStage.ReconciliationRequired;
+            }
+            catch (Exception) { stage = ShareOperationStage.ReconciliationRequired; }
         }
         // Never release the ownership marker on an ambiguous write, failed verification or audit gap.
         if (reservation != null && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly or ShareOperationStage.Compensated)
@@ -286,7 +307,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             try
             {
                 var recorded = ledgerState == ShareRecordState.Recorded;
-                await audit.WriteAsync(context.User, action, entry.Target + "." + entry.IntentDigest,
+                await audit.WriteAsync(actor, action, entry.Target + "." + entry.IntentDigest,
                     recorded && !compensated, !recorded ? "smb.ledger_failed" : compensated ? "smb.compensated" : null, id, ct);
             }
             catch (Exception)

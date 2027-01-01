@@ -1169,6 +1169,12 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         replace.Parameters.AddWithValue("$value", value ?? DBNull.Value);
         TestAssert.Assert(await replace.ExecuteNonQueryAsync() == 1, "Missing SMB reservation fixture.");
     }
+    var unsent = reserved with { Name = "unused", Id = "unused" };
+    TestAssert.Assert(await smb.TryReserveCreationAsync(unsent.Name, pathHash, create, default) &&
+        !await smb.TryReleaseUnsentAsync(unsent with { PathHash = new string('0', 64) }, default) &&
+        await smb.GetAsync(unsent.Name, default) == unsent &&
+        await smb.TryReleaseUnsentAsync(unsent, default) && !await smb.TryReleaseUnsentAsync(unsent, default) &&
+        await smb.GetAsync(unsent.Name, default) == null, "SMB unsent name cancellation did not compare the whole reservation.");
     TestAssert.Assert(await smb.TryReserveCreationAsync("fixture", pathHash, create, default) &&
         !await smb.TryReserveCreationAsync("FIXTURE", pathHash, Guid.NewGuid(), default) &&
         !await smb.TryReserveCreationAsync("another", pathHash, create, default) &&
@@ -1184,8 +1190,13 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         await smb.TryCompleteAsync(reserved, snapshot, default), "SMB creation was not exclusive or bound to its operation.");
     var share = (await smb.GetAsync("fixture", default))!;
     TestAssert.Assert(share.HasCreationReceipt && share.CreationOperation == create &&
+        !await smb.TryReleaseUnsentAsync(reserved, default) &&
+        await smb.TryBeginChangeAsync(share, update, default) &&
+        await smb.TryReleaseUnsentAsync(share with { PendingOperation = update, ReconciliationRequired = true }, default) &&
+        await smb.GetAsync(share.Id, default) == share &&
         !await smb.TryBeginChangeAsync(share with { SnapshotHash = "stale" }, update, default) &&
         await smb.TryBeginChangeAsync(share, update, default), "SMB change did not compare the current snapshot.");
+    Console.WriteLine("PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.");
     var reopenedSmb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
     var pendingChange = share with { ReconciliationRequired = true, PendingOperation = update };
     foreach (var (field, original, replacement) in new[]

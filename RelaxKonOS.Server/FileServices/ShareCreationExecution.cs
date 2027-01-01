@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http.HttpResults;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
@@ -7,7 +8,7 @@ namespace RelaxKonOS.Server.FileServices;
 
 internal sealed partial class ShareChangeExecution
 {
-    private async Task<ShareJournalEntry> ExecuteCreationAsync(HttpContext context, ObservationScope scope,
+    private async Task<ShareJournalEntry> ExecuteCreationAsync(HttpContext context, ClaimsPrincipal actor, ObservationScope scope,
         ShareJournalEntry entry, ShareCreationPlan plan)
     {
         var ct = CancellationToken.None;
@@ -17,6 +18,7 @@ internal sealed partial class ShareChangeExecution
         var fingerprint = plan.Evidence.Fingerprint;
         var pathHash = WindowsSmbOwnershipLedger.PathHash(share.Path);
         var reservation = new WindowsSmbOwnershipRecord(share.Name, share.Name, pathHash, "", true, id, null, id);
+        var releaseUnsent = false;
         var state = ShareRecordState.NotRequired;
         var outcome = ShareWriteOutcome.Rejected;
         var verification = ShareVerificationState.Unknown;
@@ -42,11 +44,19 @@ internal sealed partial class ShareChangeExecution
                 state = ShareRecordState.NotRequired;
                 return ShareWriteOutcome.Conflict;
             }
+            if (!await Authorized())
+            {
+                releaseUnsent = true;
+                return ShareWriteOutcome.Rejected;
+            }
             var parent = await new WindowsSmbFileServiceProvider(plan.Platform, ledger).ObserveParentAsync(reservation, ct);
-            if (ShareReferences.CreationRevision(parent, share.Name) != revision ||
-                !await Authorized() || await directories.ReadAsync(context.User, scope, share.Path, ct) != plan.Target.Directory ||
+            if (ShareReferences.CreationRevision(parent, share.Name) != revision) return ShareWriteOutcome.Conflict;
+            if (!await Authorized() || await directories.ReadAsync(actor, scope, share.Path, ct) != plan.Target.Directory ||
                 await ledger.GetAsync(share.Name, ct) != reservation || !await Authorized())
-                return ShareWriteOutcome.Conflict;
+            {
+                releaseUnsent = true;
+                return ShareWriteOutcome.Rejected;
+            }
 
             var written = await plan.Platform.CreateShareAsync(share, plan.Evidence, id, ct);
             if (written.Operation.OperationId != id || !written.Operation.Succeeded)
@@ -65,7 +75,7 @@ internal sealed partial class ShareChangeExecution
                 var current = await manager.ObserveSharesAsync(ct);
                 var after = current.Items.SingleOrDefault(item => item.Resource.ProviderId == "windows.netshare" &&
                     string.Equals(item.Resource.Value.Name, share.Name, StringComparison.OrdinalIgnoreCase));
-                var directory = await directories.ReadAsync(context.User, scope, share.Path, ct);
+                var directory = await directories.ReadAsync(actor, scope, share.Path, ct);
                 verification = outcome == ShareWriteOutcome.Committed && current.Summary.Outcome == ObservationOutcome.Complete &&
                     after is { Ownership: ShareOwnershipEvidence.Pending, Resource.Value.Managed: false } &&
                     after.Resource.Value.Name == share.Name && after.Resource.Value.Path == share.Path &&
@@ -75,6 +85,6 @@ internal sealed partial class ShareChangeExecution
             }
             catch (Exception) { verification = ShareVerificationState.Unknown; }
         }
-        return await FinishAsync(context, entry, "share-create", reservation, fingerprint, state, outcome, verification);
+        return await FinishAsync(actor, entry, "share-create", reservation, fingerprint, state, outcome, verification, releaseUnsent);
     }
 }

@@ -1,0 +1,36 @@
+2027-01-01 +08:00 | 95bf0b289 plus working tree | Windows x64 non-elevated | local time 17:22-17:24
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (17 warnings, 0 errors)
+Private SQLite database, test publisher and simulated authority changes. Only inventory used the native stdio Helper. No installed service or share changed.
+SHA-256
+bba3477ba520d9af821fb8dd0d8b8d82bf1fea7b37ae1c0997a6732ea71e7dd3  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+2b4fe1d1343227a99c80ab6dbf70fdaebb4807058d32995a0bd4dd3fee96632a  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3b35118493ff9de2bb86c8f48f957afd897ff4bbe19d784de7f1e6f44607159c  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.exe
+a2106b3d1a801f48c17775ffb02982ceaa18db0e5750374888b1937a9cfa3a48  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+bb1479e50de49a1e623e59e56a8785d91f85e9314ef04192639d4e30176bab37  RelaxKonOS.Server/FileServices/ShareChangeExecution.cs
+85c1bfcf7a28e3dad4f643d9c3d10d8ef1e14725f9b676d73756ef5d2be5069b  RelaxKonOS.Server/FileServices/ShareCreationExecution.cs
+1f185e6e885de4f0995ea87a9b8adafe947da612f798d91f39985d747a133b0a  RelaxKonOS.Server/FileServices/WindowsSmbOwnershipLedger.cs
+
+RelaxKonOS.Server.Tests.exe --file-services-only (exit 0, selected output)
+PASS SMB HTTP 3 host reads, service elevation and revocation during Helper read.
+PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.
+PASS SMB read, queued control, account actions and post-dispatch audit isolated by caller and grant.
+PASS SMB audit preflight lost elevation or caller without reserving an operation.
+PASS SMB unsent edit restores prior ownership and preserves original audit actor
+PASS SMB dispatched edit audits original actor and limits readback to authorized replay
+PASS SMB changed reservation before dispatch and after native audit, no repeated write.
+PASS SMB unsent creation original actor, no retry dispatch, audited rejection released name
+PASS SMB unsent creation original actor, no retry dispatch, audit gap retained marker
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+PASS SMB creation references, scope separation, expiry and inventory revisions.
+PASS SMB rejects principal replacement during management authorization before disclosing share references.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.
+
+RelaxKonOS.Server.Tests.exe --host-storage-only (exit 0, selected output)
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.
+PASS SMB protected operations, durable replay, target exclusion and conditional transitions.
+Host storage migrations, profile repository and subscription receipts passed.
+
+RelaxKonOS.Server.Tests.exe --smb-windows-inventory <absolute Helper exe path> (exit 0, selected output)
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
