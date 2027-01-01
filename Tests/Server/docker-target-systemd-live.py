@@ -34,21 +34,34 @@ def configure_targets():
             seed_routes.add('/images/create')
             with io.BytesIO() as stream:
                 with tarfile.open(fileobj=stream, mode='w', dereference=True) as archive:
-                    binary = '/usr/bin/sleep'
-                    archive.add(binary, arcname='sleep')
-                    for part in subprocess.check_output(['ldd', binary], text=True).split():
-                        if part.startswith('/'):
-                            archive.add(part, arcname=part.lstrip('/'))
+                    binaries = {'sleep': '/usr/bin/sleep'}
+                    if isolated_docker_vm:
+                        binaries['sh'] = '/bin/sh'
+                    dependencies = set()
+                    for name, binary in binaries.items():
+                        archive.add(binary, arcname=name)
+                        dependencies.update(part for part in subprocess.check_output(['ldd', binary], text=True).split()
+                                            if part.startswith('/'))
+                    for part in sorted(dependencies):
+                        archive.add(part, arcname=part.lstrip('/'))
                 image = cli('import', '-', 'rk-target:local', content=stream.getvalue())
                 assert re.fullmatch('sha256:[0-9a-f]{64}', image)
         if probe in (None, 'container_inspect'):
             seed_routes.add('/containers/create')
+            command = ['/sh', '-c', 'echo rk-log-fixture; exec /sleep 480'] if isolated_docker_vm else ['/sleep', '480']
             cid = cli('create', '--pull=never', '--network=none', '--cap-drop=ALL', '--read-only',
-                      'rk-target:local', '/sleep', '480')
+                      'rk-target:local', *command)
             assert re.fullmatch('[0-9a-f]{64}', cid)
         if isolated_docker_vm:
             seed_routes.add('/containers/' + cid + '/start')
             assert cli('start', cid) == cid
+            for _ in range(30):
+                if cli('logs', '--tail', '1', cid) == 'rk-log-fixture':
+                    break
+                time.sleep(.1)
+            else:
+                raise AssertionError('Expected a nonempty container log before enabling the zero-line probe')
+            check('container log populated before zero-line monitoring')
     finally:
         seed_routes.clear()
     env.update(EventAlerts__DockerApiProbeEnabled='false', EventAlerts__DockerInventoryProbeEnabled='false',
@@ -61,10 +74,12 @@ def configure_targets():
         env['EventAlerts__DockerContainerInspectId'] = cid
     if isolated_docker_vm:
         env['EventAlerts__DockerContainerStatsId'] = cid
+        env['EventAlerts__DockerContainerLogsId'] = cid
     if probe in (None, 'volume_inspect'):
         env['EventAlerts__DockerVolumeInspectName'] = volume
     for label, path in [('container_inspect', f'containers/{cid}/json'),
                         ('container_stats', f'containers/{cid}/stats?stream=false&one-shot=true'),
+                        ('container_logs', f'containers/{cid}/logs?stdout=true&stderr=true&follow=false&tail=0'),
                         ('image_inspect', f'images/{image}/json'),
                         ('target_network_inspect', f'networks/{network}'),
                         ('volume_inspect', f'volumes/{volume}')]:
@@ -76,7 +91,7 @@ def configure_targets():
         target_instances[source] = uuid.UUID(bytes_le=hashlib.sha256(key).digest()[:16]).hex
         events = tuple(threading.Event() for _ in range(4))
         target_requests['/v1.47/' + path] = targets[label] = events
-    check('private offline Docker fixture, setup closed: ' + ', '.join(targets))
+    check('Docker setup closed: ' + ', '.join(targets))
 
 
 def run_targets():
@@ -106,8 +121,8 @@ def run_targets():
         block.set()
     expect((1,) * len(targets), True)
     if isolated_docker_vm:
-        assert len(targets) == 5 and target_overlap.is_set()
-        check('all five distinct Engine requests overlapped during standby delays')
+        assert len(targets) == 6 and target_overlap.is_set()
+        check('all six distinct Engine requests overlapped during standby delays')
     for _, block, refuse, _ in targets.values():
         refuse.set()
         block.clear()
@@ -141,9 +156,11 @@ def run_targets():
         alert, = [a for a in api('event-alerts/alerts')['items'] if a['type'] == kind]
         assert alert['alertId'] == ids[name] and alert['status'].lower() == 'resolved' and alert['occurrenceCount'] == 1
         public = json.dumps([history, alert])
-        identifiers = ('EventAlerts__DockerContainerInspectId', 'EventAlerts__DockerImageInspectId',
+        identifiers = ('EventAlerts__DockerContainerInspectId', 'EventAlerts__DockerContainerStatsId',
+                       'EventAlerts__DockerContainerLogsId', 'EventAlerts__DockerImageInspectId',
                        'EventAlerts__DockerTargetNetworkInspectId', 'EventAlerts__DockerVolumeInspectName')
         assert not any(env[key] in public for key in identifiers if key in env)
+        assert 'rk-log-fixture' not in public
         assert all(not row.get('evidence') for row in history)
         check(name + ' one warning, one independent recovery under Core, no evidence or raw target')
     assert worker == standby() and pid == daemon_pid()

@@ -238,14 +238,15 @@ def main():
                     if args.docker_targets:
                         # A generic Docker success line also exists in the
                         # non-target fixture. Require each target in order.
-                        targets = ("container_inspect", "container_stats", "image_inspect",
+                        targets = ("container_inspect", "container_stats", "container_logs", "image_inspect",
                                    "target_network_inspect", "volume_inspect")
                         expected = [
                             "offline disk verified",
                             "PASS private LinuxSystem disk, loopback only, local Docker fixture",
-                            "PASS private offline Docker fixture, setup closed: " + ", ".join(targets),
+                            "PASS container log populated before zero-line monitoring",
+                            "PASS Docker setup closed: " + ", ".join(targets),
                             "PASS no standby reads with Core up, real Engine baselines with Core down",
-                            "PASS all five distinct Engine requests overlapped during standby delays",
+                            "PASS all six distinct Engine requests overlapped during standby delays",
                             "PASS timeout observed, restarted standby and denied reads retained all open incidents",
                             *(f"PASS {name} one warning, one independent recovery under Core, no evidence or raw target"
                               for name in targets),
