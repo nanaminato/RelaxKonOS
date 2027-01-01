@@ -1,3 +1,11 @@
+# System releases
+
+For a system client, server, installer or mobile release, read
+[the AI release guide](deployment/AI_RELEASE.md) before building. Use the OS
+repository's release scripts. Keep standalone application and server module
+publishing in RelaxKonBuild. Do not move Applications/ or ServerModules/ out
+of this repository.
+
 # API evolution policy
 
 Until the first formal RelaxKonOS release, do not retain backward-compatibility shims for built-in APIs, wire contracts, routes, or package manifests. Adopt the current interface directly and make breaking upgrades when an interface changes. Update all in-repository callers, tests, examples, and documentation in the same change; do not add legacy aliases, fallback routes, migration adapters, or dual-format parsing.

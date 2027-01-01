@@ -65,9 +65,8 @@ public sealed partial class ServerModulesViewModel(ServerModuleManagementClient 
         OnPropertyChanged(nameof(IsPackagesTab));
         OnPropertyChanged(nameof(IsStoreTab));
         OnPropertyChanged(nameof(IsSecurityTab));
-        // The store page is useful only with its sources named, so the first visit reads them.
-        // Releases stay behind an explicit search: a catalog can be large.
-        if (value?.Tab == ServerModulesTab.Store && !_sourcesLoaded && !Busy && CanManage)
+        // Read the host's verified catalog each time the store opens, including after a background refresh.
+        if (value?.Tab == ServerModulesTab.Store && !Busy && CanManage)
             _ = LoadStoreSourcesCommand.ExecuteAsync(null);
     }
     public bool IsModulesTab => SelectedTab?.Tab == ServerModulesTab.Modules;

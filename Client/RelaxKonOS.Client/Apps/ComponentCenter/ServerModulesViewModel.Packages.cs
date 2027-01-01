@@ -14,7 +14,7 @@ public sealed partial class ServerModulesViewModel
         SelectedTab = Tabs.First(item => item.Tab == ServerModulesTab.Store);
     [RelayCommand] private async Task LoadStoreSourcesAsync()
     {
-        if (_sourcesLoaded || Busy) return;
+        if (Busy || !CanManage) return;
         // A failed preload is store news, not a page-level failure: opening a tab must not paint
         // the whole module page as unreadable.
         try
@@ -23,6 +23,7 @@ public sealed partial class ServerModulesViewModel
             StoreSources = sources.Sources;
             CatalogRevision = sources.CatalogRevision;
             _sourcesLoaded = true;
+            if (!Busy) await ReadStoreItemsAsync();
         }
         catch (Exception error) when (error is InvalidOperationException or HttpRequestException
             or System.Text.Json.JsonException or TaskCanceledException or IOException or UnauthorizedAccessException)
@@ -144,12 +145,20 @@ public sealed partial class ServerModulesViewModel
         PackageStatus = LocalizedText.Get("server_modules.package_rolled_back");
     });
 
-    [RelayCommand] private async Task SearchStoreAsync() => await Run(async () =>
+    private async Task ReadStoreItemsAsync()
     {
-        var sources = await client.StoreSourcesAsync();
-        StoreSources = sources.Sources;
-        CatalogRevision = sources.CatalogRevision;
-        StoreItems = (await client.SearchStoreAsync(StoreQuery)).Items;
+        var query = StoreQuery;
+        var items = new List<ServerModuleStoreItemDto>();
+        for (int? offset = 0; offset is { } position;)
+        {
+            if (position > 2048) throw new InvalidOperationException("deployment-module-catalog-limit");
+            var page = await client.SearchStoreAsync(query, offset: position);
+            items.AddRange(page.Items);
+            offset = page.NextOffset;
+        }
+        // The host sorts versions numerically. Prioritize installable releases without hiding blocked ones.
+        StoreItems = items.OrderByDescending(item => item.RidCompatible && item.HostApiCompatible
+            && !item.Revoked && item.BlockedBy.Count == 0).ToArray();
         SelectedStoreItem = StoreItems.FirstOrDefault();
         _storeSearched = true;
         _sourcesLoaded = true;
@@ -157,6 +166,14 @@ public sealed partial class ServerModulesViewModel
         OnPropertyChanged(nameof(ShowStoreSourcesEmpty));
         OnPropertyChanged(nameof(ShowStoreFirstRun));
         OnPropertyChanged(nameof(ShowStoreSearchHint));
+    }
+
+    [RelayCommand] private async Task SearchStoreAsync() => await Run(async () =>
+    {
+        var sources = await client.StoreSourcesAsync();
+        StoreSources = sources.Sources;
+        CatalogRevision = sources.CatalogRevision;
+        await ReadStoreItemsAsync();
         StoreStatus = StoreItems.Count == 0 ? LocalizedText.Get("server_modules.store_empty") : "";
     });
 
@@ -179,14 +196,7 @@ public sealed partial class ServerModulesViewModel
         var current = await client.StoreSourcesAsync();
         StoreSources = current.Sources;
         CatalogRevision = current.CatalogRevision;
-        StoreItems = (await client.SearchStoreAsync(StoreQuery)).Items;
-        SelectedStoreItem = StoreItems.FirstOrDefault();
-        _storeSearched = true;
-        _sourcesLoaded = true;
-        OnPropertyChanged(nameof(ShowStoreEmpty));
-        OnPropertyChanged(nameof(ShowStoreSourcesEmpty));
-        OnPropertyChanged(nameof(ShowStoreFirstRun));
-        OnPropertyChanged(nameof(ShowStoreSearchHint));
+        await ReadStoreItemsAsync();
         StoreStatus = refreshed == 0
             ? LocalizedText.Get("server_modules.store_refresh_none")
             : LocalizedText.Get("server_modules.store_refreshed");
@@ -238,7 +248,7 @@ public sealed partial class ServerModulesViewModel
     public IReadOnlyList<ServerModuleStoreSourceRow> StoreSourceRows => StoreSources.Select(source => new ServerModuleStoreSourceRow(source)).ToArray();
     public bool HasStoreSources => StoreSources.Count > 0;
     /// <summary>Sources are read when the store page is first opened, so "none accepted" is a fact
-    /// rather than a blank area; releases stay behind an explicit search.</summary>
+    /// rather than a blank area.</summary>
     public bool ShowStoreSourcesEmpty => _sourcesLoaded && StoreSources.Count == 0;
     public bool ShowStoreFirstRun => !_sourcesLoaded && StoreSources.Count == 0;
     /// <summary>Guidance before the first search. A failed source read states its own reason, so
@@ -251,7 +261,17 @@ public sealed partial class ServerModulesViewModel
     public bool HasStoreStatus => !string.IsNullOrWhiteSpace(StoreStatus);
     public bool HasSelectedStoreItem => SelectedStoreItem is not null;
     public string SelectedStoreModuleText => SelectedStoreItem?.ModuleId ?? "—";
-    public string SelectedStoreVersionText => SelectedStoreItem?.Version ?? "—";
+    public string SelectedStoreVersionText
+    {
+        get
+        {
+            if (SelectedStoreItem is not { } item) return "—";
+            var active = InstalledPackages.FirstOrDefault(p => p.Active && p.ModuleId == item.ModuleId && p.SourceId == item.SourceId);
+            return active != null && Version.TryParse(active.Version, out var current)
+                && Version.TryParse(item.Version, out var available) && available > current
+                ? $"{active.Version} → {item.Version}" : item.Version;
+        }
+    }
     public string SelectedStoreSourceText => SelectedStoreItem?.SourceId ?? "—";
     public string SelectedStorePublisherText => SelectedStoreItem?.PublisherId ?? "—";
     public LocalizedStatus SelectedStoreTrustText => SelectedStoreItem is { } item ? TrustText(item.TrustState) : LocalizedStatus.Literal("—");

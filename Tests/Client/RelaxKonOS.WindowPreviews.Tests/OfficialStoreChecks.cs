@@ -98,7 +98,7 @@ internal static class OfficialStoreChecks
         var id = new AppId(AppIdText);
         try
         {
-            var v1 = await File.ReadAllBytesAsync(artifact);
+            var v1 = catalog is null ? ReadPackage(artifact, "1.0.0") : await File.ReadAllBytesAsync(artifact);
             var v2 = ReadPackage(artifact, "1.1.0");
             var broken = ReadPackage(artifact, "1.2.0", "Fixture.MissingEntry");
             var interrupted = ReadPackage(artifact, "1.3.0");
@@ -116,7 +116,7 @@ internal static class OfficialStoreChecks
             window.Show();
             try
             {
-                await model.RefreshOfficialCommand.ExecuteAsync(null);
+                await model.OpenAsync();
                 model.SelectedOfficialApp = model.OfficialApps.Single(item => item.Id == AppIdText);
                 Check(model.OfficialApps.Count == releaseCount && model.SelectedOfficialApp?.AvailableVersion == "1.0.0",
                     $"Browse the official HTTPS catalog (rows {model.OfficialApps.Count}, selection {model.SelectedOfficialApp?.AvailableVersion}).");
@@ -157,7 +157,7 @@ internal static class OfficialStoreChecks
                 catalog = null;
                 releases = [Release("1.0.0", v1), Release("1.1.0", v2)];
                 await model.RefreshOfficialCommand.ExecuteAsync(null);
-                Check(model.SelectedOfficialApp?.AvailableVersion == "1.1.0", "Browse selects the newest version.");
+                Check(model.SelectedOfficialApp is { AvailableVersion: "1.1.0", UpdateAvailable: true }, "Browse selects and marks the newest update.");
                 var release = model.SelectedOfficialApp!.Release!;
                 redirect = true;
                 await RejectAsync(() => installer.StageOfficialAsync(release, default), "Redirect");

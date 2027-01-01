@@ -111,7 +111,7 @@ public sealed partial class AppInstallerViewModel : ObservableObject, IDisposabl
 
     internal async Task OpenAsync()
     {
-        await LoadOfficialAsync(includeOnline: false);
+        await LoadOfficialAsync(includeOnline: ShowOfficialStore);
         await RecoverArchivesAsync();
     }
 

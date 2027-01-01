@@ -163,6 +163,7 @@ public sealed partial class AppInstallerViewModel
                 };
             })
             .OrderByDescending(item => item.SelectedByProfile).ThenBy(item => item.ProfileReleaseUnavailable)
+            .ThenByDescending(item => item.UpdateAvailable)
             .ThenBy(item => item.DisplayName, StringComparer.CurrentCulture).ToArray();
     }
 
@@ -199,6 +200,8 @@ public sealed class OfficialAppListing
         : LocalizedText.Get("app_installer.store.profile_selection");
     public string DisplayName => Release?.DisplayName ?? Installed?.DisplayName ?? Id;
     public string AvailableVersion => Release?.Version ?? "";
+    public bool UpdateAvailable => Installed is not null && Release is not null && !ProfileReleaseUnavailable
+        && Installed.Version != Release.Version && AppPackageInstallerService.CanInstallRelease(Release, Installed);
     public string Description => Release?.Description ?? "";
     public string InstalledText => Installed is null ? LocalizedText.Get("app_installer.not_installed")
         : LocalizedText.Format("app_installer.current_version", Installed.Version);

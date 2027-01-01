@@ -1,4 +1,4 @@
-"""Write a Linux release ZIP with executable modes on every supported build host."""
+"""Write a Linux or macOS release ZIP with executable modes on any build host."""
 
 import json
 import shutil
@@ -10,7 +10,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 def build_archive(source, archive):
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
-    executables = set(manifest["payload"]["linux"].values())
+    platform = "macos" if manifest.get("runtime") == "osx-arm64" else "linux"
+    executables = set(manifest["payload"][platform].values())
     if manifest["packageKind"] == "server":
         executables.add("payload/linux/server/module-host/RelaxKonOS.ServerModuleHost")
 

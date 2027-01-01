@@ -95,7 +95,11 @@
                                             <TextBlock Text="{Binding InstalledText}" TextWrapping="Wrap" Opacity="0.7" FontSize="12" />
                                             <TextBlock Text="{Binding ProfileStatus}" IsVisible="{Binding SelectedByProfile}" FontSize="12" TextWrapping="Wrap" />
                                         </StackPanel>
-                                        <TextBlock Grid.Column="1" Text="{Binding AvailableVersion}" FontSize="12" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding AvailableVersion}" FontSize="12" HorizontalAlignment="Right" />
+                                            <TextBlock Text="{loc:Loc app_installer.store.download_update}" IsVisible="{Binding UpdateAvailable}"
+                                                       FontWeight="SemiBold" FontSize="12" />
+                                        </StackPanel>
                                     </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>

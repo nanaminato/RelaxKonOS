@@ -45,7 +45,7 @@ Android 模拟器访问开发机服务器使用 `http://10.0.2.2:5090`；真机�
 
 ## 本机 Release 签名与发布机
 
-只指定一台受控 Android 发布机保存 release/upload keystore。日常开发机只用 debug keystore；桌面 PublisherServer 机器只导入已经签名的成品，绝不保存 Android 私钥或口令。
+只指定一台受控 Android 发布机保存 release/upload keystore。日常开发机只用 debug keystore；应用与模块打包器不接收移动端产物，绝不保存 Android 私钥或口令。
 
 首次在发布机通过 Android Studio 的 **Build → Generate Signed Bundle / APK** 创建 keystore，或使用 `keytool` 创建。请把 keystore 放在加密磁盘的仓库外目录；使用密码管理器保存 keystore 密码、key 密码和 alias，并保存一份受控的加密离线备份。不要更换证书：Android 只允许使用同一签名证书覆盖安装更新。
 
@@ -60,7 +60,7 @@ keyPassword=从密码管理器取得
 
 该文件和 keystore 都不得提交。项目 `.gitignore` 也会忽略项目目录内误放的 `release-signing.properties`、`.jks` 和 `.keystore`，但正确做法仍是让秘密留在仓库外。
 
-在发布机生成供 Publisher 导入的已签名 APK、AAB 与校验清单：
+在发布机生成由本项目 AI 交付的已签名 APK、AAB 与校验清单：
 
 ```powershell
 pwsh Tools/Mobile/Build-Android.ps1 `
@@ -78,12 +78,9 @@ RelaxKonOS-<version>-android-universal.aab
 RelaxKonOS-<version>-android-universal.release.json
 ```
 
-其中 JSON 包含应用 ID、`versionName`、`versionCode`、签名证书 SHA-256 与两份产物 SHA-256，供 PublisherServer 再次核验。它不包含私钥或口令。
+发布机生成的 JSON 包含应用 ID、版本名、版本码、签名证书 SHA-256 与两份产物 SHA-256。交付时由本项目 AI 复核文件摘要、应用 ID、版本及预先登记的证书指纹。使用 apksigner verify --print-certs 检查 APK，使用 jarsigner -verify 和 keytool -printcert -jarfile 检查 AAB。不要在日志中输出密钥或口令。
 
-将这三个文件传输到 PublisherServer 所在机器的受控导入目录后，在其未提交的 `appsettings.Local.json` 配置 `AndroidImport`。配置只包含导入目录、包名、**公开的**证书 SHA-256 指纹以及 `apksigner`、`aapt2`、`keytool`、`jarsigner` 的本机路径；不得填写 keystore 或签名口令。
-
-Publisher 导入 APK 时会把它加入网站下载清单；AAB 仅归档，交给 Play Console 上传，不会作为网站安装包提供。
-
+在隔离的官网候选目录只添加核验通过的 APK 及对应下载条目，发布前测试下载和升级。AAB 与内部发布记录保存在公开根目录之外，按授权单独交给 Play Console。应用和模块发布工作台不处理 APK 或 AAB。
 若要发布到 Google Play，建议使用 Play App Signing：发布机持有 upload key，Google 保管 app signing key。若同时提供官网 APK，必须在首次发布前确认各渠道更新所需的证书策略；证书不一致的 APK 不能互相覆盖安装。
 
 发布前还必须：

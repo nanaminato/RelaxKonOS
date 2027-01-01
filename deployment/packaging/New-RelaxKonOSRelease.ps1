@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)]
     [string] $Version,
-    [ValidateSet('win-x64', 'win-arm64', 'linux-x64', 'linux-arm64')]
+    [ValidateSet('win-x64', 'win-arm64', 'linux-x64', 'linux-arm64', 'osx-arm64')]
     [string] $Runtime = 'win-x64',
     [ValidateSet('Release', 'Debug')]
     [string] $Configuration = 'Release',
@@ -15,6 +15,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Runtime -eq 'osx-arm64' -and $PackageKind -ne 'client') { throw 'macOS supports client packages only.' }
 if ($ExternalModules.Count -and $PackageKind -eq 'client') { throw 'ExternalModules requires a Server release.' }
 if ($OfficialDesktopCatalogUri -and $PackageKind -eq 'server') { throw 'OfficialDesktopCatalogUri requires a Client release.' }
 $externalizeScript = Join-Path $PSScriptRoot 'externalize-server-modules.py'
@@ -30,7 +31,7 @@ $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 if ($Version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$') { throw 'Version may contain only letters, numbers, dot, underscore, and dash.' }
 $launcherSource = Join-Path $projectRoot 'deployment\launcher'
 
-$platform = if ($Runtime.StartsWith('win-')) { 'windows' } else { 'linux' }
+$platform = if ($Runtime.StartsWith('win-')) { 'windows' } elseif ($Runtime -eq 'osx-arm64') { 'macos' } else { 'linux' }
 if ($platform -eq 'linux' -or $PackageKind -in @('all', 'client')) {
     $null = Get-Command python -CommandType Application -ErrorAction Stop
 }
@@ -159,7 +160,7 @@ function Complete-Package($Package, [hashtable] $Payload) {
         packageKind = $Package.Kind
         version = $Version
         runtime = $Runtime
-        supportedSystems = @(if ($platform -eq 'windows') { 'windows' } else {
+        supportedSystems = @(if ($platform -eq 'windows') { 'windows' } elseif ($platform -eq 'macos') { 'macos' } else {
             'debian-12'; 'debian-13'; 'linuxmint-21'; 'linuxmint-21.1'; 'linuxmint-21.2'; 'linuxmint-21.3'; 'linuxmint-22'; 'linuxmint-22.1'; 'linuxmint-22.2'; 'linuxmint-22.3'; 'ubuntu-22.04'; 'ubuntu-24.04'; 'ubuntu-26.04'
         })
         payload = [ordered]@{}
@@ -168,9 +169,9 @@ function Complete-Package($Package, [hashtable] $Payload) {
     $manifest.payload[$platform] = $Payload
     $manifestPath = Join-Path $Package.Directory 'manifest.json'
     [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    if ($platform -eq 'linux') {
+    if ($platform -in @('linux', 'macos')) {
         & python (Join-Path $PSScriptRoot 'zip-linux-release.py') $Package.Directory $Package.Archive
-        if ($LASTEXITCODE -ne 0) { throw 'Creating the Linux release ZIP failed.' }
+        if ($LASTEXITCODE -ne 0) { throw 'Creating the Unix release ZIP failed.' }
     } else {
         Compress-PortableArchive -Source $Package.Directory -Archive $Package.Archive
     }
@@ -209,6 +210,14 @@ $contractChecks = Join-Path $projectRoot 'Tests\ServerModules\RelaxKonOS.ServerM
 & dotnet run --project $contractChecks --configuration $Configuration --no-launch-profile -- `
     --official-desktop-module-contracts (Join-Path $clientDestination 'OfficialApps')
 if ($LASTEXITCODE -ne 0) { throw 'Published desktop archives do not satisfy the bundled server module contracts.' }
+if ($platform -eq 'macos') {
+    Set-Content -LiteralPath (Join-Path $clientPackage.Directory 'README-macOS.txt') -Encoding utf8 -Value @'
+RelaxKonOS macOS portable client (Apple Silicon)
+Extract the archive, then run ./payload/macos/client/RelaxKonOS from Terminal.
+If the extractor lost executable permissions, run chmod +x payload/macos/client/RelaxKonOS.
+Public distribution requires signing and notarization. Do not bypass Gatekeeper.
+'@
+}
 Complete-Package $clientPackage @{ client = "payload/$platform/client/RelaxKonOS$extension" }
 }
 
