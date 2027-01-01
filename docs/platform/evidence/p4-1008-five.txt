@@ -1,0 +1,19 @@
+PASS prepared new isolated guest with verified server archive and private disk
+Mode LinuxSystem archive 1f73ad9353c597a31e96ff9c7ba853394c9b993dbb4d7e6b7f2483dcc2fe62be
+PASS cold boot 1
+offline disk verified
+PASS private LinuxSystem disk, loopback only, local Docker fixture
+PASS private system boot, non-root Core, PAM and Helper socket
+PASS private offline Docker fixture, setup closed: container_inspect, container_stats, image_inspect, target_network_inspect, volume_inspect
+PASS no standby reads with Core up, real Engine baselines with Core down
+PASS all five distinct Engine requests overlapped during standby delays
+PASS timeout observed, restarted standby and denied reads retained all open incidents
+PASS container_inspect one warning, one independent recovery under Core, no evidence or raw target
+PASS container_stats one warning, one independent recovery under Core, no evidence or raw target
+PASS image_inspect one warning, one independent recovery under Core, no evidence or raw target
+PASS target_network_inspect one warning, one independent recovery under Core, no evidence or raw target
+PASS volume_inspect one warning, one independent recovery under Core, no evidence or raw target
+PASS systemd docker acceptance
+DONE
+PASS guest shutdown 1
+PASS isolated Docker target guest stopped after orderly shutdown
