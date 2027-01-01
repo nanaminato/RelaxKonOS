@@ -1,4 +1,10 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Server.Startup.Modules;
 using System.Net;
@@ -104,6 +110,62 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         bool includeDescendants, string authenticationMethod, string? correlationId = null) => throw new NotSupportedException();
     public void Revoke(ClaimsPrincipal principal) => details = false;
 
+    // Keep the native sample in process. Never publish real node data on a test listener.
+    internal static async Task CheckNativeProjectionAsync(TailscaleNodeSample sample)
+    {
+        var host = new TailscaleObservationHttpChecks { node = sample };
+        var users = new InMemoryUserRepository();
+        var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<IUserRepository>(users);
+        builder.Services.AddSingleton<SessionValidityService>();
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        builder.Services.AddSingleton(sp => new ObservationScopeFactory(sp.GetRequiredService<IAuthorizationService>(),
+            new UploadSessionChecks.SystemMode(), sp.GetRequiredService<SessionValidityService>(),
+            new ObservationAuthorizationChecks.Resolver(user.Id)));
+        builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
+        builder.Services.AddSingleton<IHostElevationSessionStore>(host);
+        builder.Services.AddSingleton<ITailscaleNodeReader>(new HelperTailscaleNodeReader(host));
+        await using var app = builder.Build();
+        app.MapTailscaleStatus((scope, _) => Task.FromResult(scope.SessionId));
+        var route = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints).Single().RequestDelegate!;
+        var identity = new ClaimsIdentity("test");
+        identity.AddClaims([new("sub", user.Id.ToString()), new("security_version", "1"), new("role", "observer"),
+            new("role", "controller"), new("workspace_id", Guid.NewGuid().ToString()), new("device_id", Guid.NewGuid().ToString()),
+            new("sid", Guid.NewGuid().ToString()), new("amr", "system"), new("auth_time", "1")]);
+
+        async Task<TailscaleNodeItem?> Read(bool revoked = false)
+        {
+            await using var services = app.Services.CreateAsyncScope();
+            var http = new DefaultHttpContext { RequestServices = services.ServiceProvider, User = new ClaimsPrincipal(identity) };
+            using var body = new MemoryStream();
+            http.Response.Body = body;
+            http.Request.Method = "GET";
+            await route(http);
+            if (revoked)
+            {
+                TestAssert.Assert(http.Response.StatusCode == 403 && body.Length == 0, "Revoked native sample disclosed.");
+                return null;
+            }
+            TestAssert.Assert(http.Response.StatusCode == 200 && http.Response.Headers.CacheControl == "no-store",
+                "Missing private Tailscale status response.");
+            return JsonSerializer.Deserialize<Observation<TailscaleNodeItem>>(body.ToArray(), RelaxKonOsJsonOptions.Default)!.Items.Single();
+        }
+
+        TestAssert.Assert(await Read() is { IdentitiesRestricted: true, Self: null, Peers: null, Account: null,
+            Network: null, ScopeRef: null } redacted && redacted.State == sample.State, "Node identities leaked.");
+        host.details = true;
+        var visible = await Read();
+        TestAssert.Assert(visible is { IdentitiesRestricted: false } && visible.State == sample.State &&
+            visible.Self?.Id == sample.Status!.Self?.Id && visible.Peers?.Count == sample.Status.Peers?.Count,
+            "Authorized native projection changed node identity or peer coverage.");
+        host.during = () => host.details = false;
+        await Read(revoked: true);
+        Console.WriteLine("PASS native Tailscale sample through in-memory status endpoint: redacted, authorized, late grant lost (403 empty).");
+    }
+
     internal static async Task RunAsync(ObservationScopeFactory scopes, ClaimsPrincipal principal)
     {
         var root = Directory.CreateTempSubdirectory();
@@ -131,6 +193,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         builder.Services.AddSingleton(sp => new ModuleResidencyCoordinator([runtime],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), sp, context, sp.GetRequiredService<ILogger<ModuleResidencyCoordinator>>()));
         new TailscaleModule().ConfigureServices(builder, context);
+        builder.Services.AddHttpContextAccessor();
         await using var app = builder.Build();
         app.UseAuthentication();
         app.Use((http, next) =>
@@ -155,8 +218,19 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
             Bound(witness with { Expires = now }) != null || Bound(witness with { Expires = now.AddMinutes(6) }) != null ||
             Bound(witness with { Generation = Guid.NewGuid() }) == Bound(witness))
             throw new Exception("Tailscale recovery witness must bind a live console and the transport peer.");
-        app.MapTailscaleStatus((_, _) => Task.FromResult(generation));
-        app.MapTailscaleReviewedControl((_, _) => Task.FromResult(generation), (_, _, instance, _) =>
+        var accessor = app.Services.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>();
+        var switchOn = 0;
+        Task<Guid?> Generation(ObservationScope _, CancellationToken ct)
+        {
+            if (switchOn > 0 && --switchOn == 0)
+            {
+                var http = accessor.HttpContext!;
+                http.User = new ClaimsPrincipal(new ClaimsIdentity(http.User.Identity!));
+            }
+            return Task.FromResult(generation);
+        }
+        app.MapTailscaleStatus(Generation);
+        app.MapTailscaleReviewedControl(Generation, (_, _, instance, _) =>
             Task.FromResult<TailscaleAccessEvidence?>(new(instance, "private-path", "private-console", "private-recovery",
                 DateTimeOffset.UtcNow.AddMinutes(1))));
         await app.StartAsync();
@@ -294,7 +368,15 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         await Prepare(url, new { change.OperationId, change.ScopeRef, change.ExpectedRevision, action = "preferences",
             preferences = new { acceptDns = true } }, HttpStatusCode.BadRequest);
         await Prepare(url, change with { ExpectedRevision = "" }, HttpStatusCode.PreconditionRequired);
+        switchOn = 1;
+        await Prepare(url, change, HttpStatusCode.Forbidden);
+        switchOn = 1;
+        await Read("controller", HttpStatusCode.Forbidden);
         TestAssert.Assert(host.calls == 10, "Rejected request invoked the Helper");
+        switchOn = 2;
+        await Read("controller", HttpStatusCode.Forbidden);
+        TestAssert.Assert(switchOn == 0 && host.calls == 11, "Identity change after observation triggered another read.");
+        Console.WriteLine("PASS Tailscale HTTP principal replacement denied during review and before and after node read.");
         await Prepare(url, change, HttpStatusCode.Conflict);
         var fresh = await Control("controller");
         change = change with { ScopeRef = fresh.ScopeRef!, ExpectedRevision = fresh.Revision! };

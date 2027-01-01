@@ -31,6 +31,7 @@ internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
             JsonSerializer.SerializeToUtf8Bytes(response))!.TailscaleNode!;
         Console.WriteLine($"Tailscale native read: service={node.Service}, state={node.State}, peersComplete={node.PeersComplete}.");
         TestAssert.Assert(response.Success && node.Status != null, "Native status not confirmed");
+        await TailscaleObservationHttpChecks.CheckNativeProjectionAsync(node);
     }
 
     internal static async Task SampleServiceAsync()

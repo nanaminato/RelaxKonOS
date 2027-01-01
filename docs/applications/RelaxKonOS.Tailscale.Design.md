@@ -6,6 +6,8 @@
 
 写请求沿用路径，报文须符合[当前契约](../../Shared/RelaxKonOS.Protocol/Tailscale/TailscaleControlView.cs)。准备须包含范围和修订，执行须提交完整计划，结案须引用恢复预览的 ReviewId。只有操作号的登录准备、缺少范围的控制准备、只有确认标志的执行和按原生修订直接结案均返回 400。观察端在载荷校验前就被拒绝。[桌面客户端](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs)使用当前契约。
 
+状态、控制、登录和恢复接口在一次请求中沿用入口处的身份。代次查询与管理授权后再次核对观察范围和会话有效性。若中途替换了请求主体，即使新主体携带相同声明，也拒绝交付。关账读取确认报文后须重新验证授权。登录挑战、控制派发和恢复查询使用同一主体。[本机只读与回环测试记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#tailscale-actor-1016)。
+
 ### 显式出口节点复核
 
 偏好变更指定具体 IP 时，Server 在准备和执行复核中各读取两次节点。只有地址唯一归属同一对端、该对端提供出口能力并且密钥仍有效时才生成内部指纹。指纹绑定服务实例、版本、本机节点、网络、账号、地址和对端 ID。HTTP 客户端只提交原评审，不传指纹。模块将复核结果随私有请求传到 Helper。自动选择和清空出口不接受指定对端指纹。

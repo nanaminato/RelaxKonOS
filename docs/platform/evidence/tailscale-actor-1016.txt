@@ -1,0 +1,52 @@
+2027-01-01 +08:00 17:27-17:28 | Windows x64 | 95bf0b289 plus working tree
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v:q (7 warnings, 0 errors)
+Actual service samples and read-only node command. Native response projected in memory using test identities. HTTP loopback tests use simulated node transport. No installed server changes.
+SHA-256
+7bada86f3c9200bb659ad08f009e08c945aa5b86e35acbd072f5b2a387488daf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+a64366c6a86a406d50cc01df9421059d79bfa0a530354be8d4f1ea0a77a55d86  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+5a7aa8149ebf2cd4cd2671a133d1b6a5040ff7d472885088490136bb9fe285bd  RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs
+b64456098ec0e7b3897a1d248fed87270270cff83ee526767e8252d834e1faf7  Tests/Server/RelaxKonOS.Server.Tests/TailscaleObservationHttpChecks.cs
+10d3f958c42e05dbcedcfc99f0f18fe598b569076a7a08c09b23ef57b2f2df48  Tests/Server/RelaxKonOS.Server.Tests/TailscaleNodeProbeChecks.cs
+
+RelaxKonOS.Server.Tests.exe --tailscale-node-live-only (exit 0, selected output)
+Tailscale native read: service=Running, state=Connected, peersComplete=True.
+PASS native Tailscale sample through in-memory status endpoint: redacted, authorized, late grant lost (403 empty).
+
+RelaxKonOS.Server.Tests.exe --tailscale-service-sample-only (exit 0, selected output)
+PASS Tailscale service samples agree: Running.
+
+RelaxKonOS.Server.Tests.exe --tailscale-observation-only (exit 0, selected output)
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+RelaxKonOS.Server.Tests.exe --tailscale-boundary-only (exit 0, selected output)
+Tailscale boundary checks passed: 47
+
+RelaxKonOS.Server.Tests.exe --observations-only (exit 0, selected output)
+PASS Tailscale HTTP principal replacement denied during review and before and after node read.
+PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.
+PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.
+PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.
+PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.
+Observation authorization and revocation checks passed.
+
+RelaxKonOS.Server.Tests.exe --nginx-native-only (exit 0, selected output)
+PASS Windows publication recovery rechecks reload proof after graph recovery, rejects worker replacement and timeout, retries without reload
+PASS native Nginx inventory GET and retired discovery POST rejection.
+
+RelaxKonOS.Server.Tests.exe --smb-samples-only (exit 0, selected output)
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+
+RelaxKonOS.Server.Tests.exe --file-services-only (exit 0, selected output)
+PASS SMB unsent edit restores prior ownership and preserves original audit actor
+PASS SMB dispatched edit audits original actor and limits readback to authorized replay
+PASS SMB unsent creation original actor, no retry dispatch, audited rejection released name
+PASS SMB unsent creation original actor, no retry dispatch, audit gap retained marker
+
+RelaxKonOS.Server.Tests.exe --host-storage-only (exit 0, selected output)
+PASS SMB SQLite unsent name and edit release, changed path and completed creation protected.
+PASS SMB SQLite settlement refused changed name, path, prior revision and creation evidence.

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -36,28 +37,33 @@ internal static class TailscaleObservationEndpoints
         {
             http.Response.Headers.CacheControl = "no-store";
             if (http.Request.Query.Count != 0) return Results.BadRequest();
-            var grant = await ReadGrantAsync(http, scopes, grants, currentGeneration, ct);
+            var actor = http.User;
+            var grant = await ReadGrantAsync(http, actor, scopes, grants, currentGeneration, ct);
             if (grant == null) return Results.Forbid();
             var sample = await reader.ReadAsync(ct);
-            if (await ReadGrantAsync(http, scopes, grants, currentGeneration, ct) != grant) return Results.Forbid();
+            if (await ReadGrantAsync(http, actor, scopes, grants, currentGeneration, ct) != grant) return Results.Forbid();
             ct.ThrowIfCancellationRequested();
             return Results.Ok(Project(sample, grant, clock.GetUtcNow()));
         }).RequireAuthorization(ObservationPolicy.Tailscale.ReadPolicy).WithTags("Tailscale");
     }
 
-    private static async Task<TailscaleReadGrant?> ReadGrantAsync(HttpContext http, ObservationScopeFactory scopes,
+    private static async Task<TailscaleReadGrant?> ReadGrantAsync(HttpContext http, ClaimsPrincipal actor, ObservationScopeFactory scopes,
         IHostElevationSessionStore grants, Func<ObservationScope, CancellationToken, Task<Guid?>> currentGeneration,
         CancellationToken ct)
     {
-        var scope = await scopes.CreateAsync(http.User, ObservationPolicy.Tailscale, ct);
+        if (!ReferenceEquals(actor, http.User)) return null;
+        var scope = await scopes.CreateAsync(actor, ObservationPolicy.Tailscale, ct);
         if (scope == null || scope.SubjectId == Guid.Empty || scope.DeviceId == Guid.Empty || scope.WorkspaceId == Guid.Empty)
             return null;
         var generation = await currentGeneration(scope, ct);
         if (generation == null || generation == Guid.Empty) return null;
-        var details = (await http.RequestServices.GetRequiredService<IAuthorizationService>()
-            .AuthorizeAsync(http.User, null, ManagePolicy)).Succeeded
-            && grants.IsGranted(http.User, HostElevationCapability.HostNetworkChange, TailscaleAccess.Resource);
-        return new(scope, generation.Value, details);
+        var manage = await http.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(actor, null, ManagePolicy);
+        // Session validity can change while resolving the generation or management policy.
+        if (await scopes.CreateAsync(actor, ObservationPolicy.Tailscale, ct) != scope) return null;
+        var details = manage.Succeeded &&
+            grants.IsGranted(actor, HostElevationCapability.HostNetworkChange, TailscaleAccess.Resource);
+        return ReferenceEquals(actor, http.User) ? new(scope, generation.Value, details) : null;
     }
 
     internal static void MapTailscaleReviewedControl(this IEndpointRouteBuilder routes,
@@ -112,10 +118,11 @@ internal static class TailscaleObservationEndpoints
         {
             http.Response.Headers.CacheControl = "no-store";
             if (http.Request.Query.Count != 0) return Results.BadRequest();
-            var grant = await ReadGrantAsync(http, scopes, grants, currentGeneration, ct);
+            var actor = http.User;
+            var grant = await ReadGrantAsync(http, actor, scopes, grants, currentGeneration, ct);
             if (grant == null) return Results.Forbid();
             async Task<bool> Current(TailscaleReadGrant expected, CancellationToken token) =>
-                grant == expected && await ReadGrantAsync(http, scopes, grants, currentGeneration, token) == expected;
+                grant == expected && await ReadGrantAsync(http, actor, scopes, grants, currentGeneration, token) == expected;
             var review = new TailscaleControlReview(reader, clock, Current,
                 (subject, instance, token) => inspect(http, subject, instance, token));
             try
@@ -130,7 +137,7 @@ internal static class TailscaleObservationEndpoints
                     if (recovery)
                     {
                         if (!await Current(grant, ct)) return Results.Forbid();
-                        var response = await RecoverAsync(http, grant, login.Value, id, Current, ct);
+                        var response = await RecoverAsync(http, actor, grant, login.Value, id, Current, ct);
                         return await Current(grant, ct) ? response : Results.Forbid();
                     }
                     if (challenge)
@@ -138,7 +145,7 @@ internal static class TailscaleObservationEndpoints
                         http.Response.Headers["Referrer-Policy"] = "no-referrer";
                         var reference = await review.ChallengeScopeAsync(grant, ct);
                         var service = http.RequestServices.GetRequiredService<ITailscaleLogin>();
-                        var response = await service.ReadReviewedChallengeAsync(http.User, id, reference, ct);
+                        var response = await service.ReadReviewedChallengeAsync(actor, id, reference, ct);
                         if (await review.ChallengeScopeAsync(grant, ct) != reference ||
                             response.ExpiresAt <= clock.GetUtcNow()) return Results.Conflict();
                         return Results.Ok(response);
@@ -161,15 +168,15 @@ internal static class TailscaleObservationEndpoints
                     if (login.Value)
                     {
                         var service = http.RequestServices.GetRequiredService<ITailscaleLogin>();
-                        var operation = execution == null ? await service.GetAsync(http.User, id, ct)
-                            : await service.ExecuteReviewedAsync(http.User, execution, async token => (await Verify(token)).Revision, ct);
+                        var operation = execution == null ? await service.GetAsync(actor, id, ct)
+                            : await service.ExecuteReviewedAsync(actor, execution, async token => (await Verify(token)).Revision, ct);
                         result = Results.Ok(new TailscaleScopedLoginReceipt(id, operation.State, operation.Closure != null));
                     }
                     else
                     {
                         var service = http.RequestServices.GetRequiredService<ITailscaleControl>();
-                        var operation = execution == null ? await service.GetAsync(http.User, id, ct)
-                            : await service.ExecuteReviewedAsync(http.User, execution, Verify, ct);
+                        var operation = execution == null ? await service.GetAsync(actor, id, ct)
+                            : await service.ExecuteReviewedAsync(actor, execution, Verify, ct);
                         result = Results.Ok(new TailscaleScopedReceipt(id, operation.Action, operation.State, operation.Closure != null));
                     }
                     return await Current(grant, ct) ? result : Results.Forbid();
@@ -189,7 +196,7 @@ internal static class TailscaleObservationEndpoints
         }
     }
 
-    private static async Task<IResult> RecoverAsync(HttpContext http, TailscaleReadGrant grant, bool login, Guid id,
+    private static async Task<IResult> RecoverAsync(HttpContext http, ClaimsPrincipal actor, TailscaleReadGrant grant, bool login, Guid id,
         Func<TailscaleReadGrant, CancellationToken, Task<bool>> current, CancellationToken ct)
     {
         string Sign(string revision, DateTimeOffset expiresAt) =>
@@ -206,11 +213,11 @@ internal static class TailscaleObservationEndpoints
         {
             if (login)
             {
-                var snapshot = await http.RequestServices.GetRequiredService<ITailscaleLogin>().ReadRecoveryAsync(http.User, id, ct);
+                var snapshot = await http.RequestServices.GetRequiredService<ITailscaleLogin>().ReadRecoveryAsync(actor, id, ct);
                 return Preview(snapshot.Observation?.BackendState ?? "Unavailable", snapshot.Closure != null,
                     snapshot.CanClose, snapshot.Observation?.Revision, snapshot.ExpiresAt);
             }
-            var control = await http.RequestServices.GetRequiredService<ITailscaleControl>().ReadRecoveryAsync(http.User, id, ct);
+            var control = await http.RequestServices.GetRequiredService<ITailscaleControl>().ReadRecoveryAsync(actor, id, ct);
             var state = control.Observation switch
             {
                 null => "Unavailable",
@@ -223,16 +230,17 @@ internal static class TailscaleObservationEndpoints
 
         if (!http.Request.HasJsonContentType()) return Results.BadRequest();
         var request = await http.Request.ReadFromJsonAsync<TailscaleScopedClose>(Wire, ct);
+        if (!await current(grant, ct)) return Results.Forbid();
         if (request?.OperationId != id || !request.Confirmed || request.ReviewId is not { Length: 64 } ||
             !request.ReviewId.All(char.IsAsciiHexDigitUpper)) return Results.BadRequest();
         async Task<bool> Verify(string revision, DateTimeOffset expiry, CancellationToken token) =>
             Sign(revision, expiry) == request.ReviewId && await current(grant, token);
         if (login)
         {
-            var operation = await http.RequestServices.GetRequiredService<ITailscaleLogin>().CloseReviewedAsync(http.User, id, Verify, ct);
+            var operation = await http.RequestServices.GetRequiredService<ITailscaleLogin>().CloseReviewedAsync(actor, id, Verify, ct);
             return Results.Ok(new TailscaleScopedLoginReceipt(id, operation.State, operation.Closure != null));
         }
-        var result = await http.RequestServices.GetRequiredService<ITailscaleControl>().CloseReviewedAsync(http.User, id, Verify, ct);
+        var result = await http.RequestServices.GetRequiredService<ITailscaleControl>().CloseReviewedAsync(actor, id, Verify, ct);
         return Results.Ok(new TailscaleScopedReceipt(id, result.Action, result.State, result.Closure != null));
     }
 
