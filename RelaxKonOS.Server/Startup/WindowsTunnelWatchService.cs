@@ -55,6 +55,10 @@ internal static class WindowsTunnelWatchService
             "EventAlerts:DockerServiceProbeEnabled" or "EventAlerts:DockerStoppedSamples" or
             "EventAlerts:DockerApiProbeEnabled" or "EventAlerts:DockerInventoryProbeEnabled" or
             "EventAlerts:DockerPingProbeEnabled" or "EventAlerts:DockerVersionProbeEnabled" or
+            "EventAlerts:DockerContainerListProbeEnabled" or
+            "EventAlerts:DockerImageListProbeEnabled" or
+            "EventAlerts:DockerNetworkListProbeEnabled" or
+            "EventAlerts:DockerVolumeListProbeEnabled" or
             "EventAlerts:DockerNetworkInspectProbeEnabled" or "EventAlerts:DockerContainerInspectId" or
             "EventAlerts:DockerContainerLogsId" or "EventAlerts:DockerContainerStatsId" or
             "EventAlerts:DockerTargetNetworkInspectId" or "EventAlerts:DockerImageInspectId" or

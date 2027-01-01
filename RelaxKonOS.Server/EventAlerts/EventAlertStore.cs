@@ -95,7 +95,11 @@ public sealed class EventAlertStore
                 : request.Definition == EventAlertCatalog.DockerPingTimeout ? "docker-ping"
                 : request.Definition == EventAlertCatalog.DockerVersionTimeout ? "docker-version"
                 : request.Definition == EventAlertCatalog.DockerNetworkInspectTimeout ? "docker-network-inspect"
-                : request.Definition == EventAlertCatalog.DockerContainerInspectTimeout ||
+                : request.Definition == EventAlertCatalog.DockerContainerListTimeout ||
+                  request.Definition == EventAlertCatalog.DockerImageListTimeout ||
+                  request.Definition == EventAlertCatalog.DockerNetworkListTimeout ||
+                  request.Definition == EventAlertCatalog.DockerVolumeListTimeout ||
+                  request.Definition == EventAlertCatalog.DockerContainerInspectTimeout ||
                   request.Definition == EventAlertCatalog.DockerContainerStatsTimeout ||
                   request.Definition == EventAlertCatalog.DockerContainerLogsTimeout ||
                   request.Definition == EventAlertCatalog.DockerImageInspectTimeout ||

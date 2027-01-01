@@ -24,6 +24,10 @@ public sealed class EventAlertsOptions
     public bool DockerPingProbeEnabled { get; set; }
     public bool DockerVersionProbeEnabled { get; set; }
     public bool DockerNetworkInspectProbeEnabled { get; set; }
+    public bool DockerContainerListProbeEnabled { get; set; }
+    public bool DockerImageListProbeEnabled { get; set; }
+    public bool DockerNetworkListProbeEnabled { get; set; }
+    public bool DockerVolumeListProbeEnabled { get; set; }
     public string? DockerContainerInspectId { get; set; }
     public string? DockerContainerStatsId { get; set; }
     public string? DockerContainerLogsId { get; set; }
@@ -34,7 +38,9 @@ public sealed class EventAlertsOptions
     public int DockerStoppedSamples { get; set; } = 3;
 
     internal bool HasDockerProbes => DockerServiceProbeEnabled || DockerApiProbeEnabled || DockerInventoryProbeEnabled || DockerPingProbeEnabled ||
-        DockerVersionProbeEnabled || DockerNetworkInspectProbeEnabled || !string.IsNullOrEmpty(DockerContainerInspectId) ||
+        DockerVersionProbeEnabled || DockerNetworkInspectProbeEnabled ||
+        DockerContainerListProbeEnabled || DockerImageListProbeEnabled || DockerNetworkListProbeEnabled || DockerVolumeListProbeEnabled ||
+        !string.IsNullOrEmpty(DockerContainerInspectId) ||
         !string.IsNullOrEmpty(DockerContainerStatsId) || !string.IsNullOrEmpty(DockerContainerLogsId) ||
         !string.IsNullOrEmpty(DockerImageInspectId) || !string.IsNullOrEmpty(DockerTargetNetworkInspectId) ||
         !string.IsNullOrEmpty(DockerVolumeInspectName);

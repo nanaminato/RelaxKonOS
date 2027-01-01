@@ -19,7 +19,8 @@ class AlertNotificationRulesTest {
             AlertNotificationCategories.forType("docker.version_timeout"))
         assertEquals(AlertNotificationCategory.Infrastructure,
             AlertNotificationCategories.forType("docker.network_inspect_timeout"))
-        for (type in listOf("docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout")) {
+        for (type in listOf("docker.container_list_timeout", "docker.image_list_timeout", "docker.network_list_timeout", "docker.volume_list_timeout",
+        "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout")) {
             assertEquals(AlertNotificationCategory.Infrastructure, AlertNotificationCategories.forType(type))
         }
     }

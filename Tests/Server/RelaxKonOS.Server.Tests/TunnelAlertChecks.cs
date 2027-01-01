@@ -99,6 +99,16 @@ internal static class TunnelAlertChecks
         TestAssert.Assert(!Valid(), "Missing Guardian policy accepted.");
         config["GuardianHeartbeat"] = "false";
         TestAssert.Assert(Valid(), "Unconfigured standby should be idle.");
+        foreach (var kind in new[] { "Container", "Image", "Network", "Volume" })
+        {
+            var key = $"EventAlerts:Docker{kind}ListProbeEnabled";
+            config[key] = "true";
+            TestAssert.Assert(Valid() && config.GetSection("EventAlerts").Get<EventAlertsOptions>()!.HasDockerProbes,
+                "An isolated Docker list probe did not enable the standby.");
+            config[key] = "1";
+            TestAssert.Assert(!Valid(), "Malformed list switch accepted.");
+            config[key] = null;
+        }
         config["EventAlerts:DockerServiceProbeEnabled"] = "true";
         config["EventAlerts:DockerStoppedSamples"] = "4";
         TestAssert.Assert(Valid(), "SCM-only monitoring required tunnel credentials.");
@@ -156,6 +166,8 @@ internal static class TunnelAlertChecks
         services.AddSingleton<IObservabilitySanitizer>(sanitizer);
         services.AddSingleton(new EventAlertsOptions
         {
+            DockerContainerListProbeEnabled = true, DockerImageListProbeEnabled = true,
+            DockerNetworkListProbeEnabled = true, DockerVolumeListProbeEnabled = true,
             DockerVersionProbeEnabled = true, DockerContainerStatsId = liveContainer ?? new string('b', 64)
         });
         services.AddSingleton<OfflineGeneration>();
@@ -182,6 +194,26 @@ internal static class TunnelAlertChecks
         TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed != null,
             "Docker standby did not take ownership.");
         var first = observed;
+        async Task CheckListsAsync(object? generation)
+        {
+            var dispatched = 0;
+            var committed = 0;
+            foreach (var (probe, kind) in monitor.Lists)
+            {
+                TestAssert.Assert(probe.Enabled, "Missing list registration.");
+                await monitor.ProbeAsync(probe, async token =>
+                {
+                    dispatched++;
+                    if (liveEndpoint == null) return true;
+                    using var reader = RelaxKonOS.Server.Docker.LocalDockerInventoryReader.Open(liveEndpoint);
+                    return await reader.CheckListAsync(kind, token) == true ? true : null;
+                }, _ => { committed++; return Task.FromResult(true); }, () => true, default,
+                    (action, token) => standby.WithGenerationAsync(generation, action, token));
+            }
+            var expected = generation == observed ? 4 : 0;
+            TestAssert.Assert(dispatched == expected && committed == expected, "List probes crossed a generation or failed.");
+        }
+        await CheckListsAsync(first);
         TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed == first,
             "Docker standby lost a stable generation.");
         var reads = 0;
@@ -225,11 +257,14 @@ internal static class TunnelAlertChecks
         TestAssert.Assert(reads == 1 && confirms == 0, "Previous generation dispatched after Core exited.");
         TestAssert.Assert(await standby.WithOwnershipAsync(Record, default) && observed != first,
             "Docker standby accepted a generation across a Core restart.");
+        await CheckListsAsync(first);
+        await CheckListsAsync(observed);
         await Probe(observed);
         TestAssert.Assert(reads == 2 && confirms == 1, "The current generation failed to resume Docker checks.");
         if (liveEndpoint != null)
         {
             TestAssert.Assert(successfulReads == 2, "Docker Desktop did not verify both generations.");
+            Console.WriteLine("PASS Docker Desktop four real lists before and after Core ownership, zero stale generation dispatches.");
             Console.WriteLine("PASS Docker Desktop container statistics before and after Core ownership, exactly two reads, one confirmation.");
         }
         Console.WriteLine("PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.");

@@ -14,6 +14,14 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
         EventAlertCatalog.DockerPingTimeout, "docker.ping_recovered");
     internal Observation Version { get; } = new(store, instance, logger,
         EventAlertCatalog.DockerVersionTimeout, "docker.version_recovered");
+    internal Observation ContainerList { get; } = new(store, instance, logger,
+        EventAlertCatalog.DockerContainerListTimeout, "docker.container_list_recovered");
+    internal Observation ImageList { get; } = new(store, instance, logger,
+        EventAlertCatalog.DockerImageListTimeout, "docker.image_list_recovered");
+    internal Observation NetworkList { get; } = new(store, instance, logger,
+        EventAlertCatalog.DockerNetworkListTimeout, "docker.network_list_recovered");
+    internal Observation VolumeList { get; } = new(store, instance, logger,
+        EventAlertCatalog.DockerVolumeListTimeout, "docker.volume_list_recovered");
     internal Observation NetworkInspect { get; } = new(store, instance, logger,
         EventAlertCatalog.DockerNetworkInspectTimeout, "docker.network_inspect_recovered");
 

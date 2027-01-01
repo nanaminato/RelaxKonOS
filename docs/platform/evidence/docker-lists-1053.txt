@@ -1,0 +1,49 @@
+2027-01-01 +08:00 | 1053 | Windows host | Docker Desktop Linux Engine 29.8.0
+Real Engine handoff used the selected interactive pipe through the test read callback, temporary Core locks, no SCM service changes.
+Other test transports: local Kestrel Engine fixture, simulated SCM, two .NET processes and isolated SQLite, desktop headless.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+& ./Tests/Deployment/WindowsDockerBindings.ps1
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --event-alerts-only
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --docker-observation-only
+& ./Tests/Deployment/WindowsServicePayloadChecks.ps1
+dotnet build Tests/Client/RelaxKonOS.ApplicationLayout.Tests --no-restore -v quiet
+dotnet run --no-build --project Tests/Client/RelaxKonOS.ApplicationLayout.Tests -- --alert-list-only
+gradle 9.7.1 -p Client/RelaxKonOS.Client.Android --offline --max-workers=3 -PrelaxkonIsolatedReview=true :app:testDebugUnitTest --tests *AlertNotificationRulesTest --tests *EventAlertRepositoryTest :app:assembleDebug :app:assembleDebugAndroidTest
+Final runs passed. First androidTest compile failed on malformed annotations, fixed and rebuilt. adb devices -l returned no devices. Instrumentation not run.
+Selected markers and SHA-256 (raw logs kept locally):
+31eb9e8f4d154ba31cd9460eaddf0b6f4a6757af3caac95693f7aee705db16a9  artifacts/lists-1053-build.log
+17 个警告
+0 个错误
+31a59c8d5bbf5aea9c6b8b4a28b6b46a7bb4d19a4e9730505920b024367b35bc  artifacts/lists-1053-event-alerts-only.log
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+3e922154c86b4c695c2e171223c619418534f4e30af1c7e25ce0dcfc95fb408e  artifacts/lists-1053-docker-observation-only.log
+PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.
+PASS stalled Docker network list timed out while containers, images and volumes completed independently.
+c122112bcd079288744853dd17b43add1a0d4b4c970cbc453570a1a0dc970b0b  artifacts/lists-1053-live.log
+PASS native Engine grant, exact loopback port, bridge driver and scope, catalog and background inventory.
+PASS Docker Desktop four real lists before and after Core ownership, zero stale generation dispatches.
+PASS Docker Desktop container statistics before and after Core ownership, exactly two reads, one confirmation.
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS no remaining fixture rk-port-0d6ee103d8634d76800bfb43e5fc3f17
+fcfabf1c5dea236aad1836989525650624a9cb9b3ba9f98cc241e9bffea1342d  artifacts/lists-1053-policy.log
+PASS: 312 Windows deployment payload checks. No live services changed.
+a587a544b4522ee1c631a55c20844bbe68ce464703053bd0c1b626b46e9a4507  artifacts/lists-1053-layout-build.log
+22 个警告
+0 个错误
+d8c3245b3f817094674eb92557d1a077b536afc00023303a110e8a91d33e15af  artifacts/lists-1053-layout.log
+PASS: zh-CN alert list reflow, filtering, keyboard and permission loss.
+PASS: en-US alert list reflow, filtering, keyboard and permission loss.
+PASS: ja-JP alert list reflow, filtering, keyboard and permission loss.
+b21c1467ac1e12db428f8eb99f93953e0f595fc212b4fe670d254a0d8ab631c9  artifacts/lists-1053-android.log
+BUILD SUCCESSFUL in 26s
+8a21915459fb0ad70d298ed0f30e5c662a5964e491e033ae2c125c64616abbb0  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.AlertNotificationRulesTest.xml
+name=app.relaxkonos.mobile.data.AlertNotificationRulesTest tests=6 errors=0 failures=0 skipped=0
+c9e187900918310bbfd8535cfcee464676a4765eac66bd98d505693240c7a2a4  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.EventAlertRepositoryTest.xml
+name=app.relaxkonos.mobile.data.EventAlertRepositoryTest tests=14 errors=0 failures=0 skipped=0
+9cf25472e846085c6ec678f17a3ade9ad428f9cfd9ed6c203e6ac7b7dda56169  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+24bb0db9167530b246b4fa78ba67ef16072801d13e7199d6b17e519d2d7e5af3  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+1c556f9586b589755a1b611b34050db59266c44b96c62f9e5181b9eeac521893  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Debug/net10.0/RelaxKonOS.App.EventAlerts.dll
+eb0dcc27febc152d9c9a2d0186a3f82fec38cf9ecdc42d6dfff286419c728566  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+7151dc31fe3103fb27fd9a40637a606c581e905b4aaeb640a3ce8f776e5b63a0  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk

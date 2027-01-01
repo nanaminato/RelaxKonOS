@@ -1304,6 +1304,28 @@ internal static class EventAlertChecks
         TestAssert.Assert(await NetworkEvents() == 2, "New execution owner did not resolve inspection.");
         Console.WriteLine("PASS Network inspection opt-in, baseline, separate lease, generation guard and handoff.");
 
+        TestAssert.Assert(docker.Lists.All(item => !item.Probe.Enabled), "List reads must be opt-in.");
+        dockerOptions.DockerContainerListProbeEnabled = true;
+        dockerOptions.DockerImageListProbeEnabled = true;
+        dockerOptions.DockerNetworkListProbeEnabled = true;
+        dockerOptions.DockerVolumeListProbeEnabled = true;
+        var listTypes = new[] { "docker.container_list_timeout", "docker.image_list_timeout", "docker.network_list_timeout", "docker.volume_list_timeout" };
+        TestAssert.Assert(docker.Lists.Select(x => x.Probe.File).Distinct().Count() == 4, "List probes share a lease.");
+        foreach (var (source, _) in docker.Lists)
+        {
+            await docker.ScheduleProbe(source, activeSample, static () => true, _ => Task.FromResult<bool?>(true), Confirm, default);
+            await docker.ScheduleProbe(source, activeSample, static () => true, _ => Task.FromResult<bool?>(false), Confirm, default);
+        }
+        for (var i = 0; i < listTypes.Length; i++)
+        {
+            await standby.ScheduleProbe(standby.Lists[i].Probe, activeSample, static () => true,
+                _ => Task.FromResult<bool?>(true), Confirm, default);
+            for (var j = 0; j < listTypes.Length; j++)
+                TestAssert.Assert((await HeartbeatStore().ListEventsAsync(10, null, listTypes[j], null, null, default)).Items.Count ==
+                    (j <= i ? 2 : 1), "List recovery changed an unrelated incident.");
+        }
+        Console.WriteLine("PASS Docker list probes default off, four distinct leases and separate standby recoveries.");
+
         TestAssert.Assert(docker.Resources.Count == 0, "Target reads must be opt-in.");
         dockerOptions.DockerContainerInspectId = new string('e', 64);
         dockerOptions.DockerContainerStatsId = new string('e', 64);

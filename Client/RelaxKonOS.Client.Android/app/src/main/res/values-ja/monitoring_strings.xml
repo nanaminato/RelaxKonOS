@@ -18,6 +18,10 @@
     <string name="alert_docker_image_inspect_timeout">Docker イメージ詳細の取得がタイムアウトしました</string>
     <string name="alert_docker_target_network_inspect_timeout">Docker 指定ネットワーク詳細の取得がタイムアウトしました</string>
     <string name="alert_docker_volume_inspect_timeout">Docker ボリューム詳細の取得がタイムアウトしました</string>
+    <string name="alert_docker_container_list_timeout">Docker コンテナ一覧の取得がタイムアウトしました</string>
+    <string name="alert_docker_image_list_timeout">Docker イメージ一覧の取得がタイムアウトしました</string>
+    <string name="alert_docker_network_list_timeout">Docker ネットワーク一覧の取得がタイムアウトしました</string>
+    <string name="alert_docker_volume_list_timeout">Docker ボリューム一覧の取得がタイムアウトしました</string>
     <string name="alert_docker_network_inspect_timeout">Docker 組み込み none ネットワーク詳細の取得がタイムアウトしました</string>
     <string name="alert_guardian_restart_failed">Guardian サーバーの再起動に失敗</string>
     <string name="alert_guardian_unavailable">Guardian エージェントが利用できません</string>

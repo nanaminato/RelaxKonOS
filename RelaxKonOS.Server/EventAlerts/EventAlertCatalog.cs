@@ -32,6 +32,14 @@ internal static class EventAlertCatalog
         EventAlertSeverity.Error, "docker-ping", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerVersionTimeout = new("docker.version_timeout", OperationalEventSource.Docker,
         EventAlertSeverity.Error, "docker-version", RemediationTargetKind.DockerOverview, true);
+    internal static readonly Definition DockerContainerListTimeout = new("docker.container_list_timeout", OperationalEventSource.Docker,
+        EventAlertSeverity.Error, "docker-container-list", RemediationTargetKind.DockerOverview, true);
+    internal static readonly Definition DockerImageListTimeout = new("docker.image_list_timeout", OperationalEventSource.Docker,
+        EventAlertSeverity.Error, "docker-image-list", RemediationTargetKind.DockerOverview, true);
+    internal static readonly Definition DockerNetworkListTimeout = new("docker.network_list_timeout", OperationalEventSource.Docker,
+        EventAlertSeverity.Error, "docker-network-list", RemediationTargetKind.DockerOverview, true);
+    internal static readonly Definition DockerVolumeListTimeout = new("docker.volume_list_timeout", OperationalEventSource.Docker,
+        EventAlertSeverity.Error, "docker-volume-list", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerNetworkInspectTimeout = new("docker.network_inspect_timeout", OperationalEventSource.Docker,
         EventAlertSeverity.Error, "docker-network-inspect", RemediationTargetKind.DockerOverview, true);
     internal static readonly Definition DockerContainerInspectTimeout = new("docker.container_inspect_timeout", OperationalEventSource.Docker,
@@ -59,6 +67,7 @@ internal static class EventAlertCatalog
         DeploymentOperationFailed, CertificateRenewalFailed, CertificateRenewalExhausted, CertificateExpiringSoon,
         GuardianAgentUnavailable, GuardianWorkloadFailed, GuardianServerRestartFailed, DockerEngineUnavailable, DockerApiTimeout,
         DockerInventoryTimeout, DockerPingTimeout, DockerVersionTimeout, DockerNetworkInspectTimeout,
+        DockerContainerListTimeout, DockerImageListTimeout, DockerNetworkListTimeout, DockerVolumeListTimeout,
         DockerContainerInspectTimeout, DockerContainerStatsTimeout, DockerContainerLogsTimeout, DockerImageInspectTimeout, DockerTargetNetworkInspectTimeout, DockerVolumeInspectTimeout,
         DockerOperationFailed, BackupDefinitionFailed, TunnelDisconnected, SourceDegraded];
 

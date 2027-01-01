@@ -130,6 +130,7 @@ fun canMutateAlert(alert: OperationalAlert, action: AlertMutation): Boolean = wh
     AlertMutation.Suppress -> alert.status in setOf("open", "acknowledged")
     AlertMutation.Resolve -> alert.status in setOf("open", "acknowledged") && alert.type in setOf(
         "deployment.operation_failed", "backup.definition_failed", "docker.engine_unavailable", "docker.api_timeout", "docker.inventory_timeout", "docker.ping_timeout", "docker.version_timeout", "docker.network_inspect_timeout",
+        "docker.container_list_timeout", "docker.image_list_timeout", "docker.network_list_timeout", "docker.volume_list_timeout",
         "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout", "docker.operation_failed", "tunnel.disconnected", "event-center.source_degraded")
 }
 

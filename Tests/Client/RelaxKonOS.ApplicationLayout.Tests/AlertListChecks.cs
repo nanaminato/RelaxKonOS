@@ -44,7 +44,8 @@ internal static class AlertListChecks
             var inventory = new ServerAlert(Guid.NewGuid(), "Error", "docker.inventory_timeout", "docker.inventory_timeout", "Open", 1, last);
             var version = new ServerAlert(Guid.NewGuid(), "Error", "docker.version_timeout", "docker.version_timeout", "Open", 1, last);
             var ping = new ServerAlert(Guid.NewGuid(), "Error", "docker.ping_timeout", "docker.ping_timeout", "Open", 1, last);
-            var resources = new[] { "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" };
+            var resources = new[] { "docker.container_list_timeout", "docker.image_list_timeout", "docker.network_list_timeout", "docker.volume_list_timeout",
+                "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" };
             var network = new ServerAlert(Guid.NewGuid(), "Error", "docker.network_inspect_timeout", "docker.network_inspect_timeout", "Open", 1, last);
             var stopped = new ServerAlert(Guid.NewGuid(), "Error", "docker.engine_unavailable", "docker.engine_unavailable", "Open", 1, last);
             view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded,

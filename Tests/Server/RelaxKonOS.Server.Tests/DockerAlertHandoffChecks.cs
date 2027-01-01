@@ -14,6 +14,7 @@ internal static class DockerAlertHandoffChecks
     private static async Task ReportAsync(DockerApiHealth health, bool responsive)
     {
         foreach (var source in new[] { health.EngineInfo, health.Inventory, health.Ping, health.Version, health.NetworkInspect,
+            health.ContainerList, health.ImageList, health.NetworkList, health.VolumeList,
             health.Targeted(EventAlertCatalog.DockerContainerInspectTimeout, "docker.container_inspect_recovered", "container"),
             health.Targeted(EventAlertCatalog.DockerContainerStatsTimeout, "docker.container_stats_recovered", "stats"),
             health.Targeted(EventAlertCatalog.DockerContainerLogsTimeout, "docker.container_logs_recovered", "logs"),
@@ -85,16 +86,17 @@ internal static class DockerAlertHandoffChecks
             }
             await worker.WaitForExitAsync().WaitAsync(Budget);
             TestAssert.Assert(worker.ExitCode == 0, "Second observer failed.");
-            Console.WriteLine("PASS two processes, eleven Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.");
+            Console.WriteLine("PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.");
         }
         finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
 
         async Task VerifyProjectionAsync(int cycle, OperationalAlertStatus expected)
         {
             var alerts = (await store.ListAlertsAsync(20, null, null, null, default)).Items;
-            TestAssert.Assert(alerts.Count == 12, "Missing or duplicate Docker alert.");
+            TestAssert.Assert(alerts.Count == 16, "Missing or duplicate Docker alert.");
             foreach (var type in new[] { "docker.engine_unavailable", "docker.api_timeout", "docker.inventory_timeout",
                          "docker.ping_timeout", "docker.version_timeout", "docker.network_inspect_timeout",
+                         "docker.container_list_timeout", "docker.image_list_timeout", "docker.network_list_timeout", "docker.volume_list_timeout",
                          "docker.container_inspect_timeout", "docker.container_stats_timeout", "docker.container_logs_timeout", "docker.image_inspect_timeout", "docker.target_network_inspect_timeout", "docker.volume_inspect_timeout" })
             {
                 var alert = alerts.Single(row => row.Type == type);

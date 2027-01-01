@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Docker;
 
 internal static class DockerInventoryWireChecks
@@ -91,6 +92,7 @@ internal static class DockerInventoryWireChecks
         await using var app = builder.Build();
         var calls = new List<string>();
         var mode = "ok";
+        var stalledList = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var image = "sha256:" + new string('f', 64);
         var volumeLabels = new Dictionary<string, string>
         {
@@ -170,6 +172,7 @@ internal static class DockerInventoryWireChecks
             {
                 context.Response.StatusCode = mode is "partial" or "large" ? 200 : 503;
                 context.Response.ContentLength = mode == "large" ? 16 * 1024 * 1024 + 1 : 2;
+                if (mode == "partial") stalledList.TrySetResult();
                 await context.Response.WriteAsync("[");
                 await context.Response.Body.FlushAsync();
                 await Task.Delay(Timeout.Infinite, context.RequestAborted);
@@ -374,6 +377,51 @@ internal static class DockerInventoryWireChecks
         TestAssert.Assert((await Read("disconnect")) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 } &&
             connections == before + 1 && calls.Count == 1, "Connection replaced during inventory");
         Console.WriteLine("PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.");
+
+        foreach (var (kind, route) in new[]
+        {
+            (EngineResourceKind.Container, "containers/json?all=1"),
+            (EngineResourceKind.Image, "images/json?all=1"),
+            (EngineResourceKind.Network, "networks"),
+            (EngineResourceKind.Volume, "volumes")
+        })
+        {
+            mode = "ok";
+            calls.Clear();
+            using var isolated = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            TestAssert.Assert(await isolated.CheckListAsync(kind, default) == true &&
+                calls.SequenceEqual(["GET /v1.47/" + route]), "Unexpected list request for " + kind);
+        }
+        foreach (var (kind, scenario) in new[]
+        {
+            (EngineResourceKind.Container, "duplicates"), (EngineResourceKind.Volume, "warnings")
+        })
+        {
+            mode = scenario;
+            calls.Clear();
+            using var isolated = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            try { await isolated.CheckListAsync(kind, default); throw new Exception("Invalid list accepted."); }
+            catch (Exception e) when (e is DockerReadException or IOException or JsonException) { }
+            TestAssert.Assert(calls.Count == 1, "Unexpected retry after malformed response.");
+        }
+        Console.WriteLine("PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.");
+
+        mode = "partial";
+        calls.Clear();
+        using (var networkReader = new LocalDockerInventoryReader(grant.Endpoint, Connect))
+        {
+            var blocked = networkReader.CheckListAsync(EngineResourceKind.Network, default);
+            await stalledList.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            foreach (var kind in new[] { EngineResourceKind.Container, EngineResourceKind.Image, EngineResourceKind.Volume })
+            {
+                using var independent = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+                TestAssert.Assert(await independent.CheckListAsync(kind, default) == true && !blocked.IsCompleted,
+                    "Blocked network list interfered with " + kind);
+            }
+            TestAssert.Assert(await blocked.WaitAsync(TimeSpan.FromSeconds(25)) == false && calls.Count == 4,
+                "Independent list failed to detect a stalled body.");
+        }
+        Console.WriteLine("PASS stalled Docker network list timed out while containers, images and volumes completed independently.");
 
         async Task<bool?> Probe(string scenario)
         {

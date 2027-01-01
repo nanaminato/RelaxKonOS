@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Files;
@@ -34,6 +35,14 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     internal Probe Version { get; } = new("docker-version.lock", () => options.DockerVersionProbeEnabled, api.Version);
     internal Probe NetworkInspect { get; } = new("docker-network-inspect.lock",
         () => options.DockerNetworkInspectProbeEnabled, api.NetworkInspect);
+
+    internal IReadOnlyList<(Probe Probe, EngineResourceKind Kind)> Lists { get; } =
+    [
+        (new("docker-container-list.lock", () => options.DockerContainerListProbeEnabled, api.ContainerList), EngineResourceKind.Container),
+        (new("docker-image-list.lock", () => options.DockerImageListProbeEnabled, api.ImageList), EngineResourceKind.Image),
+        (new("docker-network-list.lock", () => options.DockerNetworkListProbeEnabled, api.NetworkList), EngineResourceKind.Network),
+        (new("docker-volume-list.lock", () => options.DockerVolumeListProbeEnabled, api.VolumeList), EngineResourceKind.Volume),
+    ];
 
     internal IReadOnlyList<(Probe Probe, DockerResourceProbe Target)> Resources { get; } = CreateResources(api, options);
 
@@ -113,7 +122,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
     }
 
     internal Task DrainAsync() => Task.WhenAll([Info.Pending, Inventory.Pending, Ping.Pending,
-        Version.Pending, NetworkInspect.Pending, .. Resources.Select(item => item.Probe.Pending)]);
+        Version.Pending, NetworkInspect.Pending, .. Lists.Select(item => item.Probe.Pending),
+        .. Resources.Select(item => item.Probe.Pending)]);
 
     // Check the host generation before dispatch and before committing the result.
     internal delegate Task OwnershipGuard(Func<CancellationToken, Task> commit, CancellationToken ct);
@@ -187,6 +197,8 @@ internal sealed class DockerAvailabilityMonitor(EventAlertStore store, EventAler
         schedule(Ping, LocalDockerInventoryReader.ProbeLocalPingAsync);
         schedule(Version, LocalDockerInventoryReader.ProbeLocalVersionAsync);
         schedule(NetworkInspect, LocalDockerInventoryReader.ProbeLocalNetworkInspectAsync);
+        foreach (var (probe, kind) in Lists)
+            schedule(probe, token => LocalDockerInventoryReader.ProbeLocalListAsync(kind, token));
         foreach (var (probe, target) in Resources)
             schedule(probe, token => LocalDockerInventoryReader.ProbeResourceAsync(target, token));
         schedule(Inventory, token => LocalDockerInventoryReader.ProbeLocalInventoryAsync(token,

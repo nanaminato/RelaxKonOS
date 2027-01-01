@@ -198,6 +198,20 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         Func<CancellationToken, Task<bool>>? stillOwner) =>
         ProbeLocalAsync((reader, token) => reader.CheckInventoryAsync(token, stillOwner), ct);
 
+    internal static Task<bool?> ProbeLocalListAsync(EngineResourceKind kind, CancellationToken ct) =>
+        ProbeLocalAsync((reader, token) => reader.CheckListAsync(kind, token), ct);
+
+    internal async Task<bool?> CheckListAsync(EngineResourceKind kind, CancellationToken ct)
+    {
+        try
+        {
+            var rows = await ReadRowsAsync(endpoint, kind, ct);
+            DockerEngineObservation.ValidateRows(kind, rows, ct);
+            return true;
+        }
+        catch (TimeoutException) when (inventoryTimedOut && !ct.IsCancellationRequested) { return false; }
+    }
+
     internal async Task<bool?> CheckInventoryAsync(CancellationToken ct,
         Func<CancellationToken, Task<bool>>? stillOwner = null)
     {
@@ -208,12 +222,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             // The previous response may have crossed a Core handoff. Do not send
             // another request on that connection once the standby lost ownership.
             if (stillOwner != null && !await stillOwner(ct)) return null;
-            try
-            {
-                var rows = await ReadRowsAsync(endpoint, kind, ct);
-                DockerEngineObservation.ValidateRows(kind, rows, ct);
-            }
-            catch (TimeoutException) when (inventoryTimedOut && !ct.IsCancellationRequested) { return false; }
+            if (await CheckListAsync(kind, ct) is not true) return false;
         }
         if (stillOwner != null && !await stillOwner(ct)) return null;
         return await ReadIdAsync(endpoint, ct) == engine ? true : null;

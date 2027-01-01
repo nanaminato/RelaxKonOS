@@ -179,6 +179,18 @@ class AlertRecoveryFlowTest {
         assertEquals(0, writes)
     }
 
+    @Test fun dockerContainerListTimeout() =
+        assertTargetedTimeout("docker.container_list_timeout", R.string.alert_docker_container_list_timeout)
+
+    @Test fun dockerImageListTimeout() =
+        assertTargetedTimeout("docker.image_list_timeout", R.string.alert_docker_image_list_timeout)
+
+    @Test fun dockerNetworkListTimeout() =
+        assertTargetedTimeout("docker.network_list_timeout", R.string.alert_docker_network_list_timeout)
+
+    @Test fun dockerVolumeListTimeout() =
+        assertTargetedTimeout("docker.volume_list_timeout", R.string.alert_docker_volume_list_timeout)
+
     @Test fun dockerContainerInspectionTimeout() =
         assertTargetedTimeout("docker.container_inspect_timeout", R.string.alert_docker_container_inspect_timeout)
 
