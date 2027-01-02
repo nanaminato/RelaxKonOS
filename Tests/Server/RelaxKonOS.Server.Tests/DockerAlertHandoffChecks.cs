@@ -54,7 +54,7 @@ internal static class DockerAlertHandoffChecks
         }
     }
 
-    internal static async Task VerifyAsync(string root)
+    internal static async Task VerifyAsync(string root, Func<DockerApiHealth, Task>? readCatalog = null)
     {
         var store = Ledger(root);
         var id = Guid.NewGuid();
@@ -80,6 +80,17 @@ internal static class DockerAlertHandoffChecks
                 TestAssert.Assert(await worker.StandardOutput.ReadLineAsync().WaitAsync(Budget) == "recorded",
                     "Second observer failed to confirm the timeout.");
                 await VerifyProjectionAsync(cycle, OperationalAlertStatus.Open);
+                if (readCatalog != null)
+                {
+                    await readCatalog(health);
+                    var projected = (await store.ListAlertsAsync(20, null, null, null, default)).Items;
+                    TestAssert.Assert(projected.Count == 16 && projected.All(a =>
+                        a.OccurrenceCount == cycle && a.Status == (a.Type is "docker.api_timeout" or
+                            "docker.inventory_timeout" or "docker.container_list_timeout" or "docker.image_list_timeout" or
+                            "docker.network_list_timeout" or "docker.volume_list_timeout"
+                                ? OperationalAlertStatus.Resolved : OperationalAlertStatus.Open)),
+                        "Catalog recovery must close only its six observed endpoints.");
+                }
                 await ServiceAsync(service, id, true);
                 await ReportAsync(health, true);
                 await VerifyProjectionAsync(cycle, OperationalAlertStatus.Resolved);

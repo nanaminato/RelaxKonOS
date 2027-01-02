@@ -451,10 +451,21 @@ internal static class DockerInventoryWireChecks
             await VerifyInfo(2, OperationalAlertStatus.Resolved);
             await Observe("catalog-list-stall");
             var projections = (await store.ListAlertsAsync(20, null, null, null, default)).Items;
-            TestAssert.Assert(projections.Count == 2 &&
+            TestAssert.Assert(projections.Count == 3 &&
+                projections.Single(x => x.Type == "docker.network_list_timeout") is { Status: OperationalAlertStatus.Open, OccurrenceCount: 1 } &&
                 projections.Single(x => x.Type == "docker.api_timeout") is { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 2 } &&
                 projections.Single(x => x.Type == "docker.inventory_timeout") is { Status: OperationalAlertStatus.Open, OccurrenceCount: 1 },
                 "List timeout changed identity health.");
+            async Task CheckNetworkAsync(OperationalAlertStatus status)
+            {
+                var alerts = (await store.ListAlertsAsync(20, null, null, null, default)).Items;
+                TestAssert.Assert(alerts.Count == 3 && alerts.Single(a => a.Type == "docker.network_list_timeout")
+                    is { OccurrenceCount: 1 } incident && incident.Status == status, "Unexpected network list incident.");
+            }
+            await Observe("warnings");
+            await Observe("restart");
+            await Observe("ok", current: false);
+            await CheckNetworkAsync(OperationalAlertStatus.Open);
             Console.WriteLine("PASS Docker catalog list timeout isolated from identity health.");
             Console.WriteLine("PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.");
 
@@ -502,6 +513,10 @@ internal static class DockerInventoryWireChecks
                 if (OperatingSystem.IsLinux()) await VerifyProbeAsync(cutoff, true);
             }
             await VerifyProbeAsync(6, false);
+            await CheckNetworkAsync(OperationalAlertStatus.Open);
+            await Observe("ok");
+            await CheckNetworkAsync(OperationalAlertStatus.Resolved);
+            Console.WriteLine("PASS Docker network list stall survived partial, restart, stale peer and aggregate recovery; complete catalog recovered the exact list.");
             Console.WriteLine("PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.");
             if (OperatingSystem.IsLinux())
                 Console.WriteLine("PASS Linux inventory source lease replacement stopped each of five follow-up GETs.");
@@ -511,6 +526,26 @@ internal static class DockerInventoryWireChecks
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
             ledgerRoot.Delete(true);
+        }
+        var takeover = Directory.CreateTempSubdirectory("relaxkonos-event-alerts-");
+        try
+        {
+            await DockerAlertHandoffChecks.VerifyAsync(takeover.FullName, async health =>
+            {
+                mode = "ok";
+                calls.Clear();
+                var prior = connections;
+                using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect, currentPeer: static () => true);
+                var catalog = await reader.ReadCatalogAsync(grant, health, static _ => Task.FromResult(true), default);
+                TestAssert.Assert(catalog != null && connections == prior + 1 && calls.SequenceEqual(expectedRequests),
+                    "Cross-process recovery required extra Engine requests.");
+            });
+            Console.WriteLine("PASS cross-process catalog recovery: six incidents resolved, ten untouched, two cycles on pinned connections.");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            takeover.Delete(true);
         }
         var repeated = await Read("ok");
         TestAssert.Assert(repeated.Items.Select(i => (i.ResourceKey, i.Revision))

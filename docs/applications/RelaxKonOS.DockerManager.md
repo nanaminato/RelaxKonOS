@@ -346,13 +346,13 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 
 在 Linux 系统版、Windows 系统版和 Windows 个人版中，若 Server 和卸载器均有本机 Docker 访问权限，控制者可逐个评审已下线项目的源文件，明确授权在保留平台数据卸载时一并移除。项目容器、网络、卷必须已由操作者单独处理。此操作不调用 `down`。支持平台数据树内的 `docker-compose`、`compose` 和主库登记的自定义 Compose 根目录。整个操作台账必须可核实且全部已结案。台账、目录和文件身份以及内容修订都会参与评审。
 
-[Windows 个人版第 669 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-compose-669)已在非提权桌面用只读模拟管道验证项目卷引用阻止卸载、两个项目按序移除、未选项目及台账保护和重装后授权重放拒绝。真实 Windows Docker 引擎仍待验证。
+[Windows 个人版第 669 轮](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#windows-user-compose-669)已在非提权桌面用只读模拟管道验证项目卷引用阻止卸载、两个项目按序移除、未选项目及台账保护和重装后授权重放拒绝。[本机管道复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#compose-recheck-1147)在清单核验阶段受阻，真实卸载仍待验证。
 
 桌面 Docker 管理的 Compose 页可按移除顺序输入 1 至 16 个已下线的不同项目名，以半角逗号分隔。直接在线删除仍限一个项目。选择“授权卸载时删除”。逐项确认项目、修订摘要和计划号。所有项目确认后才会签发授权。任一项签发异常均不显示整批授权码，并尝试撤销所有已取得且与目标匹配的授权。改名或刷新后须重新评审。客户端容许签发端时钟最多快 5 秒，提交的到期时间保留服务端原值。评审和授权码显示共用本机最长 5 分钟的期限，服务端期限更短时以较早者为准。一次性授权码默认隐藏，只在原控制者仍具备读取和管理权限时按需显示。关闭后尝试撤销未用授权。签发或撤销结果不明时，先查卸载回执并等待到期，客户端不会自动重试。
 
 1. `POST /api/v1.0/docker/compose/sources/{name}/uninstall/review` 返回项目名、计划号、修订、评审凭据和有效期。凭据绑定原登录会话和卸载用途，有效期五分钟。
 2. 确认后向同目录的 `authorize` POST 原始 `review` 和 `confirmed: true`。返回的 `authorizationId` 仅用于[卸载器](../../deployment/README.md#在隔离环境验收组件和业务数据卸载)的 Linux 参数 `--compose-authorizations` 或 Windows 参数 `-ComposeAuthorizations`。实际到期时间还受登录及控制租约约束。新授权覆盖同一项目旧授权。撤销时向 `POST /api/v1.0/docker/compose/sources/uninstall/revoke` 提交 `authorizationId`。避免把授权值放入日志或 URL。
-3. [卸载协调器](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs)先验证选择、主库归属和引擎状态。Core 排空后复查控制权并封存授权。停服后必须重新取得本机 Engine 状态，核对同一引擎、零引用及文件、操作账本证据。第 6 阶段回执目标为 `docker.compose-sources.` 加项目名 SHA-256 的前 32 位小写十六进制字符。授权仅允许使用一次。删除中断时应先核实文件和回执，不能推定已回滚。重新启动 Server 会撤销未用授权。
+3. [卸载协调器](../../RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs)先验证选择、主库归属和引擎状态。Core 排空后复查控制权并封存授权。停服后必须重新取得本机 Engine 状态，核对同一引擎、零引用及文件、操作账本证据。离线执行时，整批安全检查结束后再读取一次引擎，要求与检查前的引擎修订、零引用结果一致，再核对项目文件、根目录登记、台账和授权。Windows 在同一个管道连接上完成这两次观察，共 16 次 GET，共用原超时预算。第 6 阶段回执目标为 `docker.compose-sources.` 加项目名 SHA-256 的前 32 位小写十六进制字符。授权仅允许使用一次。删除中断时应先核实文件和回执，不能推定已回滚。重新启动 Server 会撤销未用授权。
 4. 卸载器接收一份以半角逗号分隔的授权码列表。每个项目必须各自取得授权，与其他非浏览器记录共用 16 个名额。不能用同一项目的新旧授权重复选择。按列表顺序执行，停服前任一授权无效会拒绝整批。执行中遇到失败则停止，先前已完成的删除不会回滚，未执行项在重启后需要重新授权。桌面授权窗口按输入顺序显示项目和计划号，按最早期限关闭。选择显示后可直接复制以逗号分隔的整批授权码，关闭会逐项尝试撤销。接口调用者也须在同一有效控制会话中分别取得授权。
 5. 仅保留数据卸载允许使用该授权。不得与 `--remove-data` 或 `--resume-plan` 合并。重装后须重新预检平台清空。平台数据树外的目录和 Linux 个人版不接受这项授权。
 
@@ -468,7 +468,7 @@ Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查
 - 评审必须包含 action 和 stopActivationSocket。只有 stop 要求后者为真。提交原评审和 confirmed=true。CLI 指向非本机端点、实例或会话变化时拒绝。Windows 按当前会话中 Docker Desktop 后端进程及启动时间核对，无法区分会话时拒绝。
 - **Linux init 识别**：控制路径先确认 systemd 运行时存在；没有 systemd 时依次使用固定的 OpenRC、`/etc/init.d/docker` 或 SysV `service docker` 入口。Docker 首次安装仍仅支持文档列出的 Ubuntu + systemd 路径，但已运行的原生 Docker 引擎不应因 init 系统不同而被误报为平台不支持。
 - 后台 API 监测和交互式引擎信息、清单读取共用[提交前的进程复核](RelaxKonOS.EventAlertCenter.md#84-docker)。等待事件库写锁期间服务被替换、原进程退出或请求已取消时，旧采样不能为新进程建立健康基线或改变告警状态。
-- 原生资源授权以及交互式观察、目录读取前后核对引擎身份时，会将已核实本机进程的超时和后续成功交给[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。已有成功基线时，15 秒的读取超时产生 `docker.api_timeout`，与服务停机分别计算。调用方取消、没有套接字权限和远程上下文不产生该告警。交互清单需前后身份一致、四类读取完整才可用该批结果恢复引擎信息告警。列表自身超时只影响清单告警。见[身份读取回归](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-info-1112)。默认没有后台连接。管理员可设置 `EventAlerts__DockerApiProbeEnabled=true` 并重启对应服务，连续两次确认服务运行后按现有权限探测本机引擎信息。仅启用该项时，探测与授权读取共用引擎信息检查点，不读取资源清单。若第三方恰在最后检查与连接之间停机且保留激活套接字，仍有触发 systemd 激活的风险。
+- 原生资源授权以及交互式观察、目录读取前后核对引擎身份时，会将已核实本机进程的超时和后续成功交给[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。已有成功基线时，15 秒的读取超时产生 `docker.api_timeout`，与服务停机分别计算。调用方取消、没有套接字权限和远程上下文不产生该告警。交互清单需前后身份一致、四类读取完整才可用该批结果恢复引擎信息告警。清单中的某类列表超时会分别更新该类列表和清单汇总检查点。独立进程已上报的同类故障可由完整交互清单恢复。详见[交接验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-list-handoff-1146)。见[身份读取回归](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-info-1112)。默认没有后台连接。管理员可设置 `EventAlerts__DockerApiProbeEnabled=true` 并重启对应服务，连续两次确认服务运行后按现有权限探测本机引擎信息。仅启用该项时，探测与授权读取共用引擎信息检查点，不读取资源清单。若第三方恰在最后检查与连接之间停机且保留激活套接字，仍有触发 systemd 激活的风险。
 - Linux 系统版在相同授权范围内独立记录 `docker.inventory_timeout`。容器、镜像、网络或卷列表的单次读取超过 15 秒时，即使引擎信息仍可用，也会在已有完整清单基线的前提下报告清单超时。只有超时确认后发起的完整四类资源读取才能自动解除。引擎信息和清单均不会因其他并发请求先成功而漏报超时。引擎信息和清单读取先核对 HTTP 状态。错误状态不会因正文停滞被判为超时，成功响应的正文与响应头共用读取期限。HTTP 200 仍需检查观察结果，不完整时不能推断资源已移除。
 - Linux 服务采样与引擎请求分别计时。Helper 两秒内未提供有效样本时，本轮不能确认服务状态或提交依赖这次确认的引擎告警。详见[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。
 - 管理员可在 Linux 系统版另行设置 `EventAlerts__DockerInventoryProbeEnabled=true` 并重启对应服务，以便无人登录时检查四类资源列表。默认关闭。十五种后台探测均可由 `relaxkonos-docker-watch.service` 在 Core 停止后独立执行，修改共用服务环境文件后应重启两者。该项使用执行账户现有本机套接字权限，同一连接前后核对引擎身份。只汇报健康结果，与交互观察共用清单告警。两次身份读取不用于判断 `docker.api_timeout` 是否恢复。启用前请评估完整清单的开销和上述套接字激活风险。见[事件中心](RelaxKonOS.EventAlertCenter.md#84-docker)。

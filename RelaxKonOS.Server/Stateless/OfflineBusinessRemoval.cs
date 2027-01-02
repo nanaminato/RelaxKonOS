@@ -337,7 +337,8 @@ internal sealed class OfflineBusinessRemoval(string directory, string authorizat
             {
                 using var tx = db.Database.BeginTransaction();
                 if (!Safe() || !compose.VerifyEngine(ResourcePath(grant), ct,
-                    new(Safe, StillApproved, () => SourceRemovalUncertain = true)) || !StillApproved() || !BusinessUninstall.Consume(db, id)) return false;
+                    new(Safe, () => compose.Matches(db, directory, null) && StillApproved(),
+                        () => SourceRemovalUncertain = true)) || !StillApproved() || !BusinessUninstall.Consume(db, id)) return false;
                 tx.Commit();
                 SourceRemovalUncertain = false;
                 next++;

@@ -273,6 +273,7 @@ internal static class DockerResourceChecks
         var device = Guid.NewGuid();
         var login = Guid.NewGuid();
         builder.Services.AddSingleton<IUserRepository>(users);
+        ObservationAuthorizationChecks.RegisterLogin(builder.Services, user.Id, workspace, device, login);
         builder.Services.AddSingleton<SessionValidityService>();
         builder.Services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(user.Id));
         builder.Services.AddScoped<ObservationScopeFactory>();

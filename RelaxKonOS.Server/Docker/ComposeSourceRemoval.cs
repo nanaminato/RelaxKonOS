@@ -41,9 +41,11 @@ internal static class ComposeSourceRemoval
                 // set that fails the next ownership check, never a fresh grant.
                 if (gate != null)
                 {
-                    // Offline preflight may scan the entire installation. Recheck the whole
-                    // set before unlinking its first member, then verify the live grant.
+                    // Offline preflight can scan the entire installation. Project
+                    // references may reappear while it runs, even with unchanged files.
                     if (!gate.Safe()) throw Drift();
+                    ct.ThrowIfCancellationRequested();
+                    if (await inspect(ct) != impact) throw Drift();
                     ct.ThrowIfCancellationRequested();
                     if (!before.SequenceEqual(Snapshot(files, folder, project)) ||
                         files.IdentifyDirectory(folder) != folderStamp || !gate.StillApproved()) throw Drift();

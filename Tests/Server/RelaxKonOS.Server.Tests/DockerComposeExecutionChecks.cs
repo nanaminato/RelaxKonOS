@@ -317,7 +317,8 @@ internal static class DockerComposeExecutionChecks
             File.Move(source, Path.Combine(root, "old"));
             File.WriteAllText(source, "draft");
             await Refuse(review.Revision);
-            foreach (var scenario in new[] { "extra", "resolved", "receipt", "cancel", "expired", "unsafe", "late-cancel" })
+            foreach (var scenario in new[] { "extra", "resolved", "receipt", "cancel", "expired", "unsafe", "late-cancel",
+                         "engine-change", "new-container", "new-network", "new-volume", "late-file", "inspect-cancel" })
             {
                 using var limit = new CancellationTokenSource();
                 var started = false;
@@ -336,9 +337,25 @@ internal static class DockerComposeExecutionChecks
                     if (scenario == "late-cancel") limit.Cancel();
                     return scenario != "expired";
                 }
+                var calls = 0;
+                Task<DockerProjectImpact> Inspect(CancellationToken token)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (++calls == 1) return Task.FromResult(impact);
+                    if (scenario == "late-file") File.WriteAllText(extra, "unexpected");
+                    if (scenario == "inspect-cancel") limit.Cancel();
+                    return Task.FromResult(scenario switch
+                    {
+                        "engine-change" => impact with { Revision = DockerStackValidation.Reference("replacement") },
+                        "new-container" => impact with { Containers = 1 },
+                        "new-network" => impact with { Networks = 1 },
+                        "new-volume" => impact with { Volumes = 1 },
+                        _ => impact
+                    });
+                }
                 try
                 {
-                    await ComposeSourceRemoval.ReviewAsync(root, name, _ => Task.FromResult(impact), limit.Token,
+                    await ComposeSourceRemoval.ReviewAsync(root, name, Inspect, limit.Token,
                         current.Revision, new(Safe, Approved, () => started = true));
                     throw new Exception("Accepted unsafe final preflight: " + scenario);
                 }
@@ -349,7 +366,7 @@ internal static class DockerComposeExecutionChecks
                     File.ReadAllText(receipt) == DockerStackValidation.SourceReceipt(name, "draft", "config") +
                         (scenario == "receipt" ? "changed" : "") && File.ReadAllText(ledger) == "preserved",
                     "Preflight removed or changed source files: " + scenario);
-                if (scenario == "extra")
+                if (scenario is "extra" or "late-file")
                 {
                     TestAssert.Assert(File.ReadAllText(extra) == "unexpected", "Extra entry was removed.");
                     File.Delete(extra);

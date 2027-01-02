@@ -1,0 +1,112 @@
+compose-recheck-1147
+2027-01-02 | selected assertions | 1147-live.log before edits, 1147-post-live.log final release, both exit 2
+dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Release --no-restore -p:RunAnalyzers=false -v quiet
+BIN=Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0
+dotnet <BIN>/RelaxKonOS.Server.Tests.dll --<case>-only | docker-compose-code, p5-uninstall (both exit 0)
+docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <BIN>:/test:ro --workdir /tmp --entrypoint dotnet relaxkonos-shell-x11:review /test/RelaxKonOS.Server.Tests.dll --<case>-only (both exit 0)
+dotnet <BIN>/RelaxKonOS.Server.Tests.dll --compose-windows-uninstall-live
+Container and volume attributes counted in memory, no resource names or paths recorded.
+$rows = @(docker --host npipe:////./pipe/docker_engine ps -aq)
+if ($LASTEXITCODE) {exit 1}
+$containers=if($rows.Count){docker --host npipe:////./pipe/docker_engine inspect --type container @rows | ConvertFrom-Json}
+$vs=@(docker --host npipe:////./pipe/docker_engine volume ls -q)
+$volumes=if($vs.Count){docker --host npipe:////./pipe/docker_engine volume inspect @vs|ConvertFrom-Json}
+$binds=@($containers.Mounts | Where-Object Type -eq 'bind')
+@("containers=$($rows.Count)","binds=$($binds.Count)","guestBinds=$(@($binds|Where-Object Source -like '/*').Count)","composeWorkingDir=$(@($containers |Where-Object {$_.Config.Labels.'com.docker.compose.project.working_dir'}).Count)","volumes=$($vs.Count)","nonlocalOrOptions=$(@($volumes|Where-Object {$_.Driver -ne 'local' -or $_.Options.psobject.Properties.Count -gt 0}).Count)") | Tee-Object artifacts/1147-inventory.log
+
+SHA256
+1cfb2a1b2981c66b9996aba138cd4d3e3911bcf8b885bea85b2dc62b89492eb7  RelaxKonOS.Server/Docker/ComposeSourceRemoval.cs
+fb573abd340a1a3f07705a7d388e41ca7f01d6a83c8fb58f319c6f4f5971c867  RelaxKonOS.Server/Docker/ComposeUninstallSelection.cs
+d101883a780d11ecd7968f1a260d1ead87140a13be9dbf0e3b6585c9244e3d47  RelaxKonOS.Server/Stateless/OfflineBusinessRemoval.cs
+79808f27d3d36961ca4542cda72ed62286434e439d48cd595725357cc22d9b1f  RelaxKonOS.Server/Docker/WindowsComposeUninstall.cs
+2ba244c6bea101322a0cad1b620689ffb3c5819c87a0ec3e160972f141b31b36  Tests/Server/RelaxKonOS.Server.Tests/WindowsComposeUninstallChecks.cs
+e4a7cb5a539421a381ca2d7e0157a305abf5bd3a5d5db465c18361a2bba7b24d  Tests/Server/RelaxKonOS.Server.Tests/DockerComposeExecutionChecks.cs
+0c626f2924ceb8609e5ae09d655e7b8e7085823a620c1d18c19f160e78f722cc  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+7548787f47b579fb9a4286fd485c4c524dcd25bd9a482dd665c153975e5c5417  Tests/Server/RelaxKonOS.Server.Tests/P5UninstallDecouplingChecks.cs
+5aaad9485b438454ca148a5d8011c9e6baca13a2b3da39f7306d9f11a4cceb47  RelaxKonOS.Server/Docker/DockerComposeService.cs
+4007a3689b73dabe356bf6ed79dd764433ca6c2c414e83527325193cb9d92465  ServerModules/RelaxKonOS.ServerModule.Docker/DockerComposeExecutor.Discard.cs
+044a21acaf37c53065730f2bb2333ba3af45cf7ef217c5b7a04450c378497fcf  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.Tests.dll
+d4314fd7c033f349b55a7e3905c6b5208c72f041a3a82d0c8f00f65e4299a0fe  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.dll
+47d52b0e8d53bea6cb6ec0b974f979be31fc52b979f5f6a7be5a8d8835d760f6  artifacts/1147-inventory.log
+b05dab2d1bc1a8170bb47486958cbaf32d9e080b758372326220a2d32c29604c  artifacts/1147-live.log
+b05dab2d1bc1a8170bb47486958cbaf32d9e080b758372326220a2d32c29604c  artifacts/1147-post-live.log
+eda248f2272d4b7b8e98c3438786a07855d54c86f78bb5ce002ff336cb2d77f1  artifacts/1147-rel-linux-docker-compose-code.log
+22b3e2e99ee900af247606484a9857628e0bc6b52d5eacac88ea44c4d2876c03  artifacts/1147-rel-linux-p5-uninstall.log
+7461c65bce250d79b7f9a6ed8ece0ecdea5840558532a26a7ad1a0edcf0b7092  artifacts/1147-rel-win-docker-compose-code.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/1147-rel-win-p5-uninstall.log
+23f5563871dcaf8a59c325e1f6129575e83537921b86c7025256cc7cfacc5c69  artifacts/1147-release-build.log
+
+1147-inventory.log 2027-01-02T12:36:47.246392+08:00
+containers=10
+binds=7
+guestBinds=1
+composeWorkingDir=4
+volumes=4
+nonlocalOrOptions=0
+
+1147-live.log 2027-01-02T12:36:32.922230+08:00
+BLOCKED Windows Compose local inventory: docker.invalid_inventory
+
+1147-post-live.log 2027-01-02T12:39:57.976062+08:00
+BLOCKED Windows Compose local inventory: docker.invalid_inventory
+
+1147-rel-linux-docker-compose-code.log 2027-01-02T12:39:54.152361+08:00
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS Compose final preflight preserved all files before unlink: extra
+PASS Compose final preflight preserved all files before unlink: resolved
+PASS Compose final preflight preserved all files before unlink: receipt
+PASS Compose final preflight preserved all files before unlink: cancel
+PASS Compose final preflight preserved all files before unlink: expired
+PASS Compose final preflight preserved all files before unlink: unsafe
+PASS Compose final preflight preserved all files before unlink: late-cancel
+PASS Compose final preflight preserved all files before unlink: engine-change
+PASS Compose final preflight preserved all files before unlink: new-container
+PASS Compose final preflight preserved all files before unlink: new-network
+PASS Compose final preflight preserved all files before unlink: new-volume
+PASS Compose final preflight preserved all files before unlink: late-file
+PASS Compose final preflight preserved all files before unlink: inspect-cancel
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1147-rel-linux-p5-uninstall.log 2027-01-02T12:39:57.588408+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1147-rel-win-docker-compose-code.log 2027-01-02T12:39:42.439635+08:00
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS Compose final preflight preserved all files before unlink: extra
+PASS Compose final preflight preserved all files before unlink: resolved
+PASS Compose final preflight preserved all files before unlink: receipt
+PASS Compose final preflight preserved all files before unlink: cancel
+PASS Compose final preflight preserved all files before unlink: expired
+PASS Compose final preflight preserved all files before unlink: unsafe
+PASS Compose final preflight preserved all files before unlink: late-cancel
+PASS Compose final preflight preserved all files before unlink: engine-change
+PASS Compose final preflight preserved all files before unlink: new-container
+PASS Compose final preflight preserved all files before unlink: new-network
+PASS Compose final preflight preserved all files before unlink: new-volume
+PASS Compose final preflight preserved all files before unlink: late-file
+PASS Compose final preflight preserved all files before unlink: inspect-cancel
+PASS Compose discard locked second file reports partial failure and refuses a new review.
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS Windows Compose second pipe inspection refused late mount, network, volume, Engine replacement and warning.
+PASS Windows Compose private pipe fixture, 16 GETs on one connection, 14 refusals including reused volume name and changed labels and verified unlink.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1147-rel-win-p5-uninstall.log 2027-01-02T12:39:51.695451+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1147-release-build.log 2027-01-02T12:39:39.250038+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.40

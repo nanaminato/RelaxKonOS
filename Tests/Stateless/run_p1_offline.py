@@ -17,7 +17,7 @@ SUITES = {
     "Server/RelaxKonOS.Server.Tests": (
         "--observations-only", "--session-valid-only", "--components-only", "--registry-access-only",
         "--uploads-only", "--terminal-contract-only", "--user-execution-only", "--settings-only",
-        "--text-editor-only", "--terminal-lifecycle-only", "--media-leases-only", "--postgresql-only"),
+        "--text-editor-only", "--terminal-lifecycle-only", "--media-leases-only", "--file-operations-only", "--postgresql-only"),
     "Protocol/RelaxKonOS.ServerCenter.Tests": ("--json-contract-only",),
     "ManagedRuntimes": ("component-package-resolution-only",),
     "Tailscale": ("--offline-contracts", "--quiescence-only"),
@@ -33,7 +33,7 @@ SUITES = {
         "--notepad-only", "--editor-capacity-only", "--project-editor-only", "--registry-capability-only", "--welcome-only",
         "--fused-apps-only", "--desktop-actions-only", "--server-installation-dialogs-only", "--roapp-catalog-only",
         "--readiness-only", "--component-installs-only", "--component-center-only", "--ssh-files-only",
-        "--terminal-tabs-only", "--terminal-disconnect-only", "--server-monitor-only"),
+        "--terminal-tabs-only", "--terminal-disconnect-only", "--server-monitor-only", "--file-capability-only"),
     "Client/RelaxKonOS.TaskManager.Tests": ("",),
     "Client/RelaxKonOS.WorkspacePreferences.Tests": ("",),
     "Client/RelaxKonOS.Wallpaper.Tests": ("",),

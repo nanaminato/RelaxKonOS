@@ -29,6 +29,8 @@ private static void RegisterLiveStackScope(IServiceCollection services)
     var users = new InMemoryUserRepository();
     var user = users.Add(new() { Id = LiveStackScope.SubjectId, SecurityVersion = 1 });
     services.AddSingleton<IUserRepository>(users);
+    ObservationAuthorizationChecks.RegisterLogin(services, user.Id, LiveStackScope.WorkspaceId,
+        LiveStackScope.DeviceId, LiveStackScope.SessionId!.Value);
     services.AddSingleton<SessionValidityService>();
     services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(user.Id));
     services.AddScoped<ObservationScopeFactory>();

@@ -65,7 +65,8 @@ internal static class WindowsComposeUninstallChecks
             DockerStackValidation.SourceReceipt(project, "source", "resolved"));
         try
         {
-            async Task<DockerProjectImpact> Inspect(string scenario, CancellationToken token)
+            async Task<DockerProjectImpact> Inspect(string fault, CancellationToken token,
+                string? approval = null, ComposeRemovalGate? gate = null)
             {
                 var pipe = "rk-compose-reader-" + Guid.NewGuid().ToString("N");
                 await using var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1,
@@ -85,12 +86,13 @@ internal static class WindowsComposeUninstallChecks
                     {
                         requests.Add(line);
                         while (await input.ReadLineAsync(token) is { Length: > 0 }) { }
+                        var scenario = approval != null && requests.Count <= 8 ? "ok" : fault;
                         string label = "com.docker.compose.project";
                         var owned = new Dictionary<string, string> { [label] = project };
                         var other = new Dictionary<string, string> { [label] = "other" };
                         if (scenario == "config") other[label + ".config_files"] = source.ToUpperInvariant();
                         if (scenario == "working") other[label + ".working_dir"] = root.FullName;
-                        var changing = requests.Count > 4;
+                        var changing = (requests.Count - 1) % 8 >= 4;
                         if (scenario == "relabel" && changing) other[label] = "different";
                         object row = line.Split(' ')[1] switch
                         {
@@ -123,8 +125,11 @@ internal static class WindowsComposeUninstallChecks
                 try
                 {
                     using var reader = new LocalDockerInventoryReader(LocalDockerInventoryReader.WindowsEngine, Connect);
-                    var impact = await reader.InspectWindowsSourceAsync(folder, token);
-                    TestAssert.Assert(requests.Count == 8 && requests.All(x => x.StartsWith("GET ")),
+                    var impact = approval == null
+                        ? await reader.InspectWindowsSourceAsync(folder, token)
+                        : await ComposeSourceRemoval.ReviewAsync(root.FullName, project,
+                            t => reader.InspectWindowsSourceAsync(folder, t), token, approval, gate);
+                    TestAssert.Assert(requests.Count == (approval == null ? 8 : 16) && requests.All(x => x.StartsWith("GET ")),
                         "Missing repeat read or unexpected write.");
                     return impact;
                 }
@@ -145,10 +150,23 @@ internal static class WindowsComposeUninstallChecks
                 catch (DockerReadException) { }
                 TestAssert.Assert(!approved && Directory.GetFiles(folder).Length == 3, "Premature source deletion.");
             }
-            await ComposeSourceRemoval.ReviewAsync(root.FullName, project, t => Inspect("ok", t), ct,
-                proof.Revision, new(() => true, () => true, () => approved = true));
+            foreach (var scenario in new[] { "mount", "network", "volume", "engine", "warning" })
+            {
+                var checkedBatch = false;
+                try
+                {
+                    await Inspect(scenario, ct, proof.Revision,
+                        new(() => checkedBatch = true, () => true, () => approved = true));
+                    throw new Exception("Accepted late " + scenario);
+                }
+                catch (DockerReadException) { }
+                TestAssert.Assert(checkedBatch && !approved && Directory.GetFiles(folder).Length == 3,
+                    "Engine changed during batch review.");
+            }
+            Console.WriteLine("PASS Windows Compose second pipe inspection refused late mount, network, volume, Engine replacement and warning.");
+            await Inspect("ok", ct, proof.Revision, new(() => true, () => true, () => approved = true));
             TestAssert.Assert(approved && !Directory.Exists(folder), "Approved source was not removed.");
-            Console.WriteLine("PASS Windows Compose private pipe fixture, repeated read-only inventory, 14 refusals including reused volume name and changed labels and verified unlink.");
+            Console.WriteLine("PASS Windows Compose private pipe fixture, 16 GETs on one connection, 14 refusals including reused volume name and changed labels and verified unlink.");
         }
         finally { root.Delete(true); }
     }

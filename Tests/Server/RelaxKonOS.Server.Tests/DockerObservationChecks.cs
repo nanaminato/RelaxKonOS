@@ -102,6 +102,21 @@ internal static class DockerObservationChecks
             TestAssert.Assert(catalog != null && (await store.ListAlertsAsync(1, null, null, null, ct)).Items.Count == 0,
                 "Incomplete live catalog or unexpected alert.");
             Console.WriteLine("PASS live native Docker catalog with health enabled, no spurious alert.");
+            if (OperatingSystem.IsWindows() && grant.Endpoint == "npipe:////./pipe/dockerDesktopLinuxEngine")
+            {
+                foreach (var kind in Enum.GetValues<RelaxKonOS.Protocol.Docker.EngineResourceKind>())
+                {
+                    var list = health.ListFor(kind);
+                    await list.ReportAsync(list.Begin(), true, static () => true, ct);
+                    await list.ReportAsync(list.Begin(), false, static () => true, ct);
+                }
+                var desktop = await LocalDockerInventoryReader.CatalogAsync(grant, health, static _ => Task.FromResult(true), ct);
+                var alerts = (await store.ListAlertsAsync(10, null, null, null, ct)).Items;
+                TestAssert.Assert(desktop != null && alerts.Count == 4 && alerts.All(a =>
+                    a.Status == RelaxKonOS.Protocol.EventAlerts.OperationalAlertStatus.Open && a.OccurrenceCount == 1),
+                    "Docker Desktop must not clear native daemon incidents.");
+                Console.WriteLine("PASS real Docker Desktop catalog left four simulated native list outages open.");
+            }
         }
         finally
         {

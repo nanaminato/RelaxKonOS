@@ -16,7 +16,9 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private readonly HttpClient http;
     private int disconnected;
     private bool identityTimedOut;
-    private bool inventoryTimedOut;
+    private EngineResourceKind? timedOutList;
+    private DockerApiHealth? catalogHealth;
+    private readonly Dictionary<EngineResourceKind, long> listAttempts = [];
     internal DockerProcessStamp? DaemonProcess { get; private set; }
     private Func<bool>? currentPeer;
 
@@ -85,6 +87,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private async Task<DockerInventorySnapshot> ObserveInventoryAsync(DockerReadGrant grant, DockerApiHealth? health,
         Func<CancellationToken, Task<bool>> current, CancellationToken ct)
     {
+        catalogHealth = health;
         var infoAttempt = health?.EngineInfo.Begin();
         var attempt = health?.Inventory.Begin();
         var snapshot = await new DockerEngineObservation(this, TimeProvider.System).ObserveAsync(grant, ct, null, current);
@@ -99,9 +102,19 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             ct.ThrowIfCancellationRequested();
             // Timeouts may surface as an incomplete snapshot after the single connection is lost.
             // Other incomplete reads are inconclusive and must not resolve an existing incident.
-            if (inventoryTimedOut) await health!.Inventory.ReportAsync(number, false, peer, ct);
+            if (timedOutList.HasValue) await health!.Inventory.ReportAsync(number, false, peer, ct);
             else if (complete)
                 await health!.Inventory.ReportAsync(number, true, peer, ct);
+
+            // Only the failed GET speaks for its list. For recovery require the
+            // validated batch and both matching daemon identities. A detail
+            // request timing out is not evidence that a list request stalled.
+            foreach (var (kind, listAttempt) in listAttempts)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (timedOutList == kind || complete)
+                    await health!.ListFor(kind).ReportAsync(listAttempt, timedOutList != kind, peer, ct);
+            }
             ct.ThrowIfCancellationRequested();
         }
         return snapshot;
@@ -219,7 +232,7 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             DockerEngineObservation.ValidateListHealth(kind, rows, ct);
             return true;
         }
-        catch (TimeoutException) when (inventoryTimedOut && !ct.IsCancellationRequested) { return false; }
+        catch (TimeoutException) when (timedOutList == kind && !ct.IsCancellationRequested) { return false; }
     }
 
     internal async Task<bool?> CheckInventoryAsync(CancellationToken ct,
@@ -337,8 +350,6 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             if (path == "info") identityTimedOut = true;
-            else if (path is "containers/json?all=1" or "images/json?all=1" or "networks" or "volumes")
-                inventoryTimedOut = true;
             throw new TimeoutException();
         }
         catch (HttpRequestException) { throw new DockerReadException("docker.connection_failed"); }
@@ -359,14 +370,23 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
     private async Task<IReadOnlyList<EngineFact>> ReadRowsAsync(string selected, EngineResourceKind kind,
         Func<Task>? requireCurrent, CancellationToken ct)
     {
-        using var doc = await GetAsync(selected, kind switch
+        var path = kind switch
         {
             EngineResourceKind.Container => "containers/json?all=1",
             EngineResourceKind.Image => "images/json?all=1",
             EngineResourceKind.Network => "networks",
             EngineResourceKind.Volume => "volumes",
             _ => throw new NotSupportedException()
-        }, ct);
+        };
+        if (catalogHealth != null) listAttempts.Add(kind, catalogHealth.ListFor(kind).Begin());
+        JsonDocument response;
+        try { response = await GetAsync(selected, path, ct); }
+        catch (TimeoutException) when (!ct.IsCancellationRequested)
+        {
+            timedOutList = kind;
+            throw;
+        }
+        using var doc = response;
         var rows = doc.RootElement;
         if (kind == EngineResourceKind.Volume)
         {

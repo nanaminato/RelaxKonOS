@@ -1,0 +1,93 @@
+docker-list-handoff-1146
+2027-01-02 | Windows + isolated Linux | selected assertions, no service deployment
+dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Release --no-restore -p:RunAnalyzers=false -v quiet
+BIN=Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0
+dotnet <BIN>/RelaxKonOS.Server.Tests.dll --<case>-only | docker-observation, event-alerts
+docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <BIN>:/test:ro --workdir /tmp --entrypoint dotnet relaxkonos-shell-x11:review /test/RelaxKonOS.Server.Tests.dll --<case>-only
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.Tests.dll --docker-inventory-live 'C:/Program Files/Docker/cli-plugins/docker-compose.exe' 15E40BC3EBA1DE5B0C823A8D4C0CAE3022DA5DB9AC5E74ACBF6F1B63602E1A85
+
+SHA256
+fa8a4cde778f35f8f8b0f7d0dc5a59956cfff4d332b90a7affb397e1a37fa988  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs
+8b99016770b2e6ea534447d493c5134d33f7ed74a6e11e78e25322d3a46af9d4  RelaxKonOS.Server/Docker/LocalDockerInventoryReader.Catalog.cs
+a65f5b402c7b86725c31f96d6a8c136e1cea483f8a7a7707785aa395e8fec4fb  RelaxKonOS.Server/EventAlerts/DockerApiHealth.cs
+d12ffe0505b475a9c7492c5ce02e2c1dc15100f98f3df2528be7803cce0f9f49  RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs
+8ee7d516cbe5abaf112946e93f7fb231e01f35d86eded594f11ebfd6bf4e4a38  RelaxKonOS.Server/Startup/Modules/DockerModule.cs
+2544539221412322986548f4aaff44dea6bdf2c4ce45de7d6614c73e38314f87  RelaxKonOS.Server/Startup/DockerWatchHost.cs
+68b10d27b624b52643b7bd4bfac3efecfe053eb50b55fc0e7ad83670cdfba7ff  Tests/Server/RelaxKonOS.Server.Tests/DockerInventoryWireChecks.cs
+ea49b732063988b5b7430d5e8aed55cf7e81fc86af93e76a84c60756862dc819  Tests/Server/RelaxKonOS.Server.Tests/DockerAlertHandoffChecks.cs
+df1a4547808f33983bb0f4e5b42c77688f70945ee2ea930ac05a738952f029ad  Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs
+120115cbd0578ae5905e772490f9b7f5e6ffe10fcc24e6672069f0195feb8056  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+0c626f2924ceb8609e5ae09d655e7b8e7085823a620c1d18c19f160e78f722cc  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+10b089b1bd739dad8517ac71205d4a81d89830d9b3bc10cfb60f40dc462f3ea4  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.Tests.dll
+4de9dc5440804a959f6b5827f99f3fa930bbb6e9b9b1ab8f227f9d79d950450f  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.dll
+8ad7a5a37a09c9c60d885402fe659595e58d5b3caa823418bb65bfc212fa7efe  artifacts/1146-release-build.log
+3127bfbd07951316fc9f13d1ea4349fe6f3869a3eb7c19edfd8aea25893b1f28  artifacts/1146-live.log
+d4283b4cb75d82d8a887d96581fbd9289866f697e827779defcb4bccfa2ed5c3  artifacts/1146-rel-linux-docker-observation.log
+a733f6ca27cb7de1a66a0b96dcbf07e5292dbc5cebded547037cf3a9bc46d033  artifacts/1146-rel-linux-event-alerts.log
+8c49dc421e94dbed9c3b5cf222a437a44b8401d9700886c4dda6abeed7a70ef1  artifacts/1146-rel-win-docker-observation.log
+6456e9969622b6ae4f4a007042235c6d5be989ff7a52fc445f1d09f52ac1496b  artifacts/1146-rel-win-event-alerts.log
+
+1146-release-build.log 2027-01-02T12:33:06.192566+08:00
+    13 个警告
+    0 个错误
+
+已用时间 00:00:14.20
+
+1146-live.log 2027-01-02T12:33:09.539107+08:00
+docker.container Succeeded
+docker.image Succeeded
+docker.network Succeeded
+docker.volume Succeeded
+Container count=10
+Image count=56
+Network count=5
+Volume count=4
+PASS live native catalog refused all seven simulated authorization cutoffs.
+PASS live native Docker catalog with health enabled, no spurious alert.
+PASS real Docker Desktop catalog left four simulated native list outages open.
+PASS native Docker inventory and isolated Compose config
+
+1146-rel-linux-docker-observation.log 2027-01-02T12:34:57.161498+08:00
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker catalog stopped at all seven authorization boundaries on one Engine connection.
+PASS Docker catalog list timeout isolated from identity health.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS Docker network list stall survived partial, restart, stale peer and aggregate recovery; complete catalog recovered the exact list.
+PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.
+PASS Linux inventory source lease replacement stopped each of five follow-up GETs.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+PASS cross-process catalog recovery: six incidents resolved, ten untouched, two cycles on pinned connections.
+PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.
+PASS stalled Docker network list timed out while containers, images and volumes completed independently.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1146-rel-linux-event-alerts.log 2027-01-02T12:35:08.087510+08:00
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+PASS retired summary route returns 404, filtered events and alerts retain the global summary.
+PASS critical alert HTTP denies bare controller, changed reason and audit revocation, one exact suppression persisted.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1146-rel-win-docker-observation.log 2027-01-02T12:34:57.285643+08:00
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker catalog stopped at all seven authorization boundaries on one Engine connection.
+PASS Docker catalog list timeout isolated from identity health.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS Docker network list stall survived partial, restart, stale peer and aggregate recovery; complete catalog recovered the exact list.
+PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+PASS cross-process catalog recovery: six incidents resolved, ten untouched, two cycles on pinned connections.
+PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.
+PASS stalled Docker network list timed out while containers, images and volumes completed independently.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1146-rel-win-event-alerts.log 2027-01-02T12:35:10.883949+08:00
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+PASS retired summary route returns 404, filtered events and alerts retain the global summary.
+PASS critical alert HTTP denies bare controller, changed reason and audit revocation, one exact suppression persisted.
+Event projection, recovery, and authenticated alert HTTP read checks passed.

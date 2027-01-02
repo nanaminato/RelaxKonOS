@@ -148,6 +148,7 @@ internal static class DockerComposeHttpChecks
         var rotate = false;
         var revokeAt = -1;
         builder.Services.AddSingleton<IUserRepository>(users);
+        var logins = ObservationAuthorizationChecks.RegisterLogin(builder.Services, user.Id, workspace, device, login);
         builder.Services.AddSingleton<SessionValidityService>();
         builder.Services.AddSingleton<IUserExecutionContextResolver>(new EditorHttpChecks.CurrentUser(user.Id));
         builder.Services.AddScoped<ObservationScopeFactory>();
@@ -286,13 +287,21 @@ internal static class DockerComposeHttpChecks
                     $"Unexpected Compose receipt scope {reply.StatusCode} instead of {expected}.");
             }
             await LookupAsync(HttpStatusCode.OK);
+            void RegisterCurrent() => logins.Add(new() { Id = login, UserId = user.Id, WorkspaceId = workspace,
+                DeviceId = device, AuthenticationMethod = "system", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
             login = Guid.NewGuid();
             device = Guid.NewGuid();
+            await LookupAsync(HttpStatusCode.Forbidden);
+            RegisterCurrent();
             await LookupAsync(HttpStatusCode.OK);
-            var original = workspace;
+            var original = (workspace, login);
             workspace = Guid.NewGuid();
+            await LookupAsync(HttpStatusCode.Forbidden);
+            login = Guid.NewGuid();
+            RegisterCurrent();
             await LookupAsync(HttpStatusCode.NotFound);
-            workspace = original;
+            (workspace, login) = original;
+            Console.WriteLine("PASS Compose unregistered login and swapped workspace denied before receipt lookup.");
             appId = "another-app";
             await LookupAsync(HttpStatusCode.NotFound);
             appId = null;
