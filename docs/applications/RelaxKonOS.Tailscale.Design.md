@@ -22,6 +22,12 @@ Helper 在写入意图前拒绝缺失或格式错误的绑定，并在运行原�
 
 如需处理未结案记录，以启用 Tailscale 的配置启动，核对原操作回执或在现场确认后明确结案，再重新评审停用。持久记录可跨模块休眠读取，正常回收空闲程序集不受此限制。停用检查不会替用户登录、退出或改变节点网络。独立签名执行包沿用同一 Core 检查。
 
+## 首次登录的回执与挑战交付
+
+Helper 与执行模块共用登录回执校验。已发出挑战的回执必须带操作编号、记录时间、偏好修订、观察修订和官方链接摘要。已完成及等待设备批准不得带挑战摘要。首次派发或中断后对账仅接受与原操作及偏好一致的证据。无有效证据时保留未知状态，不重发命令。已确认的派发回执不可用后续现场状态改写，后续结案另行记录。控制和登录回读在获取台账锁后、Helper 回应后和交付前复核提权。
+
+Server 将确认的派发回执随操作加密保存。交付时还要核对官方链接的摘要、当前观察修订和偏好修订。错配不领取，匹配后先持久化领取标记再返回。链接本身不进台账。缺少必要证据的旧成功记录无法按现行契约读取，不补造凭据。原登录会话、模块代次和有效期限制仍然适用。见[双平台回归与 Windows 管道实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#tailscale-issue-1121)。
+
 ## 平台清空与未决回执
 
 控制与登录分别使用 Server 数据目录下的 `tailscale-operations/operations.db` 和 `tailscale-login/operations.db`。每次写入在同一条 SQLite 语句里保存加密文档和 `pending`。读取回执时，模块解密文档并核对标记。控制已应用、登录已完成、明确拒绝或已有结案回执时标记为 0。执行中、结果未知、已发出登录挑战和等待设备批准都保持未决。挑战过期本身不会结案。
@@ -275,7 +281,7 @@ TailscaleOperationJournal 在 Server data/tailscale-operations 下保存受 Data
 
 Server 的 ITailscaleControl 使用驻留租约代理；内部授权桥每次创建短生命周期作用域，重新检查当前 HostNetworkChange/host/tailscale 授权，不捕获请求作用域对象。已接通 GET /api/v1.0/tailscale/control、POST /api/v1.0/tailscale/operations、POST /api/v1.0/tailscale/operations/{operationId}/execute 和 GET /api/v1.0/tailscale/operations/{operationId}。所有路由要求认证；预览与执行要求当前宿主授权，执行必须明确 Confirmed。读取原回执校验原操作者。
 
-Server 响应丢失后，重开仅接受 Helper 为原 operationId 保存的完成证据；Helper 结果不兼容、缺失或未知不能根据当前宿主状态补判成功，也不重放执行。Helper 控制路径总预算 45 秒，单个 CLI 仍限定 10 秒；Windows 可取消的只读 IPC 观察限定 50 秒，已提交变更继续等待其独立完成。两侧文件锁约束 RelaxKonOS 自身操作；上游 CLI 没有对外部同时修改者提供原子 CAS，因此仍需真实平台竞争验收，不把读取修订描述成对所有宿主写入者的全局锁。
+Server 响应丢失后，重开仅接受 Helper 为原 operationId 保存的完成证据；Helper 结果不兼容、缺失或未知不能根据当前宿主状态补判成功，也不重放执行。Helper 控制路径总预算 45 秒，单个 CLI 仍限定 10 秒；Windows 命名管道和 Linux Unix 套接字连接及握手受连接超时约束。随后由 [TailscaleDispatchDeadline](../../RelaxKonOS.Server/Privileged/TailscaleDispatchDeadline.cs) 对请求发送和所有回读帧统一计时，进度帧不重置时限。只读请求可随调用方取消，限时 50 秒。提交前检查取消，提交后独立等待。首次登录为准入和登录各 45 秒预留共 100 秒，控制执行与两类结案各限 50 秒，安装和安装恢复使用 PackageOperationTimeoutSeconds（60 至 7200 秒）。通信超时不能证明变更已回滚。见[双平台派发与实机复核](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#tailscale-dispatch-1123)。两侧文件锁约束 RelaxKonOS 自身操作；上游 CLI 没有对外部同时修改者提供原子 CAS，因此仍需真实平台竞争验收，不把读取修订描述成对所有宿主写入者的全局锁。
 
 当前已验证：原生修订/参数/Helper 证据专项、Server→Helper 原始回执链与响应丢失恢复专项、真实回环 HTTP 的预览/确认/执行/重开；使用替代原生命令，不改变本机 Tailscale 状态。Helper 和桌面客户端构建通过。最新完整专项数量与最终构建结果将在最终重跑后记录；模块注册文件的并行拆分曾暂时导致缺失/重复成员编译错误，未据此覆盖其他工作树改动。
 

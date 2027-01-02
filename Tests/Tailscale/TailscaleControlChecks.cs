@@ -111,6 +111,11 @@ internal static class TailscaleControlChecks
             host.Throw = false;
             var stored = journal.Read(unknown.Plan.Request.OperationId)!;
             journal.Save(stored with { Operation = stored.Operation with { State=TailscaleOperationState.Applying } });
+            host.OnResult = () => grants.Allowed = false;
+            await Reject(() => reopened.GetAsync(principal,unknown.Plan.Request.OperationId,default),403,"tailscale.elevation_required");
+            Check(journal.Read(unknown.Plan.Request.OperationId)!.Operation.State == TailscaleOperationState.Applying);
+            host.OnResult = null;
+            grants.Allowed = true;
             var receipt = await reopened.GetAsync(principal,unknown.Plan.Request.OperationId,default);
             Check(receipt.State == TailscaleOperationState.Unknown && receipt.ProblemCode == "tailscale.operation.interrupted");
             Check((await Submit(unknown)).State == TailscaleOperationState.Unknown && host.Executions == executions);
@@ -152,9 +157,10 @@ internal static class TailscaleControlChecks
             Preferences: new(true, false, false, null, false, false, false, false), Platform: "linux");
         public int Reads, Executions;
         public CancellationToken LastToken;
-        public Action? OnExecute, OnRead;
+        public Action? OnExecute, OnRead, OnResult;
         public bool Throw, WrongIdentity, WrongReadback, ChangeUnrelated;
-        public Task<TailscaleControlResult?> GetResultAsync(Guid operationId, CancellationToken cancellationToken) => Task.FromResult<TailscaleControlResult?>(null);
+        public Task<TailscaleControlResult?> GetResultAsync(Guid operationId, CancellationToken cancellationToken)
+        { OnResult?.Invoke(); return Task.FromResult<TailscaleControlResult?>(null); }
         public Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(Guid operationId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<TailscaleRecoveryClosure> CloseAsync(TailscaleCloseRequest request, string actor, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<TailscaleRecoveryClosure?> GetClosureAsync(Guid operationId, CancellationToken cancellationToken) => Task.FromResult<TailscaleRecoveryClosure?>(null);

@@ -1,8 +1,8 @@
 # RelaxKonOS GitClient 模块设计
 
-引擎探测、凭据账号操作、工作树读取、目录搜索、路径解析、收藏操作和补丁导出在进入处理器和返回结果前均核对同一观察范围。范围包含宿主、用户、工作区、设备、登录、应用与有效执行身份。范围失效返回 403 并丢弃已读结果，响应禁用缓存。目录搜索另需列目录权限。工作树引用只在原范围内有效。
+引擎探测、凭据账号操作、工作树读取、目录搜索、路径解析、收藏操作和补丁导出在进入处理器和返回结果前均核对同一观察范围。范围包含宿主、用户、工作区、设备、登录、应用与有效执行身份。范围失效返回 403 并丢弃已读结果，响应禁用缓存。目录搜索在扫描期间也要保持列目录权限。工作树引用只在原范围内有效。
 
-工作树写操作在入口和响应前核验文件写入权限，克隆、初始化和增删链接工作树核验文件管理权限。经过宿主写锁的操作取得锁后再次检查权限和原观察范围。已派发的命令可能在权限失效前完成，收到 403 或引用失效的 404 后应重新解析并读取原生状态，不能自动重放。工作树引用路由在返回操作结果前复查根目录、管理目录和公共目录身份。[写入与控制台验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-write-scope) · [LinuxUser 安装包双登录与构建卸载](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#linux-user-1012)
+工作树写操作在入口和响应前核验文件写入权限，克隆、初始化和增删链接工作树核验文件管理权限。经过宿主写锁的操作取得锁后再次检查权限和原观察范围。工作树请求在启动本机 Git 命令、向 Helper 派发命令和执行文件操作前重复核对。请求中一旦观察到撤权，恢复权限也不能继续该请求。宿主只接受显式接收仓库宿主的[当前执行模块入口](../architecture/RelaxKonOS.ServerModulePackage.Format.md)，旧包需重新构建。见[逐次授权和入口验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-entry-1120)。已派发的命令可能在权限失效前完成，收到 403 或引用失效的 404 后应重新解析并读取原生状态，不能自动重放。工作树引用路由在返回操作结果前复查根目录、管理目录和公共目录身份。[写入与控制台验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-write-scope) · [LinuxUser 安装包双登录与构建卸载](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#linux-user-1012)
 
 桌面 Git SDK 在读取时订阅连接失效。即使旧地址在响应前恢复，也取消本次读取。写操作沿用原有的取消和回执语义。详见[工作树授权验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-response-scope)。
 

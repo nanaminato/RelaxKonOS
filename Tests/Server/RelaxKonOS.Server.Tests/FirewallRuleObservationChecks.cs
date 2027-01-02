@@ -20,7 +20,10 @@ internal static class FirewallRuleObservationChecks
             (snapshot.ReadFilters == WindowsFilterSources.All || read.Rules.Summary.Outcome == ObservationOutcome.Partial &&
                 read.RuleSetRevision == null && read.Rules.Items.All(i => i.Revision == null)),
             "Native Windows projection disclosed incomplete revisions or hid rules");
-        Console.WriteLine($"PASS Windows native rule projection: {read.Rules.Summary.Outcome}, rows={read.Rules.Items.Count}.");
+        var denied = read.Rules.Summary.Sources.SelectMany(s => s.Issues).Count(i => i is { Code: "access_denied", Retryable: false });
+        TestAssert.Assert(denied == System.Numerics.BitOperations.PopCount((uint)snapshot.DeniedFilters),
+            "Native access denial lost during projection");
+        Console.WriteLine($"PASS Windows native rule projection: denied={denied}, {read.Rules.Summary.Outcome}, rows={read.Rules.Items.Count}.");
     }
 
     internal static async Task RunAsync(ObservationScope scope)
@@ -81,7 +84,7 @@ internal static class FirewallRuleObservationChecks
             new(["Any"], ["Any"], false), new(["Any"], false), new(1, false));
         var windows = new WindowsFirewallSnapshot(new[] { "domain", "private", "public" }.Select(name =>
             new WindowsPolicyProfile(name, 1, 4, 2, 1, 1, [])).ToArray(),
-            [Rule("private-a"), Rule("private-b")], WindowsFilterSources.All);
+            [Rule("private-a"), Rule("private-b")], WindowsFilterSources.All, WindowsFilterSources.None);
         source.Windows = windows;
         var native = await Read();
         CheckWire(native);
@@ -169,6 +172,14 @@ internal static class FirewallRuleObservationChecks
         partial = await Read();
         TestAssert.Assert(partial.RuleSetRevision == null && partial.Rules.Items.Single().Value.Windows!.Ports == null &&
             partial.Rules.Summary.Outcome == ObservationOutcome.Partial, "Missing port filter hidden");
+        TestAssert.Assert(partial.Rules.Summary.Sources.SelectMany(s => s.Issues)
+            .Any(i => i is { SourceId: "firewall.port", Code: "filter_unavailable", Retryable: true }), "Missing port classified as denial");
+        source.Windows = source.Windows with { DeniedFilters = WindowsFilterSources.Port };
+        partial = await Read();
+        TestAssert.Assert(partial.RuleSetRevision == null && partial.Rules.Items.Single().Revision == null &&
+            partial.Rules.Summary.Sources.SelectMany(s => s.Issues)
+                .Any(i => i is { SourceId: "firewall.port", Code: "access_denied", Retryable: false }),
+            "Denied port filter issued revision or hid reason");
         source.Next = windows;
         TestAssert.Assert((await Read()).Rules.Summary.Outcome == ObservationOutcome.Unavailable, "Torn Windows read published");
         source.Revoke = true;

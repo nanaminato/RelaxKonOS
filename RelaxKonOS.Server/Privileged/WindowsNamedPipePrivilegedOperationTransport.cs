@@ -53,29 +53,31 @@ public sealed class WindowsNamedPipePrivilegedOperationTransport(PrivilegedHelpe
             using var serviceActionTimeout = new CancellationTokenSource();
             var isServiceAction = request.Operation == PrivilegedOperationKind.NativeServiceAction;
             if (isServiceAction) serviceActionTimeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(options.TimeoutSeconds, 1, 120)));
-            await WriteFrameAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(signed), isServiceAction ? serviceActionTimeout.Token : CancellationToken.None);
-            using var statusResponseTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var isTailscaleRead = request.Operation is PrivilegedOperationKind.TailscaleInstallerQuery or PrivilegedOperationKind.TailscaleObserveNode or PrivilegedOperationKind.TailscaleControlRead or PrivilegedOperationKind.TailscaleControlReceipt or PrivilegedOperationKind.TailscaleRecoveryRead or PrivilegedOperationKind.TailscaleRecoveryReceipt
-                or PrivilegedOperationKind.TailscaleLoginBegin or PrivilegedOperationKind.TailscaleLoginObserve or PrivilegedOperationKind.TailscaleLoginReceipt or PrivilegedOperationKind.TailscaleLoginChallenge
-                or PrivilegedOperationKind.TailscaleLoginRecoveryRead or PrivilegedOperationKind.TailscaleLoginClose or PrivilegedOperationKind.TailscaleLoginRecoveryReceipt;
-            statusResponseTimeout.CancelAfter(TimeSpan.FromSeconds(50));
+            // Firewall observation is read-only. Its connection, send and every response frame share one deadline.
+            var firewallRead = request.Operation == PrivilegedOperationKind.FirewallObserveWindowsRules;
+            var requestBytes = JsonSerializer.SerializeToUtf8Bytes(signed);
+            using var dispatch = TailscaleDispatchDeadline.Start(request.Operation, cancellationToken, options);
+            await WriteFrameAsync(pipe, requestBytes, dispatch?.Token ?? (firewallRead ? connectTimeout.Token
+                : isServiceAction ? serviceActionTimeout.Token : CancellationToken.None));
             using var processResponseTimeout = new CancellationTokenSource();
             var isProcessOperation = request.Operation is PrivilegedOperationKind.ProcessSnapshot
                 or PrivilegedOperationKind.ProcessIcon or PrivilegedOperationKind.ProcessTerminate;
             if (isProcessOperation)
                 processResponseTimeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(options.TimeoutSeconds, 1, 120)));
+            var responseToken = dispatch?.Token ?? (firewallRead ? connectTimeout.Token
+                : isProcessOperation ? processResponseTimeout.Token
+                : isServiceAction ? serviceActionTimeout.Token : CancellationToken.None);
             for (var count = 0; count < PrivilegedOperationFrame.MaximumFrames; count++)
             {
-                // A submitted LocalSystem operation remains authoritative until its own deadline.
-                var responseBytes = await ReadFrameAsync(pipe, isTailscaleRead
-                    ? statusResponseTimeout.Token : isProcessOperation ? processResponseTimeout.Token
-                    : isServiceAction ? serviceActionTimeout.Token : CancellationToken.None);
+                var responseBytes = await ReadFrameAsync(pipe, responseToken);
+                responseToken.ThrowIfCancellationRequested();
                 var response = JsonSerializer.Deserialize<PipeEnvelope>(responseBytes);
                 if (response is null || !TryDecodeAndVerify(secret, response, out var payload))
                     return Complete(request, new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
                 var frame = JsonSerializer.Deserialize<PrivilegedOperationFrame>(payload);
                 if (frame is null || !frame.IsValid() || frame.Type == "progress" && payload.Length > PrivilegedOperationFrame.MaximumProgressFrameBytes)
                     return Complete(request, new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
+                responseToken.ThrowIfCancellationRequested();
                 if (frame.Result is { } result) return Complete(request, result);
                 await PrivilegedFrameReader.ReportAsync(frame);
             }
@@ -85,7 +87,11 @@ public sealed class WindowsNamedPipePrivilegedOperationTransport(PrivilegedHelpe
         {
             return Complete(request, new PrivilegedOperationResult(false, 124, Error: "privileged helper service timed out", ProblemCode: PrivilegedProblemCode.TimedOut));
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is InvalidDataException or JsonException)
+        {
+            return Complete(request, new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // In a Windows development session the most common cause is that the Server's
             // launch profile did not supply the console Helper's pipe name and HMAC secret.
@@ -140,6 +146,7 @@ public sealed class WindowsNamedPipePrivilegedOperationTransport(PrivilegedHelpe
     private static bool TryDecodeAndVerify(byte[] secret, PipeEnvelope envelope, out byte[] payload)
     {
         payload = [];
+        if (string.IsNullOrEmpty(envelope.PayloadBase64) || string.IsNullOrEmpty(envelope.SignatureBase64)) return false;
         try
         {
             payload = Convert.FromBase64String(envelope.PayloadBase64);

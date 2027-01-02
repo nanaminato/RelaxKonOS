@@ -213,7 +213,14 @@ internal static class WindowsPrivilegeChecks
         var grants = new HostElevationSessionStore(new TestHostAccountPrivilegeService(), new UploadSessionChecks.SystemMode(), new HostElevationSessionState()); var calls = 0;
         Task<TunnelOperationResultDto> Operation() { calls++; return Task.FromResult(new TunnelOperationResultDto(true, TunnelConnectionState.Starting)); }
         var method = typeof(TunnelEndpoints).GetMethod("ProfileLifecycleAsync", BindingFlags.NonPublic | BindingFlags.Static)!;
-        Task<IResult> Invoke() => (Task<IResult>)method.Invoke(null, [id, context, service, grants, (Func<Task<TunnelOperationResultDto>>)Operation, CancellationToken.None])!;
+        Func<TunnelRuntimeMode, Task<bool>>? dispatch = null;
+        Task<TunnelOperationResultDto> Capture(Func<TunnelRuntimeMode, Task<bool>> check)
+        {
+            dispatch = check;
+            return Operation();
+        }
+        Task<IResult> Invoke() => (Task<IResult>)method.Invoke(null, [id, context, service, grants,
+            (Func<Func<TunnelRuntimeMode, Task<bool>>, Task<TunnelOperationResultDto>>)Capture, (Func<Task<bool>>)(() => Task.FromResult(true)), CancellationToken.None])!;
         TestAssert.Assert((await Invoke() as IStatusCodeHttpResult)?.StatusCode == 403 && calls == 0, "Unapproved FRP invoked an operation.");
         grants.Grant(context.User, HostElevationCapability.FrpInstall, id.ToString("D"), false, "test");
         grants.Grant(context.User, HostElevationCapability.FrpLifecycle, Guid.NewGuid().ToString("D"), false, "test");
@@ -222,7 +229,10 @@ internal static class WindowsPrivilegeChecks
         TestAssert.Assert(expires > DateTimeOffset.UtcNow && expires <= DateTimeOffset.UtcNow.AddMinutes(5), "Runtime grant had the wrong lifetime.");
         await Invoke(); await Invoke();
         TestAssert.Assert(calls == 2, "A valid short grant was not reused.");
+        TestAssert.Assert(await dispatch!(TunnelRuntimeMode.Managed) && !await dispatch(TunnelRuntimeMode.External),
+            "Provider accepted a changed runtime mode.");
         context.User = Principal(owner, "access-b");
+        TestAssert.Assert(!await dispatch(TunnelRuntimeMode.Managed), "Late FRP dispatch reused a different token's grant.");
         TestAssert.Assert((await Invoke() as IStatusCodeHttpResult)?.StatusCode == 403 && calls == 2, "Grant leaked across access tokens.");
         context.User = Principal(Guid.NewGuid().ToString("D"), "access-a");
         TestAssert.Assert((await Invoke() as IStatusCodeHttpResult)?.StatusCode == 404 && calls == 2, "Another user operated an owned profile.");
@@ -241,12 +251,14 @@ internal static class WindowsPrivilegeChecks
 
     private sealed class ProfileService(string owner, TunnelServerProfileDto profile) : ITunnelService
     {
+        public Task<TunnelRuntimeMode?> GetRuntimeModeAsync(Guid id, string user, CancellationToken ct) =>
+            Task.FromResult<TunnelRuntimeMode?>(id == profile.Id && user == owner ? profile.RuntimeMode : null);
         public Task<TunnelServerProfileDto?> GetProfileAsync(Guid id, string user, CancellationToken ct) => Task.FromResult(id == profile.Id && user == owner ? profile : null);
         public Task<IReadOnlyList<TunnelServerProfileDto>> ListProfilesAsync(string user, bool includeCredentials, CancellationToken ct) => throw new NotSupportedException();
-        public Task<TunnelServerProfileDto> UpsertProfileAsync(Guid? id, UpsertTunnelServerProfileRequest request, string user, CancellationToken ct) => throw new NotSupportedException();
-        public Task SetProfileTokenAsync(Guid id, SetTunnelProfileTokenRequest request, string user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TunnelServerProfileDto> UpsertProfileAsync(Guid? id, UpsertTunnelServerProfileRequest request, string user, Func<Task<bool>> canCommit, CancellationToken ct) => throw new NotSupportedException();
+        public Task SetProfileTokenAsync(Guid id, SetTunnelProfileTokenRequest request, string user, Func<Task<bool>> canCommit, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<TunnelDefinitionDto>> ListTunnelsAsync(string user, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelDefinitionDto?> GetTunnelAsync(Guid id, string user, CancellationToken ct) => throw new NotSupportedException();
-        public Task<TunnelDefinitionDto> UpsertTunnelAsync(Guid? id, UpsertTunnelDefinitionRequest request, string user, CancellationToken ct) => throw new NotSupportedException();
+        public Task<TunnelDefinitionDto> UpsertTunnelAsync(Guid? id, UpsertTunnelDefinitionRequest request, string user, Func<Task<bool>> canCommit, CancellationToken ct) => throw new NotSupportedException();
     }
 }

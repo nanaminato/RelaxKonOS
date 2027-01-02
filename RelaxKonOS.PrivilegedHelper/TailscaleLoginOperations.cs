@@ -50,7 +50,7 @@ internal sealed partial class TailscaleControlOperations
             var observed = result.Observation ?? throw LoginConflict();
             var url = result.TakeAuthenticationUrl();
             var fingerprint = result.State == "awaiting-browser"
-                ? TailscaleNativeLogin.FingerprintChallenge(url ?? throw LoginConflict()) : null;
+                ? TailscaleLoginUrl.Fingerprint(url ?? throw LoginConflict()) : null;
             receipt = new TailscaleLoginReceipt(target.OperationId, result.State switch
             {
                 "awaiting-browser" => TailscaleLoginState.Issued,
@@ -182,14 +182,7 @@ internal sealed partial class TailscaleControlOperations
     {
         var value = ReadLogin<TailscaleLoginReceipt>(id, "login-result");
         if (value is null) return null;
-        if (value.OperationId != id || value.RecordedAt == default || value.State switch
-            {
-                TailscaleLoginState.Unknown => value.PreferencesRevision is not null || value.ObservedRevision is not null || value.ChallengeFingerprint is not null,
-                TailscaleLoginState.Issued => !Digest(value.PreferencesRevision) || !Digest(value.ObservedRevision) || !Digest(value.ChallengeFingerprint),
-                TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired =>
-                    !Digest(value.PreferencesRevision) || !Digest(value.ObservedRevision) || value.ChallengeFingerprint is not null,
-                _ => true
-            }) throw LoginConflict();
+        if (!value.IsValidFor(id)) throw LoginConflict();
         return value;
     }
     private T? ReadLogin<T>(Guid id, string suffix) where T : class

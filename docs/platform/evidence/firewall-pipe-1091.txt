@@ -1,0 +1,98 @@
+firewall-pipe-1091 | selected assertions, see report for scope and prior failed attempts.
+Exit 0 except --windows-personal-firewall-live exit 1. Probe includes earlier attempts. Read-only Windows host checks.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1091-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1091-build.log -Tail 6;if($c){exit $c};dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --windows-firewall-only *> artifacts/1091-local.log;$c=$LASTEXITCODE;Get-Content artifacts/1091-local.log -Tail 16;if($c){exit $c};dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --observations-only *> artifacts/1091-observations.log;$c=$LASTEXITCODE;Get-Content artifacts/1091-observations.log -Tail 4;if($c){exit $c};dotnet build Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests --no-restore -v quiet *> artifacts/1091-module-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1091-module-build.log -Tail 6;if($c){exit $c};dotnet Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.ModuleHost.Windows.Tests.dll --firewall-live-package *> artifacts/1091-module.log;$c=$LASTEXITCODE;Get-Content artifacts/1091-module.log -Tail 9;if($c){exit $c};dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --windows-personal-firewall-live *> artifacts/1091-personal.log;$c=$LASTEXITCODE;Get-Content artifacts/1091-personal.log -Head 5;exit $c
+& {Get-Date -Format o;$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$name="RelaxKonOSPersonalHelper-$sid";$svc=Get-CimInstance Win32_Service -Filter "Name='$name'";$svc.State; $binary=$svc.PathName.Split('"')[1];if($binary -and (Test-Path -LiteralPath $binary)){(Get-Item -LiteralPath $binary).LastWriteTime.ToString('o');(Get-FileHash -LiteralPath $binary).Hash;$dir=Split-Path $binary;foreach($dll in 'RelaxKonOS.Protocol.dll','RelaxKonOS.PrivilegedHelper.dll'){ $file=Join-Path $dir $dll;if(Test-Path -LiteralPath $file){$dll;(Get-FileHash -LiteralPath $file).Hash;[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($file)).Contains('FirewallObserveWindowsRules')}}};Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-10)} -ErrorAction SilentlyContinue|Where-Object {$_.ProviderName -eq $name}|ForEach-Object {if($_.Message -match 'pipe request failed: ([a-zA-Z]+Exception)'){$_.TimeCreated.ToString('o')+' '+$Matches[1]}}} | Tee-Object artifacts/1091-probe.log
+& {Get-Date -Format o;$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value;$name="RelaxKonOSPersonalHelper-$sid";$svc=Get-CimInstance Win32_Service -Filter "Name='$name'";$svc.State;$binary=$svc.PathName.Split('"')[1];$installed=Join-Path (Split-Path $binary) 'RelaxKonOS.Protocol.dll';$built=(Resolve-Path Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll).Path;foreach($path in $installed,$built){if($path -eq $installed){'Installed'}else{'Build'};(Get-FileHash -LiteralPath $path).Hash;$stream=[IO.File]::OpenRead($path);try{$pe=[System.Reflection.PortableExecutable.PEReader]::new($stream);try{$md=[System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe);foreach($h in $md.TypeDefinitions){$type=$md.GetTypeDefinition($h);if($md.GetString($type.Name) -eq 'PrivilegedOperationKind'){ $fields=foreach($field in $type.GetFields()){$md.GetString($md.GetFieldDefinition($field).Name)};"PrivilegedOperationKind FirewallObserveWindowsRules present: $($fields -ccontains 'FirewallObserveWindowsRules')"}}}finally{$pe.Dispose()}}finally{$stream.Dispose()}}}|Tee-Object artifacts/1091-metadata.log
+
+SHA256
+6ad158aae60f5fe77d07d3942fdb65cb52e9898d5990b4e3fa2a71f2c56b372e  RelaxKonOS.Server/Privileged/WindowsNamedPipePrivilegedOperationTransport.cs
+4ef4ea999527cf5dddd97344b070f8f18ca8cf2fa3d13216f76276a65704b5e7  Tests/Server/RelaxKonOS.Server.Tests/WindowsFirewallChecks.cs
+c99246a2f22d9dd7b5c116290ad779e14a69b8f7d3d962e1036a93b910ebdb44  Tests/Server/RelaxKonOS.Server.Tests/FirewallRuleObservationChecks.cs
+bbdffa7cc9e4fee59c10b1961a9b053999908c8f6c0ba5072c46f8735d3c558f  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsFirewallPackageAcceptance.cs
+c8a1538fc39c3090239097ca930f099699f9119c1ae54e2b8158ff79f9e74676  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsTailscalePipeAcceptance.cs
+3cd5bddca8efd47caecdf5ee8059e41a9864c3b77fcdcb2880d628cf928e0546  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/Program.cs
+ea18da922c976988a55107ff563f582ad4b25dd9eb0d8baf248762823f5c9e94  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.ModuleHost.Windows.Tests.dll
+f4a697da61ca98402ed85fe6553327e8cc757de196897b710cb26473c314714c  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+d5baac7b2c954e8e76255e016cc93fa19135b9bb1eb3a3b908c92e8a62c1779d  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/Modules/Firewall/RelaxKonOS.ServerModule.Firewall.dll
+ba0dd9672e05c14b8533a21c570fe9d9b740cc9856ffdd9918d75b5ce4c0830e  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+715f43136064d5e6b1646ec24cc75771716273f8cc06430d1c3e50f1775fa0f9  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+86b587b5469ff0fc14e59f2d16f0d3cfa496e70dfa09ad355532c1ddee7afc68  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+fdc7d35d09157f70c7507ed765e07150219a66cf46592234aa9223f16fbbac29  artifacts/1091-build.log
+83c1375f5117779d594472f46fa5d1b1fccd3229af0a724a3102c4e1c3d8b5b6  artifacts/1091-local.log
+37e50583ad698ca2339e6d89464b9482f5578c510d47c0e9a7ee816f7fa2bd84  artifacts/1091-metadata.log
+c2f4f5c56a599df831b874a98866229c65a953c862d9bdc50092b25f91bba5c2  artifacts/1091-module-build.log
+9c4af6c1be0101102919b996130c431b458dec412805d607638b1fd1838f1f70  artifacts/1091-module.log
+f6c05e0a70eef283ddae35451701cf0026d5ba976e9262546903dcb159d6ae04  artifacts/1091-observations.log
+f0a38042409986f3413bfe49daa64204b3588588bda00b1635417fc7dbe683e2  artifacts/1091-personal.log
+568c74f23ec905f1b159c4d42c45b3767966877aa3ce025f033247be9057e7b6  artifacts/1091-probe.log
+
+1091-build.log 2027-01-02T03:48:46.234025+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:10.33
+
+1091-local.log 2027-01-02T03:48:50.668274+08:00
+PASS Windows Firewall pipe deadline, TimedOut, no snapshot.
+PASS Windows Firewall pipe cancel, TimedOut, no snapshot.
+PASS Windows Firewall pipe oversize, InvalidProtocol, no snapshot.
+PASS Windows Firewall pipe empty-envelope, InvalidProtocol, no snapshot.
+PASS Windows Firewall pipe malformed, InvalidProtocol, no snapshot.
+PASS Windows local rule exact predicate, missing and contradictory evidence.
+PASS Windows native rule projection: Partial, rows=778.
+PASS Windows domain, private and public profiles identified.
+PASS Windows native read: rules=778, profiles=3, tables=Application, Service, application=778, service=778, ports=0, addresses=0, interfaces=0, type=0.
+Windows firewall validation, routing, failed-read and native read checks passed.
+
+1091-metadata.log 2027-01-02T03:49:11.558756+08:00
+2027-01-02T03:49:11.1217613+08:00
+Running
+Installed
+FD99B3D6ACD62E732C0E987A5B21B243DD3EDCC75B00CAFC277EC9D53C8FBE5C
+PrivilegedOperationKind FirewallObserveWindowsRules present: False
+Build
+5A66DAFB177B719F4957A86733C2F3868B272F4A145487B4A8D86737BC45502D
+PrivilegedOperationKind FirewallObserveWindowsRules present: True
+
+1091-module-build.log 2027-01-02T03:49:01.745667+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:05.61
+
+1091-module.log 2027-01-02T03:49:09.047143+08:00
+Firewall 1.0.0 authenticated IPC read succeeded (778 native rules).
+Native profiles=3, tables=Application, Service, ports=0, addresses=0, interfaces=0, type=0.
+Firewall 2.0.0 authenticated IPC read succeeded (778 native rules).
+Native profiles=3, tables=Application, Service, ports=0, addresses=0, interfaces=0, type=0.
+Firewall 1.0.0 authenticated IPC read succeeded (778 native rules).
+Native profiles=3, tables=Application, Service, ports=0, addresses=0, interfaces=0, type=0.
+
+1091-observations.log 2027-01-02T03:48:55.842673+08:00
+PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.
+PASS Firewall policy review separation, stale grants, evidence, inactive UFW and mixed Windows profiles.
+PASS Firewall scoped references, reorder, duplicate families, policy takeover, filter gaps and revocation.
+PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.
+PASS Firewall policy HTTP redaction, roles, stale scope, exact grant and GET-only recovery.
+PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.
+Observation authorization and revocation checks passed.
+
+1091-personal.log 2027-01-02T03:49:09.472332+08:00
+warn: RelaxKonOS.Server.Privileged.WindowsNamedPipePrivilegedOperationTransport[0]
+      Could not communicate with the local privileged Helper service. FailureType=EndOfStreamException
+FAIL WindowsUser installed Helper observation: firewall.privileged_proxy_required
+
+1091-probe.log 2027-01-02T03:46:43.106454+08:00
+2027-01-02T03:46:42.1418737+08:00
+Running
+2026-11-01T17:03:08.8449594+08:00
+C16A2DBA0E8951D10678898431FEBF297781CFAA02BB356C409430ECFB40E90C
+RelaxKonOS.Protocol.dll
+FD99B3D6ACD62E732C0E987A5B21B243DD3EDCC75B00CAFC277EC9D53C8FBE5C
+False
+RelaxKonOS.PrivilegedHelper.dll
+DB4823A4E1496576D078D7890EB4C89587A6293241701513F6E62E6AA7E6D8D9
+False
+2027-01-02T03:46:16.6052850+08:00 JsonException
+2027-01-02T03:45:04.5068797+08:00 JsonException

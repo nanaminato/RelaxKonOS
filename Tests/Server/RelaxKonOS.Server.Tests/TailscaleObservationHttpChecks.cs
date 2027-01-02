@@ -35,6 +35,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
     private Action? duringPreview;
     private char recoveryRevision = 'E';
     private const string ChallengeUrl = "https://login.tailscale.com/a/testChallenge123";
+    private string deliveredUrl = ChallengeUrl;
     private bool allowExecution;
     private bool details;
     private Action? during;
@@ -73,11 +74,11 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         {
             if (request.Operation == PrivilegedOperationKind.TailscaleLoginReceipt)
                 return Task.FromResult(new PrivilegedOperationResult(true, TailscaleLoginReceipt:
-                    new(issued, TailscaleLoginState.Issued, DateTimeOffset.UtcNow, new('D', 64), new('C', 64), new('F', 64))));
+                    new(issued, TailscaleLoginState.Issued, DateTimeOffset.UtcNow, new('D', 64), new('C', 64), TailscaleLoginUrl.Fingerprint(ChallengeUrl))));
             if (request.Operation == PrivilegedOperationKind.TailscaleLoginChallenge)
             {
                 challenges++;
-                return Task.FromResult(new PrivilegedOperationResult(true, TailscaleLoginChallenge: new(issued, ChallengeUrl,
+                return Task.FromResult(new PrivilegedOperationResult(true, TailscaleLoginChallenge: new(issued, deliveredUrl,
                     new(new('C', 64), new('D', 64), "NeedsLogin", false))));
             }
         }
@@ -437,9 +438,13 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         await Challenge("/challenge", "controller", HttpStatusCode.Conflict);
         host.node = serviceNode;
         TestAssert.Assert(host.challenges == 0, "Rejected read consumed challenge");
+        host.deliveredUrl = ChallengeUrl + "changed";
+        await Challenge("/challenge", "controller", HttpStatusCode.Conflict);
+        host.deliveredUrl = ChallengeUrl;
         await Challenge("/challenge", "controller", HttpStatusCode.OK, true);
         await Challenge("/challenge", "controller", HttpStatusCode.Conflict);
-        TestAssert.Assert(host.challenges == 1, "A repeated request reached the native challenge");
+        TestAssert.Assert(host.challenges == 2, "A repeated request reached the native challenge");
+        Console.WriteLine("PASS Tailscale substituted official URL withheld before one-time HTTP delivery of the original challenge.");
         async Task Recover(Guid id, bool isLogin)
         {
             var path = (isLogin ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations) + "/" + id + "/recovery";

@@ -1,0 +1,37 @@
+firewall-cim-1090 | selected assertions, see report for scope and prior failed attempts.
+foreach($table in 'MSFT_NetProtocolPortFilter','MSFT_NetAddressFilter','MSFT_NetInterfaceFilter','MSFT_NetInterfaceTypeFilter','MSFT_NetFirewallRule'){ $table;try{$schema=Get-CimClass -Namespace root/StandardCimv2 -ClassName $table -ErrorAction Stop; $schema.CimClassProperties | Where-Object {$_.Name -match 'Keyword|Negat|Interface|Transport|Address|Port|Protocol|Icmp'} |ForEach-Object {"$($_.Name) $($_.CimType)"}; (Get-CimInstance -Namespace root/StandardCimv2 -ClassName $table -ErrorAction Stop).Count}catch{$_.Exception.Message}}
+
+SHA256
+912f9d84cfd192ebefdbdec153585318cef6568919e34c233ec62a8a792c0553  RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs
+a5faf7c56e07788e180dec7c6b5844d04731708585c2c2f23f11cf9fd54e2a12  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+6806b4403e5eaa19e4ab84c488c572120d9bfdc6c97460f6e2ebb6c6f24d419d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+cf5854591129f445da025724894c2ed0a509a4fb4d38af8a662460d7e05dbe17  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+ef97038eaec075bac7c51f5e9d68d79909e691ce2c34889fe94cfddb39a39a63  artifacts/1090-schema.log
+
+1090-schema.log 2027-01-02T03:42:54.469043+08:00
+MSFT_NetProtocolPortFilter
+IsNegated Boolean
+DynamicTransport UInt32
+IcmpType StringArray
+LocalPort StringArray
+Protocol String
+RemotePort StringArray
+拒绝访问。
+MSFT_NetAddressFilter
+IsNegated Boolean
+LocalAddress StringArray
+RemoteAddress StringArray
+拒绝访问。
+MSFT_NetInterfaceFilter
+IsNegated Boolean
+InterfaceAlias StringArray
+拒绝访问。
+MSFT_NetInterfaceTypeFilter
+IsNegated Boolean
+InterfaceType UInt32
+拒绝访问。
+MSFT_NetFirewallRule
+PolicyKeywords StringArray
+RemoteDynamicKeywordAddresses StringArray
+778

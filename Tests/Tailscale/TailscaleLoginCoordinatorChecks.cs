@@ -106,6 +106,11 @@ internal static class TailscaleLoginCoordinatorChecks
             grants.Allowed = false;
             await Reject(() => coordinator.ReadReviewedChallengeAsync(principal,successRequest.OperationId,TailscaleReviewedFixture.Scope,default), 403, "tailscale.elevation_required");
             grants.Allowed = true;
+            host.ChallengeOverride = new(successRequest.OperationId, LoginHost.Url + "changed", host.Observation);
+            await Reject(() => coordinator.ReadReviewedChallengeAsync(principal,successRequest.OperationId,TailscaleReviewedFixture.Scope,default), 409, "tailscale.login.challenge_unavailable");
+            host.ChallengeOverride = new(successRequest.OperationId, LoginHost.Url, host.Observation with { Revision = new('F', 64) });
+            await Reject(() => coordinator.ReadReviewedChallengeAsync(principal,successRequest.OperationId,TailscaleReviewedFixture.Scope,default), 409, "tailscale.login.challenge_unavailable");
+            Check(!journal.Read(successRequest.OperationId)!.ChallengeClaimed);
             host.ChallengeOverride = new(Guid.NewGuid(), LoginHost.Url, host.Observation);
             await Reject(() => coordinator.ReadReviewedChallengeAsync(principal,successRequest.OperationId,TailscaleReviewedFixture.Scope,default), 409, "tailscale.login.challenge_unavailable");
             host.ChallengeOverride = new(successRequest.OperationId, "https://example.com/a/0123456789", host.Observation);
@@ -157,7 +162,7 @@ internal static class TailscaleLoginCoordinatorChecks
             var interruptedRequest = Request();
             var interrupted = await Submit(principal,interruptedRequest.OperationId);
             var storedInterrupted = journal.Read(interrupted.OperationId)!;
-            journal.Save(storedInterrupted with { Operation = storedInterrupted.Operation with { State = TailscaleLoginState.Applying } });
+            journal.Save(storedInterrupted with { Receipt = null, Operation = storedInterrupted.Operation with { State = TailscaleLoginState.Applying } });
             var normalized = await coordinator.GetAsync(principal, interruptedRequest.OperationId, default);
             Check(normalized.State == TailscaleLoginState.Unknown && normalized.ProblemCode == "tailscale.operation.interrupted");
             Check((await Submit(principal,interruptedRequest.OperationId)).State == TailscaleLoginState.Unknown && host.Begins == 2);
@@ -165,14 +170,41 @@ internal static class TailscaleLoginCoordinatorChecks
             var recoveredRequest = Request();
             await Submit(principal,recoveredRequest.OperationId);
             var recoveredStored = journal.Read(recoveredRequest.OperationId)!;
-            journal.Save(recoveredStored with { Operation = recoveredStored.Operation with { State = TailscaleLoginState.Applying } });
+            journal.Save(recoveredStored with { Receipt = null, Operation = recoveredStored.Operation with { State = TailscaleLoginState.Applying } });
             host.StoredReceipt = new(Guid.NewGuid(), TailscaleLoginState.Completed, DateTimeOffset.UtcNow);
             Check((await coordinator.GetAsync(principal, recoveredRequest.OperationId, default)).State == TailscaleLoginState.Unknown);
             host.StoredReceipt = new(recoveredRequest.OperationId, TailscaleLoginState.Completed, default);
             Check((await coordinator.GetAsync(principal, recoveredRequest.OperationId, default)).State == TailscaleLoginState.Unknown);
             host.StoredReceipt = new(recoveredRequest.OperationId, TailscaleLoginState.Issued, DateTimeOffset.UtcNow,
                 host.Observation.PreferencesRevision, host.Observation.Revision, new('C', 64));
+            var evidence = host.StoredReceipt with { ChallengeFingerprint = TailscaleLoginUrl.Fingerprint(LoginHost.Url) };
+            foreach (var invalid in new[] { evidence with { ChallengeFingerprint = null },
+                evidence with { PreferencesRevision = new('F', 64) }, evidence with { ObservedRevision = "invalid" },
+                evidence with { State = TailscaleLoginState.Completed } })
+            {
+                host.StoredReceipt = invalid;
+                Check((await coordinator.GetAsync(principal, recoveredRequest.OperationId, default)).State == TailscaleLoginState.Unknown);
+            }
+            host.StoredReceipt = evidence;
+            host.OnReceipt = () => grants.Allowed = false;
+            await Reject(() => coordinator.GetAsync(principal,recoveredRequest.OperationId,default),403,"tailscale.elevation_required");
+            Check(journal.Read(recoveredRequest.OperationId)!.Receipt == null);
+            host.OnReceipt = null;
+            grants.Allowed = true;
             var reconciled = await coordinator.GetAsync(principal, recoveredRequest.OperationId, default);
+            Check(journal.Read(recoveredRequest.OperationId)!.Receipt == evidence);
+            host.StoredReceipt = evidence with { State = TailscaleLoginState.Completed, ChallengeFingerprint = null };
+            Check((await coordinator.GetAsync(principal, recoveredRequest.OperationId, default)).State == TailscaleLoginState.Issued);
+            var reopened = new TailscaleLoginCoordinator(new TailscaleLoginJournal(environment, protection),
+                host, grants, () => settings.Current.InstanceId, clock);
+            var recoveredChallenge = await reopened.ReadReviewedChallengeAsync(principal, recoveredRequest.OperationId,
+                TailscaleReviewedFixture.Scope, default);
+            Check(recoveredChallenge.AuthenticationUrl == LoginHost.Url && journal.Read(recoveredRequest.OperationId)!.ChallengeClaimed);
+            await Reject(() => coordinator.ReadReviewedChallengeAsync(principal, recoveredRequest.OperationId,
+                TailscaleReviewedFixture.Scope, default),409,"tailscale.login.challenge_unavailable");
+            Check(!Settled());
+            Console.WriteLine("PASS encrypted login journal reopened under the same protection provider, original challenge issued once and purge still blocked.");
+            Console.WriteLine("PASS login receipt recovery rejects mismatched evidence and late revocation, preserves immutable issuance and rejects substituted official URLs.");
             Check(reconciled.State == TailscaleLoginState.Issued && host.Receipts > 0);
             host.StoredReceipt = null;
             // A prepared plan that never reached a native command has no original evidence to reconcile.
@@ -204,10 +236,19 @@ internal static class TailscaleLoginCoordinatorChecks
             var approvalClosed = await Close(principal,approval.OperationId,approvalPreview);
             Check(approvalClosed.State == TailscaleLoginState.ApprovalRequired && approvalClosed.Closure is not null);
 
+            host.OmitFingerprint = true;
+            host.ReceiptState = TailscaleLoginState.Issued;
+            var incomplete = Request();
+            Check((await Submit(principal,incomplete.OperationId)).State == TailscaleLoginState.Unknown);
+            Check(journal.Read(incomplete.OperationId)!.Receipt == null);
+            try { journal.Save(persisted with { Receipt = null }); throw new Exception("Missing issuance evidence persisted."); }
+            catch (InvalidDataException) { Check(journal.Read(successRequest.OperationId)!.ChallengeClaimed); }
+
             // Server journal is encrypted and contains neither identity nor the browser URL.
             var database = Path.Combine(folder.FullName, "data", "tailscale-login", "operations.db");
             var bytes = System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(database));
-            Check(!bytes.Contains(actor.ToString("D")) && !bytes.Contains(session.ToString("D")) && !bytes.Contains("login.tailscale.com"));
+            Check(!bytes.Contains(actor.ToString("D")) && !bytes.Contains(session.ToString("D")) && !bytes.Contains("login.tailscale.com")
+                && !bytes.Contains(TailscaleLoginUrl.Fingerprint(LoginHost.Url)));
             Console.WriteLine($"{count} Tailscale login coordinator checks passed.");
         }
         finally { folder.Delete(true); }
@@ -218,12 +259,13 @@ internal static class TailscaleLoginCoordinatorChecks
         internal const string Url = "https://login.tailscale.com/a/0123456789abcdef";
         internal TailscaleLoginObservation Observation = new(new('A', 64), new('B', 64), "NeedsLogin", true);
         internal int Observes, Begins, Challenges, Recoveries, Closes, Receipts;
-        internal bool FailBegin;
+        internal bool FailBegin, OmitFingerprint;
         internal TailscaleLoginCommand? LastCommand;
         internal TailscaleLoginReceipt? StoredReceipt;
         internal TailscaleLoginState ReceiptState = TailscaleLoginState.Issued;
         internal TailscaleLoginChallenge? ChallengeOverride;
         internal Action? OnChallenge;
+        internal Action? OnReceipt;
         internal Action? OnObserve;
         internal Action? OnRecovery;
 
@@ -235,12 +277,12 @@ internal static class TailscaleLoginCoordinatorChecks
             Begins++; LastCommand = command;
             if (FailBegin) throw new TailscaleControlException(503, "tailscale.login.unavailable");
             return Task.FromResult(new TailscaleLoginReceipt(command.Intent.OperationId, ReceiptState, DateTimeOffset.UtcNow,
-                Observation.PreferencesRevision, Observation.Revision, new('C', 64)));
+                Observation.PreferencesRevision, Observation.Revision, !OmitFingerprint && ReceiptState == TailscaleLoginState.Issued ? TailscaleLoginUrl.Fingerprint(Url) : null));
         }
 
         public Task<TailscaleLoginReceipt?> GetReceiptAsync(TailscaleLoginIntent intent, CancellationToken cancellationToken)
         {
-            Receipts++;
+            Receipts++; OnReceipt?.Invoke();
             return Task.FromResult(StoredReceipt);
         }
 

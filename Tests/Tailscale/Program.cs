@@ -343,7 +343,7 @@ await using (var web = webBuilder.Build())
     var allowed = await ReadNodeAsync();
     Check(!allowed.IdentitiesRestricted && allowed.Peers?.Count == 2 && allowed.Self?.Id == "self");
     Check(allowed.Account?.LoginName == "owner@example.com" && allowed.Network == "example.ts.net"
-        && allowed.Peers.Single(p => p.ExitNode).Id == "a" && allowed.ScopeRef?.Length == 64);
+        && allowed.Peers?.Single(p => p.ExitNode).Id == "a" && allowed.ScopeRef?.Length == 64);
     Check(grants.Target == TailscaleAccess.Resource && grants.Capability == RelaxKonOS.Protocol.Privileged.HostElevationCapability.HostNetworkChange);
     var noProof = await ControlAsync();
     Check(noProof is { Revision: null, ScopeRef: null } &&
@@ -429,7 +429,7 @@ sealed class HttpLoginHost : ITailscaleLoginHost
     {
         Begins++;
         return Task.FromResult(new TailscaleLoginReceipt(command.Intent.OperationId, TailscaleLoginState.Issued, DateTimeOffset.UtcNow,
-            Observation.PreferencesRevision, Observation.Revision, new('C', 64)));
+            Observation.PreferencesRevision, Observation.Revision, TailscaleLoginUrl.Fingerprint(Url)));
     }
     public Task<TailscaleLoginReceipt?> GetReceiptAsync(TailscaleLoginIntent intent, CancellationToken cancellationToken) =>
         Task.FromResult<TailscaleLoginReceipt?>(null);

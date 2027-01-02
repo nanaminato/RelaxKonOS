@@ -173,6 +173,7 @@ public sealed partial class LocalGitRepositoryService
             UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo, arguments);
             askPass?.ApplyTo(process.StartInfo);
             foreach (var arg in arguments) process.StartInfo.ArgumentList.Add(arg);
+            await host.RequireCurrentAsync(cancellationToken);
             if (!process.Start())
                 return new CommandResult(false, "", "start_failed");
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

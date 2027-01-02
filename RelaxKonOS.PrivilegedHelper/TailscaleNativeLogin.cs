@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Tailscale;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -17,12 +18,6 @@ internal sealed class TailscaleLoginNativeResult(string state, string? authentic
 
 internal static class TailscaleLoginOutput
 {
-    // Exact ASCII origin/path, with an opaque token. No URI normalization expands this allowlist.
-    internal static bool IsOfficialUrl(string? value)
-    {
-        return RelaxKonOS.Protocol.Tailscale.TailscaleLoginUrl.IsOfficial(value);
-    }
-
     internal static TailscaleLoginNativeResult Parse(ReadOnlySpan<byte> bytes, int exitCode)
     {
         if (bytes.Length is 0 or > 1024 * 1024) throw Invalid();
@@ -45,7 +40,7 @@ internal static class TailscaleLoginOutput
                 if (root.TryGetProperty("QR", out var qr) && qr.ValueKind != JsonValueKind.String) throw Invalid();
                 if (root.TryGetProperty("AuthURL", out var auth))
                 {
-                    if (state != "NeedsLogin" || auth.ValueKind != JsonValueKind.String || !IsOfficialUrl(auth.GetString())) throw Invalid();
+                    if (state != "NeedsLogin" || auth.ValueKind != JsonValueKind.String || !TailscaleLoginUrl.IsOfficial(auth.GetString())) throw Invalid();
                     var candidate = auth.GetString()!;
                     if (url is not null && url != candidate) throw Invalid();
                     url = candidate;
@@ -151,7 +146,7 @@ internal sealed class TailscaleNativeLogin
                     using var json = JsonDocument.Parse(status);
                     TailscaleNativeControl.Canonical(json.RootElement);
                     if (json.RootElement.GetProperty("BackendState").GetString() != "NeedsLogin"
-                        || json.RootElement.GetProperty("AuthURL").GetString() != secret || !TailscaleLoginOutput.IsOfficialUrl(secret)) throw Invalid();
+                        || json.RootElement.GetProperty("AuthURL").GetString() != secret || !TailscaleLoginUrl.IsOfficial(secret)) throw Invalid();
                     result.Dispose();
                     return new TailscaleLoginNativeResult("awaiting-browser", secret, observed);
                 }
@@ -182,7 +177,7 @@ internal sealed class TailscaleNativeLogin
             TailscaleNativeControl.Canonical(document.RootElement);
             var url = document.RootElement.GetProperty("AuthURL").GetString();
             if (document.RootElement.GetProperty("BackendState").GetString() != "NeedsLogin"
-                || !TailscaleLoginOutput.IsOfficialUrl(url) || Hash(url!) != challengeFingerprint) throw Invalid();
+                || !TailscaleLoginUrl.IsOfficial(url) || TailscaleLoginUrl.Fingerprint(url!) != challengeFingerprint) throw Invalid();
             var after = await ReadAsync(ct);
             if (before != after) throw Invalid();
             ct.ThrowIfCancellationRequested();
@@ -190,11 +185,6 @@ internal sealed class TailscaleNativeLogin
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or ArgumentException)
         { throw Invalid(); }
-    }
-    internal static string FingerprintChallenge(string url)
-    {
-        if (!TailscaleLoginOutput.IsOfficialUrl(url)) throw Invalid();
-        return Hash(url);
     }
     private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
     private static InvalidDataException Invalid() => new("tailscale.login.invalid_output");

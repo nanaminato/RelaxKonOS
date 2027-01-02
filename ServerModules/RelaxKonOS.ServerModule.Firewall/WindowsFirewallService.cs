@@ -24,7 +24,8 @@ internal sealed class WindowsFirewallService(IFirewallHostOperations transport) 
                     AllowDuplicateProperties = false,
                     UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
                 }) ?? throw new JsonException();
-            if ((snapshot.ReadFilters & ~WindowsFilterSources.All) != 0 ||
+            if (((snapshot.ReadFilters | snapshot.DeniedFilters) & ~WindowsFilterSources.All) != 0 ||
+                (snapshot.ReadFilters & snapshot.DeniedFilters) != 0 ||
                 snapshot.Rules is not { Length: <= 16384 } || snapshot.Profiles is { Length: > 16384 } ||
                 snapshot.Profiles?.Any(p => p == null || string.IsNullOrWhiteSpace(p.Id)) == true ||
                 snapshot.Rules.Any(r => r == null || string.IsNullOrWhiteSpace(r.Id) ||

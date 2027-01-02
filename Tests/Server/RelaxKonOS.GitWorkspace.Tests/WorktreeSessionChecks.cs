@@ -124,9 +124,11 @@ internal static class WorktreeSessionChecks
         var credentialFactory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
             .UseSqlite($"Data Source={preferencePath}.accounts;Pooling=False").Options);
         await using (var db = credentialFactory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
+        var observedHost = DispatchProxy.Create<IGitRepositoryHost, GitDispatchProbe>();
+        ((GitDispatchProbe)observedHost).Host = host;
         using var httpGit = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(credentialFactory)),
-            new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance, host);
-        await WorktreeHttpChecks.RunAsync(root, sub, principal, httpGit, host, resolver, auth, store,
+            new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance, observedHost);
+        await WorktreeHttpChecks.RunAsync(root, sub, principal, httpGit, observedHost, resolver, auth, store,
             otherLogin.Id, validity.ExpireSession, check);
         var saved = await GitFavoriteEndpoints.AddAsync(new(main.Reference, "main"), principal, resolver, auth, store, default);
         var favorite = ((Ok<GitFavoriteDto>)saved).Value!;

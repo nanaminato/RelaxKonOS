@@ -20,6 +20,15 @@ internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
         return Task.FromResult(result);
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static async Task PersonalAsync()
+    {
+        var transport = WindowsPersonalHelperProbe.Connect(Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance);
+        var node = await TailscaleConnectedPipeProbe.ReadAsync(transport);
+        if (node == null) { Environment.ExitCode = 1; return; }
+        await TailscaleObservationHttpChecks.CheckNativeProjectionAsync(node);
+    }
+
     internal static async Task LiveNodeAsync()
     {
         var id = Guid.NewGuid();

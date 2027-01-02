@@ -15,6 +15,17 @@ namespace RelaxKonOS.Server.Git;
 public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserExecutionTransport transport,
     IServerModeResolver mode, UserExecutionBackendSelection backend, IHttpContextAccessor http) : IGitRepositoryHost
 {
+    public async Task RequireCurrentAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = http.HttpContext;
+        var guard = context?.Features.Get<Endpoints.GitWorktreeEndpoints.RequestGuard>();
+        // Direct in-process module calls have no HTTP endpoint. A routed request always needs a captured scope.
+        if (guard is null ? context?.GetEndpoint() is not null : !await guard.IsCurrentAsync())
+            throw new Endpoints.GitWorktreeEndpoints.DispatchDeniedException();
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
     public bool UsesHelper => mode.Mode == ServerMode.System && backend.Backend == UserExecutionBackend.Helper;
     public GitConsoleScope? ConsoleScope => http.HttpContext?.Features.Get<GitConsoleScope>();
     public Guid? CurrentUserId => Guid.TryParse(http.HttpContext?.User.FindFirstValue("sub")
@@ -39,21 +50,20 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
         if (lease is null) return null;
         try
         {
-            var guard = http.HttpContext?.Features.Get<Endpoints.GitWorktreeEndpoints.WriteGuard>();
-            if (guard is null || await guard.IsCurrent()) return lease;
+            await RequireCurrentAsync(cancellationToken);
+            return lease;
         }
         catch
         {
             lease.Dispose();
             throw;
         }
-        lease.Dispose();
-        return null;
     }
 
     public async Task<GitHostCommandResult> ExecuteHelperAsync(string root, IReadOnlyList<string> arguments,
         GitCredentialRequest? credentials, CancellationToken cancellationToken)
     {
+        await RequireCurrentAsync(cancellationToken);
         if (!UsesHelper) throw new InvalidOperationException("Git Helper execution is unavailable.");
         if (!UserExecutionGitPolicy.IsAllowed(arguments)) return new GitHostCommandResult(false, "", "git_domain_arguments_rejected");
         if (http.HttpContext?.User is null) return new GitHostCommandResult(false, "", "user_execution_context_unavailable");
@@ -75,6 +85,7 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
         string? content, string? expectedHash, CancellationToken cancellationToken, string? rootId = null, int? offset = null,
         IReadOnlyList<string>? gitPaths = null)
     {
+        await RequireCurrentAsync(cancellationToken);
         if (mode.Mode == ServerMode.System)
         {
             var response = await transport.ExecuteAsync(new UserExecutionRequest(CurrentContext().Identity, operation, Path: root, FileName: relative,

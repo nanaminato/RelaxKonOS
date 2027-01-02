@@ -30,6 +30,8 @@ public sealed record GitHostCommandResult(bool Success, string Output, string Er
 /// <summary>Current caller and closed Git/file operations. No root DI, principal cache or arbitrary Helper action.</summary>
 public interface IGitRepositoryHost
 {
+    // Recheck the original request authority immediately before native dispatch, including under a write lease.
+    Task RequireCurrentAsync(CancellationToken cancellationToken);
     bool UsesHelper { get; }
     Guid? CurrentUserId { get; }
     GitConsoleScope? ConsoleScope { get; }

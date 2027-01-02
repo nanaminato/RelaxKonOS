@@ -24,7 +24,7 @@ public static class GitEndpoints
         var nativeReads = app.MapGitScope();
         app.MapGitWorkspaceEndpoints();
         app.MapGitFavorites();
-        nativeReads.MapPost(GitApiRoutes.DiscoverWorktrees, (GitDiscoverRequest request, ClaimsPrincipal principal,
+        app.MapGitScope(search: true).MapPost(GitApiRoutes.DiscoverWorktrees, (GitDiscoverRequest request, ClaimsPrincipal principal,
             [FromServices] GitWorktreeSearch search, [FromServices] GitWorktreeAuthorization auth,
             [FromServices] IGitRepositoryHost host, [FromServices] IGitRepositoryService git, CancellationToken ct) =>
             search.RunAsync(request, principal, auth, host, git, ct)).RequireAuthorization().WithTags("Git");

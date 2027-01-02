@@ -1,0 +1,253 @@
+native-retirement-1093 | selected assertions, see report for scope and prior failed attempts.
+$failed=0;foreach ($case in 'docker-resources-only','firewall-read-only','nginx-native-only','smb-samples-only','squid-only','tailscale-boundary-only','tailscale-observation-only','file-services-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1093-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1093-linux-$case.log" -Tail 4;"$case $c"|Add-Content artifacts/1093-l93.log;if($c){$failed++}};exit $failed
+$failed=0;foreach($case in 'firewall-read-only','nginx-native-only','smb-samples-only','squid-only','tailscale-boundary-only','tailscale-observation-only','file-services-only','docker-resources-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1093-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1093-$case.log" -Tail 8;"$case $c"|Add-Content artifacts/1093-w93.log;if($c){$failed++}};exit $failed
+
+SHA256
+0d286f6b9c0fbf90061d98a5465e9a0c3f0f46dd63e62129ca23c259d7b768b3  Tests/Server/RelaxKonOS.Server.Tests/DockerResourceChecks.cs
+95bbc2292d3450fbb9fe0280ce726b4c4faa2b48e828d1c462b328355fb0a1fe  Tests/Server/RelaxKonOS.Server.Tests/FirewallReadChecks.cs
+9cd5754200e6c383cc50f10abfb2a903c2043ec41d9a35c8aebbae899a570c23  Tests/Server/RelaxKonOS.Server.Tests/NginxNativeChecks.cs
+cb7b082c613bcb919c99c3a3cc86f734fe3c6bf188a4eaaac6928387def9f5ac  Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs
+07fdfa7acb10183ca4ef91dc75651f26ea66c91af8ec5fc326a59d38eae83175  Tests/Server/RelaxKonOS.Server.Tests/SquidGatewayChecks.cs
+f0efaebb60f37783f0b4a54542f4803b5c36a55bc338bcdf66ab184cb2b49126  Tests/Server/RelaxKonOS.Server.Tests/TailscaleBoundaryChecks.cs
+ba0dd9672e05c14b8533a21c570fe9d9b740cc9856ffdd9918d75b5ce4c0830e  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+d4e1613bbf63f077adee835942024838b30ff597065c0b7e1b537e257f923b36  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+b25cace85455156f61f3b2e795d9d3e66725745d35b078fd99b064d94958a43d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+d8f1c999c21599286e0afca3c52ca603717ff4143b15a39abfb36bcfbfe9247e  artifacts/1093-docker-resources-only.log
+666c55d4510f47abfe6b711cad606736b3a0bb7ebbc3fc6e156103201a16df5f  artifacts/1093-file-services-only.log
+a8d6761bcdf539798373ebababb05c9f15a6c87c4f562ce20531b8723a2978b0  artifacts/1093-firewall-read-only.log
+a54ee4ebb733198eb97a39ae2b24c80d6da6831a3f13b193b53cf02d0fd63497  artifacts/1093-l93.log
+2c6df18be4c5124b5cb8e551482ec37541ddeeb5efb29a97d190bd0e2e4b4ceb  artifacts/1093-linux-docker-resources-only.log
+abb7af0c5576a008ad13fa96ddc1d103d2bb622ca590061f3772721ebcfb3b48  artifacts/1093-linux-file-services-only.log
+a8d6761bcdf539798373ebababb05c9f15a6c87c4f562ce20531b8723a2978b0  artifacts/1093-linux-firewall-read-only.log
+2441235caaa5859eb198a3a01ccf9473acb3a9019b2766434c47ed8d3c8d2be7  artifacts/1093-linux-nginx-native-only.log
+1518429bbfdf96d5b82b9f8b625ce2229a1c16d54160309869c2c1cf819649cf  artifacts/1093-linux-smb-samples-only.log
+ee11a134dbed68c922d549f66b28b0bc2c75fc46f6b6e6daa9a9681bb7d1b950  artifacts/1093-linux-squid-only.log
+491acc64cffe6f07172aefd1844e3e787335853fd8918736d2931c5501520e40  artifacts/1093-linux-tailscale-boundary-only.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1093-linux-tailscale-observation-only.log
+05429f0f78c61ddca313943f2e76a36c777f39c8c1202019daa9736da632e8c6  artifacts/1093-nginx-native-only.log
+dd9ccb816d60c03c634b9845fce64b76248b2ffc9c44639f88e5ab88efb79317  artifacts/1093-smb-samples-only.log
+ee11a134dbed68c922d549f66b28b0bc2c75fc46f6b6e6daa9a9681bb7d1b950  artifacts/1093-squid-only.log
+491acc64cffe6f07172aefd1844e3e787335853fd8918736d2931c5501520e40  artifacts/1093-tailscale-boundary-only.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1093-tailscale-observation-only.log
+a1dc4ba943ba03d5df1a6cc65eedcd10069bcf2349f5b6798e2fe5522921bf71  artifacts/1093-w93.log
+
+1093-docker-resources-only.log 2027-01-02T03:53:12.063362+08:00
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1093-file-services-only.log 2027-01-02T03:53:11.300658+08:00
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS SMB HTTP 3 host reads, service elevation and revocation during Helper read.
+PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.
+PASS SMB read, queued control, account actions and post-dispatch audit isolated by caller and grant.
+PASS SMB audit preflight lost elevation or caller without reserving an operation.
+PASS SMB unsent edit restores prior ownership and preserves original audit actor
+PASS SMB dispatched edit audits original actor and limits readback to authorized replay
+PASS SMB changed reservation before dispatch and after native audit, no repeated write.
+PASS SMB unsent creation parent, no native dispatch or replay, name released
+PASS SMB unsent creation parent-audit, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-replaced, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-incomplete, no native dispatch or replay, marker retained
+PASS SMB unsent creation original actor, no retry dispatch, audited rejection released name
+PASS SMB unsent creation original actor, no retry dispatch, audit gap retained marker
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+PASS SMB creation references, scope separation, expiry and inventory revisions.
+PASS local SMB directory evidence and closed request shape.
+PASS SMB rejects principal replacement during management authorization before disclosing share references.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.
+
+1093-firewall-read-only.log 2027-01-02T03:53:02.592652+08:00
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+
+1093-l93.log 2027-01-02T03:53:08.711922+08:00
+docker-resources-only 0
+firewall-read-only 0
+nginx-native-only 0
+smb-samples-only 0
+squid-only 0
+tailscale-boundary-only 0
+tailscale-observation-only 0
+file-services-only 0
+
+1093-linux-docker-resources-only.log 2027-01-02T03:52:59.001073+08:00
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1093-linux-file-services-only.log 2027-01-02T03:53:08.560022+08:00
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS SMB HTTP 4 host reads, service elevation and revocation during Helper read.
+PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.
+PASS SMB read, queued control, account actions and post-dispatch audit isolated by caller and grant.
+PASS SMB audit preflight lost elevation or caller without reserving an operation.
+PASS SMB unsent edit restores prior ownership and preserves original audit actor
+PASS SMB dispatched edit audits original actor and limits readback to authorized replay
+PASS SMB changed reservation before dispatch and after native audit, no repeated write.
+PASS SMB unsent creation parent, no native dispatch or replay, name released
+PASS SMB unsent creation parent-audit, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-replaced, no native dispatch or replay, marker retained
+PASS SMB unsent creation parent-incomplete, no native dispatch or replay, marker retained
+PASS SMB unsent creation original actor, no retry dispatch, audited rejection released name
+PASS SMB unsent creation original actor, no retry dispatch, audit gap retained marker
+PASS SMB conditional creation, policy drift, replay, collision, changed reservation, audit and lost receipt.
+PASS SMB creation references, scope separation, expiry and inventory revisions.
+PASS local SMB directory evidence and closed request shape.
+PASS SMB rejects principal replacement during management authorization before disclosing share references.
+PASS SMB scoped references, independent permissions, expiry and post-read revocation.
+
+1093-linux-firewall-read-only.log 2027-01-02T03:52:59.768352+08:00
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+
+1093-linux-nginx-native-only.log 2027-01-02T03:53:01.656407+08:00
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS Linux private key, snapshot, permit and receipts mode 0600 with no staged names.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks
+PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed
+PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint
+PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss
+PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup
+PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart
+PASS 38 native site checkpoints, invalid stage, refresh and probe evidence refused for each.
+PASS Nginx missing evidence before and after graph read, late membership revocation and 503 semantics.
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+1093-linux-smb-samples-only.log 2027-01-02T03:53:02.396963+08:00
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+SKIP Windows descriptor fixtures require Windows.
+
+1093-linux-squid-only.log 2027-01-02T03:53:03.824755+08:00
+PASS Squid host reconciliation validates both configurations in running and stopped states.
+PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).
+PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.
+PASS Squid fixed observation request, private IPC shape and malformed responses.
+PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.
+PASS Squid service entry, package default, process conflicts and observation continuity.
+PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.
+PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.
+PASS Squid isolated validator command, package ownership, failure states and post-parse drift.
+PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.
+PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.
+PASS Squid native graph order, byte ranges, identity, revision, gaps, limits and cancellation.
+PASS Squid Kestrel anonymous 401, status and full apply 404, denied lifecycle receipt and single execution.
+PASS Squid old status retired, maintenance recovery retained, account and lifecycle admission refused, accepted account replayed once.
+Squid gateway configuration, injection, ACL ordering, wire and Helper boundary checks passed.
+
+1093-linux-tailscale-boundary-only.log 2027-01-02T03:53:06.234834+08:00
+PASS TAILSCALE BOUNDARY 21: A new session cannot consume the old session's one-time browser challenge
+Tailscale boundary checks passed: 47
+
+1093-linux-tailscale-observation-only.log 2027-01-02T03:53:07.153942+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+1093-nginx-native-only.log 2027-01-02T03:53:05.561405+08:00
+PASS Windows policy and six probes preserve exact private IPv4 and ULA, mixed or noncanonical addresses rejected.
+PASS Windows Nginx explicit IPv6 policy, dual-port probes and mixed-family denial.
+PASS explicit joint name and port consent, IPv4 and IPv6 probe matrices and four unchanged controls.
+PASS Windows Nginx primary and alternate slot edits, pinned SNI and crossed pair denial.
+PASS Windows Nginx TLS directive boundary and pinned six-route SNI matrix.
+PASS static Nginx site policy and isolated validation input boundary.
+PASS Windows Nginx TLS reload pins nested includes, content and identity, blocks writers and unapproved paths.
+PASS host journal writer process exited before commit, pending preserved and receipt slot reusable.
+PASS host journal creation, pre-commit interruption, independent readback and duplicate refusal.
+PASS sealed publication checkpoint rejected key, actor and result drift and committed once
+PASS bad ledger and failed publication receipt write isolated through stop with recovery ownership retained
+PASS failed quarantine still reports both startup and recovery errors on stop
+PASS ambiguous Windows reload requires verified stop and renewed graph and authority checks
+PASS unresolved Windows reload blocks rollback and metadata recovery until the exact graph is sealed
+PASS Windows publication recovery rechecks reload proof after graph recovery, rejects worker replacement and timeout, retries without reload
+PASS pre-reload proof cannot commit, change file identities or replace a dispatched checkpoint
+PASS publication seal rejects wrong actor, busy Helper, unrelated ID and post-seal authorization loss
+PASS reload evidence required, public receipt survives retirement failure, purge waits for restart cleanup
+PASS acknowledged failed reload blocks purge until retirement and stays acknowledged after restart
+PASS 38 native site checkpoints, invalid stage, refresh and probe evidence refused for each.
+PASS Nginx missing evidence before and after graph read, late membership revocation and 503 semantics.
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS TLS name and port review binds both edits to one token and preserves all unrelated bytes.
+PASS native Nginx PEM, key, SAN, validity and leaf digest checks.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+1093-smb-samples-only.log 2027-01-02T03:53:06.055073+08:00
+PASS Windows SMB required observation fields, permission consistency and server-only ownership.
+PASS Samba isolated publication, service binding, disconnect and guarded rollback.
+SMB exact wire and failed-read protection checks passed.
+PASS Samba conditional property patches, stale inputs and exact byte reversal.
+PASS Samba source expansion, byte spans, limits and incomplete coverage.
+PASS Samba static and managed samples, distinct and ambiguous comments and byte preservation.
+PASS Windows isolated permission publication, stale proof, rollback and lost acknowledgement.
+PASS Windows SMB generation invalidated creation, remark, ACL and compensation proofs.
+PASS Windows SMB pagination rejects share and security generation changes, missing evidence and malformed disk rows.
+PASS Windows synthetic SMB pages, hidden shares and raw security descriptors.
+
+1093-squid-only.log 2027-01-02T03:53:07.246484+08:00
+PASS Squid host reconciliation validates both configurations in running and stopped states.
+PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).
+PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.
+PASS Squid fixed observation request, private IPC shape and malformed responses.
+PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.
+PASS Squid service entry, package default, process conflicts and observation continuity.
+PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.
+PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.
+PASS Squid isolated validator command, package ownership, failure states and post-parse drift.
+PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.
+PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.
+PASS Squid native graph order, byte ranges, identity, revision, gaps, limits and cancellation.
+PASS Squid Kestrel anonymous 401, status and full apply 404, denied lifecycle receipt and single execution.
+PASS Squid old status retired, maintenance recovery retained, account and lifecycle admission refused, accepted account replayed once.
+Squid gateway configuration, injection, ACL ordering, wire and Helper boundary checks passed.
+
+1093-tailscale-boundary-only.log 2027-01-02T03:53:09.303121+08:00
+PASS TAILSCALE BOUNDARY 21: A new session cannot consume the old session's one-time browser challenge
+Tailscale boundary checks passed: 47
+
+1093-tailscale-observation-only.log 2027-01-02T03:53:09.855369+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+1093-w93.log 2027-01-02T03:53:12.078413+08:00
+firewall-read-only 0
+nginx-native-only 0
+smb-samples-only 0
+squid-only 0
+tailscale-boundary-only 0
+tailscale-observation-only 0
+file-services-only 0
+docker-resources-only 0

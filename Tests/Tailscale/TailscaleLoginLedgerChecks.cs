@@ -66,7 +66,7 @@ internal static class TailscaleLoginLedgerChecks
             }, () => { }, originalRun.Service);
             engine = Engine();
             var receipt = await engine.BeginLoginAsync(intent, true, default);
-            Check(receipt.State == TailscaleLoginState.Issued && receipt.ChallengeFingerprint == TailscaleNativeLogin.FingerprintChallenge(url) && commands.UpCalls == 1);
+            Check(receipt.State == TailscaleLoginState.Issued && receipt.ChallengeFingerprint == TailscaleLoginUrl.Fingerprint(url) && commands.UpCalls == 1);
             var intentBytes = File.ReadAllBytes(PathFor(intent.OperationId, "login-intent"));
             var resultBytes = File.ReadAllBytes(PathFor(intent.OperationId, "login-result"));
             Check(!Directory.EnumerateFiles(folder.FullName, "*.json").Any(path => File.ReadAllText(path).Contains("0123456789abcdef")));

@@ -17,7 +17,7 @@ internal sealed class FirewallPolicyReviewChecks : TimeProvider, IUfwObservation
     ];
     public Task<UfwSnapshot> ObserveUfwAsync(CancellationToken ct) => Task.FromResult(linux);
     public Task<WindowsFirewallSnapshot> ObserveWindowsAsync(CancellationToken ct) =>
-        Task.FromResult(new WindowsFirewallSnapshot(profiles, [], WindowsFilterSources.All));
+        Task.FromResult(new WindowsFirewallSnapshot(profiles, [], WindowsFilterSources.All, WindowsFilterSources.None));
 
     internal static async Task RunAsync(FirewallReadGrant grant)
     {

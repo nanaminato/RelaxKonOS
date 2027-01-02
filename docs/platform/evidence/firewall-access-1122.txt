@@ -1,0 +1,186 @@
+firewall-access-1122
+Windows, non-elevated. Get-CimInstance -Namespace root/StandardCimv2 -ClassName <each of six classes listed below>. Counts and error codes only.
+dotnet build <RelaxKonOS.PrivilegedHelper | Tests/Server/RelaxKonOS.Server.Tests | Tests/ServerModules/RelaxKonOS.ServerModules.Tests.csproj> --no-restore -v quiet
+Windows dotnet Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll --module-residency-checks
+Windows and isolated Linux dotnet RelaxKonOS.Server.Tests.dll --<case>-only for firewall-boundary, firewall-read, firewall-reviewed-recovery, observations.
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --<case>-only"
+Windows RelaxKonOS.Server.Tests.exe --windows-firewall-only. Linked Helper source, real local native read, no service installation or native mutations. All processes exited 0. Partial coverage is not a full installation pass.
+
+SHA256
+0b4a8f4516592300e68e65020c988fae21a06a5453c603fe438315e6a969abd8  Shared/RelaxKonOS.Protocol/Firewall/WindowsFirewallSnapshot.cs
+3cf8695895333085f2e25e71cb12256aa3188a04ca694f70391e59e08d38b24f  RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs
+76c638beb257e345c154587141d84bc1489ba4c0b6a92eebf21b78c14c1b0304  RelaxKonOS.PrivilegedHelper/WindowsFirewallTransaction.cs
+5b8f74c9e13bfdfbbecebf5565fd700da288a998e7223bbe90b713591aa7b965  ServerModules/RelaxKonOS.ServerModule.Firewall/WindowsFirewallService.cs
+81a53303aef78c4c38ae10fa9c4c4201a09104f75afd121ca04b4a7b8e1f7e53  RelaxKonOS.Server/Firewall/FirewallRuleObservation.cs
+ee06ae70d7c2b340db4c0e6f32ad05c8d2b4a011060df41d60447be60a70775d  Tests/Server/RelaxKonOS.Server.Tests/WindowsFirewallChecks.cs
+868cb4448ef3eb982dcb4b4e8ca17d04ddbf12f7902189df84d9a9de141d07d9  Tests/Server/RelaxKonOS.Server.Tests/FirewallRuleObservationChecks.cs
+8c4538aaeffb2bacbbb056908e8767a8098a042ab0fdf51e91806368d3a115de  Tests/Server/RelaxKonOS.Server.Tests/FirewallPolicyReviewChecks.cs
+ab61b63cd68a9bda6f0b2e1df76ed4010bdae2bf7d71c8817fd67b3f955b611a  Tests/ServerModules/FirewallResidencyChecks.cs
+89108a11b288fceeee5a06dcb8078cfa75a5ab3dc690173fe3f78d71323cc199  Tests/Server/RelaxKonOS.Server.Tests/FirewallBoundaryChecks.cs
+4b6995a7dd336543281843cf7051b099d417a27d3b0dd7efd18619ae96fb16a0  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+15eb4d9d6b129854800f8c0f83981a8182a576baaeefa0f21163084c50df9c28  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+4f44d9efe660593313b4bff6cc24abbb8397a1c95cf5be2d6a1b80bbd09062a5  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/Modules/Firewall/RelaxKonOS.ServerModule.Firewall.dll
+1fd0d5a5f8682fc3794d49d630e3f488abb2fce9451db224010eb545cd3cf32f  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll
+ef1a8dda1afc6f3be6b049b8d053649e2f30d2537e6f9ecbdedc076a54b63baf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+255afc1615472b43a8ec6b3f6079216cadd0f422ad78f87b3ba3c7c4d2a08e1b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3bdd92ce0f74be05b09f8288fd5500e79fcbf67cd8925eae08b5eb46a2982993  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+794b557f34874e2ed3bbce7b133332bb146c60bc81a8beb6d1773d67d4f4eb3e  artifacts/1122-build-Server.log
+dba72c3733349dc59c884e447eab3f7681b8707c3622163ad80eacd1dbb79799  artifacts/1122-cim.log
+26ce77471277b531605ba68d0108c278683c792d03396eae226ba59ed59ea5a9  artifacts/1122-helper.log
+7308ea25619fbf8bbfc08883f1a01cab6a373913dc0ed70f015156a34fe15aec  artifacts/1122-linux-firewall-boundary.log
+a8d6761bcdf539798373ebababb05c9f15a6c87c4f562ce20531b8723a2978b0  artifacts/1122-linux-firewall-read.log
+08489c7db8fe4f4e6137a27125a3e4feddd6a717dc1a376fc7543bc2ef4a73c7  artifacts/1122-linux-firewall-reviewed-recovery.log
+ab28f18138904ae79a07c780e714a8c7b127505e5564606e2436c68006c1143c  artifacts/1122-linux-observations.log
+60a790457ce126b7af354d43c8678b9020ea5a354a6cb2515ff695b6b8ec55c8  artifacts/1122-modbuild.log
+03b68160d65187b99d75e98db1b331e17423928b2711a022e73859d61b747cc8  artifacts/1122-residency.log
+7308ea25619fbf8bbfc08883f1a01cab6a373913dc0ed70f015156a34fe15aec  artifacts/1122-win-firewall-boundary.log
+a8d6761bcdf539798373ebababb05c9f15a6c87c4f562ce20531b8723a2978b0  artifacts/1122-win-firewall-read.log
+08489c7db8fe4f4e6137a27125a3e4feddd6a717dc1a376fc7543bc2ef4a73c7  artifacts/1122-win-firewall-reviewed-recovery.log
+2a50f7c5ba41b2f04d8fa22863c8e05c02044f7dceb72d38ba0ce97463ffaea1  artifacts/1122-win-observations.log
+7865082688e48dc88aef97fba760e3746256b5e8195248b8d6158fcbd1f7be43  artifacts/1122-windows-firewall-only.log
+
+1122-build-Server.log 2027-01-02T07:30:13.658416+08:00
+    36 个警告
+    0 个错误
+
+已用时间 00:00:19.18
+
+1122-cim.log 2027-01-02T07:27:36.358641+08:00
+Elevated=False
+MSFT_NetApplicationFilter count=778
+MSFT_NetServiceFilter count=778
+MSFT_NetProtocolPortFilter failure=CimException 2 -2146233088
+MSFT_NetAddressFilter failure=CimException 2 -2146233088
+MSFT_NetInterfaceFilter failure=CimException 2 -2146233088
+MSFT_NetInterfaceTypeFilter failure=CimException 2 -2146233088
+
+1122-helper.log 2027-01-02T07:32:36.513388+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:04.26
+
+1122-linux-firewall-boundary.log 2027-01-02T07:30:26.445782+08:00
+Firewall boundary checks passed: 31
+PASS FIREWALL BOUNDARY: verified and loaded the signed Firewall package, then read through the unchanged Core port
+
+1122-linux-firewall-read.log 2027-01-02T07:30:27.449472+08:00
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+
+1122-linux-firewall-reviewed-recovery.log 2027-01-02T07:30:52.036732+08:00
+PASS Firewall rule process loss at prepared -> NotDispatched, native effects=0.
+PASS Firewall rule process loss at dispatching -> Unconfirmed, native effects=0.
+PASS Firewall rule process loss at applied -> Unconfirmed, native effects=1.
+PASS Firewall rule process loss at receipt -> Verified, native effects=1.
+PASS Firewall rule process loss at independent -> Restored, native effects=2.
+PASS Firewall rule process loss at committed -> Verified, native effects=1.
+PASS Firewall rule process loss at restoring -> RecoveryRequired, native effects=1.
+PASS Firewall rule process loss at restored -> Restored, native effects=2.
+PASS Firewall enabled process loss at prepared -> NotDispatched, native effects=0.
+PASS Firewall enabled process loss at dispatching -> Unconfirmed, native effects=0.
+PASS Firewall enabled process loss at applied -> Unconfirmed, native effects=1.
+PASS Firewall enabled process loss at receipt -> Verified, native effects=1.
+PASS Firewall enabled process loss at independent -> Restored, native effects=2.
+PASS Firewall enabled process loss at committed -> Verified, native effects=1.
+PASS Firewall enabled process loss at restoring -> RecoveryRequired, native effects=1.
+PASS Firewall enabled process loss at restored -> Restored, native effects=2.
+PASS Firewall defaults process loss at prepared -> NotDispatched, native effects=0.
+PASS Firewall defaults process loss at dispatching -> Unconfirmed, native effects=0.
+PASS Firewall defaults process loss at applied -> Unconfirmed, native effects=1.
+PASS Firewall defaults process loss at receipt -> Verified, native effects=1.
+PASS Firewall defaults process loss at independent -> Restored, native effects=2.
+PASS Firewall defaults process loss at committed -> Verified, native effects=1.
+PASS Firewall defaults process loss at restoring -> RecoveryRequired, native effects=1.
+PASS Firewall defaults process loss at restored -> Restored, native effects=2.
+
+1122-linux-observations.log 2027-01-02T07:31:04.529450+08:00
+PASS firewall guard platform, Windows identity, generation, scope and UFW isolation.
+PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.
+PASS Firewall policy review separation, stale grants, evidence, inactive UFW and mixed Windows profiles.
+PASS Firewall scoped references, reorder, duplicate families, policy takeover, filter gaps and revocation.
+PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.
+PASS Firewall policy HTTP redaction, roles, stale scope, exact grant and GET-only recovery.
+PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.
+Observation authorization and revocation checks passed.
+
+1122-modbuild.log 2027-01-02T07:31:03.370835+08:00
+    180 个警告
+    0 个错误
+
+已用时间 00:00:10.76
+
+1122-residency.log 2027-01-02T07:32:21.415543+08:00
+PASS: Server has no static reference to the Firewall execution implementation
+PASS: unauthenticated firewall request does not load its facade or call the Helper
+PASS: firewall inventory reports the dormant object boundary without waking it
+PASS: first inventory leaves firewall storage uninitialized
+PASS: pending firewall work blocks deactivation without waking Helper
+PASS: settled firewall receipts no longer block deactivation
+PASS: an unreadable firewall ledger blocks deactivation without inspecting native policy
+PASS: deployment feature denial precedes firewall runtime loading
+PASS: the retired unreviewed firewall route cannot wake the module or call Helper
+PASS: authorized firewall read wakes the real platform facade and returns its fully materialized policy
+PASS: firewall object release leaves the Core Helper transport and external firewall untouched
+PASS: the next firewall request creates a new facade generation and executes the read once
+PASS: a firewall request in the Helper holds a lease and blocks memory release
+PASS: cancelled firewall transport wait releases its facade lease without disposing Core resources
+PASS: Git history removal binds owner, record, data category and ledger and refuses staged revocation
+PASS: Git history receipt survives module release
+
+1122-win-firewall-boundary.log 2027-01-02T07:30:20.550380+08:00
+Firewall boundary checks passed: 31
+PASS FIREWALL BOUNDARY: verified and loaded the signed Firewall package, then read through the unchanged Core port
+
+1122-win-firewall-read.log 2027-01-02T07:30:26.862360+08:00
+PASS UFW ordered physical rules, duplicate identity, families, interfaces, inactive and torn reads.
+Firewall read-only IPC, failure and inactive checks passed.
+
+1122-win-firewall-reviewed-recovery.log 2027-01-02T07:30:40.922112+08:00
+PASS Firewall rule process loss at prepared -> NotDispatched, native effects=0.
+PASS Firewall rule process loss at dispatching -> Unconfirmed, native effects=0.
+PASS Firewall rule process loss at applied -> Unconfirmed, native effects=1.
+PASS Firewall rule process loss at receipt -> Verified, native effects=1.
+PASS Firewall rule process loss at independent -> Restored, native effects=2.
+PASS Firewall rule process loss at committed -> Verified, native effects=1.
+PASS Firewall rule process loss at restoring -> RecoveryRequired, native effects=1.
+PASS Firewall rule process loss at restored -> Restored, native effects=2.
+PASS Firewall enabled process loss at prepared -> NotDispatched, native effects=0.
+PASS Firewall enabled process loss at dispatching -> Unconfirmed, native effects=0.
+PASS Firewall enabled process loss at applied -> Unconfirmed, native effects=1.
+PASS Firewall enabled process loss at receipt -> Verified, native effects=1.
+PASS Firewall enabled process loss at independent -> Restored, native effects=2.
+PASS Firewall enabled process loss at committed -> Verified, native effects=1.
+PASS Firewall enabled process loss at restoring -> RecoveryRequired, native effects=1.
+PASS Firewall enabled process loss at restored -> Restored, native effects=2.
+PASS Firewall defaults process loss at prepared -> NotDispatched, native effects=0.
+PASS Firewall defaults process loss at dispatching -> Unconfirmed, native effects=0.
+PASS Firewall defaults process loss at applied -> Unconfirmed, native effects=1.
+PASS Firewall defaults process loss at receipt -> Verified, native effects=1.
+PASS Firewall defaults process loss at independent -> Restored, native effects=2.
+PASS Firewall defaults process loss at committed -> Verified, native effects=1.
+PASS Firewall defaults process loss at restoring -> RecoveryRequired, native effects=1.
+PASS Firewall defaults process loss at restored -> Restored, native effects=2.
+
+1122-win-observations.log 2027-01-02T07:30:58.859483+08:00
+PASS firewall guard platform, Windows identity, generation, scope and UFW isolation.
+PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.
+PASS Firewall policy review separation, stale grants, evidence, inactive UFW and mixed Windows profiles.
+PASS Firewall scoped references, reorder, duplicate families, policy takeover, filter gaps and revocation.
+PASS Firewall scoped apply, denied, conflict, lost reply, redaction and GET-only recovery.
+PASS Firewall policy HTTP redaction, roles, stale scope, exact grant and GET-only recovery.
+PASS Firewall HTTP authorization, physical rules, private evidence, partial and late connection.
+Observation authorization and revocation checks passed.
+
+1122-windows-firewall-only.log 2027-01-02T07:31:08.324785+08:00
+PASS Windows Firewall pipe deadline, TimedOut, no snapshot.
+PASS Windows Firewall pipe cancel, TimedOut, no snapshot.
+PASS Windows Firewall pipe oversize, InvalidProtocol, no snapshot.
+PASS Windows Firewall pipe empty-envelope, InvalidProtocol, no snapshot.
+PASS Windows Firewall pipe malformed, InvalidProtocol, no snapshot.
+PASS Windows local rule exact predicate, missing and contradictory evidence.
+PASS Windows native rule projection: denied=4, Partial, rows=778.
+PASS Windows domain, private and public profiles identified.
+PASS Windows native read: rules=778, profiles=3, tables=Application, Service, denied=Port, Address, Interface, InterfaceType, application=778, service=778, ports=0, addresses=0, interfaces=0, type=0.
+Windows firewall validation, routing, failed-read and native read checks passed.
+exit=0

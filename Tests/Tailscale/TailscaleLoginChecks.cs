@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Tailscale;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.PrivilegedHelper;
@@ -16,11 +17,11 @@ internal static class TailscaleLoginChecks
         }
         const string url="https://login.tailscale.com/a/0123456789abcdef";
         var frame=JsonSerializer.Serialize(new { AuthURL=url,QR="private-marker",BackendState="NeedsLogin" });
-        Check(TailscaleLoginOutput.IsOfficialUrl(url));
+        Check(TailscaleLoginUrl.IsOfficial(url));
         foreach(var bad in new[]{"http://login.tailscale.com/a/0123456789abcdef",url+"\n",url+"?redirect=bad",url+"#bad",
             url.Replace(".com/",".com:443/"),url.Replace(".com/",".com.evil/"),url.Replace("login.","user@login."),
             url.Replace("/a/","/a/%2F"),url.Replace("/a/","/admin/"),url.Replace("https:","HTTPS:"),url+"/",
-            "https://login.tailscale.com/a/short","https://login.tailscale.com/a/"+new string('a',257)}) Check(!TailscaleLoginOutput.IsOfficialUrl(bad));
+            "https://login.tailscale.com/a/short","https://login.tailscale.com/a/"+new string('a',257)}) Check(!TailscaleLoginUrl.IsOfficial(bad));
         using(var pending=TailscaleLoginOutput.Parse(Encoding.UTF8.GetBytes(frame),1))
         {
             Check(pending.State=="awaiting-browser" && !JsonSerializer.Serialize(pending).Contains("0123456789abcdef") && !pending.ToString().Contains("0123456789abcdef"));
@@ -62,7 +63,7 @@ internal static class TailscaleLoginChecks
             Check(commands.UpCalls==1 && commands.TrustChecks>=4);
         }
         Check(!JsonSerializer.Serialize(await native.ReadAsync(default)).Contains("0123456789abcdef"));
-        var fingerprint=TailscaleNativeLogin.FingerprintChallenge(url);
+        var fingerprint=TailscaleLoginUrl.Fingerprint(url);
         Check(fingerprint.Length==64 && !fingerprint.Contains("0123456789abcdef"));
         using(var challenge=await native.ReadChallengeAsync(fingerprint,baseline.PreferencesRevision,default))
             Check(challenge.TakeAuthenticationUrl()==url && challenge.TakeAuthenticationUrl() is null && commands.UpCalls==1);

@@ -1,5 +1,7 @@
 # RelaxKonOS Firewall
 
+[Windows 管道实测 1091](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#firewall-pipe-1091) 只读 FirewallObserveWindowsRules 的连接、发送和各响应帧共用 PrivilegedHelper.TimeoutSeconds，限制在 1 到 120 秒，调用者取消可中止等待。无效帧长度、缺失签名封装字段和损坏 JSON 返回 InvalidProtocol，不生成快照。缺少该操作的旧 Helper 需与 Server 一起更新。当前用户直接读取缺失筛选表时仍为部分可见，不签发完整规则集修订。
+
 > 状态：**原生读取和评审已接入。Linux 可通过独立控制台执行单条 UFW 规则及单方向默认策略变更。Windows 系统版可通过独立控制台管理受限入站规则。防火墙启停和 Windows 全局策略仍阻断**。
 
 Firewall 已接入官方模块 `relaxkonos.firewall`，默认启用。受控 Server 配置设置 `Modules:Firewall:Enabled=false` 并重启后，`IUfwObservation`、`IWindowsFirewallObservation`、`/api/v1.0/firewall/*` 路由与 `server.firewall` 能力一并消失，桌面端因此在这台 Server 上阻止打开该应用。切换前由 Core 只读核对规则与策略共用的未决标记。未决操作、孤立日志文件、已迁移但缺表或无法读取的操作记录会阻止停用启动。主库迁移记录和已启用的规则台账必须是名称与迁移定义一致的 SQLite 普通表。视图、虚拟表或名称大小写变化会阻止停用。模块清单也报告此阻断。首次启动没有数据库时不创建文件，已结案的记录不阻止停用。该开关不移除发布包中的代码，也不会卸载、停用或回滚宿主防火墙的现有规则与策略；需要修改宿主防火墙时必须使用应用内的显式操作与提权流程。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#firewall-与-system-performance-迁移2026-10-28)。
@@ -10,7 +12,7 @@ Linux 执行模块的 [IUfwObservation](../../Shared/RelaxKonOS.ServerModule.Fir
 
 每条物理规则单独保留显示编号、方向、动作、地址族、接口、源目标、端口与协议。等价地址归一后标记语义重复项。IPv4 与 IPv6 不因相邻而合并。两轮相同不能排除中途变化后恢复，显示编号、重复标记及内部摘要均不授予写权限。
 
-Windows 从 IWindowsFirewallObservation 经 WindowsObserveRules 端口发出固定的 FirewallObserveWindowsRules 请求。Helper [本机 CIM 读取器](../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs) 仅访问本机 root/StandardCimv2 的预定义表。读取规则与配置文件的策略值，按 InstanceID 关联应用、服务、端口、地址、接口及接口类型。显示名仅作展示，控制字符导致该字段缺失。同名规则逐条保留。原生 ID 重复时不关联过滤条件，单表重复匹配也不任选一条。返回的 ReadFilters 标识成功读取的表，过滤条件为 null 时不能推断为不受限制。策略来源字段按提供程序原值保留，不能据此断言本地规则一定生效或可修改。
+Windows 从 IWindowsFirewallObservation 经 WindowsObserveRules 端口发出固定的 FirewallObserveWindowsRules 请求。Helper [本机 CIM 读取器](../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs) 仅访问本机 root/StandardCimv2 的预定义表。读取规则与配置文件的策略值，按 InstanceID 关联应用、服务、端口、地址、接口及接口类型。显示名仅作展示，控制字符导致该字段缺失。同名规则逐条保留。原生 ID 重复时不关联过滤条件，单表重复匹配也不任选一条。返回的 ReadFilters 标识成功读取的表，DeniedFilters 标识明确拒绝访问的表。两个字段必填，位集必须互斥且仅含六类已知来源，缺少字段的旧响应直接拒绝。明确拒绝访问报告不可重试的 access_denied，其他读取失败报告 filter_unavailable，读表成功但关联不全报告 unmatched_filter。过滤条件为 null 时不能推断为不受限制。覆盖不全不签发规则修订，事务也要求全部来源可读。见[本机权限对照](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#firewall-access-1122)。策略来源字段按提供程序原值保留，不能据此断言本地规则一定生效或可修改。
 
 针对端口、地址和接口别名，只有唯一匹配到过滤器且相应 CIM 属性确认为字符串数组时，Helper 才按 Windows NetSecurity 的显示方式把原生空值投影为 `Any`。零长度数组、类型不符、空白元素、读取失败或关联不唯一不能据此获得修订。存在远端动态关键字或无法确认该字段时，不把静态地址当作完整范围。传输中的过滤器缺失仍表示未知。原生否定标志为空时通常保留未知，规则不可编辑。对独立控制台限定的本机规则，Helper 仅在本地持久存储的完整 v2.33 规则值和六类原生过滤器共同证明正向匹配时才能确认取反为 false。要求原生名称属于专用 GUID 命名空间、单一 IPv4 来源、入站 TCP 非特权单端口、全部配置文件、无额外条件。未知格式、额外字段、显式取反、重复身份、缺失或冲突的过滤器均不能借此取得可编辑范围。应用与服务范围分别使用 `application`、`service`。未匹配到过滤器时对应值为 null，不能取得完整修订。已匹配时仅公开 `restricted` 和 `negated`。前者表示应用路径、包或服务名是否受限，后者取 true、false 或 null。两项均须明确为不受限且不取反，才允许继续核查其他可编辑条件。任何 ICMP 类型限定均不能由当前端口编辑器表示。程序路径、包名及服务名不进入客户端。规则集合可以有修订，同时配置文件因默认动作未配置而没有策略修订。两者均不表示已授权执行。
 

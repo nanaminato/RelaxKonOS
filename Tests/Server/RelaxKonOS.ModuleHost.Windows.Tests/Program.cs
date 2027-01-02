@@ -88,6 +88,14 @@ if (args is ["--tailscale-live-pipe"])
     await WindowsTailscalePipeAcceptance.RunAsync();
     return;
 }
+if (args is ["--tailscale-connected-pipe"])
+{
+    await WindowsTailscalePipeAcceptance.WithHelperAsync(async transport =>
+    {
+        if (await TailscaleConnectedPipeProbe.ReadAsync(transport) == null) Environment.ExitCode = 1;
+    });
+    return;
+}
 if (args is ["--tailscale-node-pipe"])
 {
     await WindowsTailscalePipeAcceptance.ObserveNodeAsync();

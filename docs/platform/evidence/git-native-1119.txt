@@ -1,0 +1,71 @@
+git-native-1119
+Windows PowerShell, local cache restore. User mode loopback Kestrel, injected principals and real Git, no service install.
+dotnet restore Tests/Server/RelaxKonOS.GitWorkspace.Tests --source E:/Caches/NuGet --no-dependencies -v quiet
+dotnet build Tests/Server/RelaxKonOS.GitWorkspace.Tests --no-restore -v quiet
+Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.GitWorkspace.Tests.exe
+Linux docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; git --version; exec dotnet /tests/RelaxKonOS.GitWorkspace.Tests.dll"
+All above exit 0. Selected assertions. Original pre-constructor-change binaries; see 1120 for package ABI.
+
+SHA256
+7a76c4c5d55aec505ff77ad247268ef95c1173b15d0fb987365a8ee2cfc7a5fd  RelaxKonOS.Server/Endpoints/GitWorktreeEndpoints.cs
+0d33c0618be899ef73a6486ddea175238ec7119c150dbc9307c2efa70be975ca  RelaxKonOS.Server/Endpoints/GitEndpoints.cs
+3edcc5ccfac70e187b6a5f29e7e04c51ca2b7efecbf60e09a547e2d9ebb5baca  RelaxKonOS.Server/Git/HostGitRepositoryAccess.cs
+39b38f201807fce5d0b9de22c2e7ce72e330712e4b5f020638a57d75f3baa469  Shared/RelaxKonOS.ServerModule.Git.Contracts/IGitRepositoryHost.cs
+8c8420b703ab821516689ad1da23afb3e85e3b87bc8463631eb5cbb0c0b674b5  ServerModules/RelaxKonOS.ServerModule.Git/LocalGitRepositoryService.Execution.cs
+9cc8b256a6b7610fdeae15ce41b186a1964d77c023de976962fde9094cb6df64  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeSessionChecks.cs
+5c90af372564edfb231bdaa497bb658f258fb775c1e4bc52fbf48b00786862eb  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeHttpChecks.cs
+df499f0f00a54545ab555e5e9967fc59b6533d87f72f6beae430681aa6750786  Tests/ServerModules/JointDeploymentAcceptance.Fixtures.cs
+a762d10d0fc012abcf1b5fbd6abe2340e5f9777e4593d2a23ae1a5c5a4ed414d  Tests/Server/RelaxKonOS.GitWorkspace.Tests/Program.cs
+4f376cec990588f50eedf08aeab868f98e07c2e8d2d964626e611d3599604db6  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.GitWorkspace.Tests.dll
+e93a4075de2e53d21866375d905236d50090d5c59c84d6ab859b793ba7ac0ed2  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+84614fab16c6b5224ed42caa8a4a56b6d24a3602fa69906420eec5354952208e  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.dll
+3d37e9ad58a70fde86192f080a4d7dcac1c1771bc0f05b153644eddb8daf0ea9  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.Contracts.dll
+47bbefdb677adc0f96d012bb579d26df637bb0839557af918beb427922eb824f  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+2e4a2d3e238d1667ccf9f09f088b24b5d524b8a38810837588f7a715acac5bd0  artifacts/1119-refresh-build.log
+0f07bed4c6d8c42d120a0e58af10754891cbeee8d4a0bf2403d9542df37f192a  artifacts/1119-refresh-win.log
+7ddd74250cbf83af1b48ab1badf172cd3d58912abdbb9620268c3fa7c957b178  artifacts/1119-refresh-linux.log
+
+1119-refresh-build.log 2027-01-02T07:03:37.592317+08:00
+    10 个警告
+    0 个错误
+
+已用时间 00:00:14.31
+
+1119-refresh-win.log 2027-01-02T07:06:13.500295+08:00
+PASS GIT WORKSPACE 13: Live login resolves subdirectory and linked worktree without a registration store
+PASS GIT WORKSPACE 24: HTTP loss of list permission after root identity prevents native directory enumeration
+PASS GIT WORKSPACE 26: HTTP marker check at depth limit
+PASS GIT WORKSPACE 30: HTTP discovery returns an incomplete page
+PASS GIT WORKSPACE 39: HTTP rejects directory replacement before initialization
+PASS GIT WORKSPACE 42: HTTP competing initialization has one winner and returns an unborn branch on reinspection
+PASS GIT WORKSPACE 45: HTTP rejects old registration identifiers and routes
+PASS GIT WORKSPACE 58: HTTP restored directory cannot revive an invalidated reference
+PASS GIT WORKSPACE 59: HTTP logout after native Git status suppresses the result and prevents a second read
+PASS GIT WORKSPACE 60: HTTP independent same-account session still reads its own worktree
+PASS GIT WORKSPACE 83: HTTP stale pull and fetch stop before touching FETCH_HEAD
+PASS GIT WORKSPACE 84: HTTP tag creation rejects missing and stale workspace revisions
+PASS GIT WORKSPACE 86: HTTP write revoked before native lock prevents tag creation
+PASS GIT WORKSPACE 87: HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent
+PASS GIT WORKSPACE 88: HTTP write revoked after native tag creation suppresses response without replay
+PASS GIT WORKSPACE 192: Console rejects prior history after same-root admin replacement, including a stale target
+Git workspace integration checks passed: 192.
+
+1119-refresh-linux.log 2027-01-02T07:04:00.097868+08:00
+git version 2.43.0
+PASS GIT WORKSPACE 13: Live login resolves subdirectory and linked worktree without a registration store
+PASS GIT WORKSPACE 24: HTTP loss of list permission after root identity prevents native directory enumeration
+PASS GIT WORKSPACE 26: HTTP marker check at depth limit
+PASS GIT WORKSPACE 30: HTTP discovery returns an incomplete page
+PASS GIT WORKSPACE 39: HTTP rejects directory replacement before initialization
+PASS GIT WORKSPACE 42: HTTP competing initialization has one winner and returns an unborn branch on reinspection
+PASS GIT WORKSPACE 45: HTTP rejects old registration identifiers and routes
+PASS GIT WORKSPACE 58: HTTP restored directory cannot revive an invalidated reference
+PASS GIT WORKSPACE 59: HTTP logout after native Git status suppresses the result and prevents a second read
+PASS GIT WORKSPACE 60: HTTP independent same-account session still reads its own worktree
+PASS GIT WORKSPACE 83: HTTP stale pull and fetch stop before touching FETCH_HEAD
+PASS GIT WORKSPACE 84: HTTP tag creation rejects missing and stale workspace revisions
+PASS GIT WORKSPACE 86: HTTP write revoked before native lock prevents tag creation
+PASS GIT WORKSPACE 87: HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent
+PASS GIT WORKSPACE 88: HTTP write revoked after native tag creation suppresses response without replay
+PASS GIT WORKSPACE 192: Console rejects prior history after same-root admin replacement, including a stale target
+Git workspace integration checks passed: 192.

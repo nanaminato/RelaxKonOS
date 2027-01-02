@@ -63,6 +63,9 @@ internal static class WindowsFirewallPackageAcceptance
                 var service = app.Services.GetRequiredService<IWindowsFirewallObservation>();
                 var snapshot = await service.ObserveWindowsAsync(default);
                 Console.WriteLine($"Firewall {version} authenticated IPC read succeeded ({snapshot.Rules.Length} native rules).");
+                Console.WriteLine($"Native profiles={snapshot.Profiles?.Length}, tables={snapshot.ReadFilters}, " +
+                    $"ports={snapshot.Rules.Count(r => r.Ports != null)}, addresses={snapshot.Rules.Count(r => r.Addresses != null)}, " +
+                    $"interfaces={snapshot.Rules.Count(r => r.Interfaces != null)}, type={snapshot.Rules.Count(r => r.InterfaceType != null)}.");
             }
         }
         finally { Directory.Delete(root, recursive: true); }

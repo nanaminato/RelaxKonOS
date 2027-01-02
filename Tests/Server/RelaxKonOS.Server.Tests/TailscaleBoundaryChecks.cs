@@ -461,7 +461,7 @@ internal static class TailscaleBoundaryChecks
                 case PrivilegedOperationKind.TailscaleLoginObserve: return new(true, TailscaleLoginObservation: LoginObservation);
                 case PrivilegedOperationKind.TailscaleLoginBegin:
                     Begins++; LastIntent = request.TailscaleLogin!.Intent;
-                    var issued = new TailscaleLoginReceipt(operationId, TailscaleLoginState.Issued, DateTimeOffset.UtcNow, LoginObservation.PreferencesRevision, LoginObservation.Revision, new('F', 64));
+                    var issued = new TailscaleLoginReceipt(operationId, TailscaleLoginState.Issued, DateTimeOffset.UtcNow, LoginObservation.PreferencesRevision, LoginObservation.Revision, TailscaleLoginUrl.Fingerprint("https://login.tailscale.com/a/testChallenge123"));
                     _loginReceipts[operationId] = issued;
                     if (DropLoginReply) { DropLoginReply = false; return new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable); }
                     return new(true, TailscaleLoginReceipt: issued);

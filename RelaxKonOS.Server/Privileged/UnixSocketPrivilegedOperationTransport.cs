@@ -75,19 +75,27 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
                     && request.NginxServiceAction == NginxSystemServiceAction.Reload;
             packageResultMayBeUnknown = request.Operation is PrivilegedOperationKind.MySqlExecute or PrivilegedOperationKind.PostgreSqlExecute or PrivilegedOperationKind.PostgreSqlRecover or PrivilegedOperationKind.ComponentPackageInstall
                 or PrivilegedOperationKind.ComponentPackageChange;
-            await PrivilegedHelperSocketFraming.WriteAsync(stream, JsonSerializer.SerializeToUtf8Bytes(request), CancellationToken.None);
-            using var responseTimeout = drainAfterDispatch
+            var requestBytes = JsonSerializer.SerializeToUtf8Bytes(request);
+            using var dispatch = TailscaleDispatchDeadline.Start(request.Operation, cancellationToken, options);
+            var availability = request.Operation == PrivilegedOperationKind.DockerEngineAvailability;
+            var sendToken = dispatch?.Token ?? (availability ? cancellationToken : CancellationToken.None);
+            await PrivilegedHelperSocketFraming.WriteAsync(stream, requestBytes, sendToken);
+            using var responseTimeout = dispatch != null ? null : drainAfterDispatch
                 ? new CancellationTokenSource()
                 : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            if (ResponseTimeout(request.Operation) is { } timeout) responseTimeout.CancelAfter(timeout);
+            responseTimeout?.CancelAfter(ResponseTimeout(request.Operation));
+            var responseToken = (dispatch ?? responseTimeout!).Token;
             for (var count = 0; count < PrivilegedOperationFrame.MaximumFrames; count++)
             {
                 var payload = await PrivilegedHelperSocketFraming.ReadAsync(stream,
-                    PrivilegedHelperTransportProtocol.MaximumFrameBytes, responseTimeout.Token);
+                    PrivilegedHelperTransportProtocol.MaximumFrameBytes, responseToken);
+                responseToken.ThrowIfCancellationRequested();
                 if (payload is null) return Complete(request, MissingResponse(new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
                 var frame = JsonSerializer.Deserialize<PrivilegedOperationFrame>(payload);
-                if (frame is null || !frame.IsValid() || frame.Type == "progress" && payload.Length > PrivilegedOperationFrame.MaximumProgressFrameBytes)
+                if (frame is null || !frame.IsValid() || availability && (frame.Result == null || frame.Cancellable) ||
+                    frame.Type == "progress" && payload.Length > PrivilegedOperationFrame.MaximumProgressFrameBytes)
                     return Complete(request, MissingResponse(new PrivilegedOperationResult(false, 65, ProblemCode: PrivilegedProblemCode.InvalidProtocol)));
+                responseToken.ThrowIfCancellationRequested();
                 if (frame.Result is { } result)
                     return Complete(request, result.ProblemCode == PrivilegedProblemCode.TimedOut ? MissingResponse(result) : result);
                 await PrivilegedFrameReader.ReportAsync(frame);
@@ -121,15 +129,9 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
     /// operations keep the same client-side caps the Windows transport uses so a wedged Helper
     /// cannot hold a request open forever.
     /// </summary>
-    private TimeSpan? ResponseTimeout(PrivilegedOperationKind operation) => operation switch
+    private TimeSpan ResponseTimeout(PrivilegedOperationKind operation) => operation switch
     {
-        PrivilegedOperationKind.TailscaleInstallerQuery => TimeSpan.FromSeconds(15),
-        PrivilegedOperationKind.TailscaleObserveNode or PrivilegedOperationKind.TailscaleControlRead or PrivilegedOperationKind.TailscaleControlReceipt
-            or PrivilegedOperationKind.TailscaleRecoveryRead or PrivilegedOperationKind.TailscaleRecoveryReceipt
-            or PrivilegedOperationKind.TailscaleLoginBegin or PrivilegedOperationKind.TailscaleLoginObserve
-            or PrivilegedOperationKind.TailscaleLoginReceipt or PrivilegedOperationKind.TailscaleLoginChallenge
-            or PrivilegedOperationKind.TailscaleLoginRecoveryRead or PrivilegedOperationKind.TailscaleLoginClose
-            or PrivilegedOperationKind.TailscaleLoginRecoveryReceipt => TimeSpan.FromSeconds(50),
+        PrivilegedOperationKind.DockerEngineAvailability => TimeSpan.FromSeconds(2),
         PrivilegedOperationKind.NginxReloadReceipt or PrivilegedOperationKind.NginxRetireReloadReceipt or PrivilegedOperationKind.NginxSealPublicationReload
             or PrivilegedOperationKind.NginxServiceIdle => TimeSpan.FromSeconds(10),
         PrivilegedOperationKind.ProcessSnapshot or PrivilegedOperationKind.ProcessIcon

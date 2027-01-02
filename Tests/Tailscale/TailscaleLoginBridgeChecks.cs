@@ -35,7 +35,7 @@ internal static class TailscaleLoginBridgeChecks
             Check(commands.UpCalls == 0);
             var issued = await engine.HandleAsync(begin);
             Check(issued.Success && issued.TailscaleLoginReceipt is { State: TailscaleLoginState.Issued } receipt
-                && receipt.ChallengeFingerprint == TailscaleNativeLogin.FingerprintChallenge(url) && commands.UpCalls == 1);
+                && receipt.ChallengeFingerprint == TailscaleLoginUrl.Fingerprint(url) && commands.UpCalls == 1);
             Check((await engine.HandleAsync(begin)).TailscaleLoginReceipt == issued.TailscaleLoginReceipt && commands.UpCalls == 1);
 
             var identity = Envelope(PrivilegedOperationKind.TailscaleLoginReceipt, intent.OperationId) with { TailscaleLoginIdentity = intent };

@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using RelaxKonOS.Protocol.UserExecution;
+using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.ServerModule.Git.Contracts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +29,54 @@ internal static class GitWorktreeReferenceChecks
             new(user, new(default, "os-id", "account", "home"));
     }
 
+    private sealed class Transport : IUserExecutionTransport
+    {
+        internal int Calls;
+        public Task<UserExecutionResult> ExecuteAsync(UserExecutionRequest request, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromResult(new UserExecutionResult(false));
+        }
+    }
+
+    private sealed class Accessor : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get; set; }
+    }
+
+    private static async Task CheckHelperDispatchAsync(IServiceProvider services, ClaimsPrincipal principal)
+    {
+        var transport = new Transport();
+        var context = new DefaultHttpContext { User = principal };
+        context.SetEndpoint(new Endpoint(null, EndpointMetadataCollection.Empty, "Git"));
+        var host = new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport,
+            new UploadSessionChecks.SystemMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper),
+            new Accessor { HttpContext = context });
+        var root = Path.GetTempPath();
+        Task Command() => host.ExecuteHelperAsync(root, ["--version"], null, default);
+        async Task Denied(Func<Task> action)
+        {
+            var count = transport.Calls;
+            try { await action(); throw new Exception("Missing dispatch denial."); }
+            catch (GitWorktreeEndpoints.DispatchDeniedException) { Check(transport.Calls == count); }
+        }
+        await Denied(Command);
+        var current = true;
+        context.Features.Set(new GitWorktreeEndpoints.RequestGuard(() => Task.FromResult(current)));
+        await Command();
+        Check(transport.Calls == 1);
+        current = false;
+        await Denied(Command);
+        current = true;
+        await Denied(() => host.DirectoryIdentityAsync(root, default));
+        await Denied(() => host.WriteConflictAsync(root, "file", "YQ==", new string('A', 64), default));
+        await Denied(() => host.AcquireWriteAsync("common", "root", "admin", default));
+        context.Features.Set(new GitWorktreeEndpoints.RequestGuard(() => Task.FromResult(true)));
+        using var next = await host.AcquireWriteAsync("common", "root", "admin", default);
+        Check(next != null && transport.Calls == 1);
+        Console.WriteLine("PASS: Git System host requires a routed guard, stops Helper commands and file operations on revocation and releases denied leases.");
+    }
+
     public static async Task RunAsync()
     {
         var users = new InMemoryUserRepository();
@@ -35,6 +86,7 @@ internal static class GitWorktreeReferenceChecks
             AuthenticationMethod = "system", Status = SessionStatus.Active });
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton<IUserExecutionContextResolver>(new Resolver(user.Id));
         services.AddSingleton<IUserRepository>(users);
         services.AddSingleton<ISessionRepository>(sessions);
         services.AddAuthorization(o => o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read")));
@@ -47,6 +99,7 @@ internal static class GitWorktreeReferenceChecks
             new("device_id", Guid.NewGuid().ToString()), new("security_version", "1"), new("auth_time", "1"),
             new("sid", login.Id.ToString()), new("amr", "system"), new("read", "true")]);
         var principal = new ClaimsPrincipal(identity);
+        await CheckHelperDispatchAsync(provider, principal);
         Task<ObservationScope?> Authorize(CancellationToken ct) => auth.CaptureAsync(principal, ct);
         var scope = await Authorize(default) ?? throw new Exception("Missing live login");
         var clock = new Clock();

@@ -144,8 +144,10 @@ internal sealed class FirewallRuleObservation(IUfwObservation linux, IWindowsFir
         void Filter(WindowsFilterSources flag, string id, Func<WindowsNativeRule, bool> available)
         {
             var read = data.ReadFilters.HasFlag(flag);
+            var denied = data.DeniedFilters.HasFlag(flag);
+            var code = denied ? "access_denied" : read ? "unmatched_filter" : "filter_unavailable";
             sources.Add(new(id, read ? ObservationSourceStatus.Succeeded : ObservationSourceStatus.Failed,
-                read && data.Rules.All(available) ? [] : [new(id, read ? "unmatched_filter" : "filter_unavailable", true)]));
+                read && data.Rules.All(available) ? [] : [new(id, code, !denied)]));
         }
         Filter(WindowsFilterSources.Application, "firewall.application", r => r.Application != null);
         Filter(WindowsFilterSources.Service, "firewall.service", r => r.Service != null);

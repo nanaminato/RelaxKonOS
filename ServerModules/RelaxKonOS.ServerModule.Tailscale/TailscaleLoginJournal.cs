@@ -61,13 +61,14 @@ public sealed class TailscaleLoginJournal
             TailscaleJournalJsonContext.Format.StoredTailscaleLoginOperation);
         if (stored?.Operation?.OperationId != id || pending != Pending(stored.Operation) || stored.Review?.Request.OperationId != id ||
             stored.Review.Request.Action != "login" ||
-            stored.Review.ExpiresAt != stored.Operation.ExpiresAt)
+            stored.Review.ExpiresAt != stored.Operation.ExpiresAt || !stored.HasValidEvidence())
             throw new InvalidDataException("tailscale.login.invalid_record");
         return stored;
     }
 
     internal void Save(StoredTailscaleLoginOperation stored)
     {
+        if (!stored.HasValidEvidence()) throw new InvalidDataException("tailscale.login.invalid_record");
         var bytes = _protector.Protect(JsonSerializer.SerializeToUtf8Bytes(stored, TailscaleJournalJsonContext.Format.StoredTailscaleLoginOperation));
         using var connection = Open();
         using var command = connection.CreateCommand();
@@ -104,4 +105,17 @@ internal sealed record TailscaleLoginRecoveryPlan(Guid SessionId, string Expecte
 internal sealed record StoredTailscaleLoginOperation(TailscaleOperationOwner Owner, Guid SessionId, Guid HostId,
     TailscaleLoginOperation Operation, TailscaleLoginObservation Baseline,
     [property: System.Text.Json.Serialization.JsonRequired] TailscaleScopedPlan Review,
-    TailscaleLoginRecoveryPlan? RecoveryPlan = null, TailscaleLoginCloseRequest? ClosingRequest = null, bool ChallengeClaimed = false);
+    TailscaleLoginRecoveryPlan? RecoveryPlan = null, TailscaleLoginCloseRequest? ClosingRequest = null, bool ChallengeClaimed = false,
+    TailscaleLoginReceipt? Receipt = null)
+{
+    internal bool Accepts(TailscaleLoginReceipt? receipt) =>
+        receipt is { State: TailscaleLoginState.Issued or TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired }
+        && receipt.IsValidFor(Operation.OperationId) && receipt.PreferencesRevision == Baseline.PreferencesRevision;
+
+    internal bool HasValidEvidence() =>
+        (!ChallengeClaimed || Operation.State == TailscaleLoginState.Issued) && Operation.State switch
+        {
+            TailscaleLoginState.Applying or TailscaleLoginState.Unknown or TailscaleLoginState.Rejected => Receipt is null,
+            _ => Receipt?.State == Operation.State && Accepts(Receipt)
+        };
+}

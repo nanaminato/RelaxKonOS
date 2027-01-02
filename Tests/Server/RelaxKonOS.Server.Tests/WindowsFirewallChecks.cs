@@ -1,3 +1,5 @@
+using System.IO.Pipes;
+using Microsoft.Extensions.Logging;
 using RelaxKonOS.ServerModule.Firewall.Contracts;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Firewall;
@@ -5,8 +7,26 @@ using RelaxKonOS.Protocol.Firewall;
 internal static class WindowsFirewallChecks
 {
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static async Task ReadPersonalAsync()
+    {
+        using var logging = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Warning).AddSimpleConsole());
+        var transport = WindowsPersonalHelperProbe.Connect(logging);
+        await using var execution = new CollectibleFirewallExecution(new(HostPlatformKind.Windows, new FirewallHostOperations(transport)));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var real = await ((IWindowsFirewallObservation)execution.Module).ObserveWindowsAsync(timeout.Token);
+        Console.WriteLine("PASS WindowsUser authenticated Firewall observation via installed personal Helper.");
+        await VerifyNativeAsync(real);
+        TestAssert.Assert(real.ReadFilters == WindowsFilterSources.All && real.Profiles is { Length: 3 }
+            && real.Rules.Any(r => r is { Application: not null, Service: not null, Ports: not null, Addresses: not null,
+                Interfaces: not null, InterfaceType: not null }), "Incomplete WindowsUser native filter evidence.");
+        Console.WriteLine("PASS WindowsUser all six filter sources and at least one fully joined rule.");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static async Task RunAsync()
     {
+        foreach (var scenario in new[] { "deadline", "cancel", "oversize", "empty-envelope", "malformed" })
+            await VerifyReadFailureAsync(scenario);
         var transport = new Transport();
         await using var firewallExecution = new CollectibleFirewallExecution(new(HostPlatformKind.Windows,
             new FirewallHostOperations(transport)));
@@ -34,8 +54,9 @@ internal static class WindowsFirewallChecks
         }
         await Reject(new(false, ProblemCode: PrivilegedProblemCode.AccessDenied));
         await Reject(new(true, OutputBase64: "bad-base64"));
-        foreach (var malformed in new[] { "{}", """{"Rules":[],"Rules":[],"Profiles":null,"ReadFilters":0}""",
-            """{"Rules":[],"Profiles":null,"ReadFilters":0,"Extra":1}""" })
+        foreach (var malformed in new[] { "{}", """{"Rules":[],"Profiles":null,"ReadFilters":0}""",
+            """{"Rules":[],"Rules":[],"Profiles":null,"ReadFilters":0,"DeniedFilters":0}""",
+            """{"Rules":[],"Profiles":null,"ReadFilters":0,"DeniedFilters":0,"Extra":1}""" })
             await Reject(new(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes(malformed))));
 
         WindowsNativeRule Rule(string id) => new(id, "Repeated name", "Store", 1, 1, 2, 1, 7,
@@ -73,9 +94,12 @@ internal static class WindowsFirewallChecks
             [Rule("a"), Rule("b"), Rule("C"), Rule("c")], id => new(
                 new(id + ".exe", null, false), new(id, false), new("TCP", ["443"], ["Any"], null, 0, false),
                 new(["Any"], ["192.0.2.0/24"], false), new(["Ethernet"], false), new(1, false)));
-        var sample = new WindowsFirewallSnapshot(null, joined, WindowsFilterSources.All);
+        var sample = new WindowsFirewallSnapshot(null, joined, WindowsFilterSources.All, WindowsFilterSources.None);
         await Reject(new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
             sample with { ReadFilters = WindowsFilterSources.None }))));
+        foreach (var mask in new[] { WindowsFilterSources.Port, (WindowsFilterSources)64 })
+            await Reject(new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                sample with { DeniedFilters = mask }))));
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(sample)));
         var snapshot = await observer.ObserveWindowsAsync(default);
         TestAssert.Assert(transport.Last?.Operation == request.Operation && snapshot.Rules.Length == 4 &&
@@ -89,6 +113,11 @@ internal static class WindowsFirewallChecks
             RelaxKonOS.PrivilegedHelper.WindowsFirewallObservation.DisplayName("safe") == "safe", "Invalid display text leaked");
         TestAssert.Assert(transport.Result.Success, "Windows native observation failed: " + transport.Result.ProblemCode);
         var real = await observer.ObserveWindowsAsync(default);
+        await VerifyNativeAsync(real);
+    }
+
+    private static async Task VerifyNativeAsync(WindowsFirewallSnapshot real)
+    {
         await FirewallRuleObservationChecks.CheckNativeAsync(real);
         if (real.Profiles is { Length: 3 } profiles)
         {
@@ -97,10 +126,43 @@ internal static class WindowsFirewallChecks
                 "Windows native profile identities were not recognized");
             Console.WriteLine("PASS Windows domain, private and public profiles identified.");
         }
-        Console.WriteLine($"PASS Windows native read: rules={real.Rules.Length}, profiles={real.Profiles?.Length}, tables={real.ReadFilters}, " +
+        Console.WriteLine($"PASS Windows native read: rules={real.Rules.Length}, profiles={real.Profiles?.Length}, tables={real.ReadFilters}, denied={real.DeniedFilters}, " +
             $"application={real.Rules.Count(r => r.Application != null)}, service={real.Rules.Count(r => r.Service != null)}, " +
             $"ports={real.Rules.Count(r => r.Ports != null)}, addresses={real.Rules.Count(r => r.Addresses != null)}, " +
             $"interfaces={real.Rules.Count(r => r.Interfaces != null)}, type={real.Rules.Count(r => r.InterfaceType != null)}.");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static async Task VerifyReadFailureAsync(string scenario)
+    {
+        var name = "rk-firewall-read-" + Guid.NewGuid().ToString("N");
+        await using var peer = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        var options = new PrivilegedHelperOptions { PipeName = name, TimeoutSeconds = scenario == "deadline" ? 1 : 30,
+            SharedSecret = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) };
+        var transport = new WindowsNamedPipePrivilegedOperationTransport(options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<WindowsNamedPipePrivilegedOperationTransport>.Instance);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        using var caller = new CancellationTokenSource();
+        var connected = peer.WaitForConnectionAsync(limit.Token);
+        var read = transport.ExecuteAsync(new(PrivilegedOperationKind.FirewallObserveWindowsRules), caller.Token);
+        await connected;
+        var header = new byte[4];
+        await peer.ReadExactlyAsync(header, limit.Token);
+        var length = BitConverter.ToInt32(header);
+        TestAssert.Assert(length is > 0 and < 65536, "Unexpected read frame.");
+        await peer.ReadExactlyAsync(new byte[length], limit.Token);
+        var stalled = scenario is "deadline" or "cancel";
+        var size = scenario == "oversize" ? int.MaxValue : stalled ? 100 : 2;
+        await peer.WriteAsync(BitConverter.GetBytes(size), limit.Token);
+        if (size == 2)
+            await peer.WriteAsync(scenario == "malformed" ? "!!"u8.ToArray() : "{}"u8.ToArray(), limit.Token);
+        if (scenario == "cancel") caller.Cancel();
+        var result = await read.WaitAsync(limit.Token);
+        var expected = stalled ? PrivilegedProblemCode.TimedOut : PrivilegedProblemCode.InvalidProtocol;
+        TestAssert.Assert(!result.Success && result.ProblemCode == expected &&
+            result.OutputBase64 == null && peer.IsConnected, "Invalid or stalled firewall reply escaped handling.");
+        Console.WriteLine($"PASS Windows Firewall pipe {scenario}, {expected}, no snapshot.");
     }
 
     private sealed class Transport : IPrivilegedOperationTransport

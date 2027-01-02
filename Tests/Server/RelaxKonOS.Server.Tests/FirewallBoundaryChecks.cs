@@ -265,7 +265,7 @@ internal static class FirewallBoundaryChecks
             var output = platform == HostPlatformKind.Linux
                 ? Encoding.UTF8.GetBytes(rules ? "Status: active\n[ 1] 443/tcp ALLOW IN Anywhere\n[ 2] 443/tcp (v6) ALLOW IN Anywhere (v6)\n"
                     : "Status: active\nDefault: deny (incoming), allow (outgoing)\n")
-                : JsonSerializer.SerializeToUtf8Bytes(new WindowsFirewallSnapshot(null, [], WindowsFilterSources.None));
+                : JsonSerializer.SerializeToUtf8Bytes(new WindowsFirewallSnapshot(null, [], WindowsFilterSources.None, WindowsFilterSources.None));
             return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(output)));
         }
         public void Dispose() => Disposed = true;

@@ -1,0 +1,138 @@
+tailscale-dispatch-1123
+dotnet build Tests/Server/<RelaxKonOS.Server.Tests | RelaxKonOS.ModuleHost.Windows.Tests> --no-restore -v quiet
+Windows and isolated Linux dotnet RelaxKonOS.Server.Tests.dll --<case>-only for tailscale-observation, tailscale-boundary, observations, tailscale-dispatch. All exited 0.
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --<case>-only"
+Windows RelaxKonOS.ModuleHost.Windows.Tests.exe --tailscale-node-pipe and --tailscale-connected-pipe (temporary Helper).
+Windows RelaxKonOS.Server.Tests.exe --tailscale-node-live-only and --windows-personal-tailscale-live (installed personal Helper for last command only).
+Live probes read only. Local transport tests use private peers and synthetic terminal responses. No account, login or service changes.
+
+SHA256
+5d70e8fac8ab94c6333246f900f2099edcdd32dd218d6231b4f0ebfdb2584e29  RelaxKonOS.Server/Privileged/TailscaleDispatchDeadline.cs
+028038bb6fef30e3193cc0f32bb6a2c0b4bf8c77902424ddd30d5a1b452a0662  RelaxKonOS.Server/Privileged/WindowsNamedPipePrivilegedOperationTransport.cs
+228b4fea9a73ae450a20a292d322d59a26485855eb3949c1c299baae80802283  RelaxKonOS.Server/Privileged/UnixSocketPrivilegedOperationTransport.cs
+4ac56bb86cc5fe63f21a383fe094e459f952611e080509c23118925f568d8918  Tests/Server/RelaxKonOS.Server.Tests/TailscaleDispatchChecks.cs
+cb9cee49a6cdd2b896b006b5661b68270a3705acae313d8a2ae8d6a38fd3cc3e  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+59d61423ec5c8ce2e5ad51d69b3c7c8f6a557e9b93b43f1670cad3ca08747ae8  Tests/Server/RelaxKonOS.Server.Tests/TailscaleNodeProbeChecks.cs
+b5c73d8209862e5bde73b43c4aa5b3e084664a1a9b6f7d8d5aa12a13601af150  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+7ff7fd80d16ed937e750db8983d2a1148c109d7809ac0f90ec62b0fdadf6f012  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+ef1a8dda1afc6f3be6b049b8d053649e2f30d2537e6f9ecbdedc076a54b63baf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+b5c73d8209862e5bde73b43c4aa5b3e084664a1a9b6f7d8d5aa12a13601af150  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+0f98d6c876aead26db46f2c65c2387384e432195854f9022f970b15c470313b5  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.ModuleHost.Windows.Tests.dll
+15eb4d9d6b129854800f8c0f83981a8182a576baaeefa0f21163084c50df9c28  Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+d3ff92ef7a2d5ca60a7676dd4bdb7004b5023e74ba53f8c0c5294f47d28864b6  artifacts/1123-build-host.log
+e505832ffe2b7af4a9af1be4b927662de1f54d8d9829842d7fbdae7d76606f65  artifacts/1123-build-Server.log
+2a50f7c5ba41b2f04d8fa22863c8e05c02044f7dceb72d38ba0ce97463ffaea1  artifacts/1123-linux-observations.log
+491acc64cffe6f07172aefd1844e3e787335853fd8918736d2931c5501520e40  artifacts/1123-linux-tailscale-boundary.log
+90f84627fc5dfc64b2ef88cf90acca1417f8e83e2c629ee5090c990dec20e45b  artifacts/1123-linux-tailscale-dispatch.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1123-linux-tailscale-observation.log
+bb22e762a57011bf24708345f4836274ca82b7027f42856105379c7df60b0f0d  artifacts/1123-tailscale-connected-pipe.log
+d0ab526ac409815bc8f458ed7c8f10e09341545e59c754aedcad3dc44ba0aedf  artifacts/1123-tailscale-node-live-only.log
+f7c2c4fed992efa7d361d82cf6fa6f22e97e596f56a3e2ac2661e5b9b6b76dfb  artifacts/1123-tailscale-node-pipe.log
+2a50f7c5ba41b2f04d8fa22863c8e05c02044f7dceb72d38ba0ce97463ffaea1  artifacts/1123-win-observations.log
+491acc64cffe6f07172aefd1844e3e787335853fd8918736d2931c5501520e40  artifacts/1123-win-tailscale-boundary.log
+90f84627fc5dfc64b2ef88cf90acca1417f8e83e2c629ee5090c990dec20e45b  artifacts/1123-win-tailscale-dispatch.log
+513db9f0fcc570e9f3228953e98b207e8435b0f05ef1abd9b7775ae15116d367  artifacts/1123-win-tailscale-observation.log
+15586d525c529edb518a1d737833828ddbf6761ef4999f319988570a3c155b44  artifacts/1123-windows-personal-tailscale-live.log
+
+1123-build-host.log 2027-01-02T07:36:18.015574+08:00
+    66 个警告
+    0 个错误
+
+已用时间 00:00:06.07
+
+1123-build-Server.log 2027-01-02T07:35:39.788004+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:14.67
+
+1123-linux-observations.log 2027-01-02T07:35:58.973433+08:00
+PASS Tailscale HTTP principal replacement denied during review and before and after node read.
+PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.
+PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.
+PASS Tailscale substituted official URL withheld before one-time HTTP delivery of the original challenge.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.
+PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.
+PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.
+Observation authorization and revocation checks passed.
+
+1123-linux-tailscale-boundary.log 2027-01-02T07:35:47.717142+08:00
+PASS TAILSCALE BOUNDARY 45: A new Core generation cannot reclaim an already released challenge
+PASS TAILSCALE BOUNDARY 46: A rollback preserves the effective version until Core restarts
+PASS TAILSCALE BOUNDARY 47: The restored version serves the same durable receipt
+Tailscale boundary checks passed: 47
+
+1123-linux-tailscale-dispatch.log 2027-01-02T07:37:41.831205+08:00
+PASS TailscaleInstallerExecute commit
+PASS TailscaleInstallerRecover commit
+PASS TailscaleControlExecute commit
+PASS TailscaleRecoveryClose commit
+PASS TailscaleLoginBegin commit
+PASS TailscaleLoginClose commit
+PASS TailscaleLoginChallenge cancel-read
+PASS TailscaleObserveNode cancel-send
+PASS TailscaleControlRead deadline
+
+1123-linux-tailscale-observation.log 2027-01-02T07:35:42.720220+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+1123-tailscale-connected-pipe.log 2027-01-02T07:36:22.586112+08:00
+Pipe TailscaleObserveNode success=True code=None
+Pipe TailscaleLoginObserve success=False code=AccessDenied
+FAIL observation 503 tailscale.login.unavailable
+Pipe TailscaleControlRead success=False code=AccessDenied
+FAIL observation 503 tailscale.control_unavailable
+exit=1
+
+1123-tailscale-node-live-only.log 2027-01-02T07:36:23.721302+08:00
+Tailscale native read: service=Running, state=Connected, peersComplete=True.
+PASS native Tailscale sample through in-memory status endpoint: redacted, authorized, late grant lost (403 empty).
+exit=0
+
+1123-tailscale-node-pipe.log 2027-01-02T07:36:21.213410+08:00
+PASS Windows authenticated node pipe: Running/Connected
+exit=0
+
+1123-win-observations.log 2027-01-02T07:35:53.758949+08:00
+PASS Tailscale HTTP principal replacement denied during review and before and after node read.
+PASS Tailscale HTTP reviewed exit binding through module dispatch, private proof and single delivery.
+PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.
+PASS Tailscale substituted official URL withheld before one-time HTTP delivery of the original challenge.
+PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.
+PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.
+PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.
+PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.
+Observation authorization and revocation checks passed.
+
+1123-win-tailscale-boundary.log 2027-01-02T07:35:45.171835+08:00
+PASS TAILSCALE BOUNDARY 45: A new Core generation cannot reclaim an already released challenge
+PASS TAILSCALE BOUNDARY 46: A rollback preserves the effective version until Core restarts
+PASS TAILSCALE BOUNDARY 47: The restored version serves the same durable receipt
+Tailscale boundary checks passed: 47
+
+1123-win-tailscale-dispatch.log 2027-01-02T07:36:50.301825+08:00
+PASS TailscaleInstallerExecute commit
+PASS TailscaleInstallerRecover commit
+PASS TailscaleControlExecute commit
+PASS TailscaleRecoveryClose commit
+PASS TailscaleLoginBegin commit
+PASS TailscaleLoginClose commit
+PASS TailscaleLoginChallenge cancel-read
+PASS TailscaleObserveNode cancel-send
+PASS TailscaleControlRead deadline
+
+1123-win-tailscale-observation.log 2027-01-02T07:35:41.620551+08:00
+PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.
+PASS Tailscale read-only probe: service continuity, sign-in states, peer gaps, privacy and cancellation.
+PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.
+
+1123-windows-personal-tailscale-live.log 2027-01-02T07:36:24.178895+08:00
+Pipe TailscaleObserveNode success=False code=HelperUnavailable
+Pipe TailscaleLoginObserve success=False code=InvalidProtocol
+FAIL observation 503 tailscale.login.unavailable
+Pipe TailscaleControlRead success=False code=InvalidProtocol
+FAIL observation 503 tailscale.control_unavailable
+exit=1

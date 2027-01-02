@@ -25,14 +25,14 @@ internal sealed class CollectibleGitExecution : IAsyncDisposable
         return entry;
     }
 
-    internal CollectibleGitExecution(string entry, GitExecutionContext services)
+    internal CollectibleGitExecution(string entry, GitExecutionContext services, Lazy<IGitRepositoryHost> repositoryHost)
     {
         var context = new ExecutionLoadContext();
         CodeReference = new WeakReference(context);
         try
         {
             var type = ReadEntryType(context, entry);
-            _module = (IGitExecutionModule)Activator.CreateInstance(type, services)!;
+            _module = (IGitExecutionModule)Activator.CreateInstance(type, services, repositoryHost)!;
             _context = context;
         }
         catch
@@ -54,8 +54,12 @@ internal sealed class CollectibleGitExecution : IAsyncDisposable
     {
         using var stream = File.OpenRead(entry);
         var type = context.LoadFromStream(stream).GetType(EntryType, throwOnError: true)!;
+        // Older single-argument modules do not recheck authority at native dispatch.
+        // Enforce the same exact entry contract at staging and every subsequent activation.
         if (type.IsAbstract || !typeof(IGitExecutionModule).IsAssignableFrom(type)
-            || type.GetConstructor([typeof(GitExecutionContext)]) is null)
+            || type.GetConstructors() is not [var constructor]
+            || !constructor.GetParameters().Select(p => p.ParameterType)
+                .SequenceEqual([typeof(GitExecutionContext), typeof(Lazy<IGitRepositoryHost>)]))
             throw new InvalidDataException("Git execution entry does not match its host contract.");
         return type;
     }

@@ -9,7 +9,7 @@ public enum WindowsFilterSources
 }
 
 public sealed record WindowsFirewallSnapshot(WindowsPolicyProfile[]? Profiles, WindowsNativeRule[] Rules,
-    WindowsFilterSources ReadFilters);
+    WindowsFilterSources ReadFilters, WindowsFilterSources DeniedFilters);
 
 public sealed record WindowsPolicyProfile(string Id, ushort? Enabled, ushort? Incoming, ushort? Outgoing,
     ushort? AllowLocalRules, ushort? AllowInboundRules, string[]? ExcludedInterfaces);

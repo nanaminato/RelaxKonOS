@@ -13,43 +13,67 @@ namespace RelaxKonOS.Server.Endpoints;
 
 internal static class GitWorktreeEndpoints
 {
-    internal sealed record WriteGuard(Func<Task<bool>> IsCurrent);
+    internal sealed class DispatchDeniedException : Exception;
 
-    internal static RouteGroupBuilder MapGitScope(this IEndpointRouteBuilder routes) =>
-        GuardWorktree(routes, null);
+    internal sealed class RequestGuard(Func<Task<bool>> current)
+    {
+        private int _revoked;
+        internal bool Revoked => Volatile.Read(ref _revoked) != 0;
+
+        internal async Task<bool> IsCurrentAsync()
+        {
+            if (Revoked) return false;
+            if (!await current()) Interlocked.Exchange(ref _revoked, 1);
+            return !Revoked;
+        }
+    }
+
+    internal static RouteGroupBuilder MapGitScope(this IEndpointRouteBuilder routes, bool search = false) =>
+        GuardWorktree(routes, null, search);
 
     internal static RouteGroupBuilder MapWorktreeWrites(this IEndpointRouteBuilder routes, bool manage = false) =>
         GuardWorktree(routes, manage ? FileAuthorizationPolicies.Manage : FileAuthorizationPolicies.Write);
 
-    private static RouteGroupBuilder GuardWorktree(IEndpointRouteBuilder routes, string? writePolicy) =>
+    private static RouteGroupBuilder GuardWorktree(IEndpointRouteBuilder routes, string? writePolicy, bool search = false) =>
         routes.MapGroup("").AddEndpointFilter(async (invocation, next) =>
         {
             var http = invocation.HttpContext;
             http.Response.Headers.CacheControl = "no-store";
             var auth = http.RequestServices.GetRequiredService<GitWorktreeAuthorization>();
             var ct = http.RequestAborted;
-            var scope = await auth.CaptureAsync(http.User, ct);
+            Task<Observations.ObservationScope?> CaptureAsync() =>
+                search ? auth.CaptureSearchAsync(http.User, ct) : auth.CaptureAsync(http.User, ct);
+            var scope = await CaptureAsync();
             async Task<bool> AllowedAsync() => writePolicy is null ||
                 (await http.RequestServices.GetRequiredService<IAuthorizationService>()
                     .AuthorizeAsync(http.User, null, writePolicy)).Succeeded;
-            async Task<bool> CurrentAsync() => await AllowedAsync() && await auth.CaptureAsync(http.User, ct) == scope;
+            async Task<bool> CurrentAsync() => await AllowedAsync() && await CaptureAsync() == scope;
             if (scope is null || !await AllowedAsync()) return Results.StatusCode(StatusCodes.Status403Forbidden);
             http.Features.Set(new GitConsoleScope(Convert.ToHexStringLower(
                 SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope)))));
-            if (writePolicy != null) http.Features.Set(new WriteGuard(CurrentAsync));
-            var result = await next(invocation);
-            ct.ThrowIfCancellationRequested();
-            if (!await CurrentAsync()) return Results.StatusCode(StatusCodes.Status403Forbidden);
-            // Reinspect the native identities, never replay a mutation to obtain its result.
-            var reference = http.Request.RouteValues["id"] ?? http.Request.RouteValues["worktreeRef"];
-            if (reference is string key && result is not IStatusCodeHttpResult { StatusCode: 404 })
+            var guard = new RequestGuard(CurrentAsync);
+            http.Features.Set(guard);
+            try
             {
-                var resolver = http.RequestServices.GetRequiredService<GitWorktreeResolver>();
-                var tree = await resolver.ResolveForOperationAsync(http.User, key, ct);
-                if (!await CurrentAsync()) return Results.StatusCode(StatusCodes.Status403Forbidden);
-                if (tree is null) return Results.NotFound();
+                var result = await next(invocation);
+                ct.ThrowIfCancellationRequested();
+                if (!await guard.IsCurrentAsync()) return Results.StatusCode(StatusCodes.Status403Forbidden);
+                // Reinspect the native identities, never replay a mutation to obtain its result.
+                var reference = http.Request.RouteValues["id"] ?? http.Request.RouteValues["worktreeRef"];
+                if (reference is string key && result is not IStatusCodeHttpResult { StatusCode: 404 })
+                {
+                    var resolver = http.RequestServices.GetRequiredService<GitWorktreeResolver>();
+                    var tree = await resolver.ResolveForOperationAsync(http.User, key, ct);
+                    if (!await guard.IsCurrentAsync()) return Results.StatusCode(StatusCodes.Status403Forbidden);
+                    if (tree is null) return Results.NotFound();
+                }
+                return result;
             }
-            return result;
+            catch (DispatchDeniedException)
+            {
+                ct.ThrowIfCancellationRequested();
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            }
         });
 
     internal static async Task<IResult> ResolveAsync(GitResolveWorktreeRequest request, ClaimsPrincipal principal,

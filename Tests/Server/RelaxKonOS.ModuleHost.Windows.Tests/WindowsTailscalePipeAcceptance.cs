@@ -17,10 +17,11 @@ internal static class WindowsTailscalePipeAcceptance
         var reader = new HelperTailscaleNodeReader(transport);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         var first = await reader.ReadAsync(timeout.Token);
-        var second = await reader.ReadAsync(timeout.Token);
         first.OnDeserialized();
+        var second = await reader.ReadAsync(timeout.Token);
         second.OnDeserialized();
         if (first.Service != second.Service || first.Instance != second.Instance || first.State != second.State ||
+            first.Status?.Self?.Id != second.Status?.Self?.Id || first.Status?.TailnetName != second.Status?.TailnetName ||
             second.Service == TailscaleServiceState.Unknown ||
             second.Service == TailscaleServiceState.Absent && second.State != TailscaleNodeState.NotInstalled ||
             second.Service == TailscaleServiceState.Running && second.Status is null ||

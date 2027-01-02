@@ -4,6 +4,12 @@ namespace RelaxKonOS.Protocol.Tailscale;
 
 public static class TailscaleLoginUrl
 {
+    public static string Fingerprint(string value)
+    {
+        if (!IsOfficial(value)) throw new InvalidDataException("tailscale.login.invalid_output");
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+    }
+
     public static bool IsOfficial(string? value)
     {
         const string prefix = "https://login.tailscale.com/a/";
@@ -42,7 +48,24 @@ public sealed record TailscaleLoginCommand(TailscaleLoginIntent Intent, bool Con
 
 /// <summary>Immutable Helper evidence. It holds only a challenge digest, never the authentication URL.</summary>
 public sealed record TailscaleLoginReceipt(Guid OperationId, TailscaleLoginState State, DateTimeOffset RecordedAt,
-    string? PreferencesRevision = null, string? ObservedRevision = null, string? ChallengeFingerprint = null);
+    string? PreferencesRevision = null, string? ObservedRevision = null, string? ChallengeFingerprint = null)
+{
+    public bool IsValidFor(Guid id)
+    {
+        static bool Digest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
+        if (id == Guid.Empty || OperationId != id || RecordedAt == default) return false;
+        return State switch
+        {
+            TailscaleLoginState.Unknown => PreferencesRevision is null && ObservedRevision is null && ChallengeFingerprint is null,
+            TailscaleLoginState.Issued => Digest(PreferencesRevision) && Digest(ObservedRevision) && Digest(ChallengeFingerprint),
+            TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired =>
+                Digest(PreferencesRevision) && Digest(ObservedRevision) && ChallengeFingerprint is null,
+            _ => false
+        };
+    }
+
+    public override string ToString() => $"Tailscale login receipt {OperationId} ({State})";
+}
 
 public sealed record TailscaleLoginCloseRequest(Guid OperationId, string ExpectedRevision, bool Confirmed);
 

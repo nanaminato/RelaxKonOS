@@ -1,0 +1,184 @@
+git-entry-1120
+Final runs. Windows host uses isolated temporary repositories. Tests below use local fixtures, not an installed Server.
+dotnet build <project> --no-restore -v quiet for Tests/ServerModules and Tests/Server/{RelaxKonOS.GitWorkspace.Tests,RelaxKonOS.Server.Tests,RelaxKonOS.WindowsGit.Tests}
+First restore WindowsGit.Tests and GitWorkspace.Tests from the local NuGet cache with --no-dependencies.
+Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.exe --module-residency-checks
+./Tests/ServerModules/Check-GitModuleBoundary.ps1 -PreviousAssembly artifacts/1119-workspace/RelaxKonOS.ServerModule.Git.dll (single-argument build from 1119)
+Windows: run GitWorkspace.Tests.exe and WindowsGit.Tests.exe without arguments using the full RelaxKonOS. prefix. Server.Tests.dll via dotnet with --observations-only then --git-conflicts-only.
+Linux: docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/<test.dll> <args>"
+Linux runs GitWorkspace.Tests and both Server.Tests selections. WindowsGit.Tests uses the restricted current token. System dispatch checks use a counting transport.
+
+SHA256
+7a76c4c5d55aec505ff77ad247268ef95c1173b15d0fb987365a8ee2cfc7a5fd  RelaxKonOS.Server/Endpoints/GitWorktreeEndpoints.cs
+0d33c0618be899ef73a6486ddea175238ec7119c150dbc9307c2efa70be975ca  RelaxKonOS.Server/Endpoints/GitEndpoints.cs
+3edcc5ccfac70e187b6a5f29e7e04c51ca2b7efecbf60e09a547e2d9ebb5baca  RelaxKonOS.Server/Git/HostGitRepositoryAccess.cs
+39b38f201807fce5d0b9de22c2e7ce72e330712e4b5f020638a57d75f3baa469  Shared/RelaxKonOS.ServerModule.Git.Contracts/IGitRepositoryHost.cs
+8c8420b703ab821516689ad1da23afb3e85e3b87bc8463631eb5cbb0c0b674b5  ServerModules/RelaxKonOS.ServerModule.Git/LocalGitRepositoryService.Execution.cs
+9cc8b256a6b7610fdeae15ce41b186a1964d77c023de976962fde9094cb6df64  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeSessionChecks.cs
+5c90af372564edfb231bdaa497bb658f258fb775c1e4bc52fbf48b00786862eb  Tests/Server/RelaxKonOS.GitWorkspace.Tests/WorktreeHttpChecks.cs
+df499f0f00a54545ab555e5e9967fc59b6533d87f72f6beae430681aa6750786  Tests/ServerModules/JointDeploymentAcceptance.Fixtures.cs
+745b3f8566dd6a4b824cc64cfb525db3ba48e12c4ebc5f63b3e763e04ae61c1f  Shared/RelaxKonOS.ServerModule.Git.Contracts/IGitExecutionModule.cs
+2cc91c43ab424a07bcce4023a0ee549a992634607909446b3f2c31b9ea6b0012  ServerModules/RelaxKonOS.ServerModule.Git/GitExecutionModule.cs
+5c04742de289b5eff72d3a1ef890bb2740ad90ce2e79a00dd7c866d62ca9e31a  RelaxKonOS.Server/Git/CollectibleGitExecution.cs
+2b059898cb612c10e96a5f23d98301d3c3f29f8e8e4288dc619a8d831f879f64  RelaxKonOS.Server/Git/GitModuleRuntime.cs
+c3bc91af0d367d1f4ee6f815e07ed790d00e9149e6ad0cf8d9891791a5b040f6  Tests/Server/RelaxKonOS.Server.Tests/GitWorktreeReferenceChecks.cs
+7cf2247303bd979d49b60dc8f966b1eb368c7c465718975a35762f2e2f1b138a  Tests/ServerModules/Check-GitModuleBoundary.ps1
+78563d2be5bef54a08e57c34d599f6954e222d0561b8a4a2865eb5f7897a5848  Tests/ServerModules/GitRepositoryAssemblyChecks.cs
+146beaece857920f53d220990e2d33b4858730ee7e49653066b980e3db97d7e4  Tests/Server/RelaxKonOS.WindowsGit.Tests/Program.cs
+a762d10d0fc012abcf1b5fbd6abe2340e5f9777e4593d2a23ae1a5c5a4ed414d  Tests/Server/RelaxKonOS.GitWorkspace.Tests/Program.cs
+2c6284bd05144ec80f8ffcd537ffc7630091d21d40ffc38474642a8c1ee0db2f  Tests/ServerModules/Program.cs
+a66d0ab254ea36841e7a1d2c59a70b14cbf44ab172420f199eb38576f2c4295b  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+84614fab16c6b5224ed42caa8a4a56b6d24a3602fa69906420eec5354952208e  artifacts/1119-workspace/RelaxKonOS.ServerModule.Git.dll
+4e9f8616872b70d367e24462a1455a0d28545541c993198effc8ff8115c43303  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.GitWorkspace.Tests.dll
+59e0b74bf8f3332039c0476397d244174d842fbb1495cdaaa1837ffee45f0696  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+bfabf722fadc1864b7ca77a8a2b36faa8188eb5b1785f00f5fb04d75f1a9034f  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.dll
+05aa58a9b26e95e7914098867012833b935436e74ed7812c60cb52208003b554  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.Contracts.dll
+47bbefdb677adc0f96d012bb579d26df637bb0839557af918beb427922eb824f  Tests/Server/RelaxKonOS.GitWorkspace.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+79e464083a6d0e28dcb55ccf45c1cbc052ae12b6b64bcfeb8ba8985f6c07065f  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll
+59e0b74bf8f3332039c0476397d244174d842fbb1495cdaaa1837ffee45f0696  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.Server.dll
+bfabf722fadc1864b7ca77a8a2b36faa8188eb5b1785f00f5fb04d75f1a9034f  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.dll
+05aa58a9b26e95e7914098867012833b935436e74ed7812c60cb52208003b554  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.Contracts.dll
+5c2ab6cd0582bbb51ad8862c1e55d82678e7959357597fe45b383d3905d96650  Tests/Server/RelaxKonOS.WindowsGit.Tests/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+0aba1b59f92e0f17f59d651613acaf63fcdaaf5fdcf47423523d7a400eae1bf3  Tests/Server/RelaxKonOS.WindowsGit.Tests/bin/Debug/net10.0/RelaxKonOS.WindowsGit.Tests.dll
+c0eca9a1674dfa616a01438dc28b25f3a2da94c2ca0580ed7498da47165abef3  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+59e0b74bf8f3332039c0476397d244174d842fbb1495cdaaa1837ffee45f0696  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+1063862a552e0667ec02369ebede13b80ae607903efd8e8f50d8c004122ce94c  artifacts/1120-build-git.log
+6ffff0998fa724a8346ed2634139c9e3f88f2805287fe74fcacc720b355bdffd  artifacts/1120-build-module.log
+466bffdc11f5ded68d3955376e70c26196c5e2f034728e61665bfb78791e4459  artifacts/1120-build-Server.log
+6dc2688472a547498504a8917f6119327507116520e7399013f2b4e298f015d8  artifacts/1120-helper-build.log
+cae6008516d6a5c8a313bf4aab2d2bc39ea58345b357da8d3b4512a3cd1f2c9e  artifacts/1120-abi.log
+f4f280b7ffaaaf6475818dcfe4b2e6e058b9f3f7268b14719a56ad72d0ae871a  artifacts/1120-module.log
+ecc6db21a543177dbffae1d882a636edb3fefd8dfe2f1823df1ddbe4e6f398a5  artifacts/1120-git-win.log
+f06d5686ecff4811dbabd3de67acddc7c4b5f0eb7ae034891203446e70324199  artifacts/1120-git-linux.log
+12deb6f596dfaf63fb45a6139d8d27a65dff1dc8bebe264a9a7baa5d171fc257  artifacts/1120-helper.log
+f3112b998e377ec76bfde6c4fcf518f53939de548888a4b44b31dd18e9f14359  artifacts/1120-win-observations.log
+3d0cd392740e45c3957e62c65e10625abe6fbfc33e2e6f59caa3a6bd3ea15fe7  artifacts/1120-linux-observations.log
+a64ba675e3e76a59d9f6e4d6b98de08e6e809d36c9c04bc9bf4c674f30d2768b  artifacts/1120-win-git-conflicts.log
+a64ba675e3e76a59d9f6e4d6b98de08e6e809d36c9c04bc9bf4c674f30d2768b  artifacts/1120-linux-git-conflicts.log
+
+1120-build-git.log 2027-01-02T07:07:30.268569+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:04.98
+
+1120-build-module.log 2027-01-02T07:06:10.370763+08:00
+    70 个警告
+    0 个错误
+
+已用时间 00:00:16.22
+
+1120-build-Server.log 2027-01-02T07:09:23.305940+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:08.27
+
+1120-helper-build.log 2027-01-02T07:08:29.045147+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:05.40
+
+1120-abi.log 2027-01-02T07:07:18.904939+08:00
+PASS current Git assembly admitted by production staging validator
+PASS prior single-argument Git assembly rejected by the same staging validator
+
+1120-module.log 2027-01-02T07:07:22.834991+08:00
+PASS: Git staging requires the repository host as a separate dispatch authority
+PASS: the Git host selects and reports the verified independent package
+PASS: collectible repository service initializes a real worktree
+PASS: 100 repository generations reopen the same native worktree and protected accounts and run real Git status
+PASS: 100 repository ALCs are collected even while callers retain their completed credential request tasks
+PASS: the updated package stages a real file in the existing worktree
+PASS: the restored module reopens the user's actual worktree
+PASS: Git command cancellation waits for the real child process to exit before returning
+PASS: Git reopens queued/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/False in two new processes without replay or changing its original receipt
+PASS: Git reopens running/True in two new processes without replay or changing its original receipt
+PASS: Git reopens running/unknown in two new processes without replay or changing its original receipt
+PASS: Git history removal binds owner, record, data category and ledger and refuses staged revocation
+PASS: Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS: Git history receipt survives module release
+PASS: Git rejects retired build keys before preflight without dispatching again
+
+1120-git-win.log 2027-01-02T07:09:58.752373+08:00
+PASS GIT WORKSPACE 24: HTTP loss of list permission after root identity prevents native directory enumeration
+PASS GIT WORKSPACE 26: HTTP marker check at depth limit
+PASS GIT WORKSPACE 30: HTTP discovery returns an incomplete page
+PASS GIT WORKSPACE 39: HTTP rejects directory replacement before initialization
+PASS GIT WORKSPACE 42: HTTP competing initialization has one winner and returns an unborn branch on reinspection
+PASS GIT WORKSPACE 45: HTTP rejects old registration identifiers and routes
+PASS GIT WORKSPACE 71: HTTP rejects hard-linked Git text without changing either name
+PASS GIT WORKSPACE 77: HTTP commits only the literal selected file
+PASS GIT WORKSPACE 86: HTTP write revoked before native lock prevents tag creation
+PASS GIT WORKSPACE 87: HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent
+PASS GIT WORKSPACE 88: HTTP write revoked after native tag creation suppresses response without replay
+Git workspace integration checks passed: 192.
+
+1120-git-linux.log 2027-01-02T07:07:56.305277+08:00
+PASS GIT WORKSPACE 24: HTTP loss of list permission after root identity prevents native directory enumeration
+PASS GIT WORKSPACE 26: HTTP marker check at depth limit
+PASS GIT WORKSPACE 30: HTTP discovery returns an incomplete page
+PASS GIT WORKSPACE 39: HTTP rejects directory replacement before initialization
+PASS GIT WORKSPACE 42: HTTP competing initialization has one winner and returns an unborn branch on reinspection
+PASS GIT WORKSPACE 45: HTTP rejects old registration identifiers and routes
+PASS GIT WORKSPACE 71: HTTP rejects hard-linked Git text without changing either name
+PASS GIT WORKSPACE 77: HTTP commits only the literal selected file
+PASS GIT WORKSPACE 86: HTTP write revoked before native lock prevents tag creation
+PASS GIT WORKSPACE 87: HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent
+PASS GIT WORKSPACE 88: HTTP write revoked after native tag creation suppresses response without replay
+Git workspace integration checks passed: 192.
+
+1120-helper.log 2027-01-02T07:08:31.051674+08:00
+PASS WINDOWS GIT 1: Windows parses every argument exactly, including empty values and trailing backslashes
+PASS WINDOWS GIT 2: Native CreateProcessAsUser Git launcher succeeds
+PASS WINDOWS GIT 3: Native Git initializes a repository
+PASS WINDOWS GIT 4: Test repository has an isolated commit identity
+PASS WINDOWS GIT 5: Test repository disables credential helpers without touching a real credential store
+PASS WINDOWS GIT 6: Native launcher preserves Unicode paths and quoted commit messages
+PASS WINDOWS GIT 7: Git stored the exact commit message
+PASS WINDOWS GIT 8: Nonzero exit and stderr are returned
+PASS WINDOWS GIT 9: Fixture supplies a conflicting host credential helper
+PASS WINDOWS GIT 10: Native Git sends exact UTF-8 askpass credentials to a local HTTP challenge
+PASS WINDOWS GIT 11: Child process has the supplied user's SID
+PASS WINDOWS GIT 12: Closed Git operation runs through user environment and impersonated setup
+PASS WINDOWS GIT 13: Closed runner rejects dangerous transport arguments before creating a child
+PASS WINDOWS GIT 14: Cancellation promptly terminates the job and drains both pipes
+PASS WINDOWS GIT 15: Cancellation terminates descendants too
+PASS WINDOWS GIT 16: Output overflow kills the child without unbounded buffering
+PASS WINDOWS GIT 17: Pre-cancelled operation does not start a process
+
+1120-win-observations.log 2027-01-02T07:09:30.288527+08:00
+PASS: Git System host requires a routed guard, stops Helper commands and file operations on revocation and releases denied leases.
+PASS: Git reference scope, live login, entity change, revocation, idle/absolute expiry and eviction.
+Observation authorization and revocation checks passed.
+
+1120-linux-observations.log 2027-01-02T07:09:35.388087+08:00
+PASS: Git System host requires a routed guard, stops Helper commands and file operations on revocation and releases denied leases.
+PASS: Git reference scope, live login, entity change, revocation, idle/absolute expiry and eviction.
+Observation authorization and revocation checks passed.
+
+1120-win-git-conflicts.log 2027-01-02T07:10:38.400203+08:00
+Git multi-host account persistence and credential isolation checks passed.
+Git worktree identity checks passed.
+PASS GIT 9: Stale resolution leaves worktree intact
+PASS GIT 10: Edited result saved and staged
+PASS GIT 16: Repository ownership enforced
+PASS GIT 17: Rebase state detected
+PASS GIT 38: Squash conflicts do not invent a continue operation
+PASS GIT 43: Revert abort supported
+Git conflict checks passed: 89
+Git push preview checks passed: 15
+
+1120-linux-git-conflicts.log 2027-01-02T07:10:41.442846+08:00
+Git multi-host account persistence and credential isolation checks passed.
+Git worktree identity checks passed.
+PASS GIT 9: Stale resolution leaves worktree intact
+PASS GIT 10: Edited result saved and staged
+PASS GIT 16: Repository ownership enforced
+PASS GIT 17: Rebase state detected
+PASS GIT 38: Squash conflicts do not invent a continue operation
+PASS GIT 43: Revert abort supported
+Git conflict checks passed: 89
+Git push preview checks passed: 15

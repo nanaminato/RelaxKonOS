@@ -1,6 +1,7 @@
 using System.Net;
 using System.Reflection;
 using RelaxKonOS.Protocol.Files;
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Server.Files;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -67,6 +68,12 @@ internal static class WorktreeHttpChecks
             return status == 200 ? (await response.Content.ReadFromJsonAsync<GitDiscoveryPage>(json))! : null!;
         }
         await DiscoverAsync(new([root], 4), 400);
+        var dispatch = (GitDispatchProbe)host;
+        dispatch.BeforeSearch = () => identity.RemoveClaim(identity.FindFirst("list")!);
+        try { await DiscoverAsync(new([root], 0), 403); }
+        finally { identity.AddClaim(list); }
+        check(dispatch.BeforeSearch == null && dispatch.CompletedSearches == 0,
+            "HTTP loss of list permission after root identity prevents native directory enumeration");
         var exact = await DiscoverAsync(new([root], 0));
         check(exact.Observation.Items.Count == 1 && exact.NextCursor == null, "HTTP marker check at depth limit");
         var searchTree = Directory.CreateTempSubdirectory("git-search-");
@@ -410,6 +417,13 @@ internal static class WorktreeHttpChecks
             "HTTP write revoked before native lock prevents tag creation");
         probe.BeforeTag = null;
         identity.AddClaim(write);
+        dispatch.AfterLock = () => identity.RemoveClaim(write);
+        dispatch.AfterCheck = () => identity.AddClaim(write);
+        using var lostUnderLock = await TagAsync();
+        check(dispatch.Triggered && lostUnderLock.StatusCode == HttpStatusCode.Forbidden &&
+            identity.HasClaim("write", "true") && !File.Exists(tagPath) && lostUnderLock.Headers.CacheControl?.NoStore == true,
+            "HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent");
+        priorCalls++;
         probe.AfterOperation = () => identity.RemoveClaim(write);
         using var tagCreated = await client.PostAsJsonAsync(tags + "?expectedRevision=" + tagReview.WorkspaceRevision,
             new GitTagCreateRequest("test-review"), json);
@@ -446,6 +460,54 @@ internal static class WorktreeHttpChecks
         using var removedRemote = await client.DeleteAsync(byName + Version(latestConfig));
         check(removedRemote.IsSuccessStatusCode && (await client.GetFromJsonAsync<GitRemoteSnapshot>(remotes, json))!
             .Items.All(item => item.Name != "review"), "HTTP reviewed remote removal succeeds");
+    }
+}
+
+internal class GitDispatchProbe : DispatchProxy
+{
+    internal IGitRepositoryHost Host { get; set; } = null!;
+    internal Action? AfterLock { get; set; }
+    internal Action? AfterCheck { get; set; }
+    internal bool Triggered { get; private set; }
+    internal Action? BeforeSearch { get; set; }
+    internal int CompletedSearches { get; private set; }
+    private bool _leased;
+
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        if (targetMethod!.Name == nameof(IGitRepositoryHost.SearchDirectoryAsync))
+        {
+            BeforeSearch?.Invoke();
+            BeforeSearch = null;
+            return SearchAsync((Task<GitDirectoryPage>)targetMethod.Invoke(Host, args)!);
+        }
+        if (targetMethod.Name == nameof(IGitRepositoryHost.RequireCurrentAsync) && _leased && AfterLock != null)
+            return CheckAsync((CancellationToken)args![0]!);
+        var result = targetMethod.Invoke(Host, args);
+        return result is Task<IDisposable?> lease && AfterLock != null ? TrackAsync(lease) : result;
+    }
+
+    private async Task<GitDirectoryPage> SearchAsync(Task<GitDirectoryPage> pending)
+    {
+        var page = await pending;
+        CompletedSearches++;
+        return page;
+    }
+
+    private async Task<IDisposable?> TrackAsync(Task<IDisposable?> pending)
+    {
+        var lease = await pending;
+        _leased = lease != null;
+        return lease;
+    }
+
+    private async Task CheckAsync(CancellationToken ct)
+    {
+        Triggered = true;
+        AfterLock!();
+        AfterLock = null;
+        try { await Host.RequireCurrentAsync(ct); }
+        finally { AfterCheck!(); }
     }
 }
 

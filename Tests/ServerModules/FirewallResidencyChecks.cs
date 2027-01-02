@@ -163,7 +163,7 @@ internal static class FirewallResidencyChecks
             {
                 PrivilegedOperationKind.FirewallObserveWindowsRules => JsonSerializer.SerializeToUtf8Bytes(
                     new WindowsFirewallSnapshot([new("domain", 1, 4, 2, 1, 1, []), new("private", 1, 4, 2, 1, 1, []),
-                        new("public", 1, 4, 2, 1, 1, [])], [], WindowsFilterSources.All)),
+                        new("public", 1, 4, 2, 1, 1, [])], [], WindowsFilterSources.All, WindowsFilterSources.None)),
                 PrivilegedOperationKind.FirewallUfwStatus => Encoding.UTF8.GetBytes(request.FirewallNumberedStatus == true
                     ? "Status: active\n" : "Status: active\nDefault: deny (incoming), allow (outgoing)\n"),
                 _ => throw new InvalidOperationException("Unexpected firewall operation")

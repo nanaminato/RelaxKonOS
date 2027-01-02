@@ -116,7 +116,7 @@ internal sealed partial class WindowsFirewallGuard
         var references = Entries(Installer, p.Port, false);
         var store = Entries(Store, p.Name, true);
         WindowsFirewallSnapshot state = WindowsFirewallObservation.Read();
-        Require(state.ReadFilters == WindowsFilterSources.All && state.Profiles is { Length: 3 } &&
+        Require(state.DeniedFilters == WindowsFilterSources.None && state.ReadFilters == WindowsFilterSources.All && state.Profiles is { Length: 3 } &&
             state.Rules.All(r => !r.DuplicateId && r.Application != null && r.Service != null && r.Ports != null &&
                 r.Addresses != null && r.Interfaces != null && r.InterfaceType != null));
         var target = state.Rules.SingleOrDefault(r => string.Equals(r.Id, p.Name, StringComparison.OrdinalIgnoreCase));

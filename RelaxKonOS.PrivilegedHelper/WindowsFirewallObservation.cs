@@ -31,27 +31,27 @@ internal static class WindowsFirewallObservation
             // InstanceID includes a provider prefix. Name identifies the Windows network profile.
             Text(r, "Name") is { Length: > 0 } name && !string.IsNullOrWhiteSpace(name) ? name : throw new InvalidDataException(),
             r["Enabled"] as ushort?, r["DefaultInboundAction"] as ushort?, r["DefaultOutboundAction"] as ushort?,
-            r["AllowLocalFirewallRules"] as ushort?, r["AllowInboundRules"] as ushort?, Values(r, "DisabledInterfaceAliases")));
-        WindowsFilterSources available = WindowsFilterSources.None;
-        var apps = Filters(scope, ref available, WindowsFilterSources.Application, "MSFT_NetApplicationFilter", r =>
+            r["AllowLocalFirewallRules"] as ushort?, r["AllowInboundRules"] as ushort?, Values(r, "DisabledInterfaceAliases")), out _);
+        WindowsFilterSources available = WindowsFilterSources.None, denied = WindowsFilterSources.None;
+        var apps = Filters(scope, ref available, ref denied, WindowsFilterSources.Application, "MSFT_NetApplicationFilter", r =>
             new WindowsApplicationFilter(Text(r, "AppPath"), Text(r, "Package"), r["IsNegated"] as bool?));
-        var services = Filters(scope, ref available, WindowsFilterSources.Service, "MSFT_NetServiceFilter", r =>
+        var services = Filters(scope, ref available, ref denied, WindowsFilterSources.Service, "MSFT_NetServiceFilter", r =>
             new WindowsServiceFilter(Text(r, "ServiceName"), r["IsNegated"] as bool?));
-        var ports = Filters(scope, ref available, WindowsFilterSources.Port, "MSFT_NetProtocolPortFilter", r => new WindowsPortFilter(Text(r, "Protocol"),
+        var ports = Filters(scope, ref available, ref denied, WindowsFilterSources.Port, "MSFT_NetProtocolPortFilter", r => new WindowsPortFilter(Text(r, "Protocol"),
             Scope(r, "LocalPort"), Scope(r, "RemotePort"), Values(r, "IcmpType"),
             r["DynamicTransport"] as uint?, r["IsNegated"] as bool?));
-        var addresses = Filters(scope, ref available, WindowsFilterSources.Address, "MSFT_NetAddressFilter", r =>
+        var addresses = Filters(scope, ref available, ref denied, WindowsFilterSources.Address, "MSFT_NetAddressFilter", r =>
             new WindowsAddressFilter(Scope(r, "LocalAddress"), Scope(r, "RemoteAddress"), r["IsNegated"] as bool?));
-        var interfaces = Filters(scope, ref available, WindowsFilterSources.Interface, "MSFT_NetInterfaceFilter", r =>
+        var interfaces = Filters(scope, ref available, ref denied, WindowsFilterSources.Interface, "MSFT_NetInterfaceFilter", r =>
             new WindowsInterfaceFilter(Scope(r, "InterfaceAlias"), r["IsNegated"] as bool?));
-        var types = Filters(scope, ref available, WindowsFilterSources.InterfaceType, "MSFT_NetInterfaceTypeFilter", r =>
+        var types = Filters(scope, ref available, ref denied, WindowsFilterSources.InterfaceType, "MSFT_NetInterfaceTypeFilter", r =>
             new WindowsInterfaceTypeFilter(r["InterfaceType"] as uint?, r["IsNegated"] as bool?));
 
         return new(profiles?.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray(),
             Join(rules, id => new(apps.GetValueOrDefault(id), services.GetValueOrDefault(id),
                 ports.GetValueOrDefault(id), unresolvedAddresses.Contains(id) ? null : addresses.GetValueOrDefault(id),
                 interfaces.GetValueOrDefault(id),
-                types.GetValueOrDefault(id))).Select(WindowsFirewallLocalRule.Resolve).ToArray(), available);
+                types.GetValueOrDefault(id))).Select(WindowsFirewallLocalRule.Resolve).ToArray(), available, denied);
     }
 
     internal sealed record RuleFilters(WindowsApplicationFilter? Application, WindowsServiceFilter? Service,
@@ -77,9 +77,10 @@ internal static class WindowsFirewallObservation
     }
 
     private static Dictionary<string, T> Filters<T>(ManagementScope scope, ref WindowsFilterSources available,
-        WindowsFilterSources source, string table, Func<ManagementObject, T> project) where T : class
+        ref WindowsFilterSources denied, WindowsFilterSources source, string table, Func<ManagementObject, T> project) where T : class
     {
-        var rows = Optional(scope, table, row => (Id: Id(row), Value: project(row)));
+        var rows = Optional(scope, table, row => (Id: Id(row), Value: project(row)), out var accessDenied);
+        if (accessDenied) denied |= source;
         if (rows == null) return new(StringComparer.OrdinalIgnoreCase);
         available |= source;
         return rows
@@ -87,11 +88,18 @@ internal static class WindowsFirewallObservation
             .ToDictionary(g => g.Key, g => g.Single().Value, StringComparer.OrdinalIgnoreCase);
     }
 
-    private static T[]? Optional<T>(ManagementScope scope, string table, Func<ManagementObject, T> project)
+    private static T[]? Optional<T>(ManagementScope scope, string table, Func<ManagementObject, T> project,
+        out bool accessDenied)
     {
+        accessDenied = false;
         try { return Query(scope, table, project); }
         catch (Exception error) when (error is ManagementException or UnauthorizedAccessException or COMException
-            or InvalidDataException or TimeoutException) { return null; }
+            or InvalidDataException or TimeoutException)
+        {
+            accessDenied = error is UnauthorizedAccessException or ManagementException { ErrorCode: ManagementStatus.AccessDenied }
+                or COMException { HResult: unchecked((int)0x80070005) or unchecked((int)0x80041003) };
+            return null;
+        }
     }
 
     private static T[] Query<T>(ManagementScope scope, string table, Func<ManagementObject, T> project)

@@ -24,6 +24,11 @@ internal static class GitRepositoryAssemblyChecks
     {
         check(typeof(RelaxKonOS.Server.Startup.ServerModules).Assembly.GetType("RelaxKonOS.ServerModule.Git.LocalGitRepositoryService") is null,
             "repository editing implementation is absent from the Server assembly");
+        var execution = typeof(GitExecutionModule);
+        CollectibleGitExecution.VerifyStagedExecution(execution.Assembly.Location);
+        check(execution.GetConstructors() is [var entry] && entry.GetParameters().Select(p => p.ParameterType)
+            .SequenceEqual([typeof(GitExecutionContext), typeof(Lazy<IGitRepositoryHost>)]),
+            "Git staging requires the repository host as a separate dispatch authority");
         var root = Path.Combine(AppContext.BaseDirectory, "test-data", "repository-code-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
