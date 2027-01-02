@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.ServerCenter;
+using RelaxKonOS.Protocol.Browser;
 using System.Security.Claims;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -124,6 +125,55 @@ internal static class CertificateUninstallChecks
                 var revoked = Issue(Select())!;
                 True(issuer.Revoke(scope, user, revoked.AuthorizationId) && !issuer.Revoke(scope, user, revoked.AuthorizationId),
                     "Could not revoke a pending certificate approval exactly once.");
+                var capability = new ClaimsPrincipal(new ClaimsIdentity(user.Claims.Append(
+                    new Claim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)), "test"));
+                var anonymous = new ClaimsPrincipal(new ClaimsIdentity(user.Claims));
+                True(issuer.AuthorizeCertificate(capability, Select(), paths, () => true, default) == null &&
+                    issuer.AuthorizeCertificate(anonymous, Select(), paths, () => true, default) == null,
+                    "Reducing claims promoted a capability or an anonymous identity to a controller.");
+
+                // A later resource check invalidates the session of a previously
+                // checked browser grant without changing the persisted lease.
+                var lateScope = scope with { SessionId = Guid.NewGuid() };
+                services.GetRequiredService<ISessionRepository>().Add(new()
+                {
+                    Id = lateScope.SessionId, UserId = scope.UserId, DeviceId = scope.DeviceId,
+                    WorkspaceId = scope.WorkspaceId, Status = SessionStatus.Active, AuthenticatedAt = now
+                });
+                var late = new ClaimsPrincipal(new ClaimsIdentity(user.Claims.Select(c => c.Type == "sid"
+                    ? new Claim("sid", lateScope.SessionId.ToString()) : c), "test"));
+                IBrowserRepository browser = new SqliteBrowserRepository(db);
+                browser.UpsertBookmark(static () => { }, scope.UserId, "uninstall", "https://handoff.invalid/");
+                var request = new BookmarkRemovalRequest(BookmarkRemoval.Review(lateScope,
+                    browser.InspectBookmarks(scope.UserId), uninstall: true), BookmarkRemovalReview.Target);
+                var bookmark = issuer.Authorize(lateScope, late, request, default)!;
+                var checks = 0;
+                var lateLeaf = issuer.AuthorizeCertificate(late, Select(), paths, () =>
+                {
+                    if (++checks == 3) validity.ExpireSession(late);
+                    return true;
+                }, default)!;
+                var pendingBookmark = new OfflineBusinessRemoval(directory, bookmark.AuthorizationId, false, paths);
+                var pendingLeaf = new OfflineBusinessRemoval(directory, lateLeaf.AuthorizationId, false, paths);
+                True(pendingBookmark.Inspect(false) != null && pendingLeaf.Inspect(false) != null, "Missing preflight.");
+                await issuer.StoppedAsync(default);
+                True(checks == 3 && !validity.HasWorkspaceAccess(late, true) && pendingBookmark.Inspect(true) == null &&
+                    pendingLeaf.Inspect(true) == null && browser.InspectBookmarks(scope.UserId).Count == 1,
+                    "Logout during certificate verification sealed a browser or certificate grant.");
+
+                issuer = Service();
+                var validReview = new BookmarkRemovalRequest(BookmarkRemoval.Review(scope,
+                    browser.InspectBookmarks(scope.UserId), uninstall: true), BookmarkRemovalReview.Target);
+                var independent = issuer.Authorize(scope, user, validReview, default)!;
+                var elevationChecks = 0;
+                var expired = issuer.AuthorizeCertificate(user, Select(), paths, () => ++elevationChecks < 3, default)!;
+                await issuer.StoppedAsync(default);
+                True(elevationChecks == 3 && new OfflineBusinessRemoval(directory, expired.AuthorizationId, false, paths)
+                    .Inspect(true) == null, "Certificate elevation lost after resource validation was sealed.");
+                True(new OfflineBusinessRemoval(directory, independent.AuthorizationId, false, paths).Inspect(true) != null,
+                    "Independent browser grant was suppressed by expired certificate elevation.");
+                Console.WriteLine($"PASS P5 capability and anonymous denial, browser plus certificate late logout, isolated elevation loss, custom root {custom}.");
+                issuer = Service();
                 var otherId = Guid.NewGuid();
                 await store.SaveAsync(CertificateChecks.CreateMaterial(otherId, $"other-{otherId:N}.test"), default);
                 var otherFolder = Path.Combine(storage, otherId.ToString("D"));

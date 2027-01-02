@@ -401,7 +401,10 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
         InboundRecordTransition.Pending? inbound = null, NginxRetainedSelection? nginx = null, DeploymentUninstallSelection? deployment = null,
         GitBuildUninstallSelection? git = null)
     {
-        if (BusinessRemovalScope.From(user) != scope || !long.TryParse(user.FindFirstValue("security_version"), out var version) ||
+        // Validate before reducing the claims. A capability or anonymous identity
+        // must not acquire an authenticated user identity through the snapshot.
+        if (BusinessRemovalScope.From(user) != scope || !validity.HasWorkspaceAccess(user, true) ||
+            !long.TryParse(user.FindFirstValue("security_version"), out var version) ||
             !long.TryParse(user.FindFirstValue("exp"), out var exp) || exp is <= 0 or > 253402300799) return null;
         var principal = new ClaimsPrincipal(new ClaimsIdentity(user.Claims.Where(c => c.Type is "sub" or ClaimTypes.NameIdentifier
             or "sid" or "workspace_id" or "device_id" or "amr" or "security_version"), "business-uninstall"));
@@ -494,8 +497,10 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
             }
             using var db = factory.CreateDbContext();
             using var tx = db.Database.BeginTransaction();
-            foreach (var (principal, id, probe, validateCertificate, certificatePaths, inbound) in entries)
+            var candidates = new List<(Pending Entry, Grant Grant)>();
+            foreach (var entry in entries)
             {
+                var (principal, id, probe, validateCertificate, certificatePaths, inbound) = entry;
                 ct.ThrowIfCancellationRequested();
                 try
                 {
@@ -510,13 +515,41 @@ internal sealed class BusinessUninstall(IDbContextFactory<RelaxKonOsDbContext> f
                         bindDeployment: roots => deploymentRoots = roots)) continue;
                     if (grant.Deployment is { } deployment && (deploymentRoots == null ||
                         !deployment.VerifyEngine(deploymentRoots, ct))) continue;
+                    candidates.Add((entry, grant));
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
                 {
                     logger.LogWarning("Skipped an unreadable uninstall approval.");
                     continue;
                 }
-                db.Database.ExecuteSqlInterpolated($"UPDATE main.business_uninstall_grants SET state=1 WHERE id={id} AND state=0");
+            }
+
+            // Engine reads and publication checks above may outlive a login or
+            // elevation. SQLite protects the ledger, not the in-memory sessions.
+            // Revalidate every candidate after the last slow resource check.
+            // Finish all external callbacks before the final login checks, even
+            // when a certificate follows another resource from the same session.
+            var verified = new List<(Pending Entry, Grant Grant)>();
+            foreach (var (entry, grant) in candidates)
+            {
+                ct.ThrowIfCancellationRequested();
+                try
+                {
+                    if (grant.Certificate != null && entry.ValidateCertificate?.Invoke() != true) continue;
+                    if (grant.Current(db)) verified.Add((entry, grant));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+                {
+                    logger.LogWarning("Skipped an unreadable uninstall approval during final verification.");
+                }
+            }
+            foreach (var (entry, grant) in verified)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (!validity.HasWorkspaceAccess(entry.Principal, true) || grant.ExpiresAt <= DateTimeOffset.UtcNow) continue;
+                var id = entry.Id;
+                if (db.Database.ExecuteSqlInterpolated($"UPDATE main.business_uninstall_grants SET state=1 WHERE id={id} AND state=0") != 1)
+                    throw new InvalidDataException("Uninstall approval changed during handoff.");
             }
             ct.ThrowIfCancellationRequested();
             tx.Commit();
