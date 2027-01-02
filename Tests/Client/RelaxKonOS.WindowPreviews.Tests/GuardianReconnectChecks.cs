@@ -60,7 +60,7 @@ internal static class GuardianReconnectChecks
         await ExpectAsync("snapshot-2");
         if (probe.Connection == first || probe.Subscriptions != 2) throw new InvalidOperationException("Unexpected resubscription.");
         var hub = app.Services.GetRequiredService<IHubContext<LogHub, IGuardianLogsHubClient>>();
-        await hub.Clients.Client(probe.Connection!).OnLogSnapshot(Snapshot("push"));
+        await hub.Clients.Client(probe.Connection!).OnLogSnapshot("worker", Snapshot("push"));
         await ExpectAsync("push");
         Console.WriteLine("PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.");
 
@@ -85,7 +85,7 @@ internal static class GuardianReconnectChecks
         {
             if (!await racing.MoveNextAsync() || racing.Current.Single().Message != "new push")
                 throw new InvalidOperationException("Late Guardian subscription reply replaced a newer push.");
-            Console.WriteLine("PASS Guardian subscription reply did not replace a push received during subscription.");
+            Console.WriteLine("PASS Guardian ignored unrelated workload snapshots and denial, late reply did not replace a push.");
         }
 
         var pendingToken = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -116,7 +116,7 @@ internal static class GuardianReconnectChecks
         Console.WriteLine("PASS Guardian switch during token acquisition stopped the old stream before token completion.");
 
         session.PendingToken = null;
-        foreach (var (denial, automatic) in new[] { (401, false), (403, false), (401, true), (403, true) })
+        foreach (var (denial, automatic) in new[] { (0, false), (401, false), (403, false), (401, true), (403, true) })
         {
             probe.NegotiationError = 0;
             await using var model = new GuardianLogWindowViewModel(Open(),
@@ -129,7 +129,12 @@ internal static class GuardianReconnectChecks
             var reading = model.StartAsync();
             await ready.Task.WaitAsync(timeout.Token);
             model.TogglePause();
-            if (automatic)
+            if (denial == 0)
+            {
+                await hub.Clients.Client(probe.Connection!).OnLogAccessEnded("history");
+                await reading.WaitAsync(timeout.Token);
+            }
+            else if (automatic)
             {
                 probe.NegotiationError = denial;
                 probe.Drop!();
@@ -150,7 +155,8 @@ internal static class GuardianReconnectChecks
             model.Filter("");
             if (model.Lines.Count != 0 || model.Paused || model.CanTogglePause || model.StatusText != "guardian.logs.denied")
                 throw new InvalidOperationException($"Guardian HTTP {denial} left previously authorized logs in the window.");
-            Console.WriteLine($"PASS Guardian cleared paused logs on HTTP {denial} negotiation denial, automatic={automatic}.");
+            if (denial == 0) Console.WriteLine("PASS Guardian revoked open SignalR connection cleared paused logs.");
+            else Console.WriteLine($"PASS Guardian cleared paused logs on HTTP {denial} negotiation denial, automatic={automatic}.");
         }
     }
 
@@ -189,13 +195,16 @@ internal static class GuardianReconnectChecks
             var number = Interlocked.Increment(ref probe.Subscriptions);
             if (number > 5 && workloadId == "history")
             {
+                probe.Connection = Context.ConnectionId;
                 probe.Close = Context.Abort;
                 probe.Drop = Context.GetHttpContext()!.Abort;
                 return Snapshot("private history");
             }
             if (number == 5 && workloadId == "race")
             {
-                await Clients.Caller.OnLogSnapshot(Snapshot("new push"));
+                await Clients.Caller.OnLogSnapshot(workloadId, Snapshot("new push"));
+                await Clients.Caller.OnLogSnapshot("unrelated", Snapshot("wrong target"));
+                await Clients.Caller.OnLogAccessEnded("unrelated");
                 return Snapshot("old reply");
             }
             if (workloadId != (number == 4 ? "new-worker" : "worker")) throw new HubException("Wrong workload.");

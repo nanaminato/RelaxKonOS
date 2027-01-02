@@ -7,7 +7,7 @@ internal static class ObservabilityServiceRegistration
 {
     internal static void AddStandbyEventStore(this IServiceCollection services) =>
         services.AddSingleton(sp => new EventAlertStore(sp.GetRequiredService<IHostEnvironment>(),
-            sp.GetRequiredService<EventAlertsOptions>(), sp.GetRequiredService<IObservabilitySanitizer>(), standby: true));
+            sp.GetRequiredService<EventAlertsOptions>(), sp.GetRequiredService<IObservabilitySanitizer>(), standby: true, watch: sp.GetService<WatchLease>()));
 
     public static RelaxKonOS.Server.EventAlerts.EventAlertsOptions AddServerObservability(this IHostApplicationBuilder builder, bool isDevelopment, bool includeEventAlerts = true)
     {

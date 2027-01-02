@@ -472,18 +472,14 @@ public static class GuardianReadChecks
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = contentRoot });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(options =>
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        var login = new GuardianAccessChecks(builder);
         builder.Services.AddSingleton(service);
-        builder.Services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IRunAsAuthorizationService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<INativeServiceAdapter>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IGuardianAgentInstaller>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<RelaxKonOS.Server.Privileged.IHostElevationSessionStore>(_ => throw new NotSupportedException());
         await using var app = builder.Build();
-        app.UseAuthentication();
-        app.UseAuthorization();
+        login.Use(app);
         app.MapProcessGuardianEndpoints();
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();

@@ -88,7 +88,7 @@ internal sealed class ScriptClaimJournal(GuardianAgentOptions options)
         {
             var host = new QueueTransfer(command, _queue, previous, _executor);
             var descriptor = new ContinuousTaskDescriptor(_queue, ContinuousTaskDomain.GuardianScript, previous,
-                Environment.UserName, "authenticated script submission", DateTimeOffset.UtcNow, null, null, null,
+                WorkloadJournal.ExecutorIdentity(), "authenticated script submission", DateTimeOffset.UtcNow, null, null, null,
                 false, TaskHandoffDisposition.Continue);
             var receipt = await new ContinuousTaskHandoffCoordinator(host).HandoffAsync(descriptor,
                 new(_queue, previous, _executor, TaskHandoffDisposition.HandedOff), ct);

@@ -1,0 +1,124 @@
+installation-admission-1100 | selected assertions, see report for scope and prior failed attempts.
+Local Windows and offline Linux UID 1656. Tests use controlled domain services and local temporary directories.
+Build Tests/{ManagedRuntimes,TaskOrchestration,Server/RelaxKonOS.Server.Tests,ServerModules} using dotnet build <project> --no-restore -v quiet.
+Run Windows tests with dotnet <project>/bin/Debug/net10.0/<assembly>.dll <args>. Same targets on Linux.
+RelaxKonOS.ManagedRuntimes.Tests runtime-installation-only (Linux requires the native fixture apphost below)
+RelaxKonOS.TaskOrchestration.Tests (no arguments)
+RelaxKonOS.Server.Tests --observations-only
+RelaxKonOS.Server.Tests --postgresql-only
+RelaxKonOS.ServerModules.Tests --database-endpoint-boundary
+Save the following as artifacts/1100.proj. First attempt lacked IntermediateAssembly, corrected before Linux tests.
+<Project Sdk="Microsoft.NET.Sdk">
+<PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+<Target Name="LinuxFixtureHost">
+<CreateAppHost IntermediateAssembly="$(MSBuildProjectDirectory)/../Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll" AppHostSourcePath="$(Packages)/microsoft.netcore.app.host.linux-x64/10.0.16/runtimes/linux-x64/native/apphost" AppHostDestinationPath="$(MSBuildProjectDirectory)/1100-ManagedRuntimes" AppBinaryName="RelaxKonOS.ManagedRuntimes.Tests.dll" />
+</Target>
+</Project>
+dotnet msbuild artifacts/1100.proj -t:LinuxFixtureHost -p:Packages=<local NuGet global packages directory>
+docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -e DOTNET_ROOT=/usr/share/dotnet -v <absolute-net10.0-dir>:/tests:ro -v <absolute-artifacts-dir>/1100-ManagedRuntimes:/apphost:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec <command>
+ManagedRuntimes command: mkdir /tmp/run; cp -R /tests/. /tmp/run/; cp /apphost /tmp/run/runner; chmod 755 /tmp/run/runner; exec /tmp/run/runner runtime-installation-only
+Task and observations command: exec dotnet /tests/<assembly>.dll <args>
+Database suites command: mkdir /tmp/run; cp -R /tests/. /tmp/run/; cd /tmp/run; exec dotnet <assembly>.dll <args> (omit apphost mount and DOTNET_ROOT)
+
+SHA256
+acee83d15403d57be089fa5003e490e7e93938d2d7ea57ac67a30dbfc11a2191  RelaxKonOS.Server/Installations/InstallationOperationStore.cs
+0df691868214da4fa8fcf74010826e43ede043aaa532d662d9b9c80f07b73c40  RelaxKonOS.Server/Installations/InstallationCoordinator.cs
+1f6a328b29f1884192a93b60ead076aedb9c27da2a147ebe74bca5db9db8a185  RelaxKonOS.Server/Files/PinnedJsonLedger.cs
+39e97e1a105557908eac9c367e0869fd107623aa32d61fa3a967a25e1388646f  Tests/ManagedRuntimes/InstallationChecks.cs
+87c5b9f44fa2585fc1be0c63d59a8f8e0efd81d9f90eb340e4722ab9e760f588  Tests/TaskOrchestration/TaskDispatchServiceChecks.cs
+d0cb67007cff213e4f0f7e8621fdf8bb2f94652594f5ba59adaf207a96d0ff42  Tests/Server/RelaxKonOS.Server.Tests/PostgreSqlBackupAutomationChecks.cs
+6fb58cad06782bc92bc83f79a59a2988fb136b3b5955887c0c1bb156ba332998  Tests/ServerModules/DatabaseEndpointBoundaryChecks.cs
+c70509f6594dc3aec8e4d45d7517200517215feb6c775c1066578fad30d3c471  artifacts/1100-ManagedRuntimes
+714d3a8ca5eed29cbf9477a4666555c230985a3f58c498d13da74252e15feeba  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll
+0792c1d4ad3fb21c12cde261acfb0f37f7ad430f6dc4914cbaa6f90447872ae0  Tests/TaskOrchestration/bin/Debug/net10.0/RelaxKonOS.TaskOrchestration.Tests.dll
+3dff75c8e6b3d980823ab15344ef760c37c7e44cae28634e03f466229ced61d4  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll
+07d7f44c8da11fcce93bab303006599e5f1a14365980995b84d23b0f45056de4  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+4783ec7cf3afb404e739f428edcfc0bf75a355ac0099d583f274603aef71b40d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+4453da18a56cce24f3bed07292f7e16ea4816ac160206221098d4af788a5416d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+112a56339c8f4cd936085927cf34b28232e6fd9f915e9f2705dcb864a245bebb  artifacts/1100-build-ManagedRuntimes.log
+09c5fb13f385fd31f1e4fac1c3feadcf7294f4bf4bd5fa6e6ea5ca4054a4dade  artifacts/1100-build-TaskOrchestration.log
+f18a39eaf3eaaf986d491e4255630f2d8772ee119b301aec4bfbd3e0d204ac88  artifacts/1100-build-Server.log
+d3b7d38f3e6e9ec195ee32baad5099c6315f5542f30508459439ae4e405b8d0a  artifacts/1100-build-modules.log
+cf9be904c907b5b00d50830f281b7d252399622e36d1e3b12c1dc24b39954cf8  artifacts/1100-win-ManagedRuntimes.log
+be8692bad0839d25bd6ea1d8bb4c536a03b1c2fac3a469048662948418b764d3  artifacts/1100-win-TaskOrchestration.log
+ce1accd90210726950f12b1d51163abd95bf2cac20fab7cd492f8942d4bf3f3b  artifacts/1100-win-Server.log
+5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e  artifacts/1100-win-postgresql.log
+a9228f8c6878938d744bd9c36803133ab23e24d8bd0124f835cbf0ea144f32f6  artifacts/1100-win-database.log
+021da90f33706db05992de4faea9d98f696889f4eb53b87e51eb478f7c644168  artifacts/1100-linux-ManagedRuntimes.log
+be8692bad0839d25bd6ea1d8bb4c536a03b1c2fac3a469048662948418b764d3  artifacts/1100-linux-TaskOrchestration.log
+f6c05e0a70eef283ddae35451701cf0026d5ba976e9262546903dcb159d6ae04  artifacts/1100-linux-Server.log
+5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e  artifacts/1100-linux-postgresql.log
+36dbe3fe9a2942f2485695400f1dcf7c490c029af6ed19fee9590a6820fa4219  artifacts/1100-linux-database.log
+
+1100-build-ManagedRuntimes.log 2027-01-02T04:39:05.219421+08:00
+    10 个警告
+    0 个错误
+
+已用时间 00:00:08.32
+
+1100-build-TaskOrchestration.log 2027-01-02T04:39:10.842142+08:00
+    5 个警告
+    0 个错误
+
+已用时间 00:00:05.32
+
+1100-build-Server.log 2027-01-02T04:39:16.567367+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:05.48
+
+1100-build-modules.log 2027-01-02T04:39:44.703950+08:00
+    60 个警告
+    0 个错误
+
+已用时间 00:00:06.67
+
+1100-win-ManagedRuntimes.log 2027-01-02T04:39:18.224458+08:00
+PASS installation ledger rejected stale writer, identical replacement and late edit after reservation, retained cancellation and fixed temp file.
+Runtime installation coordinator checks passed: 53
+
+1100-win-TaskOrchestration.log 2027-01-02T04:39:31.134582+08:00
+PASS stripped task ownership blocked ordinary recovery and a late journal edit stopped the next recovery.
+PASS task owner removal, run substitution, request drift, audit actor and missing admission proof rejected.
+Task dispatch worker: 25 checks passed.
+Task cancellation: 28 checks passed.
+Task execution HTTP: 48 checks passed.
+Task recovery: 24 checks passed.
+
+1100-win-Server.log 2027-01-02T04:39:36.929234+08:00
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1100-win-postgresql.log 2027-01-02T04:39:46.688258+08:00
+PASS PostgreSQL automation reservation without durable acceptance remains blocked
+PASS PostgreSQL automation ordinary recovery cannot consume ongoing backup authority
+PostgreSQL automation checks: 32
+
+1100-win-database.log 2027-01-02T04:40:02.728446+08:00
+Database registration, endpoint policies, deactivation and private observation admission checks passed.
+
+1100-linux-ManagedRuntimes.log 2027-01-02T04:39:45.167608+08:00
+PASS installation ledger rejected stale writer, identical replacement and late edit after reservation, retained cancellation and fixed temp file.
+Runtime installation coordinator checks passed: 55
+
+1100-linux-TaskOrchestration.log 2027-01-02T04:39:50.714910+08:00
+PASS stripped task ownership blocked ordinary recovery and a late journal edit stopped the next recovery.
+PASS task owner removal, run substitution, request drift, audit actor and missing admission proof rejected.
+Task dispatch worker: 25 checks passed.
+Task cancellation: 28 checks passed.
+Task execution HTTP: 48 checks passed.
+Task recovery: 24 checks passed.
+
+1100-linux-Server.log 2027-01-02T04:39:55.285066+08:00
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1100-linux-postgresql.log 2027-01-02T04:40:00.760727+08:00
+PASS PostgreSQL automation reservation without durable acceptance remains blocked
+PASS PostgreSQL automation ordinary recovery cannot consume ongoing backup authority
+PostgreSQL automation checks: 32
+
+1100-linux-database.log 2027-01-02T04:40:09.930370+08:00
+Database registration, endpoint policies, deactivation and private observation admission checks passed.

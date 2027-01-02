@@ -18,7 +18,8 @@ public static class InstallationEndpoints
     public static IEndpointRouteBuilder MapInstallationEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(InstallationApiRoutes.Root).WithTags("Installations").RequireHostFeature(ServerHostFeature.AgentInstallation);
-        var changes = group.MapGroup("").RequireAuthorization(RuntimeCatalogEndpoints.ManagePolicy);
+        var changes = group.MapGroup("").RequireAuthorization(RuntimeCatalogEndpoints.ManagePolicy)
+            .AddEndpointFilter(AuthorizeChangeAsync);
         var reads = group.MapGroup("").RequireAuthorization(RuntimeCatalogEndpoints.ReadPolicy);
         changes.MapPost(InstallationApiRoutes.StartPattern, (string service, string kind, JsonElement request,
             HttpContext http, InstallationCoordinator coordinator, IHostElevationSessionStore elevations) =>
@@ -27,20 +28,37 @@ public static class InstallationEndpoints
                 return ProblemMapping.Create(InstallationProblemCodes.InvalidRequest, 400);
             if (!CanInstall(http.User, id)) return ProblemMapping.Create("installation.permission_denied", 403);
             if (!elevations.IsGranted(http.User, Capability(id), Target(id))) return ProblemMapping.Create("elevation-required", 403);
-            var operation = coordinator.Start(id, operationKind, request, Actor(http.User), http.Request.Headers["Idempotency-Key"].ToString());
-            return Results.Accepted(InstallationApiRoutes.Operation(operation.OperationId), operation);
+            var access = ObservationRequestAccess.For(http);
+            void RequireAdmission()
+            {
+                if (!access.CurrentAsync().GetAwaiter().GetResult() || !CanInstall(http.User, id))
+                    throw new InstallationException("installation.permission_denied", 403);
+                if (!elevations.IsGranted(http.User, Capability(id), Target(id)))
+                    throw new InstallationException("elevation-required", 403);
+                http.RequestAborted.ThrowIfCancellationRequested();
+            }
+            try
+            {
+                var operation = coordinator.StartInteractive(RequireAdmission, id, operationKind, request, InstallationActor(http.User, id),
+                    http.Request.Headers["Idempotency-Key"].ToString());
+                return Results.Accepted(InstallationApiRoutes.Operation(operation.OperationId), operation);
+            }
+            catch (InstallationException error) when (error.StatusCode == 403)
+            {
+                return ProblemMapping.Create(error.ProblemCode, error.StatusCode);
+            }
         });
         changes.MapPost(InstallationApiRoutes.FileReferencePattern, (string service, CreateInstallationFileReferenceRequest request,
             HttpContext http, InstallationFileReferenceStore references) =>
         {
-            if (!TryEnum(service, out InstallationServiceId id) || !CanInstall(http.User, id))
+            if (!TryEnum(service, out InstallationServiceId id) || !ArchiveService(id) || !CanInstall(http.User, id))
                 return ProblemMapping.Create("installation.permission_denied", 403);
-            return Results.Ok(references.Create(id, Actor(http.User), request.Path));
+            return Results.Ok(references.Create(id, ObservationRequestAccess.For(http).Actor, request.Path));
         });
         changes.MapPost(InstallationApiRoutes.PackagePattern, async (string service, HttpContext http,
             InstallationFileReferenceStore references) =>
         {
-            if (!TryEnum(service, out InstallationServiceId id) || !CanInstall(http.User, id))
+            if (!TryEnum(service, out InstallationServiceId id) || !ArchiveService(id) || !CanInstall(http.User, id))
                 return ProblemMapping.Create("installation.permission_denied", 403);
             if (!http.Request.HasFormContentType)
                 return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400);
@@ -50,22 +68,42 @@ public static class InstallationEndpoints
             if (http.Request.ContentLength > maximumRequestBytes || !MediaTypeHeaderValue.TryParse(http.Request.ContentType, out var mediaType))
                 return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400);
             var boundary = HeaderUtilities.RemoveQuotes(mediaType.Boundary).Value;
-            if (string.IsNullOrEmpty(boundary) || boundary.Length > 128)
+            if (!mediaType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(boundary) || boundary.Length > 128)
                 return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400);
             try
             {
                 var reader = new MultipartReader(boundary, http.Request.Body);
                 var section = await reader.ReadNextSectionAsync(http.RequestAborted);
                 if (section is null || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
+                    || !disposition.DispositionType.Equals("form-data", StringComparison.OrdinalIgnoreCase)
                     || HeaderUtilities.RemoveQuotes(disposition.Name).Value != "package")
                     return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400);
                 var fileName = HeaderUtilities.RemoveQuotes(disposition.FileNameStar.HasValue ? disposition.FileNameStar : disposition.FileName).Value;
                 if (string.IsNullOrWhiteSpace(fileName))
                     return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400);
-                return Results.Ok(await references.StageUploadAsync(id, Actor(http.User), fileName, section.Body,
-                    declaredLength: null, cancellationToken: http.RequestAborted));
+                var access = ObservationRequestAccess.For(http);
+                if (!await access.CurrentAsync() || !CanInstall(http.User, id)) return Results.Forbid();
+                var staged = await references.StageUploadAsync(id, access.Actor, fileName, section.Body,
+                    declaredLength: null, cancellationToken: http.RequestAborted);
+                var handedOff = false;
+                try
+                {
+                    if (await reader.ReadNextSectionAsync(http.RequestAborted) != null)
+                        return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400);
+                    var result = Results.Ok(staged);
+                    handedOff = true;
+                    return result;
+                }
+                finally
+                {
+                    if (!handedOff) references.Discard(id, access.Actor, staged.Id);
+                }
             }
-            catch (InvalidDataException) { return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400); }
+            catch (Exception e) when (e is InvalidDataException or IOException && !http.RequestAborted.IsCancellationRequested)
+            {
+                return ProblemMapping.Create(InstallationProblemCodes.FileReferenceUnavailable, 400);
+            }
         });
         reads.MapGet(InstallationApiRoutes.ActivePattern, (string service, HttpContext http,
             InstallationCoordinator coordinator, [Microsoft.AspNetCore.Mvc.FromServices] ObservationScopeFactory scopes) =>
@@ -73,7 +111,7 @@ public static class InstallationEndpoints
             {
                 if (!TryEnum(service, out InstallationServiceId id))
                     return ProblemMapping.Create(InstallationProblemCodes.InvalidRequest, 400);
-                var entry = coordinator.GetActive(id, Actor(actor), control && CanInstall(actor, id));
+                var entry = coordinator.GetActive(id, InstallationActor(actor, id), control && CanInstall(actor, id));
                 return entry is null ? Results.NotFound() : Results.Ok(entry.Operation);
             }));
         reads.MapGet(InstallationApiRoutes.OperationPattern, (Guid operationId, HttpContext http,
@@ -92,6 +130,54 @@ public static class InstallationEndpoints
             return Results.Ok(await coordinator.CancelAsync(operationId, http.RequestAborted));
         });
         return app;
+    }
+
+    private static bool ArchiveService(InstallationServiceId service) =>
+        service is InstallationServiceId.Nginx or InstallationServiceId.Mihomo or InstallationServiceId.Frp;
+
+    private static string InstallationActor(ClaimsPrincipal user, InstallationServiceId service)
+    {
+        if (!ArchiveService(service)) return Actor(user);
+        if (!Guid.TryParse(user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier), out var subject) ||
+            !Guid.TryParse(user.FindFirstValue("workspace_id"), out var workspace))
+            throw new UnauthorizedAccessException();
+        return ObservationRequestAccess.Owner(Environment.MachineName, subject, workspace, user.FindFirstValue("app_id"));
+    }
+
+    private static async ValueTask<object?> AuthorizeChangeAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    {
+        var http = invocation.HttpContext;
+        InstallationFileReferenceDto? staged = null;
+        InstallationServiceId service = default;
+        string? owner = null;
+        try
+        {
+            var result = await ObservationRequestAccess.InstallationFilterAsync(invocation, async context =>
+            {
+                var actor = ObservationRequestAccess.For(http).Actor;
+                var response = await next(context);
+                if (response is IValueHttpResult { Value: InstallationFileReferenceDto reference })
+                {
+                    service = Enum.Parse<InstallationServiceId>((string)http.Request.RouteValues["service"]!, true);
+                    owner = actor;
+                    staged = reference;
+                }
+                return response;
+            });
+            if (staged != null)
+            {
+                if (result is not IValueHttpResult { Value: InstallationFileReferenceDto } || !CanInstall(http.User, service))
+                    return Results.StatusCode(StatusCodes.Status403Forbidden);
+                http.RequestAborted.ThrowIfCancellationRequested();
+                staged = null;
+            }
+            return result;
+        }
+        finally
+        {
+            if (staged != null)
+                http.RequestServices.GetRequiredService<InstallationFileReferenceStore>().Discard(service, owner!, staged.Id);
+        }
     }
 
     private static Task<IResult> ReadReceiptAsync(HttpContext http, ObservationScopeFactory scopes,
@@ -113,7 +199,8 @@ public static class InstallationEndpoints
         (user.IsInRole("controller") || user.HasClaim("role", "controller"))
         && (!user.HasClaim(x => x.Type == "installation:install") || user.HasClaim("installation:install", Target(service)));
     internal static bool CanObserve(ClaimsPrincipal user, InstallationEntry entry, bool control) =>
-        entry.ActorReference == InstallationOperationStore.Reference(Actor(user)) || control && CanInstall(user, entry.Operation.Service);
+        control && CanInstall(user, entry.Operation.Service) ||
+        entry.ActorReference == InstallationOperationStore.Reference(InstallationActor(user, entry.Operation.Service));
     public static string Actor(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub") ?? throw new UnauthorizedAccessException();
     private static bool TryEnum<T>(string value, out T result) where T : struct, Enum => Enum.TryParse(value, true, out result)
         && Enum.IsDefined(result) && !int.TryParse(value, out _);

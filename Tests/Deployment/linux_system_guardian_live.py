@@ -3638,15 +3638,26 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         ("p4_task_claims", "TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT",
          (str(uuid.uuid4()), 0, 'mihomo.draft.offline', str(uuid.uuid4()), 'Pending')),
         ("db_backup_claims", "ScheduleId TEXT,InstanceId TEXT,DueAtUtc INTEGER,OperationId TEXT,State TEXT,ManifestDigest TEXT",
-         (str(uuid.uuid4()), str(uuid.uuid4()), 0, str(uuid.uuid4()), 'Pending', None))
+         (str(uuid.uuid4()).upper(), str(uuid.uuid4()).upper(), 0, str(uuid.uuid4()).upper(), 'Pending', None))
     ):
         created = not db.execute("SELECT 1 FROM sqlite_schema WHERE name=?", (table,)).fetchone()
         if created:
             db.execute(f"CREATE TABLE {table} ({columns})")
         db.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in values)})", values)
+        if table == "db_backup_claims":
+            new_owner = not db.execute("SELECT 1 FROM sqlite_schema WHERE name='db_backup_executors'").fetchone()
+            if new_owner:
+                db.execute("CREATE TABLE db_backup_executors(InstanceId TEXT,OperationId TEXT,ExecutorId TEXT,DueAtUtcTicks INTEGER)")
+            db.execute("INSERT INTO db_backup_executors(InstanceId,OperationId,ExecutorId,DueAtUtcTicks) "
+                       "VALUES (?,?,'postgresql.core',621355968000000001)", (values[1], values[3]))
         db.commit()
         remove('--remove-data', '--keep-guardian', expect=66)
         assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+        if table == "db_backup_claims":
+            assert db.execute("DELETE FROM db_backup_executors WHERE OperationId=?", (values[3],)).rowcount == 1
+            if new_owner:
+                assert not db.execute("SELECT 1 FROM db_backup_executors").fetchone()
+                db.execute("DROP TABLE db_backup_executors")
         assert db.execute(f"DELETE FROM {table} WHERE OperationId=? AND State='Pending'", (values[3],)).rowcount == 1
         if created:
             assert not db.execute(f"SELECT 1 FROM {table}").fetchone()

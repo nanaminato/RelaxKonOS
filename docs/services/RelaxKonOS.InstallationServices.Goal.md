@@ -87,11 +87,23 @@ POST /api/v1.0/installations/{operationId}/cancel   -> 200 InstallationOperation
 GET  /api/v1.0/installations/active?service={id}    -> 200 InstallationOperationDto | 404
 ```
 
-每个安装 POST 均要求 `Idempotency-Key`，并只接受由该服务专属 DTO 表达的、已确认的选项；公共安装路由绝不接受 `command`、`arguments`、package/feature ID、仓库 URL、环境变量、路径或 base64 脚本。服务器文件选择使用独立的 `file-reference` 创建请求：它仅在内存中保存规范化路径、长度、所有者引用和到期时间，返回不透明 ID；安装请求只携带 ID。
+每个安装 POST 均要求 `Idempotency-Key`，并只接受由该服务专属 DTO 表达的、已确认的选项；公共安装路由绝不接受 `command`、`arguments`、package/feature ID、仓库 URL、环境变量、路径或 base64 脚本。服务器文件选择使用独立的 `file-reference` 创建请求：内存中登记文件身份、路径、长度、内容摘要、归属和到期时间，安装请求只携带不透明 ID。
+
+[归档、控制权与提权复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#installation-archives-1101) Nginx、FRP、Mihomo 的引用与安装请求按主机、用户、工作区和应用身份绑定。服务必须匹配，换设备后同范围的授权用户可使用未消费引用。只有匹配的调用能取走一次性引用。服务器文件须为单链接常规文件。服务器文件和上传内容均须非空且最多 128 MiB。消费时重验身份与内容，以只读内存快照交付，单份快照最多占用 128 MiB。服务器原文件始终由用户保留。引用有效期 20 分钟，后台每分钟检查一次。
+
+上传接口仅接受 multipart/form-data 的单个 package 文件。重复文件或附加字段返回 400，并释放已暂存的文件。
+
+[上传句柄回收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#installation-handles-1102) Windows 使用独占且关闭即删除的文件，Linux 使用 O_TMPFILE 匿名文件。存储不支持时拒绝暂存并返回 503。每个服务端进程合计最多 8 份正在写入、等待领取或由安装器持有的上传归档，满额时返回 503。取消、未交付撤权、过期和停机释放未领取的句柄，已领取的由安装作用域释放。进程异常退出依靠操作系统关闭句柄。不会按文件名扫描删除任何历史遗留文件。
+
+交互式操作统一进入 InstallationCoordinator.StartInteractive，领域校验完成后、分配台账记录前再次核对授权。任务编排与定时备份各自保留专属受理流程。
 
 引用在开始读取时一次性消费，重新检查普通文件、非链接和长度，受限暂存的上传文件在消费或过期时删除。路由与调用方在一次 breaking change 中迁移；删除原有 Nginx、FRP、SMB 安装状态路由。
 
 ## 5. 调度、持久化与恢复
+
+[安装任务受理核验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#installation-admission-1100) 每条审计记录必须包含 admissionReference，绑定操作 ID、服务、动作、创建时间、请求主体、幂等引用、请求摘要、资源锁和任务归属。每个操作必须以唯一的创建事件开始，末条审计的状态和阶段须与操作一致。缺少新字段的旧台账拒绝加载并保留原件。升级前应先核实未决事务并保存原始数据，不能通过清空台账重试。
+
+只允许安装程序管理的 data 目录链接。读写核对单链接文件身份和完整内容，提交使用新建的独占临时文件。内容摘要用于检测变化，不提供独立签名或防回退保证。文件复核与最终替换之间仍有竞争窗口。
 
 `InstallationOperationStore` 是宿主全局、secret-free 的唯一安装任务账本。它持久化 service、kind、operation ID、请求者安全引用、idempotency key 的不可逆引用、状态、阶段、可选进度、时间、problem code、取消能力和锁资源；不持久化请求秘密、下载 URL、文件路径、包管理器输出、配置或 stderr。写入采用原子替换，读取失败必须 fail closed 为稳定 problem code，不能重新执行未知任务。
 
@@ -100,8 +112,9 @@ GET  /api/v1.0/installations/active?service={id}    -> 200 InstallationOperation
 启动恢复规则如下：
 
 1. 尚未调用领域适配器的 `Queued` 任务标记 `Interrupted`。
-2. `Running` 任务先由领域恢复器做只读检测；可证明目标已健康则标记 `Succeeded`，可证明未完成则 `Interrupted`，无法判断则 `Failed` 并返回专属恢复问题码。
-3. 不自动重放下载、APT、Windows role 安装、删除或激活操作。用户以新 idempotency key 重新发起，领域适配器自行处理已有的安全暂存物和回滚点。
+2. 编排任务持有的运行中操作先记为中断，等待编排侧重新授权和对账。其余 `Running` 任务先由领域恢复器做只读检测；可证明目标已健康则标记 `Succeeded`，可证明未完成则 `Interrupted`，无法判断则 `Failed` 并返回专属恢复问题码。
+3. 启动恢复前逐条复核台账。某项恢复结果未能提交时，协调器保持未就绪，不派发下一项恢复。
+4. 不自动重放下载、APT、Windows role 安装、删除或激活操作。用户以新 idempotency key 重新发起，领域适配器自行处理已有的安全暂存物和回滚点。
 4. `Cancelled` 只表示取消被领域在安全边界接受；已提交给不可取消的 OS 安装时 `cancellable=false`，取消请求返回稳定的不可取消问题码而非假装成功。
 
 ## 6. 领域适配器与特权边界

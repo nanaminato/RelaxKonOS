@@ -1,6 +1,5 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.EventAlerts;
-using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.ProcessGuardian;
 using RelaxKonOS.Server.UserExecution;
@@ -35,8 +34,9 @@ internal static class GuardianWatchHost
         try { stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException ex) when (ex.HResult == 11) { return 75; }
         using var owner = stream;
-        var reader = new PinnedDirectoryReader([directory]);
-        reader.VerifySharedFile(path, owner.SafeFileHandle, reader.IdentifySharedFile(path));
+        using var lease = new WatchLease(directory, owner);
+        builder.Services.AddSingleton(lease);
+        builder.Services.AddHostedService<WatchLease.Monitor>();
 
         // Heartbeats contain only catalog values. Keep audit credentials out of this host.
         builder.Services.AddSingleton<Observability.IObservabilitySanitizer>(
@@ -49,8 +49,8 @@ internal static class GuardianWatchHost
             AddStandby(builder.Services, client.AgentResourceId, client.ProbeInstalledAgentAsync);
         }
         using var host = builder.Build();
-        await host.RunAsync();
-        return 0;
+        await host.RunAsync(lease.Lost);
+        return lease.Lost.IsCancellationRequested ? 75 : 0;
     }
 
     internal static void AddStandby(IServiceCollection services, Guid id, Func<CancellationToken, Task<bool>> probe) =>
@@ -75,6 +75,7 @@ internal static class GuardianWatchHost
 
         private object? Generation(ModuleManagementStore.OfflineOwnership? ownership)
         {
+            store.VerifyWatchLease();
             if (ownership == null || (config["ModuleManagement:Mode"] ?? "normal") != "normal") return null;
             return OperatingSystem.IsWindows() ? generations.ObserveWindows(environment.ContentRootPath, ownership)
                 : generations.Observe(environment.ContentRootPath);

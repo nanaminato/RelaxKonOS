@@ -1,6 +1,5 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.EventAlerts;
-using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Observability;
 using RelaxKonOS.Server.Privileged;
@@ -36,8 +35,9 @@ internal static class DockerWatchHost
         try { stream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
         catch (IOException ex) when (ex.HResult == 11) { return 75; }
         using var owner = stream;
-        var reader = new PinnedDirectoryReader([directory]);
-        reader.VerifySharedFile(path, owner.SafeFileHandle, reader.IdentifySharedFile(path));
+        using var lease = new WatchLease(directory, owner);
+        builder.Services.AddSingleton(lease);
+        builder.Services.AddHostedService<WatchLease.Monitor>();
 
         builder.AddServerObservability(isDevelopment: false, includeEventAlerts: false);
         builder.Services.AddSingleton(helper);
@@ -49,8 +49,8 @@ internal static class DockerWatchHost
         builder.Services.AddScoped<DockerAvailabilityMonitor>();
         builder.Services.AddHostedService<Standby>();
         using var host = builder.Build();
-        await host.RunAsync();
-        return 0;
+        await host.RunAsync(lease.Lost);
+        return lease.Lost.IsCancellationRequested ? 75 : 0;
     }
 
     internal static void AddWindowsStandby(IServiceCollection services, Guid id)
@@ -78,6 +78,7 @@ internal static class DockerWatchHost
             await _gate.WaitAsync(ct);
             try
             {
+                services.GetService<WatchLease>()?.Verify();
                 var root = environment.ContentRootPath;
                 using var ownership = ModuleManagementStore.AcquireOfflineOwnership(root);
                 if (ownership is null || !ownership.AllowsExecution(config, ServerModules.DockerId) ||
@@ -113,7 +114,7 @@ internal static class DockerWatchHost
                 Task CommitAsync(Func<CancellationToken, Task> commit, CancellationToken ct) =>
                     WithGenerationAsync(generation, commit, ct);
 
-                async Task SampleAsync(object stamp, CancellationToken token)
+                async Task PrepareAsync(object stamp, CancellationToken token)
                 {
                     generation ??= stamp;
                     if (generation != stamp)
@@ -123,22 +124,30 @@ internal static class DockerWatchHost
                     }
                     monitor ??= scope.ServiceProvider.GetRequiredService<DockerAvailabilityMonitor>();
                     if (OperatingSystem.IsWindows())
-                    {
-                        token.ThrowIfCancellationRequested();
                         await monitor.SampleWindowsAsync(instanceId, token, session.Token, CommitAsync);
-                        return;
-                    }
-                    var sample = await monitor.SampleAsync(token);
-                    delay = await monitor.ObserveAsync(instanceId, sample, token);
-                    // Probe reads outlive this short lease. Only launch them from a current sample.
-                    token.ThrowIfCancellationRequested();
-                    monitor.ScheduleLocalProbes(sample, session.Token, CommitAsync);
                 }
 
                 try
                 {
-                    while (await WithOwnershipAsync(SampleAsync, session.Token))
+                    while (await WithOwnershipAsync(PrepareAsync, session.Token))
                     {
+                        if (session.IsCancellationRequested) break;
+                        if (OperatingSystem.IsLinux())
+                        {
+                            // Never pin host.lock or the standby gate across the Helper round trip.
+                            using var budget = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+                            budget.CancelAfter(TimeSpan.FromSeconds(2));
+                            var sample = await monitor!.SampleAsync(budget.Token, CommitAsync);
+                            var accepted = false;
+                            await CommitAsync(async token =>
+                            {
+                                delay = await monitor.ObserveAsync(instanceId, sample, token);
+                                token.ThrowIfCancellationRequested();
+                                monitor.ScheduleLocalProbes(sample, session.Token, CommitAsync);
+                                accepted = true;
+                            }, session.Token);
+                            if (!accepted) break;
+                        }
                         warned = false;
                         if (session.IsCancellationRequested) break;
                         await Task.Delay(delay, session.Token);

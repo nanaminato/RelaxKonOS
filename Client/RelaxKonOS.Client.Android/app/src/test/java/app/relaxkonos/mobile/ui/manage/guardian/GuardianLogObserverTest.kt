@@ -13,7 +13,8 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GuardianLogObserverTest {
-    private class Connection(val snapshot: (List<GuardianLog>) -> Unit, val closed: () -> Unit) : GuardianLogConnection {
+    private class Connection(val push: (String, List<GuardianLog>) -> Unit, val closed: () -> Unit, val denied: (String) -> Unit) : GuardianLogConnection {
+        fun snapshot(logs: List<GuardianLog>) = push(requireNotNull(id), logs)
         var failure: Exception? = null; var pending: CompletableDeferred<Unit>? = null
         var subscribing: CompletableDeferred<Unit>? = null
         var id: String? = null; var stops = 0
@@ -28,9 +29,33 @@ class GuardianLogObserverTest {
         return auth.state.value as SessionState.Active
     }
     private fun observer(scope: TestScope, connections: MutableList<Connection>, configure: (Connection, Int) -> Unit = { _, _ -> }) =
-        GuardianLogObserver(auth, scope, GuardianLogConnectionFactory { _, _, snapshot, closed ->
-            Connection(snapshot, closed).also { configure(it, connections.size); connections.add(it) }
+        GuardianLogObserver(auth, scope, GuardianLogConnectionFactory { _, _, snapshot, closed, denied ->
+            Connection(snapshot, closed, denied).also { configure(it, connections.size); connections.add(it) }
         })
+    @Test fun `live revocation clears matching logs and blocks late output and automatic reconnect`() = runTest {
+        val owner = login(); val connections = mutableListOf<Connection>(); val observer = observer(this, connections)
+        observer.observe(owner, "job"); runCurrent()
+        val client = connections.single()
+        client.denied("other"); client.push("other", listOf(log("wrong workload"))); runCurrent()
+        assertEquals(listOf(log("initial")), observer.state.value.logs)
+        client.denied("job"); client.snapshot(listOf(log("late"))); client.closed()
+        advanceUntilIdle()
+        assertTrue(observer.state.value.denied)
+        assertTrue(observer.state.value.logs.isEmpty())
+        assertEquals(1, connections.single().stops)
+    }
+    @Test fun `revocation during subscribe rejects a late initial snapshot`() = runTest {
+        val owner = login(); val connections = mutableListOf<Connection>()
+        val pending = CompletableDeferred<Unit>()
+        val observer = observer(this, connections) { c, _ -> c.subscribing = pending }
+        observer.observe(owner, "job"); runCurrent()
+        connections.single().denied("job"); runCurrent()
+        assertTrue(observer.state.value.denied)
+        pending.complete(Unit); advanceUntilIdle()
+        assertTrue(observer.state.value.logs.isEmpty())
+        assertTrue(observer.state.value.denied)
+        assertEquals(1, connections.size)
+    }
     @Test fun `snapshots replace output and stopping disconnects without workload mutations`() = runTest {
         val owner = login(); val connections = mutableListOf<Connection>(); val observer = observer(this, connections)
         observer.observe(owner, "job"); runCurrent()
@@ -73,8 +98,12 @@ class GuardianLogObserverTest {
         val observer = observer(this, connections) { connection, index -> if (index == 0) connection.failure = HttpRequestException("negotiate", 401) }
         observer.observe(owner, "job"); runCurrent()
         assertEquals(1, refreshes); assertEquals(2, connections.size); assertEquals(GuardianLogPhase.Live, observer.state.value.phase)
-        connections[0].snapshot(listOf(log("old token"))); connections[0].closed(); runCurrent()
+        connections[0].push("job", listOf(log("old token"))); connections[0].denied("job"); connections[0].closed(); runCurrent()
         assertEquals(listOf(log("initial")), observer.state.value.logs)
+        connections[1].closed(); runCurrent()
+        advanceTimeBy(1000); runCurrent()
+        assertFalse(observer.state.value.denied)
+        assertEquals(3, connections.size)
         observer.stop(); runCurrent()
     }
     @Test fun `closed transport never subscribes after a late connect result`() = runTest {

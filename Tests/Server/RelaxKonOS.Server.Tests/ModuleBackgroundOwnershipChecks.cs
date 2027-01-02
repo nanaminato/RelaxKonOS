@@ -201,7 +201,7 @@ internal static class ModuleBackgroundOwnershipChecks
             Check(executions == 0, "Clean Docker startup opens the original ledger without resolving Compose");
             const string yaml = "services:\n  web:\n    image: nginx:alpine\n";
             var definition = new DockerStackDefinitionDto("owned", yaml);
-            var operation = await coordinator.DeployAsync(new(definition, DockerStackValidation.DraftVersion("owned", yaml, new string('A', 64))), "actor", "once");
+            var operation = await coordinator.DeployAsync(static () => Task.FromResult(true), new(definition, DockerStackValidation.DraftVersion("owned", yaml, new string('A', 64))), "actor", "once");
             await UntilAsync(() => compose.DeployCalls == 1);
             Check(compose.DeployCalls == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.DockerId) == 1, "Docker queued work retains a real lease while its Compose action is in progress");
             using var budget = new CancellationTokenSource(); var stop = coordinator.StopAsync(budget.Token); budget.Cancel();
@@ -230,7 +230,7 @@ internal static class ModuleBackgroundOwnershipChecks
             using var restarted = new DockerStackOperationCoordinator(store, recoveryScopes, options, new TestApplicationLifetime(),
                 new DockerChecks.CaptureOperationalEvents(), NullLogger<DockerStackOperationCoordinator>.Instance, f.Source);
             await restarted.StartAsync(default);
-            var replay = await restarted.DeployAsync(new(definition, DockerStackValidation.DraftVersion("owned", yaml, new string('A', 64))), "actor", "once");
+            var replay = await restarted.DeployAsync(static () => Task.FromResult(true), new(definition, DockerStackValidation.DraftVersion("owned", yaml, new string('A', 64))), "actor", "once");
             Check(replay.OperationId == operation.OperationId && replay.State == DockerStackOperationState.Interrupted
                 && compose.DeployCalls == 1 && observations == 1,
                 "Docker restart observes the original operation and never replays Compose");
@@ -245,7 +245,7 @@ internal static class ModuleBackgroundOwnershipChecks
             var controlled = (BackgroundWebsiteEngine)(object)engine;
             var clients = new FixtureHttpClientFactory([]);
             var runtime = new ApplicationDeploymentRuntime(engine, options, clients, NullLogger<ApplicationDeploymentRuntime>.Instance);
-            var observation = new ApplicationContainerObservation(engine);
+            var observation = DefinitionReadEngine.Observation(engine);
             var applications = new ApplicationDeploymentManager(catalog, secrets, new ApplicationDeploymentOperationStore(f.Environment, options), runtime, observation, options,
                 new ApplicationDeploymentImageTagCatalog(clients, NullLogger<ApplicationDeploymentImageTagCatalog>.Instance));
             var app = await applications.CreateAsync(new CreateApplicationRequest("owned-site", ApplicationSourceKind.Image, HostPort: 9080), "actor", default);
@@ -296,13 +296,21 @@ internal static class ModuleBackgroundOwnershipChecks
                 "Website restart marks the original publication interrupted without replaying its observation or side effects");
             await restarted.StopAsync(default);
 
-            controlled.SetRunning(app.Id);
             var web = DispatchProxy.Create<IWebServerManager, BackgroundWebsiteProvider>();
             var applied = (BackgroundWebsiteProvider)(object)web;
             var cert = DispatchProxy.Create<ICertificateManager, BackgroundWebsiteCertificate>();
             using var associating = WebsitePublicationTestScopes.Create(store, observation, catalog, web, cert, f.Certificates, clients,
                 new TestApplicationLifetime(), NullLogger<WebsitePublicationCoordinator>.Instance, f.Source);
             await associating.StartAsync(default);
+            controlled.SetRunning(catalog, competingApp.Id, replacement: true);
+            var refused = await associating.StartAsync(request with { ApplicationId = competingApp.Id },
+                new("actor", static () => Task.FromResult(true)), "foreign-container");
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                while (WebsitePublicationStore.Active(store.Get(refused.OperationId)!))
+                    await Task.Delay(10, timeout.Token);
+            Check(store.Get(refused.OperationId)!.ProblemCode == "website.application_not_ready" && applied.Calls == 0,
+                "Website refused a same-name replacement carrying copied ownership labels before site dispatch");
+            controlled.SetRunning(catalog, app.Id);
             var association = await associating.StartAsync(request, new("actor", static () => Task.FromResult(true)), "association");
             await applied.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var draining = associating.StopAsync(default);
@@ -360,7 +368,7 @@ internal static class ModuleBackgroundOwnershipChecks
             Check(executions == 1, "Website recovery, receipt replay and a rejected request never construct another execution scope");
 
             var httpsApp = await applications.CreateAsync(new CreateApplicationRequest("https-drain", ApplicationSourceKind.Image, HostPort: 9081), "actor", default);
-            controlled.SetRunning(httpsApp.Id);
+            controlled.SetRunning(catalog, httpsApp.Id);
             ((BackgroundWebsiteCertificate)(object)cert).Domain = "localhost";
             var httpsRequest = request with { ApplicationId = httpsApp.Id, Domain = "localhost" };
             using var key = RSA.Create(2048);
@@ -437,7 +445,7 @@ internal static class ModuleBackgroundOwnershipChecks
             await endpoint.StopAsync();
 
             var failedApp = await applications.CreateAsync(new CreateApplicationRequest("unverified-rollback", ApplicationSourceKind.Image, HostPort: 9082), "actor", default);
-            controlled.SetRunning(failedApp.Id);
+            controlled.SetRunning(catalog, failedApp.Id);
             ((BackgroundWebsiteCertificate)(object)cert).Domain = "example.test";
             var failedRequest = request with { ApplicationId = failedApp.Id };
             var failingWeb = DispatchProxy.Create<IWebServerManager, BackgroundWebsiteProvider>();
@@ -479,7 +487,7 @@ internal static class ModuleBackgroundOwnershipChecks
             await unknownRecovery.StopAsync(default);
 
             var interruptedApp = await applications.CreateAsync(new CreateApplicationRequest("interrupted-site", ApplicationSourceKind.Image, HostPort: 9084), "actor", default);
-            controlled.SetRunning(interruptedApp.Id);
+            controlled.SetRunning(catalog, interruptedApp.Id);
             ((BackgroundWebsiteCertificate)(object)cert).Domain = "interrupted.example.test";
             var interruptedRequest = request with { ApplicationId = interruptedApp.Id, Domain = "interrupted.example.test" };
             var interruptedWeb = DispatchProxy.Create<IWebServerManager, BackgroundWebsiteProvider>();
@@ -595,18 +603,29 @@ public class BackgroundWebsiteEngine : DispatchProxy
     internal TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal int Calls;
     private DockerContainerDetailsDto? _details;
-    internal void SetRunning(Guid applicationId)
+    internal void SetRunning(ApplicationDeploymentCatalogStore catalog, Guid applicationId, bool replacement = false)
     {
         var name = ApplicationDeploymentValidation.ContainerName(applicationId);
-        _details = new("fixture", name, "fixture", "", "running", "", "", "", "", [], [], [], [],
+        var record = catalog.Find(applicationId)!;
+        var revision = catalog.AddRevision(new RevisionRecord(Guid.NewGuid(), applicationId, 0, record.SourceKind, "1.0.0",
+            ApplicationDeploymentValidation.Reference("fixture-image"), "nginx:1.27.3-alpine", "sha256:abc", "linux/amd64", null,
+            record.WorkloadKind, record.ReadinessLevel, record.HealthCheckPath, "image-entry", [], record.ContainerPort, record.HostPort,
+            record.BindAddress, record.Limits, record.Volumes, record.Configuration, record.SiteId, record.OwnerReference, DateTimeOffset.UtcNow,
+            record.CatalogTemplateId, record.CatalogTemplateVersion), out _);
+        var id = new string('a', 64);
+        catalog.Activate(applicationId, revision.Id, DateTimeOffset.UtcNow, (name, id));
+        if (replacement) id = new string('b', 64);
+        _details = new(id, name, "fixture", "", "running", "", "", "", "", [], [], [], [],
             new Dictionary<string, string>
             {
                 [ApplicationDeploymentValidation.ManagedLabel] = "true",
                 [ApplicationDeploymentValidation.OwnerLabel] = ApplicationDeploymentValidation.OwnerValue,
-                [ApplicationDeploymentValidation.ApplicationIdLabel] = applicationId.ToString("D")
+                [ApplicationDeploymentValidation.ApplicationIdLabel] = applicationId.ToString("D"),
+                [ApplicationDeploymentValidation.RevisionIdLabel] = revision.Id.ToString("D"),
+                [ApplicationDeploymentValidation.RoleLabel] = ApplicationDeploymentValidation.RoleCandidate
             });
         _response = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        _response.SetResult([new("fixture", name, "fixture", "running", "")]);
+        _response.SetResult([new(id, name, "fixture", "running", "")]);
     }
     internal void Pause() { _response = new(TaskCreationOptions.RunContinuationsAsynchronously); Entered = new(TaskCreationOptions.RunContinuationsAsynchronously); }
     internal void Complete() => _response.TrySetResult([]);

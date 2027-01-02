@@ -1,0 +1,86 @@
+installation-handles-1102 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/{ManagedRuntimes,Server/RelaxKonOS.Server.Tests} --no-restore -v quiet (separately)
+Windows dotnet Tests/<project>/bin/Debug/net10.0/<assembly>.dll <case>
+RelaxKonOS.Server.Tests: --installation-upload-only, --observations-only (separately)
+RelaxKonOS.ManagedRuntimes.Tests: mihomo-registration-only
+Linux same cases: docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/<assembly>.dll <case>"
+
+SHA256
+bc9c2ad6acc3315619f1cfc68c1240a762842203ba734a3c5a773a44906e8c43  RelaxKonOS.Server/Installations/InstallationFileReferenceStore.cs
+ef617b8944884bdc901000995409721f0411fa533db619908463ae158c8103ba  RelaxKonOS.Server/Installations/InstallationUploadDirectory.cs
+649dff9c2a5baa5baa70763d0601bec91aec904b7b2792524a4ef35f000c62a1  RelaxKonOS.Server/Endpoints/InstallationEndpoints.cs
+383d1eb9561626a137d409f332cc2e0f51c79383458846e1247abd677488e110  Client/RelaxKonOS.Client/Services/Installation/InstallationClient.cs
+68c399c947a53fde7c5cca8d77130bd83c4216f5e4ec2d74d2ace00221ce5bd3  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/RelaxKonComponentsApi.kt
+5f397438b5ee647948b171d527be8c0105c2d43f0c7bf4c795b520d4ca6b2da9  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/RelaxKonHttpTransport.kt
+be91dd396e1068a6f4eb9f545e5a32fa9ec69f3dfaa4df0a7b645e4bd2612fa3  RelaxKonOS.Server/Startup/DeploymentServiceRegistration.cs
+1233630346647fd6d5f5c0128b480c532c925c6699b691e6e2db6b6eb9ea1d7b  Tests/Server/RelaxKonOS.Server.Tests/InstallationUploadChecks.cs
+d697c177ea74565de5e2b1a77cbafc66b1077338f5936516f3eedf1be459faca  Tests/InstallationUploadProbe.cs
+7a3b110f051e8f92baf981b43f9fe091f408d0ad1e720e86a871e4c38acab483  Tests/Server/RelaxKonOS.Server.Tests/ComponentAuthorizationChecks.cs
+6b6a32f61e96be067d1eb49306d32867f6826b669ddeaffe552c15d7a555574e  Tests/ManagedRuntimes/MihomoRegistrationChecks.cs
+034a1820f1eae5f8eb4b73f61fb343fd11d8c82bbe8a424fc22be40740db3b15  Tests/Server/RelaxKonOS.Server.Tests/RelaxKonOS.Server.Tests.csproj
+2a9bdf62e0634399cce4e59d5379bcbb2fe887dbfe0d671a897b294b32a76915  Tests/ManagedRuntimes/RelaxKonOS.ManagedRuntimes.Tests.csproj
+772b4855e6ae23b816f701991b11bea10d6701f062ee398c59bb341a6fb1bdcb  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll
+c35619d7f3d88cb3d86ad7f073b6511f28b74c1ed6ac47807213d114fa97d9f5  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+99d6c1ecd9efee407fbf51d4372c608ab964f170196d95c537dad224e154cfd9  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+e85bf5d23a0f158457b0e6aac7aae3b3c9fbd3663a508db844bc2842a784a397  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+f62e8736f99ffcbba0559b6c43b9948b488bca98c5dd9ed24eb44d42bb538c37  artifacts/1102-build-ManagedRuntimes.log
+757713fb153d6792e9f323d4ab791c08fe91d574eb9cb0aae75749011134aad8  artifacts/1102-build-Server.log
+9a9c540e67caee312cd43051e0073e837780afc63dbb89d674da00aba3cdecf1  artifacts/1102-linux-interrupt.log
+c48ffc8c17daaa5f84e79d8232be0be546601ebb5ca141e066946ec337b35092  artifacts/1102-linux-ManagedRuntimes.log
+69839cccbbceb3e6a31606a0fdbb0ec1b30ae0ee243fe42f3c3dcdc331b91476  artifacts/1102-linux-Server.log
+9a9c540e67caee312cd43051e0073e837780afc63dbb89d674da00aba3cdecf1  artifacts/1102-win-interrupt.log
+398d384d679cb93ca0da5bbb316e49148e3a6ca7b777e6769e27252c7a020d14  artifacts/1102-win-ManagedRuntimes.log
+5bac9df688629bca015e3e91deef4078961a9c24739fae7c87aa7074439212cc  artifacts/1102-win-Server.log
+
+1102-build-ManagedRuntimes.log 2027-01-02T04:59:06.396885+08:00
+    10 个警告
+    0 个错误
+
+已用时间 00:00:08.27
+
+1102-build-Server.log 2027-01-02T04:59:14.528219+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.81
+
+1102-linux-interrupt.log 2027-01-02T04:59:17.391828+08:00
+PASS forced upload child termination at writing left no package and preserved unrelated file.
+PASS forced upload child termination at pending left no package and preserved unrelated file.
+PASS forced upload child termination at consumed left no package and preserved unrelated file.
+PASS upload limit includes claimed sources, rejects before reads and releases each slot once.
+PASS partial cancellation, idle timer expiry at 20 simulated minutes, pending shutdown cleanup and claimed source lifetime.
+
+1102-linux-ManagedRuntimes.log 2027-01-02T04:59:28.866067+08:00
+PASS MIHOMO OFFICIAL INSTALL SCOPE: original=cc2b2705-9842-4fec-a0e3-23d39ac952b8; one installer scope; interrupted and recovered without redispatch
+Mihomo default publication registration checks passed: 40
+
+1102-linux-Server.log 2027-01-02T04:59:28.048107+08:00
+PASS installation multipart rejected duplicate package and chunked extra field without leaking staging.
+PASS installation upload refused absent login, discarded after handoff and survived foreign actor and service attempts exactly once.
+PASS installation archive rejected identical replacement and same-size drift, froze consumed bytes and preserved unrelated files.
+PASS installation lost control or elevation during validation without allocation, approved retry delivered original file once.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+Observation authorization and revocation checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+
+1102-win-interrupt.log 2027-01-02T04:59:16.465718+08:00
+PASS forced upload child termination at writing left no package and preserved unrelated file.
+PASS forced upload child termination at pending left no package and preserved unrelated file.
+PASS forced upload child termination at consumed left no package and preserved unrelated file.
+PASS upload limit includes claimed sources, rejects before reads and releases each slot once.
+PASS partial cancellation, idle timer expiry at 20 simulated minutes, pending shutdown cleanup and claimed source lifetime.
+
+1102-win-ManagedRuntimes.log 2027-01-02T04:59:23.568671+08:00
+PASS MIHOMO OFFICIAL INSTALL SCOPE: original=09a779ce-3389-4122-98f4-f7e05cac7703; one installer scope; interrupted and recovered without redispatch
+Mihomo default publication registration checks passed: 41
+
+1102-win-Server.log 2027-01-02T04:59:22.569015+08:00
+PASS installation multipart rejected duplicate package and chunked extra field without leaking staging.
+PASS installation upload refused absent login, discarded after handoff and survived foreign actor and service attempts exactly once.
+PASS installation archive rejected identical replacement and same-size drift, froze consumed bytes and preserved unrelated files.
+PASS installation lost control or elevation during validation without allocation, approved retry delivered original file once.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+Observation authorization and revocation checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.

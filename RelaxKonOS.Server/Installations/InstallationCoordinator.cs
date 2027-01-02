@@ -26,8 +26,12 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         }
     }
 
-    public InstallationOperationDto Start(InstallationServiceId service, InstallationOperationKind kind, JsonElement options, string actor, string key) =>
-        StartCore(service, kind, options, actor, key, null);
+    public InstallationOperationDto StartInteractive(Action requireAdmission, InstallationServiceId service,
+        InstallationOperationKind kind, JsonElement options, string actor, string key)
+    {
+        ArgumentNullException.ThrowIfNull(requireAdmission);
+        return StartCore(service, kind, options, actor, key, null, requireAdmission: requireAdmission);
+    }
 
     public InstallationOperationDto StartTask(InstallationOperationKind kind, JsonElement options, string actor, string key, TaskInstallationExecutionBinding binding) =>
         StartCore(InstallationServiceId.SingBox, kind, options, actor, key, binding ?? throw new ArgumentNullException(nameof(binding)));
@@ -38,7 +42,8 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
             options, actor, key, null, reserve);
 
     private InstallationOperationDto StartCore(InstallationServiceId service, InstallationOperationKind kind, JsonElement options,
-        string actor, string key, TaskInstallationExecutionBinding? binding, Func<Guid, bool>? reserve = null)
+        string actor, string key, TaskInstallationExecutionBinding? binding, Func<Guid, bool>? reserve = null,
+        Action? requireAdmission = null)
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(c => c < 33 || c > 126))
             throw new InstallationException(InstallationProblemCodes.IdempotencyRequired, 400);
@@ -58,11 +63,14 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
             var existing = FindValidated(service, kind, actor, key, fingerprint);
             if (existing is not null)
             {
+                requireAdmission?.Invoke();
                 if (existing.TaskOwner != binding?.Owner) throw new InstallationException(InstallationProblemCodes.IdempotencyConflict);
                 return existing.Operation;
             }
             binding?.ValidateAcceptance();
-            var entry = _operationStore.Create(service, kind, actor, key, fingerprint, domain.Resources, out var created, binding?.Owner, reserve);
+            // Domain validation and queuing for the ledger may outlive the original grant.
+            var entry = _operationStore.Create(service, kind, actor, key, fingerprint, domain.Resources, out var created,
+                binding?.Owner, requireAdmission == null ? reserve : _ => { requireAdmission(); return true; });
             if (created)
             {
                 var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
@@ -181,7 +189,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         }
     }
 
-    private void Complete(Guid id, InstallationOperationState state, string? problem, string eventName = "completed")
+    private bool Complete(Guid id, InstallationOperationState state, string? problem, string eventName = "completed")
     {
         try
         {
@@ -192,8 +200,9 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
                 InstallationOperationState.Interrupted => InstallationStage.Interrupted,
                 _ => InstallationStage.Failed
             }, Progress = null, ProblemCode = problem, CompletedAt = DateTimeOffset.UtcNow, Cancellable = false }, eventName);
+            return true;
         }
-        catch (InstallationException) { /* Store has failed closed; durable Running is handled on next startup. */ }
+        catch (InstallationException) { return false; }
     }
 
     public async Task StartAsync(CancellationToken cancellationToken)
@@ -203,6 +212,11 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
         catch (InstallationException) { return; }
         foreach (var entry in entries.Where(x => InstallationOperationStore.Active(x.Operation)))
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            // A preceding recovery can wait for a native service or lose its journal.
+            // Never dispatch another operation from a stale startup snapshot.
+            try { if (Get(entry.Operation.OperationId) != entry) return; }
+            catch (InstallationException) { return; }
             var recovery = new InstallationRecovery(InstallationOperationState.Interrupted, InstallationProblemCodes.Interrupted);
             // Task-owned recovery must wait for task-specific authorization; never fall through to ordinary recovery.
             if (entry.Operation.State == InstallationOperationState.Running && entry.TaskOwner is null)
@@ -218,7 +232,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
             }
             if (recovery.State is not (InstallationOperationState.Succeeded or InstallationOperationState.Interrupted or InstallationOperationState.Failed or InstallationOperationState.Cancelled))
                 recovery = new InstallationRecovery(InstallationOperationState.Failed, InstallationProblemCodes.RecoveryUnknown);
-            Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, "recovered");
+            if (!Complete(entry.Operation.OperationId, recovery.State, recovery.ProblemCode, "recovered")) return;
         }
         lock (_gate) _ready = true;
     }

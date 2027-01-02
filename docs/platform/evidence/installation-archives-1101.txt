@@ -1,0 +1,161 @@
+installation-archives-1101 | selected assertions, see report for scope and prior failed attempts.
+Windows local tests and Linux disconnected container UID 1656. Temporary fixtures, no service replacement.
+Build each with dotnet build <project> --no-restore -v quiet. Run with dotnet <project>/bin/Debug/net10.0/<assembly>.dll <case>.
+Tests/ManagedRuntimes RelaxKonOS.ManagedRuntimes.Tests: runtime-installation-only, mihomo-registration-only, mihomo-installation-publication-only (separately)
+Tests/TaskOrchestration RelaxKonOS.TaskOrchestration.Tests: no arguments
+Tests/Server/RelaxKonOS.Server.Tests RelaxKonOS.Server.Tests: --observations-only, --postgresql-only (separately)
+Tests/PostgreSql RelaxKonOS.PostgreSql.Tests: build only, no native product smoke
+Tests/Client/RelaxKonOS.Installation.Tests RelaxKonOS.Installation.Tests: --installation-receipts-only, --installation-elevation-only, --component-lifecycle-only (separately; Windows only)
+Linux runtime-installation-only uses the LinuxFixtureHost project and command from installation-admission-1100.txt, generated from the current assembly using local SDK pack 10.0.16.
+Other Linux cases: docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/<assembly>.dll <case>"
+
+SHA256
+8cb553c11e6493c67357a09ed39e210ec855642ff3ffb3925e2f0752334f61c5  RelaxKonOS.Server/Installations/InstallationFileReferenceStore.cs
+685a86e9db2a1acfb57795ea91e5b577ba126de0f93ede25ab1738246c8d67dc  RelaxKonOS.Server/Endpoints/InstallationEndpoints.cs
+3c01c574939ccc54e7fd2ba746eea3a06f7ae76633f5e7d793ff5e72ff815863  RelaxKonOS.Server/Installations/InstallationCoordinator.cs
+880e52057398a3ca50fe13faf04fc81579229f9c5feb08822479643c138e116a  RelaxKonOS.Server/Endpoints/ObservationRequestAccess.cs
+884d2f8c29943526e2fb4c3cf74c6e8facc1072165646f59d8b85576b714de35  RelaxKonOS.Server/Observations/ObservationScope.cs
+be91dd396e1068a6f4eb9f545e5a32fa9ec69f3dfaa4df0a7b645e4bd2612fa3  RelaxKonOS.Server/Startup/DeploymentServiceRegistration.cs
+30b629c22b47c17acc185b0ba546ab5d8e816e7cfa8a5518f242b035a202e897  Tests/Server/RelaxKonOS.Server.Tests/ComponentAuthorizationChecks.cs
+509cd3a9de76a3dc4765b882297cda89b433b18dc668b3cb75707c2f3e5a1e97  Tests/Server/RelaxKonOS.Server.Tests/ObservationAuthorizationChecks.cs
+41f49c47c50ee798313a6dfb88b5c5aaf048be2027ad353804b5b2b7f083811a  Tests/ManagedRuntimes/InstallationChecks.cs
+4573621f4e8641522972f87646a02c7aaf685396c07ee1352adc2bc101fe3849  Tests/ManagedRuntimes/MihomoInstallationPublicationChecks.cs
+6ba03b57387f6b03556e99c59510e140ab9f125b51804fe206bd190177f31c9e  Tests/ManagedRuntimes/MihomoRegistrationChecks.cs
+dbb860fd92b9c6be6021b3aba477f63542a07f21c0d2cfded1c33c3bec01089a  Tests/ManagedRuntimes/MihomoServerInstallationAcceptance.cs
+d9cc61816b688ac85cb2d9d5d70411029757dd9fd472920012455b3b864d6bfb  Tests/TaskOrchestration/TaskDispatchServiceChecks.cs
+bbffab38eaed63b5972aba0a9ddc8b0f3631edd5cdcc6f51a082728a91e1754f  Tests/Server/RelaxKonOS.Server.Tests/PostgreSqlChecks.cs
+69e6186019069b0517fb52f3243598545ab3434d766062a8648d8bb11cebcded  Tests/PostgreSql/PostgreSqlSchedulerSmoke.cs
+12565b43ca0af8ffa0a27a0909ba0f2a6d8912c5438966964f495f2237175c35  Tests/PostgreSql/MySqlProductSmoke.cs
+c70509f6594dc3aec8e4d45d7517200517215feb6c775c1066578fad30d3c471  artifacts/1100-ManagedRuntimes
+309e1ff416662efdff92c5ab619a71bc2bb0fa645b2af320936e2e98b3c087e3  Tests/ManagedRuntimes/bin/Debug/net10.0/RelaxKonOS.ManagedRuntimes.Tests.dll
+058b9aea16b64411fff4ea802f6d550ecc79e3fe4f005072fe054674d88c2dcd  Tests/TaskOrchestration/bin/Debug/net10.0/RelaxKonOS.TaskOrchestration.Tests.dll
+345106de73d814cb350d28decd183046fbd26243bfdb86d11fd57fb2380a22e2  Tests/Client/RelaxKonOS.Installation.Tests/bin/Debug/net10.0/RelaxKonOS.Installation.Tests.dll
+07d7f44c8da11fcce93bab303006599e5f1a14365980995b84d23b0f45056de4  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+9a8e905c2dd76c1eaf8f755d1ee034dd16bb5367c3d6248b84a2ba96319f48b7  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+6ff93215c0c252ba70fb1976925ac4735f6c708f12038e3e8ff8b9fa08759d75  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+40a6b69a62b7ae292fb4ab8b3748883f0aaf3e2fe4b3f500fc7b575f150f22bf  artifacts/1101-build-client.log
+66d9a8141552bffb9cb3ced135e47ae071f1f4c8c98aa61635bcb5116bd21765  artifacts/1101-build-ManagedRuntimes.log
+bbd8008ba28ab759e3192f92e378ba02f4e1d58f923272b6a0c9941159cd04e4  artifacts/1101-build-PostgreSql.log
+88bf283053c4b84316e49a00f175c3039d82f262955591bf8b90302f9f841b5e  artifacts/1101-build-Server.log
+f2db94e3fbf6dfe39477ff23cb591250962ff6afd69c8470c5e41409acf7c895  artifacts/1101-build-TaskOrchestration.log
+aadac33acb1856b5a5625491032522611e9fba4295aea515e88339fcbc7418a0  artifacts/1101-component-lifecycle-only.log
+767f58e57276578fed4507a1190d1d0cc8b19dba9c1fcd21be338b05073a95a9  artifacts/1101-installation-elevation-only.log
+44dabeb5d8846e4ee1dcf4ded0228172659f4f866e0954c7302095fc727c960b  artifacts/1101-installation-receipts-only.log
+021da90f33706db05992de4faea9d98f696889f4eb53b87e51eb478f7c644168  artifacts/1101-linux-Installation.log
+8385b940e96a0c3f851c10836bfc48087f1805655632cee03648fdaef59ad7ee  artifacts/1101-linux-ManagedRuntimes.log
+5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e  artifacts/1101-linux-Postgres.log
+b193e281d58b185531533a777b82237f73257047dfd69fca5bc97b04b73d02be  artifacts/1101-linux-Publication.log
+7e989d11d71908340244174cc994b077e36374ac00cd1587203dea1f4b47b2ad  artifacts/1101-linux-Server.log
+be8692bad0839d25bd6ea1d8bb4c536a03b1c2fac3a469048662948418b764d3  artifacts/1101-linux-TaskOrchestration.log
+5bdafae17047db7119e9ec316da216deb71d114657b2da7ccf1466160001356e  artifacts/1101-win---postgresql-only.log
+021f1e4e6a908ca2edcb162124b6385679a7b68d8e8cbce7f008a56ebd5fe361  artifacts/1101-win-ManagedRuntimes.log
+b193e281d58b185531533a777b82237f73257047dfd69fca5bc97b04b73d02be  artifacts/1101-win-mihomo-installation-publication-only.log
+cf9be904c907b5b00d50830f281b7d252399622e36d1e3b12c1dc24b39954cf8  artifacts/1101-win-runtime-installation-only.log
+7e989d11d71908340244174cc994b077e36374ac00cd1587203dea1f4b47b2ad  artifacts/1101-win-Server.log
+be8692bad0839d25bd6ea1d8bb4c536a03b1c2fac3a469048662948418b764d3  artifacts/1101-win-TaskOrchestration.log
+
+1101-build-client.log 2027-01-02T04:49:44.970383+08:00
+    1 个警告
+    0 个错误
+
+已用时间 00:00:05.39
+
+1101-build-ManagedRuntimes.log 2027-01-02T04:49:04.308638+08:00
+    38 个警告
+    0 个错误
+
+已用时间 00:00:10.00
+
+1101-build-PostgreSql.log 2027-01-02T04:49:15.339448+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:05.36
+
+1101-build-Server.log 2027-01-02T04:49:23.448183+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.85
+
+1101-build-TaskOrchestration.log 2027-01-02T04:49:09.710977+08:00
+    5 个警告
+    0 个错误
+
+已用时间 00:00:05.12
+
+1101-component-lifecycle-only.log 2027-01-02T04:49:48.185857+08:00
+49 PASS lines
+PASS: Malformed or oversized component responses fail closed
+PASS: Malformed or oversized component responses fail closed
+PASS: A changed connection discards the previous response
+PASS: A changed authentication session cannot read another host's components
+
+1101-installation-elevation-only.log 2027-01-02T04:49:47.385960+08:00
+10 PASS lines
+PASS: Nginx retries only after a successful grant; cancellation never dispatches again
+PASS: Nginx authorization retry preserves the operation key
+PASS: Nginx requests its own host capability
+PASS: Installation errors distinguish invalid credentials and non-administrator accounts
+
+1101-installation-receipts-only.log 2027-01-02T04:49:47.108971+08:00
+20 PASS lines
+PASS older poll cannot reopen a cancelled task
+PASS login change during upload discards returned reference
+PASS old window cannot upload to replacement session
+PASS fresh login receives its own staging reference
+
+1101-linux-Installation.log 2027-01-02T04:50:24.121372+08:00
+PASS installation ledger rejected stale writer, identical replacement and late edit after reservation, retained cancellation and fixed temp file.
+Runtime installation coordinator checks passed: 55
+
+1101-linux-ManagedRuntimes.log 2027-01-02T04:49:55.764451+08:00
+PASS MIHOMO OFFICIAL INSTALL SCOPE: original=16671d6e-9d97-488f-b579-b6627544276f; one installer scope; interrupted and recovered without redispatch
+Mihomo default publication registration checks passed: 40
+
+1101-linux-Postgres.log 2027-01-02T04:50:30.943461+08:00
+PostgreSQL automation checks: 32
+
+1101-linux-Publication.log 2027-01-02T04:50:32.372628+08:00
+Mihomo installation publication checks passed: 88
+
+1101-linux-Server.log 2027-01-02T04:49:54.895622+08:00
+PASS installation upload refused absent login, discarded after handoff and survived foreign actor and service attempts exactly once.
+PASS installation archive rejected identical replacement and same-size drift, froze consumed bytes and preserved a replacement on cleanup.
+PASS installation lost control or elevation during validation without allocation, approved retry delivered original file once.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+Observation authorization and revocation checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+
+1101-linux-TaskOrchestration.log 2027-01-02T04:50:29.349170+08:00
+PASS stripped task ownership blocked ordinary recovery and a late journal edit stopped the next recovery.
+Task dispatch worker: 25 checks passed.
+Task recovery: 24 checks passed.
+
+1101-win---postgresql-only.log 2027-01-02T04:49:49.993764+08:00
+PostgreSQL automation checks: 32
+
+1101-win-ManagedRuntimes.log 2027-01-02T04:49:24.772813+08:00
+PASS MIHOMO OFFICIAL INSTALL SCOPE: original=807a7fc6-9525-4b6d-864e-c27d39be6db1; one installer scope; interrupted and recovered without redispatch
+Mihomo default publication registration checks passed: 41
+
+1101-win-mihomo-installation-publication-only.log 2027-01-02T04:49:48.691287+08:00
+Mihomo installation publication checks passed: 88
+
+1101-win-runtime-installation-only.log 2027-01-02T04:49:46.572181+08:00
+PASS installation ledger rejected stale writer, identical replacement and late edit after reservation, retained cancellation and fixed temp file.
+Runtime installation coordinator checks passed: 53
+
+1101-win-Server.log 2027-01-02T04:49:45.532490+08:00
+PASS installation upload refused absent login, discarded after handoff and survived foreign actor and service attempts exactly once.
+PASS installation archive rejected identical replacement and same-size drift, froze consumed bytes and preserved a replacement on cleanup.
+PASS installation lost control or elevation during validation without allocation, approved retry delivered original file once.
+PASS installation HTTP active and ID reads: control, in-flight handoff, observer isolation.
+Observation authorization and revocation checks passed.
+PASS installation receipt visibility after handoff, own operation and restricted service.
+
+1101-win-TaskOrchestration.log 2027-01-02T04:49:37.999351+08:00
+PASS stripped task ownership blocked ordinary recovery and a late journal edit stopped the next recovery.
+Task dispatch worker: 25 checks passed.
+Task recovery: 24 checks passed.

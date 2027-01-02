@@ -5,6 +5,16 @@ namespace RelaxKonOS.Guardian.Agent;
 
 internal sealed partial class WorkloadJournal
 {
+    // This identifies the journal executor, not a workload's requested run-as account.
+    // A Linux service UID need not have an NSS display name.
+    internal static string ExecutorIdentity()
+    {
+        if (OperatingSystem.IsLinux()) return "uid:" + geteuid().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        return identity.User?.Value ?? throw new InvalidDataException("Missing Guardian executor SID.");
+    }
+
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct LinuxJournalFile
     {

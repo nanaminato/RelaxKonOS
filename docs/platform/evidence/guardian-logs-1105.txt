@@ -1,0 +1,116 @@
+guardian-logs-1105 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case> with --session-valid-only and --guardian-read-only separately
+Linux same cases: docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Windows dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -v quiet
+Windows dotnet Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll --guardian-reconnect-only
+Gradle 9.7.1 -p Client/RelaxKonOS.Client.Android --offline --max-workers=3 :app:testDebugUnitTest --tests "app.relaxkonos.mobile.*Guardian*"
+
+SHA256
+21e0f85ae2e8049f5fcd804086d1ff734a05b8460ee89aa31ee2f2c111e380a7  RelaxKonOS.Server/Hubs/GuardianLogSubscriptionRegistry.cs
+77f994515e9446353832ccad50357fababc622ea93ddbb500e91afacc7b09f3d  RelaxKonOS.Server/Hubs/GuardianLogsHub.cs
+03ce6e90eb28d97215f156e3472ee765136949bdfc0c3000fc2b4b675ebaced9  RelaxKonOS.Server/Hubs/GuardianLogBroadcastService.cs
+f22315ce3bc787dfe48ad3ea77e34f06fc897b654f9db794ea2e7efc67915b6a  RelaxKonOS.Server/Observations/ObservationScope.cs
+372d4d87e030c62d7c3a43b33c295515875d0abd93dac7b815162f96e2a800cd  Shared/RelaxKonOS.Protocol/Hubs/GuardianLogsHubEvents.cs
+b0adac896374e4c81cd6e98181fc70d4af3d8e78da57c93b13da9056d1b10373  Shared/RelaxKonOS.Protocol/Hubs/IGuardianLogsHubClient.cs
+8ffc9752b926657ec1e0421e5edc6c9f581c12ab0ed3ef05c6a37f5fb149d5ff  Client/RelaxKonOS.Client/Apps/ProcessGuardian/GuardianLogStream.cs
+422b2ac208db8503523f5185f6a1a067cf07b3222cdd1ab4804e00e137e5af2d  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/GuardianLogConnection.kt
+924886bf626132a9e6e91716e978be57fc123972d2b3651ff7a913096036a8b3  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/guardian/GuardianLogObserver.kt
+efee0a60582e5fbc53fa8980f55c783c347349960dcf7a593703c0555d7158e4  Tests/Server/RelaxKonOS.Server.Tests/SessionValidChecks.cs
+3c4b2721eca75786d4f386112bf7ceab6994aafc3aefa72a5f455e234001ab16  Tests/Server/RelaxKonOS.Server.Tests/GuardianAccessChecks.cs
+ff2a31ca2dafd266d5a66bba18cbee01f55df65f071bd30806cee7e8ac1296f6  Tests/Client/RelaxKonOS.WindowPreviews.Tests/GuardianReconnectChecks.cs
+9bc9c5722491000f699a3806e567d2034d75bd2643a327f9b01d9d27be5dbeb5  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/guardian/GuardianLogObserverTest.kt
+2fc09c71e8451c46a5b329275cd0a8b680a3ec70043550626eecb4708a27e86c  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.GuardianApiTest.xml
+9e7b663d7fc7f024ece60244c32b20b39023c43c37da50a9ed4bc5f8f730e2b3  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.core.net.GuardianContractsTest.xml
+7e950099f2e3aeb43433f610e8b39a9a58b3702b692a4cc68514d4160d036e56  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.data.GuardianRepositoryTest.xml
+5675cb3ee2a14807e7ce74ee36fe8d2f3d4098520b7f8c83573ed2c55549b14e  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.guardian.GuardianDraftTest.xml
+df4d9daf5cff50221917dcee1b4eb726b7eeb6625bd2397c60522e072a169e7e  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.guardian.GuardianLogObserverTest.xml
+b4dd8bf77332b327025c3de2fae7eecfeb596f52339ac4f40e22ae6cd4b459aa  Client/RelaxKonOS.Client.Android/app/build/test-results/testDebugUnitTest/TEST-app.relaxkonos.mobile.ui.manage.guardian.GuardianViewModelTest.xml
+cc55da662cdc1526835b04ea940fbc5bf30fad47f3d11d99b8d4b3d41c08dd2e  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+4587e6adf93647aa177cc442a546c835406790ce5643607273ec495cdd5f60cf  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+5ae52795e3603e3672f8e40d593ad38657d461a96ba04459ca3eaa516950c595  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+62a677730e05c0f991950ccb1c448510a02b0fd1b11e039e4edadab5e2ca7589  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+409eb7d7115223fe662820e206925387cd5833e71cdc41d35c8b10f06df819f3  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+60e8ce37b24d11ab474d527c58656afc266698e18e7f489188becf55ea13ee1e  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+fe5568836c42c4320207657e79f87dbafd234106fc9daafa4fce9ca3825fde18  artifacts/1105-android.log
+ca82a42a62f8ea5ab5173d09da14844bc94430a9ceb0373ec32f19bf80f691f7  artifacts/1105-build-desktop.log
+fc0b8caf21a5d666a956e0a3f3c74396b18e1fdf820fc3868a5cf08f57abf71d  artifacts/1105-build-Server.log
+f509773da3f0a1759e9504d57fa5487c2227bd369f837b945b196acf8163d443  artifacts/1105-desktop.log
+3d334fd60db37e265a7ac0a2a278c69cdd1123e061afd198144d4cdba98ae12d  artifacts/1105-linux-guardian-read.log
+be50668381c338fe52171524455f3a9d39a69a299ec1ebea0187e21576e2983e  artifacts/1105-linux-session-valid.log
+eb8bc7c72680e6b73bca92aafdfabad3aef8dce894edf326b1122db05b242739  artifacts/1105-win-guardian-read.log
+be50668381c338fe52171524455f3a9d39a69a299ec1ebea0187e21576e2983e  artifacts/1105-win-session-valid.log
+
+1105-android.log 2027-01-02T05:27:16.520799+08:00
+BUILD SUCCESSFUL in 8s
+PASS app.relaxkonos.mobile.core.net.GuardianApiTest tests=3 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.core.net.GuardianContractsTest tests=5 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.data.GuardianRepositoryTest tests=13 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.ui.manage.guardian.GuardianDraftTest tests=5 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.ui.manage.guardian.GuardianLogObserverTest tests=14 failures=0 errors=0 skipped=0
+PASS app.relaxkonos.mobile.ui.manage.guardian.GuardianViewModelTest tests=26 failures=0 errors=0 skipped=0
+
+1105-build-desktop.log 2027-01-02T05:28:08.402840+08:00
+    81 个警告
+    0 个错误
+
+已用时间 00:01:38.54
+
+1105-build-Server.log 2027-01-02T05:26:14.617643+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:13.95
+
+1105-desktop.log 2027-01-02T05:28:10.859195+08:00
+PASS Guardian loopback transport aborted, new connection subscribed once and received a fresh push.
+PASS Guardian account switch during resubscription retired the old connection, new account received only its own snapshot.
+PASS Guardian ignored unrelated workload snapshots and denial, late reply did not replace a push.
+PASS Guardian switch during token acquisition stopped the old stream before token completion.
+PASS Guardian revoked open SignalR connection cleared paused logs.
+PASS Guardian kept paused logs on HTTP 503.
+PASS Guardian cleared paused logs on HTTP 401 negotiation denial, automatic=False.
+PASS Guardian kept paused logs on HTTP 503.
+PASS Guardian cleared paused logs on HTTP 403 negotiation denial, automatic=False.
+PASS Guardian cleared paused logs on HTTP 401 negotiation denial, automatic=True.
+PASS Guardian cleared paused logs on HTTP 403 negotiation denial, automatic=True.
+
+1105-linux-guardian-read.log 2027-01-02T05:26:29.461970+08:00
+PASS Guardian production SignalR hub delivered initial and changed snapshots, revoked during IPC, no stale push or resubscribe on open transport.
+PASS Guardian HTTP no-store, observer, conflicting subject, principal replacement, logout and controller handoff before and after script dispatch.
+Guardian read and desktop definition checks passed: 20.
+
+1105-linux-session-valid.log 2027-01-02T05:26:19.040191+08:00
+PASS sessionValid: live workspace can subscribe to guardian logs
+PASS sessionValid: Guardian deduplication retains no plaintext and preserves entry boundaries
+PASS sessionValid: two distinct logins can observe the same Guardian workload
+PASS sessionValid: Guardian logs require the read role
+PASS sessionValid: Guardian viewer initially authorized
+PASS sessionValid: Guardian app identity change removes subscription
+PASS sessionValid: Guardian initial snapshot rejected after principal replacement
+PASS sessionValid: two Guardian clients registered before in-flight refresh
+PASS sessionValid: Guardian reconnect cannot receive a stale in-flight snapshot or suppress another viewer
+PASS sessionValid: Guardian delivery failure retries only the affected viewer and unchanged logs are silent
+PASS sessionValid: revocation during a Guardian read only removes the expired login
+PASS sessionValid: Guardian notifies only revoked, still-connected subscriptions
+PASS sessionValid: expired login cannot trigger an initial or idle Guardian read
+
+1105-win-guardian-read.log 2027-01-02T05:26:26.483691+08:00
+PASS Guardian production SignalR hub delivered initial and changed snapshots, revoked during IPC, no stale push or resubscribe on open transport.
+PASS Guardian HTTP no-store, observer, conflicting subject, principal replacement, logout and controller handoff before and after script dispatch.
+Guardian read and desktop definition checks passed: 82.
+
+1105-win-session-valid.log 2027-01-02T05:26:17.038907+08:00
+PASS sessionValid: live workspace can subscribe to guardian logs
+PASS sessionValid: Guardian deduplication retains no plaintext and preserves entry boundaries
+PASS sessionValid: two distinct logins can observe the same Guardian workload
+PASS sessionValid: Guardian logs require the read role
+PASS sessionValid: Guardian viewer initially authorized
+PASS sessionValid: Guardian app identity change removes subscription
+PASS sessionValid: Guardian initial snapshot rejected after principal replacement
+PASS sessionValid: two Guardian clients registered before in-flight refresh
+PASS sessionValid: Guardian reconnect cannot receive a stale in-flight snapshot or suppress another viewer
+PASS sessionValid: Guardian delivery failure retries only the affected viewer and unchanged logs are silent
+PASS sessionValid: revocation during a Guardian read only removes the expired login
+PASS sessionValid: Guardian notifies only revoked, still-connected subscriptions
+PASS sessionValid: expired login cannot trigger an initial or idle Guardian read

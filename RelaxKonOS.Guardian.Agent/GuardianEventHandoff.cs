@@ -40,7 +40,7 @@ internal sealed class GuardianEventHandoff(SqliteCommand command, Guid source, s
         }
         _old = Current();
         var task = new ContinuousTaskDescriptor(source, ContinuousTaskDomain.EventAlertWatch, _old.Executor,
-            Environment.UserName, "Guardian health transitions", DateTimeOffset.UtcNow, null, null, null,
+            WorkloadJournal.ExecutorIdentity(), "Guardian health transitions", DateTimeOffset.UtcNow, null, null, null,
             false, TaskHandoffDisposition.Continue);
         var receipt = await new ContinuousTaskHandoffCoordinator(this).HandoffAsync(task,
             new(source, _old.Executor, target, TaskHandoffDisposition.HandedOff), token);

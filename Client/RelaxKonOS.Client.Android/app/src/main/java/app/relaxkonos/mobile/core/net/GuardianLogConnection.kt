@@ -19,12 +19,13 @@ internal interface GuardianLogConnection {
 
 /** Current shared GuardianLogsHub contract; disconnecting never changes workload lifetime. */
 internal class ServerGuardianLogConnection(url: String, token: String,
-    snapshot: (List<GuardianLog>) -> Unit, closed: () -> Unit) : GuardianLogConnection {
+    snapshot: (String, List<GuardianLog>) -> Unit, closed: () -> Unit, denied: (String) -> Unit) : GuardianLogConnection {
     private val hub = HubConnectionBuilder.create(url.trimEnd('/') + "/hubs/guardian-logs")
         .withAccessTokenProvider(Single.just(token)).build()
     private val logType = object : TypeReference<List<GuardianLog>>() {}.type
     init {
-        hub.on("OnLogSnapshot", { logs: List<GuardianLog> -> snapshot(logs) }, logType)
+        hub.on("OnLogSnapshot", { id: String, logs: List<GuardianLog> -> snapshot(id, logs) }, String::class.java, logType)
+        hub.on("OnLogAccessEnded", { workload: String -> denied(workload) }, String::class.java)
         hub.onClosed { closed() }
     }
     override suspend fun connect() = withContext(Dispatchers.IO) { hub.start().awaitGuardian() }

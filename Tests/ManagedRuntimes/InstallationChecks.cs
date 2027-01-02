@@ -102,21 +102,21 @@ internal static class InstallationChecks
             var coordinator = new InstallationCoordinator(operations, [domain], lifetime);
             await coordinator.StartAsync(default);
             JsonElement Options(ManagedRuntimeInstallationRequest request) => JsonSerializer.SerializeToElement(request, new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            Reject(InstallationProblemCodes.ConfirmationRequired, () => coordinator.Start(domain.Id, InstallationOperationKind.Install, Options(input with { Confirmed = false }), "actor", "install-fixture"));
-            Reject(InstallationProblemCodes.IdempotencyConflict, () => coordinator.Start(domain.Id, InstallationOperationKind.Install, Options(input), "actor", "different-key"));
-            Reject(InstallationProblemCodes.InvalidRequest, () => coordinator.Start(domain.Id, InstallationOperationKind.Rollback, Options(input), "actor", "install-fixture"));
+            Reject(InstallationProblemCodes.ConfirmationRequired, () => coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Install, Options(input with { Confirmed = false }), "actor", "install-fixture"));
+            Reject(InstallationProblemCodes.IdempotencyConflict, () => coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Install, Options(input), "actor", "different-key"));
+            Reject(InstallationProblemCodes.InvalidRequest, () => coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Rollback, Options(input), "actor", "install-fixture"));
             // Removal is supported, but it is the one change that names no release; a release-bearing removal is not a removal.
-            Reject(InstallationProblemCodes.InvalidRequest, () => coordinator.Start(domain.Id, InstallationOperationKind.Uninstall, Options(input), "actor", "install-fixture"));
-            Reject(InstallationProblemCodes.InvalidRequest, () => coordinator.Start(domain.Id, InstallationOperationKind.Install,
+            Reject(InstallationProblemCodes.InvalidRequest, () => coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Uninstall, Options(input), "actor", "install-fixture"));
+            Reject(InstallationProblemCodes.InvalidRequest, () => coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Install,
                 JsonSerializer.SerializeToElement(new { confirmed = true, plan, shell = "forbidden" }), "actor", "install-fixture"));
             Check(operations.Read().Length == 0 && executeCalls == 0, "Invalid submissions never create a ledger job or call Helper");
-            var job = coordinator.Start(domain.Id, InstallationOperationKind.Install, Options(input), "actor", "install-fixture");
+            var job = coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Install, Options(input), "actor", "install-fixture");
             Check(await entered.Task.WaitAsync(TimeSpan.FromSeconds(10)) == job.OperationId, "Existing coordinator supplies the authoritative operation ID");
-            var replay = coordinator.Start(domain.Id, InstallationOperationKind.Install, Options(input), "actor", "install-fixture");
+            var replay = coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Install, Options(input), "actor", "install-fixture");
             Check(replay.OperationId == job.OperationId && executeCalls == 1, "Retry joins one persisted job without a second root operation");
-            Reject(InstallationProblemCodes.IdempotencyConflict, () => coordinator.Start(domain.Id, InstallationOperationKind.Install,
+            Reject(InstallationProblemCodes.IdempotencyConflict, () => coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Install,
                 Options(input with { Plan = plan with { Release = release with { Artifact = artifact with { Sha256 = new string('c', 64) } } } }), "actor", "install-fixture"));
-            Reject(InstallationProblemCodes.ResourceConflict, () => coordinator.Start(domain.Id, InstallationOperationKind.Install, Options(input), "another-actor", "install-fixture"));
+            Reject(InstallationProblemCodes.ResourceConflict, () => coordinator.StartInteractive(static () => { }, domain.Id, InstallationOperationKind.Install, Options(input), "another-actor", "install-fixture"));
             // The root transaction outlives the worker token, so the coordinator records the request instead of
             // publishing a cancellation the Host never performed.
             var accepted = await coordinator.CancelAsync(job.OperationId, default);
@@ -166,7 +166,7 @@ internal static class InstallationChecks
             var cancelledDomain = new SingBoxInstallationService(new SingBoxRuntimeService(cancelTransport, store, authorization, new TestMode(), new DirectDownloads()));
             var cancelledCoordinator = new InstallationCoordinator(new InstallationOperationStore(new Environment(root)), [cancelledDomain], lifetime);
             await cancelledCoordinator.StartAsync(default);
-            var cancelledJob = cancelledCoordinator.Start(cancelledDomain.Id, InstallationOperationKind.Install,
+            var cancelledJob = cancelledCoordinator.StartInteractive(static () => { }, cancelledDomain.Id, InstallationOperationKind.Install,
                 Options(input with { Plan = plan with { Request = plan.Request with { IdempotencyKey = "cancel-fixture" } } }),
                 "actor", "cancel-fixture");
             await UntilAsync(() => !InstallationOperationStore.Active(cancelledCoordinator.Get(cancelledJob.OperationId)!.Operation));
@@ -178,7 +178,36 @@ internal static class InstallationChecks
 
             await coordinator.StopAsync(default);
 
-            var interrupted = operations.Create(domain.Id, InstallationOperationKind.Upgrade, "actor", "startup-recovery", new string('d', 64), domain.Resources, out _);
+            var path = Path.Combine(root, "data", "installation-operations.json");
+            var original = File.ReadAllBytes(path);
+            InstallationOperationStore Load() => new(new Environment(root));
+            Reject(InstallationProblemCodes.StoreUnavailable, () => operations.Create(domain.Id,
+                InstallationOperationKind.Upgrade, "actor", "stale", InstallationOperationStore.Reference("stale"), domain.Resources, out _));
+            Check(File.ReadAllBytes(path).SequenceEqual(original), "Stale writer erased the cancellation receipt.");
+            var replaced = Load();
+            File.Move(path, path + ".original");
+            File.Copy(path + ".original", path);
+            Reject(InstallationProblemCodes.StoreUnavailable, () => replaced.Read());
+            File.Move(path + ".original", path, true);
+            var late = Load();
+            var reserved = false;
+            Reject(InstallationProblemCodes.StoreUnavailable, () => late.Create(domain.Id, InstallationOperationKind.Upgrade,
+                "actor", "reserved", InstallationOperationStore.Reference("reserved"), domain.Resources, out _, reserve: id =>
+                {
+                    reserved = id != Guid.Empty;
+                    File.AppendAllText(path, " ");
+                    return true;
+                }));
+            Check(reserved && File.ReadAllBytes(path).SequenceEqual(original.Append((byte)' ')),
+                "Publication overwrote changed evidence after slot reservation.");
+            File.WriteAllBytes(path, original);
+            File.WriteAllText(path + ".tmp", "unrelated");
+            operations = Load();
+            var interrupted = operations.Create(domain.Id, InstallationOperationKind.Upgrade, "actor", "startup-recovery",
+                InstallationOperationStore.Reference("startup-recovery"), domain.Resources, out _);
+            Check(File.ReadAllText(path + ".tmp") == "unrelated" && operations.Read().Length == 3,
+                "Fixed staging path or changed ledger after reservation conflict.");
+            Console.WriteLine("PASS installation ledger rejected stale writer, identical replacement and late edit after reservation, retained cancellation and fixed temp file.");
             operations.Update(interrupted.Operation.OperationId, value => value with { State = InstallationOperationState.Running, Stage = InstallationStage.Activating }, "started");
             snapshot = snapshot with { PendingOperationId = interrupted.Operation.OperationId, Receipt = null };
             var restarted = new InstallationCoordinator(new InstallationOperationStore(new Environment(root)), [domain], lifetime);
@@ -216,7 +245,7 @@ internal static class InstallationChecks
                 var processOperations = new InstallationOperationStore(new Environment(processRoot));
                 var processCoordinator = new InstallationCoordinator(processOperations, [processDomain], processLifetime);
                 await processCoordinator.StartAsync(default);
-                var processJob = processCoordinator.Start(processDomain.Id, InstallationOperationKind.Install, Options(input), "actor", "install-fixture");
+                var processJob = processCoordinator.StartInteractive(static () => { }, processDomain.Id, InstallationOperationKind.Install, Options(input), "actor", "install-fixture");
                 await UntilAsync(() => processCoordinator.Get(processJob.OperationId)!.Operation.Stage == InstallationStage.Downloading);
                 processLifetime.StopApplication();
                 await UntilAsync(() => !InstallationOperationStore.Active(processCoordinator.Get(processJob.OperationId)!.Operation));

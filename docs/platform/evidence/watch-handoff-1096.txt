@@ -1,0 +1,93 @@
+watch-handoff-1096 | selected assertions, see report for scope and prior failed attempts.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1096-build.log;$c=$LASTEXITCODE;Get-Content artifacts/1096-build.log -Tail 6;if($c){exit $c};foreach($case in 'event-alerts-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1096-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1096-$case.log" -Tail 8;if($c){exit $c}};foreach ($case in 'event-alerts-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1096-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1096-linux-$case.log" -Tail 4;if($c){exit $c}}
+foreach($case in 'guardian-read-only'){dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1096-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1096-$case.log" -Tail 8;if($c){exit $c}};foreach ($case in 'guardian-read-only'){$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll "--$case" *> "artifacts/1096-linux-$case.log";$c=$LASTEXITCODE;Get-Content "artifacts/1096-linux-$case.log" -Tail 4;if($c){exit $c}}
+$runner=(Resolve-Path Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0).Path;$probe=(Resolve-Path Tests/Server/watch-owner-linux.sh).Path;docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --tmpfs /run:rw,nosuid,nodev,mode=1777 -e HOME=/tmp -v "${runner}:/test:ro" -v "${probe}:/probe.sh:ro" --entrypoint /bin/sh rk-stateless-local:1012-agent /probe.sh *> artifacts/1096-workers.log;$c=$LASTEXITCODE;Get-Content artifacts/1096-workers.log -Tail 10;exit $c
+
+SHA256
+0fe8a3de50046590728f5b2dd079bab614e0133683b901c17dad0b57dc8e23cf  RelaxKonOS.Server/Startup/WatchLease.cs
+2544539221412322986548f4aaff44dea6bdf2c4ce45de7d6614c73e38314f87  RelaxKonOS.Server/Startup/DockerWatchHost.cs
+1f2ff105792fe918d7b9ccad82ed4deceb907754790107e6e426692793b2b030  RelaxKonOS.Server/Startup/GuardianWatchHost.cs
+9ee48ae96341cd1642bd4f8f7c3edbffc97e39b42f478716ac4fe7d77c8d05a7  RelaxKonOS.Server/Startup/TunnelWatchHost.cs
+ef1904b96c6a9f6cba91c1228d6961b9c13efd4d3e0ddd077202f693c063f033  RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs
+d0a9b676f7fd803c4818300d567a223defc61a6f9c6afd786b45a8c7ff765f66  RelaxKonOS.Server/EventAlerts/EventAlertStore.cs
+bdbf2d6f18fc0b38c824c03a0c4e69c73066f0ddcf4bdd0052b009654526797b  RelaxKonOS.Server/Startup/ObservabilityServiceRegistration.cs
+bc2a9808fb8dd7f085455d78a91431da82db3b4c3bb4f1f6c697ae257ef22455  RelaxKonOS.Guardian.Agent/JournalIdentity.cs
+71b644581ff898f547f60291711d1c4f61677434ea1da57544527753124455d0  RelaxKonOS.Guardian.Agent/GuardianEventHandoff.cs
+7603396b29deee807b0d53e617d1a93e567f5008bc4a385f4af4137216b40873  RelaxKonOS.Guardian.Agent/ScriptClaimJournal.cs
+eb4da72dae52792bdf0987f4c6cd92bcd2b3ccc6a361f8f40121c3b5498e4e00  RelaxKonOS.Guardian.Agent/WorkloadJournal.cs
+4ef8c287c58bd51d2db73f382c52147d403d8c182d34bfbf8ec78935782eba89  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+079a2fb7d6f527a80644504b6de95af28d627b9eb219e38edb665f55650f715b  Tests/Server/RelaxKonOS.Server.Tests/GuardianReadChecks.cs
+14882df3b1dc8c59980955729f736422535f37a9a3d5d9d82bc057238764cad7  Tests/Server/watch-owner-linux.sh
+4867dc5f884f2fe86d0097fd5d999b3e650d7f607527de7cb72f2ca2239b51ef  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+3b605e4184a55dbe047a5cb45a8335b0b09c658bcb5e75ab7350c7557ce6bd94  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+c9fc103526311955186e6ff799e647d600bab221f171785dc1c020aaf71ae566  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+1c33dd9a011dc326697f1500cbae49ccfe9938e53f4d776734ca8104e49e42a6  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+5a66dafb177b719f4957a86733c2f3868b272f4a145487b4a8d86737bc45502d  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+336b3d8d9a698e5e77b93ea162b681d42d8cbac5a092ef90dec2d1b7eed75e59  artifacts/1096-build.log
+0032699b1b820112d4f602962a67e0b18d2cf7ebeb1015ee203ebf327f425703  artifacts/1096-event-alerts-only.log
+4f352f06a4c66212c5f5b419aba40bb3e66d1c97967950dfabd8507fa0332891  artifacts/1096-guardian-read-only.log
+0b1b7974e52bbd94991a820857d49599aaed721403f04193347c4c728c85e746  artifacts/1096-linux-event-alerts-only.log
+89c40bce00e62a30aadb366ff9ebd9ea5f0ec8b0a831e9427b310f95553c3c45  artifacts/1096-linux-guardian-read-only.log
+ef19bcf9e379ce0622658487178e618e5828e1da8a4f3aeadc25699d68ad867b  artifacts/1096-workers.log
+
+1096-build.log 2027-01-02T04:12:08.631124+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.28
+
+1096-event-alerts-only.log 2027-01-02T04:12:18.598869+08:00
+PASS Guardian workload and script journals reopened under different executors at generation two.
+PASS Guardian current Windows SID for handoff.
+PASS Guardian standby SQLite contention returned in 1082 ms.
+PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.
+PASS Guardian standby excludes Core, drops late sample, resets debounce, opens and resolves once.
+PASS tunnel standby yields host lock, rejects late status across two Core generations and resets debounce.
+PASS durable Guardian outbox, pagination, acknowledged cursor, restart, duplicate replay, gap refusal and verified recovery.
+PASS Guardian Core and standby alternate two outages and two recoveries, no duplicates after restart.
+PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS disabled in-flight Docker probe skipped confirmation and checkpoint.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1096-guardian-read-only.log 2027-01-02T04:12:37.166617+08:00
+PASS GUARDIAN 28: Admission before script snapshot blocks both uninstall selections
+PASS GUARDIAN 31: Independent script admission recorded
+PASS GUARDIAN 32: Same-boot Agent replacement cannot authorize removal or replay an interrupted script
+PASS GUARDIAN 35: Changed boot without proof rolls back script takeover and keeps both uninstall choices blocked
+PASS GUARDIAN 36: Simulated verified boot change retires interrupted scripts without freeing task IDs
+PASS GUARDIAN 37: Uninstall never regenerates a missing script closure key
+PASS GUARDIAN 38: A different queue key cannot confirm completed scripts
+PASS GUARDIAN 39: A settled proof cannot certify a different retired script
+PASS GUARDIAN 40: Invalid closure rolls back takeover without releasing the previous executor
+PASS GUARDIAN 53: Pending launch permission is revoked on takeover
+PASS GUARDIAN 65: A changed restart count cannot be revoked on takeover
+PASS GUARDIAN 68: A pending row with a PID blocks takeover
+PASS GUARDIAN 74: Unverified pending launch blocks controller transfer
+PASS GUARDIAN 75: Rejected transfer preserves the run and executor
+PASS GUARDIAN 78: Unmatched execution intent rolls back controller transfer
+Guardian read and desktop definition checks passed: 82.
+
+1096-linux-event-alerts-only.log 2027-01-02T04:12:25.036341+08:00
+PASS Guardian workload and script journals reopened under different executors at generation two.
+PASS Guardian effective Linux UID for handoff, empty account name=True.
+PASS Linux standby owner replaced during SQLite projection, cancelled old lifetime, no notification, successor committed both edges.
+PASS Guardian standby SQLite contention returned in 1051 ms.
+PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.
+PASS Guardian standby excludes Core, drops late sample, resets debounce, opens and resolves once.
+PASS tunnel standby yields host lock, rejects late status across two Core generations and resets debounce.
+PASS durable Guardian outbox, pagination, acknowledged cursor, restart, duplicate replay, gap refusal and verified recovery.
+PASS Guardian Core and standby alternate two outages and two recoveries, no duplicates after restart.
+PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS disabled in-flight Docker probe skipped confirmation and checkpoint.
+PASS Linux Docker source lock replaced during Engine read and Helper confirmation, no stale event.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1096-linux-guardian-read-only.log 2027-01-02T04:12:37.679280+08:00
+Guardian read and desktop definition checks passed: 20.
+
+1096-workers.log 2027-01-02T04:12:54.644512+08:00
+PASS docker duplicate=75 original=75 successor=0
+PASS guardian duplicate=75 original=75 successor=0
+PASS tunnel duplicate=75 original=75 successor=0

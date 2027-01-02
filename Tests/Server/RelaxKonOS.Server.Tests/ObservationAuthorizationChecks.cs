@@ -29,6 +29,8 @@ internal static class ObservationAuthorizationChecks
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IUserRepository>(users);
+        var sessions = new InMemorySessionRepository();
+        services.AddSingleton<ISessionRepository>(sessions);
         services.AddSingleton<SessionValidityService>();
         services.AddAuthorization(options =>
         {
@@ -89,6 +91,8 @@ internal static class ObservationAuthorizationChecks
         await FirewallRuleObservationChecks.RunAsync(firewallScope);
         await FirewallObservationHttpChecks.RunAsync(factory, principal);
         await FrpcHttpChecks.RunAsync(factory, principal);
+        sessions.Add(new() { Id = Guid.Parse(identity.FindFirst("sid")!.Value), UserId = user.Id,
+            AuthenticationMethod = "system", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
         await ComponentAuthorizationChecks.RunAsync(principal, provider.GetRequiredService<SessionValidityService>(), new Resolver(user.Id));
         await InstallationAuthorizationChecks.RunAsync();
         await DatabaseObservationChecks.RunAsync();

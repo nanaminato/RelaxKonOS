@@ -137,7 +137,7 @@ internal sealed partial class WorkloadJournal(GuardianAgentOptions options, Guar
         {
             var transfer = new Transfer(this, command, previous, generation, definitions);
             var task = new ContinuousTaskDescriptor(_task, ContinuousTaskDomain.GuardianWorkload, previous,
-                Environment.UserName, "Guardian workload controller", DateTimeOffset.UtcNow, null, null, null,
+                WorkloadJournal.ExecutorIdentity(), "Guardian workload controller", DateTimeOffset.UtcNow, null, null, null,
                 false, TaskHandoffDisposition.Continue);
             var receipt = await new ContinuousTaskHandoffCoordinator(transfer).HandoffAsync(task,
                 new(_task, previous, _controller, TaskHandoffDisposition.HandedOff), ct);

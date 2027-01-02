@@ -19,6 +19,8 @@ internal sealed record ObservationPolicy
     public ServerHostFeature? Feature { get; }
     public bool EffectiveUser { get; }
 
+    public static ObservationPolicy Installation { get; } =
+        new(RuntimeCatalogEndpoints.ReadPolicy, ServerHostFeature.AgentInstallation, false);
     public static ObservationPolicy Components { get; } =
         new(RuntimeCatalogEndpoints.ReadPolicy, ServerHostFeature.PrivilegedOperations, false);
     public static ObservationPolicy ListFiles { get; } = new(FileAuthorizationPolicies.List, null, true);
@@ -67,12 +69,15 @@ internal sealed class ObservationScopeFactory(IAuthorizationService authorizatio
         if (!(await authorization.AuthorizeAsync(principal, null, policy.ReadPolicy)).Succeeded) return null;
         ct.ThrowIfCancellationRequested();
         Guid? session = Guid.TryParse(principal.FindFirstValue("sid"), out var sid) ? sid : null;
-        if (policy == ObservationPolicy.Deployment || policy == ObservationPolicy.Publication || policy == ObservationPolicy.WebServers)
+        if (policy == ObservationPolicy.Guardian || policy == ObservationPolicy.Installation || policy == ObservationPolicy.Deployment || policy == ObservationPolicy.Publication || policy == ObservationPolicy.WebServers)
         {
             if (user == Guid.Empty || workspace == Guid.Empty || device == Guid.Empty || session == null
                 || session == Guid.Empty || !validity.IsLiveSession(principal)) return null;
         }
         else if (!validity.IsValid(principal)) return null;
+        if (policy == ObservationPolicy.Guardian && principal.Claims
+            .Where(c => c.Type is "sub" or ClaimTypes.NameIdentifier)
+            .Any(c => !Guid.TryParse(c.Value, out var id) || id != user)) return null;
         var execution = policy.EffectiveUser ? users.Resolve(principal) : null;
         if (execution is not null && execution.RelaxKonOsUserId != user) return null;
         return new(Environment.MachineName, user, workspace, device, session, app, policy, execution);

@@ -1,5 +1,7 @@
 # RelaxKonOS ProcessGuardian 设计
 
+[交接与独立监测核验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#watch-handoff-1096) 事件队列、工作负载控制器、脚本队列的交接描述使用 Agent 当前令牌 SID 或 Linux 有效 UID，不依赖账号显示名称。任务自身的运行账号与授权仍由各自的执行器核对。
+
 Windows 系统版的标准 `RelaxKonOSGuardian` 在恢复工作负载和脚本后另开只出不进的 `relaxkonos-guardian-heartbeat` 管道。拒绝网络访问，SYSTEM 具有完全控制权，`RelaxKonOSTunnelWatch` 服务 SID 只有读取权。每个连接在工作负载控制锁内取一次 status，健康发送 1，异常发送 0。观察端在读取前后核对 SCM 中正在运行的独立服务进程号。超时、服务退出、身份不符或无有效响应均视为探测失败。停用 Core 时沿用[事件告警中心的连续采样与恢复规则](RelaxKonOS.EventAlertCenter.md)。保留 Agent 卸载平台后观察服务随平台移除，不需要撤销或重发管理密钥。
 
 本地管理 IPC 按请求串行执行。Unix 在连接结束后断开客户端并保留监听套接字，避免丢弃已入队连接。读取请求行和发送回执各有 10 秒期限，调用方断开不会重派命令。脚本用原任务号核对执行结果。Windows 独立进程与 Ubuntu 个人版的断连、并发读取及重启证据见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
@@ -129,6 +131,8 @@ $agent = Join-Path $env:ProgramFiles "RelaxKonOS\guardian-service\$($record.vers
 工作负载增删改、启停与重启、加密定义导出和恢复、脚本提交或取消、原生服务操作及 Agent 安装计划均要求 `GuardianManage`，按请求核对当前会话、控制设备、授予时刻与租约。应用管理授权、操作系统身份与提权要求继续独立检查。控制权变更前已提交的任务可能继续运行，结果不明时先查询原任务。拒绝管理操作不会撤销已有的独立工作负载。
 
 ### 加密导出与恢复
+
+Guardian 定义恢复只接受撤销水位为零的定义包。即使密钥、主体与宿主匹配，携带非零撤销水位的包也会在写入前被拒绝。见[恢复与清理验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#definition-watermark-1125)。
 
 Server 在读取 Agent 定义并完成加密后、向目标 Agent 提交恢复前重新核对控制权和外部密钥绑定。提交前撤权会拒绝请求。已经发送给 Agent 的操作不能由这次检查撤回。
 
@@ -388,6 +392,12 @@ SQLite 是声明、审计和历史摘要的数据来源；Agent 在本机持有�
 ---
 
 ## 5. 权限、可靠性和验收
+
+[实时日志](../architecture/RelaxKonOS.Protocol.md#guardianlogs-hubhubsguardian-logs)在工作区内按登录和应用身份订阅。交出控制权后保留有效的观察权限。服务端读取前固定本轮订阅，读取后逐个复核，重连不接收前一次轮询结果。每个订阅仅记录上次交付的快照摘要，发送失败不会推进该订阅的摘要。日志内容不变也会检查权限。撤权时移除对应订阅，并向仍连接的客户端发送访问终止通知。桌面清空暂停内容并停止自动重试。见[回环与撤权复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#guardian-logs-1105)。
+
+Guardian HTTP 请求通过公共观察作用域核对主机、主体、工作区、设备、登录和应用身份。只读请求要求当前观察权限，管理请求还须持有控制权。身份解析与运行账号授权完成后再次检查脚本和定义写入资格。备份与恢复还要求独立恢复密钥绑定和稳定运行身份不变。响应禁止缓存。等待 Agent 时注销、切换请求主体或失去所需控制权，服务端拒绝交付结果。
+
+已受理脚本的生命周期由 Agent 管理。原请求中断或收到拒绝回执时，不能据此认定任务未执行。应以原任务号重新查询，重试同一意图时沿用原幂等键。见[独立运行、加密恢复及卸载预检](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#guardian-session-1104)。
 
 新增权限：
 

@@ -49,7 +49,8 @@ internal static class GuardianLogStream
 
         var url = new Uri(new Uri(baseUrl), RelaxKonOsEndpoints.GuardianLogsHubPath.TrimStart('/'));
         bool ConnectionIsCurrent() => isCurrent() && session.EffectiveBaseUrl == baseUrl;
-        bool CanReceive() => !cancellationToken.IsCancellationRequested && ConnectionIsCurrent();
+        var revoked = 0;
+        bool CanReceive() => Volatile.Read(ref revoked) == 0 && !cancellationToken.IsCancellationRequested && ConnectionIsCurrent();
         var snapshots = Channel.CreateBounded<IReadOnlyList<GuardianLogEntryDto>>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
@@ -101,7 +102,17 @@ internal static class GuardianLogStream
             }
         }
 
-        using var subscription = connection.On<IReadOnlyList<GuardianLogEntryDto>>(GuardianLogsHubEvents.OnLogSnapshot, Publish);
+        using var subscription = connection.On<string, IReadOnlyList<GuardianLogEntryDto>>(
+            GuardianLogsHubEvents.OnLogSnapshot, (workload, logs) =>
+            {
+                if (workload == id) Publish(logs);
+            });
+        using var accessEnded = connection.On<string>(GuardianLogsHubEvents.OnLogAccessEnded, workload =>
+        {
+            if (workload != id || !ConnectionIsCurrent()) return;
+            Interlocked.Exchange(ref revoked, 1);
+            snapshots.Writer.TryComplete(new UnauthorizedAccessException("Guardian log access ended."));
+        });
         connection.Reconnected += async _ =>
         {
             try { await SubscribeAsync(); }
@@ -127,12 +138,17 @@ internal static class GuardianLogStream
                 await connection.StartAsync(cancellationToken);
                 await SubscribeAsync();
             }
+            catch (Microsoft.AspNetCore.SignalR.HubException error) when (Volatile.Read(ref revoked) != 0)
+            {
+                throw Denied(error);
+            }
             catch (HttpRequestException error) when (IsDenied(error))
             {
                 throw Denied(error);
             }
             await foreach (var snapshot in snapshots.Reader.ReadAllAsync(cancellationToken))
             {
+                if (Volatile.Read(ref revoked) != 0) throw new UnauthorizedAccessException("Guardian log access ended.");
                 if (!CanReceive()) yield break;
                 yield return snapshot;
             }

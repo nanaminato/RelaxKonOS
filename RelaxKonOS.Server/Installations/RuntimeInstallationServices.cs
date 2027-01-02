@@ -110,6 +110,9 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
     : InstallationService<FrpInstallationRequest>
 {
     public override InstallationServiceId Id => InstallationServiceId.Frp;
+    // The installation coordinator owns this non-cancellable transition after admission.
+    private static Task<bool> AcceptedInstallation() => Task.FromResult(true);
+
     public override IReadOnlyList<string> Resources => ["service:Frp", "runtime:frp"];
     protected override bool Confirmed(FrpInstallationRequest request) => request.Confirmed;
     protected override bool Supports(InstallationOperationKind kind) => kind is InstallationOperationKind.Install or InstallationOperationKind.Upgrade or InstallationOperationKind.Repair or InstallationOperationKind.Uninstall;
@@ -138,7 +141,7 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
                 if (!OperatingSystem.IsLinux())
                 {
                     await provider.StopManagedProcessesAsync(CancellationToken.None);
-                    await frps.StopAsync(actor, CancellationToken.None);
+                    await frps.StopAsync(actor, AcceptedInstallation, CancellationToken.None);
                 }
                 var removed = await runtime.UninstallManagedFrpcAsync(false, CancellationToken.None);
                 Check(removed.Succeeded, removed.ProblemCode);
@@ -154,7 +157,7 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
             if (kind == InstallationOperationKind.Upgrade)
             {
                 await provider.StopManagedProcessesAsync(CancellationToken.None);
-                await frps.StopAsync(actor, CancellationToken.None);
+                await frps.StopAsync(actor, AcceptedInstallation, CancellationToken.None);
             }
             var installed = await runtime.InstallManagedFrpcAsync(expected.Version, progress, ct);
             Check(installed.Succeeded, installed.ProblemCode);
@@ -176,7 +179,7 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
             if (options.Rollback || !OperatingSystem.IsLinux())
             {
                 await provider.StopManagedProcessesAsync(CancellationToken.None);
-                await frps.StopAsync(actor, CancellationToken.None);
+                await frps.StopAsync(actor, AcceptedInstallation, CancellationToken.None);
             }
             result = options.Rollback ? await runtime.RollbackManagedFrpcAsync(CancellationToken.None)
                 : await runtime.UninstallManagedFrpcAsync(false, CancellationToken.None);

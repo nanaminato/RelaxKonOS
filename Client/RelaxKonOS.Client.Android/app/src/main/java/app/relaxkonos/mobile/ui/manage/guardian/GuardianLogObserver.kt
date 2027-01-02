@@ -11,13 +11,13 @@ internal enum class GuardianLogPhase { Idle, Connecting, Live, Failed }
 internal data class GuardianLogState(val phase: GuardianLogPhase = GuardianLogPhase.Idle,
     val logs: List<GuardianLog> = emptyList(), val truncated: Boolean = false, val workloadId: String? = null, val denied: Boolean = false)
 internal fun interface GuardianLogConnectionFactory {
-    fun create(url: String, token: String, snapshot: (List<GuardianLog>) -> Unit, closed: () -> Unit): GuardianLogConnection
+    fun create(url: String, token: String, snapshot: (String, List<GuardianLog>) -> Unit, closed: () -> Unit, denied: (String) -> Unit): GuardianLogConnection
 }
 
 /** One current login and workload; reconnects only the read subscription, with bounded retries. */
 internal class GuardianLogObserver(private val auth: AuthSession, private val scope: CoroutineScope,
-    private val factory: GuardianLogConnectionFactory = GuardianLogConnectionFactory { url, token, snapshot, closed ->
-        ServerGuardianLogConnection(url, token, snapshot, closed)
+    private val factory: GuardianLogConnectionFactory = GuardianLogConnectionFactory { url, token, snapshot, closed, denied ->
+        ServerGuardianLogConnection(url, token, snapshot, closed, denied)
     }) {
     private val mutable = MutableStateFlow(GuardianLogState())
     val state = mutable.asStateFlow()
@@ -36,6 +36,10 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
         job = scope.launch {
             for (wait in listOf(0L, 1_000L, 2_000L, 5_000L)) {
                 delay(wait); if (!current()) return@launch
+                val revoked = java.util.concurrent.atomic.AtomicBoolean()
+                fun clearAccess() {
+                    if (current()) mutable.value = GuardianLogState(GuardianLogPhase.Failed, workloadId = id, denied = true)
+                }
                 var disconnected = CompletableDeferred<Unit>()
                 var connection: GuardianLogConnection? = null
                 try {
@@ -48,8 +52,8 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
                         var callbackConnection: GuardianLogConnection? = null
                         fun receiving() = current() && !candidateClosed.isCompleted &&
                             callbackConnection != null && transport === callbackConnection
-                        val candidate = factory.create(url, token, { logs -> scope.launch {
-                            if (receiving()) {
+                        val candidate = factory.create(url, token, { workload, logs -> scope.launch {
+                            if (workload == id && receiving()) {
                                 snapshots++
                                 runCatching { boundedGuardianLogs(logs) }.onSuccess { (values, clipped) ->
                                     mutable.value = GuardianLogState(GuardianLogPhase.Live, values, clipped, id)
@@ -59,6 +63,12 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
                             // Complete only this attempt, even if the UI thread is still
                             // awaiting connect or Subscribe when SignalR reports closure.
                             candidateClosed.complete(Unit)
+                        }, { workload ->
+                            if (workload == id && !candidateClosed.isCompleted) {
+                                revoked.set(true)
+                                candidateClosed.complete(Unit)
+                                scope.launch { if (transport === callbackConnection) clearAccess() }
+                            }
                         })
                         callbackConnection = candidate; connection = candidate; transport = candidate
                         try {
@@ -73,8 +83,16 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
                             }
                             ApiResult.Success(Unit)
                         } catch (cancelled: CancellationException) { throw cancelled }
-                        catch (error: Exception) { if (transport === candidate) transport = null; connection = null; dispose(candidate); terminalConnectionFailure(error) }
+                        catch (error: Exception) {
+                            // An authentication refresh can replace this candidate within the same attempt.
+                            candidateClosed.complete(Unit)
+                            if (transport === candidate) transport = null
+                            connection = null
+                            dispose(candidate)
+                            terminalConnectionFailure(error)
+                        }
                     }
+                    if (revoked.get()) { clearAccess(); return@launch }
                     if (result is ApiResult.Problem && result.status < 500) {
                         if (current()) mutable.value = GuardianLogState(GuardianLogPhase.Failed,
                             workloadId = id, denied = result.status == 401 || result.status == 403)
@@ -86,6 +104,7 @@ internal class GuardianLogObserver(private val auth: AuthSession, private val sc
                 catch (_: Exception) { /* The next attempt reopens only this read subscription. */ }
                 finally { val old = connection; if (transport === old) transport = null; dispose(old) }
                 if (!current()) return@launch
+                if (revoked.get()) { clearAccess(); return@launch }
                 mutable.update { it.copy(phase = GuardianLogPhase.Connecting) }
             }
             if (current()) mutable.update { it.copy(phase = GuardianLogPhase.Failed) }

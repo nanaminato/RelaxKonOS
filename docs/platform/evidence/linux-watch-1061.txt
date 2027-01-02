@@ -1,0 +1,76 @@
+1061 | 2027-01-02 +08:00 | Windows x64 / Docker Desktop Linux containers
+PowerShell from repo root. Run each block separately. 1054 control needs archived package (linux-watch-1054.txt).
+Control expects exit 1 / EAGAIN. Other commands passed. Only temporary loopback port mapping, no workload on port 5432.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet *> artifacts/1061-build.log; $c=$LASTEXITCODE;Get-Content artifacts/1061-build.log -Tail 8;exit $c
+
+& ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --event-alerts-only *> artifacts/1061-events.log; $c=$LASTEXITCODE; Get-Content artifacts/1061-events.log -Tail 6;exit $c
+
+$id=docker run -d --rm --pull never --read-only --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::5432 --entrypoint /usr/bin/sleep rk-stateless-local:1012-agent 120;if($LASTEXITCODE -or $id -notmatch '^[0-9a-f]{64}$'){throw 'fixture'};try{$binding=docker port $id 5432/tcp;if($binding -notmatch '^127\.0\.0\.1:(\d+)$'){throw 'binding'};Write-Output "$id $binding"; & ./Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe --docker-bindings-live $id $Matches[1] *> artifacts/1061-live.log;$c=$LASTEXITCODE;Get-Content artifacts/1061-live.log -Tail 10}finally{docker stop -t 1 $id};exit $c
+
+$ErrorActionPreference='Stop'; & ./deployment/packaging/New-RelaxKonOSRelease.ps1 -Version 0.3.0-dev.stateless1061 -Runtime linux-x64 -PackageKind server -OutputDirectory artifacts/stateless-policy-linux-1061 *> artifacts/policy-1061-release.log;Get-ChildItem artifacts/stateless-policy-linux-1061 | Select-Object Name,Length
+
+$bundle=(Resolve-Path artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server).Path;$test=(Resolve-Path Tests/Deployment/linux_docker_watch_process.py).Path;foreach($role in @("docker-handoff")) {docker run --rm --network none --user 1656:1656 --pull never --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m -v "${test}:/usr/bin/dockerd:ro" --tmpfs /run/systemd/system:rw,noexec,nosuid,nodev,mode=0755,size=1m --tmpfs /run/relaxkonos-docker-watch:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=1m --tmpfs /run/relaxkonos-guardian-watch:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=1m --tmpfs /run/relaxkonos-tunnel-watch:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=1m -v "${bundle}:/bundle:ro" -v "${test}:/checks.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /checks.py /bundle $role *> artifacts/policy-1061-control-$role.log;$c=$LASTEXITCODE;Get-Content artifacts/policy-1061-control-$role.log -Tail 9;if($c){exit $c}}
+
+$bundle=(Resolve-Path artifacts/stateless-policy-linux-1061/RelaxKonOS-0.3.0-dev.stateless1061-linux-x64-server).Path;$test=(Resolve-Path Tests/Deployment/linux_docker_watch_process.py).Path;foreach($role in @("docker-handoff","guardian","tunnel")) {docker run --rm --network none --user 1656:1656 --pull never --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev,mode=1777,size=64m -v "${test}:/usr/bin/dockerd:ro" --tmpfs /run/systemd/system:rw,noexec,nosuid,nodev,mode=0755,size=1m --tmpfs /run/relaxkonos-docker-watch:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=1m --tmpfs /run/relaxkonos-guardian-watch:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=1m --tmpfs /run/relaxkonos-tunnel-watch:rw,noexec,nosuid,nodev,mode=0700,uid=1656,gid=1656,size=1m -v "${bundle}:/bundle:ro" -v "${test}:/checks.py:ro" --entrypoint /usr/bin/python3 rk-stateless-local:1012-agent -IBu /checks.py /bundle $role *> artifacts/policy-1061-final-$role.log;$c=$LASTEXITCODE;Get-Content artifacts/policy-1061-final-$role.log -Tail 9;if($c){exit $c}}
+
+SHA256
+521a2dbe700dfdb69c7ea1e8e68f958d374f96b21d2e5046ee2fd6af5f0b449c  RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs
+bd464e59842e1442c1f21a2ae84aea61f048e36e02cd5e4d716126971b7c33b1  RelaxKonOS.Server/Startup/DockerWatchHost.cs
+8cb9581299a30165bf18de59cae5eff38ca4bb395b4e0d666baa6d8a4a2209e3  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+bf51e5189bdc197d44e1419355f7669bb6c44313658c578659304d59644c03c1  Tests/Server/RelaxKonOS.Server.Tests/TunnelAlertChecks.cs
+8f8c5fea271f732e775d294059317969175ebf1388d7024f6dbd725eee67dc33  Tests/Deployment/linux_docker_watch_process.py
+b9014c7327ece918901705319e9dfe0f8dd4017b63d5a86128b74e2b153b12b9  artifacts/stateless-policy-linux-1054/RelaxKonOS-0.3.0-dev.stateless1054-linux-x64-server.zip
+cd26c403161f9fb1772447c75286af5256d20e6b596bbe333615f1bc0c34935a  artifacts/stateless-policy-linux-1061/RelaxKonOS-0.3.0-dev.stateless1061-linux-x64-server.zip
+03cd5681662fc18c882160d3e6dbdb5b6454daf8ec4ea67a23ee3890d058a152  artifacts/1061-events.log
+2411685aef44ad70988df8b10e20fafb9bbabaf2df55d5cf2a0629a10a735c06  artifacts/1061-live.log
+
+Server tests (selected lines, exit 0)
+PASS Docker standby SQLite contention returned in 1105 ms.
+PASS Docker, Guardian and tunnel contention left no partial outage, one incident and one recovery each.
+PASS Core acquired host.lock during pending Docker confirmation and fenced the late write.
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS Docker generation changed during SQLite writer waits: baseline, timeout and recovery rolled back, two valid edges notified once.
+PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.
+PASS six Docker confirmations and passive sample serialized, cancelled and stale waiters skipped.
+PASS Docker Helper success past cancellation discarded, next sample accepted.
+PASS Docker service baseline, unknown observations, retry cap, restart and recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Faster success cannot mask a Docker timeout, stale success cannot resolve it and late duplicate cannot reopen it.
+PASS Docker inventory timeout has an independent baseline and recovery.
+PASS Docker API baseline, concurrent results, persisted timeout and independent recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS Docker opt-in probe, stable activation, single flight, denied read, shutdown and recovery.
+PASS Docker opt-in inventory, independent single flights, activation drift and isolated recovery.
+PASS Docker list probes default off, four distinct leases and separate standby recoveries.
+PASS Docker target isolation, default off, separate baselines and original target recovery.
+PASS Docker version opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker ping opt-in, baseline, isolated timeout, lease, ownership and recovery.
+PASS Docker repeated handoff preserves the next timeout and recovery without duplicates.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+
+Docker Desktop temporary fixture ed82bfeefb83b347ad9335e202bf4def179183c90f75be5cf39cb4490fc26aeb 127.0.0.1:55920 stopped after test
+1061-live
+PASS native Engine grant, exact loopback port, bridge driver and scope, catalog and background inventory.
+PASS Core acquired host.lock during pending Docker confirmation and fenced the late write.
+PASS Docker Desktop four real lists before and after Core ownership, zero stale generation dispatches.
+PASS Docker Desktop container statistics before and after Core ownership, exactly two reads, one confirmation.
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+policy-1061-control-docker-handoff
+Traceback (most recent call last):
+  File "/checks.py", line 91, in <module>
+    fcntl.flock(host, fcntl.LOCK_EX | fcntl.LOCK_NB)
+BlockingIOError: [Errno 11] Resource temporarily unavailable
+policy-1061-final-docker-handoff
+PASS host.lock acquired before Helper reply, same-revision state replaced.
+PASS docker-handoff observer generation 1 uid 1656 owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.
+PASS host.lock acquired before Helper reply, same-revision state replaced.
+PASS docker-handoff observer generation 2 uid 1656 owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.
+policy-1061-final-guardian
+PASS guardian observer generation 1 uid 1656 owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.
+PASS guardian observer generation 2 uid 1656 owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.
+policy-1061-final-tunnel
+PASS tunnel observer generation 1 uid 1656 owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.
+PASS tunnel observer generation 2 uid 1656 owner exclusive, duplicate exit 75, no TCP listener, graceful exit 0.

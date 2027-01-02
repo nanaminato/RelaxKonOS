@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Runtime.InteropServices;
+using RelaxKonOS.Server.Files;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Installations;
 
@@ -8,39 +11,62 @@ namespace RelaxKonOS.Server.Installations;
 /// Keeps selected archive paths out of the durable installation protocol. References are
 /// short-lived, bound to their creator and revalidated before the worker opens the file.
 /// </summary>
-public sealed class InstallationFileReferenceStore(IHostEnvironment environment, ILogger<InstallationFileReferenceStore> logger)
+public sealed class InstallationFileReferenceStore(IHostEnvironment environment, ILogger<InstallationFileReferenceStore> logger,
+    TimeProvider? clock = null) : BackgroundService
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(20);
     // Every currently supported managed runtime has a 128 MiB archive limit. Keep the shared
     // transport cap at that boundary so a malformed upload cannot consume host disk first.
     public const long MaximumUploadedPackageBytes = 128L * 1024 * 1024;
     private readonly ConcurrentDictionary<string, Entry> _entries = new(StringComparer.Ordinal);
-    private readonly string _uploadRoot = Path.Combine(environment.ContentRootPath, "data", "installation-packages");
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+    // Account for writers, pending references and installer-owned snapshots together.
+    internal const int MaximumConcurrentUploads = 8;
+    private readonly SemaphoreSlim _slots = new(MaximumConcurrentUploads, MaximumConcurrentUploads);
+    private volatile bool _stopping;
+    private string UploadRoot => Path.Combine(Storage.ServerDataDirectory.Resolve(environment), "installation-packages");
 
     public InstallationFileReferenceDto Create(InstallationServiceId service, string actor, string path)
     {
         PurgeExpired();
-        if (!TryInspect(path, out var fullPath, out var info))
-            throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
-        var id = Guid.NewGuid().ToString("N");
-        var expires = DateTimeOffset.UtcNow.Add(Lifetime);
-        _entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, info.Name, info.Length, expires, null);
-        return new InstallationFileReferenceDto(id, info.Name, info.Length, expires);
-    }
-
-    /// <summary>Registers a server-private uploaded file. It is removed after use or expiry.</summary>
-    public InstallationFileReferenceDto RegisterStaged(InstallationServiceId service, string actor, string path, string fileName, Action cleanup)
-    {
-        PurgeExpired();
-        if (!TryInspect(path, out var fullPath, out var info))
+        try
         {
-            cleanup();
+            var fileName = Path.GetFileName(path);
+            if (!Path.IsPathFullyQualified(path) || !ValidName(fileName)) throw new InvalidDataException();
+            var files = new PinnedDirectoryReader([Path.GetDirectoryName(path)!]);
+            var stamp = files.Identify(path);
+            var digest = files.Digest(path, stamp, MaximumUploadedPackageBytes);
+            var length = new FileInfo(path).Length;
+            if (length is <= 0 or > MaximumUploadedPackageBytes || files.Identify(path) != stamp)
+                throw new InvalidDataException();
+            return Register(service, actor, fileName, length, digest, () =>
+            {
+                var file = files.ReadPinned(path, (int)length);
+                if (file.PathStamp != stamp) throw new InvalidDataException();
+                return file.Bytes;
+            }, null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        {
             throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
         }
+    }
+
+    private static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name) && name.Length <= 128 &&
+        !name.Any(char.IsControl);
+
+    private InstallationFileReferenceDto Register(InstallationServiceId service, string actor, string fileName,
+        long length, string digest, Func<ReadOnlyMemory<byte>> snapshot, FileStream? upload)
+    {
         var id = Guid.NewGuid().ToString("N");
-        var expires = DateTimeOffset.UtcNow.Add(Lifetime);
-        _entries[id] = new Entry(service, InstallationOperationStore.Reference(actor), fullPath, Path.GetFileName(fileName), info.Length, expires, cleanup);
-        return new InstallationFileReferenceDto(id, Path.GetFileName(fileName), info.Length, expires);
+        var expires = _clock.GetUtcNow().Add(Lifetime);
+        var entry = new Entry(service, InstallationOperationStore.Reference(actor), fileName, length, expires, digest, snapshot, upload);
+        lock (_entries)
+        {
+            if (_stopping || !_entries.TryAdd(id, entry))
+                throw new InstallationException(InstallationProblemCodes.StoreUnavailable, 503);
+        }
+        return new(id, fileName, length, expires);
     }
 
     /// <summary>
@@ -53,105 +79,157 @@ public sealed class InstallationFileReferenceStore(IHostEnvironment environment,
     {
         PurgeExpired();
         var safeFileName = Path.GetFileName(fileName);
-        if (string.IsNullOrWhiteSpace(safeFileName) || safeFileName.Length > 128 || declaredLength is > MaximumUploadedPackageBytes)
+        if (!ValidName(safeFileName) || declaredLength is <= 0 or > MaximumUploadedPackageBytes)
             throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
 
-        Directory.CreateDirectory(_uploadRoot);
-        var id = Guid.NewGuid().ToString("N");
-        var destination = Path.Combine(_uploadRoot, id + ".package");
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_stopping || !_slots.Wait(0))
+            throw new InstallationException(InstallationProblemCodes.StoreUnavailable, 503);
         try
         {
-            await using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920,
-                FileOptions.Asynchronous | FileOptions.SequentialScan))
-            {
-                var buffer = new byte[81920];
-                long total = 0;
-                while (true)
-                {
-                    var read = await content.ReadAsync(buffer, cancellationToken);
-                    if (read == 0) break;
-                    total += read;
-                    if (total > MaximumUploadedPackageBytes)
-                        throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
-                    await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                }
-                if (total == 0 || declaredLength is { } length && length != total)
-                    throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
-            }
-            return RegisterStaged(service, actor, destination, safeFileName, () => DeleteStaged(destination));
+            return await WriteUploadAsync(service, actor, safeFileName!, content, declaredLength, cancellationToken);
         }
         catch
         {
-            DeleteStaged(destination);
+            _slots.Release();
             throw;
         }
+    }
+
+    private async Task<InstallationFileReferenceDto> WriteUploadAsync(InstallationServiceId service, string actor,
+        string safeFileName, Stream content, long? declaredLength, CancellationToken cancellationToken)
+    {
+        FileStream output;
+        try
+        {
+            var root = UploadRoot;
+            Directory.CreateDirectory(root);
+            output = new InstallationUploadDirectory(root).Create();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            logger.LogWarning("Private installation staging is unavailable.");
+            throw new InstallationException(InstallationProblemCodes.StoreUnavailable, 503);
+        }
+        try
+        {
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var buffer = new byte[81920];
+            long total = 0;
+            while (true)
+            {
+                var read = await content.ReadAsync(buffer, cancellationToken);
+                if (read == 0) break;
+                total += read;
+                if (total > MaximumUploadedPackageBytes)
+                    throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                hash.AppendData(buffer, 0, read);
+            }
+            if (total == 0 || declaredLength is { } length && length != total)
+                throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 400);
+            await output.FlushAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return Register(service, actor, safeFileName, total, Convert.ToHexString(hash.GetHashAndReset()), () =>
+            {
+                if (output.Length != total) throw new InvalidDataException();
+                output.Position = 0;
+                var bytes = new byte[(int)total];
+                output.ReadExactly(bytes);
+                return bytes;
+            }, output);
+        }
+        catch
+        {
+            await output.DisposeAsync();
+            throw;
+        }
+    }
+
+    private Entry? Take(InstallationServiceId service, string actor, string id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || !_entries.TryGetValue(id, out var entry) ||
+            entry.Service != service || entry.ActorReference != InstallationOperationStore.Reference(actor)) return null;
+        return _entries.TryRemove(new KeyValuePair<string, Entry>(id, entry)) ? entry : null;
+    }
+
+    internal void Discard(InstallationServiceId service, string actor, string id)
+    {
+        if (Take(service, actor, id) is { } entry) Cleanup(entry);
     }
 
     public InstallationFileSource Open(InstallationServiceId service, string actor, string id)
     {
         PurgeExpired();
-        if (string.IsNullOrWhiteSpace(id) || !_entries.TryRemove(id, out var entry))
-        {
-            throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 409);
-        }
-        if (entry.Service != service || entry.ActorReference != InstallationOperationStore.Reference(actor)
-            || !TryInspect(entry.Path, out var path, out var info) || info.Length != entry.Length)
-        {
-            entry.Cleanup?.Invoke();
-            throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 409);
-        }
+        var entry = Take(service, actor, id)
+            ?? throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 409);
         try
         {
-            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
-            return new InstallationFileSource(stream, entry.FileName, info.Length, entry.Cleanup);
+            // Stream the exact bytes checked here. A concurrent writer must not change
+            // the native installer's input between verification and consumption.
+            if (entry.ExpiresAt <= _clock.GetUtcNow()) throw new InvalidDataException();
+            var snapshot = entry.Snapshot();
+            if (snapshot.Length != entry.Length ||
+                Convert.ToHexString(SHA256.HashData(snapshot.Span)) != entry.Digest ||
+                !MemoryMarshal.TryGetArray(snapshot, out var bytes) || bytes.Array == null)
+                throw new InvalidDataException();
+            return new InstallationFileSource(new MemoryStream(bytes.Array, bytes.Offset, bytes.Count, writable: false),
+                entry.FileName, entry.Length, () => Cleanup(entry));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Cleanup(entry);
+            throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 409);
         }
         catch
         {
-            entry.Cleanup?.Invoke();
-            throw new InstallationException(InstallationProblemCodes.FileReferenceUnavailable, 409);
+            Cleanup(entry);
+            throw;
+        }
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), _clock);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken)) PurgeExpired();
+        }
+        finally
+        {
+            lock (_entries) _stopping = true;
+            foreach (var pair in _entries)
+                if (_entries.TryRemove(pair)) Cleanup(pair.Value);
         }
     }
 
     private void PurgeExpired()
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = _clock.GetUtcNow();
         foreach (var pair in _entries.Where(pair => pair.Value.ExpiresAt <= now))
-            if (_entries.TryRemove(pair.Key, out var entry)) entry.Cleanup?.Invoke();
+            if (_entries.TryRemove(pair)) Cleanup(pair.Value);
     }
 
-    private void DeleteStaged(string path)
+    private void Cleanup(Entry entry)
     {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (IOException exception) { logger.LogWarning(exception, "Unable to remove expired installation package."); }
-        catch (UnauthorizedAccessException exception) { logger.LogWarning(exception, "Unable to remove expired installation package."); }
+        if (entry.Upload == null) return;
+        try { entry.Upload.Dispose(); }
+        finally { _slots.Release(); }
     }
 
-    private static bool TryInspect(string value, out string path, out FileInfo info)
-    {
-        path = string.Empty; info = null!;
-        try
-        {
-            if (string.IsNullOrWhiteSpace(value) || !Path.IsPathFullyQualified(value)) return false;
-            path = Path.GetFullPath(value);
-            if (Directory.Exists(path) || !File.Exists(path) || File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) return false;
-            info = new FileInfo(path);
-            return info.Exists && info.Length >= 0;
-        }
-        catch { return false; }
-    }
-
-    private sealed record Entry(InstallationServiceId Service, string ActorReference, string Path, string FileName, long Length,
-        DateTimeOffset ExpiresAt, Action? Cleanup);
+    private sealed record Entry(InstallationServiceId Service, string ActorReference, string FileName, long Length,
+        DateTimeOffset ExpiresAt, string Digest, Func<ReadOnlyMemory<byte>> Snapshot, FileStream? Upload);
 }
 
 public sealed class InstallationFileSource(Stream stream, string fileName, long length, Action? cleanup) : IDisposable
 {
+    private Action? _cleanup = cleanup;
     public Stream Stream { get; } = stream;
     public string FileName { get; } = fileName;
     public long Length { get; } = length;
     public void Dispose()
     {
         Stream.Dispose();
-        cleanup?.Invoke();
+        Interlocked.Exchange(ref _cleanup, null)?.Invoke();
     }
 }

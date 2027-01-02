@@ -43,6 +43,11 @@ internal static class GuardianDeviceRecoveryChecks
         var definition = new ProcessDefinitionDto(id, "Review " + id, Path.Combine(Environment.SystemDirectory, "whoami.exe"),
             ["/user"], work, EnabledOnBoot: false, RunAs: owner, RunAsIdentity: sid);
         var backupRoute = ProcessGuardianApiRoutes.Backup.Replace("{id}", id);
+        var scriptId = Guid.NewGuid().ToString("D");
+        var scriptRoute = ProcessGuardianApiRoutes.Script.Replace("{id}", scriptId);
+        var script = new SubmitScriptTaskRequest(Path.Combine(Environment.SystemDirectory, "ping.exe"),
+            ["-n", "6", "127.0.0.1"], Environment.SystemDirectory, new Dictionary<string, string>(), 30, null);
+        var user = Guid.NewGuid();
         int exports = 0, imports = 0, reads = 0, revokeAfter = 0;
         try
         {
@@ -67,13 +72,20 @@ internal static class GuardianDeviceRecoveryChecks
                 using var forbidden = await client.PostAsync(new Uri(from, backupRoute), null, ct);
                 if (forbidden.StatusCode != HttpStatusCode.Forbidden) throw new InvalidOperationException("Missing bearer accepted.");
                 client.DefaultRequestHeaders.Authorization = new("Bearer", "review-" + review);
-                revokeAfter = 2;
+                revokeAfter = 4;
                 using (var stale = await client.PostAsync(new Uri(from, backupRoute), null, ct))
                     if (stale.StatusCode != HttpStatusCode.Forbidden) throw new InvalidOperationException("Late export accepted.");
                 using var export = await client.PostAsync(new Uri(from, backupRoute), null, ct);
                 var backup = await export.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<GuardianBackup>(ct);
                 var restore = new Uri(to, ProcessGuardianApiRoutes.Restore);
-                revokeAfter = 2;
+                var marked = new GuardianBackup(BusinessTransferChecks.WithCredentialWatermark(backup!.Data, keyFile));
+                using (var rejected = await client.PostAsJsonAsync(restore, marked, ct))
+                    if (rejected.StatusCode != HttpStatusCode.Conflict ||
+                        !(await rejected.Content.ReadAsStringAsync(ct)).Contains("RevocationConflict") ||
+                        (await fresh.ListWorkloadsAsync(ct)).Count != 0)
+                        throw new InvalidOperationException("Marked definition reached the Agent.");
+                Console.WriteLine("PASS Guardian authenticated nonzero watermark rejected before Agent write.");
+                revokeAfter = 3;
                 using (var stale = await client.PostAsJsonAsync(restore, backup, ct))
                     if (stale.StatusCode != HttpStatusCode.Forbidden || (await fresh.ListWorkloadsAsync(ct)).Count != 0)
                         throw new InvalidOperationException("Late restore reached the Agent.");
@@ -93,11 +105,16 @@ internal static class GuardianDeviceRecoveryChecks
                     staleSource.Headers.CacheControl?.NoStore != true)
                     throw new InvalidOperationException("Stale Agent exported an obsolete definition or claimed absence.");
                 Console.WriteLine("PASS Guardian changed source snapshot returned HTTP 503 and no-store on backup.");
+                client.DefaultRequestHeaders.Add("Idempotency-Key", scriptId);
+                using var admission = await client.PostAsJsonAsync(new Uri(to, ProcessGuardianApiRoutes.Scripts), script, ct);
+                var accepted = await admission.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<GuardianAgentResponse>(ct);
+                if (accepted is not { Success: true }) throw new InvalidOperationException("HTTP script admission failed: " + accepted?.ProblemCode);
+                while ((await fresh.GetScriptAsync(sid, scriptId, ct)).ScriptTask?.State != "running") await Task.Delay(50, ct);
             }
             await source.StopAsync(ct);
             await target.StopAsync(ct);
             var persisted = await fresh.GetDefinitionAsync(id, ct);
-            if (exports != (device ? 1 : 3) || imports != (device ? 1 : 3) || reads < 1 ||
+            if (exports != (device ? 1 : 3) || imports != (device ? 1 : 4) || reads < 1 ||
                 !persisted.Success || JsonSerializer.Serialize(persisted.Definition) != JsonSerializer.Serialize(definition) ||
                 await fresh.ListWorkloadsAsync(ct) is not [{ DesiredState: "Stopped", ActualState: "Stopped",
                     ProcessId: null, EnabledOnBoot: false, RestartCount: 0 } workload] || workload.Id != id)
@@ -105,6 +122,34 @@ internal static class GuardianDeviceRecoveryChecks
             Console.WriteLine($"PASS {(device ? "device" : "loopback")} guardian recovery across two isolated Agents, restored once and stopped.");
             if (!device)
             {
+                // Both HTTP hosts and the submitting client have gone away.
+                if ((await fresh.GetScriptAsync(sid, scriptId, ct)).ScriptTask is not { State: "running" } active)
+                    throw new InvalidOperationException("No running script after client and HTTP host shutdown.");
+                ScriptTaskDto? finished;
+                do
+                {
+                    await Task.Delay(100, ct);
+                    finished = (await fresh.GetScriptAsync(sid, scriptId, ct)).ScriptTask;
+                } while (finished?.State == "running");
+                if (finished is not { State: "succeeded", ExitCode: 0, FinishedAt: not null } ||
+                    finished.CreatedAt != active.CreatedAt) throw new InvalidOperationException("Detached execution failed.");
+                await using (var resumed = await StartAsync(fresh, false))
+                {
+                    using var peerClient = new HttpClient { BaseAddress = new Uri(resumed.Urls.Single()) };
+                    peerClient.DefaultRequestHeaders.Authorization = new("Bearer", "review-" + review);
+                    peerClient.DefaultRequestHeaders.Add("Idempotency-Key", scriptId);
+                    using var query = await peerClient.GetAsync(scriptRoute, ct);
+                    using var replay = await peerClient.PostAsJsonAsync(ProcessGuardianApiRoutes.Scripts, script, ct);
+                    foreach (var reply in new[] { query, replay })
+                    {
+                        var receipt = await reply.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<GuardianAgentResponse>(ct);
+                        if (reply.Headers.CacheControl?.NoStore != true || receipt is not { Success: true, ScriptTask: { } row } ||
+                            row.Id != finished.Id || row.CreatedAt != finished.CreatedAt || row.FinishedAt != finished.FinishedAt ||
+                            row.State != "succeeded" || !row.Output.SequenceEqual(finished.Output))
+                            throw new InvalidOperationException("New login lost the original task receipt.");
+                    }
+                }
+                Console.WriteLine("PASS Guardian HTTP client and both hosts stopped while script running, independent Agent completed and new device read and replayed identical receipt.");
                 foreach (var changed in new[] { definition with { Arguments = ["/groups"] },
                     definition with { EnabledOnBoot = true }, definition with { ExecutablePath = "other" },
                     definition with { WorkingDirectory = root.FullName }, definition with { RunAsIdentity = "other" },
@@ -220,19 +265,14 @@ internal static class GuardianDeviceRecoveryChecks
             builder.Logging.ClearProviders();
             builder.WebHost.UseUrls($"http://{listen}:0");
             builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = GuardianBackup.MaximumBytes * 2);
-            var user = Guid.NewGuid();
-            var users = new InMemoryUserRepository();
-            users.Add(new() { Id = user, Username = owner, Platform = HostPlatformKind.Windows, PlatformIdentity = sid });
-            builder.Services.AddSingleton<IUserRepository>(users);
+            var login = new GuardianAccessChecks(builder,
+                new() { Id = user, Username = owner, Platform = HostPlatformKind.Windows, PlatformIdentity = sid },
+                () => revokeAfter == 0 || --revokeAfter > 0);
             var binding = $"BusinessRecovery:Subjects:Windows:{sid}:";
             builder.Configuration["BusinessRecovery:HostId"] = host.ToString("D");
             builder.Configuration[binding + "Username"] = owner;
             builder.Configuration[binding + "SubjectId"] = subject.ToString("D");
             builder.Configuration[binding + "KeyFile"] = keyFile;
-            builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>(
-                "test", settings => settings.ClaimsIssuer = user.ToString("D"));
-            builder.Services.AddAuthorization(options =>
-                AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => revokeAfter == 0 || --revokeAfter > 0));
             builder.Services.AddSingleton(service);
             builder.Services.AddSingleton<IUserExecutionContextResolver>(new ArchiveContexts(new UserExecutionContext(
                 user, new(HostPlatformKind.Windows, sid, owner, root.FullName))));
@@ -252,6 +292,13 @@ internal static class GuardianDeviceRecoveryChecks
                     Interlocked.Increment(ref exports);
                 else if (allowed && !source && request.Method == "POST" && request.Path.Value == ProcessGuardianApiRoutes.Restore)
                     Interlocked.Increment(ref imports);
+                else if (allowed && !device && !source &&
+                    (request.Method == "GET" && request.Path.Value == scriptRoute ||
+                     request.Method == "POST" && request.Path.Value == ProcessGuardianApiRoutes.Scripts &&
+                     request.Headers["Idempotency-Key"].ToString() == scriptId))
+                {
+                    // Only this local test client can exercise the temporary script endpoint.
+                }
                 else if (allowed && !source && request.Method == "GET" && request.Path.Value == ProcessGuardianApiRoutes.Workloads)
                     Interlocked.Increment(ref reads);
                 else
@@ -262,8 +309,7 @@ internal static class GuardianDeviceRecoveryChecks
                 request.Headers["X-Test-Role"] = "controller";
                 await next();
             });
-            app.UseAuthentication();
-            app.UseAuthorization();
+            login.Use(app);
             app.MapProcessGuardianEndpoints();
             await app.StartAsync(ct);
             return app;

@@ -1,0 +1,114 @@
+guardian-session-1104 | selected assertions, see report for scope and prior failed attempts.
+Windows dotnet build RelaxKonOS.Guardian.Agent --no-restore -v quiet and dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -v quiet
+Windows dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll <case>
+Cases: --guardian-read-only, --observations-only, --guardian-recovery-review <absolute-agent-exe>, --guardian-agent-live <absolute-agent-exe> separately.
+Linux --guardian-read-only and --observations-only: docker run --rm --network none --pull never --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute-net10.0-dir>:/tests:ro --entrypoint /bin/sh rk-stateless-local:1012-agent -ec "cd /tmp; exec dotnet /tests/RelaxKonOS.Server.Tests.dll <case>"
+Linux Agent: dotnet publish RelaxKonOS.Guardian.Agent --no-restore -c Debug -r linux-x64 --self-contained false -o artifacts/1104-linux-agent -v quiet
+Linux --guardian-agent-live: add --init and -v <published-agent-dir>:/agent:ro, use --user 1656:1656 (failed) or --user 65534:65534 (passed), script below.
+cd /tmp; test -x /usr/bin/python3; cp -R /agent /tmp/agent; chmod 700 /tmp/agent/RelaxKonOS.Guardian.Agent; exec dotnet /tests/RelaxKonOS.Server.Tests.dll --guardian-agent-live /tmp/agent/RelaxKonOS.Guardian.Agent
+
+SHA256
+9c877f34e74a8f1a432a1ef6a803ac8cef89c886c69a14eedea46bfd46c2713a  RelaxKonOS.Server/Endpoints/ProcessGuardianEndpoints.cs
+08bb415be304be9244a34fe64c10cd9a55f95ecdd10cfa8dc485f331111f82b0  RelaxKonOS.Server/Endpoints/ObservationRequestAccess.cs
+f22315ce3bc787dfe48ad3ea77e34f06fc897b654f9db794ea2e7efc67915b6a  RelaxKonOS.Server/Observations/ObservationScope.cs
+f629ed7d39bc347717f3acf5940277ed5f9d58ea2a5517f5290e0745595fdae1  Tests/Server/RelaxKonOS.Server.Tests/GuardianAccessChecks.cs
+33c687025dc390f560c759ff53d4393ce6d476baf65ca0fc402f9c49df7e90dc  Tests/Server/RelaxKonOS.Server.Tests/GuardianDeviceRecoveryChecks.cs
+798b655479a97fa47d1bc961d8159928cc8f577a87a7542a4ebf18943a1e2d92  Tests/Server/RelaxKonOS.Server.Tests/GuardianReadChecks.cs
+79e88ce4e8c35345b64fc376e3c4924690a8e08321e3ac5b5979f1215d4b0106  RelaxKonOS.Server/Startup/ServerPipeline.cs
+3121402194d55ccf1e91e0660053df7c1c1c9037774f0877fbe428e59916c262  RelaxKonOS.Server/Identity/SessionValidityService.cs
+d538e43d78054d9803df8efe702dc01391ac7fe217f773a5d57eaceba0d0acf9  RelaxKonOS.Server/Stateless/BusinessRecovery.cs
+ebf66c1ce2bb781fd799ea23df0afa19e5cf18af57c551d8fadc89e94469dca6  RelaxKonOS.Server/Stateless/EncryptedBusinessStateVault.cs
+36aa4ca4e4d247ae081718f3b3eeb20f91d58a12527fd55a6502e60735e5b1fa  RelaxKonOS.Guardian.Agent/ScriptTaskSupervisor.cs
+5855e8e39190eb8b15b0afa673ba308087341581a34a8e33d5391b84be4a2542  RelaxKonOS.Guardian.Agent/WorkloadSupervisor.cs
+5fc7df69806c8ca4727acbd36ade8240be7fb982362bd6471ee4584e9a3249d0  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe
+4867dc5f884f2fe86d0097fd5d999b3e650d7f607527de7cb72f2ca2239b51ef  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+ed3bd605ab5dd34dde034e3ee81b2ec9ba71a4e5186def597c7f35524d7c56f5  artifacts/1104-linux-agent/RelaxKonOS.Guardian.Agent
+9fecb3ec85149dd9997ba5f61baf248cc50aa179cd6de9b3fb467b3e16019d49  artifacts/1104-linux-agent/RelaxKonOS.Guardian.Agent.dll
+addc3ddf080c525451fc8b8b3f518ba15da6e3747e08f693d3404b93b4af6a25  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+6e676f1874897d8c5c10a6924e0d22493ef5cdb215e9c047bdcb1b9b0c1baf6b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+a709f7f9a9001c460eaacd79fda97dc8a041d7cbae66571f73caddd35649e131  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+32b5744c48812bbe16c553d1cb38e97cafaa54b06061f6adee63c254f951800a  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Protocol.dll
+2436c227a53137e7d159030622ae3e95a458e39b97bb3874c555b2965d753370  artifacts/1104-agent-live.log
+412a866fe79bfb44960111e41b2e31d39a61f59f6da1e1fd01b936b89ad871e9  artifacts/1104-build-Agent.log
+89052513a100448cc6a75c9fc007088b82a197e94af3a0a83d085d2454514ee3  artifacts/1104-build-linux.log
+677e1380eb0109024ace517c1bdf9e6e117d068f86cf074c42fea61a57b42465  artifacts/1104-build-Server.log
+55ffbac33a8af207a0f0b8c7d2518010576833b825444868aac22c6a50851d05  artifacts/1104-linux-agent-live.log
+9acfe1810c3a426dcb6bf04a71aabb55e16d4140ea8c68343c74c32bf8724355  artifacts/1104-linux-guardian-read.log
+c93c7a00e348e4c299921ec2f8239b157921e0897838aa62f4c778794c6fdf24  artifacts/1104-linux-observations.log
+a66dcba1441ad4f8b59723bfe929917776d9e561134e2e041f234f13bad08b02  artifacts/1104-nss-agent-live.log
+5021360498d90a4cd6e25c7a8750b461288be8b349f877eff3a210e5b15488ca  artifacts/1104-recovery.log
+b9a9f7700bbc7804d53a3ba1ffc9b19469edd8accbc8860f483dbe22f2e5d25d  artifacts/1104-win-guardian-read.log
+21a87cae34cf6d59efb38e240352b4d7a59632b524b18aa4312cf2eb66605307  artifacts/1104-win-observations.log
+
+1104-agent-live.log 2027-01-02T05:16:41.215980+08:00
+PASS Guardian missing claim ledger with empty history stayed missing and blocked keep/remove.
+PASS Guardian --check-uninstall keep/remove: empty 0/0, hard exit during script 66/66, empty history and same-boot Agent takeover 66/66.
+PASS: Guardian health requires the selected endpoint and authenticated response.
+PASS: Guardian continued serving 64 overlapping status reads after an abandoned connection.
+PASS: Guardian Agent 0.1.0 returned live status, workload and audit reads through Core IPC.
+PASS logs timeline: expired live Guardian reader cannot retrieve the same history
+PASS controller hard exit, stable PID and creation time, continuous output, idempotent start and verified delete.
+PASS Guardian script receipt across Agent replacement, reordered environment, owner and intent conflicts.
+PASS consumed authorization reverted to pending blocks Agent boot launches and writes, preserving both runs and original controller.
+PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.
+PASS missing script ledger blocks old and new submissions without replacing state or disabling workload reads.
+
+1104-build-Agent.log 2027-01-02T05:15:52.201146+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:00.49
+
+1104-build-linux.log 2027-01-02T05:17:11.308790+08:00
+CS8604 ScriptTaskSupervisor owner nullability
+CS8604 ScriptTaskSupervisor owner nullability
+
+1104-build-Server.log 2027-01-02T05:16:04.300152+08:00
+    17 个警告
+    0 个错误
+
+已用时间 00:00:11.84
+
+1104-linux-agent-live.log 2027-01-02T05:17:12.793407+08:00
+FAILED uid 1656, first submitted script: Admission failed. Read-only getent passwd 1656 returned no account.
+
+1104-linux-guardian-read.log 2027-01-02T05:16:11.916729+08:00
+PASS Guardian HTTP no-store, observer, conflicting subject, principal replacement, logout and controller handoff before and after script dispatch.
+Guardian read and desktop definition checks passed: 20.
+
+1104-linux-observations.log 2027-01-02T05:16:22.622442+08:00
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+Observation authorization and revocation checks passed.
+
+1104-nss-agent-live.log 2027-01-02T05:17:48.058754+08:00
+PASS Guardian missing claim ledger with empty history stayed missing and blocked keep/remove.
+PASS Guardian --check-uninstall keep/remove: empty 0/0, hard exit during script 66/66, empty history and same-boot Agent takeover 66/66.
+PASS: Guardian health requires the selected endpoint and authenticated response.
+PASS: Guardian continued serving 64 overlapping status reads after an abandoned connection.
+PASS: Guardian Agent 0.1.0 returned live status, workload and audit reads through Core IPC.
+PASS logs timeline: expired live Guardian reader cannot retrieve the same history
+PASS controller hard exit, stable PID and creation time, continuous output, idempotent start and verified delete.
+PASS Guardian script receipt across Agent replacement, reordered environment, owner and intent conflicts.
+PASS consumed authorization reverted to pending blocks Agent boot launches and writes, preserving both runs and original controller.
+PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.
+PASS missing script ledger blocks old and new submissions without replacing state or disabling workload reads.
+
+1104-recovery.log 2027-01-02T05:16:30.987033+08:00
+PASS Guardian denied late export and restore before writing target Agent.
+PASS Guardian changed source snapshot returned HTTP 503 and no-store on backup.
+PASS loopback guardian recovery across two isolated Agents, restored once and stopped.
+PASS Guardian HTTP client and both hosts stopped while script running, independent Agent completed and new device read and replayed identical receipt.
+PASS Guardian restore receipt requires the complete stopped definition.
+PASS Guardian encrypted restore survived missing working directory, unrelated save and two target Agent restarts.
+PASS Guardian refused stale reads, launches, restore, upsert and delete after in-place changes and byte-identical file replacement.
+PASS Guardian missing executable stayed visible and failed without a PID across unrelated delete and restart.
+
+1104-win-guardian-read.log 2027-01-02T05:16:10.607548+08:00
+PASS Guardian HTTP no-store, observer, conflicting subject, principal replacement, logout and controller handoff before and after script dispatch.
+Guardian read and desktop definition checks passed: 82.
+
+1104-win-observations.log 2027-01-02T05:16:17.902883+08:00
+PASS P3-07 cross-application integration (I01 container-DB isolation, I02 fault containment, I03 six-domain scope invalidation).
+PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.
+Observation authorization and revocation checks passed.
