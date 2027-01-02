@@ -193,6 +193,7 @@ public sealed class EventAlertStore
             VerifyWatchLease();
             await using var connection = await OpenAsync(ct);
             await using var transaction = connection.BeginTransaction();
+            await AdvanceDockerServiceAsync(connection, transaction, id, sample, ct);
             AppendRequest? missed = null;
             var running = sample.State == DockerServiceState.Running;
             if (running && await AdvanceDockerActivationAsync(connection, transaction, id, sample, minimumGap, ct))
@@ -217,6 +218,35 @@ public sealed class EventAlertStore
         finally { _gate.Release(); }
         // Clients see only the committed final state, never a transient open notification.
         if (changed is not null && AlertChanged is { } notify) await notify(changed);
+    }
+
+    // The last healthy activation alone cannot order a stop against a delayed
+    // recovery. Compare systemd transitions only within one boot/unit scope.
+    // Freeze and resume legitimately share all four timestamps.
+    private static async Task AdvanceDockerServiceAsync(SqliteConnection db, SqliteTransaction tx, Guid id,
+        DockerServiceSample sample, CancellationToken ct)
+    {
+        var inactive = sample.State == DockerServiceState.Inactive;
+        var stamp = Math.Max(Math.Max(sample.ActiveEnter, sample.ActiveExit),
+            Math.Max(sample.InactiveEnter, sample.InactiveExit));
+        if (!inactive && stamp != sample.ActiveEnter)
+            throw new InvalidDataException("Inconsistent Docker service activation.");
+
+        await using var command = db.CreateCommand();
+        command.Transaction = tx;
+        command.CommandText = """
+            INSERT INTO docker_service_watermarks(instance_id,scope,stamp,inactive)
+            VALUES($id,$scope,$stamp,$inactive)
+            ON CONFLICT(instance_id) DO UPDATE SET scope=excluded.scope,stamp=excluded.stamp,inactive=excluded.inactive
+            WHERE scope<>excluded.scope OR stamp<excluded.stamp
+                OR (stamp=excluded.stamp AND inactive=excluded.inactive);
+            """;
+        command.Parameters.AddWithValue("$id", id.ToString("N"));
+        command.Parameters.AddWithValue("$scope", sample.Scope);
+        command.Parameters.AddWithValue("$stamp", stamp);
+        command.Parameters.AddWithValue("$inactive", inactive);
+        if (await command.ExecuteNonQueryAsync(ct) != 1)
+            throw new InvalidDataException("Stale Docker service observation.");
     }
 
     private static async Task<bool> AdvanceDockerActivationAsync(SqliteConnection db, SqliteTransaction tx, Guid id,
@@ -584,6 +614,7 @@ public sealed class EventAlertStore
             CREATE TABLE IF NOT EXISTS alert_actions(action_id TEXT PRIMARY KEY,alert_id TEXT NOT NULL,kind TEXT NOT NULL,actor_reference TEXT NULL,note TEXT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS alert_suppressions(alert_id TEXT PRIMARY KEY,reason TEXT NOT NULL,actor_reference TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_alert_suppression_expiry ON alert_suppressions(expires_at,alert_id);
+            CREATE TABLE IF NOT EXISTS docker_service_watermarks(instance_id TEXT PRIMARY KEY,scope TEXT NOT NULL,stamp INTEGER NOT NULL,inactive INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS docker_activations(instance_id TEXT PRIMARY KEY,scope TEXT NOT NULL,active_enter INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS event_source_checkpoints(source_name TEXT NOT NULL,source_instance_id TEXT NOT NULL,sequence INTEGER NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(source_name,source_instance_id));
             """; await command.ExecuteNonQueryAsync(ct);

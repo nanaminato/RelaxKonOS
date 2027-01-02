@@ -298,6 +298,8 @@ Linux 系统版 [监测设置维护](../../deployment/README.md#linux-watch-poli
 
 [分项告警与交互清单交接](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-list-handoff-1146) 使用现有的容器、镜像、网络、卷四个检查点。交互式清单与目录查询在每个列表请求发出前登记序号。某一列表超时时，只有该列表和汇总清单可报告故障。容器详情补读失败不计作容器列表超时。授权仍有效、前后引擎一致且四类结果完整时，才允许该批读取为引擎信息、汇总清单和四个列表建立基线或解除告警。每个来源仍独立核对进程和并发请求顺序。主动探测开关只决定是否发起额外请求。后台汇总检查只更新汇总状态，单项检查只更新自身状态。Docker Desktop 代理不能解除本机原生服务的告警。
 
+[服务采样顺序与交接](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-service-order-1150) 在 Linux 使用事件库中的 `docker_service_watermarks` 保存每个安装实例最近接受的服务时间戳和非活动标记。Core 和独立监测器在同一写事务内比较四个 systemd 单调时间中的最大值、记录激活基线并更新告警。启动和单元摘要一致时，时间倒退或同一时间的活动与非活动状态冲突会回滚，下一轮重新采样。同次启动内的进程暂停与恢复可共享时间戳，此时仍依赖连续采样和宿主互斥。切换启动或单元摘要后不跨范围比较时间。此检查无法区分同一时间戳内的多次暂停，Windows SCM 仍按独立的现场核验规则处理。
+
 Core 和 Helper 同时停服时，systemd 仍可保留服务最近一次进入和离开非活动状态的单调时间。连续两次读取同一运行实例后，Core 将当前激活时间与 SQLite 中的上次运行基线比较。仅在安装实例、系统启动标识及单元路径、启用状态、附加配置路径的摘要一致，且上次激活、退出、停机、启动、当前激活的次序成立时补报。停机时长至少为 DockerSampleSeconds 乘 DockerStoppedSamples，默认 45 秒。已记过停机时只补恢复。故障、恢复、告警投影和激活检查点在同一事务内提交，订阅端只收到最终状态，事件时间为重新观察确认的时间。仅能补报最近一段有完整时间记录的持续停机；系统重启、单元被回收、初次观察或时间证据缺失时重新建立运行基线，摘要不验证单元文件内容，更早的多次故障和低于阈值的离线间隔不会按次数重建；暂停不改变单元激活时间，若整个暂停区间均无平台采样则无法补报（实机验收见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)）。
 
 Compose 台账的 `Failed` 与 `PartialFailed` 都计为失败，`Succeeded` 表示恢复。事件按项目名派生的稳定 ID 聚合，沿用[部署补报规则](#81-应用部署)。不支持 Docker 的宿主不读取 Compose 台账。Windows Docker Desktop、远端 Engine、其他 Docker 操作失败的完整接入仍待完成。CLI 输出、镜像名、容器名、挂载路径、命令行和 registry 凭据不得进入中心。

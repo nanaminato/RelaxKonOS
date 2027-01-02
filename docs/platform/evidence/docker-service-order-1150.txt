@@ -1,0 +1,85 @@
+docker-service-order-1150
+2027-01-02 | Windows host + Linux non-root offline container | selected assertions and complete log hashes
+Read-only environment check: Get-Service docker,RelaxKon* (counts only), wsl --list --running --quiet, Test-Path for local acceptance settings.
+Initial production regression (before extending the test peer): dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Release --no-restore -p:RunAnalyzers=false -v quiet
+BIN=Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0, CASE=docker-observation
+Final two-process checks: dotnet build Tests/Server/RelaxKonOS.Server.Tests -o artifacts/1150-bin -c Release --no-restore -p:RunAnalyzers=false -v quiet
+BIN=artifacts/1150-bin, CASE=event-alerts
+Windows: dotnet <BIN>/RelaxKonOS.Server.Tests.dll --<CASE>-only (exit 0)
+Linux: docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <BIN>:/test:ro --workdir /tmp --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --<CASE>-only (exit 0)
+Isolated Python verification: compile script, extract verify_service_watermark via AST. SQLite row (130,1), timestamps [100,120,130,90], then [170,120,130,160] rejected until row (170,0). No live daemon changes.
+
+SHA256
+f25b88718c7c79fd5187fdc4d960dbd506887d449d89b5825dd9af34e0d1ca4c  RelaxKonOS.Server/EventAlerts/EventAlertStore.cs
+d12ffe0505b475a9c7492c5ce02e2c1dc15100f98f3df2528be7803cce0f9f49  RelaxKonOS.Server/EventAlerts/DockerAvailabilityMonitor.cs
+2544539221412322986548f4aaff44dea6bdf2c4ce45de7d6614c73e38314f87  RelaxKonOS.Server/Startup/DockerWatchHost.cs
+ff7081bdc064755b6fa35710e56abc4172e54d01544a6cda0cb554d72ee5c39e  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+60f06cc6703b2b38eadf740870d01eb862f02369f8391b870e866e072e7bbd8b  Tests/Server/RelaxKonOS.Server.Tests/DockerAlertHandoffChecks.cs
+6b3b3dee06b8af706af973a7a68db337ad54a142aeffb480d8b4df579c5f0de9  Tests/Server/docker-alert-systemd-live.py
+830e73a79d65ee7d7bcb7293b29fd23f36426cefcea91362404cedb87fe1b702  artifacts/1150-bin/RelaxKonOS.Server.Tests.dll
+ce0804b5494fc6073b0ccb59eabf2f68ee49a8e51dc04094f3e92834ec969863  artifacts/1150-bin/RelaxKonOS.Server.dll
+84da5e7ccbd440d0b1b9ca0a2202f2e55e11a89f9184cc0f58e2aaa0d1604aa1  artifacts/1150-preflight.log
+b1b5b89d3a1861679eaf0bc9d28f450223f0973c6d4008b7c32dd642be5b1601  artifacts/1150-release-build.log
+8c49dc421e94dbed9c3b5cf222a437a44b8401d9700886c4dda6abeed7a70ef1  artifacts/1150-rel-win-docker-observation.log
+d4283b4cb75d82d8a887d96581fbd9289866f697e827779defcb4bccfa2ed5c3  artifacts/1150-rel-linux-docker-observation.log
+8b0311bce8a5a5cee2aa10a95dd25d2330aa341d6d7ccf4c5aab17bc4404a188  artifacts/1150-pair-release-build.log
+1b37f6d3434f3a57d095e6b46fed9788e0923b647fd3483c16db9f38f18d5b41  artifacts/1150-pair-rel-win-event-alerts.log
+3144c6bc8c017de9bcbef5a909e5524b447719c86e98c93c5b3696ff6eb44ca9  artifacts/1150-pair-rel-linux-event-alerts.log
+0e769fa4b70b765b98d3ed7dcadc222a4636b78ecd15faaeea9bfa5f8c5606f9  artifacts/1150-script.log
+
+1150-preflight.log 2027-01-02T13:03:51.141930+08:00
+UTC=2027-01-02T05:03:51.1143587Z
+native Docker SCM entries=0
+RelaxKon personal helpers running=1
+docker-desktop WSL running=True
+remote settings present=False
+
+1150-release-build.log 2027-01-02T13:01:09.879103+08:00
+    9 个警告
+    0 个错误
+
+已用时间 00:00:10.74
+
+1150-rel-win-docker-observation.log 2027-01-02T13:02:49.156952+08:00
+PASS cross-process catalog recovery: six incidents resolved, ten untouched, two cycles on pinned connections.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1150-rel-linux-docker-observation.log 2027-01-02T13:04:39.811079+08:00
+PASS cross-process catalog recovery: six incidents resolved, ten untouched, two cycles on pinned connections.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1150-pair-release-build.log 2027-01-02T13:03:30.978038+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.37
+
+1150-pair-rel-win-event-alerts.log 2027-01-02T13:03:44.528369+08:00
+PASS Docker standby SQLite contention returned in 1090 ms.
+PASS Docker Core and standby reject delayed recovery, equal conflicting edge, stale stop and stale suspension, accept new boot.
+PASS Windows Docker standby denied stale dispatch and late confirmation across real Core locks.
+PASS Windows Docker standby resolved without Helper, respected Core exclusion and detected same-revision restart.
+PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.
+PASS Docker service watermark rolled back with interrupted recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS two processes exchanged two simulated systemd stop/restart cycles, stale samples rejected in both processes.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1150-pair-rel-linux-event-alerts.log 2027-01-02T13:03:55.325778+08:00
+PASS Linux standby owner replaced during SQLite projection, cancelled old lifetime, no notification, successor committed both edges.
+PASS Docker standby SQLite contention returned in 1052 ms.
+PASS Docker Core and standby reject delayed recovery, equal conflicting edge, stale stop and stale suspension, accept new boot.
+PASS Windows Docker simulated SCM samples, durable Core/standby/Core handoff, stale commit refusal and one recovery.
+PASS Docker service watermark rolled back with interrupted recovery.
+PASS Docker activation scope, duration, atomic rollback, crash retry and restart deduplication.
+PASS Docker group stop, unit freeze, uncertain samples, stable same-activation recovery.
+PASS Docker Core and standby share probe locks and reject late observations after handoff.
+PASS two processes exchanged two simulated systemd stop/restart cycles, stale samples rejected in both processes.
+PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1150-script.log 2027-01-02T13:04:36.726810+08:00
+PASS isolated watermark assertion with SQLite fixture: inactive, mismatched activation rejected, running. Full script compiled only.

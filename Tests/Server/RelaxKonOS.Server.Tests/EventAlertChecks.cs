@@ -772,9 +772,28 @@ internal static class EventAlertChecks
         TestAssert.Assert(await Events() == 0, "Busy standby left a partial outage.");
         await store.RecordDockerAsync(id, stopped, gap, default);
         await store.RecordDockerAsync(id, stopped, gap, default);
-        await store.RecordDockerAsync(id, running, gap, default);
+        var coreStore = new EventAlertStore(new TestHostEnvironment(root), options, sanitizer);
+        async Task RejectDelayedAsync(DockerServiceSample delayed, int expected)
+        {
+            try
+            {
+                await coreStore.RecordDockerAsync(id, delayed, gap, default);
+                throw new InvalidOperationException("Out-of-order Docker sample committed.");
+            }
+            catch (InvalidDataException) { }
+            TestAssert.Assert(await Events() == expected, "Delayed Docker sample changed event history.");
+        }
+        await RejectDelayedAsync(running, 1);
+        await RejectDelayedAsync(running with { ActiveEnter = stopped.InactiveEnter }, 1);
+        var restarted = stopped with { State = DockerServiceState.Running, InactiveExit = 160, ActiveEnter = 170 };
+        await store.RecordDockerAsync(id, restarted, gap, default);
+        await RejectDelayedAsync(stopped, 2);
+        await RejectDelayedAsync(running with { State = DockerServiceState.Suspended }, 2);
         TestAssert.Assert(await Events() == 2 && (await store.ListAlertsAsync(10, null, null, null, default)).Items.Single()
             is { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 1 }, "Standby lost a transition after contention.");
+        await coreStore.RecordDockerAsync(id, running with { Scope = new string('b', 64) }, gap, default);
+        TestAssert.Assert(await Events() == 2, "A fresh boot inherited the previous clock.");
+        Console.WriteLine("PASS Docker Core and standby reject delayed recovery, equal conflicting edge, stale stop and stale suspension, accept new boot.");
         var guardian = new GuardianAvailabilityState(store);
         async Task GuardianAsync(bool healthy, CancellationToken ct = default)
         {
@@ -1187,13 +1206,18 @@ internal static class EventAlertChecks
         async Task<int> DockerEvents() => (await HeartbeatStore().ListEventsAsync(10, null,
             "docker.engine_unavailable", null, null, default)).Items.Count;
         // Same instance as the Agent above. Its healthy checkpoint must not enable Docker incidents.
-        await DockerSamples(false, false, false, true, true, false, false, null, false, false);
+        await DockerSamples(false, false, false);
+        activeSample = Restart(activeSample, 100);
+        stoppedSample = activeSample with { State = DockerServiceState.Inactive, ActiveExit = 520, InactiveEnter = 530 };
+        await DockerSamples(true, true, false, false, null, false, false);
         TestAssert.Assert(await DockerEvents() == 0, "An unverified or interrupted sample caused a Docker outage.");
         TestAssert.Assert(await DockerSamples(false) == 10 && await DockerSamples(false) == 20 &&
             await DockerSamples(null, null, null, null, null) == 300 && await DockerSamples(true) == 5,
             "Docker retries did not back off, cap or reset.");
         docker = DockerMonitor();
-        await DockerSamples(false, false, false, true, null, true);
+        await DockerSamples(false, false, false);
+        activeSample = Restart(activeSample, 100);
+        await DockerSamples(true, null, true);
         TestAssert.Assert(await DockerEvents() == 1, "Docker outage duplicated or cleared before stable recovery.");
         await DockerSamples(true, true);
         var incident = (await HeartbeatStore().ListAlertsAsync(10, null, null, null, default)).Items
@@ -1201,6 +1225,7 @@ internal static class EventAlertChecks
         TestAssert.Assert(await DockerEvents() == 2 && incident is { OccurrenceCount: 1, Status: OperationalAlertStatus.Resolved },
             "Stable Docker recovery was not recorded exactly once.");
         docker = DockerMonitor();
+        stoppedSample = activeSample with { State = DockerServiceState.Inactive, ActiveExit = 920, InactiveEnter = 930 };
         await DockerSamples(false, false, false);
         TestAssert.Assert(await DockerEvents() == 3, "A new outage after Core restart was missed.");
         Console.WriteLine("PASS Docker service baseline, unknown observations, retry cap, restart and recovery.");
@@ -1222,6 +1247,7 @@ internal static class EventAlertChecks
         activeSample = Restart(activeSample, 20_000_000) with { ActiveExit = 1 };
         await DockerSamples(true, true);
         TestAssert.Assert(await DockerEvents() == 4, "Short, unrelated or stale systemd intervals raised an incident.");
+        var beforeRollback = activeSample;
         activeSample = Restart(activeSample, 15_000_000);
         await DockerSamples(true);
         activeSample = Restart(activeSample, 15_000_000);
@@ -1258,6 +1284,9 @@ internal static class EventAlertChecks
             trigger.ExecuteNonQuery();
         }
         TestAssert.Assert(await DockerEvents() == 4, "Partial offline interval committed.");
+        // The failed projection must not fence out the last committed sample.
+        await HeartbeatStore().RecordDockerAsync(resourceId, beforeRollback, TimeSpan.FromSeconds(15), default);
+        Console.WriteLine("PASS Docker service watermark rolled back with interrupted recovery.");
         docker = DockerMonitor();
         await DockerSamples(true, true);
         docker = DockerMonitor();

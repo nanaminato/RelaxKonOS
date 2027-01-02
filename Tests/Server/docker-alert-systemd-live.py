@@ -1,4 +1,5 @@
 """Run from squid-systemd-live.py inside the isolated Docker boot only."""
+from contextlib import closing
 import ctypes
 import signal
 import sqlite3
@@ -30,9 +31,18 @@ def stopped():
 
 
 def cursor():
-    with sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True) as db:
+    with closing(sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True)) as db:
         return db.execute("SELECT sequence FROM event_source_checkpoints WHERE source_name='docker-heartbeat' "
                           "AND source_instance_id=?", (uuid.UUID(env['Observability__InstanceId']).hex,)).fetchone()
+
+
+def verify_service_watermark(inactive):
+    stamps = [int(docker_unit('show', '--value', '-p', field + 'TimestampMonotonic', 'docker.service'))
+              for field in ('ActiveEnter', 'ActiveExit', 'InactiveEnter', 'InactiveExit')]
+    with closing(sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True)) as db:
+        recorded = db.execute('SELECT stamp,inactive FROM docker_service_watermarks WHERE instance_id=?',
+                              (uuid.UUID(env['Observability__InstanceId']).hex,)).fetchone()
+    assert recorded == (max(stamps), int(inactive)), (recorded, stamps, inactive)
 
 
 def await_step(step):
@@ -62,6 +72,7 @@ stopped()
 verify_events([])
 first = start_engine()
 await_step(0)
+verify_service_watermark(inactive=False)
 verify_events([])
 check('verified local running baseline with no initial incident')
 watch_test = Path('/opt/docker-watch-systemd-live.py')
@@ -72,6 +83,7 @@ docker_unit('stop', 'docker.service')
 stopped()
 processes = start()
 await_step(1)
+verify_service_watermark(inactive=True)
 incident = verify_events([event_type])
 stopped()
 check(f'outage during Core downtime observed at restart, single incident={incident}')
@@ -84,6 +96,7 @@ check('Core restarted again during outage, activation socket still listening, no
 second = start_engine()
 assert second != first
 await_step(2)
+verify_service_watermark(inactive=False)
 assert verify_events([event_type, 'docker.engine_recovered']) == incident
 check('one recovery event resolved the original incident with occurrence count one')
 
@@ -99,6 +112,7 @@ assert docker_unit('show', '--value', '-p', 'SubState', 'docker.service') == 'fa
 assert docker_unit('show', '--value', '-p', 'MainPID', 'docker.service') == '0'
 assert docker_unit('show', '--value', '-p', 'Result', 'docker.service') == 'signal'
 await_step(3)
+verify_service_watermark(inactive=True)
 codes = [event_type, 'docker.engine_recovered', event_type]
 assert verify_events(codes) == incident
 assert docker_unit('show', '--value', '-p', 'ActiveState', 'docker.service') == 'failed'
@@ -109,6 +123,7 @@ third = start_engine()
 assert third not in (first, second)
 processes = start()
 await_step(4)
+verify_service_watermark(inactive=False)
 assert verify_events(codes + ['docker.engine_recovered']) == incident
 assert int(docker_unit('show', '--value', '-p', 'MainPID', 'docker.service')) == third
 check('independent recovery during Core downtime, resolved once after restart, engine unchanged')
@@ -118,10 +133,11 @@ def verify_activation():
     assert active > 0
     until = time.monotonic() + 35
     while time.monotonic() < until:
-        with sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True) as db:
+        with closing(sqlite3.connect(f'file:{data}/event-alerts.db?mode=ro', uri=True)) as db:
             recorded = db.execute('SELECT active_enter FROM docker_activations WHERE instance_id=?',
                                   (uuid.UUID(env['Observability__InstanceId']).hex,)).fetchone()
         if recorded == (active,):
+            verify_service_watermark(inactive=False)
             return
         time.sleep(.5)
     raise TimeoutError('Missing service activation checkpoint')

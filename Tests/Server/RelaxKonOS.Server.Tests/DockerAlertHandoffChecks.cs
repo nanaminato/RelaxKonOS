@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using RelaxKonOS.Protocol.EventAlerts;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.EventAlerts;
 using System.Diagnostics;
 
@@ -7,8 +8,8 @@ internal static class DockerAlertHandoffChecks
 {
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(30);
 
-    internal static EventAlertStore Ledger(string root) => new(new TestHostEnvironment(root),
-        new EventAlertsOptions { DatabasePath = "docker-handoff.db" },
+    internal static EventAlertStore Ledger(string root, bool serviceOrder = false) => new(new TestHostEnvironment(root),
+        new EventAlertsOptions { DatabasePath = serviceOrder ? "docker-order.db" : "docker-handoff.db" },
         new ObservabilitySanitizer(new ObservabilityOptions { AuditHmacKey = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) }));
 
     private static async Task ReportAsync(DockerApiHealth health, bool responsive)
@@ -38,6 +39,23 @@ internal static class DockerAlertHandoffChecks
             await monitor.ObserveWindowsAsync(id, sample, () => sample, default);
     }
 
+    // Use a separate ledger from SCM. The worker reports a systemd stop and
+    // the parent waits for it before attempting to commit the prior activation.
+    private static DockerServiceSample Activation(int cycle) =>
+        new(DockerServiceState.Running, new string('a', 64), 100 * cycle, 0, 0, 100 * cycle - 10);
+
+    private static DockerServiceSample Stop(int cycle) => Activation(cycle) with
+    {
+        State = DockerServiceState.Inactive, ActiveExit = 100 * cycle + 20, InactiveEnter = 100 * cycle + 30
+    };
+
+    private static async Task RequireStaleAsync(EventAlertStore store, Guid id, DockerServiceSample sample)
+    {
+        try { await store.RecordDockerAsync(id, sample, Budget, default); }
+        catch (InvalidDataException) { return; }
+        throw new InvalidOperationException("Cross-process delayed sample committed.");
+    }
+
     internal static async Task ObserveAsync(Guid id)
     {
         var root = Environment.CurrentDirectory;
@@ -45,9 +63,12 @@ internal static class DockerAlertHandoffChecks
             || !File.Exists(Path.Combine(root, "docker-handoff.db"))) throw new InvalidOperationException();
         var health = new DockerApiHealth(Ledger(root), new() { InstanceId = id.ToString() }, NullLogger<DockerApiHealth>.Instance);
         using var service = WindowsMonitor(root, id, health);
+        var order = Ledger(root, serviceOrder: true);
         for (var i = 0; i < 2; i++)
         {
             if (await Console.In.ReadLineAsync().WaitAsync(Budget) != "timeout") throw new InvalidDataException();
+            if (i > 0) await RequireStaleAsync(order, id, Stop(i));
+            await order.RecordDockerAsync(id, Stop(i + 1), Budget, default);
             await ReportAsync(health, false);
             await ServiceAsync(service, id, false);
             Console.WriteLine("recorded");
@@ -62,6 +83,8 @@ internal static class DockerAlertHandoffChecks
         using var service = WindowsMonitor(root, id, health);
         await ServiceAsync(service, id, true);
         await ReportAsync(health, true);
+        var order = Ledger(root, serviceOrder: true);
+        await order.RecordDockerAsync(id, Activation(1), Budget, default);
         var start = new ProcessStartInfo(Environment.ProcessPath!)
         {
             WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
@@ -79,6 +102,11 @@ internal static class DockerAlertHandoffChecks
                 await worker.StandardInput.WriteLineAsync("timeout");
                 TestAssert.Assert(await worker.StandardOutput.ReadLineAsync().WaitAsync(Budget) == "recorded",
                     "Second observer failed to confirm the timeout.");
+                await RequireStaleAsync(order, id, Activation(cycle));
+                await order.RecordDockerAsync(id, Activation(cycle + 1), Budget, default);
+                var edges = (await order.ListEventsAsync(10, null, "docker.engine_unavailable", null, null, default)).Items;
+                TestAssert.Assert(edges.Count == cycle * 2 && edges[0].ProblemCode == "docker.engine_recovered",
+                    "Cross-process service transition lost or duplicated.");
                 await VerifyProjectionAsync(cycle, OperationalAlertStatus.Open);
                 if (readCatalog != null)
                 {
@@ -97,6 +125,7 @@ internal static class DockerAlertHandoffChecks
             }
             await worker.WaitForExitAsync().WaitAsync(Budget);
             TestAssert.Assert(worker.ExitCode == 0, "Second observer failed.");
+            Console.WriteLine("PASS two processes exchanged two simulated systemd stop/restart cycles, stale samples rejected in both processes.");
             Console.WriteLine("PASS two processes, fifteen Docker API sources plus simulated SCM, two outages and recoveries each, no duplicates.");
         }
         finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
