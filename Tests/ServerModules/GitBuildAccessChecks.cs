@@ -110,5 +110,19 @@ internal static partial class ModuleBackgroundWorkChecks
         catch (GitBuildProblem error) when (error.Status == 403) { }
         check(staged && File.ReadAllBytes(fixture.Ledger).SequenceEqual(before) && !File.Exists(fixture.Ledger + ".tmp"),
             "Git credential creation rechecks after flush, preserves ledger and removes unapproved staging.");
+
+        bool ReplaceLedger()
+        {
+            if (File.Exists(fixture.Ledger + ".tmp")) File.AppendAllText(fixture.Ledger, " ");
+            return true;
+        }
+        try
+        {
+            fixture.Proxy.SetCredential(user.Id, new("drift", "test"), ReplaceLedger);
+            throw new Exception("Overwrote an externally changed Git ledger.");
+        }
+        catch (GitBuildProblem error) when (error.Status == 503 && error.Code == "git-build.store-unavailable") { }
+        check(File.ReadAllBytes(fixture.Ledger).SequenceEqual(before.Append((byte)' ')) && !File.Exists(fixture.Ledger + ".tmp"),
+            "Git credential ledger drift is reported as storage failure and preserves the external change.");
     }
 }

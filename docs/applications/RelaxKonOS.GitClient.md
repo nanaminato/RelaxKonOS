@@ -688,6 +688,14 @@ Windows 与 Linux 完整宿主均实测了认证后的仓库列表、300 秒自�
 
 Git 构建只接受报告单一指定容器端点的专用 remote builder。Linux Release 已验证相似容器名和附加节点在准入前被拒绝。[私有 Engine 上的 rootless BuildKit](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-buildkit-630)已验受信 HTTPS 构建、取消清理和中断恢复。
 
+### 构建请求与工作区控制权
+
+`/api/v1.0/git/builds` 下的构建源凭据、远端引用、历史、单条回执、启动与取消均要求部署管理权限和当前工作区控制权。服务端按用户、工作区、设备和原登录复核，响应禁止缓存和传递引用来源。观察者不能读取构建台账或借用构建源凭据。这与普通 Git 工作树的只读观察分开。
+
+创建凭据和受理新构建时，执行模块在临时台账刷盘后再次核对授权。控制权失效返回 403，未受理的任务不会派发。台账被外部替换返回 503，保留外部修改。准入阶段逐次检查构建器和 Git 远端查询权限。已持久化受理的构建由模块工作租约保护，断开请求不会主动取消已受理的任务。控制权交接后，由新的控制端按原操作号或幂等键查询结果。取消须在执行模块锁内复核，旧端无法取消任务。
+
+宿主与 Git 执行模块须使用同一版 `IGitBuildService` 契约。在线授权回调只用于准入和主动取消，后台执行不持有请求授权作为运行条件。见[签名请求与构建交接验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#git-build-access-1148)。
+
 ### 构建源凭据的单项移除
 
 `server.git` 2.3 的构建源凭据接口位于 `/api/v1.0/git/builds/credentials`，与 Git 仓库账号分开。使用当前控制会话调用下列接口。评审、执行与回执的成功响应均禁止缓存和传递引用来源。

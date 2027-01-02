@@ -72,8 +72,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             if (_ledger.Credentials.Any(x => x.Owner == owner && x.Name == request.Name.Trim()))
                 throw new GitBuildProblem("git-build.credential-name-conflict");
             var entry = new Credential(Guid.NewGuid(), owner, request.Name.Trim(), _protector.Protect(request.Token));
-            if (!Save(_ledger with { Credentials = [.. _ledger.Credentials, entry] }, current))
-                throw new GitBuildProblem("git-build.access-revoked", 403);
+            SaveAuthorized(_ledger with { Credentials = [.. _ledger.Credentials, entry] }, current);
             return new GitBuildCredentialDto(entry.Id, entry.Name);
         }
     }
@@ -201,8 +200,10 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             workLease = _workLeases.Acquire();
             try
             {
-                if (!Save(_ledger with { Builds = [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)] }, current))
-                    throw new GitBuildProblem("git-build.access-revoked", 403);
+                SaveAuthorized(_ledger with
+                {
+                    Builds = [.. old, new BuildEntry(owner, keyHash, requestHash, operation, DispatchStarted: false)]
+                }, current);
                 _active.Add(operation.Id, CancellationTokenSource.CreateLinkedTokenSource(workLease.Stopping));
             }
             catch { workLease.Dispose(); throw; }
@@ -563,6 +564,16 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
         }
     }
 
+    private void SaveAuthorized(Ledger next, Func<bool> current)
+    {
+        var approved = false;
+        if (Save(next, () => approved = current())) return;
+        if (!approved) throw new GitBuildProblem("git-build.access-revoked", 403);
+        // A concurrent ledger replacement is not a controller handoff.
+        _unavailable = true;
+        throw new GitBuildProblem("git-build.store-unavailable", 503);
+    }
+
     private bool Save(Ledger next, Func<bool>? canCommit = null)
     {
         try
@@ -576,7 +587,7 @@ public sealed partial class GitBuildService : IGitBuildService, IDisposable
             if (canCommit != null)
             {
                 var approved = canCommit();
-                if (!Matches(_path + ".tmp", nextRevision)) throw new IOException("Git removal staging changed.");
+                if (!Matches(_path + ".tmp", nextRevision)) throw new IOException("Git ledger staging changed.");
                 if (!approved || !IsCurrent())
                 {
                     File.Delete(_path + ".tmp");

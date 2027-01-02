@@ -1,0 +1,102 @@
+git-build-access-1148
+2027-01-02 | Selected assertions, original local logs hashed. Kestrel + signed JWT + real Git module, command fixture for remote refs and BuildKit.
+dotnet build Tests/ServerModules --no-restore -p:RunAnalyzers=false -v quiet
+BIN=Tests/ServerModules/bin/Debug/net10.0
+dotnet <BIN>/RelaxKonOS.ServerModules.Tests.dll --module-residency-checks
+First Linux attempt (1148-linux.log, earlier build): relaxkonos-shell-x11:review lacked Git, exit 139.
+Final Linux command: docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 --tmpfs /test/test-data:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <BIN>:/test:ro --workdir /tmp --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.ServerModules.Tests.dll --module-residency-checks
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -c Release -p:RunAnalyzers=false -v quiet
+RelaxKonOS.WindowPreviews.Tests.exe --git-capability-only and --git-dock-only
+
+SHA256
+549b32cd58b56a8cc61637d73de6d28f0fd3c98d0f0c1839954d239b408bae18  RelaxKonOS.Server/Endpoints/GitBuildEndpoints.cs
+bcccdb5e70746c035a5d82bc4027eecf5db5f101a2c3c945e1c7309932a6c774  ServerModules/RelaxKonOS.ServerModule.Git/GitBuildService.cs
+20881e1c0bd41e3ceeb10a1a2f87a591e18cb0ea2dc47462fe958913b84a71e7  Shared/RelaxKonOS.ServerModule.Git.Contracts/IGitBuildService.cs
+e19b9cda3c675622bd8ab91b68dd4cda4630796a5367350aa845fc0935e7c1dc  Tests/ServerModules/GitBuildAccessChecks.cs
+6ad112ddba09d61d750ecc880d2f658d303ef7b0d1321027617f44ed65bd093f  Tests/ServerModules/ModuleBackgroundWorkChecks.cs
+12de3773c7dbc138919af41f48754ba57930f3761fbed49407f62d338f392950  Tests/ServerModules/GitBuildRemovalChecks.cs
+fe46efaadbd2568a10293abe0e3352cca3e48b510d96183e19d83e7a1e4736fa  Tests/ServerModules/GitBuildNativeChecks.cs
+e4e6bb01ee320ca457b99392b834810bfa6f47eb856fcbb9517fcf4dbbaef4b4  Tests/ServerModules/GitAssemblyResidencyChecks.cs
+8d6b068c28b3ff893637fa9e5444c30a0c4d13b4d862ebecfc216cdf3fb66861  Tests/ServerModules/Program.cs
+d2e5003b6d507323f25dca83600a4b6e61b27125b2e4970962801b3de7181627  RelaxKonOS.Server/Startup/Modules/GitModule.cs
+08d181b6edea5665cddda9fab0abc5a0d1e15e4c921e46f6f048ccfb2ae9b56f  RelaxKonOS.Server/Identity/SessionValidityService.cs
+ba9113cdc66978ff08d8bd9bfa3e3481db4f8a08ecf17afb38f95cc8103bc216  RelaxKonOS.Server/Startup/AuthenticationServiceRegistration.cs
+8b028f148d28bd67e0f812ea49ade96c9458878d4991fbb75171f9d546439d58  Client/RelaxKonOS.Client/Apps/Git/RemoteGitClient.cs
+a3c41a40009a8617f38610dd409d52bf8062d86b9986021f5881fcd8a3f26f1a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/GitCapabilityChecks.cs
+1bc7237734fc6b99e96cba267b1d35ac57375816ae8c26380c14c1a792a9670f  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll
+ae91f94f7e479e2ccf67064332c4f9c621cc8843fef42e122784a95d55242cf6  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.Server.dll
+52d80c0969a463f565f1d4089e5bf836f54409fd7f1475f9066fcf80943e310d  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.dll
+726026a43670a22efbc7a29d7acfc34602a598aaf3f3bec86798c8725cb8ae56  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModule.Git.Contracts.dll
+963bb17739572e044a4e98538bedcc5246f8a0c8f5714b3c1d3ea514959c119f  artifacts/1148-final-build.log
+556dd42c162448e476394704b7d5a36bb2f516bc17fd69c26a4a501acd30acf9  artifacts/1148-final-win.log
+d02169888fd9007166178d60234bb2fa827259cce27bf5d00058cbe5320c7a80  artifacts/1148-linux.log
+749a27157a01fed0c4f1c6955375fa27535b7902c42220aafaf10023384e8708  artifacts/1148-final-linux.log
+7634085e3d4da8e23ba3299a60ae71805457a22160cc08aa3a64deb046011adc  artifacts/1148-client-build.log
+af5f2f3a59eb68355f41e75c22893343196d7905875ae5292aede40895a2d15b  artifacts/1148-git-capability.log
+195e3ef865f56c80cb7739012a6a1b7dc3d0b744198d380ee5ae2f5dec7ccaa1  artifacts/1148-git-dock.log
+
+1148-final-build.log 2027-01-02T12:48:48.522489+08:00
+    31 个警告
+    0 个错误
+
+已用时间 00:00:15.55
+
+1148-final-win.log 2027-01-02T12:50:05.339505+08:00
+PASS lines=261
+PASS: 100 repository generations reopen the same native worktree and protected accounts and run real Git status
+PASS: 100 repository ALCs are collected even while callers retain their completed credential request tasks
+PASS: Git build HTTP signed observer and former controller denied, current controller receives redacted private responses.
+PASS: Git build HTTP logout during lookup suppresses the response and refuses the old token.
+PASS: Git credential creation rechecks after flush, preserves ledger and removes unapproved staging.
+PASS: Git credential ledger drift is reported as storage failure and preserves the external change.
+PASS: Git credential removal rechecks control after staging without publishing a receipt on revocation
+PASS: Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS: Git history receipt survives module release
+PASS: Git rejects retired build keys before preflight without dispatching again
+
+1148-linux.log 2027-01-02T12:48:07.103177+08:00
+Unhandled exception. System.InvalidOperationException: Git executable not found on the host.
+
+1148-final-linux.log 2027-01-02T12:49:08.629492+08:00
+PASS lines=290
+PASS: 100 repository generations reopen the same native worktree and protected accounts and run real Git status
+PASS: 100 repository ALCs are collected even while callers retain their completed credential request tasks
+PASS: Git build HTTP signed observer and former controller denied, current controller receives redacted private responses.
+PASS: Git build HTTP logout during lookup suppresses the response and refuses the old token.
+PASS: Git credential creation rechecks after flush, preserves ledger and removes unapproved staging.
+PASS: Git credential ledger drift is reported as storage failure and preserves the external change.
+PASS: Git credential removal rechecks control after staging without publishing a receipt on revocation
+PASS: Git removes only the selected build history, preserving credentials and scoped replay evidence
+PASS: Git history receipt survives module release
+PASS: Git rejects retired build keys before preflight without dispatching again
+PASS: Git stops before the second builder inspection after control loss.
+PASS: Git build lost control after flush, no queued receipt, dispatch or retained work lease.
+PASS: Git build idempotency returns the original record without creating another worker or work lease
+PASS: Git build survives a former controller's cancellation request.
+PASS: Git build cleanup persists the cancellation result before ending background ownership
+PASS: Git build replay after runtime release reads its original ledger instead of rerunning the build
+PASS: host shutdown drains an actual Git build worker and records interruption rather than a user cancellation
+PASS: Git build terminal persistence failure quarantines its original runtime instead of silently dropping recovery responsibility
+
+1148-client-build.log 2027-01-02T12:47:23.088306+08:00
+    137 个警告
+    0 个错误
+
+已用时间 00:00:16.97
+
+1148-git-capability.log 2027-01-02T12:47:26.005733+08:00
+PASS Git grant changed before credential dispatch.
+PASS Git observer resolution, controller grant and token-time control loss.
+PASS Git project picker credential review, cancellation, mismatched receipt, lookup without reapply and same-name isolation
+PASS Git build history by ID, running or changed target refused and lost receipt recovered without a second apply
+PASS Git uninstall picker, category, scope, cancel, partial issue and revocation outcomes.
+PASS Git SDK discards a result after grant revision changes.
+PASS Git SDK cancels an in-flight read even when the same connection returns before delivery.
+Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.
+Git sign-in, permission navigation and session-bound retry passed in three languages.
+PASS Git credential request suppressed diagnostic body and was sent once on 401.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.
+
+1148-git-dock.log 2027-01-02T12:47:36.748565+08:00
+PASS GIT DOCK: Opening an editor document restores it from a maximized Git dock.
+Git dock multi-tab behavior and populated previews passed.
