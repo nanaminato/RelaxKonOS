@@ -27,6 +27,8 @@ internal sealed class DeploymentLogChecks
 
     private readonly string _desktopCredential = Guid.NewGuid().ToString("N");
 
+    internal string DesktopCredential => _desktopCredential;
+
     // This loopback fixture authenticates the actual desktop SignalR transport as the
     // same reader used by the revocation test. It is scoped to this host and hub.
     internal void AttachDesktopReader(WebApplication app) => app.Use(async (http, next) =>
@@ -44,6 +46,20 @@ internal sealed class DeploymentLogChecks
         return new desktopclient::RelaxKonOS.Client.Apps.ApplicationDeployments.RemoteApplicationDeploymentClient(http, auth);
     }
 
+    internal async Task<DeploymentStagedFileDto> UploadAsync(string address, Stream source,
+        IProgress<RelaxKonOS.AppSDK.DeploymentUploadProgress> progress)
+    {
+        var auth = DispatchProxy.Create<ClientAuth.IAuthSession, DesktopLogLogin>();
+        ((DesktopLogLogin)(object)auth).Initialize(this, address, controller: true);
+        using var http = new HttpClient(new ClientAuth.AuthenticatedHttpHandler(auth)
+        {
+            InnerHandler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }
+        });
+        http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+        var client = new desktopclient::RelaxKonOS.Client.Apps.ApplicationDeployments.RemoteApplicationDeploymentClient(http, auth);
+        return await client.UploadArchiveAsync("large.zip", source, progress);
+    }
+
     public class DesktopLogLogin : DispatchProxy
     {
         private string _url = "";
@@ -52,13 +68,16 @@ internal sealed class DeploymentLogChecks
         private WorkspaceDto _workspace = null!;
         private RelaxKonOS.Protocol.Identity.UserDto _user = null!;
 
-        internal void Initialize(DeploymentLogChecks host, string address)
+        private DeviceRole _role;
+        internal void Initialize(DeploymentLogChecks host, string address, bool controller = false)
         {
             _url = address;
             _credential = host._desktopCredential;
             var now = DateTimeOffset.UtcNow;
             _user = new(host._subject, "test", HostPlatformKind.Windows, "test", now, null);
-            _login = new(host._session, host._workspace, host._device, now, now, SessionStatus.Active, host._subject, "system", now);
+            _role = controller ? DeviceRole.Controller : DeviceRole.Observer;
+            _login = new(controller ? host._regularSession : host._session, host._workspace,
+                controller ? host._regularDevice : host._device, now, now, SessionStatus.Active, host._subject, "system", now);
             _workspace = new(host._workspace, host._subject, "test", WorkspaceState.Running, now, null);
         }
 
@@ -67,6 +86,9 @@ internal sealed class DeploymentLogChecks
             "get_State" => ClientAuth.AuthSessionState.Authenticated,
             "get_ServiceId" or "get_EffectiveBaseUrl" => _url,
             "get_CurrentSession" => _login,
+            "get_CurrentDevice" => new DeviceDto(_login.DeviceId, "test", "windows", "1", null),
+            "get_AssignedRole" => _role,
+            "get_Tokens" => new RelaxKonOS.Protocol.Identity.AuthTokens(_credential, "", DateTimeOffset.MaxValue, DateTimeOffset.MaxValue),
             "get_CurrentWorkspace" => _workspace,
             "get_CurrentUser" => _user,
             "GetAccessTokenAsync" => Task.FromResult<string?>(_credential),

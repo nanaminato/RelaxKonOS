@@ -39,7 +39,7 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         TrySendAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(applicationId), cancellationToken);
 
     public Task<IReadOnlyList<BackupManifestDto>> ListDefinitionBackupsAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
-        SendAsync<IReadOnlyList<BackupManifestDto>>(HttpMethod.Get, BackupRecoveryApiRoutes.ApplicationBackups(applicationId), null, null, cancellationToken);
+        SendAsync<IReadOnlyList<BackupManifestDto>>(HttpMethod.Get, BackupRecoveryApiRoutes.ApplicationBackups(applicationId), null, null, cancellationToken, requireControl: true);
 
     public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupUninstallAsync(Guid backupId, CancellationToken cancellationToken = default) =>
         SendAsync<DefinitionBackupRemovalReview>(HttpMethod.Post, BackupRecoveryApiRoutes.UninstallReview(backupId), null, null, cancellationToken);
@@ -52,11 +52,14 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         if (!BackupRecoveryApiRoutes.IsUninstallAuthorizationId(authorizationId)) throw new ArgumentException(nameof(authorizationId));
-        using var request = CreateRequest(HttpMethod.Post, BackupRecoveryApiRoutes.UninstallRevoke);
-        request.Content = JsonContent.Create(new RevokeUninstallRequest(authorizationId), options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, deadline.Token);
-        await ThrowIfProblemAsync(response, deadline.Token);
-        UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+        await SendBoundAsync(HttpMethod.Post, BackupRecoveryApiRoutes.UninstallRevoke, null, deadline.Token,
+            (request, _) => request.Content = JsonContent.Create(new RevokeUninstallRequest(authorizationId), options: RelaxKonOsJsonOptions.Default),
+            async (response, token) =>
+            {
+                await ThrowIfProblemAsync(response, token);
+                UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+                return true;
+            });
     }
 
     public Task<DefinitionBackupRemovalReview> ReviewDefinitionBackupRemovalAsync(Guid backupId, CancellationToken cancellationToken = default) =>
@@ -66,7 +69,7 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         SendAsync<DefinitionBackupRemovalReceipt>(HttpMethod.Post, BackupRecoveryApiRoutes.RemovalApply(backupId), request, null, cancellationToken);
 
     public Task<DefinitionBackupRemovalReceipt> GetDefinitionBackupRemovalReceiptAsync(Guid backupId, string planId, CancellationToken cancellationToken = default) =>
-        SendAsync<DefinitionBackupRemovalReceipt>(HttpMethod.Get, BackupRecoveryApiRoutes.RemovalReceipt(backupId, planId), null, null, cancellationToken);
+        SendAsync<DefinitionBackupRemovalReceipt>(HttpMethod.Get, BackupRecoveryApiRoutes.RemovalReceipt(backupId, planId), null, null, cancellationToken, requireControl: true);
 
     public Task<DeploymentDescriptorBackup> ExportDescriptorAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         SendAsync<DeploymentDescriptorBackup>(HttpMethod.Post, BackupRecoveryApiRoutes.ExportDeployment(applicationId), null, null, cancellationToken);
@@ -115,15 +118,18 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         if (!ApplicationDeploymentApiRoutes.IsCatalogUninstallAuthorization(authorizationId)) throw new ArgumentException(nameof(authorizationId));
-        using var request = CreateRequest(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogUninstallRevoke);
-        request.Content = JsonContent.Create(new CatalogUninstallRevoke(authorizationId), options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, deadline.Token);
-        await ThrowIfProblemAsync(response, deadline.Token);
-        UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+        await SendBoundAsync(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogUninstallRevoke, null, deadline.Token,
+            (request, _) => request.Content = JsonContent.Create(new CatalogUninstallRevoke(authorizationId), options: RelaxKonOsJsonOptions.Default),
+            async (response, token) =>
+            {
+                await ThrowIfProblemAsync(response, token);
+                UninstallResponse.Require(response, System.Net.HttpStatusCode.NoContent);
+                return true;
+            });
     }
 
     public Task<IReadOnlyList<RetainedVolumeDto>> ListRetainedVolumesAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<IReadOnlyList<RetainedVolumeDto>>(HttpMethod.Get, ApplicationDeploymentApiRoutes.RetainedVolumes, null, null, cancellationToken);
+        SendAsync<IReadOnlyList<RetainedVolumeDto>>(HttpMethod.Get, ApplicationDeploymentApiRoutes.RetainedVolumes, null, null, cancellationToken, requireControl: true);
 
     public Task<RetainedVolumeReview> ReviewRetainedVolumeAsync(Guid applicationId, string key, CancellationToken cancellationToken = default) =>
         SendAsync<RetainedVolumeReview>(HttpMethod.Post, ApplicationDeploymentApiRoutes.RetainedVolumeReview(applicationId, key), null, null, cancellationToken);
@@ -132,7 +138,7 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         SendAsync<RetainedVolumeReceipt>(HttpMethod.Post, ApplicationDeploymentApiRoutes.RetainedVolumeApply(applicationId, key), request, null, cancellationToken);
 
     public Task<RetainedVolumeReceipt> GetRetainedVolumeReceiptAsync(Guid applicationId, string key, string planId, CancellationToken cancellationToken = default) =>
-        SendAsync<RetainedVolumeReceipt>(HttpMethod.Get, ApplicationDeploymentApiRoutes.RetainedVolumeReceipt(applicationId, key, planId), null, null, cancellationToken);
+        SendAsync<RetainedVolumeReceipt>(HttpMethod.Get, ApplicationDeploymentApiRoutes.RetainedVolumeReceipt(applicationId, key, planId), null, null, cancellationToken, requireControl: true);
 
     public Task<CatalogRemovalReview> ReviewCatalogRemovalAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         SendAsync<CatalogRemovalReview>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogRemovalReview(applicationId), null, null, cancellationToken);
@@ -141,7 +147,7 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
         SendAsync<CatalogRemovalReceipt>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogRemovalApply(applicationId), request, null, cancellationToken);
 
     public Task<CatalogRemovalReceipt> GetCatalogRemovalReceiptAsync(Guid applicationId, string planId, CancellationToken cancellationToken = default) =>
-        SendAsync<CatalogRemovalReceipt>(HttpMethod.Get, ApplicationDeploymentApiRoutes.CatalogRemovalReceipt(applicationId, planId), null, null, cancellationToken);
+        SendAsync<CatalogRemovalReceipt>(HttpMethod.Get, ApplicationDeploymentApiRoutes.CatalogRemovalReceipt(applicationId, planId), null, null, cancellationToken, requireControl: true);
 
     public Task<DeploymentOperationDto> ReinstallCatalogAsync(Guid applicationId, ReinstallCatalogApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DeploymentOperationDto>(HttpMethod.Post, ApplicationDeploymentApiRoutes.CatalogReinstall(applicationId), request, idempotencyKey, cancellationToken);
@@ -175,11 +181,19 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
 
     public async Task<DeploymentStagedFileDto> UploadArchiveAsync(string fileName, Stream content, IProgress<DeploymentUploadProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        using var form = new MultipartFormDataContent();
-        var file = new DeploymentUploadContent(content, progress);
-        file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
-        form.Add(file, "file", fileName);
-        return await SendAsync<DeploymentStagedFileDto>(HttpMethod.Post, ApplicationDeploymentApiRoutes.Uploads, form, null, cancellationToken);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromHours(1));
+        return await SendBoundAsync(HttpMethod.Post, ApplicationDeploymentApiRoutes.Uploads, null, deadline.Token,
+            (request, checkAccess) =>
+            {
+                var form = new MultipartFormDataContent();
+                request.Content = form;
+                var file = new DeploymentUploadContent(content, progress, checkAccess);
+                file.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+                form.Add(file, "file", fileName);
+                request.Headers.ExpectContinue = true;
+                request.Options.Set(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
+            }, ReadAsync<DeploymentStagedFileDto>);
     }
 
     public Task<DeploymentStagedFileDto> CreateFileReferenceAsync(string path, CancellationToken cancellationToken = default) =>
@@ -193,49 +207,54 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        cancellationToken = deadline.Token;
-        using var request = CreateRequest(HttpMethod.Get, route);
-        using var response = await http.SendAsync(request, cancellationToken);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-        await ThrowIfProblemAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken);
+        return await SendBoundAsync<T?>(HttpMethod.Get, route, null, deadline.Token, null, async (response, token) =>
+        {
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            await ThrowIfProblemAsync(response, token);
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token);
+        });
     }
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, HttpContent? body, string? idempotencyKey, CancellationToken cancellationToken)
+    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey,
+        CancellationToken cancellationToken, bool requireControl = false)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(body is MultipartFormDataContent ? TimeSpan.FromHours(1) : TimeSpan.FromSeconds(30));
-        cancellationToken = deadline.Token;
-        using var request = CreateRequest(method, route, idempotencyKey);
-        if (body is not null) request.Content = body;
-        if (body is MultipartFormDataContent)
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        return await SendBoundAsync<T>(method, route, idempotencyKey, deadline.Token, (request, _) =>
         {
-            // Let authentication and size checks reject the request before streaming a large body.
-            request.Headers.ExpectContinue = true;
-            request.Options.Set(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
-        }
-        using var response = await http.SendAsync(request, cancellationToken);
-        await ThrowIfProblemAsync(response, cancellationToken);
-        if (route.Contains("/uninstall/", StringComparison.Ordinal)) UninstallResponse.Require(response);
-        if (route.Contains("/catalog-removal/", StringComparison.Ordinal)
-            && (response.StatusCode != System.Net.HttpStatusCode.OK || response.Headers.CacheControl?.NoStore != true))
-            throw new InvalidDataException();
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
-            ?? throw new InvalidOperationException(LocalizedText.Get("application_deployments.error.empty_response"));
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+        }, async (response, token) =>
+        {
+            await ThrowIfProblemAsync(response, token);
+            if (route.Contains("/uninstall/", StringComparison.Ordinal)) UninstallResponse.Require(response);
+            if (route.Contains("/catalog-removal/", StringComparison.Ordinal)
+                && (response.StatusCode != System.Net.HttpStatusCode.OK || response.Headers.CacheControl?.NoStore != true))
+                throw new InvalidDataException();
+            return await ReadBodyAsync<T>(response, token);
+        }, requireControl);
     }
 
-    private Task<T> SendAsync<T>(HttpMethod method, string route, object body, string? idempotencyKey, CancellationToken cancellationToken) =>
-        SendAsync<T>(method, route, JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default), idempotencyKey, cancellationToken);
-
-    private HttpRequestMessage CreateRequest(HttpMethod method, string route, string? idempotencyKey = null)
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken token)
     {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException(LocalizedText.Get("application_deployments.error.not_signed_in"));
-        var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        if (!string.IsNullOrWhiteSpace(idempotencyKey)) request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
-        return request;
+        await ThrowIfProblemAsync(response, token);
+        return await ReadBodyAsync<T>(response, token);
     }
+
+    private static async Task<T> ReadBodyAsync<T>(HttpResponseMessage response, CancellationToken token) =>
+        await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token)
+            ?? throw new InvalidOperationException(LocalizedText.Get("application_deployments.error.empty_response"));
+
+    private Task<T> SendBoundAsync<T>(HttpMethod method, string route, string? idempotencyKey, CancellationToken ct,
+        Action<HttpRequestMessage, Action>? configure, Func<HttpResponseMessage, CancellationToken, Task<T>> read,
+        bool requireControl = false) =>
+        WorkspaceRequest.SendAsync(http, session, method, route, (request, checkAccess) =>
+        {
+            var tokens = session.Tokens ?? throw new InvalidOperationException(LocalizedText.Get("application_deployments.error.not_signed_in"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            if (!string.IsNullOrWhiteSpace(idempotencyKey)) request.Headers.Add("Idempotency-Key", idempotencyKey);
+            else if (method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
+            configure?.Invoke(request, checkAccess);
+        }, read, ct, "common.workspace_session_changed", "common.workspace_control_required", requireControl);
 
     /// <summary>
     /// Surfaces the server's stable problem code instead of a raw HTTP status, so the UI can localize

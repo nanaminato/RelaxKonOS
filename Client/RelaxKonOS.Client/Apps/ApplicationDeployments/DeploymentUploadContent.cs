@@ -5,7 +5,7 @@ using System.Net;
 namespace RelaxKonOS.Client.Apps.ApplicationDeployments;
 
 /// <summary>Counts bytes written to the HTTP body; completion still awaits server staging.</summary>
-internal sealed class DeploymentUploadContent(Stream source, IProgress<DeploymentUploadProgress>? progress) : HttpContent
+internal sealed class DeploymentUploadContent(Stream source, IProgress<DeploymentUploadProgress>? progress, Action checkAccess) : HttpContent
 {
     protected override bool TryComputeLength(out long length)
     {
@@ -24,15 +24,19 @@ internal sealed class DeploymentUploadContent(Stream source, IProgress<Deploymen
         var lastReport = TimeSpan.Zero;
         var buffer = new byte[81920];
         progress?.Report(new DeploymentUploadProgress(0, total, elapsed.Elapsed));
-        int read;
-        while ((read = await source.ReadAsync(buffer, token)) > 0)
+        while (true)
         {
+            checkAccess();
+            var read = await source.ReadAsync(buffer, token);
+            checkAccess();
+            if (read == 0) break;
             await destination.WriteAsync(buffer.AsMemory(0, read), token);
             sent += read;
             if (elapsed.Elapsed - lastReport < TimeSpan.FromMilliseconds(100)) continue;
             lastReport = elapsed.Elapsed;
             progress?.Report(new DeploymentUploadProgress(sent, total, lastReport));
         }
+        checkAccess();
         progress?.Report(new DeploymentUploadProgress(sent, total ?? sent, elapsed.Elapsed));
     }
 }

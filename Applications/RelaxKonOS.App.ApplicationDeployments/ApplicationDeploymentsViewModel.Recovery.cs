@@ -1,4 +1,3 @@
-using System.Text.Json;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Protocol.Stateless;
@@ -13,32 +12,12 @@ public sealed partial class ApplicationDeploymentsViewModel
 
     private bool CanTransfer => CanRead && CanManage && !IsLoading && !IsOperationRunning && CanTransferDescriptor?.Invoke() == true;
 
-    private sealed record DescriptorEnvelope(BusinessStateBundleManifest Manifest, string Nonce, string Tag, string Ciphertext);
-    private static readonly JsonSerializerOptions DescriptorJson = new()
-    {
-        AllowDuplicateProperties = false,
-        RespectRequiredConstructorParameters = true,
-        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
-    };
-
-    private static int BinaryLength(string encoded)
-    {
-        var value = Convert.FromBase64String(encoded);
-        if (Convert.ToBase64String(value) != encoded) throw new InvalidDataException();
-        return value.Length;
-    }
-
     // Only a routing hint. No path or host is taken from the file. The server checks
     // the authenticated manifest and native identity before reconstructing the catalog.
     private static (Guid Application, Guid Bundle) DescriptorHint(byte[] bytes)
     {
         const string prefix = "application-deployments.descriptor.";
-        if (bytes is not { Length: > 0 and <= DeploymentDescriptorBackup.MaximumBytes }) throw new InvalidDataException();
-        var envelope = JsonSerializer.Deserialize<DescriptorEnvelope>(bytes, DescriptorJson);
-        if (envelope?.Manifest is not { RevocationWatermark: 0 } manifest ||
-            !Guid.TryParseExact(manifest.HostId, "D", out var host) || host == Guid.Empty ||
-            BinaryLength(envelope.Nonce) != 12 || BinaryLength(envelope.Tag) != 16 ||
-            BinaryLength(envelope.Ciphertext) == 0) throw new InvalidDataException();
+        var manifest = DefinitionEnvelope.Inspect(bytes, DeploymentDescriptorBackup.MaximumBytes);
         if (!manifest.Domain.StartsWith(prefix, StringComparison.Ordinal) ||
             !Guid.TryParseExact(manifest.Domain[prefix.Length..], "D", out var id) ||
             id == Guid.Empty || manifest.Domain != prefix + id.ToString("D")) throw new InvalidDataException();

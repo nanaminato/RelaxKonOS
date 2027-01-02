@@ -157,6 +157,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         var refresh = (DeploymentRefreshFixture)(object)liveAuth;
         refresh.Login = new SessionDto(Guid.NewGuid(), liveAuth.CurrentWorkspace!.Id, Guid.NewGuid(),
             DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, SessionStatus.Active, liveAuth.CurrentUser!.Id, "fixture", DateTimeOffset.UtcNow);
+        refresh.Device = new(refresh.Login.DeviceId, "test", "windows", "1", null);
         var originalLogin = new DeploymentLogSession(liveAuth, CancellationToken.None);
         var waiting = originalLogin.AccessTokenAsync();
         if (waiting.IsCompleted) throw new InvalidOperationException("Expected pending token refresh.");
@@ -166,6 +167,11 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             throw new InvalidOperationException("A replacement login supplied credentials to an old hub.");
         var freshLogin = new DeploymentLogSession(liveAuth, CancellationToken.None);
         if (await freshLogin.AccessTokenAsync() != "synthetic") throw new InvalidOperationException("New login blocked.");
+        var matchingDevice = refresh.Device;
+        refresh.Device = matchingDevice with { Id = Guid.NewGuid() };
+        if (await freshLogin.AccessTokenAsync() is not null || refresh.Requests != 2)
+            throw new InvalidOperationException("A replacement device supplied credentials to an old hub.");
+        refresh.Device = matchingDevice;
         refresh.ServiceId = "https://replacement.invalid";
         if (await freshLogin.AccessTokenAsync() is not null || refresh.Requests != 2)
             throw new InvalidOperationException("A replacement endpoint supplied credentials to an old hub.");
@@ -178,7 +184,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             await RejectAsync<OperationCanceledException>(() => cancelling.WaitAsync(TimeSpan.FromSeconds(2)));
             if (!refresh.Refresh.TrySetResult("synthetic")) throw new InvalidOperationException("Shared refresh was cancelled.");
         }
-        Console.WriteLine("PASS deployment token refresh rejects replacement session and endpoint, cancellation detaches the waiter.");
+        Console.WriteLine("PASS deployment token refresh rejects replacement session, device and endpoint, cancellation detaches the waiter.");
 
         var upload = new TaskCompletionSource<DeploymentStagedFileDto>(TaskCreationOptions.RunContinuationsAsynchronously);
         stub.Upload = upload.Task;
@@ -198,7 +204,17 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         upload.SetResult(new("ref", "fixture.zip", 1, DateTimeOffset.UtcNow.AddMinutes(1)));
         await RejectAsync<UnauthorizedAccessException>(() => staged);
         if (progress.Count != 1) throw new InvalidOperationException("Stale upload progress escaped.");
-        await sdk.UploadArchiveAsync("fixture.zip", Stream.Null);
+        using var source = new MemoryStream([1, 2, 3]);
+        var noProgress = new TaskCompletionSource<DeploymentStagedFileDto>(TaskCreationOptions.RunContinuationsAsynchronously);
+        stub.Upload = noProgress.Task;
+        var pendingArchive = sdk.UploadArchiveAsync("fixture.zip", source);
+        permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => stub.UploadSource!.ReadAsync(new byte[1]).AsTask());
+        if (source.Position != 0) throw new InvalidOperationException("An expired grant read from the source.");
+        noProgress.SetResult(await upload.Task);
+        await RejectAsync<UnauthorizedAccessException>(() => pendingArchive);
+        await sdk.UploadArchiveAsync("fixture.zip", source);
+        Console.WriteLine("PASS deployment SDK blocked an expired archive reader without progress callbacks.");
 
         var operation = Guid.NewGuid();
         var received = 0;
@@ -1717,8 +1733,10 @@ public class DeploymentHostStub : DispatchProxy
         return new MemoryStream();
     }
 
+    public Stream? UploadSource { get; private set; }
     private Task<DeploymentStagedFileDto> StartUpload(object?[] args)
     {
+        UploadSource = (Stream)args[1]!;
         UploadProgress = (IProgress<DeploymentUploadProgress>?)args[2];
         return Upload!;
     }

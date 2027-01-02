@@ -182,8 +182,39 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
                     if (IsCurrent(grant, token)) progress.Report(value);
                 });
             });
-            return Client.UploadArchiveAsync(fileName, content, guarded, token);
+            return Client.UploadArchiveAsync(fileName, new AuthorizedSource(content, () => CheckAccess(grant, token)), guarded, token);
         }, manage: true, cancellationToken);
+
+    // The caller owns the stream. Recheck the original grant even when no progress sink was supplied.
+    private sealed class AuthorizedSource(Stream source, Action check) : Stream
+    {
+        public override bool CanRead => source.CanRead;
+        public override bool CanSeek => source.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => source.Length;
+        public override long Position { get => source.Position; set => source.Position = value; }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            check();
+            var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            check();
+            return read;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            check();
+            var read = source.Read(buffer, offset, count);
+            check();
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => source.Seek(offset, origin);
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
 
     private sealed class UploadProgress(Action<DeploymentUploadProgress> report) : IProgress<DeploymentUploadProgress>
     {

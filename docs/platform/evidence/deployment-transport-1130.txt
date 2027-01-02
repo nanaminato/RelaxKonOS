@@ -1,0 +1,271 @@
+deployment-transport-1130
+Windows x64 / isolated Kestrel, test workspace and roles, loopback Docker workload. No installed Server identity.
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -p:RunAnalyzers=false -v quiet (Debug and -c Release). Same flags for Tests/Server/RelaxKonOS.Server.Tests (Debug).
+Debug desktop --deployments-only, --app-settings-session-only, --browser-capability-only, --guardian-capability-only and --proxy-only (exit 0).
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.ApplicationDeployments --configuration Release --output artifacts\1130\relaxkonos.application-deployments.roapp
+Save uppercase SHA256 ASCII .roapp.sha256. Rechecked same bytes. runner = Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe
+server = Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe. image = docker image inspect busybox:1.37 --format "{{.Id}}"
+First runtime package failed with Queued after log access ended. REST test role did not authenticate the SignalR transport. Enabled host-specific temporary reader credential for hub only and successful subscription assertion.
+Final retry: server --deployment-progress-only, runner --deployments-only, server --deployment-definition-only <runner> <package>, server --deployment-runtime-live <image> <runner> <package> (exit 0 each).
+Same Release package and host: set RK_TEST_DEPLOYMENTS_BUILD_ARCHIVE=1 and repeat --deployment-runtime-live with cached python:3.12-slim (archive exit 0).
+Release and Server hashes reflect final build. Earlier logs retained for failure analysis.
+
+SHA256
+d23c50b1495c53adf797517fcbd5c1dc781b4c77b19efdc8dd4848566cb21350  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+801099397e643634e60d2660446478c086daf46f6a3c46ed5e990e038c1affca  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+b05d73ccb233b362df8c7eafc1b0d1935f0b672751c50fbe556d0465bc636702  Client/RelaxKonOS.Client/Apps/ApplicationDeployments/RemoteApplicationDeploymentClient.cs
+fb86dd17448b57703840efe976e02787d254db7042b61f2078ba466359bd156f  Client/RelaxKonOS.Client/Apps/ApplicationDeployments/DeploymentUploadContent.cs
+14cbbc254bb76a84b633e5d3a48fa98d5695eee7dc042f1fcd701a076dc6f88e  Client/RelaxKonOS.Client/Services/AppPermissions/ServerApplicationDeploymentsCapability.cs
+07097f941b5d7f2860a66a99534c81011758b9fe71798493e932daf502a736d0  Client/RelaxKonOS.Client/Apps/ApplicationDeployments/DeploymentLogStream.cs
+74b211e77541a74fbc0f3295d7f1584cd96350566d39aa7d9dfb9e5361ca6588  Client/RelaxKonOS.Client/Services/AppSettings/AppSettingsClient.cs
+0b4ef55a7aac505ebace4176c173591cf91626d4475dc739ab0d44c1f4b1c53a  Client/RelaxKonOS.Client/Apps/Browser/BrowserClient.cs
+6d6b915e5dba6cb26bbd000d2028227f792e7fc6c4fe0036d11cfc49294fb090  Tests/Client/RelaxKonOS.WindowPreviews.Tests/WorkspaceRecoveryChecks.cs
+3fc98716f1b0fdbf153aa5dc0d7cad2b9d97e174939389cbbff203401bf1fd2b  Tests/Client/RelaxKonOS.WindowPreviews.Tests/BrowserCapabilityChecks.cs
+f1af06d8da443b23a135df21915cefc13320fb1499cf8685840b4e9356fbeca7  Tests/Client/RelaxKonOS.WindowPreviews.Tests/OfficialRoappChecks.cs
+6c3113ab5a98cc02349358f797f3f7793fea471a5f6f83934a756014036cd792  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DeploymentTransportChecks.cs
+3c0b62ca7f32cf93eae15b4339e41d9953143fcff52065a3bbc194036a81c6ac  Tests/Client/RelaxKonOS.WindowPreviews.Tests/Program.cs
+523ac88e3d214d91d9d4eb801f7450e7c290fb35715d28339e1c5ac97c149bd0  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ApplicationDeploymentsWorkspaceChecks.cs
+ff48ced32ccac86964f98de2542d810bc2d42d4cb9db84c18384283e51eba2b4  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DeploymentReconnectChecks.cs
+9c25dba554bde660bd07cd935c4530a8cdf5ca6ba0f2d50063a8d7fde2a2e28b  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+2226648a64cbb02f93b66d5d64bf6c599b2a268a8f0e54df77edbd9f1e18074e  Tests/Server/RelaxKonOS.Server.Tests/DeploymentLogChecks.cs
+0ec7f81478bac1be406475b7a80692cc67766e1586da528e475795705ed0ec67  Tests/Server/RelaxKonOS.Server.Tests/ApplicationDeploymentProgressVerification.cs
+8eb97a1c05fe2140302716610f0ed2cf5100ddba7ee556cff8058c789b8b61e7  Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs
+efcf47e5544ac7936d0a8cd0ac3e7d4eb0bf77e476fbabda2b630a273f49e7a4  Tests/Server/RelaxKonOS.Server.Tests/DeploymentDefinitionChecks.cs
+4caba15aeb0254c7216b148a7a7af039f4bbb394dd14fa97e9d4f15b104260e6  artifacts/1130/relaxkonos.application-deployments.roapp
+dde5367a8f0a4d1249c6f11f2f12b6cc3a7f797b976f252738cb47fb9a57c5f0  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+3b1bef36f8b14f347b92741dd6b28be8ae17bfec86911bec4e203eb08688c762  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+2076881f1f426ffdb8b5a4e7869f94af7a198d2050209f1a9e78de2f25ae812c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+5724adb1dd5344d05cb028fb8ab6580c4568722d92df6b95f87ea7085db67024  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+a81046d84bbb8b524d2d1daa0490bd982eb464f6c1f9556d458673a7466ff7b0  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+0710bc324497a5f45d6a8f49a447c2bdbe59af25509b73361d3ec124de707ad0  artifacts/1130-app-settings-session.log
+3e63c1295841b03bc87e92774c53252280d0f939fabbbd4b51033ef821bcd234  artifacts/1130-archive.log
+bba0c9e17bf2dece0d6837213ab5a3eda80f6b11577d94ad6240d8879456983c  artifacts/1130-browser-capability.log
+f23c34a6ecc0ae6abab64b63ed7d58120e26f4b110505ddd13eee6df7f5ede85  artifacts/1130-deployments.log
+3744f3c17fbda9ab1db1b72295c1241eaba2532d87a33eb3c7592fa9873a5365  artifacts/1130-final-build.log
+980a20ccf4dff8c9ec6937e696dc16bc092683f31574a4990c34db41cd332c6e  artifacts/1130-guardian-capability.log
+0d9208ae3dbf38326e3d8d3a2f358cf96adad1f1c2de875c3da5cdbe442857d7  artifacts/1130-image.log
+1f66da4cc9d4f5082059223b2f2e031ef8b6ad5bfaf875f86e7da9ddf1bab107  artifacts/1130-pack.log
+5bc595cd827a2d26a20fb4cc45e175f4a454c0ad9dce90b61f0c838e0e948b6d  artifacts/1130-progress.log
+163b8081fd131e4e182cbe8d67ee66c7a0f402a956689d661ce2dba58a24e311  artifacts/1130-proxy.log
+c0a6d2a6808767dfb6ecc0d4a183a82c0383dc43db7054e11044fed9ebdb8f37  artifacts/1130-python.log
+98716274a107e6955c13e681ec7abb95a10333bca326a9e69b2a02f32cf57f45  artifacts/1130-reader.log
+49df323b96d221ef511a09cf692d9aaccea457686a2835b34478d23a095238d4  artifacts/1130-release-build.log
+7945a24578c578b274e8d1452d831b6b33d4ce8c088f1f74bb58459b50882eb7  artifacts/1130-retry-deployments-release.log
+0d9208ae3dbf38326e3d8d3a2f358cf96adad1f1c2de875c3da5cdbe442857d7  artifacts/1130-retry-image.log
+5bc595cd827a2d26a20fb4cc45e175f4a454c0ad9dce90b61f0c838e0e948b6d  artifacts/1130-retry-progress.log
+98716274a107e6955c13e681ec7abb95a10333bca326a9e69b2a02f32cf57f45  artifacts/1130-retry-reader.log
+7b93f6872c0dca8f781d99f695daef570e2f2e57f1dbb8a38fd058565ff9ffa8  artifacts/1130-retry-release-build.log
+cba90e7763304b7f477e5a9853b3504ca8e20171a396e597a47bfe70e7c3e9c7  artifacts/1130-retry-runtime.log
+11e7971d566f2291ed1b2501ed1373ccc7a333b95dca9dc17f9db12d8ffcfb0e  artifacts/1130-retry-server-build.log
+ae8ffe32ce7a65562dfb9650250728c58a7f821f6a987dcb059116e92d9aba76  artifacts/1130-runtime.log
+5288df80a5236db7a0b0b87efca076caf74daaf4e9d83d0971f0618a421f1534  artifacts/1130-server-build.log
+
+1130-app-settings-session.log 2027-01-02T08:35:50.556575+08:00
+PASS application data confirmation bound login, origin, selection and control, SSH local only, retained local data on 403 and late change, single-use clear and independent local-only reset.
+PASS app settings observer, address change, 401 downgrade, stale 404, conditional write and clear.
+
+1130-archive.log 2027-01-02T08:41:26.359411+08:00
+PASS real deployment port evidence created, rejected missing, wildcard, changed port and wrong state.
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS real deployment port evidence running, rejected missing, wildcard, changed port and wrong state.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS real deployment port evidence exited, rejected missing, wildcard, changed port and wrong state.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+The installed Application Deployments wizard displayed a completed deployment receipt.
+relaxkonos.application-deployments: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS installed deployment wizard subscribed to its own operation via authenticated SignalR.
+Installed Application Deployments window activated a real Docker workload (registry pull: False).
+Untagged: relaxkonos-ad/http-fixture-d364f9f3a239:b7d6304c3d90f
+Deleted: sha256:0b1e862938b8250482d794548bcb30afe573df48c2294917f299865a94713d18
+
+1130-browser-capability.log 2027-01-02T08:35:51.772917+08:00
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+PASS Browser, Guardian and subscription restores, restart and close sent once. Reads and keyed refresh retried.
+PASS Guardian and proxy observer reads, privileged reads blocked, changed device, role and endpoint rejected.
+
+1130-deployments.log 2027-01-02T08:35:49.310883+08:00
+PASS deployment management reads, restore and revocations blocked for observer. Stale 404 discarded.
+PASS early 401 consumed zero archive bytes. Neither revoke replayed. Restore retained key and bytes.
+PASS control lost during first source read. No archive chunk transmitted.
+PASS deployment aggregate, operation, diagnostic and cancel reply targets.
+PASS deployment SDK rejects same-application foreign actions and accepts the requested stop.
+PASS deployment token refresh rejects replacement session and endpoint, cancellation detaches the waiter.
+PASS deployment grant replacement rejects upload result, progress, queued and late log callbacks.
+PASS deployment loopback reconnect, foreign withdrawal ignored, matching withdrawal stops delivery and final fetch.
+PASS deployment log terminal denial 401 without retry.
+PASS deployment log terminal denial 403 without retry.
+PASS deployment log terminal denial HubException without retry.
+PASS deployment wizard shows the initiating problem and original instance restoration together.
+PASS deployment wizard blocks late definition and publish replies, wrong kind, stage and problem, clears live and diagnostic output on withdrawal, close and 403.
+PASS deployment observation target checks complete.
+Application deployment workspace checks passed (D:\RelaxKon\RelaxKonOS\Tests\Client\RelaxKonOS.WindowPreviews.Tests\bin\Debug\net10.0\preview-qa\application-deployments).
+
+1130-final-build.log 2027-01-02T08:35:29.054481+08:00
+    81 个警告
+    0 个错误
+
+已用时间 00:00:07.23
+
+1130-guardian-capability.log 2027-01-02T08:35:53.953667+08:00
+PASS Guardian administrator approval dismissed after switching away and back.
+PASS Guardian workspace and log windows closed and late picker result discarded after account switch.
+PASS Guardian account switch discarded a late restore receipt and server switch cancelled backup and log streaming.
+PASS Guardian rejects mixed domains and nonzero watermarks before confirmation.
+Guardian SDK permission and lifetime checks passed.
+
+1130-image.log 2027-01-02T08:36:54.238971+08:00
+sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+
+1130-pack.log 2027-01-02T08:36:42.651999+08:00
+Built D:\RelaxKon\RelaxKonOS\artifacts\1130\relaxkonos.application-deployments.roapp
+
+1130-progress.log 2027-01-02T08:34:38.472328+08:00
+PASS duplicate deployment keys, mismatched owners, malformed references, detached audit records and wrong application locks refused on reopen.
+PASS deployment journal refused stale writer, missing file, identical replacement, hard link and in-place edit before commit.
+PASS fixed temporary file untouched and original queued deployment recovered after reopening.
+PASS foreign workspace cannot read or evict another deployment upload.
+PASS deployment withdrawal timeout retries only withdrawal after scope restoration and preserves a replacement.
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+PASS idle deployment tail withdrawn once with the subscribed operation ID before any new output.
+PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+1130-proxy.log 2027-01-02T08:36:03.948849+08:00
+PASS proxy uninstall typed HTTP reviews, exact confirmations and both revocations.
+Proxy SDK read, management, TUN, operation scope, and session cancellation passed.
+Proxy Server SDK read, management, export, and session scope passed.
+
+1130-python.log 2027-01-02T08:41:02.291840+08:00
+sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+
+1130-reader.log 2027-01-02T08:36:54.117305+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS simulated transport cancellation at verification retained the accepted backup and request lookup.
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS deleting the selected backup prevents a new restore with an outstanding proof.
+PASS restore preflight rejects missing, invalid, foreign backup, workspace and second-device proofs, creates a stopped copy and replays its receipt.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+Deployment listing, snapshot and revision reads exclude secret values for readers and prohibit caching.
+PASS update replay conflicts across workspaces and succeeds for a second device in the same workspace.
+PASS deployment empty inventory on replaced engine withheld without missing-container drift.
+The installed Application Deployments workspace listed a saved definition over loopback HTTP.
+relaxkonos.application-deployments: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.
+PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.
+PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.
+PASS deployment and timeline read the owned sanitized tail without the Docker management module.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+PASS deployment rebind during list returned the new definition without stale runtime evidence.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1130-release-build.log 2027-01-02T08:36:23.066236+08:00
+    131 个警告
+    0 个错误
+
+已用时间 00:00:13.40
+
+1130-retry-deployments-release.log 2027-01-02T08:40:05.747399+08:00
+PASS deployment management reads, restore and revocations blocked for observer. Stale 404 discarded.
+PASS early 401 consumed zero archive bytes. Neither revoke replayed. Restore retained key and bytes.
+PASS control lost during first source read. No archive chunk transmitted.
+PASS deployment aggregate, operation, diagnostic and cancel reply targets.
+PASS deployment SDK rejects same-application foreign actions and accepts the requested stop.
+PASS deployment token refresh rejects replacement session, device and endpoint, cancellation detaches the waiter.
+PASS deployment SDK blocked an expired archive reader without progress callbacks.
+PASS deployment grant replacement rejects upload result, progress, queued and late log callbacks.
+PASS deployment loopback reconnect, foreign withdrawal ignored, matching withdrawal stops delivery and final fetch.
+PASS deployment log terminal denial 401 without retry.
+PASS deployment log terminal denial 403 without retry.
+PASS deployment log terminal denial HubException without retry.
+PASS deployment wizard shows the initiating problem and original instance restoration together.
+PASS deployment wizard blocks late definition and publish replies, wrong kind, stage and problem, clears live and diagnostic output on withdrawal, close and 403.
+PASS deployment observation target checks complete.
+Application deployment workspace checks passed (D:\RelaxKon\RelaxKonOS\Tests\Client\RelaxKonOS.WindowPreviews.Tests\bin\Release\net10.0\preview-qa\application-deployments).
+
+1130-retry-image.log 2027-01-02T08:40:15.884899+08:00
+sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+
+1130-retry-progress.log 2027-01-02T08:39:30.712404+08:00
+PASS duplicate deployment keys, mismatched owners, malformed references, detached audit records and wrong application locks refused on reopen.
+PASS deployment journal refused stale writer, missing file, identical replacement, hard link and in-place edit before commit.
+PASS fixed temporary file untouched and original queued deployment recovered after reopening.
+PASS foreign workspace cannot read or evict another deployment upload.
+PASS deployment withdrawal timeout retries only withdrawal after scope restoration and preserves a replacement.
+PASS production desktop SignalR client and deployment hub delivered a bounded tail, then idle logout withdrew both readers.
+PASS idle deployment tail withdrawn once with the subscribed operation ID before any new output.
+PASS deployment log subscription revoked with the SignalR transport open, no further output or resubscribe.
+Deployment progress passed: real HTTP >30 MB streaming upload, byte counts, cancellation, incremental Docker output, authorized SignalR delivery, sanitized replay and bounded reconnect tail.
+
+1130-retry-reader.log 2027-01-02T08:40:15.759877+08:00
+PASS missing deployment scope rejected before allocation and late control loss failed backup and cleaned ciphertext.
+PASS simulated transport cancellation at verification retained the accepted backup and request lookup.
+PASS both modes reject missing backup handoff service while retaining online review.
+PASS online removal and offline handoff proofs cannot be interchanged.
+PASS backup request isolated by workspace and resumed from second device with no-store.
+PASS deleting the selected backup prevents a new restore with an outstanding proof.
+PASS restore preflight rejects missing, invalid, foreign backup, workspace and second-device proofs, creates a stopped copy and replays its receipt.
+PASS Windows locked ciphertext returns accepted with pending receipt and reopens for cleanup.
+PASS definition backup HTTP review, confirmation, restore exclusion, handoff, drift, deletion and durable receipt.
+Deployment listing, snapshot and revision reads exclude secret values for readers and prohibit caching.
+PASS update replay conflicts across workspaces and succeeds for a second device in the same workspace.
+PASS deployment empty inventory on replaced engine withheld without missing-container drift.
+The installed Application Deployments workspace listed a saved definition over loopback HTTP.
+relaxkonos.application-deployments: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS control handoff during inspection denies queued create and withholds committed response, then exact replay.
+PASS cancelled observation keeps committed secrets and receipts, invalid creation cleans provisional entries.
+PASS exact receipt through six rotations and rejection of duplicate, unmasked and missing receipts.
+PASS deployment and timeline read the owned sanitized tail without the Docker management module.
+PASS short ID, renamed container, changed engine and rebound application withheld output.
+PASS revocation during deployment log I/O denied the response and subsequent timeline.
+PASS deployment rebind during list returned the new definition without stale runtime evidence.
+PASS session revoked during deployment listing, HTTP 403 and zero subsequent inspections.
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1130-retry-release-build.log 2027-01-02T08:39:45.661971+08:00
+    133 个警告
+    0 个错误
+
+已用时间 00:00:14.61
+
+1130-retry-runtime.log 2027-01-02T08:40:33.893247+08:00
+PASS real deployment port evidence created, rejected missing, wildcard, changed port and wrong state.
+PASS deletion pin rejected premature removal, short ID and unrelated command.
+PASS real Docker rejected wrong revision before start, fixed full ID, command and one-shot admission.
+PASS real deployment port evidence running, rejected missing, wildcard, changed port and wrong state.
+PASS foreign operation, wrong name and non-forced removal refused while workload stayed ready.
+PASS stopped container refused as running proof before catalog update.
+PASS pinned stop/start order, force restriction, post-restart HTTP health and final target verification.
+PASS real deployment port evidence exited, rejected missing, wildcard, changed port and wrong state.
+PASS candidate cleanup after original operation and stopped state verified.
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+The installed Application Deployments wizard displayed a completed deployment receipt.
+relaxkonos.application-deployments: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS installed deployment wizard subscribed to its own operation via authenticated SignalR.
+Installed Application Deployments window activated a real Docker workload (registry pull: False).
+
+1130-retry-server-build.log 2027-01-02T08:39:23.833193+08:00
+    16 个警告
+    0 个错误
+
+已用时间 00:00:13.97
+
+1130-runtime.log 2027-01-02T08:37:07.353868+08:00
+Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.
+System.InvalidOperationException: The installed wizard did not receive a success receipt. State: Queued, error: . Diagnostics:
+
+1130-server-build.log 2027-01-02T08:34:31.605665+08:00
+    16 个警告
+    0 个错误
+
+已用时间 00:00:13.07

@@ -90,11 +90,7 @@ internal static class ApplicationDeploymentProgressVerification
         bytes[0] = 0x50; bytes[^1] = 0x4b;
         using var source = new MemoryStream(bytes);
         var progress = new List<DeploymentUploadProgress>();
-        using var form = new MultipartFormDataContent();
-        form.Add(new DeploymentUploadContent(source, new ImmediateProgress(progress.Add)), "file", "large.zip");
-        using var response = await http.PostAsync(ApplicationDeploymentApiRoutes.Uploads, form);
-        Check(response.IsSuccessStatusCode, "A >30 MB upload must reach streaming staging: " + await response.Content.ReadAsStringAsync());
-        var staged = (await response.Content.ReadFromJsonAsync<DeploymentStagedFileDto>())!;
+        var staged = await viewers.UploadAsync(address, source, new ImmediateProgress(progress.Add));
         Check(staged.Length == bytes.Length && progress.Count >= 2 && progress[^1].Bytes == bytes.Length,
             "Upload must report actual bytes and receive the server's full length.");
         Check(progress.Zip(progress.Skip(1)).All(pair => pair.First.Bytes <= pair.Second.Bytes), "Upload progress must be monotonic.");
@@ -266,7 +262,7 @@ internal static class ApplicationDeploymentProgressVerification
         using var content = new DeploymentUploadContent(input, new ImmediateProgress(p =>
         {
             if (p.Bytes > 0) cancellation.Cancel();
-        }));
+        }), cancellation.Token.ThrowIfCancellationRequested);
         using var destination = new SlowWriteStream();
         try
         {

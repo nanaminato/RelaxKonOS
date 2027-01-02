@@ -19,7 +19,8 @@ internal sealed class DeploymentLogSession(IAuthSession session, CancellationTok
     public bool IsCurrent => !stopping.IsCancellationRequested &&
         session.State == AuthSessionState.Authenticated && _service is { Length: > 0 } &&
         session.ServiceId == _service && BaseUrl is { Length: > 0 } && session.EffectiveBaseUrl == BaseUrl &&
-        _login is not null && _login.Id != Guid.Empty && session.CurrentSession?.Id == _login.Id &&
+        _login is not null && _login.Id != Guid.Empty && ReferenceEquals(session.CurrentSession, _login) &&
+        session.CurrentDevice?.Id == _login.DeviceId &&
         session.CurrentUser?.Id == _login.UserId && session.CurrentWorkspace?.Id == _login.WorkspaceId;
 
     public async Task<string?> AccessTokenAsync()

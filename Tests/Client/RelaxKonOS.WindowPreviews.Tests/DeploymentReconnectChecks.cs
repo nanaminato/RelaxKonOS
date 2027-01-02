@@ -47,6 +47,7 @@ internal static class DeploymentReconnectChecks
         session.ServiceId = app.Urls.Single();
         session.Login = new(Guid.NewGuid(), auth.CurrentWorkspace!.Id, Guid.NewGuid(), DateTimeOffset.UtcNow,
             DateTimeOffset.UtcNow, SessionStatus.Active, auth.CurrentUser!.Id, "fixture", DateTimeOffset.UtcNow);
+        session.Device = new(session.Login.DeviceId, "test", "windows", "1", null);
         session.Refresh.SetResult("synthetic");
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "deployment-loopback.json"));
         var id = new AppId("relaxkonos.application-deployments");

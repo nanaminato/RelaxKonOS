@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.SignalR;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using RelaxKonOS.Protocol.BackupRecovery;
@@ -16,6 +17,20 @@ using RelaxKonOS.Server.Startup;
 
 internal static class DeploymentRuntimeLiveChecks
 {
+    private sealed class SubscriptionProbe : IHubFilter
+    {
+        public Guid? Subscribed { get; private set; }
+
+        public async ValueTask<object?> InvokeMethodAsync(HubInvocationContext context,
+            Func<HubInvocationContext, ValueTask<object?>> next)
+        {
+            var result = await next(context);
+            if (result is RelaxKonOS.Protocol.Hubs.DeploymentLiveLogSnapshot snapshot)
+                Subscribed = snapshot.OperationId;
+            return result;
+        }
+    }
+
     internal static void AttachScope(WebApplication host, Guid workspace, Guid user)
     {
         var device = Guid.NewGuid();
@@ -355,6 +370,7 @@ internal static class DeploymentRuntimeLiveChecks
             var workspace = Guid.NewGuid();
             var retainedUser = Guid.NewGuid();
             var identityFault = 0;
+            var subscription = new SubscriptionProbe();
             WebApplication NewHost(DirectoryInfo hostRoot, bool native = false)
             {
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = hostRoot.FullName });
@@ -397,7 +413,9 @@ internal static class DeploymentRuntimeLiveChecks
                     builder.Services.AddSingleton<IServerModeResolver>(mode);
                 }
                 else builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
-                builder.Services.AddSignalR();
+                var hubs = builder.Services.AddSignalR();
+                if (desktopRunner != null)
+                    hubs.AddHubOptions<ApplicationDeploymentLogsHub>(options => options.AddFilter(subscription));
                 // Only initial deployment needs the cached pull interceptor. Recovery uses the production engine.
                 builder.Services.AddSingleton<IDockerEngineService>(native || hostRoot != directory ? engine : deploymentEngine);
                 logChecks.Configure(builder.Services, users);
@@ -431,6 +449,7 @@ internal static class DeploymentRuntimeLiveChecks
                 }
                 var instance = builder.Build();
                 device?.Restrict(instance, source: hostRoot == directory);
+                if (desktopRunner != null) logChecks.AttachDesktopReader(instance);
                 instance.UseAuthentication();
                 AttachScope(instance, workspace, userId);
                 if (native) logChecks.Attach(instance);
@@ -467,7 +486,12 @@ internal static class DeploymentRuntimeLiveChecks
                         desktopSource = "archive:" + path;
                     }
                     await EventAlertChecks.RunDesktopPackageAsync(desktopRunner, package, "RK_TEST_DEPLOYMENTS_PORT", new Uri(address).Port,
-                        new("RK_TEST_DEPLOYMENTS_SUBMIT", desktopSource));
+                        new("RK_TEST_DEPLOYMENTS_SUBMIT", desktopSource),
+                        new("RK_TEST_DEPLOYMENTS_HUB", app.Services.GetRequiredService<DeploymentLogChecks>().DesktopCredential));
+                    Require(subscription.Subscribed is { } operationId &&
+                        app.Services.GetRequiredService<ApplicationDeploymentOperationStore>().Get(operationId)?.Operation.ApplicationId == application.Id,
+                        "The installed desktop did not subscribe to its own deployment.");
+                    Console.WriteLine("PASS installed deployment wizard subscribed to its own operation via authenticated SignalR.");
                     var deployed = await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
                     Require(deployed is not null && deployed.Application.CurrentRevisionId is { } activeId
                         && deployed.Revisions.Single().Id == activeId && deployed.Operations.Single() is
