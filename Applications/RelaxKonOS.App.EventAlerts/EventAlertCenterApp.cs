@@ -59,11 +59,35 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
         _tabs = tabs;
         _timeline = timeline;
         ServerAlertsResult? current = null;
+        var pending = false;
+        var watching = false;
+        var queued = 0;
+
+        void Invalidate()
+        {
+            if (closed.IsCancellationRequested || Interlocked.Exchange(ref queued, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                Interlocked.Exchange(ref queued, 0);
+                if (closed.IsCancellationRequested) return;
+                if (!refresh.IsEnabled || tabs.SelectedIndex != 0) pending = true;
+                else _ = LoadAsync(false);
+            });
+        }
+
+        async Task WatchAsync()
+        {
+            watching = true;
+            try { await context.ServerAlerts.WatchAsync(Invalidate, closed); }
+            catch (OperationCanceledException) when (closed.IsCancellationRequested) { }
+            finally { watching = false; }
+        }
+
         tabs.SelectionChanged += (_, e) =>
         {
             if (!ReferenceEquals(e.Source, tabs)) return;
             if (tabs.SelectedIndex != 1) timeline.Stop();
-            if (tabs.SelectedIndex == 0 && current is null && refresh.IsEnabled)
+            if (tabs.SelectedIndex == 0 && (current is null || pending) && refresh.IsEnabled)
                 _ = LoadAsync(requestPermission: false);
         };
 
@@ -72,6 +96,7 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
         async Task LoadAsync(bool requestPermission)
         {
             if (!refresh.IsEnabled || closed.IsCancellationRequested) return;
+            pending = false;
             refresh.IsEnabled = false;
             root.SetBusy(true);
             try
@@ -81,12 +106,14 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
                 current = await context.ServerAlerts.ReadAsync(closed);
                 if (closed.IsCancellationRequested) return;
                 UpdateText();
+                if (!watching && current.Status == AppCapabilityResult.Succeeded) _ = WatchAsync();
             }
             catch (OperationCanceledException) when (closed.IsCancellationRequested) { }
             finally
             {
                 root.SetBusy(false);
                 refresh.IsEnabled = !closed.IsCancellationRequested;
+                if (pending && tabs.SelectedIndex == 0) Invalidate();
             }
         }
 

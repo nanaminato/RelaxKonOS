@@ -1,3 +1,4 @@
+using RelaxKonOS.Server.Hubs;
 using System.Net;
 using System.Security.Claims;
 using RelaxKonOS.Server.Privileged;
@@ -352,6 +353,9 @@ internal static class EventAlertChecks
         var store = new EventAlertStore(builder.Environment, options, sanitizer);
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(store);
+        builder.Services.AddSignalR();
+        builder.Services.AddSingleton<EventAlertSubscriptions>();
+        builder.Services.AddSingleton<EventAlertNotificationHub>();
         builder.Services.AddSingleton<IObservabilitySanitizer>(sanitizer);
         builder.Services.AddSingleton<ICorrelationContextAccessor, CorrelationContextAccessor>();
         builder.Services.AddSingleton<ISecurityAuditWriter>(access);
@@ -360,6 +364,13 @@ internal static class EventAlertChecks
         var agentId = Guid.NewGuid();
         var core = new GuardianAvailabilityState(store);
         var desktopReads = 0;
+        var connections = 0;
+        var abortFirst = new TaskCompletionSource<Action>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var missed = Guid.NewGuid();
+        var correlation = Guid.NewGuid();
+        var publisher = new OperationalEventPublisher(store, sanitizer);
+        var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var phoneOpened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var phoneReplay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         string? phoneAction = null;
@@ -396,21 +407,61 @@ internal static class EventAlertChecks
                 if (http.Response.StatusCode == 200) phoneOpened.TrySetResult();
                 return;
             }
+            if (http.Request.Path.StartsWithSegments(EventAlertApiRoutes.Hub) &&
+                http.Request.Headers.Authorization == "Bearer fixture-token")
+            {
+                http.Request.Headers["X-Test-Role"] = "observer";
+                if (http.Request.Method == "GET" && Interlocked.Increment(ref connections) == 1)
+                {
+                    abortFirst.SetResult(http.Abort);
+                    try { await next(http); }
+                    finally { disconnected.TrySetResult(); }
+                    return;
+                }
+            }
+            if (!phone && desktopRunner != null && http.Request.Method == "POST" && http.Request.Path == "/fixture/drop")
+            {
+                var abort = await abortFirst.Task.WaitAsync(TimeSpan.FromSeconds(5), http.RequestAborted);
+                abort();
+                await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(5), http.RequestAborted);
+                await publisher.PublishAsync(new("missed", "deployment.operation_failed", missed, correlation, "deployment.build_failed"));
+                http.Response.StatusCode = 204;
+                return;
+            }
+            if (!phone && desktopRunner != null && http.Request.Method == "POST" && http.Request.Path == "/fixture/recover")
+            {
+                TestAssert.Assert(Volatile.Read(ref connections) == 2 && Volatile.Read(ref desktopReads) == 4,
+                    "Missed change was not reconciled by the second subscription.");
+                await publisher.PublishAsync(new("missed-ok", "deployment.operation_failed", missed, correlation,
+                    "deployment.recovered", IsRecovery: true));
+                http.Response.StatusCode = 204;
+                return;
+            }
+            if (http.Request.Method == "POST" && http.Request.Path == "/fixture/selected" && desktopRunner != null)
+            {
+                await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(8), http.RequestAborted);
+                await core.ObserveAsync(agentId, true, http.RequestAborted);
+                await core.ObserveAsync(agentId, true, http.RequestAborted);
+                http.Response.StatusCode = 204;
+                return;
+            }
             // The package runner later launches a separate window for timeline activation.
             if (http.Request.Headers["X-Test-Alert-Window"] == "initial" && http.Request.Path == EventAlertApiRoutes.Alerts &&
                 Interlocked.Increment(ref desktopReads) == 2)
             {
-                await core.ObserveAsync(agentId, true, http.RequestAborted);
-                await core.ObserveAsync(agentId, true, http.RequestAborted);
+                await next(http);
+                subscribed.TrySetResult();
+                return;
             }
             await next(http);
         });
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapEventAlertEndpoints();
+        app.MapHub<EventAlertsHub>(EventAlertApiRoutes.Hub);
+        app.Services.GetRequiredService<EventAlertNotificationHub>().Attach();
         await app.StartAsync();
         var resource = Guid.NewGuid();
-        var publisher = new OperationalEventPublisher(store, sanitizer);
         await publisher.PublishAsync(new("http-failure", "deployment.operation_failed", resource, Guid.NewGuid(), "deployment.build_failed"));
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single(url => url.StartsWith("http://", StringComparison.Ordinal))) };
         using var anonymous = await client.GetAsync(EventAlertApiRoutes.Alerts);
@@ -484,10 +535,11 @@ internal static class EventAlertChecks
                 Console.Out.Flush();
                 await phoneOpened.Task.WaitAsync(TimeSpan.FromMinutes(2));
             }
-            await RunDesktopPackageAsync(desktopRunner, archive, "RK_TEST_EVENT_ALERTS_PORT", client.BaseAddress.Port);
+            await RunDesktopPackageAsync(desktopRunner, archive, "RK_TEST_EVENT_ALERTS_PORT", client.BaseAddress.Port,
+                new("RK_TEST_ALERT_RECONNECT", phone ? "0" : "1"));
             if (phone) await phoneReplay.Task.WaitAsync(TimeSpan.FromSeconds(60));
             var refreshed = await store.ListAlertsAsync(50, null, null, null, default);
-            TestAssert.Assert(desktopReads == 2 && refreshed.Summary.OpenCount == (phone ? 0 : 1) &&
+            TestAssert.Assert(desktopReads == (phone ? 3 : 5) && refreshed.Summary.OpenCount == (phone ? 0 : 1) &&
                 refreshed.Items.Single(row => row.Type == "guardian.agent_unavailable") is
                 { Status: OperationalAlertStatus.Resolved, OccurrenceCount: 1 },
                 "Desktop refresh missed the Guardian recovery or repeated a read.");

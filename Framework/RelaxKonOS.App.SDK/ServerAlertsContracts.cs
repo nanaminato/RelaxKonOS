@@ -5,6 +5,8 @@ namespace RelaxKonOS.AppSDK;
 /// <summary>Read-only operational alert summary and first page for the connected server.</summary>
 public interface IServerAlerts
 {
+    /// <summary>Invalidate the current page on subscribe, reconnect and change. ReadAsync remains authoritative.</summary>
+    Task WatchAsync(Action invalidate, CancellationToken cancellationToken);
     Task<ServerAlertsResult> ReadAsync(CancellationToken cancellationToken = default);
     Task<LogsTimelineResult> QueryTimelineAsync(LogsTimelineQuery query, CancellationToken cancellationToken = default);
 }

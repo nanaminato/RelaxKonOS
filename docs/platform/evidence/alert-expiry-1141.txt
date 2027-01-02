@@ -1,0 +1,110 @@
+alert-expiry-1141
+docker image inspect relaxkonos-shell-x11:review = sha256:8d665550371589d1686ff11f2fa1e71758b20808cecff61eb255532937d1aba9
+Windows PowerShell, .NET 10, local test identities, isolated data, selected assertions only.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -p:RunAnalyzers=false
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -c Release -p:RunAnalyzers=false
+dotnet build Tests/Client/RelaxKonOS.ApplicationLayout.Tests --no-restore -c Release -p:RunAnalyzers=false
+ApplicationLayout.Tests.exe --alert-list-only
+WindowPreviews.Tests.exe --event-alerts-capability-only
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.EventAlerts --configuration Release --output artifacts\1141\relaxkonos.event-alerts.roapp
+Write adjacent .sha256 (ASCII uppercase digest). Run Release WindowPreviews.Tests.exe --official-roapp-only <absolute archive>
+Server.Tests.dll --alert-expiry-only and --event-alerts-only separately on Windows and Linux.
+Linux: docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute server test bin/Debug/net10.0>:/test:ro --workdir /tmp --entrypoint dotnet relaxkonos-shell-x11:review /test/RelaxKonOS.Server.Tests.dll <case>
+Windows: dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --event-alerts-only <absolute Release RelaxKonOS.WindowPreviews.Tests.exe> <absolute archive>
+
+SHA256
+23e1d22c2ec4d938dd9aff85d3a49464924de28b8e9390b293659e6b18b89649  RelaxKonOS.Server/EventAlerts/EventAlertStore.cs
+1729ece7f45c7ada320552a14a1c854a2d031248cfc771d11e9d199ef863f5bb  RelaxKonOS.Server/EventAlerts/EventAlertSuppressionExpiryService.cs
+a34cfc3842d6613879cf298f846024f3e89a6e02f1daf3061372beda92b55bdd  RelaxKonOS.Server/Hubs/EventAlertsHub.cs
+d2c63406d6b4ec392a2a6a3f73968cf2015b3848be46109d8fec938745f1dd59  RelaxKonOS.Server/Startup/ObservabilityServiceRegistration.cs
+22bc705f4720e5ac741996cbbaba616fb0aeb0bc842c51a1b06dbad4cbe17aab  RelaxKonOS.Server/Startup/ServerPipeline.cs
+88d5271c6c2e1bbf7bb3642d3f985232de419128a1751cea7460564c0059bb0e  Shared/RelaxKonOS.Protocol/EventAlerts/EventAlertApiRoutes.cs
+49ab2df70ad2453b190f3d5be235628945f86d0aa6da9c669526c5de07165eeb  Tests/Server/RelaxKonOS.Server.Tests/AlertSuppressionExpiryChecks.cs
+120115cbd0578ae5905e772490f9b7f5e6ffe10fcc24e6672069f0195feb8056  Tests/Server/RelaxKonOS.Server.Tests/EventAlertChecks.cs
+5bdfe92494cd21290bc79f350edf36a9f14140132985f80898d63e87d141d5fe  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+f533305d8651fa119efb7a999438da8cbf50ca4a3e486c44a7171a698904d8c0  Client/RelaxKonOS.Client/Services/AppPermissions/ExternalAppContextFactory.cs
+1a3458ed9c657896869611cb7ef5c8fd7a428071b8b6ec5da583a6ef1834734a  Client/RelaxKonOS.Client/Services/AppPermissions/RemoteEventAlertClient.cs
+f08b2a4a25b03084e9fd73dcc7c96b780e7d1c71b810c0e026351c126ad8e802  Framework/RelaxKonOS.App.SDK/ServerAlertsContracts.cs
+9492248546b4305973c37a863848e06403cef9df1a69c12b28b63b9aab794265  Applications/RelaxKonOS.App.EventAlerts/EventAlertCenterApp.cs
+52d81b578ff0c11186c465a9395dd2446cc01e7bf178e3e5c5a199562fef50ce  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+04ff7bec195d30678cb5e76630a09d7242782a0cdcd06334965b97e67c2ff4e8  Tests/Client/RelaxKonOS.WindowPreviews.Tests/EventAlertsCapabilityChecks.cs
+e4215e675030ccd97b1bd4a8eef379fdf10f8391bd943b9b55d392b50a12441b  Tests/Client/RelaxKonOS.WindowPreviews.Tests/OfficialRoappChecks.cs
+c4b3eda24b093728ec3c4181f95f2df8a49902f09ee75e03ec42212b06b1c6fe  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+297440c41ea9b77a73c9a169f84f25c3216bd615121c8129e02bb56519a247ec  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+cb7c63269c7e6a98a71a2c8ed5d83882280fd7e68c46ba413840bfcbefd1d3ed  artifacts/1141/relaxkonos.event-alerts.roapp
+cafc9cfbb3e412a40b0d38d66895b0d77c9dbd3c886a1aab8a8ff52a146528b6  artifacts/1141-desktop-event-alerts-capability.log
+436353f67d597a3a89ce3deaf53b0e69e70a472886936548c012a024a0b5b6e8  artifacts/1141-layout-build.log
+d8c3245b3f817094674eb92557d1a077b536afc00023303a110e8a91d33e15af  artifacts/1141-layout.log
+81f4381afcb7de3a9b174c4a402e966d9bbc190358a6c4edb0341e3e1c9c9567  artifacts/1141-linux-alert-expiry.log
+33b49c9358c2bbee14e3e3d9f58f187bbd759c4a9ef0baa7104c5d7e8b35dc33  artifacts/1141-linux-event-alerts.log
+917055faf59acf40ed5393a8c06aee2ccacb9c7164811d90b918cc8e3da003b8  artifacts/1141-live-EventAlerts.log
+18e7d56b446dc6d35a6b536849b0ccebe062578671d528c3282dd9ab1b3b74ce  artifacts/1141-pack-EventAlerts.log
+014127b6bac46c009f8de22b37685e22d34eb924a6d05e0ad3e456f42ae984ab  artifacts/1141-package-http.log
+bb9f76d84b21dc5e382df09a10331ee844a7307184d5029d8edcb385d5fca60d  artifacts/1141-release-build.log
+9e22ca21af199115f839b69ad35017343fb5eb2943df350ab4a75772c523a2f5  artifacts/1141-server-build.log
+81f4381afcb7de3a9b174c4a402e966d9bbc190358a6c4edb0341e3e1c9c9567  artifacts/1141-win-alert-expiry.log
+36e9bd8aad437cc310b35313cba1013b79895a99c11fc9e0b4d2bd60ff9110ea  artifacts/1141-win-event-alerts.log
+
+1141-desktop-event-alerts-capability.log 2027-01-02T11:07:24.584045+08:00
+Event Alerts SDK authentication, grant, revocation and connection switch passed.
+
+1141-layout-build.log 2027-01-02T11:04:41.992719+08:00
+    29 个警告
+    0 个错误
+已用时间 00:00:09.89
+
+1141-layout.log 2027-01-02T11:04:46.098704+08:00
+PASS: zh-CN alert list reflow, filtering, keyboard and permission loss.
+PASS: en-US alert list reflow, filtering, keyboard and permission loss.
+PASS: ja-JP alert list reflow, filtering, keyboard and permission loss.
+
+1141-linux-alert-expiry.log 2027-01-02T11:08:29.926275+08:00
+PASS real 30-second expiry timer picked up a second writer after startup without a manual sweep.
+PASS startup suppression expiry persisted before two SignalR viewers saw one exact change; future and recovered alerts preserved.
+PASS exact suppression deadline, revoked observer excluded, active controller received the new version.
+PASS two independent SQLite writers drained 128 + 1 due suppressions once, cancellation and restart produced no duplicate.
+
+1141-linux-event-alerts.log 2027-01-02T11:08:54.150715+08:00
+PASS startup suppression expiry persisted before two SignalR viewers saw one exact change; future and recovered alerts preserved.
+PASS exact suppression deadline, revoked observer excluded, active controller received the new version.
+PASS two independent SQLite writers drained 128 + 1 due suppressions once, cancellation and restart produced no duplicate.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1141-live-EventAlerts.log 2027-01-02T11:07:50.653893+08:00
+Installed Event & Alert Center read and refreshed the selected alert via simulated HTTP.
+PASS installed Event & Alert Center cleared the idle list and selection after local grant revocation.
+relaxkonos.event-alerts: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1141-pack-EventAlerts.log 2027-01-02T11:07:42.491734+08:00
+relaxkonos.event-alerts.roapp
+
+1141-package-http.log 2027-01-02T11:08:27.627706+08:00
+PASS installed Event & Alert Center automatically updated the selected Guardian alert across standby outage and Core recovery.
+Request finished HTTP/1.1 GET /hubs/event-alerts - 101 - - 155.2155ms
+PASS installed Event & Alert Center recovered an offline change after socket abort and received a fresh recovery push.
+Request finished HTTP/1.1 GET /hubs/event-alerts - 101 - - 823.9897ms
+PASS installed Event & Alert Center cleared the idle list and selection after local grant revocation.
+relaxkonos.event-alerts: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+Event projection, recovery, and authenticated alert HTTP read checks passed.
+
+1141-release-build.log 2027-01-02T11:07:22.250891+08:00
+    121 个警告
+    0 个错误
+已用时间 00:00:10.97
+
+1141-server-build.log 2027-01-02T11:07:10.991882+08:00
+    15 个警告
+    0 个错误
+已用时间 00:00:09.72
+
+1141-win-alert-expiry.log 2027-01-02T11:07:58.622119+08:00
+PASS real 30-second expiry timer picked up a second writer after startup without a manual sweep.
+PASS startup suppression expiry persisted before two SignalR viewers saw one exact change; future and recovered alerts preserved.
+PASS exact suppression deadline, revoked observer excluded, active controller received the new version.
+PASS two independent SQLite writers drained 128 + 1 due suppressions once, cancellation and restart produced no duplicate.
+
+1141-win-event-alerts.log 2027-01-02T11:08:43.372323+08:00
+PASS startup suppression expiry persisted before two SignalR viewers saw one exact change; future and recovered alerts preserved.
+PASS exact suppression deadline, revoked observer excluded, active controller received the new version.
+PASS two independent SQLite writers drained 128 + 1 due suppressions once, cancellation and restart produced no duplicate.
+Event projection, recovery, and authenticated alert HTTP read checks passed.

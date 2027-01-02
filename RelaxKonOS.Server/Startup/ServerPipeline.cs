@@ -127,6 +127,6 @@ internal static class ServerPipeline
         app.MapHub<GuardianLogsHub>(RelaxKonOsEndpoints.GuardianLogsHubPath, options => options.CloseOnAuthenticationExpiration = true);
         app.MapHub<SettingsChangesHub>(RelaxKonOsEndpoints.SettingsChangesHubPath, options => options.CloseOnAuthenticationExpiration = true);
         if (eventAlertsOptions.Enabled)
-            app.MapHub<RelaxKonOS.Server.Hubs.EventAlertsHub>("/hubs/event-alerts", options => options.CloseOnAuthenticationExpiration = true);
+            app.MapHub<RelaxKonOS.Server.Hubs.EventAlertsHub>(RelaxKonOS.Protocol.EventAlerts.EventAlertApiRoutes.Hub, options => options.CloseOnAuthenticationExpiration = true);
     }
 }

@@ -20,7 +20,7 @@
 -  基础受控动作：确认、允许类型的人工关闭、期限抑制和解除抑制；说明限制为 1–512 字符并在持久化前净化。
 - 审计失败关闭：详情读取及所有处理动作均先写 Security Audit；审计不可写时不执行处理动作。
 - 实时失效通知：独立、授权的 SignalR hub 只传递 alert ID、版本、状态、严重性和次数；客户端必须重新读取 REST 数据。
-- 最小读取体验：官方 `relaxkonos.event-alerts.roapp` 只声明读取权限。应用使用 SDK 读取摘要与告警列表，提供三语界面和手动刷新。Standard 和 Developer 随发行包提供该应用。
+- 最小读取体验：官方 `relaxkonos.event-alerts.roapp` 只声明读取权限。应用使用 SDK 读取摘要与告警列表，提供三语界面、手动刷新和变更订阅。首次读取成功后通过 `IServerAlerts.WatchAsync` 订阅，连接、重连和收到变更时回读权威列表。连接期间每 30 秒补读其他进程的变更，断开后间隔 15 秒重试。时间线标签页延后到返回列表时刷新。关闭窗口取消订阅。Standard 和 Developer 随发行包提供该应用。
 - 桌面权限目录定义了读取和管理两项权限，官方包只使用读取。Server 已注册 `EventsRead`、`EventsManage` 和 `EventsCriticalSuppress`。严重告警抑制在当前控制权之外，还需专用的管理员评审授权。
 - 应用部署和 Compose 在操作结果持久化后发布事件。Core 启动时回读保留的终态，告警写入失败会唤醒对应采集器。
 - `DockerStackOperationCoordinator` 在持久终态写入后按项目稳定身份发布失败、部分失败及经观察的成功恢复；取消和中断不发布恢复，幂等重放不产生第二事件。
@@ -28,14 +28,15 @@
 - 证书临近过期与过期扫描，以及手工与自动续期的失败、重试耗尽和成功恢复。Core 启动后补读独立执行器在停服期间持久化的到期观察和续期尝试。
 - Guardian 工作负载事件的持久化、按页读取、事务去重和重启回补。空库保存新基线，早于基线或当前告警最新时间的事件只保留在时间线。
 
+- 启用告警中心时，Core 在启动和每 30 秒按固定截止时间分批处理到期抑制，每批最多 128 项。事务只重开仍为 Suppressed 的告警，提交后发送变更，已经恢复的告警保持 Resolved。停机期间到期的记录在启动后处理。[第 1141 轮验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#alert-expiry-1141)覆盖双写入者、撤权和桌面正式包自动回读。
+
 ### 尚未实现或未验收
 
 - 操作台账被裁剪后的故障重建、两次扫描之间发生且已消失的证书过期状态重建、Docker 引擎信息、版本、资源清单、存活检查、内置网络详情和六个指定资源检查以外的独立请求卡死和 Windows 系统版 Core 停机期间的隧道断开恢复监测。
 - 受保护 Server 实际服务的停启故障演练。
 - 按目标领域的二次资源授权、Critical 独立权限角色以及跳转请求审计。
-- 详情抽屉、处理操作界面、SignalR 客户端订阅、壳状态徽章/toast、固定激活处理器和各领域深链。
+- 详情抽屉、处理操作界面、壳状态徽章/toast、固定激活处理器和各领域深链。
 - Linux Docker/FRP 与 Windows Guardian 的真实环境演练、容量/性能、完整 README/帮助文档和 Android 读取契约评审。
-- 受抑制告警到期时当前存储会恢复为 Open；仍需补充对应 hub 变更广播及自动化测试。
 
 ## 3. 当前交互与设计边界
 
@@ -134,10 +135,10 @@ Suppressed ── rule expires or is removed + signal remains ──> Open
 | `docker.inventory_timeout` | 已有完整资源清单基线，后续读取容器、镜像、网络或卷列表时超时 | Error | 再次完整读取清单或人工关闭 | Docker 概览 |
 | `docker.version_timeout` | 引擎版本请求已有成功基线，后续读取超时 | Error | 版本请求再次成功或人工关闭 | Docker 概览 |
 | `docker.ping_timeout` | 本机存活检查已有成功基线，后续等待响应头超时 | Error | 存活检查再次成功或人工关闭 | Docker 概览 |
-| `docker.container_list_timeout` | 容器清单单独读取成功后超时 | Error | 同类清单单独读取成功或人工关闭 | Docker 概览 |
-| `docker.image_list_timeout` | 镜像清单单独读取成功后超时 | Error | 同类清单单独读取成功或人工关闭 | Docker 概览 |
-| `docker.network_list_timeout` | 网络清单单独读取成功后超时 | Error | 同类清单单独读取成功或人工关闭 | Docker 概览 |
-| `docker.volume_list_timeout` | 卷清单单独读取成功后超时 | Error | 同类清单单独读取成功或人工关闭 | Docker 概览 |
+| `docker.container_list_timeout` | 容器清单已建立基线后读取超时 | Error | 同类独立探测成功、完整交互清单或人工关闭 | Docker 概览 |
+| `docker.image_list_timeout` | 镜像清单已建立基线后读取超时 | Error | 同类独立探测成功、完整交互清单或人工关闭 | Docker 概览 |
+| `docker.network_list_timeout` | 网络清单已建立基线后读取超时 | Error | 同类独立探测成功、完整交互清单或人工关闭 | Docker 概览 |
+| `docker.volume_list_timeout` | 卷清单已建立基线后读取超时 | Error | 同类独立探测成功、完整交互清单或人工关闭 | Docker 概览 |
 | `docker.network_inspect_timeout` | 内置 none 网络详情已有成功基线，后续读取超时 | Error | 再次确认内置网络详情或人工关闭 | Docker 概览 |
 | `docker.container_inspect_timeout` | 指定容器详情已有成功基线，后续读取超时 | Error | 同一目标详情读取成功或人工关闭 | Docker 概览 |
 | `docker.container_stats_timeout` | 指定运行中容器的单次统计读取超时，已有成功基线 | Error | 同一目标统计读取成功或人工关闭 | Docker 概览 |
@@ -293,7 +294,9 @@ Linux 系统版 [监测设置维护](../../deployment/README.md#linux-watch-poli
 
 连接前核对标准 PID 文件、服务控制组及 root dockerd，发送前核对套接字对端。返回或超时后再次核对进程与 Helper 报告的启动及状态变更时间。停机、暂停、无法确认和无权限时均不据此判断 API 故障或恢复。若外部工具恰在最后检查与连接之间停止服务并保留激活套接字，仍可能触发 systemd 激活。需要避免这个竞态时请保持默认设置。
 
-资源列表另用 `docker-inventory` 检查点。Linux 系统版在已授权的[单连接原生读取](../../RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs)中确认本机进程。前后引擎身份一致、四类列表均完整时建立基线。之后任一列表的 HTTP 读取超时即记录一次故障，即使清单路由返回 HTTP 200 且标明观察不完整。服务采样、引擎信息成功、读取被取消、HTTP 拒绝和其他不完整清单均不触发自动恢复。仅后续完整读取资源列表时写入 `docker.inventory_recovered`。所有列表共用一个告警，不记录具体资源。此路径适用于清单、选源和 Compose 评审中调用的原生清单观察，不覆盖其他独立命令。
+资源列表另用 `docker-inventory` 检查点。支持 Docker 和事件中心的宿主在已授权的[单连接原生读取](../../RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs)中确认本机进程。前后引擎身份一致、四类列表均完整时建立基线。之后任一列表的 HTTP 读取超时即记录一次故障，即使清单路由返回 HTTP 200 且标明观察不完整。服务采样、引擎信息成功、读取被取消、HTTP 拒绝和其他不完整清单均不触发自动恢复。仅后续完整读取资源列表时写入 `docker.inventory_recovered`。汇总告警不记录具体资源。此路径适用于清单、选源和 Compose 评审中调用的原生清单观察，不覆盖其他独立命令。
+
+[分项告警与交互清单交接](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#docker-list-handoff-1146) 使用现有的容器、镜像、网络、卷四个检查点。交互式清单与目录查询在每个列表请求发出前登记序号。某一列表超时时，只有该列表和汇总清单可报告故障。容器详情补读失败不计作容器列表超时。授权仍有效、前后引擎一致且四类结果完整时，才允许该批读取为引擎信息、汇总清单和四个列表建立基线或解除告警。每个来源仍独立核对进程和并发请求顺序。主动探测开关只决定是否发起额外请求。后台汇总检查只更新汇总状态，单项检查只更新自身状态。Docker Desktop 代理不能解除本机原生服务的告警。
 
 Core 和 Helper 同时停服时，systemd 仍可保留服务最近一次进入和离开非活动状态的单调时间。连续两次读取同一运行实例后，Core 将当前激活时间与 SQLite 中的上次运行基线比较。仅在安装实例、系统启动标识及单元路径、启用状态、附加配置路径的摘要一致，且上次激活、退出、停机、启动、当前激活的次序成立时补报。停机时长至少为 DockerSampleSeconds 乘 DockerStoppedSamples，默认 45 秒。已记过停机时只补恢复。故障、恢复、告警投影和激活检查点在同一事务内提交，订阅端只收到最终状态，事件时间为重新观察确认的时间。仅能补报最近一段有完整时间记录的持续停机；系统重启、单元被回收、初次观察或时间证据缺失时重新建立运行基线，摘要不验证单元文件内容，更早的多次故障和低于阈值的离线间隔不会按次数重建；暂停不改变单元激活时间，若整个暂停区间均无平台采样则无法补报（实机验收见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)）。
 

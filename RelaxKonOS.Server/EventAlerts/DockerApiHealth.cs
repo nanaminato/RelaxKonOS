@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Observability;
 
 namespace RelaxKonOS.Server.EventAlerts;
@@ -24,6 +25,15 @@ internal sealed class DockerApiHealth(EventAlertStore store, ObservabilityOption
         EventAlertCatalog.DockerVolumeListTimeout, "docker.volume_list_recovered");
     internal Observation NetworkInspect { get; } = new(store, instance, logger,
         EventAlertCatalog.DockerNetworkInspectTimeout, "docker.network_inspect_recovered");
+
+    internal Observation ListFor(EngineResourceKind kind) => kind switch
+    {
+        EngineResourceKind.Container => ContainerList,
+        EngineResourceKind.Image => ImageList,
+        EngineResourceKind.Network => NetworkList,
+        EngineResourceKind.Volume => VolumeList,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 
     internal Observation Targeted(EventAlertCatalog.Definition definition, string recovery, string path) =>
         new(store, instance, logger, definition, recovery, path);

@@ -279,6 +279,7 @@ internal static class OfficialRoappChecks
         if (guardianPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", "observer");
         var alertPort = isEventAlerts ? Environment.GetEnvironmentVariable("RK_TEST_EVENT_ALERTS_PORT") : null;
         Uri? alertEndpoint = alertPort is null ? null : new Uri($"http://127.0.0.1:{int.Parse(alertPort)}/");
+        CertificateCapabilityChecks.Permission? alertGrant = null;
         var alertFixture = isEventAlerts && alertEndpoint is null ? new EventAlertsCapabilityChecks.AlertTransport() : null;
         using var alertHttp = alertFixture is null ? null : new HttpClient(alertFixture);
         var performancePort = isTaskManager ? Environment.GetEnvironmentVariable("RK_TEST_PERFORMANCE_PORT") : null;
@@ -846,14 +847,35 @@ internal static class OfficialRoappChecks
                     Check(rows.Single(row => row.ProblemCode == "deployment.build_failed").Status == "Open" &&
                         incident is { Status: "Open", OccurrenceCount: 1 }, "Missing standby or deployment alert.");
                     alertList.SelectedItem = incident;
-                    var refresh = alerts.Children.OfType<Grid>().Single().Children.OfType<Button>().Single(b => b.IsVisible);
-                    refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                    for (var attempt = 0; attempt < 100 && !refresh.IsEnabled; attempt++) await Task.Delay(50);
-                    Check(refresh.IsEnabled && alertList.SelectedItem is ServerAlert
+                    using var selected = await http.PostAsync(new Uri(alertEndpoint!, "fixture/selected"), null);
+                    selected.EnsureSuccessStatusCode();
+                    for (var attempt = 0; attempt < 100 && alertList.SelectedItem is not ServerAlert { Status: "Resolved" }; attempt++)
+                        await Task.Delay(50);
+                    Check(alertList.SelectedItem is ServerAlert
                         { Status: "Resolved", OccurrenceCount: 1, ProblemCode: "guardian.agent_recovered" } updated &&
                         updated.AlertId == incident.AlertId, "Refresh lost the selected Guardian incident or its recovery.");
-                    Console.WriteLine("PASS installed Event & Alert Center retained the selected Guardian alert across standby outage and Core recovery.");
+                    Console.WriteLine("PASS installed Event & Alert Center automatically updated the selected Guardian alert across standby outage and Core recovery.");
+                    if (Environment.GetEnvironmentVariable("RK_TEST_ALERT_RECONNECT") == "1")
+                    {
+                        using var drop = await http.PostAsync(new Uri(alertEndpoint!, "fixture/drop"), null);
+                        drop.EnsureSuccessStatusCode();
+                        int OpenDeployments() => alertList.ItemsSource!.Cast<ServerAlert>()
+                            .Count(row => row is { Status: "Open", ProblemCode: "deployment.build_failed" });
+                        for (var i = 0; i < 500 && OpenDeployments() != 2; i++) await Task.Delay(50);
+                        Check(OpenDeployments() == 2, "Reconnect missed the offline deployment failure.");
+                        using var recovered = await http.PostAsync(new Uri(alertEndpoint!, "fixture/recover"), null);
+                        recovered.EnsureSuccessStatusCode();
+                        for (var i = 0; i < 100 && OpenDeployments() != 1; i++) await Task.Delay(50);
+                        Check(OpenDeployments() == 1 && alertList.SelectedItem is ServerAlert selectedAlert &&
+                            selectedAlert.AlertId == incident.AlertId, "The replacement subscription lost recovery or selection.");
+                        Console.WriteLine("PASS installed Event & Alert Center recovered an offline change after socket abort and received a fresh recovery push.");
+                    }
                 }
+                alertGrant!.Granted.Remove(AppPermissions.ServerEventAlertsRead);
+                alertGrant.Revision++;
+                for (var attempt = 0; attempt < 100 && alertList.ItemCount != 0; attempt++) await Task.Delay(50);
+                Check(alertList.ItemCount == 0 && alertList.SelectedItem == null, "Revoked alert rows or selection remained visible.");
+                Console.WriteLine("PASS installed Event & Alert Center cleared the idle list and selection after local grant revocation.");
                 if (alertEndpoint != null) http.DefaultRequestHeaders.Remove("X-Test-Alert-Window");
                 windows.ForceClose(alertWindow);
                 var route = RelaxKonOsActivationUris.LogsTimeline(
@@ -1685,7 +1707,7 @@ internal static class OfficialRoappChecks
             var windows = new WindowManager();
             var apps = new ApplicationManager(windows, services);
             var permissions = new RoappCatalogChecks.Permissions();
-            var auth = isTaskManager || isApplicationDeployments || isFileServices ? WorkspaceRecoveryChecks.Login()
+            var auth = isEventAlerts || isTaskManager || isApplicationDeployments || isFileServices ? WorkspaceRecoveryChecks.Login()
                 : isDocker || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
                 : isGuardian ? WorkspaceRecoveryChecks.Login()
                 : isDatabase ? DispatchProxy.Create<IAuthSession, DatabasePackageAuthFixture>()
@@ -1718,7 +1740,10 @@ internal static class OfficialRoappChecks
             var appPermissions = new CertificateCapabilityChecks.Permission(applicationId);
             if (isEventAlerts)
             {
-                if (alertEndpoint is not null) ((EventAlertsAuthFixture)(object)auth).ServiceId = alertEndpoint.AbsoluteUri;
+                var login = (WorkspaceLoginFixture)(object)auth;
+                login.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+                if (alertEndpoint is not null) login.Address = login.ServiceId = alertEndpoint.AbsoluteUri;
+                alertGrant = appPermissions;
                 appPermissions.Granted.Add(AppPermissions.ServerEventAlertsRead);
             }
             if (performanceEndpoint is not null)
@@ -1830,7 +1855,10 @@ internal static class OfficialRoappChecks
                 windows, performanceEndpoint is null ? null! : new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth),
                 new ExplorerClient(gitEditor?.FileClient ?? http, auth, memory), ssh,
                 new SshExplorerClient(ssh), DispatchProxy.Create<ISettingsNavigation, UnusedPreviewServices>(),
-                null!, null!, apps, memory, encoding!, isEventAlerts ? new RemoteEventAlertClient(alertHttp ?? http, auth) : null!, null!, null!,
+                null!, null!, apps, memory, encoding!, isEventAlerts
+                    ? alertHttp is null ? new RemoteEventAlertClient(http, auth)
+                        : new EventAlertsCapabilityChecks.OfflineAlerts(new RemoteEventAlertClient(alertHttp, auth))
+                    : null!, null!, null!,
                 registry: registryEndpoint is null ? null : new RelaxKonOS.Client.Apps.Registry.RegistryClient(http, auth, null!, new PresentationSettingsChanges()),
                 browserData: isBrowser ? browserData : null, certificates: certificates, webServers: webServers, git: git,
                 fileServices: fileServices, guardian: guardian, portForwarding: forwarding is null ? null : () => forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,

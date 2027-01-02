@@ -18,8 +18,9 @@ internal static class EventAlertsCapabilityChecks
 {
     public static async Task RunAsync(ShellSettings settings, ISystemLanguage language)
     {
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
-        var session = (EventAlertsAuthFixture)(object)auth;
+        var auth = WorkspaceRecoveryChecks.Login();
+        var session = (WorkspaceLoginFixture)(object)auth;
+        session.Role = DeviceRole.Observer;
         var permission = new Permission();
         using var transport = new AlertTransport();
         using var http = new HttpClient(transport);
@@ -43,6 +44,10 @@ internal static class EventAlertsCapabilityChecks
             && transport.Routes.SequenceEqual([EventAlertApiRoutes.Alerts]),
             "The SDK must expose the authenticated summary and first alert page.");
 
+        transport.Routes.Clear();
+        transport.BeforeResponse = _ => permission.Revision++;
+        Check(await capability.ReadAsync() is { Status: AppCapabilityResult.PermissionDenied, Snapshot: null },
+            "Regranting permission must not publish an old response.");
         transport.Routes.Clear();
         transport.BeforeResponse = _ => permission.Granted = false;
         Check(await capability.ReadAsync() is { Status: AppCapabilityResult.PermissionDenied, Snapshot: null }
@@ -74,6 +79,9 @@ internal static class EventAlertsCapabilityChecks
         permission.TimelineGranted = true;
         Check(await timeline.QueryTimelineAsync(query) is { Status: AppCapabilityResult.Succeeded, Page: not null }
             && transport.Routes.SequenceEqual([LogsTimelineRoutes.Query]), "Timeline uses its authenticated query route.");
+        transport.BeforeResponse = _ => permission.Revision++;
+        Check(await timeline.QueryTimelineAsync(query) is { Status: AppCapabilityResult.PermissionDenied, Page: null },
+            "Regranting timeline permission must not publish an old response.");
         transport.BeforeResponse = _ => permission.TimelineGranted = false;
         Check(await timeline.QueryTimelineAsync(query) is { Status: AppCapabilityResult.PermissionDenied, Page: null },
             "Revoking timeline permission discards an in-flight response.");
@@ -104,13 +112,23 @@ internal static class EventAlertsCapabilityChecks
         public bool IsGranted(AppId id, string permission) =>
             id.Value == "relaxkonos.event-alerts" && (permission == AppPermissions.ServerEventAlertsRead && Granted
                 || permission == AppPermissions.ServerLogsTimelineRead && TimelineGranted);
-        public long GetRevision(AppId id, string permission) => 0;
+        public long Revision;
+        public long GetRevision(AppId id, string permission) => Revision;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;
         public void SetStatus(AppId id, string permission, AppPermissionStatus status) => throw new NotSupportedException();
         public void SetGranted(AppId id, string permission, bool granted) => throw new NotSupportedException();
         public void Clear(AppId id) => throw new NotSupportedException();
+    }
+
+    internal sealed class OfflineAlerts(IRemoteEventAlertClient client) : IRemoteEventAlertClient
+    {
+        public Task WatchAsync(Func<bool> current, Action invalidate, CancellationToken ct) => Task.Delay(Timeout.Infinite, ct);
+        public Task<EventAlertPageDto<OperationalAlertDto>> ListAlertsAsync(UsageMemoryScope connection, CancellationToken ct) =>
+            client.ListAlertsAsync(connection, ct);
+        public Task<LogsTimelinePage> QueryTimelineAsync(UsageMemoryScope connection, LogsTimelineQuery query, CancellationToken ct) =>
+            client.QueryTimelineAsync(connection, query, ct);
     }
 
     internal sealed class AlertTransport : HttpMessageHandler

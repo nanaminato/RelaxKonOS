@@ -424,6 +424,60 @@ public sealed class EventAlertStore
         await MutateAsync(alertId, scope, "suppression-removed", null, row => row.Status == OperationalAlertStatus.Suppressed
             ? row with { Status = OperationalAlertStatus.Open, ResolutionReason = null } : null, ct);
 
+    internal const int ExpiryBatchSize = 128;
+
+    internal async Task<int> ExpireSuppressionsAsync(DateTimeOffset cutoff, CancellationToken ct)
+    {
+        var due = new List<Guid>();
+        var changes = new List<AlertChangedDto>();
+        await _gate.WaitAsync(ct);
+        try
+        {
+            await using var connection = await OpenAsync(ct);
+            await using var transaction = connection.BeginTransaction();
+            // A single cutoff and a single SQLite writer cover both consuming the suppression
+            // and reopening its still-active projection, even across overlapping Core instances.
+            await using (var command = connection.CreateCommand())
+            {
+                command.Transaction = transaction;
+                command.CommandText = """
+                    DELETE FROM alert_suppressions WHERE alert_id IN (
+                        SELECT alert_id FROM alert_suppressions WHERE expires_at <= $cutoff
+                        ORDER BY expires_at, alert_id LIMIT $limit
+                    ) RETURNING alert_id;
+                    """;
+                Bind(command, [("$cutoff", Time(cutoff)), ("$limit", ExpiryBatchSize)]);
+                await using var reader = await command.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) due.Add(reader.GetGuid(0));
+            }
+            foreach (var id in due)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (await ReadAlertAsync(connection, transaction, id, ct) is not { Status: OperationalAlertStatus.Suppressed } row)
+                    continue;
+                changes.Add(await UpdateAlertAsync(connection, transaction, row with
+                {
+                    Status = OperationalAlertStatus.Open,
+                    ResolutionReason = null,
+                    Version = checked(row.Version + 1)
+                }, ct));
+            }
+            await transaction.CommitAsync(ct);
+        }
+        finally { _gate.Release(); }
+
+        // A viewer may immediately read the committed version or take an action.
+        if (AlertChanged is { } notify)
+        {
+            var listeners = notify.GetInvocationList().Cast<Func<AlertChangedDto, Task>>().ToArray();
+            await Task.WhenAll(listeners.Select(async listener =>
+            {
+                foreach (var change in changes) await listener(change);
+            }));
+        }
+        return due.Count;
+    }
+
     public async Task RunRetentionAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
@@ -431,9 +485,6 @@ public sealed class EventAlertStore
         {
             await using var connection = await OpenAsync(ct);
             await using var transaction = connection.BeginTransaction();
-            // Expiry restores visibility but does not pretend the underlying source recovered.
-            await ExecuteAsync(connection, transaction, "UPDATE operational_alerts SET status=0,resolution_reason=NULL,version=version+1 WHERE status=3 AND alert_id IN (SELECT alert_id FROM alert_suppressions WHERE expires_at <= $now);", ct, ("$now", Time(DateTimeOffset.UtcNow)));
-            await ExecuteAsync(connection, transaction, "DELETE FROM alert_suppressions WHERE expires_at <= $now;", ct, ("$now", Time(DateTimeOffset.UtcNow)));
             await ExecuteAsync(connection, transaction, "DELETE FROM operational_events WHERE occurred_at < $cutoff;", ct, ("$cutoff", Time(DateTimeOffset.UtcNow.AddDays(-_options.EventRetentionDays))));
             await ExecuteAsync(connection, transaction, "DELETE FROM alert_actions WHERE alert_id IN (SELECT alert_id FROM operational_alerts WHERE status=2 AND last_occurred_at < $cutoff);", ct, ("$cutoff", Time(DateTimeOffset.UtcNow.AddDays(-_options.ResolvedAlertRetentionDays))));
             await ExecuteAsync(connection, transaction, "DELETE FROM operational_alerts WHERE status=2 AND last_occurred_at < $cutoff;", ct, ("$cutoff", Time(DateTimeOffset.UtcNow.AddDays(-_options.ResolvedAlertRetentionDays))));
@@ -532,6 +583,7 @@ public sealed class EventAlertStore
             CREATE INDEX IF NOT EXISTS ix_operational_alerts_cursor ON operational_alerts(last_occurred_at DESC,alert_id DESC);
             CREATE TABLE IF NOT EXISTS alert_actions(action_id TEXT PRIMARY KEY,alert_id TEXT NOT NULL,kind TEXT NOT NULL,actor_reference TEXT NULL,note TEXT NULL,created_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS alert_suppressions(alert_id TEXT PRIMARY KEY,reason TEXT NOT NULL,actor_reference TEXT NOT NULL,expires_at TEXT NOT NULL,created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS ix_alert_suppression_expiry ON alert_suppressions(expires_at,alert_id);
             CREATE TABLE IF NOT EXISTS docker_activations(instance_id TEXT PRIMARY KEY,scope TEXT NOT NULL,active_enter INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS event_source_checkpoints(source_name TEXT NOT NULL,source_instance_id TEXT NOT NULL,sequence INTEGER NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(source_name,source_instance_id));
             """; await command.ExecuteNonQueryAsync(ct);
