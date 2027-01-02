@@ -1,3 +1,5 @@
+extern alias desktopclient;
+
 using RelaxKonOS.ServerModule.Docker.Contracts;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -309,7 +311,20 @@ internal static class DockerComposeHttpChecks
             var details = await response.Content.ReadFromJsonAsync<DockerContainerDetailsDto>(ct);
             TestAssert.Assert(details is { Environment.Count: 0 }, "Managed container details must suppress environment values.");
         }
+        var desktopAuth = DispatchProxy.Create<desktopclient::RelaxKonOS.Client.Services.Auth.IAuthSession, LoopbackDesktopSession>();
+        ((LoopbackDesktopSession)(object)desktopAuth).BaseUrl = http.BaseAddress!.GetLeftPart(UriPartial.Authority);
+        var desktop = new desktopclient::RelaxKonOS.Client.Apps.Docker.RemoteDockerClient(http, desktopAuth);
+        var container = await desktop.GetContainerAsync(containerId, ct);
+        TestAssert.Assert(container is { Environment.Count: 0 } && container.Id == containerId,
+            "Desktop Docker details did not match the authorized and redacted target.");
         rotate = true;
+        try
+        {
+            await desktop.GetContainerAsync(containerId, ct);
+            throw new Exception("Desktop Docker accepted a stale Engine response.");
+        }
+        catch (UnauthorizedAccessException) { }
+        Console.WriteLine("PASS desktop Docker Kestrel container exact ID, suppressed environment and Engine rotation refusal.");
         using (var stale = await http.GetAsync("containers/" + containerId, ct))
             TestAssert.Assert(stale.StatusCode == HttpStatusCode.Forbidden && stale.Headers.CacheControl?.NoStore == true,
                 "Engine rotation disclosed a late container response.");

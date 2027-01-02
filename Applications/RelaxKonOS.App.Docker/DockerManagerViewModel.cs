@@ -353,7 +353,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                 _engineObservation = null;
                 EngineStatusFailed = true;
                 IsDockerAvailable = false;
-                StatusText = text.Ref("docker.status.failed", statusTask?.Exception?.GetBaseException().Message ?? exception.Message);
+                StatusText = text.Ref("docker.status.failed", text.Error(statusTask?.Exception?.GetBaseException() ?? exception));
             }
         }
         finally { IsLoading = false; }
@@ -509,7 +509,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         catch (Exception exception)
         {
             if (exception is UnauthorizedAccessException) ForgetInventory();
-            StatusText = text.Ref("docker.action.failed", operationName, exception.Message);
+            StatusText = text.Ref("docker.action.failed", operationName, text.Error(exception));
             await ShowErrorAsync(StatusText);
         }
         finally { IsLoading = false; }
@@ -579,7 +579,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
         catch (Exception error)
         {
-            return text.Format("docker.status.failed", error.Message);
+            return text.Format("docker.status.failed", text.Error(error));
         }
     }
 

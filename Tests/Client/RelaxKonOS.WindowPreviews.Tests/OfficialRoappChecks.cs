@@ -907,6 +907,14 @@ internal static class OfficialRoappChecks
                         await Task.Delay(50);
                     Check(sample.GetValue(model) is RelaxKonOS.Protocol.SystemMonitor.PerformanceRealtimeSnapshotDto { Memory.TotalBytes: > 0 },
                         "The installed Task Manager displays native host memory data through the SDK.");
+                    var initial = ((RelaxKonOS.Protocol.SystemMonitor.PerformanceRealtimeSnapshotDto)sample.GetValue(model)!).Sequence;
+                    var live = model.GetType().GetField("_streamLive", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    bool Updated() => live.GetValue(model) is true &&
+                        sample.GetValue(model) is RelaxKonOS.Protocol.SystemMonitor.PerformanceRealtimeSnapshotDto next &&
+                        next.Sequence > initial;
+                    for (var pass = 0; pass < 200 && !Updated(); pass++) await Task.Delay(50);
+                    Check(Updated(), "Task Manager did not receive the next live sample.");
+                    Console.WriteLine("PASS installed Task Manager observer received a later live sample over SignalR.");
                     var host = new Window { Width = 1100, Height = 800, Content = workspace.View.Parent };
                     try
                     {
@@ -1677,7 +1685,7 @@ internal static class OfficialRoappChecks
             var windows = new WindowManager();
             var apps = new ApplicationManager(windows, services);
             var permissions = new RoappCatalogChecks.Permissions();
-            var auth = isApplicationDeployments || isFileServices ? WorkspaceRecoveryChecks.Login()
+            var auth = isTaskManager || isApplicationDeployments || isFileServices ? WorkspaceRecoveryChecks.Login()
                 : isDocker || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
                 : isGuardian ? WorkspaceRecoveryChecks.Login()
                 : isDatabase ? DispatchProxy.Create<IAuthSession, DatabasePackageAuthFixture>()
@@ -1715,7 +1723,9 @@ internal static class OfficialRoappChecks
             }
             if (performanceEndpoint is not null)
             {
-                ((EventAlertsAuthFixture)(object)auth).ServiceId = performanceEndpoint.AbsoluteUri;
+                var performance = (WorkspaceLoginFixture)(object)auth;
+                performance.Address = performance.ServiceId = performanceEndpoint.AbsoluteUri;
+                performance.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
                 appPermissions.Granted.Add(AppPermissions.ServerMetricsRead);
                 appPermissions.Granted.Add(AppPermissions.ServerProcessesManage);
             }
@@ -1723,7 +1733,10 @@ internal static class OfficialRoappChecks
             {
                 var registryAuth = (EventAlertsAuthFixture)(object)auth;
                 registryAuth.ServiceId = registryEndpoint.AbsoluteUri;
-                registryAuth.UserId = Guid.Parse(Environment.GetEnvironmentVariable("RK_TEST_REGISTRY_USER")!);
+                var scope = Environment.GetEnvironmentVariable("RK_TEST_REGISTRY_SCOPE")!.Split('/').Select(Guid.Parse).ToArray();
+                registryAuth.UserId = scope[0];
+                registryAuth.Workspace = auth.CurrentWorkspace! with { UserId = scope[0], Id = scope[1] };
+                registryAuth.Device = new(scope[2], "fixture", "windows", "test", null);
                 appPermissions.Granted.Add(AppPermissions.ServerRegistryRead);
                 appPermissions.Granted.Add(AppPermissions.ServerRegistryWrite);
             }

@@ -6,6 +6,20 @@
 
 ## 生产接入状态
 
+[Docker 工作区与原生引擎 1139](RelaxKonOS.StatelessApplications.Acceptance.md#docker-workspace-1139) 桌面资源和镜像源派发前复核窗口登录与授予修订。已验证本机真实引擎盘点、双平台 Kestrel 与 Compose 进程恢复。现场写入与正式服务交接未验。
+
+[数据库授权与转交 1137](RelaxKonOS.StatelessApplications.Acceptance.md#database-grants-1137) 桌面 PostgreSQL 和 MySQL 共用凭据回执校验。双平台回环验证撤权、加密暂存与备份认领。Linux 同宿主独立容器已验证 PostgreSQL 逻辑、物理转交与 MySQL 冷恢复。
+
+[证书管理授权与私有 CA 1136](RelaxKonOS.StatelessApplications.Acceptance.md#certificate-control-1136) 证书取消在取得任务锁后复核控制权。两平台回环验证排队撤权，Linux 断网容器已验证私有 CA 订单、工作进程崩溃、响应丢失与跨日续期。未验证公共 CA 和正式服务跨机恢复。
+
+[注册表和 Tailscale 1135](RelaxKonOS.StatelessApplications.Acceptance.md#registry-tailscale-1135) 桌面端派发前核对权限修订，拒绝注册表地址错配。已实测本机 Tailscale 只读节点、临时 SQLite 与注册表正式包联动，未覆盖现场节点重新登录。
+
+[隧道凭据与恢复 1134](RelaxKonOS.StatelessApplications.Acceptance.md#tunnel-credentials-1134) 各角色读取档案列表和 FRPS 概览都不解密凭据。桌面与移动端复核保存响应。Linux 外部运行时回环已验证撤权后持续传输、错钥拒绝与原钥恢复。
+
+[桌面权限与 Guardian 1133](RelaxKonOS.StatelessApplications.Acceptance.md#proxy-workspace-1133) Squid、代理管理器、代理服务端、Guardian、Git、SMB、Web Server 与应用部署把原始应用权限检查带到公共 HTTP 发送路径。Guardian 空闲日志撤权已通过回环 SignalR 核验。正式服务与跨机覆盖见分模式记录。
+
+[Git 与 LinuxUser 1132](RelaxKonOS.StatelessApplications.Acceptance.md#git-workspace-1132) 工作树、收藏和凭据接入实时工作区授权，桌面写请求禁用自动重放。完整包已验双登录撤权、构建历史和凭据分别清理、Guardian 离线执行与加密书签恢复。此次使用离线 Linux 容器，正式系统服务、跨机和物理断电仍待复验。
+
 [Web Server 与 SMB 1131](RelaxKonOS.StatelessApplications.Acceptance.md#native-collection-1131) 管理发现统一使用集合 GET，删除重复 POST。桌面工作区校验覆盖 SMB 操作回执和 Nginx 保留目录。Windows 隔离进程重载与一次性 Helper 读回通过，现场共享为空。
 
 [应用部署 1130](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-transport-1130) 桌面部署客户端接入工作区身份和令牌刷新。归档按块检查控制权与应用授权，未带键的写请求不自动重发。Windows 隔离宿主的正式包完成镜像与 ZIP 两条 Docker 发布路径。

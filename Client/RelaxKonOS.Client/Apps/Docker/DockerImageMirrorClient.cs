@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services.Auth;
@@ -10,54 +9,31 @@ namespace RelaxKonOS.Client.Apps.Docker;
 /// <summary>JWT client for the Docker Manager's image-mirror configuration.</summary>
 public sealed class DockerImageMirrorClient(HttpClient http, IAuthSession session) : IServerDockerImageMirrors
 {
-    public async Task<IReadOnlyList<ImageMirrorDto>> ListAsync(CancellationToken cancellationToken = default)
-    {
-        using var request = CreateRequest(HttpMethod.Get, ImageMirrorApiRoutes.Target.Replace("{target}", "docker"));
-        using var response = await http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<IReadOnlyList<ImageMirrorDto>>(RelaxKonOsJsonOptions.Default, cancellationToken) ?? [];
-    }
+    private static readonly string Target = ImageMirrorApiRoutes.Target.Replace("{target}", "docker");
 
-    public async Task<ImageMirrorDto> CreateAsync(CreateImageMirrorRequest body, CancellationToken cancellationToken = default)
-    {
-        using var request = CreateRequest(HttpMethod.Post, ImageMirrorApiRoutes.Target.Replace("{target}", "docker"));
-        request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<ImageMirrorDto>(RelaxKonOsJsonOptions.Default, cancellationToken)
-            ?? throw new InvalidOperationException("The server returned an empty image mirror.");
-    }
+    public Task<IReadOnlyList<ImageMirrorDto>> ListAsync(CancellationToken cancellationToken = default) =>
+        SendAsync<IReadOnlyList<ImageMirrorDto>>(HttpMethod.Get, Target, null, cancellationToken, async (response, ct) =>
+            await response.Content.ReadFromJsonAsync<IReadOnlyList<ImageMirrorDto>>(RelaxKonOsJsonOptions.Default, ct) ?? []);
 
-    public async Task SelectAsync(Guid? mirrorId, CancellationToken cancellationToken = default)
-    {
-        using var request = CreateRequest(HttpMethod.Put, ImageMirrorApiRoutes.Selection.Replace("{target}", "docker"));
-        request.Content = JsonContent.Create(new SelectImageMirrorRequest(mirrorId), options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
-    }
+    public Task<ImageMirrorDto> CreateAsync(CreateImageMirrorRequest body, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Post, Target, body, cancellationToken, async (response, ct) =>
+            await response.Content.ReadFromJsonAsync<ImageMirrorDto>(RelaxKonOsJsonOptions.Default, ct)
+                ?? throw new InvalidOperationException("docker.error.empty_response"));
 
-    public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
-    {
-        var route = ImageMirrorApiRoutes.Mirror.Replace("{target}", "docker").Replace("{id}", Uri.EscapeDataString(id.ToString()));
-        using var request = CreateRequest(HttpMethod.Delete, route);
-        using var response = await http.SendAsync(request, cancellationToken);
-        await EnsureSuccessAsync(response, cancellationToken);
-    }
+    public Task SelectAsync(Guid? mirrorId, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Put, ImageMirrorApiRoutes.Selection.Replace("{target}", "docker"),
+            new SelectImageMirrorRequest(mirrorId), cancellationToken, (_, _) => Task.FromResult(true));
 
-    private HttpRequestMessage CreateRequest(HttpMethod method, string route)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null || session.Tokens is null)
-            throw new InvalidOperationException("Sign in before managing image mirrors.");
-        var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl, UriKind.Absolute), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        return request;
-    }
+    public Task DeleteAsync(Guid id, CancellationToken cancellationToken = default) =>
+        SendAsync(HttpMethod.Delete, ImageMirrorApiRoutes.Mirror.Replace("{target}", "docker").Replace("{id}", id.ToString("D")),
+            null, cancellationToken, (_, _) => Task.FromResult(true));
 
-    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        if (response.IsSuccessStatusCode) return;
-        var detail = await response.Content.ReadAsStringAsync(cancellationToken);
-        throw new HttpRequestException(string.IsNullOrWhiteSpace(detail)
-            ? $"Image mirror request failed with HTTP {(int)response.StatusCode}." : detail, null, response.StatusCode);
-    }
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken ct,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read) =>
+        new WorkspaceRequest.Window(session).SendOnceAsync(http, method, route, body, null, ct,
+            "docker.error.not_signed_in", async (response, token) =>
+            {
+                response.EnsureSuccessStatusCode();
+                return await read(response, token);
+            }, requireControl: false);
 }

@@ -293,7 +293,7 @@ public sealed partial class DockerManagerViewModel
         catch (Exception error)
         {
             if (read == _stackRead) StatusText = text.Ref("docker.status.failed",
-                error is DockerStackRequestException refusal ? ProblemText(refusal.ProblemCode) : error.Message);
+                error is DockerStackRequestException refusal ? ProblemText(refusal.ProblemCode) : text.Error(error));
             return;
         }
         finally
@@ -354,7 +354,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             return false;
         }
         return await SubmitResourceAsync(title,
@@ -397,7 +397,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             return false;
         }
         IsLoading = true;
@@ -477,7 +477,7 @@ public sealed partial class DockerManagerViewModel
 
     private async Task FailStackOperationAsync(Exception exception)
     {
-        var reason = exception is DockerStackRequestException error ? ProblemText(error.ProblemCode) : exception.Message;
+        var reason = exception is DockerStackRequestException error ? ProblemText(error.ProblemCode) : text.Error(exception);
         StatusText = text.Ref("docker.status.failed", reason);
         AppendOperationLog([reason]);
         if (exception is DockerStackRequestException refusal) await ShowUnavailableForProblemAsync(refusal.ProblemCode);
@@ -542,7 +542,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception exception)
         {
-            StatusText = text.Ref("docker.status.failed", exception.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(exception));
             await ShowErrorAsync(StatusText);
         }
         finally { IsLoading = false; }

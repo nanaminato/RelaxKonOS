@@ -27,7 +27,7 @@ public sealed partial class DockerManagerViewModel
         catch (Exception error)
         {
             if (error is UnauthorizedAccessException) ForgetInventory();
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             await ShowErrorAsync(StatusText);
             return;
         }
@@ -66,7 +66,7 @@ public sealed partial class DockerManagerViewModel
         catch (Exception error)
         {
             if (error is UnauthorizedAccessException) ForgetInventory();
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             return false;
         }
         return await SubmitResourceAsync(title,
@@ -95,7 +95,7 @@ public sealed partial class DockerManagerViewModel
         catch (Exception error)
         {
             if (error is UnauthorizedAccessException) ForgetInventory();
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             await ShowErrorAsync(StatusText);
             return;
         }
@@ -164,7 +164,7 @@ public sealed partial class DockerManagerViewModel
         catch (Exception error)
         {
             if (error is UnauthorizedAccessException) ForgetInventory();
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             return false;
         }
         return await SubmitResourceAsync(title,
@@ -194,7 +194,7 @@ public sealed partial class DockerManagerViewModel
         catch (Exception error)
         {
             if (error is UnauthorizedAccessException) ForgetInventory();
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             await ShowErrorAsync(StatusText);
             return;
         }
@@ -267,8 +267,8 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception exception)
         {
-            StatusText = text.Ref("docker.status.failed", exception.Message);
-            AppendOperationLog([exception.Message]);
+            StatusText = text.Ref("docker.status.failed", text.Error(exception));
+            AppendOperationLog([text.Error(exception)]);
             CompleteOperation(StatusText);
             await ShowUnavailableForExceptionAsync();
         }

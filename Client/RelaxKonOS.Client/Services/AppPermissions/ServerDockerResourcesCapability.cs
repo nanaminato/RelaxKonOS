@@ -15,6 +15,8 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     UsageMemoryScope connection, IRemoteDockerClient client, IServerDockerImageMirrors mirrors, IHostElevationBroker? elevation)
     : IServerDockerResources, IServerDockerImageMirrors
 {
+    private readonly WorkspaceRequest.Window _window = new(connection.Session);
+
     public Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken) =>
         WithDockerAccessAsync(() => client.SelectComposeSourceAsync(request, cancellationToken), cancellationToken);
 
@@ -55,8 +57,8 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
             CheckAccess();
             if (deployment != null)
             {
-                if (elevation == null || !await elevation.RequestGrantAsync(HostElevationCapability.DockerComposeDeploy,
-                        deployment.ElevationTarget(), ct)) throw new UnauthorizedAccessException();
+                if (elevation == null || !await WorkspaceRequest.WithAccessCheckAsync(CheckAccess, () => elevation.RequestGrantAsync(HostElevationCapability.DockerComposeDeploy,
+                        deployment.ElevationTarget(), ct))) throw new UnauthorizedAccessException();
                 CheckAccess();
             }
         }
@@ -67,7 +69,7 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
         // No retry on grant failure or an ambiguous transport outcome.
         T result;
-        try { result = await action(); }
+        try { result = await WorkspaceRequest.WithAccessCheckAsync(CheckAccess, action); }
         catch when (required is [CoreAppPermissions.ServerDockerRead])
         {
             // A failed refresh must not retain stale rows if access expired during I/O.
@@ -294,7 +296,7 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
             && connection.Session.AssignedRole != RelaxKonOS.Protocol.Workspace.DeviceRole.Controller)
             throw new UnauthorizedAccessException(LocalizedText.Get(permission == CoreAppPermissions.ServerDockerManage
                 ? "docker.error.manage_permission" : "docker.error.read_permission"));
-        if (!connection.IsCurrent || connection.Session.State != AuthSessionState.Authenticated)
+        if (!connection.IsCurrent || !_window.Current(control: false))
             throw new InvalidOperationException(LocalizedText.Get("docker.error.not_signed_in"));
     }
 }

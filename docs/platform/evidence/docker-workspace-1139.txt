@@ -1,0 +1,311 @@
+docker-workspace-1139
+Windows desktop and local Engine. Windows and Linux loopback Kestrel with simulated Engine. No installed service replaced. Selected assertions, SHA256 and local timestamps.
+Build Tests/Server/RelaxKonOS.Server.Tests Debug, Tests/Client/RelaxKonOS.WindowPreviews.Tests Release --no-restore -p:RunAnalyzers=false -v quiet.
+Desktop --<case>-only for docker-inventory, docker-dialogs, component-center, proxy. Repeated first two after moving error localization to app.
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.Docker --configuration Release --output artifacts/1139/relaxkonos.docker.roapp. Verify SHA256 sidecar then --official-roapp-only <absolute package>.
+Windows and Linux dotnet RelaxKonOS.Server.Tests.dll --docker-<case>-only for resources, control, proxy, process-recovery, reviewed-recovery, observation. Final compose-code test rebuilt separately with -o artifacts/1139-live-bin after adding desktop loopback assertions and removing transport dependency on App.Services.
+Linux docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute output>:/test:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --docker-<case>-only.
+Windows dotnet artifacts/1139-live-bin/RelaxKonOS.Server.Tests.dll --docker-inventory-live 'C:/Program Files/Docker/cli-plugins/docker-compose.exe' 15E40BC3EBA1DE5B0C823A8D4C0CAE3022DA5DB9AC5E74ACBF6F1B63602E1A85. Real Engine read, simulated cutoffs. Counts at sample time only.
+
+SHA256
+e9178402e512282379044f60ab64f28e71b20e7e6b4394e68d136b8ce391ad82  Client/RelaxKonOS.Client/Apps/Docker/RemoteDockerClient.cs
+9e13e5cf6966b4b72250f9e2a2e854cd5f7b47c9c72ce39d57175970e871cc92  Client/RelaxKonOS.Client/Apps/Docker/DockerImageMirrorClient.cs
+87faf47c6cf97267a7123fdc8c2c9f6184a35e36e42e2239bece8d78720d5162  Client/RelaxKonOS.Client/Services/AppPermissions/ServerDockerResourcesCapability.cs
+b8d9bd5d995d639ca3202c2bcb9426a78bdebcaaaefe1bc06ef09d6aa70df6e7  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DockerInventoryCapabilityChecks.cs
+a113be52b83d7a67dcfbe6271ad2ecdc95e4b8c75fd772aa41f52d371b7af00d  Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs
+710d009e9ca6760ebb3a6485e654f778689ebfb59d199489de825adace46c799  Applications/RelaxKonOS.App.Docker/DockerText.cs
+41af504b1e12890b15c95184412903495a5967bf554398842b1253814a35310d  Applications/RelaxKonOS.App.Docker/DockerManagerViewModel.cs
+7095344b7da5a51d4d2af07e42e85abeb52c6d9e32f044842f2c96a9fc585b21  Applications/RelaxKonOS.App.Docker/DockerManagerViewModel.Stacks.cs
+7cd386e1d4eb9c29d30b3faf26c4cf23677b891de73813b9d6da87c912da2abb  Applications/RelaxKonOS.App.Docker/DockerManagerViewModel.Resources.cs
+4e099627af92b0eb71f3696bbcafbf6247c4f60ac048df1ade23a23812676d53  Applications/RelaxKonOS.App.Docker/DockerManagerViewModel.Containers.cs
+feb094959a3be823ba2e825d735ef46e44bde351b5bdaaad6ff501055d9d6d8e  Applications/RelaxKonOS.App.Docker/DockerProxyStatusViewModel.cs
+d882142827109b5d88be34e6325991f5d6f787b4197a3e74b6386d88f81ec8d2  Applications/RelaxKonOS.App.Docker/DockerImageMirrorsViewModel.cs
+170d760c856ea4af80002ceeec05a1c2cab0de4a2acf19888a5cf7c5e2678824  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+3ca6c25ade1e4ee583b065b4c72e8fbe80805ddf64f264332116e5c2d73ac643  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+8627237d905a04200f8bc9fc562eb8c5b7fc33935de3d973d311610cef3a5442  Tests/Server/RelaxKonOS.Server.Tests/LoopbackDesktopSession.cs
+3d8bbe8f7cdc9d23392644a9aa5b6b8fd906aaebf306e8e148512bd41390a688  Client/RelaxKonOS.Client/Services/Privileged/HostElevationBroker.cs
+1140a7acf43450edfca5e7619ee95329f28d899536727e92ec9914bbd6c1af61  Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs
+1ee9d79b9b5d31ed5d6a9233feb7002c59e0eb57da634832b3e32b37e257bec5  Tests/Server/RelaxKonOS.Server.Tests/DockerProcessRecoveryChecks.cs
+197c18a95f6f35006b5dceb0200f227c51ae634631d9bc334c39c862b543e423  Tests/Server/RelaxKonOS.Server.Tests/ComposeCrashChecks.cs
+0d286f6b9c0fbf90061d98a5465e9a0c3f0f46dd63e62129ca23c259d7b768b3  Tests/Server/RelaxKonOS.Server.Tests/DockerResourceChecks.cs
+b4547c4b3633c0f37ac8e28dac0204fdbc5e936db9ecbb25542158dd882f9ece  Tests/Server/RelaxKonOS.Server.Tests/DockerComposeExecutionChecks.cs
+f2f545b50a0bd11bd850cba9ee17b3cc74ab7fead4eac8573f88723612ef7347  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+df924cc1a1a7f50c7e43994084a270d76a81b40a684df3f3f61d6b8d9f178f5b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+3bf62f5f125159c76d3f2f1c549d9033a0e122bff98507d9528c75aa75ac86b6  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+e3a28cc2c6975ea7c93ee5e7142dec1a233ee7bf6ed42f826e9e6b400c828a4a  artifacts/1139-live-bin/RelaxKonOS.Server.Tests.dll
+df924cc1a1a7f50c7e43994084a270d76a81b40a684df3f3f61d6b8d9f178f5b  artifacts/1139-live-bin/RelaxKonOS.Server.dll
+05600bfde18947091cc9d397fb09c4519bd3dfb92fee5e3161a071d1b239d6d1  artifacts/1139-live-bin/RelaxKonOS.Client.dll
+88fdc940af711c8bbde15b116b2906f1e8244117781e8f6a09dc371dd202edb9  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+8823d806fa01fc3ce5387ea1031ea68a45e1267d3c83bff9458b533132b440ec  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+59bd259f3e573d72254adb0730ec22c6aaa92ef063e8751d8edcd6b998ac5890  artifacts/1139/relaxkonos.docker.roapp
+672bef18d921d7d41e3533c60798c6e6a97352215a337e9480e84668a55d101c  artifacts/1139-desktop-component-center.log
+9d1ca087391816fd34048dbc8ac2130c1ce430913ece5de12c8897154cf3be00  artifacts/1139-desktop-docker-dialogs.log
+d0385ac1004971e118bf1d4694d1f08b8f380aa98b1509d3ecdcf0b85ac64bf4  artifacts/1139-desktop-docker-inventory.log
+1034966fe27afd5e2260532f829f9c63f38956d222c3fc458302ad9dcf1bc15d  artifacts/1139-desktop-proxy.log
+54982da345ce77fa11739bcc59df9fb63cac62c846a6bf6a86f64c60ea68b337  artifacts/1139-linux-docker-compose-code.log
+ca98d42ffb19e509987762404e2afd21f0924b613814c9a23a561431c2b16859  artifacts/1139-linux-docker-control.log
+11b273d933a292d7e607b3ac7a545e4928b754e7ba64e2d5c856d5d1113434c5  artifacts/1139-linux-docker-observation.log
+7acf5222afe9985c5b6bcd93c5c29669a3207377b39e45bf6b80cf64cda2e5a5  artifacts/1139-linux-docker-process-recovery.log
+3c9e4c19a58478293cae67bff1b4383e2ce0e45f38f6dc93f79f43b23ab9f265  artifacts/1139-linux-docker-proxy.log
+2c6df18be4c5124b5cb8e551482ec37541ddeeb5efb29a97d190bd0e2e4b4ceb  artifacts/1139-linux-docker-resources.log
+946655e01add6a1f6bf08441634851538cdb95ebd95ba8e503c0e45704acfc5e  artifacts/1139-linux-docker-reviewed-recovery.log
+5b8c20209b09e620a7267f94f127bb1b99f21bba9cc10ff57b548066cc9525dc  artifacts/1139-live-build.log
+37d9f3464e154519f436c115dd53f4cc30da6b0122f85c7c4bc0905f6bef524e  artifacts/1139-live-Docker.log
+ae7df3dea418df1db54570951255be26c521611f31e11db7cb96a23e979c3fbd  artifacts/1139-live-engine.log
+273877bab604200ee72b2b5416473c83fb13b3c29dec0af125045070336d0d69  artifacts/1139-pack-Docker.log
+fa2ca64540db2f0ab49b538068b8c445f6e7837cd702d7a8c606d5f38abade08  artifacts/1139-release-build.log
+cbcfaa133c3026b0ab067afd0a29d64ead1b2c0b7025cae1057716936ca6ac9f  artifacts/1139-server-build.log
+5fb28eb3228fd03bd54e662e882dc9fce0c5272033d09a6f87408790cde38a25  artifacts/1139-win-docker-compose-code.log
+ca98d42ffb19e509987762404e2afd21f0924b613814c9a23a561431c2b16859  artifacts/1139-win-docker-control.log
+7e65eb69923491c22198d9ec1fd1f57ed1dbc7a03651838836a4265b41c1eaf8  artifacts/1139-win-docker-observation.log
+6c09129d5652eba736ef1c1943907f89ef5f7699b03cee98c936b2bb29ad9783  artifacts/1139-win-docker-process-recovery.log
+3c9e4c19a58478293cae67bff1b4383e2ce0e45f38f6dc93f79f43b23ab9f265  artifacts/1139-win-docker-proxy.log
+d8f1c999c21599286e0afca3c52ca603717ff4143b15a39abfb36bcfbfe9247e  artifacts/1139-win-docker-resources.log
+946655e01add6a1f6bf08441634851538cdb95ebd95ba8e503c0e45704acfc5e  artifacts/1139-win-docker-reviewed-recovery.log
+
+1139-desktop-component-center.log 2027-01-02T10:21:06.695088+08:00
+Remote .roapp source review, signed deployment recovery, installation and disable checks passed.
+Component Center layout checks passed (3 languages × 2 themes)
+
+1139-desktop-docker-dialogs.log 2027-01-02T10:25:17.064591+08:00
+PASS: Settings contains forward and reverse Tab navigation.
+Modal cancellation checks passed.
+Docker inspection dialog checks passed.
+Docker rename dialog checks passed.
+Docker network, volume and image dialog checks passed.
+Docker network, volume and image dialog checks passed.
+Docker network, volume and image dialog checks passed.
+Docker container creation checks passed.
+Docker Compose modal cancellation checks passed.
+
+1139-desktop-docker-inventory.log 2027-01-02T10:25:11.432803+08:00
+PASS Desktop Compose batch dialog reveals codes in order and clears both on hide.
+PASS Desktop Compose grant dialog lists Linux and Windows options with the code hidden.
+PASS Docker native inventory wide and compact layouts.
+PASS Docker Compose receipt lookup, invalid IDs, unresolved operation and late reply.
+PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.
+PASS Docker native inventory partial, missing source, empty, denied, late and retired states.
+PASS Docker mirror session error translated by app without sending.
+PASS Docker bearer-time revocation for inventory, container, mirror and Compose uninstall, origin replacement, mirror 401 once and login isolation.
+PASS Desktop Compose uninstall SDK permissions, protected POST bodies and no-store checks.
+PASS Desktop Docker catalog uses one authorized read and discards late rows after revocation.
+PASS desktop Docker SDK propagates 401 and 403 for catalog and detail reads.
+Docker inventory SDK permission checks and connection binding passed.
+PASS build upload consent, target, RUN warning, cancellation and original receipt.
+PASS archive selection, upload consent, redacted review, revocation and receipt recovery
+Docker engine confirmation, cancellation, exclusion and status verification passed.
+PASS Docker resolution rejection, revocation and single original receipt lookup.
+Docker container actions, exact targets, cancellation and refresh invalidation passed.
+PASS Desktop Compose source discard, edited target invalidation and independent confirmation.
+PASS Desktop Compose small clock offset, local five-minute display cap and excessive lifetime refusal.
+PASS Desktop Compose uninstall target edits, project binding, expiry, close and ambiguous issue/revoke.
+PASS Desktop Compose ordered batch, cancel before issue, lost second grant and independent revocations.
+Compose project review, cancellation, refresh invalidation and independent restarts passed.
+PASS desktop Docker denial clears rows and selection, transient failures keep disabled rows.
+Docker submission, deletion target, selection and refresh checks passed.
+
+1139-desktop-proxy.log 2027-01-02T10:21:16.402858+08:00
+PASS: credential owner isolation, expiry and grant validation.
+PASS: editor cancellation, discard, reverted edits, stale records and late confirmation.
+
+1139-linux-docker-compose-code.log 2027-01-02T10:23:45.395181+08:00
+Resolved Compose checks passed for resource names, owner labels, host binds, and volume driver options.
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS desktop Docker Kestrel container exact ID, suppressed environment and Engine rotation refusal.
+PASS Docker HTTP rejects aliases, late Engine changes and revocation, hides managed environment and blocks logs.
+PASS Compose incomplete login refused before lease, late control loss and equivalent principal replacement suppressed definitions.
+PASS DOCKER COMPOSE HTTP DRAIN: authorization, task, response, scope and unconfirmed native cleanup
+PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and Linux personal mode.
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose final preflight preserved all files before unlink: extra
+PASS Compose final preflight preserved all files before unlink: resolved
+PASS Compose final preflight preserved all files before unlink: receipt
+PASS Compose final preflight preserved all files before unlink: cancel
+PASS Compose final preflight preserved all files before unlink: expired
+PASS Compose final preflight preserved all files before unlink: unsafe
+PASS Compose final preflight preserved all files before unlink: late-cancel
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1139-linux-docker-control.log 2027-01-02T10:20:55.966148+08:00
+PASS DOCKER ENGINE: lifecycle route, action mapping, confirmation, host dispatch, and outcome reporting verified.
+Docker mirror HTTP, owner isolation, validation, selection and resolver checks passed.
+
+1139-linux-docker-observation.log 2027-01-02T10:24:19.484216+08:00
+PASS Git busy before residency, overlapping Docker writers, failed admission, cancellation and cleanup
+PASS post-exit build admission after 0 retries, 0 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS SQL candidates use identity, image and state only, no inspect for null ports, invalid identities refused.
+PASS Docker SQL discovery reads only containers between identity checks on one connection, rejects malformed lists, disconnect, restart and four revocation points.
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker catalog stopped at all seven authorization boundaries on one Engine connection.
+PASS Docker catalog list timeout isolated from identity health.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.
+PASS Linux inventory source lease replacement stopped each of five follow-up GETs.
+PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker zero-line log probe, finite streams only, unexpected bytes refused, cancellation propagated.
+PASS Docker zero-line log probe timed out on unfinished body after successful headers.
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS Docker attached summary accepted by one and six GET health probes, interactive inventory still requires inspect.
+PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.
+PASS stalled Docker network list timed out while containers, images and volumes completed independently.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.
+PASS Compose staged baseline refused seven authorization cutoffs before dispatch.
+PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.
+PASS Compose bounded YAML, explicit variables, missing profiles, external inputs and unsafe mounts.
+PASS Compose dispatched worker recorded completion and attempted readback after request cancellation and revocation.
+PASS Compose volume receipt stopped at each of four reads and preserved unconfirmed state.
+PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1139-linux-docker-process-recovery.log 2027-01-02T10:20:58.931845+08:00
+Docker cross-process recovery passed: operation=fa5c7bd8-29e9-4955-9052-03c286e901d2, state=Running, effects=1.
+
+1139-linux-docker-proxy.log 2027-01-02T10:20:57.344011+08:00
+PASS DOCKER PROXY: value rules, credential visibility, build-argument delivery, Docker Desktop upstream read, per-layer reporting, protected storage, and fail-closed behaviour verified.
+
+1139-linux-docker-resources.log 2027-01-02T10:20:54.296078+08:00
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1139-linux-docker-reviewed-recovery.log 2027-01-02T10:21:04.054596+08:00
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.
+
+1139-live-build.log 2027-01-02T10:23:39.287919+08:00
+    15 个警告
+    0 个错误
+
+1139-live-Docker.log 2027-01-02T10:25:41.048269+08:00
+Installed relaxkonos.docker invalidated on logout.
+relaxkonos.docker: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1139-live-engine.log 2027-01-02T10:23:47.102162+08:00
+docker.container Succeeded
+docker.image Succeeded
+docker.network Succeeded
+docker.volume Succeeded
+Container count=11
+Image count=56
+Network count=5
+Volume count=4
+PASS live native catalog refused all seven simulated authorization cutoffs.
+PASS live native Docker catalog with health enabled, no spurious alert.
+PASS native Docker inventory and isolated Compose config
+
+1139-pack-Docker.log 2027-01-02T10:25:32.707232+08:00
+relaxkonos.docker.roapp
+
+1139-release-build.log 2027-01-02T10:25:04.642673+08:00
+    133 个警告
+    0 个错误
+
+1139-server-build.log 2027-01-02T10:20:46.463882+08:00
+    15 个警告
+    0 个错误
+
+1139-win-docker-compose-code.log 2027-01-02T10:23:42.921098+08:00
+Resolved Compose checks passed for resource names, owner labels, host binds, and volume driver options.
+PASS Compose receipt survives device handoff, isolates workspace and app for the same account and key.
+PASS desktop Docker Kestrel container exact ID, suppressed environment and Engine rotation refusal.
+PASS Docker HTTP rejects aliases, late Engine changes and revocation, hides managed environment and blocks logs.
+PASS Compose incomplete login refused before lease, late control loss and equivalent principal replacement suppressed definitions.
+PASS DOCKER COMPOSE HTTP DRAIN: authorization, task, response, scope and unconfirmed native cleanup
+PASS Compose source batch accepts sixteen distinct projects, rejects duplicates and Linux personal mode.
+PASS Compose uninstall proof binds the settled ledger, target, host mode and authorization grammar.
+PASS Compose final preflight preserved all files before unlink: extra
+PASS Compose final preflight preserved all files before unlink: resolved
+PASS Compose final preflight preserved all files before unlink: receipt
+PASS Compose final preflight preserved all files before unlink: cancel
+PASS Compose final preflight preserved all files before unlink: expired
+PASS Compose final preflight preserved all files before unlink: unsafe
+PASS Compose final preflight preserved all files before unlink: late-cancel
+PASS Compose discard locked second file reports partial failure and refuses a new review.
+PASS Compose discard ownership, engine, file identity, extra entry, content drift and ledger isolation.
+PASS Windows Compose private pipe fixture, repeated read-only inventory, 14 refusals including reused volume name and changed labels and verified unlink.
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1139-win-docker-control.log 2027-01-02T10:20:55.048101+08:00
+PASS DOCKER ENGINE: lifecycle route, action mapping, confirmation, host dispatch, and outcome reporting verified.
+Docker mirror HTTP, owner isolation, validation, selection and resolver checks passed.
+
+1139-win-docker-observation.log 2027-01-02T10:22:41.874921+08:00
+PASS Git busy before residency, overlapping Docker writers, failed admission, cancellation and cleanup
+PASS post-exit build admission after 1 retries, 11 ms
+PASS separate processes refuse conflicting writes, last Docker owner drains, killed workers release ownership
+PASS SQL candidates use identity, image and state only, no inspect for null ports, invalid identities refused.
+PASS Docker SQL discovery reads only containers between identity checks on one connection, rejects malformed lists, disconnect, restart and four revocation points.
+PASS Docker null ports accepted for network none and refused for stopped bridge.
+PASS Docker null ports verified by pinned inspect, eight conflicting facts rejected, revocation before inspect stopped batch.
+PASS Docker catalog uses one Engine connection and rejects restart, warnings, duplicates and disconnect.
+PASS Docker catalog stopped at all seven authorization boundaries on one Engine connection.
+PASS Docker catalog list timeout isolated from identity health.
+PASS Docker catalog first and last /info timeouts, two recoveries, peer change, restart, partial, rejection and cancellation.
+PASS inventory source disabled at five boundaries, no stale GET or recovery, attached summary recovered after takeover.
+PASS Docker HEAD /_ping unversioned, isolated, redirects and denial inconclusive, cancellation propagated.
+PASS targeted Docker reads, exact paths, mismatches, denial, missing resources and caller cancellation.
+PASS Docker zero-line log probe, finite streams only, unexpected bytes refused, cancellation propagated.
+PASS Docker zero-line log probe timed out on unfinished body after successful headers.
+PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.
+PASS Docker attached summary accepted by one and six GET health probes, interactive inventory still requires inspect.
+PASS four independent Docker lists each use a single GET and reject duplicates or volume warnings.
+PASS stalled Docker network list timed out while containers, images and volumes completed independently.
+PASS Docker error headers, oversized declarations and cancellation cannot establish a timeout.
+PASS Docker HTTP 200 stalled body reached the inventory timeout.
+PASS Docker handoff stopped all five follow-up requests at their individual boundaries.
+PASS Docker inventory, catalog and unattended probes rejected duplicate ports, invalid addresses and missing network driver or scope.
+PASS Docker background read requires four complete lists and matching engine identity.
+PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.
+PASS Compose staged baseline refused seven authorization cutoffs before dispatch.
+PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.
+PASS Compose bounded YAML, explicit variables, missing profiles, external inputs and unsafe mounts.
+PASS Compose dispatched worker recorded completion and attempted readback after request cancellation and revocation.
+PASS Compose volume receipt stopped at each of four reads and preserved unconfirmed state.
+PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.
+PASS Docker review binding, changed render, authorization and expiry during execution preflight.
+PASS Compose read-only impact review, orphan retention, redaction, revalidation and renderer failures.
+PASS Docker explicit ordered files, excluded ambient env, scoped expiry, revocation and physical replacement.
+PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.
+PASS Docker scoped native inventory, volume consumers, missing evidence and endpoint switch.
+
+1139-win-docker-process-recovery.log 2027-01-02T10:20:58.093533+08:00
+Docker cross-process recovery passed: operation=421946c2-8c4a-4d25-b343-943792734963, state=Running, effects=1.
+
+1139-win-docker-proxy.log 2027-01-02T10:20:56.602949+08:00
+PASS DOCKER PROXY: value rules, credential visibility, build-argument delivery, Docker Desktop upstream read, per-layer reporting, protected storage, and fail-closed behaviour verified.
+
+1139-win-docker-resources.log 2027-01-02T10:20:53.388210+08:00
+PASS Windows private named pipe, matching process creation time and image, proxy and non-service denial
+PASS live and exited child checks, process snapshot and missing replacement evidence block unsafe acceptance
+PASS Docker standalone structured arguments and rejected host inputs.
+PASS Docker build context confinement, recipe validation and full native acknowledgement.
+PASS Docker import archive binds config and layers, discards all tags and alternate metadata.
+PASS Docker pull target normalization and bounded digest acknowledgement.
+PASS Docker direct status, details, logs and stats reject revoked identity.
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1139-win-docker-reviewed-recovery.log 2027-01-02T10:21:01.662506+08:00
+PASS reviewed Compose process loss at prepared -> NotDispatched, no redispatch.
+PASS reviewed Compose process loss at dispatching -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at applied -> Unconfirmed, no redispatch.
+PASS reviewed Compose process loss at recorded -> Verified, no redispatch.

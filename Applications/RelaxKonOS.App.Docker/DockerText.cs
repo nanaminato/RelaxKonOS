@@ -6,6 +6,12 @@ public sealed class DockerText(Func<string, string> localize)
 {
     public string Get(string key) => localize(key);
 
+    internal string Error(Exception error) => error.Message switch
+    {
+        "docker.error.empty_response" or "docker.error.read_permission" or "docker.error.not_signed_in" => Get(error.Message),
+        _ => error.Message
+    };
+
     public string Format(string key, params object?[] arguments) =>
         string.Format(CultureInfo.CurrentCulture, localize(key), arguments);
 

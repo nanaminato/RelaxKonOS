@@ -197,7 +197,8 @@ internal static class ExamplePackageChecks
             Grant = (id, permission) => official == Official.Certificates && id.Value == "relaxkonos.certificates" &&
                 permission == RelaxKonOS.Core.Applications.AppPermissions.ServerCertificatesRead
         };
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = official == Official.TaskManager ? WorkspaceRecoveryChecks.Login()
+            : DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
         IServerCertificates? certificates = null;
         if (official == Official.Certificates)
         {

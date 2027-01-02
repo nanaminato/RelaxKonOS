@@ -186,7 +186,7 @@ public sealed partial class DockerManagerViewModel
         }
         catch (Exception error)
         {
-            StatusText = text.Ref("docker.status.failed", error.Message);
+            StatusText = text.Ref("docker.status.failed", text.Error(error));
             await ShowErrorAsync(StatusText);
             return null;
         }

@@ -43,7 +43,7 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
         IsLoading = true;
         StatusText = AddFeedback = string.Empty;
         try { await ReloadAsync(); }
-        catch (Exception exception) { ListUnavailable = true; StatusText = text.Format("docker.mirrors.load_failed", exception.Message); }
+        catch (Exception exception) { ListUnavailable = true; StatusText = text.Format("docker.mirrors.load_failed", text.Error(exception)); }
         finally { IsLoading = false; }
     }
 
@@ -72,7 +72,7 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
             if (NewName == name && NewEndpoint == originalEndpoint) NewName = NewEndpoint = string.Empty;
             AddFeedback = text.Get("docker.mirrors.added");
         }
-        catch (Exception exception) { AddFeedback = text.Format("docker.mirrors.save_failed", exception.Message); }
+        catch (Exception exception) { AddFeedback = text.Format("docker.mirrors.save_failed", text.Error(exception)); }
         finally { IsLoading = false; }
     }
 
@@ -93,7 +93,7 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
         {
             try { await ReloadAsync(); }
             catch (Exception) { ListUnavailable = true; }
-            StatusText = text.Format("docker.mirrors.select_failed", exception.Message);
+            StatusText = text.Format("docker.mirrors.select_failed", text.Error(exception));
         }
         finally { IsLoading = false; }
     }
@@ -114,7 +114,7 @@ public sealed partial class DockerImageMirrorsViewModel(IServerDockerImageMirror
             if (mirror.IsSelected) SetSelected(Guid.Empty);
             StatusText = text.Get("docker.mirrors.removed");
         }
-        catch (Exception exception) { StatusText = text.Format("docker.mirrors.remove_failed", exception.Message); }
+        catch (Exception exception) { StatusText = text.Format("docker.mirrors.remove_failed", text.Error(exception)); }
         finally { IsLoading = false; }
     }
 

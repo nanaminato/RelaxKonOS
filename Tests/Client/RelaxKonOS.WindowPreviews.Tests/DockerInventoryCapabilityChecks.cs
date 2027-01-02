@@ -18,8 +18,8 @@ internal static class DockerInventoryCapabilityChecks
 {
     public static async Task RunAsync()
     {
-        var auth = DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>();
-        var session = (ProxyServerScopeAuthFixture)(object)auth;
+        var auth = WorkspaceRecoveryChecks.Login();
+        var session = (WorkspaceLoginFixture)(object)auth;
         var grants = new Permission();
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "docker-memory.json"));
         using var transport = new StatusTransport();
@@ -37,6 +37,7 @@ internal static class DockerInventoryCapabilityChecks
         grants.Granted = true;
         var commit = new DockerChangeCommit<DockerContainerChange>(new(Guid.NewGuid(), new(new string('a', 64), "fixture", "running", "stop"),
             new string('B', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)), true);
+        await VerifyDispatchAsync(memory, commit);
         var status = await capability.GetStatusAsync();
         Check(status is { IsAvailable: true, ServerVersion: "fixture" } && transport.Requests == 1,
             "The captured connection did not return Docker status.");
@@ -229,6 +230,57 @@ internal static class DockerInventoryCapabilityChecks
         if (!condition) throw new InvalidOperationException(message);
     }
 
+    private static async Task VerifyDispatchAsync(UsageMemoryStore memory, DockerChangeCommit<DockerContainerChange> commit)
+    {
+        var auth = WorkspaceRecoveryChecks.Login();
+        var login = (WorkspaceLoginFixture)(object)auth;
+        var grants = new Permission { Granted = true, Manage = true, Files = true };
+        var transport = new StatusTransport();
+        using var http = new HttpClient(new AuthenticatedHttpHandler(auth) { InnerHandler = transport });
+        var client = new RemoteDockerClient(http, auth);
+        var mirrors = new DockerImageMirrorClient(http, auth);
+        var sdk = new ServerDockerResourcesCapability(new AppId("relaxkonos.docker"), grants,
+            memory.Capture(auth), client, mirrors, null);
+        foreach (Func<Task> invoke in new Func<Task>[]
+        {
+            () => sdk.ApplyContainerChangeAsync(commit, default),
+            () => sdk.SelectAsync(null, default),
+            () => sdk.RevokeSourceUninstallAsync(DockerSubmissionStub.SourceId, default)
+        })
+        {
+            login.OnToken = () => grants.ManageRevision++;
+            await RejectAsync<UnauthorizedAccessException>(invoke);
+        }
+        login.OnToken = () => grants.ReadRevision++;
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.GetStatusAsync(default));
+        login.OnToken = () => login.Address = "https://changed.invalid";
+        await RejectAsync<InvalidOperationException>(() => sdk.GetStatusAsync(default));
+        login.Address = "http://fixture.invalid";
+        Check(transport.Requests == 0, "Docker dispatch escaped the grant or origin guard.");
+        transport.Denied = HttpStatusCode.Unauthorized;
+        await RejectAsync<HttpRequestException>(() => sdk.SelectAsync(null, default));
+        Check(transport.Requests == 1, "Mirror change replayed after 401.");
+        transport.Denied = null;
+        login.Login = login.Login! with { };
+        await RejectAsync<InvalidOperationException>(() => sdk.GetStatusAsync(default));
+        Check(transport.Requests == 1, "The retired Docker window rebound to another login.");
+        await client.GetStatusAsync(default);
+        Check(transport.Requests == 2, "The shared client did not serve a fresh caller.");
+        var labels = new DockerText(key => key switch
+        {
+            "docker.mirrors.load_failed" => "Load: {0}",
+            "docker.error.not_signed_in" => "Sign in",
+            _ => key
+        });
+        var oldMirrors = new DockerImageMirrorsViewModel(mirrors, labels);
+        login.OnToken = () => login.Login = login.Login! with { };
+        await oldMirrors.LoadAsync();
+        Check(oldMirrors.StatusText == "Load: Sign in" && transport.Requests == 2,
+            "Mirror failed to localize a session change before dispatch.");
+        Console.WriteLine("PASS Docker mirror session error translated by app without sending.");
+        Console.WriteLine("PASS Docker bearer-time revocation for inventory, container, mirror and Compose uninstall, origin replacement, mirror 401 once and login isolation.");
+    }
+
     private sealed class Broker : IHostElevationBroker
     {
         public string? Target;
@@ -259,6 +311,8 @@ internal static class DockerInventoryCapabilityChecks
         {
             Check(request.RequestUri?.Host == "fixture.invalid" && request.Headers.Authorization?.Parameter == "fixture-token",
                 "The Docker capability did not use the captured authenticated connection.");
+            Check(request.Options.TryGetValue(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture,
+                out var skip) && skip, "Docker diagnostics could capture a request body.");
             Requests++;
             BeforeResponse?.Invoke();
             if (Denied is { } denied) return new HttpResponseMessage(denied);

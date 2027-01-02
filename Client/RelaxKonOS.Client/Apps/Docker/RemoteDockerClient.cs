@@ -1,8 +1,6 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using RelaxKonOS.AppSDK;
-using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
@@ -101,29 +99,26 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public async Task RevokeSourceUninstallAsync(string authorizationId, CancellationToken cancellationToken = default)
     {
         if (!DockerApiRoutes.IsSourceAuthorization(authorizationId)) throw new InvalidDataException();
-        using var response = await PostProtectedAsync(DockerApiRoutes.SourceUninstallRevoke,
-            new DockerSourceUninstallRevoke(authorizationId), System.Net.HttpStatusCode.NoContent, cancellationToken);
+        await SendBoundAsync(HttpMethod.Post, DockerApiRoutes.SourceUninstallRevoke,
+            new DockerSourceUninstallRevoke(authorizationId), null, cancellationToken, (response, _) =>
+            {
+                RequireProtected(response, System.Net.HttpStatusCode.NoContent);
+                return Task.FromResult(true);
+            });
     }
 
-    private async Task<T> PostUninstallAsync<T>(string route, object? body, CancellationToken ct)
-    {
-        using var response = await PostProtectedAsync(route, body, System.Net.HttpStatusCode.OK, ct);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct) ?? throw new InvalidDataException();
-    }
+    private Task<T> PostUninstallAsync<T>(string route, object? body, CancellationToken ct) =>
+        SendBoundAsync(HttpMethod.Post, route, body, null, ct, async (response, token) =>
+        {
+            RequireProtected(response, System.Net.HttpStatusCode.OK);
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token) ?? throw new InvalidDataException();
+        });
 
-    private async Task<HttpResponseMessage> PostProtectedAsync(string route, object? body, System.Net.HttpStatusCode status, CancellationToken ct)
+    private static void RequireProtected(HttpResponseMessage response, System.Net.HttpStatusCode status)
     {
-        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is not { } server || session.Tokens is not { } tokens)
-            throw new UnauthorizedAccessException();
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(server), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
-        if (body != null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        var response = await http.SendAsync(request, ct);
-        if (response.StatusCode == status && response.Headers.CacheControl?.NoStore == true &&
-            response.Headers.TryGetValues("Referrer-Policy", out var policy) && policy.SequenceEqual(["no-referrer"]))
-            return response;
-        response.Dispose();
-        throw new InvalidDataException();
+        if (response.StatusCode != status || response.Headers.CacheControl?.NoStore != true ||
+            !response.Headers.TryGetValues("Referrer-Policy", out var policy) || !policy.SequenceEqual(["no-referrer"]))
+            throw new InvalidDataException();
     }
 
     public Task<DockerStackActionReview> ReviewStackActionAsync(string name, DockerStackOperationKind action, CancellationToken cancellationToken = default) =>
@@ -325,24 +320,26 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
 
     private async Task<T> SendProxyAsync<T>(string owner, string route, object? body, CancellationToken cancellationToken)
     {
-        var url = session.EffectiveBaseUrl;
-        var token = session.Tokens?.AccessToken;
-        if (url == null || token == null || owner != ProxyScope(url.ToString(), token) || owner != ProxySession)
-            throw new DockerProxyRequestException("docker.error.not_signed_in");
-        using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post,
-            new Uri(new Uri(url), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        if (body != null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, cancellationToken);
-        if (owner != ProxySession) throw new InvalidOperationException(LocalizedText.Get("docker.error.not_signed_in"));
-        if (!response.IsSuccessStatusCode)
+        void VerifyOwner()
         {
-            if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict)
-                throw new DockerProxyRequestException(await ReadProblemCodeAsync(response, "docker.proxy.problem.request_failed", cancellationToken));
-            response.EnsureSuccessStatusCode();
+            if (string.IsNullOrEmpty(owner) || owner != ProxySession)
+                throw new DockerProxyRequestException("docker.error.not_signed_in");
         }
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
-            ?? throw new InvalidOperationException(LocalizedText.Get("docker.error.empty_response"));
+        return await WorkspaceRequest.WithAccessCheckAsync(VerifyOwner, () =>
+            SendBoundAsync(body == null ? HttpMethod.Get : HttpMethod.Post, route, body, null, cancellationToken,
+                ReadAsync, requireControl: true));
+
+        static async Task<T> ReadAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict)
+                    throw new DockerProxyRequestException(await ReadProblemCodeAsync(response, "docker.proxy.problem.request_failed", cancellationToken));
+                response.EnsureSuccessStatusCode();
+            }
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
+                ?? throw new InvalidOperationException("docker.error.empty_response");
+        }
     }
 
     private static async Task<string> ReadProblemCodeAsync(HttpResponseMessage response, string fallback, CancellationToken cancellationToken)
@@ -369,26 +366,21 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     private static void RequireReadAccess(HttpResponseMessage response)
     {
         if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
-            throw new UnauthorizedAccessException(LocalizedText.Get(response.StatusCode == System.Net.HttpStatusCode.Forbidden
-                ? "docker.error.read_permission" : "docker.error.not_signed_in"));
+            throw new UnauthorizedAccessException(response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                ? "docker.error.read_permission" : "docker.error.not_signed_in");
     }
 
     private static string FullId(string id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitLower)
         ? id : throw new ArgumentException("A full Docker resource ID is required.", nameof(id));
 
-    private async Task<T?> TrySendAsync<T>(string route, CancellationToken cancellationToken, string? requestKey = null) where T : class
-    {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException(LocalizedText.Get("docker.error.not_signed_in"));
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')));
-        if (requestKey is not null) request.Headers.Add("Idempotency-Key", requestKey);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        using var response = await http.SendAsync(request, cancellationToken);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-        RequireReadAccess(response);
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken);
-    }
+    private Task<T?> TrySendAsync<T>(string route, CancellationToken cancellationToken, string? requestKey = null) where T : class =>
+        SendBoundAsync<T?>(HttpMethod.Get, route, null, requestKey, cancellationToken, async (response, ct) =>
+        {
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            RequireReadAccess(response);
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct);
+        });
     private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken) =>
         await SendAsync<T>(method, route, body, null, cancellationToken);
 
@@ -396,19 +388,18 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     /// A mutating stack call carries an idempotency key, so a retry after an unanswered request returns
     /// the operation that was already created instead of starting a second deployment of the same stack.
     /// </summary>
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey, CancellationToken cancellationToken)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException(LocalizedText.Get("docker.error.not_signed_in"));
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        if (idempotencyKey is not null) request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        using var response = await http.SendAsync(request, cancellationToken);
-        if (method == HttpMethod.Get) RequireReadAccess(response);
-        if (!response.IsSuccessStatusCode)
-            throw new DockerStackRequestException(await ReadProblemCodeAsync(response, "docker.operation_failed", cancellationToken));
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
-            ?? throw new InvalidOperationException(LocalizedText.Get("docker.error.empty_response"));
-    }
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey, CancellationToken cancellationToken) =>
+        SendBoundAsync(method, route, body, idempotencyKey, cancellationToken, async (response, ct) =>
+        {
+            if (method == HttpMethod.Get) RequireReadAccess(response);
+            if (!response.IsSuccessStatusCode)
+                throw new DockerStackRequestException(await ReadProblemCodeAsync(response, "docker.operation_failed", ct));
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
+                ?? throw new InvalidOperationException("docker.error.empty_response");
+        });
+
+    private Task<T> SendBoundAsync<T>(HttpMethod method, string route, object? body, string? key, CancellationToken ct,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, bool requireControl = false) =>
+        new WorkspaceRequest.Window(session).SendOnceAsync(http, method, route, body, key, ct,
+            "docker.error.not_signed_in", read, requireControl);
 }
