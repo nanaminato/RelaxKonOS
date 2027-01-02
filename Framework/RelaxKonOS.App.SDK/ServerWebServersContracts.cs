@@ -23,7 +23,6 @@ public interface IServerWebServers
     Task<bool> RevokeRetainedNginxAsync(RevokeNginxRetention request, CancellationToken token = default);
     Task<NginxRetainedRemovalReceipt?> GetRetainedNginxReceiptAsync(string plan, CancellationToken token = default);
     Task<CurrentNginxDto> GetCurrentNginxAsync(CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WebServerDto>> ListAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<WebServerIntegrationCandidateDto>> ListIntegrationCandidatesAsync(CancellationToken cancellationToken = default);
     Task<WebServerStatusDto?> GetStatusAsync(string id, CancellationToken cancellationToken = default);

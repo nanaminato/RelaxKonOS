@@ -1,0 +1,258 @@
+native-collection-1131
+Windows x64. Local Kestrel and temporary directories. No changes to installed services or shares.
+Build with dotnet build <project> --no-restore -p:RunAnalyzers=false -v quiet. Debug: Tests/Server/RelaxKonOS.Server.Tests, Tests/ServerModules, Tests/Client/RelaxKonOS.Login.Tests, RelaxKonOS.PrivilegedHelper. Release: Tests/Client/RelaxKonOS.WindowPreviews.Tests.
+Server --nginx-management-only, --nginx-native-only, --file-services-only. Login tests with dotnet run --no-build. Exit 0. After adding HTTP assertions, rebuilt server and reran --nginx-management-only (http.log).
+Desktop Release --current-nginx-only, --nginx-native-only, --file-share-dialog-only. Exit 0.
+For FileServices and WebServers: dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.<app> --configuration Release --output artifacts/1131/<manifest.id>.roapp. Store uppercase SHA256 .roapp.sha256 ASCII sidecar.
+Server --file-services-live <helper.exe> <desktop.exe> <FileServices.roapp> and --smb-windows-inventory <helper.exe>. Release desktop --official-roapp-only <WebServers.roapp>. Exit 0. No installation mode inferred.
+Server --nginx-windows-reload-only .codex-scratch/nginx-1.30.6.zip after SHA256 match, exit 0. Private loopback.
+Android Gradle 9.7.1 --offline :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin. First test fixture failed without explicit collection result, retry passed. Final includes observer configuration test. Unit counts from XML. No device run.
+python -m py_compile Tests/Server/squid-systemd-live.py (exit 0).
+
+SHA256
+75de78415fbd708d652d85d63fc325a291eaa94c26099339c927484f904fd261  Client/RelaxKonOS.Client/Apps/WebServers/RemoteWebServerClient.cs
+e67848b8770cccdfa6a8c691f91f1e67dd8e8e7480dcb684916ee8dcfba7e5b8  Client/RelaxKonOS.Client/Apps/FileServices/RemoteFileServicesClient.cs
+939b46a1a41dcf9cc08d0585a076f3e7c4a9db42bd7a13762d651df9ca8e92d0  Client/RelaxKonOS.Client/Services/AppPermissions/ServerWebServersCapability.cs
+cc64f9cf22ad264ce5e7ea48ad2ecf1364534ceb2847be69b23ae52adcae2256  Shared/RelaxKonOS.Protocol/WebServers/WebServerApiRoutes.cs
+e132caa463fe1c7c004c2bf77fee6100133568261afdac9e300c883c8949ab3d  RelaxKonOS.Server/Endpoints/WebServerEndpoints.cs
+fc380bf546a3f430d9e7f94ab53486629a6f0d5929f2cd2d836614aa910a9549  RelaxKonOS.Server/WebServer/WebServerManager.cs
+37eb1b0563695b38aa141e3d4bf4dcb6870a11abc6ddf29fb1b2a05225d8e01e  RelaxKonOS.Server/WebServer/IWebServerManager.cs
+b7c20de96b5121ea71ee321d9d5a257e2550875646d1d3d451fa20b1d6030f30  Framework/RelaxKonOS.App.SDK/ServerWebServersContracts.cs
+d0e37f759472fcd76d921bee2b88837979a7bcfeed8428b3c75351972ed274ae  Client/RelaxKonOS.Client/Apps/ComponentCenter/ComponentNginxSelection.cs
+7b8c354e82c9dd5eb7c8de12a7fa16decff7dc06cbe5c0ad6cc19256642a4cda  Tests/Server/RelaxKonOS.Server.Tests/NginxNativeChecks.ManagementRoutes.cs
+8d6b068c28b3ff893637fa9e5444c30a0c4d13b4d862ebecfc216cdf3fb66861  Tests/ServerModules/Program.cs
+b14751cfbc3050b4c1aae69244b2c435870477b1367364d580812b490581a430  Tests/Server/squid-systemd-live.py
+766c96ee40a44fe62cafa0c31f8580e0e86993933e38c36aa8e4642d5453566d  Tests/Client/RelaxKonOS.WindowPreviews.Tests/NativeSiteHandoffChecks.cs
+d52c11471d76f77c02d1c34eb6d07c4fcbb411973bd0f90e9b4e1539a27a53f6  Tests/Client/RelaxKonOS.WindowPreviews.Tests/SiteEditorSession.cs
+e161e934f2aa97dd02afb978b89cd54adadbd2024dd958fe545cbf177bdf416c  Tests/Client/RelaxKonOS.Login.Tests/UsageMemoryChecks.cs
+eec615deed9491c068e4b403b793c02f9e38e13be7672845ca548056bf210856  Tests/Client/RelaxKonOS.WindowPreviews.Tests/NativeTransportChecks.cs
+0299ce7d586a47b147db645dfe846fac7f2554e31545ba8ade458b4525688a0a  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+4218c50ebdae6aeebaeb2d255b4ef7b7b88b4538f865cd29e091f0d32a686f9c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/Program.cs
+7b0fdc0498e69f2cbf1d7415f5fc08a65165b2f724781653b00a31e1d6328713  Tests/Client/RelaxKonOS.WindowPreviews.Tests/OfficialRoappChecks.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+801099397e643634e60d2660446478c086daf46f6a3c46ed5e990e038c1affca  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d6b915e5dba6cb26bbd000d2028227f792e7fc6c4fe0036d11cfc49294fb090  Tests/Client/RelaxKonOS.WindowPreviews.Tests/WorkspaceRecoveryChecks.cs
+3fc98716f1b0fdbf153aa5dc0d7cad2b9d97e174939389cbbff203401bf1fd2b  Tests/Client/RelaxKonOS.WindowPreviews.Tests/BrowserCapabilityChecks.cs
+242b8b0d9073b9804ecfa1fc1c8c57e50d9f277211e9c941909353a2f867e528  Tests/Server/RelaxKonOS.Server.Tests/WebServerChecks.cs
+ae1c4e9de303df0e91ddae7f03f2652e7b61a28a3518908128ad296df306ebcb  Tests/Server/RelaxKonOS.Server.Tests/FileServicesLiveChecks.cs
+c43afaca2b1e01069235192e062d12de3c132f8c1c9933d2fdd69ff0fe354dde  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/RelaxKonWebPublishingApi.kt
+714211c7fce96fa255d167530a9c6e034b21c818c5c7aca8f44c905804da1c67  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/WebPublishing.kt
+88d7b834f3c4bfa698eb135050b2710949897ea7ecc0195b10937f57b5647b30  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/WebServerRepository.kt
+dbcbdae7ebb4603e86dcb1684a6bf6315dc3def5fb42345d31362f752e7db06b  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/WebServerRepositoryTest.kt
+e2b0ea7d5c79ba03f5458b9b523aa044acfb31cb944be668c17fa754e166ca41  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/FakeGateway.kt
+e9f5c89ce7a7cb13342923a5c255928e6ee68a795ecff82509aca51daf542cb2  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/websites/NginxTaskFlowTest.kt
+9b05f4d9bf12eb86e5e3d7326984485259508a37ae558e0510875ce2933b8921  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/websites/NativeNginxHandoffTest.kt
+b1742470c5eae8e31dc79e4af05fd91003de6f91758fd282eeca4982a6818535  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/websites/NginxViewModel.kt
+3558e3bc65489462069cb90f49ec33b1ef33f63257fb62ce623251c52cb1d342  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/deployments/DeploymentServiceAccess.kt
+1654c845147e5690486b45d23bd083fd145cb6fe6c0e07e2565669881508c302  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/NativeNginxHttpTest.kt
+60a3a3bd4a132b5172e911dbd9cd0ed65c8a4a322a1f90dee6bda51f89e206d8  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/WebPublishingRepository.kt
+09d8b3ebb111f2978af374fd8d99b9703098bb0482964363e005d866f650d543  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/websites/WebsitesViewModel.kt
+76d15019815f32e0bc9983c52aaea874891662c5eaac86b82204f759418d804a  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/websites/NginxViewModelTest.kt
+f7526a7cb0fb71d6d47456117bf2bf4e835ff26dbfb55f7142210bdd3558e3ad  artifacts/1131/relaxkonos.file-services.roapp
+a643102394e44096861899b00fcaffb08db8a3899f25c38243bf23501bcd0943  artifacts/1131/relaxkonos.webservers.roapp
+9b8330cee7d0ac13a6a9352406dc83915feb66f009186a567ac276deec302169  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+eead795da608681dbf5bc04cd3bbe1aff6a4bc6a20aede9099082cde2c26d9cc  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+190bf661b46c219db6bed10e86831d023a52dc289b0d476e55e0a516da802b57  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+a525dcec527f972d92a8c70c8466b80d584addddb528932f770d70533386a944  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+71cbbc7ea24e4a00edd1db75c6c0d576a6981b869552ad625e35748fc3960f50  RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper.dll
+c6ee35edb0a861063323f709192ae50d1eefaf2ea7d00678bd2b22d8542dc61e  .codex-scratch/nginx-1.30.6.zip
+82d9ecb1d8aa8c7b64fbf7a3f8bfc2b1166468a85b2f2144ed37de461f31d840  artifacts/1131-android.log
+3d30a095b8d12aa334f43f913014ed2d6f251cbc35a06ee34d1e8910852de5af  artifacts/1131-desktop-current-nginx.log
+ca1e372eda33ff21bc55d7ba2aed8743f8e890dd7d053c90723a9f3e7250c1d8  artifacts/1131-desktop-file-share-dialog.log
+0f3044fc1e4f1b54b97a90f777c2b4b0eee29ec0949d8c3392c8e6c98f9003a1  artifacts/1131-desktop-nginx-native.log
+3a122b859f53f845f897241c5b87047d87d989b60f72f8468c4ed39175945990  artifacts/1131-file-services.log
+0549e3d5d7984b8d0cf5ac7c1dfbecafb95d2dc9ab285cccbbeb537247fc2da6  artifacts/1131-final-android.log
+337b5ad7661c081d5336876c90b4ab1a335d6bbd7a883182b95ac4c9467e037d  artifacts/1131-helper-build.log
+a370e72aff1b62ca1ad78c1d6f667d9a271487b1972c0bd15263946c076392ce  artifacts/1131-http-build.log
+4b3c59fc737611aea49d4d44b5cd4d9022c7eb7713dc8c3ce15f443fd20fdfd2  artifacts/1131-http.log
+91b55015d3bb82198fa87de9dcaf4c1e0e142ca3935ed008b638f06c67df08de  artifacts/1131-inventory.log
+73a1ef99a715646e14b776ec44d1b37aa03353b6167471a730b9eba1e0df09ab  artifacts/1131-live-FileServices.log
+6256e573b919017298dfefe69419d3fdc4e8a78639fcc2eb6626052cf9245974  artifacts/1131-live-WebServers.log
+69ea0b0e2a0d1acdbff531b80e20ddaec0b6bf3a57bb7f07c270ef70eb74ed8a  artifacts/1131-login.log
+36bc2bd4d088804b8b902dc0aabd2a9a85a74bddbd40f8bcc7cb3506cc316c59  artifacts/1131-nginx-management.log
+05429f0f78c61ddca313943f2e76a36c777f39c8c1202019daa9736da632e8c6  artifacts/1131-nginx-native.log
+e4dd2a97fb771f511648eea4a7e81f3d96415411896bb26ccbd1f7973d2af558  artifacts/1131-pack-FileServices.log
+1e758a13c8a7297160056b3c3b33ad30d01c652dedc4354e7aa588e39b4f465a  artifacts/1131-pack-WebServers.log
+14fbe0e675b1b2d1083e08e7a5d2c8e1e2560f65eb36f1df59ce31f308e1c2b9  artifacts/1131-RelaxKonOS.Login.Tests-build.log
+db4e80415d01ca1caed35e3c9a57f5c5763b3121ef410b093aff9115e9f6ac5c  artifacts/1131-RelaxKonOS.Server.Tests-build.log
+c21adf62a881f60294b406c7eecc37f3919e8db4c319065ce90248d647d5c9f4  artifacts/1131-release-build.log
+d41af4728a53854ef4c2ca73f8584ee80e3c4dcb19a6f4b6d7ff972d63c5bda7  artifacts/1131-reload.log
+40800d06cf965471f2b29fc38ab5e989a8aa7fc21569186d10f0dc89258a49a4  artifacts/1131-retry-android.log
+2418a9466d2d793377dc02330158a81a00e5195b5ba00669be13bfbe61126f38  artifacts/1131-ServerModules-build.log
+ad710a627be135c8c9dbab920dd5380c615c0ec60159e6fb46d7384fc3f705ca  artifacts/1131-unit.log
+
+1131-android.log 2027-01-02T08:45:44.259913+08:00
+NginxViewModelTest > replacement task revokes old installation cancellation and new confirmation sends once FAILED
+NginxViewModelTest > confirmation blocks observation and close permits next foreground read FAILED
+NginxViewModelTest > successful installation sample cannot hide failed web observation FAILED
+2212 tests completed, 3 failed
+BUILD FAILED in 43s
+
+1131-desktop-current-nginx.log 2027-01-02T08:50:21.611566+08:00
+PASS observer collection GET and SMB reads, management denials, missing inventory and stale status.
+PASS SMB and Nginx unkeyed writes sent once after 401. Credential capture disabled.
+PASS: Refreshing the same Nginx updates status without querying integration candidates.
+PASS Nginx desktop HTTPS controller, review drift, original receipt, missing receipt and grant revocation.
+PASS Nginx desktop cancellation, selection changed in flight and session invalidation.
+
+1131-desktop-file-share-dialog.log 2027-01-02T08:50:25.170210+08:00
+PASS: An incomplete draft stays open and focuses the missing path.
+PASS: New permission receives focus and scrolls into view.
+PASS: Invalid SID returns focus to the offending permission.
+PASS: The prompt returns only confirmed input and clears the field.
+SMB share dialog checks passed.
+
+1131-desktop-nginx-native.log 2027-01-02T08:50:22.824442+08:00
+PASS desktop IPv4 and IPv6 joint site review, reordered differences and stale draft refused.
+PASS restricted loopback and private IPv4 port previews, address substitution and malformed listener rejection.
+Nginx read-only client states and late results passed.
+PASS restricted loopback and private IPv4 port previews, address substitution and malformed listener rejection.
+Nginx read-only client states and late results passed.
+
+1131-file-services.log 2027-01-02T08:48:44.535690+08:00
+PASS FILE SERVICES: An explicitly unsupported Samba platform remains unsupported
+PASS FILE SERVICES: A timed-out Samba installation returns an installation failure instead of a configuration error
+
+1131-final-android.log 2027-01-02T08:49:23.671515+08:00
+BUILD SUCCESSFUL in 32s
+
+1131-helper-build.log 2027-01-02T08:50:53.226434+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:03.46
+
+1131-http-build.log 2027-01-02T08:52:18.383505+08:00
+    16 个警告
+    0 个错误
+
+已用时间 00:00:08.25
+
+1131-http.log 2027-01-02T08:52:25.184172+08:00
+PASS Web Server collection GET 200 no-store, retired POST 405 with zero provider calls, revoked inventory 403.
+PASS NGINX RETIREMENT WORK: original eee67d50-2cf1-458a-8339-5cd2198f530d, two retirement attempts, durable terminal and cleanup
+Web-server operation cancellation drain checks passed.
+PASS disabled WebServer inspection retains encrypted pending work, redacts domain and blocks damaged ledger
+PASS protected publication ledger, pending inspection, wrong key, corruption, plaintext and stale writer rejection
+PASS publication owner, history, timeline, cleanup, resume, revocation and reconnect
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+1131-inventory.log 2027-01-02T08:51:42.854137+08:00
+PASS Windows SMB Helper refuses missing operation IDs and caller-selected paths.
+Windows SMB read-only observation complete=True rows=0 readable=0
+PASS Windows native SMB listing delivered once, same-login swap after second Helper read forbidden.
+PASS Windows native parent and private SQLite reservation: complete=True, changed operation and path refused, exact release restored previous coverage.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS native Windows inventory preserved while private ledger rejected missing proof and accepted bound operation.
+PASS Windows native inventory with corrupt private receipt: Partial, ownership Failed, rows=0.
+PASS Windows SMB invalid names rejected at reservation, observation, change, release, completion and purge preflight.
+
+1131-live-FileServices.log 2027-01-02T08:51:16.644518+08:00
+relaxkonos.file-services: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+The installed File Services package completed both SMB Helper reads.
+
+1131-live-WebServers.log 2027-01-02T08:51:36.355133+08:00
+Installed relaxkonos.webservers invalidated on logout.
+relaxkonos.webservers: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1131-login.log 2027-01-02T08:48:47.388104+08:00
+PASS: SMB elevation shares the username and persists no password.
+
+1131-nginx-management.log 2027-01-02T08:48:39.889916+08:00
+PASS NGINX RETIREMENT WORK: original 97c455ac-51b6-47e7-9a3d-5816662ad100, two retirement attempts, durable terminal and cleanup
+Web-server operation cancellation drain checks passed.
+PASS disabled WebServer inspection retains encrypted pending work, redacts domain and blocks damaged ledger
+PASS protected publication ledger, pending inspection, wrong key, corruption, plaintext and stale writer rejection
+PASS publication owner, history, timeline, cleanup, resume, revocation and reconnect
+PASS nginx management routes, cancellation drain, receipt ownership and live authorization
+
+1131-nginx-native.log 2027-01-02T08:48:42.800441+08:00
+PASS 38 native site checkpoints, invalid stage, refresh and probe evidence refused for each.
+PASS native Nginx inventory GET and retired discovery POST rejection.
+PASS Windows Nginx cross-family listener conflict denied for both grants.
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+1131-pack-FileServices.log 2027-01-02T08:51:06.459808+08:00
+Built D:\RelaxKon\RelaxKonOS\artifacts\1131\relaxkonos.file-services.roapp
+
+1131-pack-WebServers.log 2027-01-02T08:51:28.496384+08:00
+Built D:\RelaxKon\RelaxKonOS\artifacts\1131\relaxkonos.webservers.roapp
+
+1131-RelaxKonOS.Login.Tests-build.log 2027-01-02T08:48:32.628037+08:00
+    0 个警告
+    0 个错误
+
+已用时间 00:00:04.45
+
+1131-RelaxKonOS.Server.Tests-build.log 2027-01-02T08:48:20.416033+08:00
+    25 个警告
+    0 个错误
+
+已用时间 00:00:10.87
+
+1131-release-build.log 2027-01-02T08:50:16.012026+08:00
+    137 个警告
+    0 个错误
+
+已用时间 00:00:10.37
+
+1131-reload.log 2027-01-02T08:53:18.167589+08:00
+PASS managed Nginx reload ID accepted only for reload and proof lookup.
+PASS managed Nginx worker count default, explicit upper limit and ambiguous configurations.
+PASS pinned 1 worker(s) with matching independent and Job identity, wrong count refused.
+Operation 0e842886ea4a41eeafea864c1c4fac57: Restored, validation=True, reload=True, probe=False.
+Operation a42b5b370eee499c8520503ca6a52418: Verified, validation=True, reload=True, probe=True.
+Operation 1972d981c0734d5f90e7f64e3ebdf6d4: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx no turnover after successful dispatch and changed service after real reload both unconfirmed.
+PASS managed Nginx 1 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS pinned 2 worker(s) with matching independent and Job identity, wrong count refused.
+Operation 0dbbdbe7838a40b2b7ae95da97009bb9: Restored, validation=True, reload=True, probe=False.
+Operation 2250db00c3f6486ab47ebe615a880d11: Verified, validation=True, reload=True, probe=True.
+Operation f19867da4828402c93cd8cab285b50e2: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx 2 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS pinned 4 worker(s) with matching independent and Job identity, wrong count refused.
+Operation b91ce4adb4004314aad1aa8a87d2c7bb: Restored, validation=True, reload=True, probe=False.
+Operation f6af8804a8f94121874a1734972fe932: Verified, validation=True, reload=True, probe=True.
+Operation cf77eb503fa247bda52f273d720d977c: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx 4 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS pinned 30 worker(s) with matching independent and Job identity, wrong count refused.
+Operation bba3e3fab7f74e518be4f0d23fd62f87: Restored, validation=True, reload=True, probe=False.
+Operation 7773bd158fde4ae295aec541efce710d: Verified, validation=True, reload=True, probe=True.
+Operation d145e83d9c9b4bd2a1d326a87726c393: Verified, validation=True, reload=True, probe=True.
+PASS HTTPS control site responded with the pinned leaf through every reload.
+PASS managed Nginx 30 worker(s) replaced under original master with HTTP and TLS control intact.
+PASS isolated Windows nginx process tree drained.
+PASS pinned 31 worker(s) with matching independent and Job identity, wrong count refused.
+PASS 31 workers retained, no reload signal, original HTTP and HTTPS verified.
+PASS isolated Windows nginx process tree drained.
+PASS pinned 32 worker(s) with matching independent and Job identity, wrong count refused.
+PASS 32 workers retained, no reload signal, original HTTP and HTTPS verified.
+PASS isolated Windows nginx process tree drained.
+
+1131-retry-android.log 2027-01-02T08:46:51.007023+08:00
+BUILD SUCCESSFUL in 29s
+
+1131-ServerModules-build.log 2027-01-02T08:48:27.925946+08:00
+    15 个警告
+    0 个错误
+
+已用时间 00:00:07.21
+
+1131-unit.log 2027-01-02T08:53:54.036181+08:00
+273 suites, 2213 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.NativeNginxHttpTest 9 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.NginxRetentionTest 2 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.WebPublishingWireTest 3 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.WebServerManagementHttpTest 4 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.WebServerManagementWireTest 4 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.WebServerSiteHttpTest 5 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.WebServerSiteWireTest 3 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.data.WebServerRepositoryTest 15 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.manage.websites.NginxViewModelTest 7 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.manage.websites.WebsitesViewModelTest 17 tests, 0 skipped, 0 errors, 0 failures

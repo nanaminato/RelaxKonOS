@@ -6,6 +6,14 @@
 
 ## 生产接入状态
 
+[Web Server 与 SMB 1131](RelaxKonOS.StatelessApplications.Acceptance.md#native-collection-1131) 管理发现统一使用集合 GET，删除重复 POST。桌面工作区校验覆盖 SMB 操作回执和 Nginx 保留目录。Windows 隔离进程重载与一次性 Helper 读回通过，现场共享为空。
+
+[应用部署 1130](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-transport-1130) 桌面部署客户端接入工作区身份和令牌刷新。归档按块检查控制权与应用授权，未带键的写请求不自动重发。Windows 隔离宿主的正式包完成镜像与 ZIP 两条 Docker 发布路径。
+
+[桌面工作区与恢复重发 1129](RelaxKonOS.StatelessApplications.Acceptance.md#workspace-recovery-1129) Guardian 和代理客户端已接入工作区请求校验。两者和浏览器对未带幂等键的写请求禁止认证刷新重发。三个 Release 包的隔离目录安装与卸载通过。
+
+[定义恢复客户端 1127](RelaxKonOS.StatelessApplications.Acceptance.md#definition-clients-1127) Guardian 和代理订阅在保存及导入确认前检查文件所属业务域与封装。移动端刷新授权后不会重发已提交的恢复。Windows 临时宿主与模拟器交接通过。
+
 [跨端密文交接 1126](RelaxKonOS.StatelessApplications.Acceptance.md#descriptor-picker-1126) 部署描述符已在桌面与移动端校验完整封装。模拟器通过部署、Guardian 和订阅真实密文交接。安装版及实体设备真实登录仍待复核。
 
 [定义包恢复 1125](RelaxKonOS.StatelessApplications.Acceptance.md#definition-watermark-1125) 书签、订阅、Guardian 和部署描述符的在线恢复统一只接受零撤销水位。一般保险库的单调水位规则保持不变。平台内数据清理不销毁用户独立持有的导出文件。

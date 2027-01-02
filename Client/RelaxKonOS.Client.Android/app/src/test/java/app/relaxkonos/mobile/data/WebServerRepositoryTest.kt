@@ -37,6 +37,17 @@ class WebServerRepositoryTest {
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
+    @Test fun `observer reads the list but cannot trigger a configuration test`() = runTest {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(capabilities = setOf(ServerCapabilities.WEB_SERVER))
+            .copy(controller = false)) }
+        gateway.onWebServers = { ApiResult.Success(listOf(server)) }
+        session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
+        val observer = session.state.value as SessionState.Active
+        val publishing = WebPublishingRepository(gateway, session, ElevationRepository(gateway, session,
+            CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), UsageMemoryStore(InMemoryUsageMemoryStorage())))
+        assertEquals(server, (repository.list(observer) as ApiResult.Success).value.single())
+        assertEquals(ApiResult.Problem(403, "webserver.forbidden", null), publishing.configTest(observer, server.id))
+    }
     @Test fun `retention is controller scoped and revokes late replies without revealing them`() = runTest {
         suspend fun connect(controller: Boolean, platform: String = "windows"): SessionState.Active {
             val login = loginSession(capabilities = setOf(ServerCapabilities.WEB_SERVER)).let {
@@ -143,7 +154,7 @@ class WebServerRepositoryTest {
         val pending = WebServerRequestJournal(storage).pending(owner).single()
         assertTrue(pending.attempted)
         gateway.onWebStatus = { error("Original request may have changed the state") }
-        gateway.onWebDiscover = { facts = true; ApiResult.Success(listOf(server)) }
+        gateway.onWebServers = { facts = true; ApiResult.Success(listOf(server)) }
         gateway.onWebLifecycle = { _, _, key -> assertTrue(facts); keys += key; ApiResult.Success(operation) }
         assertTrue(repository.resume(owner, pending, ElevationAnswerProvider.Declines) is ApiResult.Success)
         assertEquals(listOf(pending.key, pending.key), keys)
@@ -160,7 +171,7 @@ class WebServerRepositoryTest {
     @Test fun `owner change cancels before another network call`() = runTest {
         val owner = signIn()
         signIn()
-        assertTrue(runCatching { repository.discover(owner) }.exceptionOrNull() is CancellationException)
+        assertTrue(runCatching { repository.list(owner) }.exceptionOrNull() is CancellationException)
     }
     @Test fun `definitive initial preflight refusal releases pending intent`() = runTest {
         val owner = signIn()
@@ -176,7 +187,7 @@ class WebServerRepositoryTest {
         gateway.onWebLifecycle = { _, _, _ -> ApiResult.Transport(null) }
         repository.lifecycle(owner, server, WebServerAction.Reload, ElevationAnswerProvider.Declines)
         val pending = journal.pending(owner).single()
-        gateway.onWebDiscover = { ApiResult.Success(listOf(server)) }
+        gateway.onWebServers = { ApiResult.Success(listOf(server)) }
         gateway.onWebLifecycle = { _, _, _ -> ApiResult.Problem(404, "", null) }
         repository.resume(owner, pending, ElevationAnswerProvider.Declines)
         assertEquals(pending, journal.pending(owner).single())

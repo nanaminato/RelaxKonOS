@@ -47,6 +47,7 @@ class NginxViewModelTest {
             CertificateRepository(gateway, session, index, CertificateRequestJournal(Storage()), elevation),
             installations, index, ElevationAnswerProvider.Declines, UploadDocumentOpener { null })
         store.put("nginx", model)
+        gateway.onWebServers = { ApiResult.Success(emptyList()) }
         gateway.onHostOperatingSystem = { ApiResult.Success(HostOperatingSystemKind.Linux) }
         gateway.onActiveInstallation = { ApiResult.Success(install) }
         gateway.onInstallation = { reads++; ApiResult.Success(install) }

@@ -31,9 +31,6 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
     public Task<CurrentNginxDto> GetCurrentNginxAsync(CancellationToken token) =>
         RunAsync(() => Client.GetCurrentNginxAsync(token), manage: false, token);
 
-    public Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken token) =>
-        RunAsync(() => Client.DiscoverAsync(token), manage: false, token);
-
     public Task<IReadOnlyList<WebServerDto>> ListAsync(CancellationToken token) =>
         RunAsync(() => Client.ListAsync(token), manage: false, token);
 

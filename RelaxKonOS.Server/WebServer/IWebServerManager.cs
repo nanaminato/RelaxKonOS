@@ -7,7 +7,6 @@ public sealed record WebServerAdmission(string Owner, Func<Task<bool>> CurrentAs
 
 public interface IWebServerManager
 {
-    Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<WebServerDto>> ListAsync(CancellationToken cancellationToken);
     Task<IReadOnlyList<WebServerIntegrationCandidateDto>> ListIntegrationCandidatesAsync(CancellationToken cancellationToken);
     Task<WebServerStatusDto?> GetStatusAsync(string instanceId, CancellationToken cancellationToken);

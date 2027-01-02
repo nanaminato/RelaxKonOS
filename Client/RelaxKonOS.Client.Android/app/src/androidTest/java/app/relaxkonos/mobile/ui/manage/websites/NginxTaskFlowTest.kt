@@ -125,7 +125,7 @@ class NginxTaskFlowTest {
                 deleted += "${site.serverId}/${site.id}/${site.updatedAt}"
                 return ApiResult.Success(null)
             }
-            override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> =
+            override suspend fun webServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> =
                 ApiResult.Success(if (section == "sites") listOf(WebServer("east", "nginx", "managed", null, true, true,
                     "test", "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)) else emptyList())
             override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> = ApiResult.Success(emptyList())

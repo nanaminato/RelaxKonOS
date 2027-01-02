@@ -50,7 +50,7 @@ class NativeNginxHandoffTest {
         if (args.getString("nginxPublication") == "true") {
             check(lines.size == 2)
             runBlocking {
-                val servers = container.webServers.discover(owner)
+                val servers = container.webServers.list(owner)
                 check(servers is ApiResult.Success) { "Managed discovery failed" }
                 val instance = servers.value.single().id
                 val sites = container.webSites

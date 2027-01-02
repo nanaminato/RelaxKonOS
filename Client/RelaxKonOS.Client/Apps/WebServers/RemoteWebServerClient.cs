@@ -16,9 +16,7 @@ public interface IHostWebServers : IServerWebServers
 }
 
 /// <summary>
-/// HTTP implementation of <see cref="IServerWebServers"/>. Mutating endpoints require an
-/// Idempotency-Key header (server-enforced); each call generates a fresh key so retries never
-/// duplicate an operation. 202 Accepted responses carry the operation dto in the body.
+/// Reads bind to the original workspace. Only server-keyed operations permit a refresh retry.
 /// </summary>
 public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session) : IHostWebServers
 {
@@ -42,9 +40,6 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
     public Task<CurrentNginxDto> SelectCurrentNginxAsync(CurrentNginxDto request, CancellationToken cancellationToken = default)
         => SendAsync<CurrentNginxDto>(HttpMethod.Put, WebServerApiRoutes.CurrentNginx, request, null, cancellationToken);
 
-    public Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken cancellationToken = default)
-        => SendAsync<IReadOnlyList<WebServerDto>>(HttpMethod.Post, WebServerApiRoutes.Discover, null, null, cancellationToken);
-
     public Task<IReadOnlyList<WebServerDto>> ListAsync(CancellationToken cancellationToken = default)
         => SendAsync<IReadOnlyList<WebServerDto>>(HttpMethod.Get, WebServerApiRoutes.WebServers, null, null, cancellationToken);
 
@@ -52,62 +47,64 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
         => SendAsync<IReadOnlyList<WebServerIntegrationCandidateDto>>(HttpMethod.Get, WebServerApiRoutes.IntegrationCandidates, null, null, cancellationToken);
 
     public Task<WebServerStatusDto?> GetStatusAsync(string id, CancellationToken cancellationToken = default)
-        => SendAsync<WebServerStatusDto?>(HttpMethod.Get, WebServerApiRoutes.Status.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken);
+        => SendAsync<WebServerStatusDto?>(HttpMethod.Get, WebServerApiRoutes.Status.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken, allowMissing: true);
 
     public Task<WebServerConfigTestResultDto?> TestConfigurationAsync(string id, CancellationToken cancellationToken = default)
-        => SendAsync<WebServerConfigTestResultDto?>(HttpMethod.Post, WebServerApiRoutes.TestConfiguration.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken);
+        => SendAsync<WebServerConfigTestResultDto?>(HttpMethod.Post, WebServerApiRoutes.TestConfiguration.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken, allowMissing: true);
 
     public Task<WebServerInstallCatalogDto?> GetManagedInstallCatalogAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<WebServerInstallCatalogDto?>(HttpMethod.Get, WebServerApiRoutes.ManagedInstallCatalog, null, null, cancellationToken);
+        SendAsync<WebServerInstallCatalogDto?>(HttpMethod.Get, WebServerApiRoutes.ManagedInstallCatalog, null, null, cancellationToken, allowMissing: true);
     public Task<WebServerInstallDownloadDto?> GetManagedInstallDownloadAsync(string version, CancellationToken cancellationToken = default) =>
-        SendAsync<WebServerInstallDownloadDto?>(HttpMethod.Get, WebServerApiRoutes.ManagedInstallDownload + "?version=" + Uri.EscapeDataString(version), null, null, cancellationToken);
+        SendAsync<WebServerInstallDownloadDto?>(HttpMethod.Get, WebServerApiRoutes.ManagedInstallDownload + "?version=" + Uri.EscapeDataString(version), null, null, cancellationToken, allowMissing: true);
     public Task<WebServerOperationDto?> IntegrateCandidateAsync(string candidateId, IntegrateWebServerRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.IntegrateCandidate.Replace("{candidateId}", WebUtility.UrlEncode(candidateId)), request, NewKey(), cancellationToken);
+        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.IntegrateCandidate.Replace("{candidateId}", WebUtility.UrlEncode(candidateId)), request, NewKey(), cancellationToken, allowMissing: true);
 
     public Task<WebServerOperationDto?> ApplyLifecycleAsync(string id, WebServerLifecycleAction action, CancellationToken cancellationToken = default)
-        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.Lifecycle.Replace("{id}", WebUtility.UrlEncode(id)).Replace("{action}", action.ToString().ToLowerInvariant()), null, NewKey(), cancellationToken);
+        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.Lifecycle.Replace("{id}", WebUtility.UrlEncode(id)).Replace("{action}", action.ToString().ToLowerInvariant()), null, NewKey(), cancellationToken, allowMissing: true);
 
     public Task<WebServerOperationDto?> ReloadAsync(string id, CancellationToken cancellationToken = default)
-        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.Reload.Replace("{id}", WebUtility.UrlEncode(id)), null, NewKey(), cancellationToken);
+        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.Reload.Replace("{id}", WebUtility.UrlEncode(id)), null, NewKey(), cancellationToken, allowMissing: true);
 
     public Task<WebServerOperationDto?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
-        => SendAsync<WebServerOperationDto?>(HttpMethod.Get, WebServerApiRoutes.Operations.Replace("{operationId}", operationId.ToString("N")), null, null, cancellationToken);
+        => SendAsync<WebServerOperationDto?>(HttpMethod.Get, WebServerApiRoutes.Operations.Replace("{operationId}", operationId.ToString("N")), null, null, cancellationToken, allowMissing: true);
 
     public Task<WebServerOperationDto?> CancelOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
-        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.CancelOperation.Replace("{operationId}", operationId.ToString("N")), null, NewKey(), cancellationToken);
+        => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.CancelOperation.Replace("{operationId}", operationId.ToString("N")), null, null, cancellationToken, allowMissing: true);
 
     public Task<NginxPublicationRecords?> ListPublicationsAsync(string id, CancellationToken cancellationToken = default) =>
-        SendAsync<NginxPublicationRecords?>(HttpMethod.Get, WebServerApiRoutes.Publications.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken);
+        SendAsync<NginxPublicationRecords?>(HttpMethod.Get, WebServerApiRoutes.Publications.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken, allowMissing: true);
     public Task<NginxPublicationReview?> PreviewPublicationAsync(string id, NginxPublicationIntent request, CancellationToken cancellationToken = default) =>
-        SendAsync<NginxPublicationReview?>(HttpMethod.Post, WebServerApiRoutes.PublicationReview.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken);
+        SendAsync<NginxPublicationReview?>(HttpMethod.Post, WebServerApiRoutes.PublicationReview.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken, allowMissing: true);
     private static string PublicationReceiptRoute(string id, Guid operationId) =>
         WebServerApiRoutes.PublicationReceipt.Replace("{id}", WebUtility.UrlEncode(id)).Replace("{operationId}", operationId.ToString("D"));
 
     public Task<NginxPublicationReceipt?> GetPublicationReceiptAsync(string id, Guid operationId, CancellationToken cancellationToken = default) =>
-        SendAsync<NginxPublicationReceipt?>(HttpMethod.Get, PublicationReceiptRoute(id, operationId), null, null, cancellationToken);
+        SendAsync<NginxPublicationReceipt?>(HttpMethod.Get, PublicationReceiptRoute(id, operationId), null, null, cancellationToken, allowMissing: true);
 
     public Task<NginxPublicationReceipt?> AcknowledgePublicationAsync(string id, Guid operationId, AcknowledgeNginxPublication request, CancellationToken cancellationToken = default) =>
-        SendAsync<NginxPublicationReceipt?>(HttpMethod.Post, PublicationReceiptRoute(id, operationId) + "/acknowledge", request, null, cancellationToken);
+        SendAsync<NginxPublicationReceipt?>(HttpMethod.Post, PublicationReceiptRoute(id, operationId) + "/acknowledge", request, null, cancellationToken, allowMissing: true);
 
     public Task<NginxPublicationResult?> CommitPublicationAsync(string id, NginxPublicationCommit request, CancellationToken cancellationToken = default) =>
-        SendAsync<NginxPublicationResult?>(HttpMethod.Post, WebServerApiRoutes.PublicationCommit.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken);
+        SendAsync<NginxPublicationResult?>(HttpMethod.Post, WebServerApiRoutes.PublicationCommit.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken, allowMissing: true);
 
     private static string NewKey() => Guid.NewGuid().ToString("N");
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey, CancellationToken cancellationToken, bool retention = false)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body, string? idempotencyKey,
+        CancellationToken cancellationToken, bool retention = false, bool allowMissing = false) =>
+        WorkspaceRequest.SendAsync<T>(http, session, method, route, (request, _) =>
         {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
-        };
-        if (retention && request.RequestUri?.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidOperationException("Nginx retention requires HTTPS.");
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        if (idempotencyKey is not null)
-            request.Headers.TryAddWithoutValidation("Idempotency-Key", idempotencyKey);
-        using var response = await http.SendAsync(request, cancellationToken);
+            if (retention && request.RequestUri?.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidOperationException("Nginx retention requires HTTPS.");
+            var tokens = session.Tokens ?? throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+            if (idempotencyKey != null) request.Headers.Add("Idempotency-Key", idempotencyKey);
+            else if (method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
+        }, (response, token) => ReadAsync<T>(response, retention, allowMissing, token), cancellationToken,
+            "common.workspace_session_changed", "common.workspace_control_required", requireControl: retention);
+
+    private static async Task<T> ReadAsync<T>(HttpResponseMessage response, bool retention, bool allowMissing, CancellationToken cancellationToken)
+    {
         if (retention)
         {
             if (typeof(T) == typeof(bool) && response.StatusCode == HttpStatusCode.NoContent)
@@ -117,7 +114,7 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
             if (response.StatusCode != HttpStatusCode.OK || typeof(T) == typeof(bool))
                 throw new WebServerApiException(FallbackProblemCode(response.StatusCode), response.StatusCode);
         }
-        if (response.StatusCode == HttpStatusCode.NotFound && default(T) is null)
+        if (response.StatusCode == HttpStatusCode.NotFound && allowMissing)
             return default!;
         if (!response.IsSuccessStatusCode)
         {

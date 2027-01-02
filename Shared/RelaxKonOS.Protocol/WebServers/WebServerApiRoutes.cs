@@ -24,8 +24,6 @@ public static class WebServerApiRoutes
     public const string CurrentNginx = $"{WebServers}/current-nginx";
     public const string CurrentNginxPattern = "/current-nginx";
     public const string CollectionPattern = "";
-    public const string Discover = $"{WebServers}/discover";
-    public const string DiscoverPattern = "/discover";
     public const string ManagedInstallCatalog = $"{WebServers}/managed/catalog";
     public const string ManagedInstallCatalogPattern = "/managed/catalog";
     public const string ManagedInstallDownload = $"{WebServers}/managed/download";

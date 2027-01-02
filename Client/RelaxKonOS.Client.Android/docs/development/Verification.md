@@ -708,7 +708,7 @@ foreach ($mode in 'system','user') {
 }
 ~~~
 
-`-Emulator` 核对设备类型和宿主回环地址。临时 Server 只监听本机，部署交接期间只接受带本轮授权的特定导出和恢复请求各一次。使用系统选择器交接真实密文。部署测试会创建并清理独立容器和卷。此验收使用测试身份，不覆盖实体设备、正式安装或真实登录。参见[第 1126 轮证据](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#descriptor-picker-1126)。
+`-Emulator` 核对设备类型、宿主回环地址和模拟器路由。最多等待 15 次路由检查，缺少路由时在创建测试服务前停止。导出失败时只报告 HTTP 状态或脱敏失败分类。临时 Server 只监听本机，部署交接期间只接受带本轮授权的特定导出和恢复请求各一次。使用系统选择器交接真实密文。部署测试会创建并清理独立容器和卷。此验收使用测试身份，不覆盖实体设备、正式安装或真实登录。参见[第 1126 轮证据](../../../../docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md#descriptor-picker-1126)。
 
 ### 订阅、Guardian 与部署定义的密文跨端恢复
 

@@ -1545,7 +1545,6 @@ sealed class NoWebServerManager : RelaxKonOS.Server.WebServer.IWebServerManager
 {
     private static NotSupportedException Missing() => new("The module checks never reach a real web server.");
 
-    public Task<IReadOnlyList<RelaxKonOS.Protocol.WebServers.WebServerDto>> DiscoverAsync(CancellationToken ct) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Protocol.WebServers.WebServerDto>> ListAsync(CancellationToken ct) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Protocol.WebServers.WebServerIntegrationCandidateDto>> ListIntegrationCandidatesAsync(CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Protocol.WebServers.WebServerStatusDto?> GetStatusAsync(string instanceId, CancellationToken ct) => throw Missing();

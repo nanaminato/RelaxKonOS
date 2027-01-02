@@ -15,7 +15,6 @@ interface RelaxKonWebPublishingGateway {
     suspend fun nativeFieldReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxFieldReceipt>
     suspend fun nativeNginx(serverUrl: String, accessToken: String): ApiResult<NginxObservation<NginxInstance>>
     suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String): ApiResult<NginxObservation<NginxSite>>
-    suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>>
     suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>>
     suspend fun webServerInstallCatalog(serverUrl: String, accessToken: String): ApiResult<WebServerInstallCatalog>
     suspend fun webServerInstallDownload(serverUrl: String, accessToken: String, version: String): ApiResult<WebServerInstallDownload>
@@ -160,8 +159,6 @@ internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
         webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.nativeNginx(), NativeNginxWire::instances)
     override suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String) =
         webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.nativeNginxSites(ref), NativeNginxWire::sites)
-    override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> =
-        webPublishingCall("POST", serverUrl, WebPublishingRoutes.discover(), accessToken, JsonBody(), WebPublishingWire::servers)
     override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> =
         webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.candidates(), WebPublishingWire::candidates)
     override suspend fun webServerInstallCatalog(serverUrl: String, accessToken: String): ApiResult<WebServerInstallCatalog> =

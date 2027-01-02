@@ -27,7 +27,7 @@ Nginx 的安装、版本选择与文件选择由[组件中心](ComponentCenter.m
 
 ## 发现、接管与实例动作
 
-发现调用当前 `/webservers/discover`，分别读取受管实例和未接管候选。候选显示版本、可执行文件及配置路径；接管前说明备份、受管 include、配置校验和可能的 reload 影响。请求使用 `confirmed=true`、稳定幂等键及候选目标的 `nginxConfigurationWrite` 授权。
+Nginx 页面和部署服务选择器通过 `GET /api/v1.0/webservers` 读取当前实例，未接管候选单独读取。观察端可刷新列表和状态。Nginx 和网站页面仅在持有控制权时执行配置测试，登录刷新不会重发已派发的测试。候选显示版本、可执行文件及配置路径；接管前说明备份、受管 include、配置校验和可能的 reload 影响。请求使用 `confirmed=true`、稳定幂等键及候选目标的 `nginxConfigurationWrite` 授权。
 
 实例详情显示管理模式、宿主路径、运行状态和配置检查结果；状态查询失败显示未知，不显示已停止。动作按当前实例的 `canStart/canStop/canRestart/canReload` 展示，不给外部接管实例伪造完整启停能力。启停/重启/重载使用 `nginxLifecycle`；ACME HTTP-01 使用配置写授权，明确说明不自动开放防火墙或证明公网可达。
 

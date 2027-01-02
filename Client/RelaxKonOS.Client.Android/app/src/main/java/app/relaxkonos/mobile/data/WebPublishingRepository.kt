@@ -23,7 +23,19 @@ class WebPublishingRepository(
 
     suspend fun servers(owner: SessionState.Active) = read(owner) { url, token -> gateway.webServers(url, token) }
     suspend fun status(owner: SessionState.Active, id: String) = read(owner) { url, token -> gateway.webServerStatus(url, token, id) }
-    suspend fun configTest(owner: SessionState.Active, id: String) = read(owner) { url, token -> gateway.webServerConfigTest(url, token, id) }
+    suspend fun configTest(owner: SessionState.Active, id: String): ApiResult<app.relaxkonos.mobile.core.net.WebServerConfigTest> {
+        var sent = false
+        return read(owner) { url, token ->
+            when {
+                !owner.controller -> ApiResult.Problem(403, "webserver.forbidden", null)
+                sent -> ApiResult.Transport(null)
+                else -> {
+                    sent = true
+                    gateway.webServerConfigTest(url, token, id)
+                }
+            }
+        }
+    }
     suspend fun sites(owner: SessionState.Active, id: String) = read(owner) { url, token ->
         when (val result = gateway.webServerPublications(url, token, id)) {
             is ApiResult.Success -> ApiResult.Success(result.value.records)

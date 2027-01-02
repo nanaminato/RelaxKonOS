@@ -47,7 +47,7 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
         require(ServerCapabilities.WEB_SERVER in owner.capabilities)
         gateway.nativeNginxSites(url, token, ref)
     }
-    suspend fun discover(owner: SessionState.Active) = read(owner) { url, token -> gateway.discoverWebServers(url, token) }
+    suspend fun list(owner: SessionState.Active) = read(owner) { url, token -> gateway.webServers(url, token) }
     suspend fun candidates(owner: SessionState.Active) = read(owner) { url, token -> gateway.webServerCandidates(url, token) }
     suspend fun catalog(owner: SessionState.Active) = read(owner) { url, token -> gateway.webServerInstallCatalog(url, token) }
     suspend fun download(owner: SessionState.Active, version: String) = read(owner) { url, token -> gateway.webServerInstallDownload(url, token, version) }
@@ -67,7 +67,7 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
         require(pending in journal.pending(owner))
         if (pending.operationId == null) {
             // Refresh host facts first; discovery alone is not proof that the original operation succeeded.
-            val facts = discover(owner)
+            val facts = list(owner)
             if (facts !is ApiResult.Success) return when (facts) {
                 is ApiResult.Problem -> facts
                 is ApiResult.Transport -> facts

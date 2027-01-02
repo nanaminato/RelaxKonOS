@@ -129,7 +129,6 @@ object WebPublishingRoutes {
     fun status(id: String): String = "${server(id)}/status"
     fun testConfiguration(id: String): String = "${server(id)}/config/test"
     fun publications(id: String): String = "${server(id)}/publication-records"
-    fun discover(): String = "$WEBSERVERS/discover"
     fun candidates(): String = "$WEBSERVERS/integration-candidates"
     fun integrate(id: String): String = "${candidates()}/${segment(id)}/integrate"
     fun catalog(): String = "$WEBSERVERS/managed/catalog"

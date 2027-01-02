@@ -100,7 +100,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
     private suspend fun load(active: SessionState.Active) {
         NginxDiagnostics.event("load.begin epoch=$sessionEpoch web=${state.operation?.state} install=${state.installation?.state}")
         state = state.copy(loading = true, operationVerified = false, installationVerified = false)
-        val servers = webServers.discover(active); verify(active)
+        val servers = webServers.list(active); verify(active)
         val candidates = webServers.candidates(active); verify(active)
         val system = gateway.hostOperatingSystem(active.effectiveBaseUrl); verify(active)
         val catalog = if ((system as? ApiResult.Success)?.value in windowsSystems) webServers.catalog(active) else null
@@ -110,7 +110,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
         if (servers is ApiResult.Success) servers.value.forEach { server ->
             (webPublishing.status(active, server.id) as? ApiResult.Success)?.value?.let { statuses[server.id] = it }
             if (server.canRead) sites[server.id] = webSites.sites(active, server.id)
-            if (server.canTestConfiguration) (webPublishing.configTest(active, server.id) as? ApiResult.Success)?.value?.let { tests[server.id] = it }
+            if (active.controller && server.canTestConfiguration) (webPublishing.configTest(active, server.id) as? ApiResult.Success)?.value?.let { tests[server.id] = it }
         }
         val certificates = if (ServerCapabilities.CERTIFICATES in active.capabilities) webPublishing.certificates(active) else null
         var installation = if (active.privilegedOperations) installations.active(active, InstallationService.Nginx, state.installation) else null

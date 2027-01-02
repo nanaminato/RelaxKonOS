@@ -26,6 +26,16 @@ if ($Emulator -and ($remoteDeployment -or $Device -notmatch '^emulator-[0-9]+$' 
     $ServerAddress.ToString() -ne '10.0.2.2' -or (Invoke-DeviceAdb @('shell','getprop','ro.kernel.qemu')) -ne '1')) {
     throw 'Emulator review requires a local fixture, a running Android emulator and 10.0.2.2.'
 }
+if ($Emulator) {
+    # AVD boot completion does not guarantee the virtual network is ready.
+    $ready = $false
+    foreach ($attempt in 1..15) {
+        $routeInfo = & $AdbPath -s $Device shell ip route get 10.0.2.2 2>&1
+        if (!$LASTEXITCODE -and $routeInfo -match '^10\.0\.2\.2 .*dev ') { $ready = $true; break }
+        Start-Sleep -Seconds 1
+    }
+    if (!$ready) { throw 'Emulator cannot route to the test host. Check the virtual network before starting recovery.' }
+}
 if ($remoteDeployment) { $startup = [Console]::ReadLine() }
 if ((Invoke-DeviceAdb @('shell','am','get-current-user')) -ne '0') {
     throw 'Select the test device owner profile.'

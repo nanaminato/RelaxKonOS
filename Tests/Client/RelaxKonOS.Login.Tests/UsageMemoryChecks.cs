@@ -120,6 +120,12 @@ public class UsageProxy : DispatchProxy
 }
 public class UsageAuth : DispatchProxy
 {
+    private readonly SessionDto _login;
+    public UsageAuth()
+    {
+        var now = DateTimeOffset.UtcNow;
+        _login = new(Guid.NewGuid(), Workspace.Id, Guid.NewGuid(), now, now, SessionStatus.Active, User.Id, "test", now);
+    }
     public string Service = "server-one";
     public string Url = "http://127.0.0.1:6000";
     public UserDto User = new(Guid.NewGuid(), "alice", HostPlatformKind.Windows, "alice", DateTimeOffset.UtcNow, null);
@@ -131,7 +137,9 @@ public class UsageAuth : DispatchProxy
         "get_EffectiveBaseUrl" => Url,
         "get_CurrentUser" => User,
         "get_CurrentWorkspace" => Workspace,
-        "get_CurrentSession" => null,
+        "get_CurrentSession" => _login,
+        "get_CurrentDevice" => new DeviceDto(_login.DeviceId, "test", "windows", "1", null),
+        "get_AssignedRole" => DeviceRole.Controller,
         "get_Tokens" => new AuthTokens("test-token", "test-refresh", DateTimeOffset.UtcNow.AddHours(1), DateTimeOffset.UtcNow.AddDays(1)),
         _ => throw new NotSupportedException(method.Name),
     };

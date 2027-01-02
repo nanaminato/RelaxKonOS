@@ -15,7 +15,7 @@ internal sealed class WebServerManager(IEnumerable<IWebServerProvider> providers
         .OrderBy(provider => provider.ProviderId, StringComparer.Ordinal)
         .ToArray();
 
-    public async Task<IReadOnlyList<WebServerDto>> DiscoverAsync(CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<WebServerDto>> ListAsync(CancellationToken cancellationToken)
     {
         var discovered = new List<WebServerDto>();
         foreach (var provider in _providers)
@@ -25,9 +25,6 @@ internal sealed class WebServerManager(IEnumerable<IWebServerProvider> providers
         }
         return discovered;
     }
-
-    public Task<IReadOnlyList<WebServerDto>> ListAsync(CancellationToken cancellationToken)
-        => DiscoverAsync(cancellationToken);
 
     public async Task<IReadOnlyList<WebServerIntegrationCandidateDto>> ListIntegrationCandidatesAsync(CancellationToken cancellationToken)
     {

@@ -1677,13 +1677,20 @@ internal static class OfficialRoappChecks
             var windows = new WindowManager();
             var apps = new ApplicationManager(windows, services);
             var permissions = new RoappCatalogChecks.Permissions();
-            var auth = isDocker || isApplicationDeployments || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
-                : isGuardian ? DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>()
+            var auth = isApplicationDeployments || isFileServices ? WorkspaceRecoveryChecks.Login()
+                : isDocker || isWebServers || isTunnels || isGit || isCertificates ? DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>()
+                : isGuardian ? WorkspaceRecoveryChecks.Login()
                 : isDatabase ? DispatchProxy.Create<IAuthSession, DatabasePackageAuthFixture>()
                 : isTailscale ? DispatchProxy.Create<IAuthSession, TailscaleScopeAuthFixture>() : isProxyServer || isProxyManager
                 ? DispatchProxy.Create<IAuthSession, ProxyServerScopeAuthFixture>()
                 : DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
             if (isDocker || isGuardian || isCertificates || isWebServers) workspaceAuth = (EventAlertsAuthFixture)(object)auth;
+            if (isApplicationDeployments)
+            {
+                var deploymentLogin = (WorkspaceLoginFixture)(object)auth;
+                deploymentLogin.Server = new ServerDescriptorDto(HostPlatformKind.Linux, [ServerCapabilities.ApplicationDeployments]);
+                deploymentLogin.Role = submitDeployment ? RelaxKonOS.Protocol.Workspace.DeviceRole.Controller : RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+            }
             if (auth is DesktopDistributionAuth serverAuth)
                 serverAuth.Server = new ServerDescriptorDto(HostPlatformKind.Linux,
                     [isDocker ? ServerCapabilities.Docker : isWebServers ? ServerCapabilities.WebServer : isTunnels ? ServerCapabilities.Tunnels : isGit ? ServerCapabilities.Git : isCertificates ? ServerCapabilities.Certificates : ServerCapabilities.ApplicationDeployments]);
@@ -1733,17 +1740,20 @@ internal static class OfficialRoappChecks
             IServerFileServices? fileServices = isFileServices ? DispatchProxy.Create<IServerFileServices, ShareDialogClient>() : null;
             if (smbPort is not null)
             {
-                ((EventAlertsAuthFixture)(object)auth).ServiceId = $"http://127.0.0.1:{int.Parse(smbPort)}/";
+                var smbLogin = (WorkspaceLoginFixture)(object)auth;
+                smbLogin.Role = smbManager ? RelaxKonOS.Protocol.Workspace.DeviceRole.Controller : RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+                smbLogin.Address = smbLogin.ServiceId = $"http://127.0.0.1:{int.Parse(smbPort)}/";
                 fileServices = new RelaxKonOS.Client.Apps.FileServices.RemoteFileServicesClient(http, auth, memory);
             }
             appPermissions.Granted.Add(AppPermissions.ServerFirewallRead);
             appPermissions.Granted.Add(AppPermissions.ServerGuardianRead);
             if (isGuardian)
-                ((ProxyServerScopeAuthFixture)(object)auth).Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+                ((WorkspaceLoginFixture)(object)auth).Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
             IServerGuardian? guardian = isGuardian ? DispatchProxy.Create<IServerGuardian, GuardianCapabilityClient>() : null;
             if (guardianPort is not null)
             {
-                ((EventAlertsAuthFixture)(object)auth).ServiceId = $"http://127.0.0.1:{int.Parse(guardianPort)}/";
+                var guardianLogin = (WorkspaceLoginFixture)(object)auth;
+                guardianLogin.Address = guardianLogin.ServiceId = $"http://127.0.0.1:{int.Parse(guardianPort)}/";
                 guardian = new RelaxKonOS.Client.Apps.ProcessGuardian.ProcessGuardianClient(http, auth);
             }
             appPermissions.Granted.Add(AppPermissions.DesktopPortForwardingManage);
@@ -1753,7 +1763,11 @@ internal static class OfficialRoappChecks
             IServerApplicationDeployments? deployments = null;
             if (deploymentsEndpoint is not null)
             {
-                ((EventAlertsAuthFixture)(object)auth).ServiceId = deploymentsEndpoint.AbsoluteUri;
+                var workspace = (WorkspaceLoginFixture)(object)auth;
+                workspace.Address = workspace.ServiceId = deploymentsEndpoint.AbsoluteUri;
+                if (submitDeployment)
+                    workspace.AccessToken = Environment.GetEnvironmentVariable("RK_TEST_DEPLOYMENTS_HUB")
+                        ?? throw new InvalidOperationException("Missing loopback deployment hub credential.");
                 deployments = new RelaxKonOS.Client.Apps.ApplicationDeployments.RemoteApplicationDeploymentClient(http, auth);
             }
             else if (isApplicationDeployments)

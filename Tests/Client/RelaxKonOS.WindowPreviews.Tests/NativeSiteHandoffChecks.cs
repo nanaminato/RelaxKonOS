@@ -203,7 +203,7 @@ internal static class NativeSiteHandoffChecks
                 phase = "managed discovery";
                 IServerWebServers managed = new ServerWebServersCapability(app, permissions, new ExternalServerConnection(memory.Capture(session)),
                     new RemoteWebServerClient(http, session), new HostElevationBroker(http, session, null!, memory));
-                var server = (await managed.DiscoverAsync(ct)).Single().Id;
+                var server = (await managed.ListAsync(ct)).Single().Id;
                 var records = await managed.ListPublicationsAsync(server, ct);
                 if (records is not { Revision: not null, PendingOperationId: null, Records.Count: 0 }) return 72;
                 phase = "managed preview";

@@ -93,7 +93,7 @@ internal sealed partial class ComponentNginxSelection(IHostWebServers client, IE
         if (discover) StatusText = LocalizedStatus.Key("webservers.discover.running");
         try
         {
-            var servers = (discover ? await client.DiscoverAsync() : await client.ListAsync()) ?? [];
+            var servers = await client.ListAsync() ?? [];
             if (!CanRead) return;
             var candidates = await client.ListIntegrationCandidatesAsync() ?? [];
             if (!CanRead) return;

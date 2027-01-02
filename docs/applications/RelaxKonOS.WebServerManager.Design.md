@@ -1346,13 +1346,7 @@ IntegrationState = Integrated
 
 ## 23. API 建议
 
-发现 Web Server：
-
-```text
-POST /api/v1.0/webservers/discover
-```
-
-列出：
+读取实例列表时，Server 逐个调用提供程序枚举当前实例。组件中心手动刷新和自动刷新使用同一个 GET。配置测试、取消和保留目录授权需要控制权。桌面端对未带幂等键的管理请求只发送一次，缺失实例列表时报告读取失败。见[原生资源验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#native-collection-1131)。
 
 ```text
 GET /api/v1.0/webservers

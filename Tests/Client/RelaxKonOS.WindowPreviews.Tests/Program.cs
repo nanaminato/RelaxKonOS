@@ -1877,7 +1877,12 @@ if (args is ["--offline-bundle-only", var offlineInitial, var offlineUpgrade])
 if (args is ["--official-store-only", var indexedStoreArtifact, var storeCatalog])
 { OfficialStoreChecks.Run(indexedStoreArtifact, storeCatalog); return; }
 if (args.Contains("--nginx-native-only")) { NativeSitesChecks.Run(); return; }
-if (args.Contains("--current-nginx-only")) { CurrentNginxChecks.Run(); return; }
+if (args.Contains("--current-nginx-only"))
+{
+    Task.Run(NativeTransportChecks.RunAsync).GetAwaiter().GetResult();
+    CurrentNginxChecks.Run();
+    return;
+}
 if (args.Contains("--roapp-catalog-only")) { RoappCatalogChecks.Run(settings); return; }
 if (args.Contains("--developer-release-only")) { DeveloperReleaseChecks.Run(); return; }
 if (args.Contains("--component-center-only")) { RoappCatalogChecks.Run(settings); ComponentCenterWorkspaceChecks.Run(settings); return; }
@@ -1930,6 +1935,7 @@ if (args.Contains("--tailscale-scope-only")) { Task.Run(TailscaleScopeChecks.Run
 if (args.Contains("--tunnels-scope-only")) { Task.Run(FrpcCapabilityChecks.RunAsync).GetAwaiter().GetResult(); FrpcViewChecks.Run(settings, localization); TunnelCapabilityChecks.CheckEditor(settings, localization); Task.Run(TunnelCapabilityChecks.RunAsync).GetAwaiter().GetResult(); return; }
 if (args.Contains("--deployments-only"))
 {
+    Task.Run(DeploymentTransportChecks.RunAsync).GetAwaiter().GetResult();
     Task.Run(ApplicationDeploymentsWorkspaceChecks.CheckSdkAsync).GetAwaiter().GetResult();
     ApplicationDeploymentsWorkspaceChecks.Run(settings);
     return;

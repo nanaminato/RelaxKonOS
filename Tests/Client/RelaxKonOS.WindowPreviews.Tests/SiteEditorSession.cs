@@ -42,6 +42,8 @@ public class SiteEditorSession : DispatchProxy
             case "get_EffectiveBaseUrl": return Transport;
             case "get_CurrentUser": return User;
             case "get_CurrentSession": return Session;
+            case "get_CurrentDevice": return new DeviceDto(Session.DeviceId, "test", "windows", "1", null);
+            case "get_CurrentWorkspace": return new WorkspaceDto(Session.WorkspaceId, User.Id, "test", WorkspaceState.Running, DateTimeOffset.UtcNow, null);
             case "add_StateChanged": _changed += (EventHandler<AuthSessionStateChangedEventArgs>)args![0]!; return null;
             case "remove_StateChanged": _changed -= (EventHandler<AuthSessionStateChangedEventArgs>)args![0]!; return null;
             default: throw new NotSupportedException(method.Name);

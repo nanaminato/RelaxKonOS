@@ -92,7 +92,7 @@ class NativeNginxHttpTest {
         server.createContext("/") { exchange ->
             val route = exchange.requestURI.toString()
             requests += "${exchange.requestMethod} $route ${exchange.requestHeaders.getFirst("Authorization")}"
-            val response = if (route == root) instances else sites
+            val response = when (route) { "/api/v1.0/webservers" -> "[]"; root -> instances; else -> sites }
             val bytes = response.toByteArray()
             exchange.sendResponseHeaders(200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -101,11 +101,12 @@ class NativeNginxHttpTest {
         try {
             val api = RelaxKonApi("test", "test")
             val url = "http://127.0.0.1:${server.address.port}"
+            assertTrue((api.webServers(url, "local") as ApiResult.Success).value.isEmpty())
             val instance = (api.nativeNginx(url, "local") as ApiResult.Success).value.rows.single()
             val site = (api.nativeNginxSites(url, "local", instance.ref) as ApiResult.Success).value.rows.single()
             assertTrue(site.explicitTls)
             assertEquals("[::]:443", site.listeners.single())
-            assertEquals(listOf("GET $root Bearer local", "GET $root/ni_$id/sites Bearer local"), requests)
+            assertEquals(listOf("GET /api/v1.0/webservers Bearer local", "GET $root Bearer local", "GET $root/ni_$id/sites Bearer local"), requests)
         } finally { server.stop(0) }
     }
 

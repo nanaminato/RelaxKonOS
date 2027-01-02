@@ -95,7 +95,7 @@ internal class WebsitesViewModel(private val session: AuthSession, private val w
                     WebsiteServerState(
                         server = server,
                         status = webPublishing.status(owner, server.id),
-                        configuration = if (server.canTestConfiguration) webPublishing.configTest(owner, server.id) else null,
+                        configuration = if (owner.controller && server.canTestConfiguration) webPublishing.configTest(owner, server.id) else null,
                         sites = if (server.canRead) webPublishing.sites(owner, server.id)
                         else ApiResult.Transport("Server did not grant site-read capability."),
                     )

@@ -586,7 +586,7 @@ internal static async Task VerifyWebServerProviderRoutingAsync()
 {
     var provider = new FakeWebServerProvider();
     IWebServerManager manager = new WebServerManager([provider]);
-    var discovered = await manager.DiscoverAsync(CancellationToken.None);
+    var discovered = await manager.ListAsync(CancellationToken.None);
     TestAssert.Assert(discovered.Count == 1 && discovered[0].ProviderId == provider.ProviderId, "Web Server Manager did not aggregate provider discovery.");
     var candidates = await manager.ListIntegrationCandidatesAsync(CancellationToken.None);
     TestAssert.Assert(candidates.Single().Id == provider.Candidate.Id, "Web Server Manager did not aggregate integration candidates.");
