@@ -1,5 +1,8 @@
 using RelaxKonOS.Client.Services;
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
+using RelaxKonOS.Client.Services.Auth;
 
 namespace RelaxKonOS.Client.Apps.Explorer.Uploads;
 
@@ -39,10 +42,26 @@ public sealed class UploadResumeJournal
     private readonly object _gate = new();
     private readonly List<UploadJournalEntry> _entries = [];
     private bool _loaded;
+    private bool _preserveDisk;
+    private byte[]? _keyFingerprint;
+    private const string Purpose = "RelaxKonOS.Client.UploadResume.v1";
+    private static readonly byte[] Entropy = Encoding.UTF8.GetBytes(Purpose);
+    private readonly IPlatformSecretStore? _secrets;
+
+    internal UploadResumeJournal(string path, IPlatformSecretStore secrets)
+    {
+        _path = path;
+        _secrets = secrets;
+    }
 
     public UploadResumeJournal(string? path = null)
     {
         _path = path ?? Path.Combine(ClientDataPaths.Root, "upload-resume.json");
+        if (OperatingSystem.IsMacOS())
+            _secrets = new MacKeychainStore(PlatformSecretSlot.MacKeychain(Purpose));
+        else if (OperatingSystem.IsLinux())
+            _secrets = new LinuxSecretServiceStore(PlatformSecretSlot.LinuxSecret(
+                "org.relaxkonos.UploadResume", "application", Purpose, "RelaxKonOS upload resume key"));
     }
 
     /// <summary>Path of the journal file, so a test can point it somewhere disposable.</summary>
@@ -106,17 +125,6 @@ public sealed class UploadResumeJournal
         }
     }
 
-    /// <summary>Drops every entry that belongs to a server key no longer in use. Called when the signed-in
-    /// server/user/workspace/device changes, so a stale entry can never be offered to a new session.</summary>
-    public void RemoveServer(string serverKey)
-    {
-        lock (_gate)
-        {
-            EnsureLoaded();
-            if (_entries.RemoveAll(entry => !string.Equals(entry.ServerKey, serverKey, StringComparison.Ordinal)) > 0) Save();
-        }
-    }
-
     public IReadOnlyList<UploadJournalEntry> Snapshot()
     {
         lock (_gate)
@@ -135,36 +143,107 @@ public sealed class UploadResumeJournal
         _entries.RemoveRange(0, _entries.Count - MaximumEntries);
     }
 
+    private byte[] ReadKey(bool create)
+    {
+        if (_secrets is null || !_secrets.TryRead(out var encoded))
+            throw new CryptographicException("Platform storage unavailable.");
+        if (encoded is null && create && _keyFingerprint is null && !File.Exists(_path))
+        {
+            if (!_secrets.TryWrite(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))) ||
+                !_secrets.TryRead(out encoded))
+                throw new CryptographicException("Cannot store the upload key.");
+        }
+        var key = Convert.FromBase64String(encoded ?? throw new CryptographicException("Upload key unavailable."));
+        var fingerprint = SHA256.HashData(key);
+        if (key.Length != 32 || (_keyFingerprint is not null &&
+            !CryptographicOperations.FixedTimeEquals(_keyFingerprint, fingerprint)))
+        {
+            CryptographicOperations.ZeroMemory(key);
+            throw new CryptographicException("Upload key invalid or changed.");
+        }
+        _keyFingerprint ??= fingerprint;
+        return key;
+    }
+
+    private byte[] Protect(byte[] plain)
+    {
+        if (_secrets is null && OperatingSystem.IsWindows())
+            return ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
+        var key = ReadKey(create: true);
+        try
+        {
+            using var aes = new AesGcm(key, 16);
+            var output = new byte[28 + plain.Length];
+            RandomNumberGenerator.Fill(output.AsSpan(0, 12));
+            aes.Encrypt(output.AsSpan(0, 12), plain, output.AsSpan(28), output.AsSpan(12, 16), Entropy);
+            return output;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    private byte[] Unprotect(byte[] data)
+    {
+        if (_secrets is null && OperatingSystem.IsWindows())
+            return ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
+        if (data.Length < 28) throw new CryptographicException("Invalid upload journal.");
+        var key = ReadKey(create: false);
+        try
+        {
+            using var aes = new AesGcm(key, 16);
+            var plain = new byte[data.Length - 28];
+            aes.Decrypt(data.AsSpan(0, 12), data.AsSpan(28), data.AsSpan(12, 16), plain, Entropy);
+            return plain;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
     private void EnsureLoaded()
     {
         if (_loaded) return;
         _loaded = true;
         try
         {
-            if (!File.Exists(_path)) return;
-            var loaded = JsonSerializer.Deserialize<List<UploadJournalEntry>>(File.ReadAllText(_path));
-            if (loaded is null) return;
-            _entries.AddRange(loaded.Where(entry => !string.IsNullOrWhiteSpace(entry.UploadId)));
+            var envelope = JsonSerializer.Deserialize<byte[]>(File.ReadAllText(_path)) ?? throw new JsonException();
+            var loaded = JsonSerializer.Deserialize<List<UploadJournalEntry>>(Unprotect(envelope)) ?? throw new JsonException();
+            _entries.AddRange(loaded.Where(entry => !string.IsNullOrWhiteSpace(entry?.UploadId)));
             Trim();
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException
+            or CryptographicException or FormatException)
         {
-            // An unreadable journal means "no resumable uploads", which costs at most a retransmission.
-            // Failing the upload because a bookkeeping file is corrupt would be far worse.
+            // Keep transfers usable in memory while protecting an inaccessible journal from replacement.
+            _preserveDisk = true;
             _entries.Clear();
         }
     }
 
     private void Save()
     {
+        if (_preserveDisk) return;
+        var temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var created = false;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            File.WriteAllText(_path, JsonSerializer.Serialize(_entries));
+            var envelope = Protect(JsonSerializer.SerializeToUtf8Bytes(_entries));
+            using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                JsonSerializer.Serialize(file, envelope);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, _path, overwrite: true);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or CryptographicException or FormatException)
         {
-            // Journal writes are best effort for the same reason reads are: never fail the transfer over one.
+            // Persistence is optional, plaintext is never a fallback.
+            if (created)
+            {
+                try { File.Delete(temporary); }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            }
         }
     }
 }

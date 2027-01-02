@@ -176,6 +176,8 @@
     <string name="files_upload_discard_title">アップロードを破棄しますか？</string>
     <string name="files_upload_discard_body">%1$s\n保存先：%2$s\n\n進捗は失われます。元のファイルは残ります。</string>
     <string name="files_upload_discard">破棄</string>
+    <string name="files_upload_failed_control">ワークスペースの制御権を取得してからアップロードを再開してください。</string>
+    <string name="files_upload_failed_index">サーバーがアップロード索引を読み取れません。復旧後に再試行してください。</string>
     <string name="files_upload_failed_elevation">このフォルダーには管理者パスワードが必要です。</string>
     <string name="files_upload_failed_local_cache">端末の空き容量が不足しているため、ファイルを準備できません。</string>
     <string name="files_upload_failed_name">サーバーではこのファイル名を使用できません。名前を変更して再試行してください。</string>

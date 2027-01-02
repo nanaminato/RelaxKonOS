@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using RelaxKonOS.Server.Identity;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -64,13 +65,15 @@ public sealed class UploadSessionService(
     UploadSessionStore store,
     UploadSessionOptions options,
     UploadSessionConcurrency concurrency,
+    SessionValidityService validity,
     ILogger<UploadSessionService> logger)
 {
     /// <summary>Opens a session, or returns the one the same idempotency key already opened.</summary>
     public async Task<UploadSessionDto> CreateAsync(ClaimsPrincipal user, CreateUploadRequest request,
         string idempotencyKey, CancellationToken cancellationToken)
     {
-        var identityKey = IdentityKey(user);
+        RequireControl(user);
+        var owner = OwnerOf(user);
         if (string.IsNullOrWhiteSpace(idempotencyKey) || idempotencyKey.Length > 128)
             throw new UploadSessionException(FileUploadProblemCodes.IdempotencyRequired, 400,
                 "Creating an upload session requires an Idempotency-Key of 1–128 characters.");
@@ -89,15 +92,16 @@ public sealed class UploadSessionService(
         // The key check, quota check, and insertion are one operation. Two concurrent retries of the
         // same POST must not open two staging files before either request reaches the index.
         await concurrency.CreationGate.WaitAsync(cancellationToken);
-        try { return await CreateUnderGateAsync(user, request, idempotencyKey, identityKey, cancellationToken); }
+        try { return await CreateUnderGateAsync(user, request, idempotencyKey, owner, cancellationToken); }
         finally { concurrency.CreationGate.Release(); }
     }
 
     private async Task<UploadSessionDto> CreateUnderGateAsync(ClaimsPrincipal user, CreateUploadRequest request,
-        string idempotencyKey, string identityKey, CancellationToken cancellationToken)
+        string idempotencyKey, UploadOwner owner, CancellationToken cancellationToken)
     {
+        RequireControl(user);
         var digest = DigestOf(request);
-        if (store.FindByIdempotencyKey(identityKey, idempotencyKey) is { } existing)
+        if (store.FindByIdempotencyKey(owner, idempotencyKey) is { } existing)
         {
             using var reservation = concurrency.Enter(existing);
             if (!store.TryGet(existing.SessionId, out existing))
@@ -107,6 +111,7 @@ public sealed class UploadSessionService(
             {
                 // A deterministic client key may be used again after the session lifetime. Expired
                 // records must not make a fresh attempt resume a session that GET would reject with 410.
+                RequireControl(user);
                 if (!await AbandonAsync(existing, cancellationToken))
                     throw new UploadSessionException("cleanup-unavailable", 503,
                         "Staging files of expired upload sessions cannot be cleaned up right now; try again later.");
@@ -122,11 +127,12 @@ public sealed class UploadSessionService(
             }
         }
 
-        if (store.CountFor(identityKey) >= options.MaximumSessionsPerIdentity || store.Count >= options.MaximumSessions)
+        if (store.CountFor(owner.SubjectId) >= options.MaximumSessionsPerIdentity || store.Count >= options.MaximumSessions)
             throw new UploadSessionException(FileUploadProblemCodes.TooManyUploads, 429,
                 "Too many unfinished upload sessions; wait for one to finish or abandon some.");
 
         EnsureStagingVolumeHasRoom(request.TargetDirectoryPath, request.Length);
+        RequireControl(user);
 
         var sessionId = Guid.NewGuid().ToString("N");
         var stagingPath = Path.Combine(request.TargetDirectoryPath,
@@ -163,9 +169,13 @@ public sealed class UploadSessionService(
         // The chunk size is a property of the session, not of the request: an elevated session must fit its
         // base64 form into one Helper message, so the server, not the client, decides the ceiling.
         var chunkSize = authorization is not null ? FileUploadProtocol.ElevatedChunkSize : FileUploadProtocol.DefaultChunkSize;
-        var record = new UploadSessionRecord(sessionId, identityKey, request.TargetDirectoryPath, request.FileName,
+        var record = new UploadSessionRecord(sessionId, owner, request.TargetDirectoryPath, request.FileName,
             stagingPath, request.Length, 0, chunkSize, authorization, idempotencyKey, digest, now, now);
-        try { store.Add(record); }
+        try
+        {
+            RequireControl(user);
+            store.Add(record);
+        }
         catch
         {
             if (authorization is { } source)
@@ -223,6 +233,7 @@ public sealed class UploadSessionService(
             throw new UploadSessionException(FileUploadProblemCodes.OffsetMismatch, 409,
                 $"Upload-Offset does not match the server offset ({session.Offset}).")
             { AuthoritativeOffset = session.Offset };
+        RequireControl(user);
         long newOffset;
         if (session.Elevated)
         {
@@ -260,6 +271,7 @@ public sealed class UploadSessionService(
             }
         }
 
+        RequireControl(user);
         store.Advance(sessionId, newOffset, DateTimeOffset.UtcNow);
         return newOffset;
     }
@@ -292,18 +304,21 @@ public sealed class UploadSessionService(
         session = RequireLive(user, sessionId);
         // Persist before dispatch. A lost reply or failed index removal must not let a
         // restarted service rename or delete a new file occupying the old staging path.
+        RequireControl(user);
         session = store.SetCommitStarted(session, true);
-        PrivilegedFileAuthorizationSource AuthorizeMove()
+        PrivilegedFileAuthorizationSource? AuthorizePublication(bool privilegedMove)
         {
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                RequireControl(user);
+                if (!privilegedMove) return null;
                 return session.Elevated ? RequireSessionAuthorization(user, session)
                     : RequireAuthorization(user, session.TargetDirectoryPath);
             }
             catch (Exception error) when (error is UploadSessionException or OperationCanceledException)
             {
-                // No privileged move was dispatched. A renewed grant can resume the same bytes.
+                // No move was dispatched. A renewed grant can resume the same bytes.
                 store.SetCommitStarted(session, false);
                 throw;
             }
@@ -312,18 +327,19 @@ public sealed class UploadSessionService(
         FileEntryDto dto;
         if (session.Elevated)
         {
-            dto = await CommitPrivilegedAsync(session, AuthorizeMove(), cancellationToken);
+            dto = await CommitPrivilegedAsync(session, AuthorizePublication(true)!.Value, cancellationToken);
         }
         else
         {
             var destination = Path.Combine(session.TargetDirectoryPath, session.FileName);
             try
             {
+                AuthorizePublication(false);
                 dto = files.CommitStagingFile(session.StagingPath, destination);
             }
             catch (UnauthorizedAccessException)
             {
-                dto = await CommitPrivilegedAsync(session, AuthorizeMove(), cancellationToken);
+                dto = await CommitPrivilegedAsync(session, AuthorizePublication(true)!.Value, cancellationToken);
             }
             catch (DirectoryNotFoundException ex)
             {
@@ -346,6 +362,7 @@ public sealed class UploadSessionService(
         using var reservation = concurrency.Enter(session);
         if (!store.TryGet(sessionId, out session) || !OwnedBy(session, user)) return;
         if (session.Elevated) RequireSessionAuthorization(user, session);
+        RequireControl(user);
         if (await AbandonAsync(session, cancellationToken))
             logger.LogInformation("File upload session abandoned. SessionId={SessionId}, Bytes={Bytes}", sessionId, session.Offset);
     }
@@ -371,7 +388,7 @@ public sealed class UploadSessionService(
         if (!store.TryGet(sessionId, out var session) || !session.IsExpired(options, DateTimeOffset.UtcNow)) return false;
         using var reservation = concurrency.TryEnter(sessionId);
         if (reservation is null || !store.TryGet(sessionId, out session) || !session.IsExpired(options, DateTimeOffset.UtcNow)) return false;
-        using var auditActor = PrivilegedAuditActorScope.Enter(session.IdentityKey);
+        using var auditActor = PrivilegedAuditActorScope.Enter(session.Owner.SubjectId.ToString("D"));
         if (!await AbandonAsync(session, cancellationToken)) return false;
         logger.LogInformation("File upload session expired and was removed. SessionId={SessionId}, Bytes={Bytes}, CreatedAt={CreatedAt}",
             session.SessionId, session.Offset, session.CreatedAt);
@@ -470,7 +487,7 @@ public sealed class UploadSessionService(
     }
 
     private static bool OwnedBy(UploadSessionRecord session, ClaimsPrincipal user)
-        => string.Equals(session.IdentityKey, IdentityKey(user), StringComparison.Ordinal);
+        => session.Owner == OwnerOf(user);
 
     private PrivilegedFileAuthorizationSource RequireAuthorization(ClaimsPrincipal user, string target)
     {
@@ -506,15 +523,23 @@ public sealed class UploadSessionService(
         return source;
     }
 
-    /// <summary>
-    /// The identity a session is bound to. The server knows the authenticated subject; sessions are
-    /// deliberately not portable between identities (nor between a user token and a file-capability token
-    /// of a different subject), because resuming someone else's session would be resuming into their file.
-    /// </summary>
-    private static string IdentityKey(ClaimsPrincipal user)
-        => user.FindFirstValue(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)
-            ?? user.FindFirstValue(ClaimTypes.NameIdentifier)
-            ?? throw new UnauthorizedAccessException();
+    private void RequireControl(ClaimsPrincipal user)
+    {
+        if (!validity.HasFileControl(user))
+            throw new UploadSessionException(FileUploadProblemCodes.ControlRequired, 403, "This login no longer controls the workspace.");
+    }
+
+    internal static UploadOwner OwnerOf(ClaimsPrincipal user)
+    {
+        var capability = user.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType);
+        var app = capability ? user.FindFirstValue("app_id") : null;
+        if (!Guid.TryParse(user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier), out var subject)
+            || subject == Guid.Empty || !Guid.TryParse(user.FindFirstValue("workspace_id"), out var workspace)
+            || workspace == Guid.Empty || !Guid.TryParse(user.FindFirstValue("device_id"), out var device)
+            || device == Guid.Empty || capability && string.IsNullOrWhiteSpace(app))
+            throw new UploadSessionException("invalid-upload-owner", 403, "Missing upload owner.");
+        return new(subject, workspace, device, app);
+    }
 
     private static string DigestOf(CreateUploadRequest request) => Hash(JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default));
 

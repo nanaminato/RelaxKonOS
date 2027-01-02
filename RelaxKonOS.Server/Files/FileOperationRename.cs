@@ -6,6 +6,12 @@ namespace RelaxKonOS.Server.Files;
 /// <summary>Only an OS rename: never lets a native API silently do an uncancellable cross-volume copy.</summary>
 internal static class FileOperationRename
 {
+    internal static void PublishNew(string staging, string destination)
+    {
+        if (!TryMove(staging, destination, replace: false))
+            throw new IOException("Atomic no-replace rename is unavailable.");
+    }
+
     public static bool TryMove(string source, string destination, bool replace)
     {
         int error;

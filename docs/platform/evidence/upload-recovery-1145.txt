@@ -1,0 +1,212 @@
+upload-recovery-1145
+2027-01-02 | selected output only | no production installation
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -p:RunAnalyzers=false -v quiet
+dotnet RelaxKonOS.Server.Tests.dll --<case>-only | uploads, media-leases, session-valid, observations, p5-uninstall, business-transfer
+Windows + Docker relaxkonos-shell-x11:review (--user 1656:1656 --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <bin>:/test:ro --workdir /tmp --entrypoint dotnet)
+dotnet build Tests/Client/RelaxKonOS.<suite>.Tests --no-restore -c Release -p:RunAnalyzers=false -v quiet
+Explorer full (Windows + Docker), FileServices --editor-write-only (Windows)
+gradle 9.7.1 -p Client/RelaxKonOS.Client.Android --offline --max-workers=3 :app:testDebugUnitTest
+
+SHA256
+64fc1005c54921ea57e135267a27c2c66ced1c11f03969cb99859a04d7e5899b  RelaxKonOS.Server/Files/UploadSessionService.cs
+9464bda445f29ee1beb011850f5d33a6753db197a7d31082d185c0597613ad17  RelaxKonOS.Server/Files/UploadSessionStore.cs
+cf1237a800497fd2c1554c94ad88c47eb8b7b81381587afc6eb42537cd441584  RelaxKonOS.Server/Files/UploadSessionSweeper.cs
+5b7796bbdc8d9aba6e668aa16e45f546ffe7a6384597df3fd56b256f3b2b5b45  RelaxKonOS.Server/Endpoints/FileEndpoints.cs
+a8c337fc317f5a22e3704812c6a636936c2509c8a083c90260970931910adc68  Shared/RelaxKonOS.Protocol/Files/UploadContracts.cs
+079d3ed98640305c1bdb24848af95597095c039df68240cb7a54bf64873ae228  Tests/Server/RelaxKonOS.Server.Tests/UploadSessionChecks.cs
+fba64284c2bafb6bc32792639006cbca7d9fe33d96a83ec91e3ae3b773d2bb4e  Tests/Server/RelaxKonOS.Server.Tests/UploadRecoveryChecks.cs
+0c626f2924ceb8609e5ae09d655e7b8e7085823a620c1d18c19f160e78f722cc  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+b87265cf07abb03220a2c73945ec3c50e04776a7209416dec527c86fbb5a02c3  Tests/Server/RelaxKonOS.Server.Tests/FileCapabilityChecks.cs
+0fc23518e489b000192f68264c63b6ce30028d656a103d738dde2cdccdf1d6b3  Client/RelaxKonOS.Client/Services/Auth/UploadAuthenticationHandler.cs
+a6ba0ce126150f12c979e4da78ad57c12f2f7cf7a86e5b260abe51e7191469f5  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+32230e26f1103574c44b4a29daef14c1f394905f5cebcf4494c5b607413bd5c4  Tests/Client/RelaxKonOS.FileServices.Tests/UploadTransportChecks.cs
+b1605dd03187ef972428f9416df8dab5ea021013222ec79d0845684dbd1e1e7d  Client/RelaxKonOS.Client/Apps/Explorer/Uploads/UploadResumeJournal.cs
+c5d4e860b46c3a57cc5e99f67826744e1a1ca0ce5c836dcb47de9d30c6057088  Tests/Client/RelaxKonOS.Explorer.Tests/RelaxKonOS.Explorer.Tests.csproj
+71a0d6634fd98767354a9093d8fbda5d24a8c15ec6ea5e26009d856241f66fd2  Tests/Client/RelaxKonOS.Explorer.Tests/LargeUploadChecks.cs
+1eb3fb6ba466e9270fd65da184da27574915cfe1584bb75753d0eb61887324a9  Client/RelaxKonOS.Client/Services/Auth/PlatformSecretStores.cs
+bbf61996b558e9922bb63ed4c0e47b387716a495faee6c964517ccd0b7628f1e  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/UploadResumeJournal.kt
+8e942add91048ce8f0d29af250562f3b4ab9a88987b3087063ea762df84601fe  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/UploadResumeJournalTest.kt
+1f7b9eba8e662147085e71514027bb6019205d720b7ae766706d46f6f973ba6d  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/UploadCoordinatorTest.kt
+1a14f5773ce452b346bb2a10a6b39018488c0e4acb85136880114bf214f2f9c2  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/PendingOperationCipher.kt
+5171b0afe15c26aec789b9b1cd0fc5338edefc6b9fed89292cdb5f07da50adc4  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/files/FilesScreen.kt
+7fa20fa4ef587cd5ecbb56441c2ea97c5ddadf0c46ebfdb64a424e9fd260eccc  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/Models.kt
+54e528be2750dcf578aa536e95a850d4e329cee345dccf865eb60e48692048b1  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/RelaxKonApiJson.kt
+1021fa85253ced69f8f32d726a726e80682a95386f837d616c5f831189dd5f26  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/auth/AuthSession.kt
+ce38ead2e63d5f1627a697aab2e1e843aa56ec160e965f5cc4968eb5ae35daf0  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/AppContainer.kt
+27f935ac7e55f2e4303c59425831d9cb7bd7f20247f5b379b92b7207a1977ae0  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/UploadCoordinator.kt
+1ed83e0f1e7f8e52a313f1c321e31a517a004236f9c0265ffcd8a0d35b98433b  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/LoginIdentityTest.kt
+f1349e46ff0f2d4c6564f68e84f5795d1420d7b2f3f4e036cd86468b693c7e53  Client/RelaxKonOS.Client.Android/app/src/main/res/values/files_strings.xml
+2b94c0824390303f351aaa32e1ed97a1fb96558ce863e16a81732e94a894a748  Client/RelaxKonOS.Client.Android/app/src/main/res/values-ja/files_strings.xml
+f4da1686bc854399cef1b709beae22eadd393da0a261d34910334f6f9849bfdc  Client/RelaxKonOS.Client.Android/app/src/main/res/values-zh/files_strings.xml
+3074c7dfe81af32450db411b72fd8f37d6ab96b7f210c7216b71ba8c7e0da4ef  artifacts/1145-android-results.log
+ad44cb1bfd5ad170ad11ae7df6b4f6d3ddbc70a4c5ee64fc6f339d5b857e2a7c  artifacts/1145-android.log
+c228ee0cc6c01c0dea22388303eabfb1927c4b0dda66a23cafd725a01e9dad40  artifacts/1145-Explorer-build.log
+cd2ecf8835919660069e765fe78fafef4c7a074ba6b6965c0fa88923ce68b6c6  artifacts/1145-Explorer-full.log
+af8f4e794b3b3b152c8d6d60c26ca06cc867b9fa67dfb766289f9a7c048212c6  artifacts/1145-FileServices-build.log
+c876bd629ed227376109674d5a5bba72e9de8e1d413d14906314eb1ad731041f  artifacts/1145-FileServices-editor-write.log
+9b831994a81e296bdf0e751f7cd48401645020cfc6bd99168022c598f6f89082  artifacts/1145-host.log
+ae9953527d641b2803b453d530ecaa351e24fe1e911b048d8ff3ccf5a0d92763  artifacts/1145-linux-business-transfer.log
+0fd5ca1c9e17002d3d05abf4a255d22054f94130c75af9be5206566fc1914b9c  artifacts/1145-linux-explorer.log
+f2c17d1d4c5632166d3a634169fb386ca1e32eb2563b9e3d07300db783c7a0a4  artifacts/1145-linux-media-leases.log
+533b87ee1e47b7846eacd90a6a6f78dbf75f5aba8b0f97e06f2981ce3a391bf0  artifacts/1145-linux-observations.log
+22b3e2e99ee900af247606484a9857628e0bc6b52d5eacac88ea44c4d2876c03  artifacts/1145-linux-p5-uninstall.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1145-linux-session-valid.log
+39423be5528b30c16617609844b19402f1c987d4dc24fb6ab3daf23eead285dc  artifacts/1145-linux-uploads.log
+dab805a36a9457a03271f9d8f230dcf5579bc2edac5d42abc23ea647a221abff  artifacts/1145-server-build.log
+70b0617a3fd543eafe1a57e3fee43db0a651696fbe078288b04d5c0ec6bf5ebd  artifacts/1145-win-business-transfer.log
+f2c17d1d4c5632166d3a634169fb386ca1e32eb2563b9e3d07300db783c7a0a4  artifacts/1145-win-media-leases.log
+4992a0d274a18e5611aa89cd6c90a6ec0136503d3528dba16da6d3f24a1043fa  artifacts/1145-win-observations.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/1145-win-p5-uninstall.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1145-win-session-valid.log
+39423be5528b30c16617609844b19402f1c987d4dc24fb6ab3daf23eead285dc  artifacts/1145-win-uploads.log
+
+1145-android-results.log 2027-01-02T12:28:18.453537+08:00
+tests=2226 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.auth.AuthSessionTest tests=38 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.core.net.LoginIdentityTest tests=2 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.UploadCoordinatorTest tests=29 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.UploadResumeJournalTest tests=17 failures=0 errors=0 skipped=0
+app.relaxkonos.mobile.data.UploadSourceStagerTest tests=14 failures=0 errors=0 skipped=0
+
+1145-android.log 2027-01-02T12:24:43.666638+08:00
+BUILD SUCCESSFUL in 36s
+30 actionable tasks: 13 executed, 17 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.7.1/userguide/configuration_cache_enabling.html
+
+1145-Explorer-build.log 2027-01-02T12:22:51.722811+08:00
+    1 个警告
+    0 个错误
+
+已用时间 00:00:09.87
+
+1145-Explorer-full.log 2027-01-02T12:22:58.195323+08:00
+PASS 583: Upload journal keeps paths and server identity out of plaintext
+PASS 584: Platform key reopens an encrypted upload journal
+PASS 585: Key loss or replacement during a live upload preserves the encrypted journal and key slot
+PASS 586: Key loss or replacement during a live upload preserves the encrypted journal and key slot
+PASS 587: Missing or wrong platform key withholds the journal
+PASS 588: Unrecoverable journal survives memory-only uploads
+PASS 589: Missing or wrong platform key withholds the journal
+PASS 590: Unrecoverable journal survives memory-only uploads
+PASS 591: Missing or wrong platform key withholds the journal
+PASS 592: Unrecoverable journal survives memory-only uploads
+PASS 593: Missing platform storage never produces a plaintext resume file
+608 Explorer regression checks passed.
+
+1145-FileServices-build.log 2027-01-02T12:23:11.131932+08:00
+    8 个警告
+    0 个错误
+
+已用时间 00:00:12.68
+
+1145-FileServices-editor-write.log 2027-01-02T12:23:12.451950+08:00
+PASS: Editor HTTP creation uses the current contract and distinguishes route, path and permission failures.
+PASS upload transport: login, host, workspace, device, controller handoff at refresh and acknowledgement, late reply and authoritative offset
+
+1145-host.log 2027-01-02T12:27:50.365048+08:00
+adb available=0
+RelaxKonOS* services=1
+RelaxKonOS.Server processes=1
+remote configuration=False
+
+1145-linux-business-transfer.log 2027-01-02T12:28:02.822257+08:00
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1145-linux-explorer.log 2027-01-02T12:23:18.781681+08:00
+PASS 557: Upload journal keeps paths and server identity out of plaintext
+PASS 558: Platform key reopens an encrypted upload journal
+PASS 559: Key loss or replacement during a live upload preserves the encrypted journal and key slot
+PASS 560: Key loss or replacement during a live upload preserves the encrypted journal and key slot
+PASS 561: Missing or wrong platform key withholds the journal
+PASS 562: Unrecoverable journal survives memory-only uploads
+PASS 563: Missing or wrong platform key withholds the journal
+PASS 564: Unrecoverable journal survives memory-only uploads
+PASS 565: Missing or wrong platform key withholds the journal
+PASS 566: Unrecoverable journal survives memory-only uploads
+PASS 567: Missing platform storage never produces a plaintext resume file
+582 Explorer regression checks passed.
+
+1145-linux-media-leases.log 2027-01-02T12:27:51.684143+08:00
+PASS signed upload HTTP: multipart control handoff before publication denied.
+PASS signed upload HTTP: per-app key, sibling and user GET/PATCH/commit denied, silent foreign DELETE, stale control rejected with file-control-required, same device resumed exact bytes.
+PASS media HTTP: logout invalidates GET, HEAD and range reads
+
+1145-linux-observations.log 2027-01-02T12:27:57.237358+08:00
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1145-linux-p5-uninstall.log 2027-01-02T12:28:00.708702+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1145-linux-session-valid.log 2027-01-02T12:27:52.634119+08:00
+PASS process controller handoff preserves ordinary read, blocks privileged query, icon and both termination modes.
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1145-linux-uploads.log 2027-01-02T12:27:49.256901+08:00
+PASS UPLOAD 76: Protected index hides session id, destination and idempotency key
+PASS UPLOAD 77: Unavailable index refuses mutation and offers no sweep targets
+PASS UPLOAD 78: Unavailable index refuses mutation and offers no sweep targets
+PASS UPLOAD 79: Unavailable index refuses mutation and offers no sweep targets
+PASS UPLOAD 80: Original protected upload record reopens after wrong key, damage and plaintext rejection
+PASS UPLOAD 81: Idempotency distinguishes ordinary and application credentials and survives renewal
+PASS UPLOAD 82: Sibling applications cannot multiply the user's session quota
+PASS UPLOAD 83: Workspace, device and sibling app isolation includes lookup, append and silent abort
+PASS UPLOAD 84: Controller handoff during staging cannot advance the recorded offset
+PASS UPLOAD 85: Former controller cannot commit or delete staged bytes
+PASS UPLOAD 86: Retry replaced unconfirmed tail with exact bytes
+PASS UPLOAD 87: Separate process recovered protected index with same host key ring, resumed confirmed offset, committed once and cleared the record
+PASS UPLOAD 138: A file between the dispatch threshold and the single-shot ceiling still has a route
+File upload session checks passed.
+
+1145-server-build.log 2027-01-02T12:27:28.192303+08:00
+    7 个警告
+    0 个错误
+
+已用时间 00:00:07.57
+
+1145-win-business-transfer.log 2027-01-02T12:27:48.482264+08:00
+PASS post-commit session replacement withheld response and location with one inactive import.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1145-win-media-leases.log 2027-01-02T12:27:31.568436+08:00
+PASS signed upload HTTP: multipart control handoff before publication denied.
+PASS signed upload HTTP: per-app key, sibling and user GET/PATCH/commit denied, silent foreign DELETE, stale control rejected with file-control-required, same device resumed exact bytes.
+PASS media HTTP: logout invalidates GET, HEAD and range reads
+
+1145-win-observations.log 2027-01-02T12:27:37.450584+08:00
+PASS installation receipt visibility after handoff, own operation and restricted service.
+Component permissions, identity, busy and partial-source checks passed.
+
+1145-win-p5-uninstall.log 2027-01-02T12:27:46.275137+08:00
+PASS P5 business selection order including deployment, repeated targets, system-only limits and both browser slots.
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS LinuxSystem and LinuxUser pre-approval refusal retry with and without Guardian and verified checks.
+PASS batch verification retry rejected cross-mode, wrong error, duplicate, unknown and null evidence before freeze.
+PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1145-win-session-valid.log 2027-01-02T12:27:32.161715+08:00
+PASS process controller handoff preserves ordinary read, blocks privileged query, icon and both termination modes.
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1145-win-uploads.log 2027-01-02T12:27:29.615266+08:00
+PASS UPLOAD 76: Protected index hides session id, destination and idempotency key
+PASS UPLOAD 77: Unavailable index refuses mutation and offers no sweep targets
+PASS UPLOAD 78: Unavailable index refuses mutation and offers no sweep targets
+PASS UPLOAD 79: Unavailable index refuses mutation and offers no sweep targets
+PASS UPLOAD 80: Original protected upload record reopens after wrong key, damage and plaintext rejection
+PASS UPLOAD 81: Idempotency distinguishes ordinary and application credentials and survives renewal
+PASS UPLOAD 82: Sibling applications cannot multiply the user's session quota
+PASS UPLOAD 83: Workspace, device and sibling app isolation includes lookup, append and silent abort
+PASS UPLOAD 84: Controller handoff during staging cannot advance the recorded offset
+PASS UPLOAD 85: Former controller cannot commit or delete staged bytes
+PASS UPLOAD 86: Retry replaced unconfirmed tail with exact bytes
+PASS UPLOAD 87: Separate process recovered protected index with same host key ring, resumed confirmed offset, committed once and cleared the record
+PASS UPLOAD 138: A file between the dispatch threshold and the single-shot ceiling still has a route
+File upload session checks passed.

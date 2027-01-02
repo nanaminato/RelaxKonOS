@@ -1,4 +1,5 @@
 using System.Reflection;
+using RelaxKonOS.Client.Services.Auth;
 using System.Security.Cryptography;
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Client.Apps.Explorer.Models;
@@ -13,10 +14,23 @@ using RelaxKonOS.Protocol.Files;
 /// </summary>
 public static class LargeUploadChecks
 {
+    private sealed class KeySlot : IPlatformSecretStore
+    {
+        public string? Key;
+        public bool Available = true;
+        public bool TryRead(out string? value) { value = Key; return Available; }
+        public bool TryWrite(string value) { Key = value; return Available; }
+        public bool TryClear() { Key = null; return true; }
+    }
+
+    private static readonly KeySlot TestSlot = new();
+    private static UploadResumeJournal Journal(string path) => OperatingSystem.IsWindows()
+        ? new(path) : new(path, TestSlot);
+
     private static async Task VerifyBindingAsync(string root, Action<bool, string> check)
     {
         var (source, length) = WriteFile(root, "binding.bin", 4096);
-        var journal = new UploadResumeJournal(Path.Combine(root, "binding-journal.json"));
+        var journal = Journal(Path.Combine(root, "binding-journal.json"));
         var modified = File.GetLastWriteTimeUtc(source);
         var request = new LargeFileUploadRequest(source, "/target", "binding.bin", length, modified);
         var channel = new FakeUploadChannel();
@@ -124,7 +138,7 @@ public static class LargeUploadChecks
         var (source, length) = WriteFile(root, "create-response.bin", 1024 * 1024);
         var channel = new FakeUploadChannel { LoseCreateResponseOnce = true };
         var uploader = new LargeFileUploader(channel,
-            new UploadResumeJournal(Path.Combine(root, "create-response-journal.json")), () => new("server/user/workspace/device", channel));
+            Journal(Path.Combine(root, "create-response-journal.json")), () => new("server/user/workspace/device", channel));
         var request = new LargeFileUploadRequest(source, "/target", "create-response.bin", length,
             File.GetLastWriteTimeUtc(source));
         try { await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), null); }
@@ -138,7 +152,7 @@ public static class LargeUploadChecks
     {
         var (source, length) = WriteFile(root, "pump.bin", 20 * 1024 * 1024);
         var channel = new FakeUploadChannel { ChunkSize = FileUploadProtocol.DefaultChunkSize };
-        var journal = new UploadResumeJournal(Path.Combine(root, "pump-journal.json"));
+        var journal = Journal(Path.Combine(root, "pump-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("server/user/workspace/device", channel), _ => TimeSpan.Zero);
         var progress = new List<LargeFileUploadProgress>();
 
@@ -173,7 +187,7 @@ public static class LargeUploadChecks
             ChunkSize = FileUploadProtocol.DefaultChunkSize,
             ResponseLostAtOffset = 8 * 1024 * 1024,
         };
-        var journal = new UploadResumeJournal(Path.Combine(root, "resume-journal.json"));
+        var journal = Journal(Path.Combine(root, "resume-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("server/user/workspace/device", channel), _ => TimeSpan.Zero);
         var progress = new List<LargeFileUploadProgress>();
 
@@ -204,7 +218,7 @@ public static class LargeUploadChecks
             ChunkSize = FileUploadProtocol.DefaultChunkSize,
             DropBeforeCommit = 4 * 1024 * 1024,
         };
-        var journal = new UploadResumeJournal(Path.Combine(root, "short-journal.json"));
+        var journal = Journal(Path.Combine(root, "short-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var entry = await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "short.bin", length,
@@ -224,7 +238,7 @@ public static class LargeUploadChecks
         var channel = new FakeUploadChannel { ChunkSize = FileUploadProtocol.DefaultChunkSize };
         channel.Rejections.Enqueue(new UploadChannelException(FileUploadProblemCodes.SessionNotFound, 404, null,
             false, "会话不存在"));
-        var journal = new UploadResumeJournal(Path.Combine(root, "vanish-journal.json"));
+        var journal = Journal(Path.Combine(root, "vanish-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "vanish.bin", length,
@@ -247,7 +261,7 @@ public static class LargeUploadChecks
             ChunkSize = FileUploadProtocol.DefaultChunkSize,
             AlwaysReject = new UploadChannelException(null, null, null, true, "网络不可用"),
         };
-        var journal = new UploadResumeJournal(Path.Combine(root, "budget-journal.json"));
+        var journal = Journal(Path.Combine(root, "budget-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var failed = false;
@@ -273,7 +287,7 @@ public static class LargeUploadChecks
     {
         var (source, length) = WriteFile(root, "cancel.bin", 20 * 1024 * 1024);
         var channel = new FakeUploadChannel { ChunkSize = FileUploadProtocol.DefaultChunkSize };
-        var journal = new UploadResumeJournal(Path.Combine(root, "cancel-journal.json"));
+        var journal = Journal(Path.Combine(root, "cancel-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
         using var cancellation = new CancellationTokenSource();
         channel.CancelOnFirstChunk = cancellation;
@@ -306,7 +320,7 @@ public static class LargeUploadChecks
             AlwaysRefuse = offset => new UploadChannelException(FileUploadProblemCodes.OffsetMismatch, 409,
                 offset, false, "服务器持有的偏移与请求不一致。"),
         };
-        var journal = new UploadResumeJournal(Path.Combine(root, "stalled-journal.json"));
+        var journal = Journal(Path.Combine(root, "stalled-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var failed = false;
@@ -334,7 +348,7 @@ public static class LargeUploadChecks
         const int ceiling = 32 * 1024;
         var (source, length) = WriteFile(root, "ceiling.bin", 256 * 1024);
         var channel = new FakeUploadChannel { ChunkSize = ceiling };
-        var journal = new UploadResumeJournal(Path.Combine(root, "ceiling-journal.json"));
+        var journal = Journal(Path.Combine(root, "ceiling-journal.json"));
         var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var entry = await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "ceiling.bin", length,
@@ -349,7 +363,7 @@ public static class LargeUploadChecks
     private static void VerifyJournal(string root, Action<bool, string> check)
     {
         var path = Path.Combine(root, "journal.json");
-        var journal = new UploadResumeJournal(path);
+        var journal = Journal(path);
         var now = DateTimeOffset.UtcNow;
         journal.Record(new UploadJournalEntry("s1", "server-a", "/target", "a.bin", "/local/a.bin", 10, now, now));
         check(journal.Find("server-a", "/local/a.bin", "/target", "a.bin", 10, now)?.UploadId == "s1", "A recorded entry is found again");
@@ -362,7 +376,7 @@ public static class LargeUploadChecks
         check(journal.Snapshot().Count == 0, "An entry that no longer matches the local file is dropped");
 
         journal.Record(new UploadJournalEntry("s2", "server-a", "/target", "b.bin", "/local/b.bin", 10, now, now));
-        check(new UploadResumeJournal(path).Find("server-a", "/local/b.bin", "/target", "b.bin", 10, now)?.UploadId == "s2",
+        check(Journal(path).Find("server-a", "/local/b.bin", "/target", "b.bin", 10, now)?.UploadId == "s2",
             "The journal survives a restart");
 
         journal.Record(new UploadJournalEntry("old", "server-a", "/target", "c.bin", "/local/c.bin", 10, now,
@@ -370,8 +384,39 @@ public static class LargeUploadChecks
         check(journal.Snapshot().All(entry => entry.UploadId != "old"),
             "An entry past the server's session lifetime is dropped");
 
+        check(!File.ReadAllText(path).Contains("server-a") && !File.ReadAllText(path).Contains("/local/b.bin"),
+            "Upload journal keeps paths and server identity out of plaintext");
+        var protectedPath = path + ".platform";
+        var slot = new KeySlot();
+        var entry = new UploadJournalEntry("encrypted-session", "private-server", "/target", "file.bin", "/file.bin", 10, now, now);
+        new UploadResumeJournal(protectedPath, slot).Record(entry);
+        var protectedData = File.ReadAllBytes(protectedPath);
+        check(new UploadResumeJournal(protectedPath, slot).Snapshot().Single() == entry,
+            "Platform key reopens an encrypted upload journal");
+        var live = new UploadResumeJournal(protectedPath, slot);
+        var originalKey = slot.Key;
+        _ = live.Snapshot();
+        foreach (var replacement in new[] { null, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) })
+        {
+            slot.Key = replacement;
+            live.Record(entry with { UploadId = "live" });
+            check(slot.Key == replacement && protectedData.SequenceEqual(File.ReadAllBytes(protectedPath)),
+                "Key loss or replacement during a live upload preserves the encrypted journal and key slot");
+        }
+        slot.Key = originalKey;
+        foreach (var unavailable in new[] { new KeySlot { Available = false }, new KeySlot(),
+            new KeySlot { Key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) } })
+        {
+            var cannotRead = new UploadResumeJournal(protectedPath, unavailable);
+            check(cannotRead.Snapshot().Count == 0, "Missing or wrong platform key withholds the journal");
+            cannotRead.Record(entry with { UploadId = "another" });
+            check(protectedData.SequenceEqual(File.ReadAllBytes(protectedPath)), "Unrecoverable journal survives memory-only uploads");
+        }
+        var memoryOnly = protectedPath + ".no-store";
+        new UploadResumeJournal(memoryOnly, new KeySlot { Available = false }).Record(entry);
+        check(!File.Exists(memoryOnly), "Missing platform storage never produces a plaintext resume file");
         File.WriteAllText(path, "{ not json");
-        check(new UploadResumeJournal(path).Snapshot().Count == 0, "A corrupt journal reads as empty rather than throwing");
+        check(Journal(path).Snapshot().Count == 0, "A corrupt journal reads as empty rather than throwing");
     }
 
     /// <summary>
@@ -384,7 +429,7 @@ public static class LargeUploadChecks
         var (source, length) = WriteFile(root, "same-metadata.bin", 4096);
         var modified = File.GetLastWriteTimeUtc(source);
         var request = new LargeFileUploadRequest(source, "/target", "same-metadata.bin", length, modified);
-        var journal = new UploadResumeJournal(Path.Combine(root, "same-metadata.json"));
+        var journal = Journal(Path.Combine(root, "same-metadata.json"));
         var channel = new FakeUploadChannel { Staged = new byte[length] };
         var opened = await channel.CreateSessionAsync(new("/target", request.FileName, length), "test");
         using (var prefix = File.OpenRead(source))
@@ -427,7 +472,7 @@ public static class LargeUploadChecks
             file.SetLength(size);
         }
         var channel = new FakeUploadChannel { ChunkSize = FileUploadProtocol.DefaultChunkSize };
-        var uploader = new LargeFileUploader(channel, new UploadResumeJournal(Path.Combine(root, "memory-journal.json")),
+        var uploader = new LargeFileUploader(channel, Journal(Path.Combine(root, "memory-journal.json")),
             () => new("key", channel), _ => TimeSpan.Zero);
         var before = GC.GetTotalAllocatedBytes(precise: false);
         await uploader.UploadAsync(new LargeFileUploadRequest(path, "/target", "memory.bin", size,

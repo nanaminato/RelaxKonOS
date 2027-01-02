@@ -8,14 +8,28 @@ public static class FileOperationChecks
 {
     public static async Task RunAsync(string root)
     {
+        if (OperatingSystem.IsLinux())
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var scratch = Directory.CreateDirectory(Path.Combine(home, ".rk-file-jobs-" + Guid.NewGuid().ToString("N")));
+            try { await RunInDirectoryAsync(scratch.FullName); }
+            finally { scratch.Delete(recursive: true); }
+            return;
+        }
+        await RunInDirectoryAsync(root);
+    }
+
+    private static async Task RunInDirectoryAsync(string root)
+    {
         var directory = Path.Combine(root, "file-jobs");
         Directory.CreateDirectory(directory);
         // A job that outlives its request resolves both the authorization answer and the execution
         // identity in a short-lived scope. Windows enters that path in User Mode too, so the scope
         // must provide both services. The doubles answer "not root, no grant" and carry the identity
         // of this very process, which is exactly what that path needs to run in place.
+        var resolver = new TestProcessExecutionContext();
         using var executionScopeProvider = new ServiceCollection()
-            .AddSingleton<IUserExecutionContextResolver>(new TestProcessExecutionContext())
+            .AddSingleton<IUserExecutionContextResolver>(resolver)
             .AddSingleton<IHostFileAuthorizationService>(new TestHostFileAuthorizationService())
             .BuildServiceProvider();
         using var service = new FileOperationService(DispatchProxy.Create<IPrivilegedFileService, RejectProxy>(),
@@ -38,7 +52,7 @@ public static class FileOperationChecks
             return path;
         }
         FileOperationDto Start(FileOperationKind kind, params FileOperationItem[] items)
-            => service.Start(owner, principal, new(Guid.NewGuid(), kind, items));
+            => service.Start(static _ => true, owner, principal, new(Guid.NewGuid(), kind, items));
         async Task<FileOperationDto> Wait(Guid id, Func<FileOperationDto, bool>? predicate = null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
@@ -55,6 +69,20 @@ public static class FileOperationChecks
         var issue = (await Wait(copy.Id, d => d.Issue is not null)).Issue!;
         Check(issue.Choices.Contains(FileOperationDecision.Replace), "Existing file asks before overwrite");
         Check(File.ReadAllText(b) == "old", "Destination unchanged while waiting");
+        static void Denied(Action dispatch)
+        {
+            try { dispatch(); }
+            catch (UnauthorizedAccessException) { return; }
+            throw new Exception("Stale file job authority accepted.");
+        }
+        var probes = 0;
+        var before = service.List(owner).Count;
+        Denied(() => service.Start(_ => ++probes == 1, owner, principal,
+            new(Guid.NewGuid(), FileOperationKind.Copy, [new(a, b)])));
+        Denied(() => service.Cancel(static _ => false, owner, copy.Id));
+        Denied(() => service.Decide(static _ => false, owner, copy.Id, new(issue.Id, FileOperationDecision.Replace)));
+        Check(probes == 2 && service.List(owner).Count == before && service.Get(owner, copy.Id).Issue?.Id == issue.Id
+            && File.ReadAllText(b) == "old", "Late denial before queue insertion, cancellation and decision preserves the pending operation");
         var independent = Start(FileOperationKind.Copy, new FileOperationItem(a, Path.Combine(directory, "independent.txt")));
         // Same source is deliberately serialized even for read-only copies.
         await Task.Delay(30);
@@ -63,37 +91,37 @@ public static class FileOperationChecks
         var parallel = Start(FileOperationKind.Copy, new FileOperationItem(otherSource, Path.Combine(directory, "parallel.txt")));
         Check((await Wait(parallel.Id)).State == FileOperationState.Completed, "Independent job completes while another waits for a decision");
         var staleRejected = false;
-        try { service.Decide(owner, copy.Id, new(Guid.NewGuid(), FileOperationDecision.Replace)); }
+        try { service.Decide(static _ => true, owner, copy.Id, new(Guid.NewGuid(), FileOperationDecision.Replace)); }
         catch (ArgumentException) { staleRejected = true; }
         Check(staleRejected, "Stale decisions rejected");
-        service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Replace));
+        service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.Replace));
         Check((await Wait(copy.Id)).State == FileOperationState.Completed && File.ReadAllText(b) == "new", "Explicit replace commits new content");
-        Check(service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Replace)).Id == copy.Id,
+        Check(service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.Replace)).Id == copy.Id,
             "Repeating the accepted decision is idempotent");
         var changedDecisionRejected = false;
-        try { service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Skip)); }
+        try { service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.Skip)); }
         catch (ArgumentException) { changedDecisionRejected = true; }
         Check(changedDecisionRejected, "An accepted decision cannot be replaced by a later click");
         Check((await Wait(independent.Id)).State == FileOperationState.Completed, "Queued intersecting job resumes after completion");
 
         var duplicate = new StartFileOperationRequest(Guid.NewGuid(), FileOperationKind.Copy, [new(a, b)]);
-        var original = service.Start(owner, principal, duplicate);
-        Check(service.Start(owner, principal, duplicate).Id == original.Id, "Idempotency key prevents duplicate jobs");
+        var original = service.Start(static _ => true, owner, principal, duplicate);
+        Check(service.Start(static _ => true, owner, principal, duplicate).Id == original.Id, "Idempotency key prevents duplicate jobs");
         var reusedRejected = false;
-        try { service.Start(owner, principal, duplicate with { Kind = FileOperationKind.Delete }); }
+        try { service.Start(static _ => true, owner, principal, duplicate with { Kind = FileOperationKind.Delete }); }
         catch (ArgumentException) { reusedRejected = true; }
         Check(reusedRejected, "An idempotency key cannot change its operation");
         Check(service.List("other").Count == 0, "Task listing is identity scoped");
         var isolated = false;
-        try { service.Cancel("other", original.Id); } catch (KeyNotFoundException) { isolated = true; }
+        try { service.Cancel(static _ => true, "other", original.Id); } catch (KeyNotFoundException) { isolated = true; }
         Check(isolated, "Another identity cannot cancel the task");
-        service.Cancel(owner, original.Id);
+        service.Cancel(static _ => true, owner, original.Id);
         Check((await Wait(original.Id)).State == FileOperationState.Cancelled, "Cancellation wakes a queued or waiting task");
 
         Write("destination/a (2).txt", "occupied");
         copy = Start(FileOperationKind.Copy, new FileOperationItem(a, b));
         issue = (await Wait(copy.Id, d => d.Issue is not null)).Issue!;
-        service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.KeepBoth));
+        service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.KeepBoth));
         await Wait(copy.Id);
         Check(File.ReadAllText(Path.Combine(directory, "destination/a (3).txt")) == "new", "Keep both preserves extension and skips occupied names");
         var same = Start(FileOperationKind.Copy, new FileOperationItem(a, a));
@@ -104,7 +132,7 @@ public static class FileOperationChecks
         copy = Start(FileOperationKind.Copy, new FileOperationItem(a, typeTarget));
         issue = (await Wait(copy.Id, d => d.Issue is not null)).Issue!;
         Check(!issue.Choices.Contains(FileOperationDecision.Replace), "File and directory type conflicts cannot replace a directory tree");
-        service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.KeepBoth));
+        service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.KeepBoth));
         await Wait(copy.Id);
         Check(Directory.Exists(typeTarget) && File.ReadAllText(Path.Combine(directory, "type-conflict (2).txt")) == "new",
             "Keep both retains the source extension even when the target is a directory");
@@ -121,7 +149,7 @@ public static class FileOperationChecks
         Write("merge-target/extra.txt", "unrelated");
         var move = Start(FileOperationKind.Move, new FileOperationItem(from, to));
         issue = (await Wait(move.Id, d => d.Issue is not null)).Issue!;
-        service.Decide(owner, move.Id, new(issue.Id, FileOperationDecision.Skip));
+        service.Decide(static _ => true, owner, move.Id, new(issue.Id, FileOperationDecision.Skip));
         var result = await Wait(move.Id);
         Check(result.State == FileOperationState.CompletedWithIssues && result.CompletedSources.Count == 0, "Partially moved directory is not reported as complete");
         Check(File.Exists(Path.Combine(from, "keep.txt")) && !File.Exists(Path.Combine(from, "move.txt")), "Skipped sources remain while successful move sources are removed");
@@ -133,7 +161,7 @@ public static class FileOperationChecks
         var twoTarget = Write("all-target/two", "old");
         copy = Start(FileOperationKind.Copy, new FileOperationItem(one, oneTarget), new(two, twoTarget));
         issue = (await Wait(copy.Id, d => d.Issue is not null)).Issue!;
-        service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Skip, true));
+        service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.Skip, true));
         Check((await Wait(copy.Id)).SkippedItems == 2, "Apply to all skips later conflicts in this job");
 
         var missing = Path.Combine(directory, "later.txt");
@@ -141,7 +169,7 @@ public static class FileOperationChecks
         issue = (await Wait(copy.Id, d => d.Issue is not null)).Issue!;
         Check(issue.Code == "not-found" && !issue.Choices.Contains(FileOperationDecision.Replace), "I/O errors do not advertise overwrite as a fix");
         File.WriteAllText(missing, "retry");
-        service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Retry));
+        service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.Retry));
         Check((await Wait(copy.Id)).State == FileOperationState.Completed, "Explicit retry resumes after the underlying error is fixed");
 
         var lockedSource = Write("locked-source.txt", "locked");
@@ -153,7 +181,7 @@ public static class FileOperationChecks
             Check(issue.Choices.Contains(FileOperationDecision.Retry) && !File.Exists(lockedTarget),
                 "An exclusive source lock prompts without leaving a partial target");
         }
-        service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Retry));
+        service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.Retry));
         Check((await Wait(copy.Id)).State == FileOperationState.Completed && File.ReadAllText(lockedTarget) == "locked",
             "Retry succeeds after the source lock is released");
 
@@ -166,15 +194,29 @@ public static class FileOperationChecks
             delete = Start(FileOperationKind.Delete, new FileOperationItem(link));
             issue = (await Wait(delete.Id, d => d.Issue is not null)).Issue!;
             Check(issue.Code == "unsupported" && File.Exists(a), "Symbolic links do not traverse or delete their target");
-            service.Cancel(owner, delete.Id);
+            service.Cancel(static _ => true, owner, delete.Id);
             await Wait(delete.Id);
         }
 
-        // A job streams through the Server's own loop only when it takes no execution context.
-        // Windows personal mode always takes one and runs the copy in-process, so the streaming
-        // contract below cannot be observed there. The gap is stated instead of skipped silently.
-        var jobsStreamInProcess = !OperatingSystem.IsWindows();
-        if (jobsStreamInProcess)
+        if (OperatingSystem.IsWindows())
+        {
+            resolver.Mismatch = true;
+            var refusedTarget = Path.Combine(directory, "refused.bin");
+            var refused = Start(FileOperationKind.Copy, new FileOperationItem(a, refusedTarget));
+            resolver.Mismatch = false;
+            var denied = await Wait(refused.Id, dto => dto.Issue is not null || dto.IsTerminal);
+            Check(denied.Issue?.Code == "access-denied" && !File.Exists(refusedTarget),
+                "Personal streaming refuses a frozen identity different from the Windows process");
+            service.Cancel(static _ => true, owner, refused.Id);
+            await Wait(refused.Id);
+        }
+        if (OperatingSystem.IsLinux())
+        {
+            Denied(() => Start(FileOperationKind.Copy, new FileOperationItem("/outside-home/source", a)));
+            Denied(() => Start(FileOperationKind.Copy, new FileOperationItem(a, "/outside-home/destination")));
+            Check(true, "User mode refuses source and destination outside the home directory before queue insertion");
+        }
+
         {
             // Sparse input is large enough to reliably observe an in-flight buffered copy without filling the source disk.
             var large = Path.Combine(directory, "large.bin");
@@ -182,9 +224,9 @@ public static class FileOperationChecks
             var largeTarget = Write("large-target.bin", "original");
             copy = Start(FileOperationKind.Copy, new FileOperationItem(large, largeTarget));
             issue = (await Wait(copy.Id, d => d.Issue is not null)).Issue!;
-            service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Replace));
+            service.Decide(static _ => true, owner, copy.Id, new(issue.Id, FileOperationDecision.Replace));
             await Wait(copy.Id, d => d.CurrentBytes > 0 || d.IsTerminal);
-            service.Cancel(owner, copy.Id);
+            service.Cancel(static _ => true, owner, copy.Id);
             result = await Wait(copy.Id);
             Check(result.State == FileOperationState.Cancelled, "Large file copy cancels during streaming");
             Check(File.ReadAllText(largeTarget) == "original", "Cancelling a replacement preserves original target content");
@@ -196,31 +238,12 @@ public static class FileOperationChecks
             await Wait(firstParallel.Id, d => d.CurrentBytes > 0 && service.Get(owner, secondParallel.Id).CurrentBytes > 0);
             Check(service.Get(owner, firstParallel.Id).State == FileOperationState.Running
                 && service.Get(owner, secondParallel.Id).State == FileOperationState.Running, "Two independent jobs stream concurrently");
-            service.Cancel(owner, firstParallel.Id);
-            service.Cancel(owner, secondParallel.Id);
+            service.Cancel(static _ => true, owner, firstParallel.Id);
+            service.Cancel(static _ => true, owner, secondParallel.Id);
             await Wait(firstParallel.Id);
             await Wait(secondParallel.Id);
             Check(!File.Exists(Path.Combine(directory, "parallel-large-one.bin"))
                 && !File.Exists(Path.Combine(directory, "parallel-large-two.bin")), "Concurrent jobs can each be cancelled without committing partial targets");
-        }
-        else
-        {
-            // Windows personal mode copies with File.Copy: no progress, no mid-stream cancellation,
-            // and a completed job cannot be cancelled after the fact. Assert only what that path
-            // does guarantee (a finished target and no orphan staging file) and name the gap.
-            var large = Path.Combine(directory, "large.bin");
-            await using (var stream = File.Create(large)) stream.SetLength(512L * 1024 * 1024);
-            var largeTarget = Write("large-target.bin", "original");
-            copy = Start(FileOperationKind.Copy, new FileOperationItem(large, largeTarget));
-            issue = (await Wait(copy.Id, d => d.Issue is not null)).Issue!;
-            service.Decide(owner, copy.Id, new(issue.Id, FileOperationDecision.Replace));
-            result = await Wait(copy.Id);
-            Check(result.State == FileOperationState.Completed && new FileInfo(largeTarget).Length == 512L * 1024 * 1024,
-                "Personal-mode replacement copy completes with the full target");
-            Check(!Directory.EnumerateFiles(directory, ".relaxkonos-*.tmp", SearchOption.AllDirectories).Any(),
-                "Personal-mode copy leaves no staging file");
-            Console.WriteLine("SKIP: Windows personal-mode file jobs copy in-process with File.Copy, so progress, mid-stream "
-                + "cancellation and replace-then-fail preservation are not implemented there (real gap, tracked separately).");
         }
         if (OperatingSystem.IsLinux() || OperatingSystem.IsWindows())
         {
@@ -275,9 +298,10 @@ public sealed class TestUserModeResolver : IServerModeResolver
 /// </summary>
 public sealed class TestProcessExecutionContext : RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver
 {
+    internal bool Mismatch { get; set; }
     public RelaxKonOS.Server.UserExecution.UserExecutionContext Resolve(ClaimsPrincipal principal) => new(Guid.Empty,
         new RelaxKonOS.Protocol.UserExecution.UserExecutionIdentity(
             OperatingSystem.IsWindows() ? HostPlatformKind.Windows : HostPlatformKind.Linux,
-            RelaxKonOS.Server.UserExecution.ServerProcessIdentity.CurrentStableIdentity(),
+            Mismatch ? "wrong-identity" : RelaxKonOS.Server.UserExecution.ServerProcessIdentity.CurrentStableIdentity(),
             Environment.UserName, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
 }

@@ -1,6 +1,7 @@
 package app.relaxkonos.mobile.data
 
 import java.io.File
+import javax.crypto.SecretKey
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
@@ -9,10 +10,7 @@ import java.nio.file.StandardCopyOption
  * One unfinished upload, remembered so a restart, a crash, a network change or a process kill continues
  * from the server's offset instead of re-sending a file that may already be nearly complete.
  *
- * It holds no file content and no credential: only the identifiers needed to ask the server where to
- * continue, plus the URI to read the bytes from again. That is why the file it is stored in is not
- * encrypted — there is nothing in it worth protecting, and saying so here keeps a later reader from
- * assuming the opposite.
+ * The encrypted journal protects source URIs, target paths and confirmed offsets.
  */
 data class UploadResumeEntry(
     /** Server / user / workspace / device the session belongs to. An entry is never used against another. */
@@ -32,15 +30,16 @@ data class UploadResumeEntry(
 /**
  * Device-local record of unfinished uploads.
  *
- * Stored as one escaped record per line rather than JSON, for one concrete reason: the Android unit
- * tests run against a stub `org.json` that throws on every call, so a JSON journal could only ever be
- * tested on a device. The format here is small enough to be exact and is exercised by a JVM test.
+ * Only authenticated snapshots may be decoded or authorize cache deletion.
  */
 class UploadResumeJournal(
     private val file: File,
+    private val key: (Boolean) -> SecretKey = { create -> pendingOperationKey(KEY_ALIAS, create) },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     companion object {
+        private const val KEY_ALIAS = "RelaxKonOS.UploadResume.v1"
+        internal const val PURPOSE = "RelaxKonOS.UploadResume.Journal.v1"
         private const val HEADER = "relaxkonos-upload-resume 1"
         private const val FIELD_COUNT = 9
 
@@ -132,7 +131,9 @@ class UploadResumeJournal(
         val path = file.toPath()
         if (Files.notExists(path, LinkOption.NOFOLLOW_LINKS)) return mutableListOf()
         if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) return null
-        val text = runCatching { file.readBytes().decodeToString(throwOnInvalidSequence = true) }.getOrNull() ?: return null
+        val text = runCatching {
+            PendingOperationCipher.open(key(false), file.readBytes(), PURPOSE).decodeToString(throwOnInvalidSequence = true)
+        }.getOrNull() ?: return null
         // A torn last numeric field can still parse as a smaller, plausible length.
         if (!allowPartial && !text.endsWith('\n')) return null
         val lines = text.substringBeforeLast('\n', "").lines()
@@ -156,10 +157,13 @@ class UploadResumeJournal(
                 append(HEADER).append('\n')
                 for (entry in trimmed) append(encode(entry)).append('\n')
             }.toByteArray(Charsets.UTF_8)
+            val encrypted = PendingOperationCipher.seal(
+                key(Files.notExists(target.toPath(), LinkOption.NOFOLLOW_LINKS)), bytes, PURPOSE,
+            )
             val staged = File.createTempFile("upload-resume-", ".tmp", parent)
             try {
                 staged.outputStream().use { output ->
-                    output.write(bytes)
+                    output.write(encrypted)
                     output.fd.sync()
                 }
                 Files.move(staged.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

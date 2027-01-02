@@ -4,6 +4,8 @@
 
 ## 后端与能力
 
+归档后台任务沿用[文件操作中心](RelaxKonOS.Explorer.Operations.md)的应用隔离、原登录和控制权检查。个人版本地暂存发布采用原生非覆盖重命名。新文件和新目录均不允许静默覆盖已出现的同名目标。
+
 `FileArchiveService` 统一调度归档操作。ZIP、TAR、TAR.GZ/TGZ 保留 .NET BCL；7z、RAR、ISO、CAB、XZ、BZIP2、ZSTD、WIM 的读取和解压使用随发行包携带的官方 7-Zip 26.04 CLI。`FileArchiveFormats` 区分识别、BCL 后端及创建能力；创建支持 ZIP/TAR/TAR.GZ 和 7z，不能把识别后缀当作支持创建。没有全局解析异常后的静默重试或系统 PATH 后备，也没有新增 SharpCompress/native DLL 的进程内绑定。
 
 包内读取统一面对 `IArchiveReader`（验证后的条目列表与指定条目内容），BCL 和 CLI 对上层隐藏后端差异。受支持的后缀仍需要内容通过相应格式解码和安全验证；不是所有格式变体的支持承诺。支持 ZIP/7z 加密创建，以及后端支持的 ZIP/7z/RAR 密码读取；暂不支持分卷、链接、包内修改、权限/所有者恢复，以及合并同名已有子目录。ZIP 中实际使用的非 BCL 压缩方法在完成 BCL 元数据安全验证后交给 CLI；加密 ZIP 使用 CLI 验证与解码。损坏和安全错误不触发后端重试。

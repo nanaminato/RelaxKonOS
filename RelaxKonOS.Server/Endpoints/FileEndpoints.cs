@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Features;
+using RelaxKonOS.Server.Observations;
 using Microsoft.AspNetCore.Mvc;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.Privileged;
@@ -16,7 +18,7 @@ namespace RelaxKonOS.Server.Endpoints;
 
 /// <summary>文件管理 REST 端点。路由常量见 <see cref="FileApiRoutes"/>。所有端点需 JWT（[Authorize]）。
 /// 错误统一返回 RFC 7807 ProblemDetails，错误码通过 type URI 传递（仿 <see cref="AuthEndpoints"/>）。
-/// 服务端以宿主 OS 进程身份执行 IO，复用宿主用户/权限。</summary>
+/// 文件操作按有效用户执行，写入和提权核验工作区控制权。</summary>
 public static class FileEndpoints
 {
     private const string ProblemBase = "https://relaxkonos.app/problems/";
@@ -38,6 +40,7 @@ public static class FileEndpoints
                 }
             });
 
+        files.AddEndpointFilter(AuthorizeFileAsync);
         files.MapArchiveEndpoints();
         files.MapPut(FileApiRoutes.Ownership, async (UpdateUnixOwnershipRequest request, HttpContext http,
             IHostFileAuthorizationService authorizations, IPrivilegedFileService privileged) =>
@@ -86,7 +89,7 @@ public static class FileEndpoints
             // A root session can be restricted to selected Helper roots even though the host has a
             // POSIX '/' drive. Confirm each volume's actual list capability before advertising it to
             // the client; a denied probe reveals no directory entries and avoids a dead-end row.
-            return Results.Ok(drives.Select(drive => drive with { IsBrowsable = CanListDriveDirectory(fs, drive.Path) }));
+            return Results.Ok(drives.Select(drive => drive with { IsBrowsable = CanListDriveDirectory(fs, drive.Path) }).ToArray());
         })
            .RequireAuthorization(FileAuthorizationPolicies.List)
            .WithTags("Files");
@@ -340,6 +343,9 @@ public static class FileEndpoints
 
             try
             {
+                // Reading multipart content can outlast the originating controller lease.
+                if (!ctx.RequestServices.GetRequiredService<SessionValidityService>().HasFileControl(ctx.User))
+                    return ControlRequired();
                 await using var stream = file.OpenReadStream();
                 var dto = await fs.UploadAsync(path, file.FileName, stream, ctx.RequestAborted);
                 return Results.Created(GetInfoLocation(dto.Path), dto);
@@ -429,6 +435,24 @@ public static class FileEndpoints
         return app;
     }
 
+    private static async ValueTask<object?> AuthorizeFileAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+    {
+        var http = invocation.HttpContext;
+        http.Response.Headers.CacheControl = "no-store";
+        var policies = http.GetEndpoint()!.Metadata.GetOrderedMetadata<IAuthorizeData>();
+        var policy = policies.Any(p => p.Policy == FileAuthorizationPolicies.Read) ? ObservationPolicy.ReadFile
+            : policies.Any(p => p.Policy == FileAuthorizationPolicies.List) ? ObservationPolicy.ListFiles : null;
+        if (policy is null &&
+            !http.RequestServices.GetRequiredService<SessionValidityService>().HasFileControl(http.User))
+            return ControlRequired();
+        if (policy is null) return await next(invocation);
+
+        var scopes = http.RequestServices.GetRequiredService<ObservationScopeFactory>();
+        return await scopes.ReadAsync(http, policy, async (_, _, _) =>
+            await next(invocation) as IResult ?? throw new InvalidOperationException("File read must return an HTTP result."),
+            http.RequestAborted);
+    }
+
     private static IResult ListDirectoryResult(string? path, IFileService fs)
     {
         try { return Results.Ok(fs.GetDirectory(path)); }
@@ -514,6 +538,12 @@ public static class FileEndpoints
     /// text, so a human title would reach clients in whatever language it happened to be written in.
     /// Clients map the code to their own copy.
     /// </summary>
+    private static IResult ControlRequired() =>
+        Results.Problem(statusCode: 403, title: FileUploadProblemCodes.ControlRequired,
+            type: ProblemBase + FileUploadProblemCodes.ControlRequired,
+            detail: "This login no longer controls the workspace.",
+            extensions: new Dictionary<string, object?> { ["problemCode"] = FileUploadProblemCodes.ControlRequired });
+
     private static IResult Problem(int status, string typeSuffix, string detail)
         => Results.Problem(detail: detail, statusCode: status, title: typeSuffix, type: ProblemBase + typeSuffix);
 
@@ -548,6 +578,8 @@ public static class FileEndpoints
 
     private static IResult GrantElevation(FileElevationRequest request, HttpContext http, IHostAdministratorAuthenticator administrators, IFileElevationSessionStore elevations, IFileService fs)
     {
+        var validity = http.RequestServices.GetRequiredService<SessionValidityService>();
+        if (!validity.HasWorkspaceAccess(http.User, control: true)) return Results.Forbid();
         var username = http.User.FindFirstValue(JwtRegisteredClaimNames.Name);
         if (string.IsNullOrWhiteSpace(username)) return Results.Unauthorized();
         var requestedPaths = new[] { request.Path }.Concat(request.RelatedPaths ?? []).ToArray();
@@ -561,6 +593,7 @@ public static class FileEndpoints
         if (request.Capability is not { } capability)
             return Problem(400, "elevation-capability-required", "Choose the file operation that needs authorization.");
         var paths = new[] { request.Path }.Concat(request.RelatedPaths ?? []).Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.Ordinal).ToArray();
+        if (!validity.HasWorkspaceAccess(http.User, control: true)) return Results.Forbid();
         var expires = paths.Select(path => elevations.Grant(http.User, capability, path, request.IncludeDescendants,
             authentication.AuthenticationMethod, http.TraceIdentifier)).Max();
         // Resolve the entry type only after the exact-path grant exists: ordinary users may

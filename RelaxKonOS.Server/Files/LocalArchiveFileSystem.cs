@@ -71,8 +71,7 @@ public sealed class LocalArchiveFileSystem : ArchiveFileSystem
     public override Task Move(string source, string destination, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (Directory.Exists(source)) Directory.Move(source, destination);
-        else File.Move(source, destination, false);
+        RelaxKonOS.Server.Files.FileOperationRename.PublishNew(source, destination);
         return Task.CompletedTask;
     }
     public override Task Delete(string path, CancellationToken ct)

@@ -28,7 +28,7 @@ public sealed partial class ExplorerClient : IExplorerClient, IArchiveClient, IE
     }
 
     public Task<FileOperationDto> StartOperationAsync(StartFileOperationRequest request, CancellationToken ct = default)
-        => SendAsync<FileOperationDto>(HttpMethod.Post, FileApiRoutes.Operations, body: request, ct: ct);
+        => SendOperationAsync<FileOperationDto>(HttpMethod.Post, FileApiRoutes.Operations, body: request, ct: ct);
 
     public Task<IReadOnlyList<ArchiveEntryDto>> ListArchiveAsync(string path, ArchiveCredentials? credentials, CancellationToken ct)
         => SendAsync<IReadOnlyList<ArchiveEntryDto>>(HttpMethod.Post, FileApiRoutes.ArchiveEntries, body: new ArchiveListRequest(path, credentials), ct: ct);
@@ -49,13 +49,13 @@ public sealed partial class ExplorerClient : IExplorerClient, IArchiveClient, IE
         return output.ToArray();
     }
     public Task<IReadOnlyList<FileOperationDto>> ListOperationsAsync(CancellationToken ct = default)
-        => SendAsync<IReadOnlyList<FileOperationDto>>(HttpMethod.Get, FileApiRoutes.Operations, ct: ct);
+        => SendOperationAsync<IReadOnlyList<FileOperationDto>>(HttpMethod.Get, FileApiRoutes.Operations, ct: ct);
     public Task<FileOperationDto> GetOperationAsync(Guid id, CancellationToken ct = default)
-        => SendAsync<FileOperationDto>(HttpMethod.Get, $"{FileApiRoutes.Operations}/{id}", ct: ct);
+        => SendOperationAsync<FileOperationDto>(HttpMethod.Get, $"{FileApiRoutes.Operations}/{id}", ct: ct);
     public Task<FileOperationDto> CancelOperationAsync(Guid id, CancellationToken ct = default)
-        => SendAsync<FileOperationDto>(HttpMethod.Post, $"{FileApiRoutes.Operations}/{id}/cancel", ct: ct);
+        => SendOperationAsync<FileOperationDto>(HttpMethod.Post, $"{FileApiRoutes.Operations}/{id}/cancel", ct: ct);
     public Task<FileOperationDto> DecideOperationAsync(Guid id, FileOperationDecisionRequest request, CancellationToken ct = default)
-        => SendAsync<FileOperationDto>(HttpMethod.Post, $"{FileApiRoutes.Operations}/{id}/decision", body: request, ct: ct);
+        => SendOperationAsync<FileOperationDto>(HttpMethod.Post, $"{FileApiRoutes.Operations}/{id}/decision", body: request, ct: ct);
 
     public Task<IReadOnlyList<DriveDto>> GetDrivesAsync(CancellationToken ct = default)
         => SendAsync<IReadOnlyList<DriveDto>>(HttpMethod.Get, FileApiRoutes.Drives, ct: ct);
@@ -252,6 +252,9 @@ public sealed partial class ExplorerClient : IExplorerClient, IArchiveClient, IE
     }
 
     // ---- helpers ----
+
+    private Task<T> SendOperationAsync<T>(HttpMethod method, string route, object? body = null, CancellationToken ct = default) =>
+        WorkspaceRequest.SendJsonAsync<T>(_http, _session, method, route, body, ReadAsync<T>, ct);
 
     private async Task<T> SendAsync<T>(HttpMethod method, string route,
         (string Key, string? Value)? query = null, object? body = null, CancellationToken ct = default)

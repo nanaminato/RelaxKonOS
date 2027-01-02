@@ -77,7 +77,7 @@ public sealed class UploadSessionSweeper(
         {
             await using var scope = scopes.CreateAsyncScope();
             var principal = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(JwtRegisteredClaimNames.Sub, session.IdentityKey)], "upload-session-sweeper"));
+                [new Claim(JwtRegisteredClaimNames.Sub, session.Owner.SubjectId.ToString("D"))], "upload-session-sweeper"));
             var identity = scope.ServiceProvider.GetRequiredService<IUserExecutionContextResolver>().Resolve(principal).Identity;
             var result = await transport.ExecuteAsync(new UserExecutionRequest(identity,
                 UserExecutionOperationKind.FileDeleteStaging, Path: session.StagingPath, OperationId: Guid.NewGuid()),

@@ -1,0 +1,242 @@
+file-jobs-1144
+Windows and isolated Ubuntu. Selected output and SHA256. Initial Ubuntu failures before and readonly retained. Final Server source hashes include an XML comment clarified after build.
+Windows .NET 10: dotnet build Tests/<project> --no-restore -p:RunAnalyzers=false (Debug for Server and ServerModules, Release for Client).
+Server/RelaxKonOS.Server.Tests: dotnet RelaxKonOS.Server.Tests.dll --<case>-only. Windows file-operations: TEMP on C:, RELAXKONOS_FILE_JOB_SECONDARY_ROOT set to absolute artifacts on D:.
+ServerModules: dotnet RelaxKonOS.ServerModules.Tests.dll --cloud-storage-checks (controlled upstream). Session-valid and alias logs from the earlier workspace control build, before the personal streaming revision.
+Linux: docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute test output>:/test:ro --workdir /tmp --entrypoint dotnet relaxkonos-shell-x11:review /test/<dll> --<case>-only (cloud-storage uses --cloud-storage-checks)
+Linux file-operations: add --tmpfs /tmp/other:rw,nosuid,nodev,mode=1777 -e RELAXKONOS_FILE_JOB_SECONDARY_ROOT=/tmp/other. Use --entrypoint /bin/sh relaxkonos-shell-x11:review -c "cp -R /test /tmp/runner && exec dotnet /tmp/runner/RelaxKonOS.Server.Tests.dll --file-operations-only" to allow chmod of 7zz inside the temporary filesystem.
+Windows Client/RelaxKonOS.<suite>.Tests: execute Release .exe with --<case>-only. Explorer full: no args. Desktop UI tests use controlled sessions.
+
+SHA256
+08d181b6edea5665cddda9fab0abc5a0d1e15e4c921e46f6f048ccfb2ae9b56f  RelaxKonOS.Server/Identity/SessionValidityService.cs
+b266e446090940b8399d2e3749bc2d3ac24b9b31ce814a8fa0a9c61674193c27  RelaxKonOS.Server/Observations/ObservationScope.cs
+900cdbce5cbe3f2e5f8225a8cba4e3dabd7450ca85b2ae4767f73e5a76b7ff51  RelaxKonOS.Server/Endpoints/FileEndpoints.cs
+45f9fd26ec67cc92e23c181f89e249e5cc2ce14d4022f79785df6e2a59fe17cf  RelaxKonOS.Server/Endpoints/AppCapabilityEndpoints.cs
+a35139cff96d6403f3665680dab178385bc81be441f7f984e8cd5af3b0b34180  RelaxKonOS.Server/Files/FileOperationService.cs
+388cf0e0ffff582ed739e4afa568c07355bac2a304eff6e03db1112caa7838b5  RelaxKonOS.Server/Endpoints/FileOperationEndpoints.cs
+5444033d1045fb54178c0f9964b0d38c052ea1bb76065d0a321efbd36e1ec014  RelaxKonOS.Server/Files/FileOperationRename.cs
+1b98d89018da57bd1a03c1ebffd6f20704ca672479ed24b98c7f2af2c710e343  RelaxKonOS.Server/Files/LocalFileService.cs
+0b2bdb1494118b6d8b416710ffd9ceabb3b4a91cca2629a8332269b5f7d5df4d  RelaxKonOS.Server/Files/LocalArchiveFileSystem.cs
+e520459dd1b1b574aa3f0622d1b707fe191f88c2b4383fb301eeaae551a35521  RelaxKonOS.PrivilegedHelper/RelaxKonOS.PrivilegedHelper.csproj
+7fa69d21b217b5008ff4dacddfe6048ed3785ac9ef9c7266276b54f21bbc8a75  Client/RelaxKonOS.Client/Apps/Explorer/ExplorerClient.cs
+56566851105439669509dff341206996fd56f0cc18ead5c1fd65907fc9c58759  Client/RelaxKonOS.Client/Apps/Explorer/Models/ExplorerOperationCenter.cs
+376311704c2ac884a82106d46840dc8354e92be3827e416e657add2e4550819b  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+c59ffb4041552b2705db4e662deb333c6151ec10aa915cc11064ea9fc11e6d1b  Client/RelaxKonOS.Client/Services/AppPermissions/ExternalAppContextFactory.cs
+0844f11666ba0ef527fd727fad88493fba1732d2452473d4651dac44be22b0ec  Client/RelaxKonOS.Client/Apps/Explorer/ExplorerHostWorkspace.cs
+4bbed2da2949bb7179c80cf2b1b72525eff42808dc29c37d2436f8dbf1c8e5d3  Client/RelaxKonOS.Client/Views/MainWindow.axaml.cs
+01cf746a4d9d7bfe1abcfe8a262ade4a2c66f52eb1ce21a7d3c6a82f0558b69f  Tests/Server/RelaxKonOS.Server.Tests/FileCapabilityChecks.cs
+f6ffa1ba490acd8153e23e3a866cf7e7a7237a5a5578389d3b4af327d7a36b0f  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+481d8d44d59ee08e3c71611e20397ba6ced11bd4bf97e28a32c1b4a301f04a2b  Tests/Server/RelaxKonOS.Server.Tests/ObservationAuthorizationChecks.cs
+e7113c724cb94cba66e4570d4c37f934ccc4fda8fb2e6b501544459550fd5f9b  Tests/Server/RelaxKonOS.Server.Tests/FileOperationChecks.cs
+7cc8b22c7cf08cdcf4c24b88fac66f54840e7d20a29a6da525ad849224443419  Tests/Server/RelaxKonOS.Server.Tests/FileArchiveChecks.cs
+875fa8baeb41a4b46a23486801de05ebbb6978f937ce06f498fed3bda7d09519  Tests/ServerModules/CloudFileJobChecks.cs
+89295c2102939ba03b2350aaa5239acefead520c12b81b07c247e81341634212  Tests/Client/RelaxKonOS.WindowPreviews.Tests/FileCapabilitySessionChecks.cs
+607f502f127cb73dff673cf8c92522a64f146ad3e4836638023a2537c62625a9  Tests/Client/RelaxKonOS.Explorer.Tests/ExplorerOperationCenterChecks.cs
+ff8eb9c90fa28e1eea707d2e5f7dacbb06cc710213ae14c70cb4d32b0fb76fad  Tests/Client/RelaxKonOS.Explorer.Tests/ArchiveCommandChecks.cs
+80e47b99a22df9925c208033cc0a8bf80b14433a0983a0b6178f398740c58b69  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/FileOperationProgressChecks.cs
+50ea3493806b4ff968bc679429f9df670571d9b92b5c9b42908070af8c9d879a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/FileOperationWindowChecks.cs
+e63489d778d5f37af744e97c107720476367fcaa6024a90e21d36eb3eb006f0c  Tests/Client/RelaxKonOS.Explorer.Tests/FileTransferMetricsChecks.cs
+60475d931fd18f7e4d9a3e4fde11689438cd34733eea6224a98522eb15c0f804  Tests/Stateless/run_p1_offline.py
+b7740419323f533aaa64bd58a127156c8949bebbc6df09bc7797450727b534bf  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+22e758638aaa9f118680fc699a984ec0dcb0c49b80639418adc368812f9cc1c2  Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll
+90da21e5c48136c19acb654d1526ad2da1013eddccd94c34fa8def6b1942c899  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+a5a8061aa32e272e3ad5e9d4a300761f864fc32647807c0ff25f305dc7215f2f  artifacts/1144-ApplicationLayout-build.log
+cbe0da1624bd152783e76999608c8650cb72a266e38e56cd06d3d9635693a7bf  artifacts/1144-ApplicationLayout-file-progress.log
+c1e5ee2e0e95605a1e372c98fa51c0ee50e7aec2c0d02ea4942b95e366d112a9  artifacts/1144-before-linux-file-operations.log
+48c8b2d2c98c3754ae1c8294a1c4b449b6140b3343dd3c0b092adfb545e94c95  artifacts/1144-Explorer-build.log
+3f9076a0eaff6c3d972218ebf9acacd396f654f1329b3c5a00b118a0f8ab89d5  artifacts/1144-Explorer-full.log
+69400c76a4031c07b10a9bfb6ad529cb73d5107fec128d9105956a6ae1aeb350  artifacts/1144-FileServices-build.log
+52f35fe9ad68b5932b01031d9fed357548132071a9017abf28ca0fda7c41339e  artifacts/1144-FileServices-editor-write.log
+a99da577104ad8d3e92469052e29deda1d885a7aa3b8dbae9d8b40148449324f  artifacts/1144-linux-cloud-storage.log
+335598b0da74a37974d315ef5ab9f26aa9cdbdc49db86ade8054da0350f7dad8  artifacts/1144-linux-file-operations.log
+fce3918cfe023a450e3eea0a9f4f105f7cbe8527a33631e82d1d80aa97e6c2ee  artifacts/1144-linux-media-leases.log
+c2f3f3257d6b4e846bad1c496901be575990bcf84f2334e5bce7930902c62390  artifacts/1144-linux-observations.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1144-linux-session-valid.log
+896811eec574cc47972c3e1d5f0f01a68879eb801e5f178dc886dce12753ede6  artifacts/1144-linux-text-editor.log
+381d8130b9f47efff17ea3769024726c39ef593281c5cfa816f9c50a32ddd97d  artifacts/1144-linux-uploads.log
+9a22bb3e4cf0506e2548621aeddea2961d898384bbed0af50637ee3c35ab9a23  artifacts/1144-modules-build.log
+dbb7da980f57433a18db1a40325c8b14eb74ea4cd2f6c2b64a6b815329c06c2c  artifacts/1144-readonly-linux-file-operations.log
+d8a69254140c9e22d4c97ad35457339b0855412ba367c92e84dc957a51ac0c45  artifacts/1144-server-build.log
+54ef26b5740d83784adba6edfbcd9af87ca9922df0acdb2acbd518f75d65c9fd  artifacts/1144-win-alias.log
+cd043e73ebc78494e13ce3cf198af0ed1c38511eb538394e679e2c9073269201  artifacts/1144-win-cloud-storage.log
+c6b336ca20f1edda9a68e3aa18213b95d3a45419043e7135d35ae2b46298bfed  artifacts/1144-win-file-operations.log
+fce3918cfe023a450e3eea0a9f4f105f7cbe8527a33631e82d1d80aa97e6c2ee  artifacts/1144-win-media-leases.log
+4b016b75315b9258c5b6514ecca239a244dea3ed0ca2c18c785cb7412b6e82ef  artifacts/1144-win-observations.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1144-win-session-valid.log
+896811eec574cc47972c3e1d5f0f01a68879eb801e5f178dc886dce12753ede6  artifacts/1144-win-text-editor.log
+381d8130b9f47efff17ea3769024726c39ef593281c5cfa816f9c50a32ddd97d  artifacts/1144-win-uploads.log
+f3ea6cc844ed3c89bc7312cea5a4243c6ad93a1627b89ac0e0a5ececdb152d10  artifacts/1144-WindowPreviews-build.log
+1cf80139bef58a5cdd1d91342e1e3ec2b83a81fcca1d766e2375bcb737f169ae  artifacts/1144-WindowPreviews-file-capability.log
+f584ae62da5610c55bddf319046666477391e348ff408cbfbfde2ef0ec6c0a96  artifacts/1144-WindowPreviews-file-operations-window.log
+
+1144-ApplicationLayout-build.log 2027-01-02T11:58:22.411593+08:00
+    9 个警告
+    0 个错误
+
+1144-ApplicationLayout-file-progress.log 2027-01-02T11:58:24.768497+08:00
+PASS: Windows-style file progress renders as a single card and as a compact action list, keeps conflict actions reachable and centres their labels.
+
+1144-before-linux-file-operations.log 2027-01-02T11:51:51.313415+08:00
+Unhandled exception. System.ComponentModel.Win32Exception (2): An error occurred trying to start process '/test/RelaxKonOS.Server' with working directory '/tmp'. No such file or directory
+
+1144-Explorer-build.log 2027-01-02T11:58:09.504590+08:00
+    1 个警告
+    0 个错误
+
+1144-Explorer-full.log 2027-01-02T11:58:16.872548+08:00
+PASS 483: A delayed poll cannot overwrite a newer cancellation snapshot
+PASS 484: Changing login context clears old tasks and prevents old completion callbacks
+597 Explorer regression checks passed.
+
+1144-FileServices-build.log 2027-01-02T11:58:30.278894+08:00
+    0 个警告
+    0 个错误
+
+1144-FileServices-editor-write.log 2027-01-02T11:58:33.189863+08:00
+PASS: Explorer HTTP download streams without whole-body buffering and releases the response.
+PASS: Editor HTTP creation uses the current contract and distinguishes route, path and permission failures.
+PASS upload transport: login, host, workspace, device, late reply and authoritative offset
+
+1144-linux-cloud-storage.log 2027-01-02T12:03:06.442224+08:00
+PASS: WebDAV conflict cleanup deletes only staging
+PASS: cloud job waits for credential recovery before writing the destination
+PASS: cloud job rechecks its original operation before accepting a retry
+PASS: cloud job retries the same connection after credential recovery
+PASS: Cloud upload offers an explicit replacement after a create-only conflict
+PASS: Cloud upload publishes Server bytes under the generated sibling name (Completed: )
+PASS: Cloud upload copies a directory and its empty child (Completed: )
+PASS: Cloud upload starts publishing before cancellation
+PASS: Aborting an active cloud upload signals publication cancellation
+PASS: Cloud upload cancellation reaches the provider request
+PASS: credentials are encrypted and upload staging is cleaned up
+
+1144-linux-file-operations.log 2027-01-02T12:02:24.994551+08:00
+PASS FILE JOB 3: Late denial before queue insertion, cancellation and decision preserves the pending operation
+PASS FILE JOB 30: Symbolic links do not traverse or delete their target
+PASS FILE JOB 31: User mode refuses source and destination outside the home directory before queue insertion
+PASS FILE JOB 32: Large file copy cancels during streaming
+PASS FILE JOB 33: Cancelling a replacement preserves original target content
+PASS FILE JOB 34: Cancellation removes uncommitted temporary files
+PASS FILE JOB 35: Two independent jobs stream concurrently
+PASS FILE JOB 36: Concurrent jobs can each be cancelled without committing partial targets
+PASS FILE JOB 37: Same-volume file moves use rename without streaming the file contents
+PASS FILE JOB 38: Move into the secondary filesystem completes before deleting its source
+38 file operation checks passed.
+Archive provider checks passed: 39
+Archive encryption checks passed: 27
+PASS ARCHIVE 49: Real CLI extraction uses captured identity reads and writes
+PASS ARCHIVE 50: CLI cannot bypass denied identity reads
+PASS ARCHIVE 53: Password retry decrypts through captured identity writes
+PASS ARCHIVE 58: Permission denial cannot fall back to service-account reads
+PASS ARCHIVE 59: Waiting archive jobs remain cancellable
+PASS TAR 20: TAR failures leave no staging directories
+
+1144-linux-media-leases.log 2027-01-02T12:02:37.427257+08:00
+PASS live controller handoff denied token issuance, ordinary and delegated submission, copy, decision and cancel. Read remained available.
+PASS file job HTTP: sibling app and ordinary login isolated at list/detail/cancel/decision, manage-only cloud denied, logout invalidated old token, new login resumed one pending copy.
+PASS signed list-only file JWT refused read, issuance and logout. Revocation blocked the first login only on the same user, device and workspace.
+PASS expiry during provider I/O withheld the response and rejected the next request before dispatch.
+PASS production list and download endpoints, no-store, late expiry suppressed the file and disposed the unexecuted stream.
+PASS UserExecutionFileService User mode LocalFileService temporary directory listing and exact bytes with signed user and file tokens, both withheld streams closed.
+PASS user and capability downloads aborted after headers, before consuming the first buffered MiB. New requests returned 401.
+PASS media lease session ownership, revocation, security version and lifetime
+PASS media HTTP: logout invalidates GET, HEAD and range reads
+
+1144-linux-observations.log 2027-01-02T12:02:41.940428+08:00
+PASS file capability requires the original active login, list only, revoked before dispatch.
+PASS 17 observation policies refused inactive logins before I/O and expiration during I/O.
+Component permissions, identity, busy and partial-source checks passed.
+
+1144-linux-session-valid.log 2027-01-02T11:56:46.785537+08:00
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1144-linux-text-editor.log 2027-01-02T12:02:43.525009+08:00
+PASS 32 concurrent create pairs, each with one committed receipt, one conflict and no staging file.
+PASS editor user-mode loopback: permissions, create, replace, conflicts, 12 MiB, 422, 413, ordinary PUT boundary
+
+1144-linux-uploads.log 2027-01-02T12:02:44.236483+08:00
+File upload session checks passed.
+
+1144-modules-build.log 2027-01-02T12:02:54.049139+08:00
+    12 个警告
+    0 个错误
+
+1144-readonly-linux-file-operations.log 2027-01-02T11:52:22.711404+08:00
+Unhandled exception. System.IO.IOException: Read-only file system : '/test/Assets/SevenZip/linux-x64/7zz'
+
+1144-server-build.log 2027-01-02T12:02:10.582086+08:00
+    7 个警告
+    0 个错误
+
+1144-win-alias.log 2027-01-02T11:56:36.127275+08:00
+Alias login verification: 86 checks passed. Native PAM, domain authentication and Windows Service remain separate integration checks.
+
+1144-win-cloud-storage.log 2027-01-02T12:03:00.879802+08:00
+PASS: WebDAV conflict cleanup deletes only staging
+PASS: cloud job waits for credential recovery before writing the destination
+PASS: cloud job rechecks its original operation before accepting a retry
+PASS: cloud job retries the same connection after credential recovery
+PASS: Cloud upload offers an explicit replacement after a create-only conflict
+PASS: Cloud upload publishes Server bytes under the generated sibling name (Completed: )
+PASS: Cloud upload copies a directory and its empty child (Completed: )
+PASS: Cloud upload starts publishing before cancellation
+PASS: Aborting an active cloud upload signals publication cancellation
+PASS: Cloud upload cancellation reaches the provider request
+PASS: credentials are encrypted and upload staging is cleaned up
+
+1144-win-file-operations.log 2027-01-02T12:02:14.177778+08:00
+PASS FILE JOB 3: Late denial before queue insertion, cancellation and decision preserves the pending operation
+PASS FILE JOB 30: Personal streaming refuses a frozen identity different from the Windows process
+PASS FILE JOB 31: Large file copy cancels during streaming
+PASS FILE JOB 32: Cancelling a replacement preserves original target content
+PASS FILE JOB 33: Cancellation removes uncommitted temporary files
+PASS FILE JOB 34: Two independent jobs stream concurrently
+PASS FILE JOB 35: Concurrent jobs can each be cancelled without committing partial targets
+PASS FILE JOB 36: Same-volume file moves use rename without streaming the file contents
+PASS FILE JOB 37: Move into the secondary filesystem completes before deleting its source
+37 file operation checks passed.
+Archive provider checks passed: 39
+Archive encryption checks passed: 27
+PASS ARCHIVE 49: Real CLI extraction uses captured identity reads and writes
+PASS ARCHIVE 50: CLI cannot bypass denied identity reads
+PASS ARCHIVE 53: Password retry decrypts through captured identity writes
+PASS ARCHIVE 58: Permission denial cannot fall back to service-account reads
+PASS ARCHIVE 59: Waiting archive jobs remain cancellable
+PASS TAR 20: TAR failures leave no staging directories
+
+1144-win-media-leases.log 2027-01-02T12:02:27.212937+08:00
+PASS live controller handoff denied token issuance, ordinary and delegated submission, copy, decision and cancel. Read remained available.
+PASS file job HTTP: sibling app and ordinary login isolated at list/detail/cancel/decision, manage-only cloud denied, logout invalidated old token, new login resumed one pending copy.
+PASS signed list-only file JWT refused read, issuance and logout. Revocation blocked the first login only on the same user, device and workspace.
+PASS expiry during provider I/O withheld the response and rejected the next request before dispatch.
+PASS production list and download endpoints, no-store, late expiry suppressed the file and disposed the unexecuted stream.
+PASS UserExecutionFileService User mode LocalFileService temporary directory listing and exact bytes with signed user and file tokens, both withheld streams closed.
+PASS user and capability downloads aborted after headers, before consuming the first buffered MiB. New requests returned 401.
+PASS media lease session ownership, revocation, security version and lifetime
+PASS media HTTP: logout invalidates GET, HEAD and range reads
+
+1144-win-observations.log 2027-01-02T12:02:33.730165+08:00
+PASS file capability requires the original active login, list only, revoked before dispatch.
+PASS 17 observation policies refused inactive logins before I/O and expiration during I/O.
+Component permissions, identity, busy and partial-source checks passed.
+
+1144-win-session-valid.log 2027-01-02T11:56:32.691765+08:00
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1144-win-text-editor.log 2027-01-02T12:02:34.955750+08:00
+PASS 32 concurrent create pairs, each with one committed receipt, one conflict and no staging file.
+PASS editor user-mode loopback: permissions, create, replace, conflicts, 12 MiB, 422, 413, ordinary PUT boundary
+
+1144-win-uploads.log 2027-01-02T12:02:35.263999+08:00
+File upload session checks passed.
+
+1144-WindowPreviews-build.log 2027-01-02T11:58:00.370889+08:00
+    89 个警告
+    0 个错误
+
+1144-WindowPreviews-file-capability.log 2027-01-02T11:58:02.063254+08:00
+PASS Explorer observer listing, cancellation denial, handoff during decision refresh, single POST on 401, stale list withheld.
+PASS file SDK observer scope, permission revision before send and during response, changed host, 401 single send, expiration and login replacement.
+
+1144-WindowPreviews-file-operations-window.log 2027-01-02T11:58:04.182467+08:00
+PASS: Conflict decisions and several transfers render inside the default window.

@@ -6,6 +6,22 @@
 
 ## 生产接入状态
 
+[Compose 卸载复查 1147](RelaxKonOS.StatelessApplications.Acceptance.md#compose-recheck-1147) 离线整批检查后再次核对引擎、项目文件、台账和授权。两平台漂移回归通过，Windows 真实管道未通过清单核验。
+
+[Docker 清单分项交接 1146](RelaxKonOS.StatelessApplications.Acceptance.md#docker-list-handoff-1146) 交互清单和目录读取与独立监测共用四类列表告警。两平台验证双进程交接和部分结果拒绝恢复，实读 Windows Desktop 管道未解除原生服务告警。正式服务停服交接待验。
+
+[文件管理器上传恢复 1145](RelaxKonOS.StatelessApplications.Acceptance.md#upload-recovery-1145) 分块上传按用户、工作区、设备和应用隔离，变更复核控制权。服务端索引与客户端续传日志仅接受受保护格式。独立进程恢复已测试，正式安装和实体交接待验。
+
+[文件操作中心与云传输 1144](RelaxKonOS.StatelessApplications.Acceptance.md#file-jobs-1144) FileJobs 接入公共观察，任务按应用隔离，变更复核当前控制权。Windows 个人版普通任务已接入分块复制和取消。两平台验证跨卷移动、登录重接与云任务重试。服务重启恢复、实体交接和四种正式安装未在本轮验收。
+
+[文件能力和公共观察 1143](RelaxKonOS.StatelessApplications.Acceptance.md#file-capability-1143) 16 个公共策略要求原登录处于活动状态。文件组列表和读取在返回前复核，拒绝时释放尚未执行的下载流。UserExecutionReadStream 在交付缓冲内容前及获取新块后复核，失权中止响应。Linux 同目录文件非覆盖发布使用原生原子重命名。两平台 User 模式临时宿主已实读，System 模式 Helper 与正式安装待验。
+
+[公共登录与部署恢复 1142](RelaxKonOS.StatelessApplications.Acceptance.md#workspace-login-1142) 已统一复核身份声明和原登录的工作区、设备。部署两种 Windows 临时模式已验真实卷保留、描述符恢复与单独移除，四种正式服务尚未全部验收。
+
+[事件与告警中心 1141](RelaxKonOS.StatelessApplications.Acceptance.md#alert-expiry-1141) 已接入 Core 抑制到期服务和桌面变更订阅。双平台验证定时与并发到期，Windows 正式包验证恢复后自动回读、断线重订阅、保留选择及空闲撤权清屏。未验实体跨机交接和正式服务。
+
+[任务管理器与性能订阅 1140](RelaxKonOS.StatelessApplications.Acceptance.md#performance-access-1140) 进程终止及管理员读取要求实时工作区控制权。性能样本按连接复核原登录，失权关闭对应连接。已验双平台受控撤权与真实采样、子进程实例核验和旧终止参数拒绝。实体跨机交接与正式服务未验。
+
 [Docker 工作区与原生引擎 1139](RelaxKonOS.StatelessApplications.Acceptance.md#docker-workspace-1139) 桌面资源和镜像源派发前复核窗口登录与授予修订。已验证本机真实引擎盘点、双平台 Kestrel 与 Compose 进程恢复。现场写入与正式服务交接未验。
 
 [数据库授权与转交 1137](RelaxKonOS.StatelessApplications.Acceptance.md#database-grants-1137) 桌面 PostgreSQL 和 MySQL 共用凭据回执校验。双平台回环验证撤权、加密暂存与备份认领。Linux 同宿主独立容器已验证 PostgreSQL 逻辑、物理转交与 MySQL 冷恢复。

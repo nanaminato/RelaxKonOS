@@ -26,7 +26,7 @@ public static class FileTransferMetricsChecks
         check(FileTransferMetrics.FormatBytes(1048576) == "1 MB", "Transfer sizes use readable units");
         var dto = new FileOperationDto(Guid.NewGuid(), FileOperationKind.Copy, FileOperationState.Running,
             [new("/source/long.bin", "/destination/long.bin")], "/source/back\\slash.bin", 50, 100, 0, 0, [], null, [], false, DateTimeOffset.UtcNow);
-        var card = new ExplorerOperationCard(new(null!), dto);
+        var card = new ExplorerOperationCard(new(null!, () => "metrics"), dto);
         check(card.CurrentFileName == "back\\slash.bin", "POSIX filenames preserve backslashes in the progress display");
         check(card.RemainingTime.Contains("calculating") && card.ProgressScope.Contains("current_file_short"),
             "Current-file server counters never pretend to be an overall task time estimate");

@@ -176,6 +176,8 @@
     <string name="files_upload_discard_title">放弃上传？</string>
     <string name="files_upload_discard_body">%1$s\n目标目录：%2$s\n\n放弃后需重新上传，原文件会保留。</string>
     <string name="files_upload_discard">放弃</string>
+    <string name="files_upload_failed_control">取得工作区控制权后再继续上传。</string>
+    <string name="files_upload_failed_index">服务器无法读取上传索引，请在索引恢复后重试。</string>
     <string name="files_upload_failed_elevation">该目录需要管理员授权。</string>
     <string name="files_upload_failed_local_cache">本机缓存空间不足，无法准备文件。</string>
     <string name="files_upload_failed_name">服务器不接受该文件名，请重命名后重试。</string>

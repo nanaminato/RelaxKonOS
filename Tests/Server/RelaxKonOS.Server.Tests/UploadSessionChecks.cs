@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Files;
@@ -9,7 +13,7 @@ using RelaxKonOS.Server.HostMode;
 /// commit, restart recovery, and the shape constraints the Helper relies on. They run without a host:
 /// every dependency is either the real local file service or a recording double.
 /// </summary>
-public static class UploadSessionChecks
+public static partial class UploadSessionChecks
 {
     public static async Task RunAsync(string root)
     {
@@ -24,6 +28,8 @@ public static class UploadSessionChecks
         await VerifySessionLifecycleAsync(root, Check);
         await VerifyAbandonAndSweepAsync(root, Check);
         await VerifyRestartRecoveryAsync(root, Check);
+        await VerifyProtectedIndexAsync(root, Check);
+        await VerifyDetachedRecoveryAsync(Check);
         await VerifyInterruptedCommitAsync(root, Check);
         await VerifyBackgroundSweepAsync(root, Check);
         await VerifyIndexWriteFailureAsync(root, Check);
@@ -82,9 +88,9 @@ public static class UploadSessionChecks
         var files = new LocalFileService(new SystemMode());
         var privilegedProxy = DispatchProxy.Create<IPrivilegedFileService, RecordingPrivilegedFileService>();
         var elevations = new RecordingElevationStore();
-        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, NullLogger<UploadSessionStore>.Instance);
+        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, Protection, NullLogger<UploadSessionStore>.Instance);
         var service = new UploadSessionService(files, privilegedProxy, new TestHostFileAuthorizationService(elevations), store, options, new UploadSessionConcurrency(),
-            NullLogger<UploadSessionService>.Instance);
+            Validity, NullLogger<UploadSessionService>.Instance);
         return (service, store, elevations, (RecordingPrivilegedFileService)(object)privilegedProxy, files);
     }
 
@@ -100,7 +106,33 @@ public static class UploadSessionChecks
         SweepIntervalMinutes = 1,
     };
 
-    private static ClaimsPrincipal Principal(string subject) => new(new ClaimsIdentity([new Claim("sub", subject)], "test"));
+    private static readonly IDataProtectionProvider Protection = new EphemeralDataProtectionProvider();
+    private static readonly InMemoryUserRepository Users = new();
+    private static readonly InMemorySessionRepository Sessions = new();
+    private static readonly InMemoryWorkspaceRepository Workspaces = new();
+    private static readonly ServiceProvider Authorities = new ServiceCollection().AddSingleton<IUserRepository>(Users)
+        .AddSingleton<ISessionRepository>(Sessions).AddSingleton<IWorkspaceRepository>(Workspaces).BuildServiceProvider();
+    private static readonly SessionValidityService Validity = new(Authorities.GetRequiredService<IServiceScopeFactory>());
+    private static readonly Dictionary<string, ClaimsPrincipal> Logins = [];
+
+    private static ClaimsPrincipal Principal(string subject)
+    {
+        if (Logins.TryGetValue(subject, out var principal)) return principal;
+        return Register(subject, new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null));
+    }
+
+    private static ClaimsPrincipal Register(string subject, UploadOwner owner)
+    {
+        var user = Users.Add(new() { Id = owner.SubjectId, Username = subject, SecurityVersion = 1 });
+        var login = Sessions.Add(new() { Id = Guid.NewGuid(), UserId = user.Id, Status = SessionStatus.Active,
+            WorkspaceId = owner.WorkspaceId, DeviceId = owner.DeviceId, AuthenticationMethod = "system",
+            AuthenticatedAt = DateTimeOffset.UtcNow });
+        Workspaces.Add(new() { Id = login.WorkspaceId, UserId = user.Id, ControllerDeviceId = login.DeviceId,
+            ControllerGrantedAt = login.AuthenticatedAt, ControllerLeaseExpiresAt = login.AuthenticatedAt.AddHours(1) });
+        return Logins[subject] = new(new ClaimsIdentity([new Claim("sub", user.Id.ToString()),
+            new("workspace_id", login.WorkspaceId.ToString()), new("device_id", login.DeviceId.ToString()),
+            new("sid", login.Id.ToString()), new("amr", "system"), new("security_version", "1"), new("auth_time", "1")], "test"));
+    }
 
     private static async Task VerifySessionLifecycleAsync(string root, Action<bool, string> check)
     {
@@ -138,11 +170,11 @@ public static class UploadSessionChecks
         var opaqueContentRoot = Path.Combine(root, "opaque-store");
         Directory.CreateDirectory(opaqueContentRoot);
         var opaqueStore = new UploadSessionStore(new TestHostEnvironment(opaqueContentRoot),
-            BuildOptions(), NullLogger<UploadSessionStore>.Instance);
+            BuildOptions(), Protection, NullLogger<UploadSessionStore>.Instance);
         var opaqueFiles = DispatchProxy.Create<IFileService, OpaqueStagingFileService>();
         var opaqueService = new UploadSessionService(opaqueFiles,
             DispatchProxy.Create<IPrivilegedFileService, RecordingPrivilegedFileService>(), new TestHostFileAuthorizationService(new RecordingElevationStore()),
-            opaqueStore, BuildOptions(), new UploadSessionConcurrency(), NullLogger<UploadSessionService>.Instance);
+            opaqueStore, BuildOptions(), new UploadSessionConcurrency(), Validity, NullLogger<UploadSessionService>.Instance);
         var opaquePath = Path.Combine(root, "process-account-cannot-see-this-directory");
         var opaqueSession = await opaqueService.CreateAsync(user,
             new CreateUploadRequest(opaquePath, "private.bin", 1), "opaque-key", default);
@@ -269,7 +301,7 @@ public static class UploadSessionChecks
         var expiredStaging = Path.Combine(directory, FileUploadNamePolicy.BuildStagingFileName("gone.bin", expired.UploadId));
         // Age the record past its idle lifetime, then sweep.
         store.Remove(expired.UploadId);
-        store.Add(new UploadSessionRecord(expired.UploadId, "bob", directory, "gone.bin", expiredStaging, 20, 0,
+        store.Add(new UploadSessionRecord(expired.UploadId, UploadSessionService.OwnerOf(Principal("bob")), directory, "gone.bin", expiredStaging, 20, 0,
             FileUploadProtocol.DefaultChunkSize, null, "sweep-2", null,
             DateTimeOffset.UtcNow.AddDays(-30), DateTimeOffset.UtcNow.AddDays(-30)));
         var removed = await service.SweepAsync(default);
@@ -288,16 +320,16 @@ public static class UploadSessionChecks
         var failedDeleteProxy = DispatchProxy.Create<IFileService, FailedDeleteFileService>();
         ((FailedDeleteFileService)(object)failedDeleteProxy).Inner = retryFiles;
         var retryStore = new UploadSessionStore(new TestHostEnvironment(retryContentRoot), retryOptions,
-            NullLogger<UploadSessionStore>.Instance);
+            Protection, NullLogger<UploadSessionStore>.Instance);
         var retryService = new UploadSessionService(failedDeleteProxy,
             DispatchProxy.Create<IPrivilegedFileService, RecordingPrivilegedFileService>(), new TestHostFileAuthorizationService(new RecordingElevationStore()),
-            retryStore, retryOptions, new UploadSessionConcurrency(), NullLogger<UploadSessionService>.Instance);
+            retryStore, retryOptions, new UploadSessionConcurrency(), Validity, NullLogger<UploadSessionService>.Instance);
         var retrySession = await retryService.CreateAsync(user,
             new CreateUploadRequest(retryDirectory, "retry.bin", 20), "sweep-retry", default);
         var retryStaging = Path.Combine(retryDirectory,
             FileUploadNamePolicy.BuildStagingFileName("retry.bin", retrySession.UploadId));
         retryStore.Remove(retrySession.UploadId);
-        retryStore.Add(new UploadSessionRecord(retrySession.UploadId, "bob", retryDirectory, "retry.bin", retryStaging,
+        retryStore.Add(new UploadSessionRecord(retrySession.UploadId, UploadSessionService.OwnerOf(Principal("bob")), retryDirectory, "retry.bin", retryStaging,
             20, 0, FileUploadProtocol.DefaultChunkSize, null, "sweep-retry", null,
             DateTimeOffset.UtcNow.AddDays(-30), DateTimeOffset.UtcNow.AddDays(-30)));
         check(await retryService.SweepAsync(default) == 0 && retryStore.TryGet(retrySession.UploadId, out _),
@@ -324,19 +356,19 @@ public static class UploadSessionChecks
         var options = BuildOptions();
         var files = new LocalFileService(new SystemMode());
         var user = Principal("carol");
-        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, NullLogger<UploadSessionStore>.Instance);
+        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, Protection, NullLogger<UploadSessionStore>.Instance);
         var concurrency = new UploadSessionConcurrency();
         var service = new UploadSessionService(files, DispatchProxy.Create<IPrivilegedFileService, RecordingPrivilegedFileService>(),
-            new TestHostFileAuthorizationService(new RecordingElevationStore()), store, options, concurrency, NullLogger<UploadSessionService>.Instance);
+            new TestHostFileAuthorizationService(new RecordingElevationStore()), store, options, concurrency, Validity, NullLogger<UploadSessionService>.Instance);
         var session = await service.CreateAsync(user, new CreateUploadRequest(directory, "resume.bin", 60), "restart-1", default);
         await service.AppendAsync(user, session.UploadId, 0, 25, Content(25, 21), default);
         var staging = Path.Combine(directory, FileUploadNamePolicy.BuildStagingFileName("resume.bin", session.UploadId));
         File.AppendAllText(staging, "unconfirmed");
 
         // A second store over the same directory is what a server restart looks like here.
-        var restartedStore = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, NullLogger<UploadSessionStore>.Instance);
+        var restartedStore = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, Protection, NullLogger<UploadSessionStore>.Instance);
         var restarted = new UploadSessionService(files, DispatchProxy.Create<IPrivilegedFileService, RecordingPrivilegedFileService>(),
-            new TestHostFileAuthorizationService(new RecordingElevationStore()), restartedStore, options, concurrency, NullLogger<UploadSessionService>.Instance);
+            new TestHostFileAuthorizationService(new RecordingElevationStore()), restartedStore, options, concurrency, Validity, NullLogger<UploadSessionService>.Instance);
         check(restartedStore.Count == 1, "The session index survives a restart");
         var resumed = restarted.Get(user, session.UploadId);
         check(resumed.Offset == 25, "The confirmed offset survives a restart");
@@ -348,14 +380,25 @@ public static class UploadSessionChecks
         check(restartedStore.Count == 0, "The restarted index drops the session after the commit");
     }
 
+    private static void BlockIndex(UploadSessionStore store)
+    {
+        if (File.Exists(store.IndexPath)) File.Move(store.IndexPath, store.IndexPath + ".saved");
+        Directory.CreateDirectory(store.IndexPath);
+    }
+
+    private static void UnblockIndex(UploadSessionStore store)
+    {
+        Directory.Delete(store.IndexPath);
+        if (File.Exists(store.IndexPath + ".saved")) File.Move(store.IndexPath + ".saved", store.IndexPath);
+    }
+
     private static async Task VerifyIndexWriteFailureAsync(string root, Action<bool, string> check)
     {
         var (service, store, _, _, _) = Build(root, "index-write-failure");
         var directory = Path.Combine(root, "index-write-failure-target");
         Directory.CreateDirectory(directory);
         var user = Principal("index-user");
-        var blockedTemporary = store.IndexPath + ".tmp";
-        Directory.CreateDirectory(blockedTemporary);
+        BlockIndex(store);
         try
         {
             var refused = false;
@@ -364,10 +407,10 @@ public static class UploadSessionChecks
             check(refused && store.Count == 0 && !Directory.EnumerateFiles(directory, "*.rkup").Any(),
                 "An unwritable session index refuses creation and removes its staging file");
         }
-        finally { Directory.Delete(blockedTemporary); }
+        finally { UnblockIndex(store); }
 
         var session = await service.CreateAsync(user, new CreateUploadRequest(directory, "file.bin", 5), "index-1", default);
-        Directory.CreateDirectory(blockedTemporary);
+        BlockIndex(store);
         try
         {
             var refused = false;
@@ -376,7 +419,7 @@ public static class UploadSessionChecks
             check(refused && service.Get(user, session.UploadId).Offset == 0,
                 "An index write failure cannot confirm a chunk");
         }
-        finally { Directory.Delete(blockedTemporary); }
+        finally { UnblockIndex(store); }
         check(await service.AppendAsync(user, session.UploadId, 0, 5, Content(5, 2), default) == 5,
             "A failed index update can be retried from the confirmed offset");
         await service.AbortAsync(user, session.UploadId, default);
@@ -391,7 +434,7 @@ public static class UploadSessionChecks
         {
             var id = Guid.NewGuid().ToString("N");
             var path = Path.Combine(directory, FileUploadNamePolicy.BuildStagingFileName("test.bin", id));
-            var session = new UploadSessionRecord(id, "owner", directory, "test.bin", path, 1, 1,
+            var session = new UploadSessionRecord(id, UploadSessionService.OwnerOf(Principal("owner")), directory, "test.bin", path, 1, 1,
                 FileUploadProtocol.DefaultChunkSize, null, null, null, expired, expired) { CommitStarted = started };
             store.Add(session);
             return session;
@@ -437,7 +480,7 @@ public static class UploadSessionChecks
     {
         public UserExecutionContext Resolve(ClaimsPrincipal principal)
         {
-            if (principal.FindFirst("sub")?.Value != "owner") throw new Exception("Wrong upload owner");
+            if (principal.FindFirst("sub")?.Value != Principal("owner").FindFirst("sub")?.Value) throw new Exception("Wrong upload owner");
             return new(Guid.NewGuid(), new(HostPlatformKind.Linux, "1001", "owner", "/home/owner"));
         }
     }
@@ -464,14 +507,13 @@ public static class UploadSessionChecks
             ((LostCommitReply)(object)files).Inner = direct;
             var service = new UploadSessionService(files, (IPrivilegedFileService)(object)privileged,
                 new TestHostFileAuthorizationService(elevations), store, BuildOptions(), new UploadSessionConcurrency(),
-                NullLogger<UploadSessionService>.Instance);
+                Validity, NullLogger<UploadSessionService>.Instance);
             var user = Principal("commit-owner");
             var request = new CreateUploadRequest(directory, "target.bin", 3);
             var id = (await service.CreateAsync(user, request, "commit-key", default)).UploadId;
             await service.AppendAsync(user, id, 0, 3, Content(3, 7), default);
             var destination = Path.Combine(directory, request.FileName);
-            var blocked = store.IndexPath + ".tmp";
-            Directory.CreateDirectory(blocked);
+            BlockIndex(store);
             try
             {
                 try { await service.CommitAsync(user, id, null, default); }
@@ -479,7 +521,7 @@ public static class UploadSessionChecks
                 check(!File.Exists(destination) && service.Get(user, id).Offset == 3,
                     "Failure to persist commit intent prevents dispatch without losing progress");
             }
-            finally { Directory.Delete(blocked); }
+            finally { UnblockIndex(store); }
 
             try { await service.CommitAsync(user, id, null, default); throw new Exception("Expected lost reply"); }
             catch (IOException error) when (error.Message == "lost commit reply") { }
@@ -538,7 +580,7 @@ public static class UploadSessionChecks
         var oldStaging = Path.Combine(directory, FileUploadNamePolicy.BuildStagingFileName("file.bin", oldId));
         files.CreateStagingFile(oldStaging);
         var oldTime = DateTimeOffset.UtcNow.AddDays(-8);
-        store.Add(new UploadSessionRecord(oldId, "expired-user", directory, "file.bin", oldStaging, 5, 0,
+        store.Add(new UploadSessionRecord(oldId, UploadSessionService.OwnerOf(Principal("expired-user")), directory, "file.bin", oldStaging, 5, 0,
             FileUploadProtocol.DefaultChunkSize, null, "stable-key", "old-digest", oldTime, oldTime));
 
         var fresh = await service.CreateAsync(Principal("expired-user"),
@@ -561,7 +603,7 @@ public static class UploadSessionChecks
         // Promote the session to the elevated shape the create path produces for a protected directory.
         var elevated = session.UploadId;
         File.WriteAllBytes(staging, []);
-        store.Add(new UploadSessionRecord(elevated, "dave", directory, "secure.bin", staging, 12, 0,
+        store.Add(new UploadSessionRecord(elevated, UploadSessionService.OwnerOf(Principal("dave")), directory, "secure.bin", staging, 12, 0,
             FileUploadProtocol.ElevatedChunkSize, PrivilegedFileAuthorizationSource.ManualGrant, "elev-1", null, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
         check(store.TryGet(elevated, out var promoted) && promoted.Elevated, "The elevated session is in the index");
 
@@ -622,9 +664,9 @@ public static class UploadSessionChecks
         var proxy = DispatchProxy.Create<IFileService, DeniedStagingFileService>();
         ((DeniedStagingFileService)(object)proxy).Inner = real;
         var elevations = new RecordingElevationStore { Granted = false };
-        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, NullLogger<UploadSessionStore>.Instance);
+        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, Protection, NullLogger<UploadSessionStore>.Instance);
         var service = new UploadSessionService(proxy, DispatchProxy.Create<IPrivilegedFileService, RecordingPrivilegedFileService>(),
-            new TestHostFileAuthorizationService(elevations), store, options, new UploadSessionConcurrency(), NullLogger<UploadSessionService>.Instance);
+            new TestHostFileAuthorizationService(elevations), store, options, new UploadSessionConcurrency(), Validity, NullLogger<UploadSessionService>.Instance);
         var user = Principal("erin");
 
         var refused = await ThrowsAsync(() => service.CreateAsync(user,
@@ -654,11 +696,11 @@ public static class UploadSessionChecks
         Directory.CreateDirectory(contentRoot);
         Directory.CreateDirectory(target);
         var options = BuildOptions();
-        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, NullLogger<UploadSessionStore>.Instance);
+        var store = new UploadSessionStore(new TestHostEnvironment(contentRoot), options, Protection, NullLogger<UploadSessionStore>.Instance);
         var proxy = DispatchProxy.Create<IPrivilegedFileService, RecordingPrivilegedFileService>();
         var authorization = new TestHostFileAuthorizationService { Root = true };
         var service = new UploadSessionService(new LocalFileService(new SystemMode()), proxy, authorization,
-            store, options, new UploadSessionConcurrency(), NullLogger<UploadSessionService>.Instance);
+            store, options, new UploadSessionConcurrency(), Validity, NullLogger<UploadSessionService>.Instance);
         var user = Principal("root");
         var opened = await service.CreateAsync(user, new CreateUploadRequest(target, "root.bin", 4), "root-key", default);
         check(opened.Elevated && store.TryGet(opened.UploadId, out var record)

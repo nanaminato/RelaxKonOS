@@ -302,6 +302,8 @@ DELETE /api/v1.0/files/uploads/9f2…   → 204（即使会话已不存在也返
 | `length-required` | 411 | 分片缺 `Content-Length` |
 | `upload-incomplete` | 409 | 提交时偏移不足（响应带权威 `Upload-Offset`） |
 | `upload-hash-mismatch` | 409 | 声明哈希与实收不符 |
+| `file-control-required` | 403 | 需要当前工作区控制权，不能通过提权解决 |
+| `upload-index-unavailable` | 503 | 保留续传记录，等待索引恢复 |
 | `elevation-required` / `access-denied` | 403 | 与现有文件操作同义，不自造新词 |
 
 客户端映射要求：`upload-offset-mismatch` / `upload-incomplete` **不是失败**，是"重同步后继续"的正常答复（与 `thumbnail-unsupported` 在图片预览里的地位相同）；`chunk-too-large` / `concurrent-chunk` / `length-required` 同样归入"调整后继续"而不是终态。
@@ -351,13 +353,13 @@ D:\Work\big.iso                     ← 提交后才有；只由一次原子改�
 
 ### 4.2 会话索引与重启恢复
 
-会话记录包含：`sessionId`、目标目录、净化文件名、暂存路径、声明长度、已确认偏移、`chunkSize`、`elevated`、身份键（用户/工作区/设备，与 `ExplorerOperationCenter.SessionKey` 同一构造口径）、创建/最后活动时间、幂等键、可选 `Idempotency-Key` 摘要。
+索引保存上传 ID、目标和暂存路径、文件名、长度、确认偏移、分片大小、授权类别、时间与幂等键。归属由用户、工作区、设备和可空的应用 ID 共同确定。普通凭据与应用凭据分开匹配，同一用户的所有应用共享配额。
 
-存放位置：**服务端自有存储区的独立索引文件**（`{ApplicationRoot}/{RootDirectory}/uploads/index.json`，与 `ApplicationDeploymentStagingStore` 同样以 `ContentRootPath` 为根、不进入业务 SQLite 域），写入采用"临时文件 + 原子替换"，随每次偏移推进更新（一次分片一次小文件替换，可接受）。
+索引位于 `{ContentRootPath}/{RootDirectory}/index.json`，默认目录为 `data/file-uploads`。整份索引用宿主 Data Protection 密钥环及独立用途保护，再以 JSON 字符串存储。每次推进偏移时同步临时文件并同目录原子替换。暂存文件本身沿用目录访问控制。
 
 - 为什么不用纯内存：50 GB 上传耗时可跨小时，服务端重启（部署、崩溃、User Mode 下的用户会话重启）后如果偏移归零，客户端只能从 0 重传——这不是"支持大文件"。索引让重启后续传成立。
 - 为什么索引必须落盘（而不是扫描文件系统重建）：清理与恢复都只能针对**我们自己创建的东西**。没有索引，"找到所有暂存文件"就退化成全盘扫描，而那既昂贵又危险。
-- 索引损坏或条目丢失时：对应暂存文件成为无法归属的孤儿，客户端 `GET` 得到 `upload-session-not-found`，按"服务端不认识这个会话"处理——**重新开始**，并且不删除该孤儿（交由人工/后续版本的孤儿回收；宁留文件不误删）。
+- 索引不存在时从空集合开始。已有索引无法读取、解密或验证时返回 `503 upload-index-unavailable`，禁止覆盖和清扫。恢复原密钥环及有效密文后重启再读。旧明文无兼容读取路径。
 
 ### 4.3 长度、配额与磁盘守卫
 
@@ -444,7 +446,7 @@ D:\Work\big.iso                     ← 提交后才有；只由一次原子改�
 EnsureSessionAsync()
   ├─ 续传日志里有可用会话 → GET /files/uploads/{id}
   │     ├─ 200 → 采用服务端 offset（可能小于本地记忆）
-  │     ├─ 404/410（会话没了）/ 403（不是本身份的会话）→ 丢弃日志条目，走新建
+  │     ├─ 404 upload-session-not-found 或 410 upload-session-expired → 丢弃日志条目，走新建
   │     └─ 其他（离线、服务端正在重启）→ 上抛"无法确认上次进度"，**保留条目**
   │           ——绝不静默另开一个会话：那会泄漏一个暂存文件并把传输劈成两半
   └─ 无 → POST /files/uploads
@@ -474,13 +476,13 @@ CommitAsync() → POST .../commit（带 sha256 时先本地算）
 
 ### 5.3 续传日志
 
-`Client/RelaxKonOS.Client/Apps/Explorer/Uploads/UploadResumeJournal.cs`，落在客户端应用私有配置区（`docs/development/RelaxKonOS.AppSettings.md` 的存储，不写注册表/不写仓库）：
+桌面 `UploadResumeJournal.cs` 将下列字段组成的数组加密后保存为 JSON 编码的密文。Windows 使用 DPAPI CurrentUser，Linux 和 macOS 使用各自系统密钥存储与 AES-GCM。
 
 ```
-{ "entries": [ { "uploadId": "9f2…", "serverKey": "<serverUrl>/<user>/<workspace>/<device>",
-                 "targetDirectoryPath": "D:\\Work", "fileName": "big.iso",
-                 "sourcePath": "C:\\Users\\nana\\big.iso", "sourceLength": 21474836480,
-                 "sourceLastWriteUtc": "2026-09-24T09:12:00Z", "recordedAt": "…" } ] }
+[ { "UploadId": "9f2…", "ServerKey": "<serviceId>/<userId>/<workspaceId>/<deviceId>",
+    "TargetDirectoryPath": "/target", "FileName": "big.iso",
+    "SourcePath": "/source/big.iso", "SourceLength": 21474836480,
+    "SourceLastWriteUtc": "…", "RecordedAt": "…" } ]
 ```
 
 规则：
@@ -488,9 +490,9 @@ CommitAsync() → POST .../commit（带 sha256 时先本地算）
 - **条目里不存偏移**。续传的唯一真相是服务端，所以条目只记录"这是哪个会话、它的源是谁"，恢复时一律 `GET /files/uploads/{id}` 取权威偏移。少存一个字段就少一种"本地记忆与服务端不一致"的可能，也让写入频率与分片数无关。
 - **只在会话边界写入**：创建会话成功后、以及会话丢失后重建成功时。不按分片写、不做高频写。
 - 恢复时除了 `GET` 会话，还要核对 `sourcePath + sourceLength + sourceLastWriteUtc`——本地文件被改过就必须重新开始（否则会拼出一个既非旧也非新的文件）。
-- `serverKey` 与 `ExplorerOperationCenter.SessionKey` 同口径：切服务器/账号/工作区后**不得**用旧日志去新服务器续传（与 `RelaxKonOS.Explorer.Operations.md:27` 的结论一致）。
+- 按服务、用户、工作区、设备的稳定 ID 匹配，登录实例只约束在途操作。
 - 条目上限 64，超过按最旧淘汰；读取时丢弃超过 7 天的条目（与服务端绝对 TTL 对齐）。
-- 日志文件损坏 → 视为空，不影响上传（最坏情况是从头传）。
+- 密钥不可用或日志损坏时保留原文件，当前进程只在内存中维护记录。
 - **删除条目的一定是终态动作**：提交成功、用户显式取消/放弃、源已变化、会话丢失后重建（替换同文档的旧条目）。失败（含重试预算耗尽）**不删**。
 
 ### 5.4 进度语义
@@ -526,7 +528,7 @@ CommitAsync() → POST .../commit（带 sha256 时先本地算）
 
 | 文件 | 改动 |
 | --- | --- |
-| `Services/Bootstrapper.cs` | 注册 `UploadAuthenticationHandler`、类型化 `HttpClient`（`Timeout = InfiniteTimeSpan`、`ConnectTimeout = 15s`、不缓冲正文）、`UploadResumeJournal` 与 `ILargeFileUploader`（`serverKey` 与 `ExplorerOperationCenter.SessionKey` 同口径） |
+| `Services/Bootstrapper.cs` | 注册 `UploadAuthenticationHandler`、类型化 `HttpClient`（`Timeout = InfiniteTimeSpan`、`ConnectTimeout = 15s`、不缓冲正文）、`UploadResumeJournal` 与 `ILargeFileUploader`（稳定身份匹配，当前控制端执行） |
 | `Services/Auth/UploadAuthenticationHandler.cs`（新） | 只给上传请求附加当前 token 的轻处理器；401 **不重放**，原样返回给编排器 |
 | `Apps/Explorer/Uploads/IExplorerUploadChannel.cs`（新） | 上传数据面接口；`UploadChannelException` 同时承载"服务端有没有给出裁决"（`IsTransport`）与"服务端实际持有多少"（`AuthoritativeOffset`） |
 | `Apps/Explorer/Uploads/ExplorerUploadChannel.cs`（新） | 实现：固定长度流式分片、`Upload-Offset` 头、问题码与权威偏移的解析 |

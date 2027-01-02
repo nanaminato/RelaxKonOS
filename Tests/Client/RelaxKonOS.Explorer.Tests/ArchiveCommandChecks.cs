@@ -92,7 +92,7 @@ public static class ArchiveCommandChecks
         var job = new FileOperationDto(Guid.NewGuid(), FileOperationKind.Extract, FileOperationState.WaitingForDecision,
             [new("/encrypted.7z", "/output")], null, 0, 0, 0, 0, [], issue, [], false, DateTimeOffset.UtcNow);
         fake.Jobs[job.Id] = job;
-        var center = new RelaxKonOS.Client.Apps.Explorer.Models.ExplorerOperationCenter(client);
+        var center = new RelaxKonOS.Client.Apps.Explorer.Models.ExplorerOperationCenter(client, () => "archive");
         await center.RestoreAsync();
         var card = center.Jobs.Single(); card.ApplyToAll = true;
         await card.ReplaceCommand.ExecuteAsync(null);

@@ -14,7 +14,7 @@ internal static class FileOperationProgressChecks
 {
     public static void Run(Window host, ShellSettings settings, string output, RelaxKonOS.Client.Services.Theming.AppearanceService appearance)
     {
-        var center = new ExplorerOperationCenter(null!);
+        var center = new ExplorerOperationCenter(null!, () => "layout");
         var snapshot = new FileOperationDto(Guid.NewGuid(), FileOperationKind.Copy, FileOperationState.Running,
             [new(@"C:\Users\Alice\Videos\Holiday.mp4", "/home/alice/Desktop/Holiday.mp4"), new(@"C:\Users\Alice\Videos\Scenes.mp4", "/home/alice/Desktop/Scenes.mp4")],
             @"C:\Users\Alice\Videos\Holiday.mp4", 48L * 1024 * 1024, 100L * 1024 * 1024, 1, 0, [], null, [], false, DateTimeOffset.UtcNow);

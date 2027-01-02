@@ -61,6 +61,8 @@ enum class UploadFailure {
 
     /** The destination needs administrator authorization that was refused or unavailable. */
     ElevationRequired,
+    ControlRequired,
+    IndexUnavailable,
 
     /** The session was refused by the server and could not be rebuilt. */
     SessionLost,
@@ -88,7 +90,7 @@ enum class UploadFailure {
      */
     val keepsResumeEntry: Boolean
         get() = when (this) {
-            Network, Server, ServerStorage, LocalCache, ElevationRequired -> true
+            Network, Server, ServerStorage, LocalCache, ElevationRequired, ControlRequired, IndexUnavailable -> true
             SourceChanged, SourceUnreadable, SessionLost, NameUnusable -> false
         }
 }
@@ -981,7 +983,9 @@ class UploadCoordinator(
 
     private fun failureFor(code: String, status: Int): UploadFailure = when {
         code == UploadProblemCodes.INSUFFICIENT_STORAGE || status == 507 -> UploadFailure.ServerStorage
-        code == ProblemCodes.ELEVATION_REQUIRED || status == 403 -> UploadFailure.ElevationRequired
+        code == UploadProblemCodes.CONTROL_REQUIRED -> UploadFailure.ControlRequired
+        code == UploadProblemCodes.INDEX_UNAVAILABLE -> UploadFailure.IndexUnavailable
+        code == ProblemCodes.ELEVATION_REQUIRED -> UploadFailure.ElevationRequired
         code == UploadProblemCodes.INVALID_FILE_NAME -> UploadFailure.NameUnusable
         UploadProblemCodes.isSessionLost(code, status) -> UploadFailure.SessionLost
         else -> UploadFailure.Server
@@ -1008,3 +1012,6 @@ class UploadCoordinator(
         }
     }
 }
+
+internal fun SessionState.Active.uploadOwnerKey(): String? =
+    if (controller) "upload-v3|$serviceId|$userId|$workspaceId|$deviceId" else null

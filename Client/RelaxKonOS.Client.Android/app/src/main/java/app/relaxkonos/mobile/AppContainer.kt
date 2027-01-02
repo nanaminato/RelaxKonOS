@@ -2,7 +2,6 @@ package app.relaxkonos.mobile
 
 import android.app.Application
 import android.content.Context
-import android.os.Build
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +39,7 @@ import app.relaxkonos.mobile.data.ForegroundAlertNotifier
 import app.relaxkonos.mobile.data.ScriptTaskRepository
 import app.relaxkonos.mobile.data.SystemRepository
 import app.relaxkonos.mobile.data.UploadCoordinator
+import app.relaxkonos.mobile.data.uploadOwnerKey
 import app.relaxkonos.mobile.data.UploadResumeJournal
 import app.relaxkonos.mobile.data.UploadSourceStager
 import app.relaxkonos.mobile.security.AndroidBiometricCapabilityDetector
@@ -568,8 +568,7 @@ class AppContainer(context: Context) {
      */
     private fun uploadServerKey(): String? {
         val active = session.state.value as? SessionState.Active ?: return null
-        val device = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
-        return "upload-v2|${active.serviceId}|${active.userId}|${active.workspaceId}|$device"
+        return active.uploadOwnerKey()
     }
 
     /**
@@ -583,7 +582,7 @@ class AppContainer(context: Context) {
         appScope.launch {
             session.state.collect { state ->
                 uploads.sessionChanged()
-                if (state is SessionState.Active) uploads.forgetOtherServers() else uploads.restore()
+                if (state is SessionState.Active && state.controller) uploads.forgetOtherServers() else uploads.restore()
             }
         }
     }

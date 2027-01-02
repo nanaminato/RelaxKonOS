@@ -454,6 +454,13 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
             if (Exists(destinationPath) && overwrite) Directory.Delete(destinationPath, recursive: true);
             Directory.Move(sourcePath, destinationPath);
         }
+        else if (!overwrite && OperatingSystem.IsLinux() &&
+            Path.GetDirectoryName(sourcePath) == Path.GetDirectoryName(destinationPath))
+        {
+            // Editor staging and destination share a directory. The absence check above
+            // cannot protect publication against a concurrent creator.
+            FileOperationRename.PublishNew(sourcePath, destinationPath);
+        }
         else
         {
             File.Move(sourcePath, destinationPath, overwrite);
@@ -560,7 +567,7 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
 
     private string UserRoot => Path.TrimEndingDirectorySeparator(Path.GetFullPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
 
-    private void EnsureUserModePath(string path)
+    internal void EnsureUserModePath(string path)
     {
         if (mode.Mode != ServerMode.User || OperatingSystem.IsWindows()) return;
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))

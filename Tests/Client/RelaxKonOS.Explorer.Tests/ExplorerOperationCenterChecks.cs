@@ -10,7 +10,8 @@ public static class ExplorerOperationCenterChecks
     {
         var client = DispatchProxy.Create<IExplorerClient, OperationClientFake>();
         var fake = (OperationClientFake)(object)client;
-        var center = new ExplorerOperationCenter(client);
+        var session = "initial";
+        var center = new ExplorerOperationCenter(client, () => session);
         var clipboard = new RemoteFileClipboard();
         var vm = new ExplorerViewModel(client, fileClipboard: clipboard) { QueueOperationAsync = center.SubmitAsync };
         var file = new FileSystemEntryDto("/source/a.txt", "a.txt", 4, FileSystemEntryType.File, null, null, null, false, false, null);
@@ -180,8 +181,7 @@ public static class ExplorerOperationCenterChecks
         await Task.Delay(600);
         check(active.Snapshot.State == FileOperationState.Cancelled,
             "A delayed poll cannot overwrite a newer cancellation snapshot");
-        var session = "first";
-        center.SessionKey = () => session;
+        session = "first";
         center.SessionChanged();
         await center.SubmitAsync(new(Guid.NewGuid(), FileOperationKind.Copy, [new("/old", "/old-target")]), _ => callbackCount++);
         var oldId = center.Jobs.Single().Snapshot.Id;

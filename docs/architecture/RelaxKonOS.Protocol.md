@@ -157,7 +157,7 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/auth/logout`  | `LogoutRequest`       | 204                    | JWT |
 | GET  | `/api/v1.0/auth/me`      | —                     | `UserDto`              | JWT |
 
-注销返回 204 后，当前登录的所有用户访问令牌和刷新令牌均失效，包含并发轮换产生的令牌。再次访问受保护的用户 API 或刷新返回 401。已连接的用户 Hub 按登录会话断开。提交其他登录的刷新令牌也不会撤销该登录。Core 内存中不存在的登录无法使用原用户 JWT 重连。文件能力令牌采用独立认证策略。
+注销返回 204 后，当前登录的所有用户访问令牌和刷新令牌均失效，包含并发轮换产生的令牌。再次访问受保护的用户 API 或刷新返回 401。已连接的用户 Hub 按登录会话断开。提交其他登录的刷新令牌也不会撤销该登录。Core 内存中不存在的登录无法使用原用户 JWT 重连。文件能力令牌采用独立认证策略，必须携带原登录的 sid、amr 和应用标识 app_id。服务核对活动会话的用户、工作区、设备、认证方式及用户安全版本。缺少绑定的令牌直接拒绝。注销后该登录签发的文件令牌失效，同设备的其他登录不受影响。
 
 ### Server
 
@@ -187,7 +187,9 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 
 ### Files（文件管理）
 
-路由常量见 `FileApiRoutes`。Server 以宿主 OS 进程身份执行 `System.IO`，复用宿主用户/权限（不另建 ACL）。详见 [`RelaxKonOS.Explorer.md`](../applications/RelaxKonOS.Explorer.md)。
+文件任务以 `/api/v1.0/files/operations` 为根。GET 集合和 `/{id}` 返回当前归属的快照。POST 集合提交，POST `/{id}/cancel` 取消，POST `/{id}/decision` 回答待处理问题。五个入口要求登录活动，应用令牌须具备 files.manage。按用户、工作区、设备及普通用户或具体应用隔离。跨归属单项返回 404。变更在任务锁内复核控制权，云传输变更还要求 files.read 与 files.write。控制权转移后拒绝旧端写入，已接收任务的结果须通过原归属查询。参见[文件操作中心](../applications/RelaxKonOS.Explorer.Operations.md)。
+
+路由常量见 `FileApiRoutes`。个人版按进程身份和用户目录规则执行，系统版按有效用户或明确授权的 Helper 身份执行。文件组写路由及提权授予核验当前工作区控制权。签发 files.write 或 files.manage 同样要求控制权，丢失控制权后旧令牌不能继续写入。详见 [`RelaxKonOS.Explorer.md`](../applications/RelaxKonOS.Explorer.md)。
 
 | 方法     | 路径                          | 请求                                  | 响应                                 | 认证  |
 | ------ | --------------------------- | ----------------------------------- | ---------------------------------- | --- |
@@ -213,6 +215,8 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | PATCH  | `/api/v1.0/files/uploads/{uploadId}` | 头 `Upload-Offset`、`Content-Length`；体为原始字节 | 204 + 头 `Upload-Offset`            | JWT |
 | DELETE | `/api/v1.0/files/uploads/{uploadId}` | —                             | 204                                | JWT |
 | POST   | `/api/v1.0/files/uploads/{uploadId}/commit` | `CommitUploadRequest`      | `FileEntryDto`（201）                | JWT |
+
+分块上传的归属和幂等键按用户、工作区、设备及应用 ID 隔离。写入需要当前控制权，失去控制权返回 `403 file-control-required`。受保护的索引不可用时返回 `503 upload-index-unavailable`。两个错误均保留续传记录。详见[上传恢复](RelaxKonOS.FileUpload.Design.md)。
 
 `files/upload` 是**小文件快路径**（服务端显式声明请求体上限 16 MiB，超限 `413` + `upload-too-large-for-single-shot`，
 客户端只在声明长度 ≤ 4 MiB 时使用）；大文件走可续传的分块会话 `files/uploads*`，`Upload-Offset` 是"服务端到底收到多少"

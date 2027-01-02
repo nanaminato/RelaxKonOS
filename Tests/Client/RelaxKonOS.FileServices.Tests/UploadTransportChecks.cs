@@ -23,6 +23,7 @@ internal static class UploadTransportChecks
         {
             () => login.Address = "https://other.invalid/",
             () => login.Service = "other",
+            () => login.Role = DeviceRole.Observer,
             () => login.Session = login.Session with { },
             () => login.User = login.User with { Id = Guid.NewGuid() },
             () => login.Workspace = login.Workspace with { Id = Guid.NewGuid() },
@@ -50,7 +51,11 @@ internal static class UploadTransportChecks
         }
         sink.Offsets = ["3"];
         if (await Send() != 3 || sink.Calls != 6) throw new Exception("Valid chunk acknowledgement was lost");
-        Console.WriteLine("PASS upload transport: login, host, workspace, device, late reply and authoritative offset");
+        sink.AfterSend = () => login.Role = DeviceRole.Observer;
+        await RejectAsync(Send());
+        await RejectAsync(Send());
+        if (sink.Calls != 7) throw new Exception("Lost controller dispatched another chunk.");
+        Console.WriteLine("PASS upload transport: login, host, workspace, device, controller handoff at refresh and acknowledgement, late reply and authoritative offset");
     }
 
     private static async Task RejectAsync(Task<long> pending)
@@ -62,6 +67,7 @@ internal static class UploadTransportChecks
 
     public class Login : DispatchProxy
     {
+        public DeviceRole Role;
         public string Address = "";
         public string Service = "";
         public TaskCompletionSource<string?> Token = null!;
@@ -72,6 +78,7 @@ internal static class UploadTransportChecks
 
         public void Reset()
         {
+            Role = DeviceRole.Controller;
             Address = "https://upload.invalid/";
             Service = "host";
             Token = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -84,6 +91,7 @@ internal static class UploadTransportChecks
 
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
         {
+            "get_AssignedRole" => Role,
             "get_State" => AuthSessionState.Authenticated,
             "get_ServiceId" => Service,
             "get_EffectiveBaseUrl" => Address,

@@ -68,7 +68,8 @@ class UploadCoordinatorTest {
         app.relaxkonos.mobile.data.UsageMemoryStore(app.relaxkonos.mobile.data.InMemoryUsageMemoryStorage()))
     // Lazily, not eagerly: the rule's folder does not exist yet while the test instance is constructed,
     // and these two have to keep their state across the whole test rather than being rebuilt per access.
-    private val journal by lazy { UploadResumeJournal(File(folder.root, "upload-resume.txt")) }
+    private val journalKey = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+    private val journal by lazy { UploadResumeJournal(File(folder.root, "upload-resume.txt"), { journalKey }) }
     private val stager by lazy { UploadSourceStager(File(folder.root, "cache/uploads")) }
 
     private lateinit var payload: File
@@ -126,6 +127,15 @@ class UploadCoordinatorTest {
     private suspend fun signIn() {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(userName = "nana", workspaceName = "studio")) }
         session.login(ServerConnectionIdentityRules.direct(SERVER_URL), "nana", "pw".toCharArray()) {}
+    }
+
+    @Test fun ownerRequiresControlAndMatchesDeviceAcrossLogins() = runTest {
+        signIn()
+        val active = (session.state.value as app.relaxkonos.mobile.core.auth.SessionState.Active).copy(controller = true)
+        val key = requireNotNull(active.uploadOwnerKey())
+        assertEquals(key, active.copy(sessionInstanceId = "new").uploadOwnerKey())
+        assertFalse(key == active.copy(deviceId = "other").uploadOwnerKey())
+        assertEquals(null, active.copy(controller = false).uploadOwnerKey())
     }
 
     private var currentKey = SERVER_KEY
@@ -881,6 +891,21 @@ class UploadCoordinatorTest {
     }
 
     // ---- elevation --------------------------------------------------------------------------------
+
+    @Test fun uploadRefusalsDoNotRequestElevation() = runTest {
+        signIn()
+        val uploads = start(this, StandardTestDispatcher(testScheduler),
+            answers = ElevationAnswerProvider { _, _, _ -> error("unexpected elevation") })
+        for ((problem, failure) in listOf(
+            ApiResult.Problem(403, UploadProblemCodes.CONTROL_REQUIRED, null) to UploadFailure.ControlRequired,
+            ApiResult.Problem(503, UploadProblemCodes.INDEX_UNAVAILABLE, null) to UploadFailure.IndexUnavailable,
+        )) {
+            gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> problem }
+            uploads.start(DIRECTORY, document())
+            advanceUntilIdle()
+            assertEquals(failure, uploads.state.value!!.failure)
+        }
+    }
 
     @Test
     fun `elevation is settled once, when the session is opened, and never mid-transfer`() = runTest {

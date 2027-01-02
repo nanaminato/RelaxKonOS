@@ -22,7 +22,10 @@ class UploadResumeJournalTest {
 
     private var now = 1_000_000L
 
-    private fun journal() = UploadResumeJournal(File(folder.root, "upload-resume.txt")) { now }
+    private val key = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+    private fun journal() = UploadResumeJournal(File(folder.root, "upload-resume.txt"), { key }) { now }
+    private fun File.payload() = PendingOperationCipher.decrypt(key, readBytes(), UploadResumeJournal.PURPOSE)
+    private fun File.seal(text: String) = writeBytes(PendingOperationCipher.encrypt(key, text, UploadResumeJournal.PURPOSE))
 
     private fun entry(
         uploadId: String = "session-1",
@@ -76,7 +79,7 @@ class UploadResumeJournalTest {
     @Test
     fun `a fresh journal file is created for the first record`() {
         val file = File(folder.root, "nested/upload-resume.txt")
-        val journal = UploadResumeJournal(file) { now }
+        val journal = UploadResumeJournal(file, { key }) { now }
 
         journal.record(entry())
 
@@ -223,11 +226,11 @@ class UploadResumeJournalTest {
         val saved = entry()
         val journal = journal()
         assertTrue(journal.record(saved))
-        val complete = path.readText()
-        path.writeText(complete.dropLast(2))
+        val complete = path.payload()
+        path.seal(complete.dropLast(2))
         assertTrue(journal.entries(SERVER).isEmpty())
         assertNull(journal.retainedSources())
-        path.writeText(complete + "incomplete\trow\n")
+        path.seal(complete + "incomplete\trow\n")
         val before = path.readBytes()
         assertEquals(listOf(saved), journal.entries(SERVER))
         assertNull(journal.retainedSources())
@@ -251,12 +254,41 @@ class UploadResumeJournalTest {
         val journal = journal()
         journal.record(entry(uploadId = "keeper"))
         val file = File(folder.root, "upload-resume.txt")
-        file.writeText(
-            file.readText() +
+        file.seal(
+            file.payload() +
                 "not-a-timestamp\tserver\tbroken\t\t\t\t\tnot-a-number\t0\n" +
                 "1700000000000\t$SERVER\ttruncated\tC:\\srv\n",
         )
 
         assertEquals(listOf("keeper"), journal.entries(SERVER).map { it.uploadId })
+    }
+
+    @Test
+    fun encryptedSnapshotRequiresTheOriginalKey() {
+        val item = entry()
+        assertTrue(journal().record(item))
+        val path = File(folder.root, "upload-resume.txt")
+        val original = path.readBytes()
+        assertTrue(!original.decodeToString().contains(item.sourceUri))
+        assertEquals(listOf(item), journal().entries(SERVER))
+        val other = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+        for (wrong in listOf(false, true)) {
+            var attemptedCreation = false
+            val blocked = UploadResumeJournal(path, { create ->
+                attemptedCreation = attemptedCreation || create
+                if (wrong) other else error("missing key")
+            }) { now }
+            assertTrue(blocked.entries(SERVER).isEmpty())
+            assertNull(blocked.retainedSources())
+            assertTrue(!blocked.record(item))
+            assertTrue(!attemptedCreation && path.readBytes().contentEquals(original))
+        }
+        path.writeBytes(original.copyOf(original.size - 1))
+        assertNull(journal().retainedSources())
+        path.writeBytes(original)
+        assertEquals(listOf(item), journal().entries(SERVER))
+        path.writeText(path.payload())
+        assertTrue(journal().entries(SERVER).isEmpty())
+        assertTrue(!journal().record(item))
     }
 }

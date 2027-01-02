@@ -242,7 +242,7 @@ public partial class MainWindow : Window
     {
         var center = App.Services.GetRequiredService<ExplorerOperationCenter>();
         return HostFileClipboard.PublishAsync(Clipboard, App.Services.GetRequiredService<IExplorerClient>(), entries,
-            () => center.SessionKey?.Invoke(),
+            () => center.CurrentSession,
             (path, size) => center.BeginClipboardDownload(path, size, action => Dispatcher.UIThread.Post(action)));
     }
 

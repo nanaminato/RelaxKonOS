@@ -55,6 +55,10 @@ public static class FileUploadProblemCodes
     /// <summary>The staging volume cannot hold the declared length plus the configured reserve.</summary>
     public const string InsufficientStorage = "insufficient-storage";
 
+    /// <summary>The host cannot authenticate the protected index. Do not abandon the upload.</summary>
+    public const string IndexUnavailable = "upload-index-unavailable";
+    /// <summary>The active login lost control of the workspace before dispatch.</summary>
+    public const string ControlRequired = "file-control-required";
     /// <summary>Too many open sessions for this identity, or globally.</summary>
     public const string TooManyUploads = "too-many-uploads";
 

@@ -556,6 +556,11 @@ if (args.Contains("--squid-only"))
     await SquidGatewayChecks.RunAsync();
     return;
 }
+if (args is ["--upload-recovery-reader", var recoveryRun] && Guid.TryParseExact(recoveryRun, "N", out var uploadRun))
+{
+    await UploadSessionChecks.ResumeInChildAsync(uploadRun);
+    return;
+}
 if (args.Contains("--archives-only"))
 {
     var archiveRoot = Path.Combine(Environment.CurrentDirectory, ".tmp", "relaxkonos-archive-tests-" + Guid.NewGuid().ToString("N"));
@@ -1010,6 +1015,7 @@ if (args.Contains("--guardian-read-only"))
 }
 if (args.Contains("--media-leases-only"))
 {
+    await FileCapabilityChecks.RunAsync();
     await MediaLeaseChecks.RunAsync();
     await MediaLeaseChecks.CheckHttpAsync();
     return;
@@ -1099,12 +1105,20 @@ if (args is ["--docker-alert-observer", var observerId] && Guid.TryParseExact(ob
     await DockerAlertHandoffChecks.ObserveAsync(alertInstance);
     return;
 }
+if (args is ["--alert-expiry-only"])
+{
+    var expiryRoot = Directory.CreateTempSubdirectory("rk-alert-expiry-");
+    try { await AlertSuppressionExpiryChecks.RunAsync(expiryRoot.FullName, waitForTick: true); }
+    finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); expiryRoot.Delete(true); }
+    return;
+}
 if (args.Contains("--event-alerts-only"))
 {
     var eventRoot = Path.Combine(Path.GetTempPath(), $"relaxkonos-event-alerts-{Guid.NewGuid():N}");
     Directory.CreateDirectory(eventRoot);
     try
     {
+        await AlertSuppressionExpiryChecks.RunAsync(eventRoot);
         await EventAlertChecks.VerifyAppendProjectionAndRecoveryAsync(eventRoot);
         await DockerAlertHandoffChecks.VerifyAsync(eventRoot);
         if (args is ["--event-alerts-only", var runner, var archive, "--phone"])
@@ -1413,6 +1427,13 @@ var root = Path.Combine(Path.GetTempPath(), $"relaxkonos-server-tests-{Guid.NewG
 Directory.CreateDirectory(root);
 try
 {
+    var fileOperationsOnly = args.Contains("--file-operations-only", StringComparer.Ordinal);
+    if (fileOperationsOnly)
+    {
+        await FileOperationChecks.RunAsync(root);
+        await FileArchiveChecks.RunAsync(root);
+        return;
+    }
     if (args.Contains("--deployment-progress-only"))
     {
         ApplicationDeploymentDiagnosticsVerification.Run(root);
@@ -1493,13 +1514,6 @@ if (args.Contains("--privileged-helper-socket-only")) { await PrivilegedHelperSo
     // suite so a routing regression can run in constrained environments where opening a loopback
     // listener is deliberately disallowed.
     if (args.Contains("--host-file-routing-only")) { HostFileRoutingChecks.Run(); return; }
-    var fileOperationsOnly = args.Contains("--file-operations-only", StringComparer.Ordinal);
-    if (fileOperationsOnly)
-    {
-        await FileOperationChecks.RunAsync(root);
-        await FileArchiveChecks.RunAsync(root);
-        return;
-    }
     // Static contract checks first: they need no loopback listener, so a Hub rename regression is
     // reported even in environments where the alias HTTP suite cannot run.
     TerminalHubContractChecks.Run();

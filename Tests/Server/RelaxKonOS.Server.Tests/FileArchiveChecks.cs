@@ -129,8 +129,8 @@ public static class FileArchiveChecks
             provider.GetRequiredService<IServiceScopeFactory>(), transport);
         var source = Path.Combine(root, "资料", "中文.txt"); var destination = Path.Combine(root, "job.zip");
         var request = new StartFileOperationRequest(Guid.NewGuid(), FileOperationKind.Compress, [new(source, destination)]);
-        var job = jobs.Start("owner", new ClaimsPrincipal(new ClaimsIdentity()), request);
-        check(jobs.Start("owner", new ClaimsPrincipal(new ClaimsIdentity()), request).Id == job.Id, "Archive submission is idempotent");
+        var job = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(new ClaimsIdentity()), request);
+        check(jobs.Start(static _ => true, "owner", new ClaimsPrincipal(new ClaimsIdentity()), request).Id == job.Id, "Archive submission is idempotent");
         async Task<FileOperationDto> Wait(Guid id, Func<FileOperationDto, bool>? predicate = null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
@@ -143,7 +143,7 @@ public static class FileArchiveChecks
         }
         var done = await Wait(job.Id);
         check(done.State == FileOperationState.Completed && done.CompletedSources.SequenceEqual(new[] { source }), "Archive job completes through captured identity transport");
-        var extractHere = jobs.Start("owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract,
+        var extractHere = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract,
             [new(destination, root)]));
         check((await Wait(extractHere.Id)).State == FileOperationState.Completed
             && File.ReadAllText(Path.Combine(root, "中文.txt")) == "archive test 😀",
@@ -151,7 +151,7 @@ public static class FileArchiveChecks
         check(transport.Requests.All(request => request.Identity == identity.Identity && UserExecutionRequestPolicy.IsValid(request, false))
             && transport.Requests.Any(request => request.Operation == UserExecutionOperationKind.FileRead)
             && transport.Requests.Any(request => request.Operation == UserExecutionOperationKind.FileAppendStaging), "Every archive I/O request keeps the closed identity-bound contract");
-        var extract = jobs.Start("owner", new ClaimsPrincipal(new ClaimsIdentity()), new(Guid.NewGuid(), FileOperationKind.Extract, [new(destination, Path.Combine(root, "job-result"))]));
+        var extract = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(new ClaimsIdentity()), new(Guid.NewGuid(), FileOperationKind.Extract, [new(destination, Path.Combine(root, "job-result"))]));
         check((await Wait(extract.Id)).State == FileOperationState.Completed && File.Exists(Path.Combine(root, "job-result", "中文.txt")), "Extraction job uses identity-bound seekable reads and staged writes");
         // Count real protocol requests, rather than timing a fake Helper without process startup.
         var bulkBytes = new byte[2 * 1024 * 1024 + 17];
@@ -166,7 +166,7 @@ public static class FileArchiveChecks
         var requestStart = transport.Requests.Count;
         var snapshotStart = transport.Snapshots.Count;
         var bulkOutput = Path.Combine(root, "bulk-output");
-        var bulkJob = jobs.Start("owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract, [new(bulkArchive, bulkOutput)]));
+        var bulkJob = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract, [new(bulkArchive, bulkOutput)]));
         check((await Wait(bulkJob.Id)).State == FileOperationState.Completed
             && File.ReadAllBytes(Path.Combine(bulkOutput, "bulk.bin")).SequenceEqual(bulkBytes), "Batched identity extraction preserves multi-chunk contents");
         var bulkRequests = transport.Requests.Skip(requestStart).ToArray();
@@ -183,56 +183,56 @@ public static class FileArchiveChecks
             "Ancestor safety checks use properties without duplicate info requests");
         transport.PauseExtraction = true;
         var cancelledOutput = Path.Combine(root, "cancelled-worker-output");
-        var cancelledWorker = jobs.Start("owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract, [new(bulkArchive, cancelledOutput)]));
+        var cancelledWorker = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract, [new(bulkArchive, cancelledOutput)]));
         await transport.ExtractionPaused.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var liveSnapshot = jobs.Get("owner", cancelledWorker.Id);
         check(liveSnapshot.State == FileOperationState.Running && liveSnapshot.CurrentPath == bulkArchive,
             "Running extraction snapshots retain the archive path rather than individual entry names");
-        jobs.Cancel("owner", cancelledWorker.Id);
+        jobs.Cancel(static _ => true, "owner", cancelledWorker.Id);
         check((await Wait(cancelledWorker.Id)).State == FileOperationState.Cancelled && !Directory.Exists(cancelledOutput)
             && !Directory.EnumerateDirectories(root, ".relaxkonos-archive-*").Any(), "Cancelled worker stops before staging cleanup and never publishes partial output");
         transport.PauseExtraction = false;
-        var conflict = jobs.Start("owner", new ClaimsPrincipal(new ClaimsIdentity()), request with { RequestId = Guid.NewGuid() });
+        var conflict = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(new ClaimsIdentity()), request with { RequestId = Guid.NewGuid() });
         var waiting = await Wait(conflict.Id, dto => dto.State == FileOperationState.WaitingForDecision || dto.IsTerminal);
         check(waiting.Issue?.Choices.SequenceEqual(new[] { FileOperationDecision.KeepBoth, FileOperationDecision.Skip }) == true, "Archive conflicts never offer destructive replace");
-        jobs.Decide("owner", conflict.Id, new(waiting.Issue!.Id, FileOperationDecision.KeepBoth));
+        jobs.Decide(static _ => true, "owner", conflict.Id, new(waiting.Issue!.Id, FileOperationDecision.KeepBoth));
         check((await Wait(conflict.Id)).State == FileOperationState.Completed && File.Exists(Path.Combine(root, "job (2).zip")), "Keep both reserves a new archive name");
         try { jobs.Get("other", job.Id); throw new Exception("Leaked archive job"); } catch (KeyNotFoundException) { check(true, "Archive jobs remain identity-scoped"); }
-        try { jobs.Start("owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract, [new(destination, source), new(source, destination)])); throw new Exception("Accepted multi-archive extraction"); }
+        try { jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract, [new(destination, source), new(source, destination)])); throw new Exception("Accepted multi-archive extraction"); }
         catch (ArgumentException) { check(true, "Extraction request requires exactly one source"); }
         var tarDestination = Path.Combine(root, "job.tar.gz");
         var tarRequest = request with { RequestId = Guid.NewGuid(), Items = [new(source, tarDestination)] };
-        var tarJob = jobs.Start("owner", new ClaimsPrincipal(new ClaimsIdentity()), tarRequest);
+        var tarJob = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(new ClaimsIdentity()), tarRequest);
         if ((await Wait(tarJob.Id)).State != FileOperationState.Completed) throw new Exception("TAR identity job failed.");
-        var tarConflict = jobs.Start("owner", new ClaimsPrincipal(new ClaimsIdentity()), tarRequest with { RequestId = Guid.NewGuid() });
+        var tarConflict = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(new ClaimsIdentity()), tarRequest with { RequestId = Guid.NewGuid() });
         var tarWaiting = await Wait(tarConflict.Id, dto => dto.State == FileOperationState.WaitingForDecision || dto.IsTerminal);
-        jobs.Decide("owner", tarConflict.Id, new(tarWaiting.Issue!.Id, FileOperationDecision.KeepBoth));
+        jobs.Decide(static _ => true, "owner", tarConflict.Id, new(tarWaiting.Issue!.Id, FileOperationDecision.KeepBoth));
         check((await Wait(tarConflict.Id)).State == FileOperationState.Completed && File.Exists(Path.Combine(root, "job (2).tar.gz")), "TAR identity jobs preserve compound suffixes when keeping both");
         var cliDestination = Path.Combine(root, "identity-cli-output");
-        var cliJob = jobs.Start("owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract,
+        var cliJob = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract,
             [new(Path.Combine(root, "actual.7z"), cliDestination)]));
         check((await Wait(cliJob.Id)).State == FileOperationState.Completed
             && File.ReadAllText(Path.Combine(cliDestination, "中文.txt")) == "7-Zip preview 内容",
             "Real CLI extraction uses captured identity reads and writes");
         transport.DenyReads = true;
-        var cliDenied = jobs.Start("owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract,
+        var cliDenied = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), new(Guid.NewGuid(), FileOperationKind.Extract,
             [new(Path.Combine(root, "actual.7z"), Path.Combine(root, "identity-cli-denied"))]));
         var cliDeniedState = await Wait(cliDenied.Id, dto => dto.State == FileOperationState.WaitingForDecision || dto.IsTerminal);
         check(cliDeniedState.State == FileOperationState.WaitingForDecision && cliDeniedState.Issue?.Code == "access-denied"
             && !Directory.Exists(Path.Combine(root, "identity-cli-denied")), "CLI cannot bypass denied identity reads");
-        jobs.Cancel("owner", cliDenied.Id);
+        jobs.Cancel(static _ => true, "owner", cliDenied.Id);
         transport.DenyReads = false;
         var encryptedPath = Path.Combine(root, "encrypted.7z");
         var encryptedOutput = Path.Combine(root, "identity-encrypted-output");
         var encryptedRequest = new StartFileOperationRequest(Guid.NewGuid(), FileOperationKind.Extract, [new(encryptedPath, encryptedOutput)]);
-        var encryptedJob = jobs.Start("owner", new ClaimsPrincipal(), encryptedRequest);
+        var encryptedJob = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), encryptedRequest);
         var passwordIssue = await Wait(encryptedJob.Id, dto => dto.State == FileOperationState.WaitingForDecision || dto.IsTerminal);
         check(passwordIssue.Issue?.Code == "archive-password-required", "Encrypted identity job asks for a password");
-        jobs.Decide("owner", encryptedJob.Id, new(passwordIssue.Issue!.Id, FileOperationDecision.Retry, Credentials: new("wrong")));
+        jobs.Decide(static _ => true, "owner", encryptedJob.Id, new(passwordIssue.Issue!.Id, FileOperationDecision.Retry, Credentials: new("wrong")));
         var invalidIssue = await Wait(encryptedJob.Id, dto => dto.Issue?.Id != passwordIssue.Issue.Id && (dto.State == FileOperationState.WaitingForDecision || dto.IsTerminal));
         check(invalidIssue.Issue?.Code == "archive-password-invalid" && !Directory.Exists(encryptedOutput), "Wrong task password is retryable without publishing output");
         var secret = new ArchiveCredentials(" 密码🔐 test -p@ ");
-        jobs.Decide("owner", encryptedJob.Id, new(invalidIssue.Issue!.Id, FileOperationDecision.Retry, Credentials: secret));
+        jobs.Decide(static _ => true, "owner", encryptedJob.Id, new(invalidIssue.Issue!.Id, FileOperationDecision.Retry, Credentials: secret));
         var decrypted = await Wait(encryptedJob.Id);
         check(decrypted.State == FileOperationState.Completed && File.ReadAllText(Path.Combine(encryptedOutput, "encrypted-source", "中文.txt")) == "encrypted 内容",
             "Password retry decrypts through captured identity writes");
@@ -240,18 +240,18 @@ public static class FileArchiveChecks
         check(!snapshotJson.Contains("password", StringComparison.OrdinalIgnoreCase) && !snapshotJson.Contains("credentials", StringComparison.OrdinalIgnoreCase),
             "Terminal operation snapshots exclude credentials and password errors");
         var privateRequest = encryptedRequest with { RequestId = Guid.NewGuid(), Items = [new(encryptedPath, Path.Combine(root, "identity-encrypted-direct"))], Credentials = secret };
-        var privateJob = jobs.Start("owner", new ClaimsPrincipal(), privateRequest);
-        check(jobs.Start("owner", new ClaimsPrincipal(), privateRequest with { Credentials = new(secret.Password) }).Id == privateJob.Id,
+        var privateJob = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), privateRequest);
+        check(jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), privateRequest with { Credentials = new(secret.Password) }).Id == privateJob.Id,
             "Secret-bearing archive submissions stay idempotent");
-        try { jobs.Start("owner", new ClaimsPrincipal(), privateRequest with { Credentials = new("different") }); throw new Exception("Reused credential request ID accepted"); }
+        try { jobs.Start(static _ => true, "owner", new ClaimsPrincipal(), privateRequest with { Credentials = new("different") }); throw new Exception("Reused credential request ID accepted"); }
         catch (ArgumentException) { check(true, "Idempotency rejects changed credentials without exposing them"); }
         check((await Wait(privateJob.Id)).State == FileOperationState.Completed, "Initial task credentials decrypt successfully");
         transport.DenyReads = true;
         var deniedPath = Path.Combine(root, "denied.zip");
-        var denied = jobs.Start("owner", new ClaimsPrincipal(new ClaimsIdentity()), request with { RequestId = Guid.NewGuid(), Items = [new(source, deniedPath)] });
+        var denied = jobs.Start(static _ => true, "owner", new ClaimsPrincipal(new ClaimsIdentity()), request with { RequestId = Guid.NewGuid(), Items = [new(source, deniedPath)] });
         var deniedState = await Wait(denied.Id, dto => dto.State == FileOperationState.WaitingForDecision || dto.IsTerminal);
         check(deniedState.Issue?.Code == "access-denied" && !File.Exists(deniedPath), "Permission denial cannot fall back to service-account reads");
-        jobs.Cancel("owner", denied.Id);
+        jobs.Cancel(static _ => true, "owner", denied.Id);
         check((await Wait(denied.Id)).State == FileOperationState.Cancelled && !File.Exists(deniedPath), "Waiting archive jobs remain cancellable");
         check(transport.Requests.Where(r => r.Operation == UserExecutionOperationKind.FileAppendStaging).All(r => r.ExpectedBytes <= 1024 * 1024)
             && transport.Requests.Where(r => r.Operation == UserExecutionOperationKind.FileRead).All(r => r.ExpectedBytes <= UserExecutionFileReads.MaximumChunkBytes), "Archive wire payloads stay within bounded chunk limits");

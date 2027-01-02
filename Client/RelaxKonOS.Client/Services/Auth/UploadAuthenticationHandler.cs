@@ -25,7 +25,8 @@ public sealed class UploadAuthenticationHandler(IAuthSession session) : Delegati
             current.State == AuthSessionState.Authenticated && ReferenceEquals(Login, current.CurrentSession)
             && current.ServiceId == Service && current.EffectiveBaseUrl == Address && request.RequestUri == Uri
             && current.CurrentUser?.Id == Login.UserId && current.CurrentWorkspace?.Id == Login.WorkspaceId
-            && current.CurrentDevice?.Id == Login.DeviceId;
+            && current.CurrentDevice?.Id == Login.DeviceId
+            && (request.Method == HttpMethod.Get || current.AssignedRole == DeviceRole.Controller);
     }
 
     private static readonly HttpRequestOptionsKey<Target> Binding = new("RelaxKonOS.UploadTarget");

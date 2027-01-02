@@ -26,8 +26,9 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
     private readonly byte[] _credentialKey = RandomNumberGenerator.GetBytes(32);
     private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
-    public FileOperationDto Start(string owner, ClaimsPrincipal principal, StartFileOperationRequest request)
+    public FileOperationDto Start(Func<FileOperationKind, bool> authorized, string owner, ClaimsPrincipal principal, StartFileOperationRequest request)
     {
+        if (!authorized(request.Kind)) throw new UnauthorizedAccessException();
         // A job outlives its HTTP request. Resolve and freeze the authenticated OS identity now;
         // background work must never fall back to the Server service account later.
         UserExecutionContext? executionContext = null;
@@ -75,9 +76,19 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
             throw new ArgumentException("Overlapping source and destination selections.");
         if (request.Kind == FileOperationKind.Compress && items.Any(item => items.Any(other => PathSafety.IsWithin(other.SourcePath, item.DestinationPath!) || PathSafety.IsWithin(item.DestinationPath!, other.SourcePath))))
             throw new ArgumentException("Archive source and destination trees overlap.");
+        if (mode.Mode == ServerMode.User && !OperatingSystem.IsWindows())
+        {
+            var local = new LocalFileService(mode);
+            foreach (var item in items)
+            {
+                if (request.Kind != FileOperationKind.CloudDownload) local.EnsureUserModePath(item.SourcePath);
+                if (item.DestinationPath is { } destination) local.EnsureUserModePath(destination);
+            }
+        }
         request = request with { Items = items };
         lock (_gate)
         {
+            if (!authorized(request.Kind)) throw new UnauthorizedAccessException();
             ObjectDisposedException.ThrowIf(_disposed, this);
             var existing = _jobs.Values.FirstOrDefault(j => j.Owner == owner && j.Request.RequestId == request.RequestId);
             if (existing is not null)
@@ -97,9 +108,11 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
             }
             if (_jobs.Count >= 256 || _jobs.Values.Count(j => !j.Snapshot().IsTerminal) >= 32)
                 throw new InvalidOperationException("Operation capacity reached. Clear or wait for existing operations.");
-            var job = new Job(owner, new ClaimsPrincipal(principal), request, executionContext, rootExecution, fingerprint);
+            var job = new Job(owner, new ClaimsPrincipal(principal.Identities.Select(identity => identity.Clone())), request, executionContext, rootExecution, fingerprint);
             _jobs.Add(job.Id, job);
-            _ = Task.Run(() => RunAsync(job));
+            // Only the detached actor and job data may reach the worker, never the request context.
+            using (ExecutionContext.SuppressFlow())
+                _ = Task.Run(() => RunAsync(job));
             return job.Snapshot();
         }
     }
@@ -119,11 +132,12 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
         lock (_gate) return _jobs.TryGetValue(id, out var job) && job.Owner == owner ? job : throw new KeyNotFoundException();
     }
     public FileOperationDto Get(string owner, Guid id) => Find(owner, id).Snapshot();
-    public FileOperationDto Cancel(string owner, Guid id)
+    public FileOperationDto Cancel(Func<FileOperationKind, bool> authorized, string owner, Guid id)
     {
         var job = Find(owner, id);
         lock (job.Gate)
         {
+            if (!authorized(job.Request.Kind)) throw new UnauthorizedAccessException();
             if (!job.Snapshot().IsTerminal)
             {
                 job.State = FileOperationState.Cancelling;
@@ -132,11 +146,12 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
             return job.Snapshot();
         }
     }
-    public FileOperationDto Decide(string owner, Guid id, FileOperationDecisionRequest request, ClaimsPrincipal? principal = null)
+    public FileOperationDto Decide(Func<FileOperationKind, bool> authorized, string owner, Guid id, FileOperationDecisionRequest request, ClaimsPrincipal? principal = null)
     {
         var job = Find(owner, id);
         lock (job.Gate)
         {
+            if (!authorized(job.Request.Kind)) throw new UnauthorizedAccessException();
             if (job.LastDecision == request with { Credentials = null }) return job.Snapshot();
             if (job.State != FileOperationState.WaitingForDecision || job.Decision?.Task.IsCompleted == true || job.Issue?.Id != request.IssueId
                 || !job.Issue.Choices.Contains(request.Action)) throw new ArgumentException("The issue or decision is no longer valid.");
@@ -148,7 +163,7 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
                 job.Credentials = request.Credentials;
             }
             else if (request.Credentials is not null) throw new ArgumentException("Unexpected archive password.");
-            if (principal is not null) job.Principal = new ClaimsPrincipal(principal);
+            if (principal is not null) job.Principal = new ClaimsPrincipal(principal.Identities.Select(identity => identity.Clone()));
             job.LastDecision = request with { Credentials = null };
             job.Decision!.TrySetResult(request with { Credentials = null });
             return job.Snapshot();
@@ -217,7 +232,7 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
 
     private async Task<bool> ProcessAsync(Job job, string source, string? destination)
     {
-        if (job.ExecutionContext is not null || job.RootExecution)
+        if (mode.Mode == ServerMode.System || job.RootExecution)
             return await ProcessUserExecutionAsync(job, source, destination);
 
         var ct = job.Cancellation.Token;
@@ -229,6 +244,29 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
             var identifiedFile = false;
             try
             {
+                // Personal jobs run as the process account only after checking the frozen
+                // execution identity. Repeat after every conflict, retry and child traversal.
+                if (OperatingSystem.IsWindows())
+                {
+                    var context = job.ExecutionContext ?? throw new UnauthorizedAccessException();
+                    var operation = job.Request.Kind switch
+                    {
+                        FileOperationKind.Copy => UserExecutionOperationKind.FileCopy,
+                        FileOperationKind.Move => UserExecutionOperationKind.FileMove,
+                        _ => UserExecutionOperationKind.FileDelete
+                    };
+                    if (context.Identity.Platform != HostPlatformKind.Windows ||
+                        !new DirectUserExecutionService(mode).Validate(context, new UserExecutionRequest(
+                            context.Identity, operation, Path: source, DestinationPath: destination,
+                            Overwrite: replace, OperationId: Guid.NewGuid())).Success)
+                        throw new UnauthorizedAccessException("Personal execution identity changed.");
+                }
+                else
+                {
+                    var local = new LocalFileService(mode);
+                    local.EnsureUserModePath(source);
+                    if (destination is not null) local.EnsureUserModePath(destination);
+                }
                 RejectLinks(source);
                 if (destination is not null) RejectLinks(destination);
                 var attributes = File.GetAttributes(source);
@@ -284,6 +322,7 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
                     {
                         // Once committed, finish removing the source before honoring cancellation.
                         // A deletion failure may leave both copies; report it and never claim a completed move.
+                        identifiedFile = false; // A failed unlink must not trigger a second, privileged move.
                         File.Delete(source);
                     }
                 }
@@ -576,7 +615,9 @@ public sealed partial class FileOperationService(IPrivilegedFileService privileg
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, File.GetUnixFileMode(source));
             RejectLinks(destination);
             if (Directory.Exists(destination)) throw new IOException("Destination is a directory.");
-            File.Move(temporary, destination, replace);
+            ct.ThrowIfCancellationRequested();
+            if (replace) File.Move(temporary, destination, overwrite: true);
+            else FileOperationRename.PublishNew(temporary, destination);
         }
         finally
         {

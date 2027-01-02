@@ -6,6 +6,20 @@ namespace RelaxKonOS.Server.UserExecution;
 public sealed class UserExecutionReadStream(long length,
     Func<long, int, CancellationToken, Task<UserExecutionFileRead>> read) : Stream
 {
+    private Func<CancellationToken, Task<bool>>? _canPublish;
+
+    internal void BindObservation(Func<CancellationToken, Task<bool>> canPublish)
+    {
+        if (_canPublish is not null) throw new InvalidOperationException("Download already bound.");
+        _canPublish = canPublish;
+    }
+
+    private async ValueTask RequireAccessAsync(CancellationToken ct)
+    {
+        if (_canPublish is not null && !await _canPublish(ct))
+            throw new IOException("File observation ended.");
+    }
+
     private long _position;
     private bool _disposed;
     private byte[] _buffered = [];
@@ -22,10 +36,13 @@ public sealed class UserExecutionReadStream(long length,
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (buffer.Length == 0 || _position >= length) return 0;
         cancellationToken.ThrowIfCancellationRequested();
+        // ASP.NET can consume one provider chunk across several response writes.
+        await RequireAccessAsync(cancellationToken);
         if (_buffered.Length == 0 || _position < _bufferedOffset || _position >= _bufferedOffset + _buffered.Length)
         {
             var count = (int)Math.Min(UserExecutionFileReads.MaximumChunkBytes, length - _position);
             var chunk = await read(_position, count, cancellationToken);
+            await RequireAccessAsync(cancellationToken);
             var bytes = Convert.FromBase64String(chunk.ContentBase64);
             if (chunk.Length != length || bytes.Length != count)
                 throw new IOException("File changed during download.");
@@ -53,7 +70,7 @@ public sealed class UserExecutionReadStream(long length,
         if (target < 0) throw new IOException("Invalid file position.");
         return _position = target;
     }
-    protected override void Dispose(bool disposing) { _disposed = true; _buffered = []; base.Dispose(disposing); }
+    protected override void Dispose(bool disposing) { _disposed = true; _canPublish = null; _buffered = []; base.Dispose(disposing); }
     public override void Flush() { }
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();

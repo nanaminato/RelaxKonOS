@@ -67,7 +67,7 @@ internal static class FileOperationWindowChecks
         private readonly Window _host;
         private readonly WindowManagerService _manager;
         private readonly ManagedWindow _window;
-        private readonly ExplorerOperationCenter _center = new(null!);
+        private readonly ExplorerOperationCenter _center = new(null!, () => "window");
         private readonly ExplorerOperationCard _card;
         private readonly ExplorerOperationCard _second;
 

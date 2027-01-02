@@ -7,10 +7,9 @@ using RelaxKonOS.Protocol.Files;
 namespace RelaxKonOS.Client.Apps.Explorer.Models;
 
 /// <summary>Shared by all Explorer windows; all entry points run on the UI synchronization context.</summary>
-public sealed partial class ExplorerOperationCenter(IExplorerClient client) : ObservableObject
+public sealed partial class ExplorerOperationCenter(IExplorerClient client, Func<string?> sessionKey) : ObservableObject
 {
     public ObservableCollection<ExplorerOperationCard> Jobs { get; } = [];
-    public Func<string?>? SessionKey { get; set; }
     public Func<FileOperationIssue, FileOperationKind, Task<bool>>? ElevateAsync { get; set; }
     public Func<bool, CancellationToken, Task<string?>>? RequestArchivePasswordAsync { get; set; }
     public Action? ShowRequested { get; set; }
@@ -40,7 +39,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
         OnPropertyChanged(nameof(HasMultiple));
     }
 
-    private string? CurrentSession => SessionKey?.Invoke() ?? (SessionKey is null ? "test" : null);
+    internal string? CurrentSession => sessionKey();
     private bool IsCurrent(string? session) => session is not null && session == CurrentSession;
     private void BindSession()
     {
@@ -147,6 +146,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
         var session = _session;
         if (!IsCurrent(session)) throw new InvalidOperationException(LocalizedText.Get("explorer.error.not_signed_in"));
         ShowRequested?.Invoke();
+        if (!IsCurrent(session)) return;
         _pendingRequests++;
         _callbacks[request.RequestId] = completed;
         if (credentialsRejected is not null) _cloudCredentialCallbacks[request.RequestId] = credentialsRejected;
@@ -157,7 +157,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
             Update(dto);
             EnsurePolling();
         }
-        catch (OperationCanceledException) when (!IsCurrent(session)) { }
+        catch (Exception) when (!IsCurrent(session)) { }
         catch (RelaxKonOS.Client.Services.Auth.RelaxKonOsAuthException ex) when (ex.Status is >= 400 and < 500)
         {
             _callbacks.Remove(request.RequestId);
@@ -170,6 +170,7 @@ public sealed partial class ExplorerOperationCenter(IExplorerClient client) : Ob
             if (!IsCurrent(session)) return;
             // A lost submission response does not prove the server rejected the job.
             await RestoreAsync();
+            if (!IsCurrent(session)) return;
             Error = LocalizedText.Format("explorer.operations.submit_unknown", ex.Message);
             throw;
         }

@@ -491,7 +491,7 @@ internal sealed partial class ExplorerHostWorkspace
             // Native file promises may be requested after this browser window has closed.
             // Capture process services rather than retaining the view model in the promise.
             return HostFileClipboard.PublishAsync(GetTopLevel(context, vm)?.Clipboard, client, entries,
-                () => center.SessionKey?.Invoke(),
+                () => center.CurrentSession,
                 (path, size) => center.BeginClipboardDownload(path, size, action => Dispatcher.UIThread.Post(action)));
         };
 

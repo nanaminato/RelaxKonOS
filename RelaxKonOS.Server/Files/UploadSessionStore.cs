@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.Privileged;
@@ -42,6 +44,9 @@ public sealed class UploadSessionOptions
     public TimeSpan SweepInterval => TimeSpan.FromMinutes(Math.Clamp(SweepIntervalMinutes, 1, 1440));
 }
 
+// A renewed login may resume on the same device. User and app credentials are separate owners.
+public sealed record UploadOwner(Guid SubjectId, Guid WorkspaceId, Guid DeviceId, string? AppId);
+
 /// <summary>
 /// One in-flight upload. It is the only record of "what the server already has", so it survives a server
 /// restart: without it, a client resuming a multi-hour transfer would be told to start again, which is
@@ -49,7 +54,7 @@ public sealed class UploadSessionOptions
 /// </summary>
 public sealed record UploadSessionRecord(
     string SessionId,
-    string IdentityKey,
+    UploadOwner Owner,
     string TargetDirectoryPath,
     string FileName,
     string StagingPath,
@@ -85,12 +90,20 @@ public sealed class UploadSessionStore
     private readonly object _gate = new();
     private readonly Dictionary<string, UploadSessionRecord> _sessions = new(StringComparer.Ordinal);
     private readonly string _indexPath;
-    private readonly UploadSessionOptions _options;
+    private readonly IDataProtector _protector;
+    private bool _unavailable;
+
+    internal void EnsureAvailable()
+    {
+        if (_unavailable)
+            throw new UploadSessionException(FileUploadProblemCodes.IndexUnavailable, 503,
+                "The protected upload index cannot be opened. Restore the index and its host keys before restarting.");
+    }
     private readonly ILogger<UploadSessionStore> _logger;
 
-    public UploadSessionStore(IHostEnvironment environment, UploadSessionOptions options, ILogger<UploadSessionStore> logger)
+    public UploadSessionStore(IHostEnvironment environment, UploadSessionOptions options, IDataProtectionProvider protection, ILogger<UploadSessionStore> logger)
     {
-        this._options = options;
+        _protector = protection.CreateProtector("RelaxKonOS.Files.UploadIndex.v1");
         this._logger = logger;
         var directory = Path.Combine(environment.ContentRootPath, options.RootDirectory);
         Directory.CreateDirectory(directory);
@@ -108,32 +121,34 @@ public sealed class UploadSessionStore
 
     public bool TryGet(string? sessionId, out UploadSessionRecord record)
     {
+        EnsureAvailable();
         record = null!;
         if (string.IsNullOrWhiteSpace(sessionId)) return false;
         lock (_gate) return _sessions.TryGetValue(sessionId, out record!);
     }
 
     /// <summary>The identity that already opened a session for this key, if any. Makes creation retry-safe.</summary>
-    public UploadSessionRecord? FindByIdempotencyKey(string identityKey, string idempotencyKey)
+    public UploadSessionRecord? FindByIdempotencyKey(UploadOwner owner, string idempotencyKey)
     {
+        EnsureAvailable();
         if (string.IsNullOrWhiteSpace(idempotencyKey)) return null;
         lock (_gate)
         {
             foreach (var session in _sessions.Values)
                 if (string.Equals(session.IdempotencyKey, idempotencyKey, StringComparison.Ordinal)
-                    && string.Equals(session.IdentityKey, identityKey, StringComparison.Ordinal))
+                    && session.Owner == owner)
                     return session;
         }
         return null;
     }
 
-    public int CountFor(string identityKey)
+    public int CountFor(Guid subjectId)
     {
         lock (_gate)
         {
             var count = 0;
             foreach (var session in _sessions.Values)
-                if (string.Equals(session.IdentityKey, identityKey, StringComparison.Ordinal)) count++;
+                if (session.Owner.SubjectId == subjectId) count++;
             return count;
         }
     }
@@ -147,7 +162,8 @@ public sealed class UploadSessionStore
     {
         lock (_gate)
         {
-            _sessions[record.SessionId] = record;
+            EnsureAvailable();
+            _sessions.Add(record.SessionId, record);
             try { Persist(); }
             catch { _sessions.Remove(record.SessionId); throw; }
         }
@@ -195,40 +211,55 @@ public sealed class UploadSessionStore
 
     private void Load()
     {
-        if (!File.Exists(_indexPath)) return;
         try
         {
-            var json = File.ReadAllText(_indexPath);
-            if (string.IsNullOrWhiteSpace(json)) return;
-            var loaded = JsonSerializer.Deserialize<List<UploadSessionRecord>>(json, RelaxKonOsJsonOptions.Default);
-            if (loaded is null) return;
+            string payload;
+            try { payload = File.ReadAllText(_indexPath); }
+            catch (FileNotFoundException) { return; }
+
+            var envelope = JsonSerializer.Deserialize<string>(payload) ?? throw new JsonException();
+            var loaded = JsonSerializer.Deserialize<List<UploadSessionRecord>>(
+                _protector.Unprotect(envelope), RelaxKonOsJsonOptions.Default) ?? throw new JsonException();
             foreach (var session in loaded)
-                if (!string.IsNullOrWhiteSpace(session.SessionId))
-                    _sessions[session.SessionId] = session;
+            {
+                if (session?.Owner is not { } owner || owner.SubjectId == Guid.Empty ||
+                    owner.WorkspaceId == Guid.Empty || owner.DeviceId == Guid.Empty ||
+                    owner.AppId is not null && string.IsNullOrWhiteSpace(owner.AppId) ||
+                    !Guid.TryParseExact(session.SessionId, "N", out _) ||
+                    session.Offset < 0 || session.Offset > session.Length || session.ChunkSize <= 0 ||
+                    !UploadSessionService.IsOwnedStagingPath(session) || !_sessions.TryAdd(session.SessionId, session))
+                    throw new JsonException("Invalid protected upload record.");
+            }
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is JsonException or CryptographicException or IOException or UnauthorizedAccessException)
         {
-            // The index is unreadable. Continue with no sessions at all rather than guessing: a client
-            // asking about an unknown session is told exactly that, and the staging files it cannot
-            // attribute are left untouched for a later version or an operator to collect.
+            // Never let an empty dictionary supersede an index whose keys are temporarily unavailable.
             _sessions.Clear();
-            _logger.LogWarning(exception, "File upload session index could not be read; continuing with no sessions. Index={IndexPath}", _indexPath);
+            _unavailable = true;
+            _logger.LogError("Upload index unavailable. Recovery and cleanup suspended ({Failure}).", exception.GetType().Name);
         }
     }
 
     private void Persist()
     {
-        var temporary = _indexPath + ".tmp";
+        var temporary = _indexPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        var created = false;
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(_sessions.Values.ToArray(), RelaxKonOsJsonOptions.Default));
+            var envelope = _protector.Protect(JsonSerializer.Serialize(_sessions.Values.ToArray(), RelaxKonOsJsonOptions.Default));
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                JsonSerializer.Serialize(output, envelope);
+                output.Flush(flushToDisk: true);
+            }
             File.Move(temporary, _indexPath, overwrite: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             _logger.LogError(exception, "File upload session index could not be written. Index={IndexPath}", _indexPath);
-            try { if (File.Exists(temporary)) File.Delete(temporary); }
-            catch (IOException) { }
+            try { if (created) File.Delete(temporary); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
             throw;
         }
     }

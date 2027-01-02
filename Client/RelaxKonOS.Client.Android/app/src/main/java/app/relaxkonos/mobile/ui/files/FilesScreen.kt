@@ -590,6 +590,8 @@ private fun uploadFailureText(failure: UploadFailure): Int = when (failure) {
     UploadFailure.LocalCache -> R.string.files_upload_failed_local_cache
     UploadFailure.SourceChanged -> R.string.files_upload_failed_source_changed
     UploadFailure.SourceUnreadable -> R.string.files_upload_failed_source_unreadable
+    UploadFailure.ControlRequired -> R.string.files_upload_failed_control
+    UploadFailure.IndexUnavailable -> R.string.files_upload_failed_index
     UploadFailure.ElevationRequired -> R.string.files_upload_failed_elevation
     UploadFailure.SessionLost -> R.string.files_upload_failed_session
     UploadFailure.NameUnusable -> R.string.files_upload_failed_name
