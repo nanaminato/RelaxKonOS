@@ -12,7 +12,8 @@ public interface IBrowserData
     Task<BrowserSettingsDto> SaveSettingsAsync(BrowserSettingsDto settings, CancellationToken ct = default);
 
     // ── bookmarks ──
-    Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, string? url = null, CancellationToken ct = default);
+    Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default);
+    Task<BookmarkDto?> FindBookmarkAsync(string url, CancellationToken ct = default);
     Task<BookmarkDto> AddBookmarkAsync(string title, string url, CancellationToken ct = default);
     Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default);
     Task<BookmarkRemovalReview> ReviewBookmarkUninstallAsync(CancellationToken ct = default);

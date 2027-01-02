@@ -1,0 +1,103 @@
+browser-lookup-1149
+2027-01-02 | Windows local processes and isolated Linux container. Selected output, complete local logs hashed. All exit 0.
+dotnet build Tests/Server/RelaxKonOS.Server.Tests --no-restore -c Release -p:RunAnalyzers=false -v quiet
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -c Release -p:RunAnalyzers=false -v quiet
+dotnet build Tests/Client/RelaxKonOS.ApplicationLayout.Tests --no-restore -c Release -p:RunAnalyzers=false -v quiet
+BIN=Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0
+For CASE in optimization, business-transfer:
+dotnet <BIN>/RelaxKonOS.Server.Tests.dll --<CASE>-only
+docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <BIN>:/test:ro --workdir /tmp --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --<CASE>-only
+Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe --browser-capability-only
+Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Release/net10.0/RelaxKonOS.ApplicationLayout.Tests.exe --browser-only
+dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.Tests.dll --browser-desktop-sync Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe
+
+SHA256
+f362126c852c031f42919ece60fa2aa95d25154fb7936cb0dc006e3be5515f01  Shared/RelaxKonOS.Protocol/Browser/BrowserApiRoutes.cs
+483a79774fb840a7cdad9de08aaa7ffcc2a7852ff053369c88de6cdff7fb468d  Shared/RelaxKonOS.Protocol/Browser/BookmarkDto.cs
+b63908b4db7a7bc3fa2c40f657386f71deece3536abf96b271e0ee77b0bb6244  Shared/RelaxKonOS.Protocol/Browser/BrowserSettingsDto.cs
+03db0c36e805c933e3897f5b708187db8988439c4bf27a792e612434f9f203b2  Shared/RelaxKonOS.Protocol/Browser/BrowserAddress.cs
+5fd819387f9736219bec4cff2870492a08dedd1ae6220df609a04a4e38b6a435  RelaxKonOS.Server/Endpoints/BrowserEndpoints.cs
+957aa023a96917ab16bc7a444de06e39b802f07a37e8128c9e6c58315baa3ea9  RelaxKonOS.Server/Stateless/P4DomainBoundaries.cs
+b28178240e60f2d3e6abd73aa3e1ee7a5d6b332b474c0821728245d949b8cf76  Framework/RelaxKonOS.App.SDK/BrowserDataContracts.cs
+6df4320723164119ed72b2a2dc3305e8b7fb08f1aa14291ca740cbae6f1d22fe  Client/RelaxKonOS.Client/Apps/Browser/BrowserClient.cs
+9449922f122ce7a82988f3f0ca07970b5a71b4558d140a5f72c4ff9c19df11ae  Client/RelaxKonOS.Client/Services/AppPermissions/ExternalBrowserData.cs
+c6576f94b5bbd55c08aeb4c3e812d14248ab28fc59c7bb7e8d640db3331d28ae  Applications/RelaxKonOS.App.Browser/ViewModels/BrowserViewModel.cs
+647dbb49b212940a65485f3b45c4fcf77e1108e8794dc9e731e75e88c4699bf5  Applications/RelaxKonOS.App.Browser/ViewModels/BrowserSettingsViewModel.cs
+86bac43f38364b58a9aabecf6d477cb1f6ca7c8414521fc4e3871cf01e586c26  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/BrowserChecks.cs
+41ddb32778fd551fa36b8773c863cc72a4ae144a9bf9b3902b26820710cee46d  Tests/Client/RelaxKonOS.WindowPreviews.Tests/BrowserCapabilityChecks.cs
+000b1b3f69b23005048fda498103f58182e71408677ec526a1d4f81948c2de37  Tests/Client/RelaxKonOS.WindowPreviews.Tests/BrowserSyncPeer.cs
+a1703c9b8fccc85f9bea46e19e14135fa256ef99c582537666a13d41559f8285  Tests/Server/RelaxKonOS.Server.Tests/OptimizationChecks.cs
+5db35e815959977d84194e3426d04df07040306a22798c912e3b93bf130b445b  Tests/Server/RelaxKonOS.Server.Tests/BrowserDesktopSyncChecks.cs
+5c42550de361e2afee9ff2cc6e87d99f58bbd29e8fbdd958b1b456b4752200dc  Tests/Server/RelaxKonOS.Server.Tests/bin/Release/net10.0/RelaxKonOS.Server.Tests.dll
+aa733b9352bae5f6f862c9432fa7265b59efc69409fc21bf19fadc9daa2b5f13  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+7bb0b1059d136695003c2d0c01757d1d5fe2ea6228344403f04f64067bb6e50d  Tests/Client/RelaxKonOS.ApplicationLayout.Tests/bin/Release/net10.0/RelaxKonOS.ApplicationLayout.Tests.dll
+4c5aa992a36b897cc6a24c8eaf528dbc00188945e918acb408af1d0f1a44fc27  artifacts/1149-release-build.log
+12a30d43ba80562d337a3d757fafd155b48b512d3160cf8ef2c3ff0e6485fddc  artifacts/1149-client-build.log
+4aaa2d2a7e004eb3fd6d08cf4f5f550123d7b54e45720cfa02c7e49af69c7c25  artifacts/1149-layout-build.log
+b56f142e3a1998db5deadd5b8e9cf5f59f59e90d47d766511d7459fc4b5b595a  artifacts/1149-browser-capability.log
+9f0b53bf3b4560bdbd14922f4de9a9e7a4983b424dbadc06b17e5a6e05920c92  artifacts/1149-layout.log
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/1149-sync.log
+8ee73799f30503870dd741b3d73f6238d4e86eadd1e6d73ee42de9636716fef6  artifacts/1149-rel-win-optimization.log
+b711c3462a262420c3a0b955560389f7272cc5028f7a6649ed8a80aae1bbc9a4  artifacts/1149-rel-linux-optimization.log
+70b0617a3fd543eafe1a57e3fee43db0a651696fbe078288b04d5c0ec6bf5ebd  artifacts/1149-rel-win-business-transfer.log
+ae9953527d641b2803b453d530ecaa351e24fe1e911b048d8ff3ccf5a0d92763  artifacts/1149-rel-linux-business-transfer.log
+
+1149-release-build.log 2027-01-02T12:56:03.537860+08:00
+    24 个警告
+    0 个错误
+
+已用时间 00:00:14.76
+
+1149-client-build.log 2027-01-02T12:57:05.352407+08:00
+    131 个警告
+    0 个错误
+
+已用时间 00:00:11.62
+
+1149-layout-build.log 2027-01-02T12:57:13.500658+08:00
+    9 个警告
+    0 个错误
+
+已用时间 00:00:05.78
+
+1149-browser-capability.log 2027-01-02T12:57:07.456963+08:00
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser observer exact lookup uses body only, handles missing and rejects mismatched result.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+PASS Browser, Guardian and subscription restores, restart and close sent once. Reads and keyed refresh retried.
+PASS Guardian and proxy observer reads, privileged reads blocked, changed device, role and endpoint rejected.
+
+1149-layout.log 2027-01-02T12:57:27.722925+08:00
+PASS Browser reactivation, stale refresh, cursor reset, picker handoff, file preservation and owner closure.
+PASS Browser uninstall dialog confirmation, masked disclosure, revocation and offline uncertainty.
+PASS: Browser malformed-address regression and URL/search normalization.
+PASS: Browser collection clear confirmation, cancellation, pagination and lost response recovery.
+Browser UI fixture 1000 rows: first-page load/layout 370.34 ms (in-memory transport)
+Browser UI fixture 10000 rows: first-page load/layout 64.30 ms (in-memory transport)
+PASS: Browser pagination, tab state and 24 language/theme/width layouts.
+
+1149-sync.log 2027-01-02T12:57:27.214207+08:00
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+1149-rel-win-optimization.log 2027-01-02T12:56:29.728208+08:00
+PASS browser reads and writes refused changes to session, workspace, device, application or user during authorization.
+PASS Browser body lookup outside first page, legacy query refused, private and malformed addresses refused in lookup, history and settings.
+PASS browser preferences reject foreign workspace and revoked writer without changing history consent.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+Optimization ownership, capacity, sanitization and event checks passed.
+
+1149-rel-linux-optimization.log 2027-01-02T12:56:44.566378+08:00
+PASS browser reads and writes refused changes to session, workspace, device, application or user during authorization.
+PASS Browser body lookup outside first page, legacy query refused, private and malformed addresses refused in lookup, history and settings.
+PASS browser preferences reject foreign workspace and revoked writer without changing history consent.
+PASS browser late read, export and restore revocation, replacement session and duplicate recovery subject refusal.
+Optimization ownership, capacity, sanitization and event checks passed.
+
+1149-rel-win-business-transfer.log 2027-01-02T12:56:32.784244+08:00
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1149-rel-linux-business-transfer.log 2027-01-02T12:56:46.884532+08:00
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.

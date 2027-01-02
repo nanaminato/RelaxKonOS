@@ -241,7 +241,8 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | PUT    | `/api/v1.0/browser/settings`       | `BrowserSettingsDto`           | `BrowserSettingsDto`   | JWT |
 | POST   | `/api/v1.0/browser/bookmarks/backup` | — | `BrowserBackup` 的 data 为 Base64 密文包 | JWT |
 | POST   | `/api/v1.0/browser/bookmarks/restore` | `BrowserBackup` | `BrowserRestoreResult` 的 added 和 preserved 分别为新增、保留数量 | JWT |
-| GET    | `/api/v1.0/browser/bookmarks`      | query: `offset`、`limit`、`url`（可选，精确匹配） | `BookmarkDto[]`        | JWT |
+| GET    | `/api/v1.0/browser/bookmarks`      | 只允许单值 `offset`、`limit`，旧 `url` 参数返回 400 | `BookmarkDto[]` | BrowserRead |
+| POST | `/api/v1.0/browser/bookmarks/lookup` | `BookmarkLookupRequest`，仅请求体传入 url，不接受查询串 | `BookmarkLookupResult`，未命中时 bookmark 显式为 null，禁止缓存 | BrowserRead |
 | POST   | `/api/v1.0/browser/bookmarks`      | `CreateBookmarkRequest`        | `BookmarkDto`（201）     | JWT |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | —                              | 204                    | JWT |
 | POST | `/api/v1.0/browser/bookmarks/removal/review` | — | `BookmarkRemovalReview`，含计划号、目标、总数、到期时间和受保护的证明 | BrowserManage |

@@ -92,7 +92,7 @@ public sealed partial class BrowserSettingsViewModel(
     {
         if (IsSaving || !CheckControl()) return;
         if (!Uri.TryCreate(HomePageText, UriKind.Absolute, out var address)
-            || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
+            || !BrowserAddress.CanSync(address.AbsoluteUri))
         {
             ErrorText = Text.Ref("browser.settings.invalid_home_page");
             return;

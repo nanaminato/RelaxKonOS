@@ -281,7 +281,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     {
         // Redirects can start and finish after the user has begun editing the next address.
         var follow = AddressText == (_currentUri?.ToString() ?? "");
-        if (_currentUri != url) { _currentBookmark = null; IsCurrentBookmarked = false; }
+        if (SyncAddress(_currentUri) != SyncAddress(url)) { _currentBookmark = null; IsCurrentBookmarked = false; }
         _currentUri = url;
         if (follow) AddressText = url.ToString();
     }
@@ -363,7 +363,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             return Task.CompletedTask;
         }
 
-        if (_currentUri != uri) { _currentBookmark = null; IsCurrentBookmarked = false; }
+        if (SyncAddress(_currentUri) != SyncAddress(uri)) { _currentBookmark = null; IsCurrentBookmarked = false; }
         _currentUri = uri;
         AddressText = uri.ToString();
         if (SelectedTab is { } tab) { tab.Source = uri; tab.IsLoading = true; }
@@ -415,8 +415,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     [RelayCommand]
     private async Task ToggleBookmarkAsync()
     {
-        if (_currentUri is null) return;
-        var url = _currentUri.IsAbsoluteUri ? _currentUri.ToString() : _currentUri.OriginalString;
+        if (SyncAddress(_currentUri) is not { } url) return;
         if (IsCurrentBookmarked)
         {
             // 找到当前 URL 对应书签并删除
@@ -445,7 +444,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             {
                 var dto = await _client.AddBookmarkAsync(title, url);
                 ++_starGeneration;
-                if (_currentUri?.ToString() == url)
+                if (SyncAddress(_currentUri) == url)
                 {
                     _currentBookmark = dto;
                     IsCurrentBookmarked = true;
@@ -473,7 +472,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             await _client.DeleteBookmarkAsync(bookmark.Id);
             ++_starGeneration;
             await ReloadBookmarksAsync();
-            if (_currentUri is not null && bookmark.Url == (_currentUri.IsAbsoluteUri ? _currentUri.ToString() : _currentUri.OriginalString))
+            if (bookmark.Url == SyncAddress(_currentUri))
             {
                 IsCurrentBookmarked = false;
                 _currentBookmark = null;
@@ -840,10 +839,9 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
 
     private async Task RecordVisitAsync(Uri url)
     {
-        if (_historyEnabled != true) return;
+        if (_historyEnabled != true || SyncAddress(url) is not { } urlStr) return;
         try
         {
-            var urlStr = url.IsAbsoluteUri ? url.ToString() : url.OriginalString;
             await _client.RecordVisitAsync(urlStr, urlStr);
             // A visit changes ordering; restart the bounded first page rather than using a stale offset.
             await ReloadHistoryAsync();
@@ -855,14 +853,19 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     }
 
     /// <summary>刷新当前 URL 是否已加书签（用于星标 UI）。</summary>
+    private static string? SyncAddress(Uri? address) =>
+        address is { IsAbsoluteUri: true } && BrowserAddress.CanSync(address.AbsoluteUri)
+            ? address.AbsoluteUri : null;
+
     private async Task RefreshBookmarkStarAsync(Uri url)
     {
         try
         {
             var generation = ++_starGeneration;
-            var result = await _client.ListBookmarksAsync(limit: 1, url: url.ToString());
-            if (generation != _starGeneration || _currentUri != url) return;
-            _currentBookmark = result.FirstOrDefault();
+            var address = SyncAddress(url);
+            var result = address is null ? null : await _client.FindBookmarkAsync(address);
+            if (generation != _starGeneration || SyncAddress(_currentUri) != address) return;
+            _currentBookmark = result;
             IsCurrentBookmarked = _currentBookmark is not null;
         }
         catch (Exception ex) { StatusText = Text.Ref("browser.status.sync_failed", ex.Message); }

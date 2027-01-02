@@ -11,8 +11,11 @@ internal sealed class ExternalBrowserData(IBrowserData client, ExternalServerCon
     public Task<BrowserSettingsDto> SaveSettingsAsync(BrowserSettingsDto settings, CancellationToken ct) =>
         RunAsync(() => client.SaveSettingsAsync(settings, ct), ct);
 
-    public Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset, int limit, string? url, CancellationToken ct) =>
-        RunAsync(() => client.ListBookmarksAsync(offset, limit, url, ct), ct);
+    public Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset, int limit, CancellationToken ct) =>
+        RunAsync(() => client.ListBookmarksAsync(offset, limit, ct), ct);
+
+    public Task<BookmarkDto?> FindBookmarkAsync(string url, CancellationToken ct) =>
+        RunAsync(() => client.FindBookmarkAsync(url, ct), ct);
 
     public Task<BookmarkDto> AddBookmarkAsync(string title, string url, CancellationToken ct) =>
         RunAsync(() => client.AddBookmarkAsync(title, url, ct), ct);

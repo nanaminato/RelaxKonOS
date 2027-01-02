@@ -402,10 +402,28 @@ internal static class OptimizationChecks
         TestAssert.Equal(500, (await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks + "?limit=10000"))!.Length, "HTTP enforces bookmark maximum");
         var next = await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks + "?offset=100&limit=100");
         TestAssert.True(!first.Select(x => x.Id).Intersect(next!.Select(x => x.Id)).Any(), "HTTP bookmark offset reaches the next page");
-        var lookup = await http.GetFromJsonAsync<BookmarkDto[]>(BrowserApiRoutes.Bookmarks + "?url=https%3A%2F%2Fhttp.test%2F549&limit=1");
-        TestAssert.Equal("https://http.test/549", lookup!.Single().Url, "HTTP exact lookup reaches unloaded bookmarks");
+        const string exactUrl = "https://http.test/549";
+        using var retiredLookup = await http.GetAsync(BrowserApiRoutes.Bookmarks + "?url=https%3A%2F%2Fhttp.test%2F549&limit=1");
+        TestAssert.Equal(HttpStatusCode.BadRequest, retiredLookup.StatusCode, "Retired URL query still accepted");
+        async Task<BookmarkDto?> LookupAsync()
+        {
+            using var result = await http.PostAsJsonAsync(BrowserApiRoutes.BookmarkLookup, new BookmarkLookupRequest(exactUrl));
+            TestAssert.True(result.IsSuccessStatusCode && result.Headers.CacheControl?.NoStore == true, "Lookup was denied or cacheable");
+            return (await result.Content.ReadFromJsonAsync<BookmarkLookupResult>())!.Bookmark;
+        }
+        TestAssert.Equal(exactUrl, (await LookupAsync())!.Url, "HTTP exact lookup reaches unloaded bookmarks");
+        foreach (var address in new[] { "https://user:pass@example.test/", "file:///private", "https://example.test/\n", "https://example.test/" + new string('x', 8192) })
+        {
+            using var rejected = await http.PostAsJsonAsync(BrowserApiRoutes.BookmarkLookup, new BookmarkLookupRequest(address));
+            using var history = await http.PostAsJsonAsync(BrowserApiRoutes.HistoryCreate, new CreateHistoryEntryRequest("test", address));
+            using var home = await http.PutAsJsonAsync(BrowserApiRoutes.Settings, BrowserSettingsDto.Default with { HomePage = address });
+            TestAssert.True(new[] { rejected, history, home }.All(r => r.StatusCode == HttpStatusCode.BadRequest),
+                "Unfit address reached browser sync.");
+        }
+        Console.WriteLine("PASS Browser body lookup outside first page, legacy query refused, private and malformed addresses refused in lookup, history and settings.");
         TestAssert.Equal(1, (await http.GetFromJsonAsync<HistoryEntryDto[]>(BrowserApiRoutes.History + "?limit=0"))!.Length, "HTTP history zero is bounded");
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(other));
+        TestAssert.True(await LookupAsync() == null, "Foreign lookup disclosed a bookmark.");
         using (var denied = await http.DeleteAsync(BrowserApiRoutes.BookmarksDelete.Replace("{id}", first[0].Id.ToString("D"))))
             TestAssert.Equal(HttpStatusCode.NotFound, denied.StatusCode, "HTTP foreign delete is rejected");
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
@@ -555,6 +573,7 @@ internal static class OptimizationChecks
         TestAssert.Equal(new BrowserRestoreResult(0, 549), (await replay.Content.ReadFromJsonAsync<BrowserRestoreResult>())!, "Repeat restore preserves existing entries");
         async Task CheckObserverAsync()
         {
+            _ = await LookupAsync();
             foreach (var route in new[] { BrowserApiRoutes.Bookmarks, BrowserApiRoutes.Settings, BrowserApiRoutes.History })
             {
                 using var read = await http.GetAsync(route);

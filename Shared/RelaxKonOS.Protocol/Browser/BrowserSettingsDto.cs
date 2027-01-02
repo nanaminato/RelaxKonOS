@@ -15,8 +15,7 @@ public sealed record BrowserSettingsDto(
     public BrowserSettingsDto Normalize()
     {
         var homePage = Uri.TryCreate(HomePage, UriKind.Absolute, out var uri)
-                       && (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
-                           || uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+                       && BrowserAddress.CanSync(uri.AbsoluteUri)
             ? uri.AbsoluteUri
             : Default.HomePage;
         var target = Enum.IsDefined(LinkOpenTarget) ? LinkOpenTarget : BrowserLinkOpenTarget.BuiltInBrowser;

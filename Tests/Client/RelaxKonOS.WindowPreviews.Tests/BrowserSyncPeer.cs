@@ -78,6 +78,7 @@ public class BrowserSyncPeer : DispatchProxy
             await editor.TransferAsync(file => { backup = file; return Task.FromResult(true); }, null);
             if (backup is null || editor.HasError) return 73;
             await sdk.DeleteBookmarkAsync(item.Id, ct);
+            if (await sdk.FindBookmarkAsync(url, ct) != null) return 84;
             await editor.TransferAsync(null, () => Task.FromResult<BrowserBackup?>(backup));
             if (editor.HasError || model.Bookmarks.Count != 1 || model.Bookmarks[0].Id == item.Id) return 73;
             await Refresh();
@@ -96,6 +97,7 @@ public class BrowserSyncPeer : DispatchProxy
             await Refresh();
             if (model.Bookmarks is not [{ Url: url } bookmark] || model.History is not [{ Url: url } visit] ||
                 model.HomePage?.AbsoluteUri != home || model.LinkOpenTarget != BrowserLinkOpenTarget.HostBrowser) return 79;
+            if ((await sdk.FindBookmarkAsync(url, ct))?.Id != bookmark.Id) return 85;
             try { await sdk.DeleteBookmarkAsync(bookmark.Id, ct); return 80; }
             catch (WorkspaceSessionException) { }
             Console.WriteLine("observed");

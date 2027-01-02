@@ -9,3 +9,11 @@ public sealed record BookmarkDto(
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("url")] string Url,
     [property: JsonPropertyName("createdAt")] DateTimeOffset CreatedAt);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BookmarkLookupRequest([property: JsonPropertyName("url")] string Url)
+{
+    public override string ToString() => nameof(BookmarkLookupRequest);
+}
+
+public sealed record BookmarkLookupResult([property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonPropertyName("bookmark")] BookmarkDto? Bookmark);

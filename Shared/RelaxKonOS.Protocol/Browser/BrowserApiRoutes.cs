@@ -14,8 +14,9 @@ public static class BrowserApiRoutes
 
     // ── bookmarks ──
 
-    /// <summary>列举当前用户书签（GET，需 JWT）。query: offset（默认 0）、limit（默认 100，上限 500）、url（可选，精确匹配）。</summary>
+    /// <summary>列举当前用户书签（GET，需 JWT）。query: offset（默认 0）、limit（默认 100，上限 500）。</summary>
     public const string Bookmarks = $"/{V1}/browser/bookmarks";
+    public const string BookmarkLookup = $"{Bookmarks}/lookup";
     public const string Backup = $"{Bookmarks}/backup";
     public const string Restore = $"{Bookmarks}/restore";
 

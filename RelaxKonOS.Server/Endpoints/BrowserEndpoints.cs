@@ -93,6 +93,8 @@ public static class BrowserEndpoints
             if (workspace is null) return Results.NotFound();
             if (workspace.Id != Access(context).Login.WorkspaceId) return Results.Forbid();
 
+            if (request.HomePage is { Length: > 0 } home && !BrowserAddress.CanSync(home))
+                return Problem(400, "invalid-input", "Expected an HTTP(S) homepage without user information.");
             var settings = request.Normalize();
             lock (HistoryLock(workspace.UserId))
             {
@@ -158,16 +160,28 @@ public static class BrowserEndpoints
             return Results.Ok(new BrowserRestoreResult(count, entries.Count - count));
         }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization(ManagePolicy).AddEndpointFilter(ManageCurrent).WithTags("Browser");
 
-        // GET bookmarks — bounded, ordered pages; optional exact URL lookup
-        app.MapGet(BrowserApiRoutes.Bookmarks, (int? offset, int? limit, string? url, HttpContext context, IBrowserRepository repo) =>
-            Results.Ok(repo.ListBookmarks(Access(context).Login.UserId, offset ?? 0, limit ?? BrowserQueryLimits.DefaultPageSize, url).Select(b => b.ToDto())))
-           .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent)
-           .WithTags("Browser");
+        app.MapGet(BrowserApiRoutes.Bookmarks, (int? offset, int? limit, HttpContext context, IBrowserRepository repo) =>
+        {
+            if (context.Request.Query.Any(p => p.Key is not ("offset" or "limit") || p.Value.Count != 1))
+                return Problem(400, "invalid-input", "Only offset and limit are supported.");
+            return Results.Ok(repo.ListBookmarks(Access(context).Login.UserId, offset ?? 0,
+                limit ?? BrowserQueryLimits.DefaultPageSize).Select(b => b.ToDto()));
+        }).RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent).WithTags("Browser");
+
+        // Keep the visited URL out of request paths and access logs.
+        app.MapPost(BrowserApiRoutes.BookmarkLookup, (BookmarkLookupRequest request, HttpContext context, IBrowserRepository repo) =>
+        {
+            if (context.Request.QueryString.HasValue || !BrowserAddress.CanSync(request.Url))
+                return Problem(400, "invalid-input", "Expected an HTTP(S) address without user information.");
+            var found = repo.ListBookmarks(Access(context).Login.UserId, 0, 1, request.Url).SingleOrDefault();
+            return Results.Ok(new BookmarkLookupResult(found?.ToDto()));
+        }).WithMetadata(new RequestSizeLimitAttribute(64 * 1024))
+            .RequireAuthorization(ReadPolicy).AddEndpointFilter(ReadCurrent).WithTags("Browser");
 
         // POST bookmarks — 新增（同 URL 则更新 Title）
         app.MapPost(BrowserApiRoutes.BookmarksCreate, (CreateBookmarkRequest req, HttpContext context, IBrowserRepository repo) =>
         {
-            if (!BrowserStateBoundary.IsSafe(req.Url) || req.Title is not { Length: <= 8192 })
+            if (!BrowserAddress.CanSync(req.Url) || req.Title is not { Length: <= 8192 })
                 return Problem(400, "invalid-input", "Expected an HTTP(S) bookmark without user information.");
             var bm = repo.UpsertBookmark(Access(context).RequireControl, Access(context).Login.UserId, req.Title, req.Url);
             return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/bookmarks/{bm.Id}", bm.ToDto());
@@ -259,8 +273,8 @@ public static class BrowserEndpoints
         app.MapPost(BrowserApiRoutes.HistoryCreate, (CreateHistoryEntryRequest req, HttpContext context,
             IBrowserRepository repo, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
-            if (string.IsNullOrWhiteSpace(req.Url))
-                return Problem(400, "invalid-input", "url is required");
+            if (!BrowserAddress.CanSync(req.Url) || req.Title is not { Length: <= 8192 })
+                return Problem(400, "invalid-input", "Expected an HTTP(S) address without user information.");
             var id = Access(context).Login.UserId;
             lock (HistoryLock(id))
             {

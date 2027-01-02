@@ -25,15 +25,30 @@ public sealed class BrowserClient : IBrowserData
     public Task<BrowserSettingsDto> GetSettingsAsync(CancellationToken ct = default)
         => SendAsync<BrowserSettingsDto>(HttpMethod.Get, BrowserApiRoutes.Settings, ct: ct);
 
-    public Task<BrowserSettingsDto> SaveSettingsAsync(BrowserSettingsDto settings, CancellationToken ct = default)
-        => SendAsync<BrowserSettingsDto>(HttpMethod.Put, BrowserApiRoutes.Settings, body: settings, ct: ct);
+    private static string RequireAddress(string url) => BrowserAddress.CanSync(url)
+        ? url : throw new ArgumentException("Invalid browser address.", nameof(url));
 
-    public Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, string? url = null, CancellationToken ct = default)
-        => SendAsync<IReadOnlyList<BookmarkDto>>(HttpMethod.Get, BrowserApiRoutes.Bookmarks + $"?offset={BrowserQueryLimits.Offset(offset)}&limit={BrowserQueryLimits.PageSize(limit)}" + (url is null ? "" : "&url=" + Uri.EscapeDataString(url)), ct: ct);
+    public Task<BrowserSettingsDto> SaveSettingsAsync(BrowserSettingsDto settings, CancellationToken ct = default)
+    {
+        if (!string.IsNullOrEmpty(settings.HomePage)) RequireAddress(settings.HomePage);
+        return SendAsync<BrowserSettingsDto>(HttpMethod.Put, BrowserApiRoutes.Settings, body: settings, ct: ct);
+    }
+
+    public Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default)
+        => SendAsync<IReadOnlyList<BookmarkDto>>(HttpMethod.Get, BrowserApiRoutes.Bookmarks + $"?offset={BrowserQueryLimits.Offset(offset)}&limit={BrowserQueryLimits.PageSize(limit)}", ct: ct);
+
+    public async Task<BookmarkDto?> FindBookmarkAsync(string url, CancellationToken ct = default)
+    {
+        var result = await SendAsync<BookmarkLookupResult>(HttpMethod.Post, BrowserApiRoutes.BookmarkLookup,
+            new BookmarkLookupRequest(RequireAddress(url)), ct);
+        if (result.Bookmark is { } item && (item.Url != url || item.Id == Guid.Empty))
+            throw new InvalidDataException("Unexpected bookmark result.");
+        return result.Bookmark;
+    }
 
     public Task<BookmarkDto> AddBookmarkAsync(string title, string url, CancellationToken ct = default)
         => SendAsync<BookmarkDto>(HttpMethod.Post, BrowserApiRoutes.BookmarksCreate,
-            body: new CreateBookmarkRequest(title, url), ct: ct);
+            body: new CreateBookmarkRequest(title, RequireAddress(url)), ct: ct);
 
     public Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default) =>
         DeleteAsync(BrowserApiRoutes.BookmarksDelete.Replace("{id}", id.ToString("D")), ct);
@@ -99,7 +114,7 @@ public sealed class BrowserClient : IBrowserData
 
     public Task<HistoryEntryDto> RecordVisitAsync(string title, string url, CancellationToken ct = default)
         => SendAsync<HistoryEntryDto>(HttpMethod.Post, BrowserApiRoutes.HistoryCreate,
-            body: new CreateHistoryEntryRequest(title, url), ct: ct);
+            body: new CreateHistoryEntryRequest(title, RequireAddress(url)), ct: ct);
 
     public Task DeleteHistoryAsync(Guid id, CancellationToken ct = default) =>
         DeleteAsync(BrowserApiRoutes.HistoryDelete.Replace("{id}", id.ToString("D")), ct);
@@ -145,7 +160,8 @@ public sealed class BrowserClient : IBrowserData
         {
             if (method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
             if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        }, read, ct, "browser.error.not_signed_in", "browser.error.control_required");
+        }, read, ct, "browser.error.not_signed_in", "browser.error.control_required",
+            readOnlyPost: route == BrowserApiRoutes.BookmarkLookup);
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage resp, CancellationToken ct)
     {

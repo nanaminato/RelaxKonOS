@@ -52,6 +52,7 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 | --- | --- | --- |
 | GET / PUT | `/api/v1.0/browser/settings` | 读取或保存 `BrowserSettings` |
 | GET / POST | `/api/v1.0/browser/bookmarks` | 分页查询和新增当前用户书签 |
+| POST | `/api/v1.0/browser/bookmarks/lookup` | 当前账号精确查询，观察端可读 |
 | POST | `/api/v1.0/browser/bookmarks/removal/review` | 核对当前账号全部书签数量，获取两分钟有效的计划 |
 | POST | `/api/v1.0/browser/bookmarks/removal/apply` | 确认并删除本次评审中的书签集合 |
 | GET | `/api/v1.0/browser/bookmarks/removal/receipts/{planId}` | 当前控制端查询本账号、本工作区的清空回执 |
@@ -125,7 +126,7 @@ Browser 1.0.11 的设置页可导出或选择本地 `.rkbookmarks` 文件。导�
 
 迁往另一台主机时使用[离线转交](../platform/RelaxKonOS.BusinessTransfer.md)。接收方用自己的绑定和密钥生成普通书签备份，再从设置页恢复。
 
-集合读取采用 `offset` + `limit` 的单页数组：默认 100、最大 500，非正 limit 归一为 1，负 offset 归一为 0。书签可用 `url` 参数精确查询，当前页星标因此不依赖已加载的书签列表。右侧栏默认关闭，打开后按需追加页面；本地新增、删除、历史记录写入后重新加载首屏，异步过期页不会覆盖新状态。完整契约见 [Protocol](../architecture/RelaxKonOS.Protocol.md)。
+集合读取采用 `offset` + `limit` 的单页数组：默认 100、最大 500，非正 limit 归一为 1，负 offset 归一为 0。列表只允许单值分页参数。当前页星标通过 `FindBookmarkAsync` 将完整网址放入 lookup 请求体，未命中返回空值。旧列表网址参数返回 400。书签、历史与非空主页只接收不含用户信息的有效 HTTP(S) 地址，上限 8192 字符。网址中的查询参数仍可能含敏感值，避免记录请求体。见[跨进程验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#browser-lookup-1149)。右侧栏默认关闭，打开后按需追加页面；本地新增、删除、历史记录写入后重新加载首屏，异步过期页不会覆盖新状态。完整契约见 [Protocol](../architecture/RelaxKonOS.Protocol.md)。
 
 ## 界面与平台行为
 

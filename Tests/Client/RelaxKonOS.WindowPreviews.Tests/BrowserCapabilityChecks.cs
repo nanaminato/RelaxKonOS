@@ -128,6 +128,29 @@ internal static class BrowserCapabilityChecks
         wire.Expect = (HttpMethod.Post, BrowserApiRoutes.UninstallRevoke, null);
         try { await browser.RevokeBookmarkUninstallAsync(selection); throw new InvalidOperationException(); }
         catch (InvalidDataException) { }
+        session.Role = DeviceRole.Observer;
+        const string unsafeAddress = "https://user:password@fixture.invalid/";
+        foreach (Func<Task> operation in new Func<Task>[]
+        {
+            () => browser.FindBookmarkAsync(unsafeAddress),
+            () => browser.AddBookmarkAsync("unsafe", unsafeAddress),
+            () => browser.RecordVisitAsync("unsafe", unsafeAddress),
+            () => browser.SaveSettingsAsync(BrowserSettingsDto.Default with { HomePage = unsafeAddress })
+        })
+        {
+            try { await operation(); throw new InvalidOperationException("Credential URL accepted."); }
+            catch (ArgumentException) { }
+        }
+        const string exact = "https://fixture.invalid/page%20one?private=value#part";
+        var found = new BookmarkDto(Guid.NewGuid(), auth.CurrentUser!.Id, "one", exact, DateTimeOffset.UtcNow);
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.BookmarkLookup, new BookmarkLookupResult(found));
+        if (await browser.FindBookmarkAsync(exact) != found) throw new InvalidOperationException("Lookup failed.");
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.BookmarkLookup, new BookmarkLookupResult(null));
+        if (await browser.FindBookmarkAsync(exact) != null) throw new InvalidOperationException("Missing lookup returned an item.");
+        wire.Expect = (HttpMethod.Post, BrowserApiRoutes.BookmarkLookup, new BookmarkLookupResult(found with { Url = "https://other.invalid/" }));
+        try { await browser.FindBookmarkAsync(exact); throw new InvalidOperationException("Mismatched lookup accepted."); }
+        catch (InvalidDataException) { }
+        Console.WriteLine("PASS Browser observer exact lookup uses body only, handles missing and rejects mismatched result.");
         Console.WriteLine("PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.");
         Console.WriteLine("Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.");
     }
@@ -150,9 +173,15 @@ internal static class BrowserCapabilityChecks
             {
                 Expect = null;
                 if (request.Method != step.Method || request.RequestUri.PathAndQuery != step.Route ||
-                    (request.Content != null) != (step.Route is BrowserApiRoutes.UninstallAuthorize or BrowserApiRoutes.UninstallRevoke or
+                    (request.Content != null) != (step.Route is BrowserApiRoutes.BookmarkLookup or BrowserApiRoutes.UninstallAuthorize or BrowserApiRoutes.UninstallRevoke or
                         BrowserApiRoutes.HistoryUninstallAuthorize or BrowserApiRoutes.HistoryUninstallRevoke or BrowserApiRoutes.HistoryRemovalApply))
                     throw new InvalidOperationException("Unexpected uninstall request.");
+                if (step.Route == BrowserApiRoutes.BookmarkLookup)
+                {
+                    var lookup = await request.Content!.ReadFromJsonAsync<BookmarkLookupRequest>(ct);
+                    if (lookup?.Url != "https://fixture.invalid/page%20one?private=value#part" || lookup.ToString().Contains("private"))
+                        throw new InvalidOperationException("Lookup body or diagnostics changed.");
+                }
                 if (step.Route is BrowserApiRoutes.UninstallRevoke or BrowserApiRoutes.HistoryUninstallRevoke)
                 {
                     var body = await request.Content!.ReadFromJsonAsync<RevokeUninstallRequest>(ct);

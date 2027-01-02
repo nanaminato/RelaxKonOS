@@ -843,7 +843,9 @@ internal sealed class BrowserFixtureClient : IBrowserData
         LastWrite = settings;
         return SaveReply ?? Task.FromResult(settings);
     }
-    public Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, string? url = null, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<BookmarkDto>>(Bookmarks.Where(x => url is null || x.Url == url).Skip(offset).Take(limit).ToArray());
+    public Task<IReadOnlyList<BookmarkDto>> ListBookmarksAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<BookmarkDto>>(Bookmarks.Skip(offset).Take(limit).ToArray());
+    public Task<BookmarkDto?> FindBookmarkAsync(string url, CancellationToken ct = default) =>
+        Task.FromResult(Bookmarks.SingleOrDefault(x => x.Url == url));
     public Task<IReadOnlyList<HistoryEntryDto>> ListHistoryAsync(int offset = 0, int limit = BrowserQueryLimits.DefaultPageSize, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<HistoryEntryDto>>(History.Skip(offset).Take(limit).ToArray());
     public Task<BookmarkDto> AddBookmarkAsync(string title, string url, CancellationToken ct = default)
     {
