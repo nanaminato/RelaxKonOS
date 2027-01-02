@@ -149,6 +149,8 @@ MR-02 固定版本 sing-box 卸载的 `keepData` 只控制 Helper 所拥有的�
 
 [MR-01、MR-03 观察与交接核验](RelaxKonOS.StatelessApplications.Acceptance.md#authority-1038)覆盖组件状态、发布列表、计划、安装任务回执与 Mihomo TUN 提交证明。没有增加发布源或可安装版本。未实测新的安装、版本切换或网络切换。
 
+[数据库安装与账号入口跟踪 1137](RelaxKonOS.StatelessApplications.Acceptance.md#database-grants-1137) 已验证桌面安装写请求失权拦截、401 单发和两种引擎凭据回执。版本选择、发布来源及现场安装升级未变更。
+
 [统一安装入口](../services/RelaxKonOS.InstallationServices.Goal.md#7-授权审计与-client)在请求进入时核对当前工作区控制权，适用于受理、文件引用、上传及取消。交接不取消已受理的事务。这里只调整请求授权和回执可见性，不增加软件版本或发布来源。
 
 `Shared/RelaxKonOS.Protocol/ManagedRuntimes/` 定义唯一当前公共契约。来源信任、目标平台、配置支持和验证证据分别建模；计划请求携带宿主/安装身份、状态/目录/信任修订、明确 releaseId 和幂等键。`RuntimePlanning` 是供后续 Server/Helper 集成复用的纯准入校验，不是可执行授权，也不接受 URL、shell 或安装参数。

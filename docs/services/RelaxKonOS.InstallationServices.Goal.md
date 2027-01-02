@@ -133,6 +133,10 @@ Linux 特权操作继续由 root-owned Helper 的封闭 operation 完成；Windo
 
 ## 7. 授权、审计与 Client
 
+桌面代下载在发起 HTTPS 请求、跟随重定向、接收响应和每次读块后检查控制权。交接时停止后续读取并尝试删除暂存文件。见[下载交接测试](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#installation-download-1138)。
+
+桌面安装请求绑定发起窗口的登录、连接与工作区，写入要求当前控制权。安装 HTTP 客户端关闭自动重定向，鉴权处理器不自动重发 401 写请求，重试沿用原操作键。见[数据库与组件中心验证](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#database-grants-1137)。
+
 活动任务与按操作号查询均使用公共观察边界，进入和返回时复核身份、会话与控制权。控制权在读取期间变化时该次请求返回空的 403。重新查询仅按当下权限判断，其他人的不可见回执仍返回 404。交接不改变已受理任务的执行状态。[组件与安装回执复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#authority-1038)。
 
 安装、文件引用、上传和取消均要求当前工作区的控制权与对应服务安装权限。发起人身份只允许在有效工作区会话中查询本人的回执，不能单凭这项身份取消任务。交接后，旧令牌中的控制端角色不再授予查看其他人回执的权限。组件状态、活动任务和按操作号查询采用同一可见性规则。数据库凭据暂存同时核对当前数据库管理权限。

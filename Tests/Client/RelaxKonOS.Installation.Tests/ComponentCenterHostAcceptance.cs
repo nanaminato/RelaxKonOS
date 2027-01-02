@@ -225,6 +225,7 @@ public class HostAcceptanceSession : DispatchProxy
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
         "get_State" => AuthSessionState.Authenticated, "get_CurrentUser" => Login.User, "get_CurrentSession" => Login.Session,
+        "get_CurrentDevice" => Login.Device, "get_CurrentWorkspace" => Login.Workspace,
         "get_ServiceId" or "get_EffectiveBaseUrl" => Server, "get_AssignedRole" => Login.AssignedRole,
         "GetAccessTokenAsync" => DateTimeOffset.UtcNow < Deadline && Login.Tokens.AccessTokenExpiresAt > DateTimeOffset.UtcNow.AddMinutes(1)
             ? Task.FromResult<string?>(Login.Tokens.AccessToken) : throw new InvalidOperationException("acceptance.session_expired"),

@@ -311,7 +311,7 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
         CheckAccess(grant, token);
         using var observation = connection.ObserveInvalidation(tokens.Cancel);
         CheckAccess(grant, token);
-        try { return await operation(grant, token); }
+        try { return await Auth.WorkspaceRequest.WithAccessCheckAsync(() => CheckAccess(grant, token), () => operation(grant, token)); }
         finally { CheckAccess(grant, token); }
     }
 

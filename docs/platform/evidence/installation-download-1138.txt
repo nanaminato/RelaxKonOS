@@ -1,0 +1,59 @@
+installation-download-1138
+Windows desktop Release. Controlled HTTP download, no external repository or installed service.
+dotnet build Tests/Client/RelaxKonOS.WindowPreviews.Tests --no-restore -c Release -p:RunAnalyzers=false -v quiet
+Run RelaxKonOS.WindowPreviews.Tests.exe --<case>-only with database-scope, database, component-installs, component-center, tunnels-scope, certificates. Rebuild and repeat database-scope after adding mid-stream test only.
+
+SHA256
+41ffd5eafe0ad00ab64aacf390ba3c5a5b520335c72c9a1a74f35a1b7742d387  Client/RelaxKonOS.Client/Services/Installation/InstallationClient.cs
+04d1bd1dc5618ef4367f1fe984f1561f01dac3f7d34c602e23226f819a471b2f  Tests/Client/RelaxKonOS.WindowPreviews.Tests/DatabaseScopeChecks.cs
+5b2bc5eed5623831bf26796d4431314d9ed33d8174da665b967114d930c90ea4  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+170d760c856ea4af80002ceeec05a1c2cab0de4a2acf19888a5cf7c5e2678824  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+6396749d60fccdf78fb943485f2960063531a4313d94bea329a42fe3a0f27cc9  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+075a924a9e4973fc4daa828ac6a41993931713747df7a9e0a0b9dfcf4453651f  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+91c80cde09afbdd66beb2d7ed3a80c83f183bb10176f527dd533237941d1cd36  artifacts/1138-desktop-certificates.log
+672bef18d921d7d41e3533c60798c6e6a97352215a337e9480e84668a55d101c  artifacts/1138-desktop-component-center.log
+1f072386c2a2b8630fa051a8961b66a1f3612eed3890d2ce5477637a1d54006e  artifacts/1138-desktop-component-installs.log
+dc28e2c777e5ac468954ec78f68257548f6db944e809df2d38a276b73e45e424  artifacts/1138-desktop-database-scope.log
+680acbe955ab4494b445878e7bb255a8d007dd4b1aff2f09e3156abe1097e925  artifacts/1138-desktop-database.log
+5ba6b2bb5c563091c21995ac7a1cdb178cc0f28f1258a79f4c5ab6c6fc7d0053  artifacts/1138-desktop-tunnels-scope.log
+a03be36fcb4c6d5a3925ccbc18fbf303b525484261767ca59ed1250261d04689  artifacts/1138-release-build.log
+
+1138-desktop-certificates.log 2027-01-02T10:17:39.308634+08:00
+PASS desktop certificate receipt identity, transport loss, session switch and closed workspace
+Certificate editor checks passed.
+
+1138-desktop-component-center.log 2027-01-02T10:17:22.978720+08:00
+Remote .roapp source review, signed deployment recovery, installation and disable checks passed.
+Component Center layout checks passed (3 languages × 2 themes)
+
+1138-desktop-component-installs.log 2027-01-02T10:16:57.759971+08:00
+PASS: Reopening the task dialog preserves the existing draft.
+Component installation entry checks passed (37 assertions).
+
+1138-desktop-database-scope.log 2027-01-02T10:18:01.540048+08:00
+PASS PostgreSQL and MySQL grant revision, credential reference, no-store, explicit elevation and endpoint change.
+PASS database maintenance denied before HTTP and 401 once.
+PASS package download blocked before observer request, redirect, next body read and upload on handoff.
+PASS database capability rejects empty IDs and mismatched start, active and cancellation receipts
+Database scoped reads, controller-gated credential staging, installation isolation, and host switching passed.
+PASS database SDK requires successful matching container source and rejects elevated hints.
+PASS database SDK scoping, cache rejection, forged instance rejection and connection invalidation.
+PASS database narrow UI, three languages, KeyUnavailable notice, queryDenied distinction and instance/scope clearing.
+PASS database window closed and eleven outstanding queries cancelled after account
+PASS database window closed and eleven outstanding queries cancelled after connection
+PASS database window closed and eleven outstanding queries cancelled after login
+PASS database window closed and eleven outstanding queries cancelled after workspace
+PASS database window closed and eleven outstanding queries cancelled after owner
+
+1138-desktop-database.log 2027-01-02T10:16:55.171263+08:00
+PASS Database accounts both password fields remain masked
+PASS Database accounts session invalidation clears secret drafts and disables actions
+
+1138-desktop-tunnels-scope.log 2027-01-02T10:17:25.087273+08:00
+PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only
+Tunnel SDK read, edit and lifecycle checks passed.
+
+1138-release-build.log 2027-01-02T10:17:59.632632+08:00
+    81 个警告
+    0 个错误

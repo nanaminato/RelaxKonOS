@@ -12,12 +12,11 @@ namespace RelaxKonOS.Client.Services.Installation;
 
 public sealed class InstallationClient(HttpClient http, IAuthSession session, IHttpClientFactory? httpClients = null) : IInstallationPackageOperations
 {
-    private readonly object? _login = session.CurrentSession;
-    private readonly string? _baseUrl = session.EffectiveBaseUrl;
-    private void VerifySession()
+    private readonly WorkspaceRequest.Window _window = new(session);
+    private void VerifySession(bool control = false)
     {
-        if (_login is null || _baseUrl is null || !ReferenceEquals(_login, session.CurrentSession) || session.EffectiveBaseUrl != _baseUrl
-            || session.State != AuthSessionState.Authenticated)
+        WorkspaceRequest.CaptureAccessCheck()?.Invoke();
+        if (!_window.Current(control))
             throw new InstallationApiException("installation.signed_out", HttpStatusCode.Unauthorized);
     }
     private const long MaximumHostPackageBytes = 128L * 1024 * 1024;
@@ -29,21 +28,21 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
         SendAsync<InstallationFileReferenceDto>(HttpMethod.Post, InstallationApiRoutes.FileReference(service), new CreateInstallationFileReferenceRequest(path), Guid.NewGuid().ToString("N"), ct);
     public async Task<InstallationFileReferenceDto?> UploadPackageAsync(InstallationServiceId service, string fileName, Stream content, CancellationToken ct)
     {
-        VerifySession();
+        VerifySession(control: true);
         ct.ThrowIfCancellationRequested();
         using var form = new MultipartFormDataContent();
         using var package = new StreamContent(content);
         form.Add(package, "package", Path.GetFileName(fileName));
         using var request = new HttpRequestMessage(HttpMethod.Post,
-            new Uri(new Uri(_baseUrl!), InstallationApiRoutes.Package(service).TrimStart('/'))) { Content = form };
+            new Uri(new Uri(_window.Origin!), InstallationApiRoutes.Package(service).TrimStart('/'))) { Content = form };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct));
-        VerifySession();
+        VerifySession(control: true);
         return await ReadResponseAsync<InstallationFileReferenceDto>(request, ct);
     }
     public async Task<InstallationFileReferenceDto?> DownloadAndUploadPackageAsync(InstallationServiceId service, string url,
         string fileName, CancellationToken ct)
     {
-        VerifySession();
+        VerifySession(control: true);
         ct.ThrowIfCancellationRequested();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var source) || source.Scheme != Uri.UriSchemeHttps)
             throw new InstallationApiException("installation.host_download_failed", HttpStatusCode.BadRequest);
@@ -53,6 +52,7 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
             using var downloader = httpClients?.CreateClient("InstallationHostDownload")
                 ?? new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(15) };
             using var response = await DownloadHttpsAsync(downloader, source, ct);
+            VerifySession(control: true);
             if (!response.IsSuccessStatusCode) throw new InstallationApiException("installation.host_download_failed", response.StatusCode);
             if (response.Content.Headers.ContentLength is > MaximumHostPackageBytes)
                 throw new InstallationApiException("installation.host_download_failed", HttpStatusCode.RequestEntityTooLarge);
@@ -65,6 +65,7 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
                 while (true)
                 {
                     var read = await input.ReadAsync(buffer, ct);
+                    VerifySession(control: true);
                     if (read == 0) break;
                     total += read;
                     if (total > MaximumHostPackageBytes)
@@ -116,10 +117,10 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
         };
     private async Task<T?> SendAsync<T>(HttpMethod method, string route, object? body, string? key, CancellationToken ct)
     {
-        VerifySession();
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')));
+        VerifySession(method != HttpMethod.Get);
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(_window.Origin!), route.TrimStart('/')));
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct));
-        VerifySession();
+        VerifySession(method != HttpMethod.Get);
         if (key is not null) request.Headers.Add("Idempotency-Key", key);
         if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         return await ReadResponseAsync<T>(request, ct);
@@ -128,19 +129,31 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
     private async Task<T?> ReadResponseAsync<T>(HttpRequestMessage request, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        var access = WorkspaceRequest.CaptureAccessCheck();
+        var write = request.Method != HttpMethod.Get;
+        VerifySession(write);
+        if (string.IsNullOrWhiteSpace(request.Headers.Authorization?.Parameter))
+            throw new InstallationApiException("installation.signed_out", HttpStatusCode.Unauthorized);
+        AuthenticatedHttpHandler.BindLogin(request, session, () =>
+        {
+            access?.Invoke();
+            return _window.Current(write);
+        });
+        if (write) AuthenticatedHttpHandler.PreventReplay(request);
+        request.Options.Set(Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
         using var response = await http.SendAsync(request, ct);
-        VerifySession();
+        VerifySession(write);
         ct.ThrowIfCancellationRequested();
         if (response.StatusCode == HttpStatusCode.NotFound && request.Method == HttpMethod.Get) return default;
         if (!response.IsSuccessStatusCode)
         {
             var error = await ReadExceptionAsync(response, ct);
-            VerifySession();
+            VerifySession(write);
             ct.ThrowIfCancellationRequested();
             throw error;
         }
         var result = await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct);
-        VerifySession();
+        VerifySession(write);
         ct.ThrowIfCancellationRequested();
         return result;
     }
@@ -155,11 +168,12 @@ public sealed class InstallationClient(HttpClient http, IAuthSession session, IH
         catch (JsonException) { }
         return new InstallationApiException(code, response.StatusCode);
     }
-    private static async Task<HttpResponseMessage> DownloadHttpsAsync(HttpClient client, Uri source, CancellationToken ct)
+    private async Task<HttpResponseMessage> DownloadHttpsAsync(HttpClient client, Uri source, CancellationToken ct)
     {
         var current = source;
         for (var redirects = 0; redirects <= 5; redirects++)
         {
+            VerifySession(control: true);
             using var request = new HttpRequestMessage(HttpMethod.Get, current);
             var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!IsRedirect(response.StatusCode)) return response;
