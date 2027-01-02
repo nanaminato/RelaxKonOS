@@ -19,15 +19,15 @@ internal static class PerformanceResidencyChecks
         { if (!ok) throw new Exception(text); Console.WriteLine($"PASS PERFORMANCE RESIDENCY {++count}: {text}"); }
         var registry = new PerformanceSubscriptionRegistry();
         var transitions = new List<bool>(); registry.CollectionNeededChanged += transitions.Add;
-        registry.Subscribe("first"); registry.Subscribe("second"); registry.Unsubscribe("first");
+        registry.Subscribe("first", () => Task.FromResult(true), () => { }); registry.Subscribe("second", () => Task.FromResult(true), () => { }); registry.Unsubscribe("first");
         Check(registry.NeedsCollection, "Second connection remains registered while another connection already needs collection");
         var revision = registry.CollectionState.Revision;
-        registry.Subscribe("second"); registry.Unsubscribe("absent");
+        registry.Subscribe("second", () => Task.FromResult(true), () => { }); registry.Unsubscribe("absent");
         Check(registry.CollectionState.Revision == revision && transitions.SequenceEqual([true]), "Duplicate membership and missing unsubscribe do not create collection transitions");
         registry.Unsubscribe("second");
         Check(!registry.NeedsCollection && transitions.SequenceEqual([true, false]), "Only the last connection ends the collection period");
         var demand = registry.RequestCollection(TimeSpan.FromSeconds(10));
-        registry.Subscribe("during-demand"); demand.Dispose();
+        registry.Subscribe("during-demand", () => Task.FromResult(true), () => { }); demand.Dispose();
         Check(registry.NeedsCollection, "A connection established during REST demand survives demand disposal");
         registry.Unsubscribe("during-demand");
         var before = registry.CollectionState;
@@ -37,7 +37,7 @@ internal static class PerformanceResidencyChecks
         failedRegistry.CollectionNeededChanged += needed => { if (needed) throw new IOException("test observer"); };
         try { failedRegistry.RequestCollection(TimeSpan.FromSeconds(10)); throw new Exception("Observer failure ignored"); } catch (IOException) { }
         Check(!failedRegistry.NeedsCollection, "Failed demand admission rolls back its count without leaving permanent sampling demand");
-        Parallel.For(0, 32, i => registry.Subscribe("parallel-" + i));
+        Parallel.For(0, 32, i => registry.Subscribe("parallel-" + i, () => Task.FromResult(true), () => { }));
         Parallel.For(0, 31, i => registry.Unsubscribe("parallel-" + i));
         Check(registry.NeedsCollection, "Concurrent registration retains all active members instead of only the first");
         registry.Unsubscribe("parallel-31");
@@ -46,10 +46,10 @@ internal static class PerformanceResidencyChecks
         {
             await f.Sampler.StartAsync(default); await Task.Delay(100);
             Check(f.Source.Reads == 0 && !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId), "Idle sampler performs no source reads and acquires no work lease");
-            f.Subscriptions.Subscribe("old");
+            f.Subscriptions.Subscribe("old", () => Task.FromResult(true), () => { });
             var old = await f.Source.NextAsync();
             Check(f.Coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId)!.ActiveLeases == 1, "An actual source read owns a real coordinator work lease");
-            f.Subscriptions.Unsubscribe("old"); f.Subscriptions.Subscribe("new");
+            f.Subscriptions.Unsubscribe("old"); f.Subscriptions.Subscribe("new", () => Task.FromResult(true), () => { });
             old.Result.TrySetResult(Sample(100));
             var baseline = await f.Source.NextAsync();
             Check(await f.Sampler.GetLatestAsync() is null && f.History.GetRecent(60).Count == 0, "Late old-period source result cannot populate the new period's baseline or history");
@@ -88,13 +88,13 @@ internal static class PerformanceResidencyChecks
         }
         await using (var f = new Fixture())
         {
-            await f.Coordinator.DisposeAsync(); f.Subscriptions.Subscribe("unavailable"); await f.Sampler.StartAsync(default);
+            await f.Coordinator.DisposeAsync(); f.Subscriptions.Subscribe("unavailable", () => Task.FromResult(true), () => { }); await f.Sampler.StartAsync(default);
             await UntilAsync(() => f.Sampler.ExecuteTask?.IsCompleted == true);
             Check(f.Source.Reads == 0 && f.History.Latest() is null, "Closed coordinator refuses OS collection and the sampler exits without unprotected fallback");
         }
         await using (var f = new Fixture())
         {
-            f.Subscriptions.Subscribe("failure"); await f.Sampler.StartAsync(default);
+            f.Subscriptions.Subscribe("failure", () => Task.FromResult(true), () => { }); await f.Sampler.StartAsync(default);
             var first = await f.Source.NextAsync(); first.Result.TrySetException(new IOException("test native read"));
             await UntilAsync(() => !f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId));
             var retry = await f.Source.NextAsync();

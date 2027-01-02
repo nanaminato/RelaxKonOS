@@ -27,7 +27,7 @@ public sealed class PerformanceHubConnections : IHostedService, IDisposable
 
     public Task StartAsync(CancellationToken ct) => Task.CompletedTask;
 
-    internal async Task ConnectAsync(string id, IGroupManager groups, Action abort, CancellationToken ct)
+    internal async Task ConnectAsync(string id, IGroupManager groups, Action abort, Func<Task<bool>> current, CancellationToken ct)
     {
         var request = _requests.Enter(ct);
         IModuleWorkLease? work = null;
@@ -49,7 +49,7 @@ public sealed class PerformanceHubConnections : IHostedService, IDisposable
             {
                 ThrowIfStopping();
                 stopping.Token.ThrowIfCancellationRequested();
-                connection = new Connection(this, id, groups, abort, request, work, ct, _shutdownToken);
+                connection = new Connection(this, id, groups, abort, current, request, work, ct, _shutdownToken);
                 _connections.Add(id, connection);
             }
             request = null!; work = null; reserved = false;
@@ -118,10 +118,11 @@ public sealed class PerformanceHubConnections : IHostedService, IDisposable
         private bool _mayBeMember, _registered;
         private Exception? _removeFailure;
 
-        internal Connection(PerformanceHubConnections owner, string id, IGroupManager groups, Action abort,
+        private readonly Func<Task<bool>> _current;
+        internal Connection(PerformanceHubConnections owner, string id, IGroupManager groups, Action abort, Func<Task<bool>> current,
             IDisposable request, IModuleWorkLease work, CancellationToken connection, CancellationToken host)
         {
-            _owner = owner; _id = id; _groups = groups; _abort = abort; _request = request; _work = work;
+            _current = current; _owner = owner; _id = id; _groups = groups; _abort = abort; _request = request; _work = work;
             _stopping = CancellationTokenSource.CreateLinkedTokenSource(connection, host, work.Stopping);
             _token = _stopping.Token;
         }
@@ -144,7 +145,7 @@ public sealed class PerformanceHubConnections : IHostedService, IDisposable
                 await _groups.AddToGroupAsync(_id, PerformanceHub.GroupName, _token);
                 ThrowIfClosed();
                 _registered = true;
-                _owner._subscriptions.Subscribe(_id);
+                _owner._subscriptions.Subscribe(_id, _current, Close);
             }
             catch { Close(); throw; }
             finally { _operations.Release(); }

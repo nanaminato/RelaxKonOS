@@ -108,7 +108,7 @@ internal static class ModuleBackgroundOwnershipChecks
             var replay = await ledger.StartAsync("first", Guid.NewGuid(), "issue", "actor", _ => throw new Exception("replay"), default, CancellationToken.None);
             Check(replay.OperationId == operation.OperationId && calls == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Certificate creation replay returns the original operation without executing or retaining a second action");
-            var cancelled = await ledger.CancelAsync(operation.OperationId, default);
+            var cancelled = await ledger.CancelAsync(operation.OperationId, () => Task.FromResult(true), default);
             Check(token.IsCancellationRequested && cancelled is { State: CertificateOperationState.Running, Stage: "cancel-requested", CompletedAt: null }
                 && f.Active(RelaxKonOS.Server.Startup.ServerModules.CertificatesId) == 1,
                 "Certificate cancellation requests cancellation without declaring an unfinished action terminal");

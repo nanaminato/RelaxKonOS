@@ -51,7 +51,7 @@ class CertificatesViewModelTest {
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
     private suspend fun login() {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
-            it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.CERTIFICATES), privilegedOperations = true))
+            it.copy(controller = true, server = it.server.copy(capabilities = setOf(ServerCapabilities.CERTIFICATES), privilegedOperations = true))
         }) }
         session.login(ServerConnectionIdentityRules.direct("https://host.test"), "alice", "pw".toCharArray()) {}
     }

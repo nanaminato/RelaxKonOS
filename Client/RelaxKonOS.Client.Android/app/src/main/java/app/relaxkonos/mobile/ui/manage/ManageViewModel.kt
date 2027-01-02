@@ -182,9 +182,11 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
         processSelected = null; processItems = emptyList(); processTotalCount = 0; processSampledAt = null; processPage = 1; cancelKill()
     }
     fun startProcessObserving() { processObserving = true; loadProcesses() }
+    val canManageProcesses: Boolean get() = owner?.let { it.controller && current(it) } == true
+
     fun toggleProcessMode() {
         val active = owner ?: return
-        if (!current(active) || processesLoading || killJob?.isActive == true) return
+        if (!active.controller || !current(active) || processesLoading || killJob?.isActive == true) return
         dismissProcessMessage()
         if (processAdministratorMode) {
             processAdministratorMode = false; clearProcessQuery(); loadProcesses(1); return
@@ -285,7 +287,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
 
     fun requestKill(process: RemoteProcess) {
         val active = owner ?: return
-        if (current(active) && !processesLoading && processReadIssue == null && process.startTime != null && processItems.any { it.pid == process.pid && it.startTime == process.startTime }) {
+        if (active.controller && current(active) && !processesLoading && processReadIssue == null && process.startTime != null && processItems.any { it.pid == process.pid && it.startTime == process.startTime }) {
             killTarget = process; killOwner = active
         }
     }
@@ -294,7 +296,7 @@ class ManageViewModel(private val session: AuthSession, private val system: Syst
     /** The Server terminates only this PID/start-time instance with its actual OS permissions. */
     fun confirmKill() {
         val target = killTarget ?: return; val active = killOwner ?: return; val startTime = target.startTime ?: return
-        if (!current(active) || processesLoading || processReadIssue != null || refreshedProcessSelection(target, processItems) == null) { cancelKill(); return }
+        if (!active.controller || !current(active) || processesLoading || processReadIssue != null || refreshedProcessSelection(target, processItems) == null) { cancelKill(); return }
         cancelKill(); processesLoading = true; killMessage = null
         killJob = viewModelScope.launch {
             var refresh = false

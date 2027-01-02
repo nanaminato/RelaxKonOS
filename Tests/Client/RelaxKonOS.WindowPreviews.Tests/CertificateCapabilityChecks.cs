@@ -107,7 +107,11 @@ internal static class CertificateCapabilityChecks
         Console.WriteLine("PASS: Certificate access distinguishes sign-in, unsupported servers, stale connections and read-only resume.");
 
         using var handoffHttp = new HttpClient(transport);
-        var handoff = Factory(new RemoteCertificateClient(handoffHttp, auth, transport)).Create(entry.Manifest).Certificates;
+        var login = WorkspaceRecoveryChecks.Login();
+        var fixture = (WorkspaceLoginFixture)(object)login;
+        IServerCertificates Bound(HttpClient sender) => new ServerCertificatesCapability(new AppId("relaxkonos.certificates"),
+            permissions, new ExternalServerConnection(memory.Capture(login)), new RemoteCertificateClient(sender, login, transport));
+        var handoff = Bound(handoffHttp);
         var review = await handoff.ReviewUninstallAsync(transport.Review.CertificateId);
         var grant = await handoff.AuthorizeUninstallAsync(new(review,true));
         if (grant.AuthorizationId != transport.Code || !await handoff.RevokeUninstallAsync(new(grant.AuthorizationId)) ||
@@ -116,8 +120,29 @@ internal static class CertificateCapabilityChecks
             transport.Calls != 6) throw new InvalidOperationException("Certificate uninstall HTTP exchange failed.");
         Console.WriteLine("PASS certificate manager permissions, plan-specific elevation, revocation and receipt routes.");
         using var certificateHttp = new HttpClient(new CertificateReadTransport());
-        var httpCapability = Factory(new RemoteCertificateClient(certificateHttp, auth, null!))
-            .Create(entry.Manifest).Certificates;
+        var httpCapability = Bound(certificateHttp);
+        fixture.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+        await RejectAsync<UnauthorizedAccessException>(() => handoff.CancelOperationAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => handoff.GetUninstallReceiptAsync(review.PlanId));
+        fixture.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
+        fixture.OnToken = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => handoff.CancelOperationAsync(Guid.NewGuid()));
+        if (transport.Calls != 6 || fixture.OnToken != null) throw new InvalidOperationException("Late cancellation reached HTTP.");
+        var elevationTransport = new ElevationTransport(() => fixture.OnToken = () => permissions.Revision++);
+        using var elevationHttp = new HttpClient(elevationTransport);
+        var broker = new HostElevationBroker(elevationHttp, login, windows, memory);
+        var elevated = new ServerCertificatesCapability(new AppId("relaxkonos.certificates"), permissions,
+            new ExternalServerConnection(memory.Capture(login)), new RemoteCertificateClient(elevationHttp, login, broker));
+        await RejectAsync<UnauthorizedAccessException>(() => elevated.RenewAsync(review.CertificateId, default));
+        if (elevationTransport.Calls != 1 || fixture.OnToken != null) throw new InvalidOperationException("Revoked elevation dispatched.");
+        Console.WriteLine("PASS certificate renewal grant revoked while acquiring the elevation bearer, no grant or retry sent.");
+        using var guarded = new HttpClient(new AuthenticatedHttpHandler(login) { InnerHandler = new WrongReceipt() });
+        var protectedClient = Bound(guarded);
+        await RejectAsync<InvalidDataException>(() => protectedClient.GetOperationAsync(Guid.NewGuid()));
+        await RejectAsync<InvalidDataException>(() => protectedClient.GetUninstallReceiptAsync(review.PlanId));
+        await RejectAsync<CertificateApiException>(() => protectedClient.CancelOperationAsync(Guid.NewGuid()));
+        Console.WriteLine("PASS certificate observer denial, bearer-time revocation, foreign operation and plan receipts and single cancellation.");
+
         if ((await httpCapability.ListAsync()).Count != 0)
             throw new InvalidOperationException("The certificate HTTP client did not decode the collection response.");
         try
@@ -292,6 +317,8 @@ internal static class CertificateCapabilityChecks
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
+            if (!request.Options.TryGetValue(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture,
+                    out var skip) || !skip) throw new InvalidOperationException("Certificate body exposed to diagnostics.");
             if (request.RequestUri?.Host != "fixture.invalid" || request.Headers.Contains("Idempotency-Key") ||
                 request.Headers.Authorization is not { Scheme: "Bearer", Parameter: "fixture-token" }) throw new InvalidOperationException();
             var route = request.RequestUri.PathAndQuery;
@@ -311,6 +338,40 @@ internal static class CertificateCapabilityChecks
                 (await request.Content!.ReadFromJsonAsync<RevokeCertificateUninstallRequest>(token))?.AuthorizationId == Code)
                 return new(Calls == 4 ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
             throw new InvalidOperationException("Unexpected certificate uninstall request.");
+        }
+    }
+
+    private sealed class ElevationTransport(Action beforeGrant) : HttpMessageHandler
+    {
+        public int Calls;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (++Calls != 1 || !request.Headers.Contains("Idempotency-Key"))
+                throw new InvalidOperationException("Unexpected elevation dispatch.");
+            beforeGrant();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
+                { Content = new StringContent("""{"problemCode":"elevation-required"}""") });
+        }
+    }
+
+    private sealed class WrongReceipt : HttpMessageHandler
+    {
+        private int writes;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                if (++writes != 1) throw new InvalidOperationException("Cancellation replayed.");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            }
+            object receipt = request.RequestUri!.AbsolutePath.Contains("/uninstall/", StringComparison.Ordinal)
+                ? new CertificateUninstallReceipt("uplan-" + new string('b', 32), Guid.NewGuid(), 1)
+                : new CertificateOperationDto(Guid.NewGuid(), Guid.NewGuid(), "renew", CertificateOperationState.Running,
+                    "running", "", null, null);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = JsonContent.Create(receipt, options: RelaxKonOsJsonOptions.Default) });
         }
     }
 

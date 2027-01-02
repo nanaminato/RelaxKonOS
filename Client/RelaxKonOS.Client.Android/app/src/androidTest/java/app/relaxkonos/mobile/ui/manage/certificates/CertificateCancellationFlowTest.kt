@@ -48,12 +48,12 @@ class CertificateCancellationFlowTest {
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
 
     private fun show(accepted: Boolean = false, certificate: ManagedCertificate? = null, serverHttpsOnly: Boolean = false,
-        restoreIndexedOperation: Boolean = false) {
+        restoreIndexedOperation: Boolean = false, controller: Boolean = true) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.CERTIFICATES), true),
-                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), controller = controller, userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun certificates(serverUrl: String, accessToken: String): ApiResult<List<ManagedCertificate>> {
                 if (failList) throw IllegalStateException("private list detail")
                 return ApiResult.Success(listOfNotNull(certificate))
@@ -518,6 +518,22 @@ class CertificateCancellationFlowTest {
         rule.onAllNodesWithText(text(R.string.certificates_confirm)).filter(hasClickAction()).onFirst().performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.uncertain }
         rule.runOnIdle { assertEquals(1, writes) }
+    }
+    @Test fun privilegedObserverReadsRunningOrderWithoutCancelOrCreate() {
+        show(controller = false)
+        val running = receipt.copy(state = CertificateOperationState.Running, stage = "running")
+        rule.runOnIdle { tasks[running.operationId] = running; model.recover(running.operationId) }
+        rule.waitUntil(5_000) { !model.state.busy && model.state.operationVerified }
+        rule.onNodeWithText(text(R.string.workspace_operations)).performClick()
+        rule.onNodeWithText(text(R.string.common_cancel)).assertDoesNotExist()
+        rule.runOnIdle {
+            model.requestCancellation(owner, running)
+            model.create(true)
+            assertEquals(null, model.cancellation)
+            assertEquals(null, model.state.draft)
+            assertEquals(0, writes)
+            assertEquals(0, cancellations.size)
+        }
     }
     @Test fun cancellationRequestRemainsActiveUntilTheServerConfirmsActualCompletion() {
         cancellationPending = true

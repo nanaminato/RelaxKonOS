@@ -234,11 +234,14 @@ internal static class AuthenticationServiceRegistration
                     (claim.Value == "controller" || !control && claim.Value == "observer"))
                 && hasWorkspaceAccess(context.User, control)));
 
+        Register(SystemMonitorEndpoints.ReadPolicy, false);
+        Register(SystemMonitorEndpoints.ManagePolicy, true);
         Register(WorkspaceEndpoints.ReadPolicy, false);
         Register(WorkspaceEndpoints.ManagePolicy, true);
         Register(BrowserEndpoints.ReadPolicy, false);
         Register(BrowserEndpoints.ManagePolicy, true);
         Register(CertificateEndpoints.ReadPolicy, false);
+        Register(CertificateEndpoints.ManagePolicy, true);
         Register(WebServerEndpoints.ReadPolicy, false);
         Register(WebServerEndpoints.ManagePolicy, true);
         Register(ObservationPolicy.Docker.ReadPolicy, false);

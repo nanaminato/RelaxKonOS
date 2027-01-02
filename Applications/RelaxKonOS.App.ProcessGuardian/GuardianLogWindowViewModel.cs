@@ -94,11 +94,7 @@ public sealed class GuardianLogWindowViewModel(
             }
             if (!cancellationToken.IsCancellationRequested) SetStatus("guardian.logs.disconnected");
         }
-        catch (OperationCanceledException)
-        {
-            if (!cancellationToken.IsCancellationRequested) SetStatus("guardian.logs.disconnected");
-        }
-        catch (UnauthorizedAccessException)
+        catch (Exception error) when (error is UnauthorizedAccessException or OperationCanceledException)
         {
             if (cancellationToken.IsCancellationRequested) return;
             _displayed = _latest = [];
@@ -106,7 +102,7 @@ public sealed class GuardianLogWindowViewModel(
             Paused = false;
             OnPropertyChanged(nameof(Paused));
             OnPropertyChanged(nameof(NoMatches));
-            SetStatus("guardian.logs.denied");
+            SetStatus(error is UnauthorizedAccessException ? "guardian.logs.denied" : "guardian.logs.disconnected");
         }
         catch (Exception)
         {

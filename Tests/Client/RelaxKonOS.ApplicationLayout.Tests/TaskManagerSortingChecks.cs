@@ -16,7 +16,8 @@ internal static class TaskManagerSortingChecks
 {
     public static void Run(Window host, RelaxKonOS.AppSDK.ISystemLanguage language, string theme)
     {
-        var vm = new TaskManagerViewModel(null!, null!, null!, language)
+        var vm = new TaskManagerViewModel(null!, null!, TaskManagerProbe.CreateFor<IExternalServerConnection>((name, _) =>
+            name is "get_IsCurrent" or "get_IsController" ? true : new CancellationTokenSource()), language)
         { IsAutoRefresh = false, ActiveTab = TaskManagerTab.Processes };
         var processes = new List<ProcessInfoDto>
         {
@@ -387,7 +388,8 @@ internal static class TaskManagerSortingChecks
 
     private static void CheckMetricGaps(Window host, ISystemLanguage language)
     {
-        var vm = new TaskManagerViewModel(null!, null!, null!, language) { IsAutoRefresh = false };
+        var vm = new TaskManagerViewModel(null!, null!, TaskManagerProbe.CreateFor<IExternalServerConnection>((name, _) =>
+            name is "get_IsCurrent" or "get_IsController" ? true : new CancellationTokenSource()), language) { IsAutoRefresh = false };
         foreach (var kind in Enum.GetValues<PerformanceResourceKind>())
             vm.PerformanceItems.Add(new PerformanceResourceItem(kind, "test", "Test", "", Avalonia.Media.Colors.Blue, ""));
         var apply = typeof(TaskManagerViewModel).GetMethod("ApplySnapshot", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -597,7 +599,8 @@ internal static class TaskManagerSortingChecks
 
     private static void CheckResourceNames(Window host, ISystemLanguage language)
     {
-        var vm = new TaskManagerViewModel(null!, null!, null!, language) { IsAutoRefresh = false };
+        var vm = new TaskManagerViewModel(null!, null!, TaskManagerProbe.CreateFor<IExternalServerConnection>((name, _) =>
+            name is "get_IsCurrent" or "get_IsController" ? true : new CancellationTokenSource()), language) { IsAutoRefresh = false };
         var info = new PerformanceInfoDto(new("CPU", 1, 1, null, null), new(100, null), [],
             [new("disk-a", "Data", null, []), new("disk-b", "Data", null, [])],
             [new("net-a", "Ethernet", null, []), new("net-b", "Ethernet", null, []), new("net-c", " ", null, [])],
@@ -689,7 +692,7 @@ internal static class TaskManagerSortingChecks
             return null;
         });
         var connection = TaskManagerProbe.CreateFor<IExternalServerConnection>((name, _) =>
-            name == "get_IsCurrent" ? true : new CancellationTokenSource());
+            name is "get_IsCurrent" or "get_IsController" ? true : new CancellationTokenSource());
         var info = new PerformanceInfoDto(new("CPU", 1, 1, null, null), new(100, null), [], [], [],
             new(false, false, false, false, false, false, false, false));
         var sample = new PerformanceRealtimeSnapshotDto(1, DateTimeOffset.UtcNow,
@@ -764,8 +767,10 @@ internal static class TaskManagerSortingChecks
     {
         Action? invalidate = null;
         var current = true;
+        var controller = true;
         var connection = TaskManagerProbe.CreateFor<IExternalServerConnection>((name, args) =>
         {
+            if (name == "get_IsController") return current && controller;
             if (name == "get_IsCurrent") return current;
             if (name != "ObserveInvalidation") throw new NotSupportedException(name);
             invalidate = (Action)args![0]!;
@@ -825,6 +830,16 @@ internal static class TaskManagerSortingChecks
         var row = vm.FilteredProcesses.Single();
         vm.SelectedProcess = row;
         var notice = view.FindControl<TextBlock>("ProcessNotice")!;
+        vm.ConfirmTerminationAsync = (_, _, _) =>
+        {
+            controller = false;
+            return Task.FromResult(true);
+        };
+        vm.KillProcessCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(attempts == 0 && !vm.KillProcessCommand.CanExecute(null) && !vm.ToggleProcessModeCommand.CanExecute(null)
+            && vm.RefreshCommand.CanExecute(null), "Observer retained process control after confirmation.");
+        controller = true;
+        Console.WriteLine("PASS: Task Manager control handoff during confirmation blocks termination and administrator mode, keeps refresh.");
         vm.ConfirmTerminationAsync = (_, _, _) => Task.FromResult(false);
         vm.KillProcessCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(attempts == 0 && queries == 1, "Cancelled confirmation must not submit or refresh.");

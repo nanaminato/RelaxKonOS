@@ -1,3 +1,4 @@
+using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.TaskManager;
 using RelaxKonOS.Core.Applications;
@@ -12,11 +13,17 @@ internal sealed class ServerMonitorCapability(
     ExternalServerConnection connection,
     ITaskManagerClient systemMonitor) : IServerMonitor
 {
+    private readonly WorkspaceRequest.Window _window = new(connection.Session);
+    private long Revision => permissions.GetRevision(appId, CoreAppPermissions.ServerMetricsRead);
+
     public async Task<ServerMetricsResult> GetSnapshotAsync(CancellationToken cancellationToken = default)
     {
+        var revision = Revision;
         var info = await GetPerformanceInfoAsync(cancellationToken);
         if (info.Data is null) return new ServerMetricsResult(info.Status, null);
+        if (revision != Revision) return new ServerMetricsResult(AppCapabilityResult.PermissionDenied, null);
         var snapshot = await GetPerformanceSnapshotAsync(cancellationToken);
+        if (revision != Revision) return new ServerMetricsResult(AppCapabilityResult.PermissionDenied, null);
         if (snapshot.Data is null) return new ServerMetricsResult(snapshot.Status, null);
         try { return new ServerMetricsResult(AppCapabilityResult.Succeeded, ToSnapshot(info.Data, snapshot.Data)); }
         catch (ArgumentException) { return new ServerMetricsResult(AppCapabilityResult.Unavailable, null); }
@@ -32,27 +39,35 @@ internal sealed class ServerMonitorCapability(
         int seconds = 60, CancellationToken cancellationToken = default) =>
         ReadAsync(token => systemMonitor.GetPerformanceHistoryAsync(Math.Clamp(seconds, 1, 60), token), cancellationToken);
 
-    public IServerPerformanceStream CreatePerformanceStream() => new PerformanceStream(connection.Session, Readiness);
-
-    private AppCapabilityResult Readiness()
+    public IServerPerformanceStream CreatePerformanceStream()
     {
-        if (!permissions.IsGranted(appId, CoreAppPermissions.ServerMetricsRead))
+        var revision = Revision;
+        return new PerformanceStream(connection.Session, () => Readiness(revision));
+    }
+
+    private AppCapabilityResult Readiness(long revision)
+    {
+        if (revision != Revision || !permissions.IsGranted(appId, CoreAppPermissions.ServerMetricsRead))
             return AppCapabilityResult.PermissionDenied;
-        return connection.IsCurrent ? AppCapabilityResult.Succeeded : AppCapabilityResult.Unavailable;
+        return connection.IsCurrent && _window.Current(control: false) ? AppCapabilityResult.Succeeded : AppCapabilityResult.Unavailable;
     }
 
     private async Task<ServerPerformanceResult<T>> ReadAsync<T>(Func<CancellationToken, Task<T>> read,
         CancellationToken cancellationToken) where T : class
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var readiness = Readiness();
+        var revision = Revision;
+        var readiness = Readiness(revision);
         if (readiness != AppCapabilityResult.Succeeded) return new ServerPerformanceResult<T>(readiness, null);
 
         try
         {
-            var data = await read(cancellationToken);
+            var data = await WorkspaceRequest.WithAccessCheckAsync(() =>
+            {
+                if (Readiness(revision) != AppCapabilityResult.Succeeded) throw new UnauthorizedAccessException();
+            }, () => read(cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
-            readiness = Readiness();
+            readiness = Readiness(revision);
             return new ServerPerformanceResult<T>(readiness, readiness == AppCapabilityResult.Succeeded ? data : null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -61,7 +76,8 @@ internal sealed class ServerMonitorCapability(
         }
         catch
         {
-            return new ServerPerformanceResult<T>(AppCapabilityResult.Unavailable, null);
+            return new ServerPerformanceResult<T>(Readiness(revision) == AppCapabilityResult.PermissionDenied
+                ? AppCapabilityResult.PermissionDenied : AppCapabilityResult.Unavailable, null);
         }
     }
 

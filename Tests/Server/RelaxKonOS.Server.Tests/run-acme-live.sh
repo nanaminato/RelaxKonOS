@@ -18,9 +18,18 @@ case "$schedule" in
     revocation|revocation-configured) revocation=1 ;;
     *) revocation=0 ;;
 esac
-[ "$(readlink /proc/self/ns/net)" != "$host_network" ]
-[ "$(ip -o link show | wc -l)" -eq 1 ]
-ip link set lo up
+if [ "$host_network" = docker-none ]; then
+    # The unprivileged test runner has no NET_ADMIN. Verify the live namespace
+    # before starting any listeners and never enter the mount-based Server mode.
+    [ -f /.dockerenv ] && [ "$(id -u)" != 0 ] || exit 2
+    [ -z "$server$signed_app$schedule" ] || exit 2
+    [ "$(ls -A /sys/class/net)" = lo ] || exit 2
+    python3 -c 'import socket, sys; sys.exit([name for _, name in socket.if_nameindex()] != ["lo"])'
+else
+    [ "$(readlink /proc/self/ns/net)" != "$host_network" ]
+    [ "$(ip -o link show | wc -l)" -eq 1 ]
+    ip link set lo up
+fi
 fixture=$(mktemp -d /tmp/relaxkonos-acme.XXXXXXXX)
 ca_pid=
 alternate_ca_pid=

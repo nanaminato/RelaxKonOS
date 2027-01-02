@@ -116,7 +116,7 @@ internal static class GuardianReconnectChecks
         Console.WriteLine("PASS Guardian switch during token acquisition stopped the old stream before token completion.");
 
         session.PendingToken = null;
-        foreach (var (denial, automatic) in new[] { (0, false), (401, false), (403, false), (401, true), (403, true) })
+        foreach (var (denial, automatic) in new[] { (0, true), (0, false), (401, false), (403, false), (401, true), (403, true) })
         {
             probe.NegotiationError = 0;
             await using var model = new GuardianLogWindowViewModel(Open(),
@@ -129,7 +129,16 @@ internal static class GuardianReconnectChecks
             var reading = model.StartAsync();
             await ready.Task.WaitAsync(timeout.Token);
             model.TogglePause();
-            if (denial == 0)
+            if (denial == 0 && automatic)
+            {
+                // No push or server-side denial. Only the host's local permission changed.
+                var subscribed = probe.Subscriptions;
+                grants.Revision++;
+                await reading.WaitAsync(TimeSpan.FromSeconds(5), timeout.Token);
+                await probe.IdleDetached.Task.WaitAsync(TimeSpan.FromSeconds(5), timeout.Token);
+                if (probe.Subscriptions != subscribed) throw new InvalidOperationException("Revoked logs reconnected.");
+            }
+            else if (denial == 0)
             {
                 await hub.Clients.Client(probe.Connection!).OnLogAccessEnded("history");
                 await reading.WaitAsync(timeout.Token);
@@ -155,7 +164,8 @@ internal static class GuardianReconnectChecks
             model.Filter("");
             if (model.Lines.Count != 0 || model.Paused || model.CanTogglePause || model.StatusText != "guardian.logs.denied")
                 throw new InvalidOperationException($"Guardian HTTP {denial} left previously authorized logs in the window.");
-            if (denial == 0) Console.WriteLine("PASS Guardian revoked open SignalR connection cleared paused logs.");
+            if (denial == 0 && automatic) Console.WriteLine("PASS idle SignalR detached and paused Guardian logs cleared on local grant revision without a server push.");
+            else if (denial == 0) Console.WriteLine("PASS Guardian revoked open SignalR connection cleared paused logs.");
             else Console.WriteLine($"PASS Guardian cleared paused logs on HTTP {denial} negotiation denial, automatic={automatic}.");
         }
     }
@@ -185,6 +195,7 @@ internal static class GuardianReconnectChecks
         public volatile Action? Drop;
         public readonly TaskCompletionSource Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource IdleDetached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Detached = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
@@ -196,6 +207,7 @@ internal static class GuardianReconnectChecks
             if (number > 5 && workloadId == "history")
             {
                 probe.Connection = Context.ConnectionId;
+                if (number == 6) Context.ConnectionAborted.Register(() => probe.IdleDetached.TrySetResult());
                 probe.Close = Context.Abort;
                 probe.Drop = Context.GetHttpContext()!.Abort;
                 return Snapshot("private history");

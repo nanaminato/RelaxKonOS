@@ -20,6 +20,24 @@ internal static class PerformanceBroadcastResidencyChecks
         { if (!ok) throw new Exception(text); Console.WriteLine($"PASS BROADCAST RESIDENCY {++count}: {text}"); }
         await using (var f = new Fixture())
         {
+            var closed = 0;
+            f.Registry.Subscribe("revoked", () => Task.FromResult(false), () => { closed++; f.Registry.Unsubscribe("revoked"); });
+            f.Registry.Subscribe("failed", () => throw new IOException("workspace unavailable"), () => { closed++; f.Registry.Unsubscribe("failed"); });
+            await f.StartAsync();
+            f.Sampler.Publish(Snapshot(1));
+            var sent = await f.Client.NextAsync();
+            sent.Done.TrySetResult();
+            Check(closed == 2, "Only authorized performance subscribers receive a sample after revocation and lookup failure");
+            var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.Registry.Subscribe("changed", () => pending.Task, () => throw new Exception("Replacement closed."));
+            var recipients = f.Registry.RecipientsAsync(default);
+            f.Registry.Unsubscribe("changed");
+            f.Registry.Subscribe("changed", () => Task.FromResult(true), () => throw new Exception("Replacement closed."));
+            pending.SetResult(true);
+            Check((await recipients).SequenceEqual(["active"]), "Resubscription cannot reuse a pending sample authorization");
+        }
+        await using (var f = new Fixture())
+        {
             await f.StartAsync();
             Check(!f.Coordinator.HasBackgroundWork(RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId) && f.Client.Sends == 0,
                 "Idle broadcast takes no lease and performs no send");
@@ -140,8 +158,9 @@ internal static class PerformanceBroadcastResidencyChecks
         public IPerformanceHubClient All => throw new NotSupportedException();
         public IPerformanceHubClient AllExcept(IReadOnlyList<string> excludedConnectionIds) => throw new NotSupportedException();
         public IPerformanceHubClient Client(string connectionId) => throw new NotSupportedException();
-        public IPerformanceHubClient Clients(IReadOnlyList<string> connectionIds) => throw new NotSupportedException();
-        public IPerformanceHubClient Group(string groupName) => groupName == "system-performance" ? client : throw new Exception("Unexpected group");
+        public IPerformanceHubClient Clients(IReadOnlyList<string> connectionIds) => connectionIds.SequenceEqual(["active"])
+            ? client : throw new Exception("A revoked or unapproved connection received performance data.");
+        public IPerformanceHubClient Group(string groupName) => throw new NotSupportedException();
         public IPerformanceHubClient GroupExcept(string groupName, IReadOnlyList<string> excludedConnectionIds) => throw new NotSupportedException();
         public IPerformanceHubClient Groups(IReadOnlyList<string> groupNames) => throw new NotSupportedException();
         public IPerformanceHubClient User(string userId) => throw new NotSupportedException();
@@ -153,6 +172,7 @@ internal static class PerformanceBroadcastResidencyChecks
         internal readonly Sampler Sampler = new();
         internal readonly Client Client = new();
         internal PerformanceBroadcastService Broadcast { get; }
+        internal readonly PerformanceSubscriptionRegistry Registry = new();
         internal int QueueCount => ((Channel<PerformanceRealtimeSnapshotDto>)typeof(PerformanceBroadcastService)
             .GetField("_queue", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(Broadcast)!).Reader.Count;
         internal ModuleResidencyCoordinator Coordinator => _app.Services.GetRequiredService<ModuleResidencyCoordinator>();
@@ -162,7 +182,8 @@ internal static class PerformanceBroadcastResidencyChecks
             var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
             modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
             _app = builder.Build();
-            Broadcast = new(Sampler, new HubContext(Client), _app.Services.GetRequiredService<ISystemPerformanceWorkLeaseSource>());
+            Registry.Subscribe("active", () => Task.FromResult(true), () => throw new Exception("Active connection closed."));
+            Broadcast = new(Sampler, new HubContext(Client), _app.Services.GetRequiredService<ISystemPerformanceWorkLeaseSource>(), Registry);
         }
         internal async Task StartAsync() { await Broadcast.StartAsync(default); await UntilAsync(() => Sampler.Subscribers == 1); }
         public async ValueTask DisposeAsync()

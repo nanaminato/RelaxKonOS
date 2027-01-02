@@ -1,6 +1,4 @@
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Collections.Concurrent;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Common;
@@ -8,15 +6,11 @@ using RelaxKonOS.Protocol.SystemMonitor;
 
 namespace RelaxKonOS.Client.Apps.TaskManager;
 
-/// <summary>ITaskManagerClient 的 typed HttpClient 实现（与 BrowserClient / ExplorerClient 同源模式）。
-/// 不 mutate HttpClient.BaseAddress，每个请求用 <see cref="IAuthSession.EffectiveBaseUrl"/> 构造绝对 URI。
-/// Authorization 头从 <see cref="IAuthSession.Tokens"/> 取；未登录抛 <see cref="InvalidOperationException"/>。
-/// 失败读 ProblemDetails 抛 <see cref="RelaxKonOsAuthException"/>。</summary>
+/// <summary>Each call pins its workspace before acquiring a token. Process writes are never replayed.</summary>
 public sealed class TaskManagerClient : ITaskManagerClient
 {
     private readonly HttpClient _http;
     private readonly IAuthSession _session;
-    private readonly ConcurrentDictionary<(string? Service, Guid? Session, int ProcessId, long StartTicks, bool Elevated), Lazy<Task<(byte[] Data, string ContentType)?>>> _processIcons = new();
 
     public TaskManagerClient(HttpClient http, IAuthSession session)
     {
@@ -49,7 +43,7 @@ public sealed class TaskManagerClient : ITaskManagerClient
         };
         if (!string.IsNullOrWhiteSpace(filter)) query.Add("filter=" + Uri.EscapeDataString(filter));
         if (!string.IsNullOrWhiteSpace(sort)) query.Add("sort=" + Uri.EscapeDataString(sort));
-        return SendAsync<ProcessPageDto>(HttpMethod.Get, SystemMonitorApiRoutes.ProcessQuery + "?" + string.Join("&", query), ct: ct);
+        return SendAsync<ProcessPageDto>(HttpMethod.Get, SystemMonitorApiRoutes.ProcessQuery + "?" + string.Join("&", query), ct: ct, control: elevated);
     }
 
     public Task<KillProcessResultDto> KillProcessAsync(int processId, DateTimeOffset expectedStartTime, bool elevated = false, CancellationToken ct = default)
@@ -57,76 +51,34 @@ public sealed class TaskManagerClient : ITaskManagerClient
             SystemMonitorApiRoutes.ProcessKill.Replace("{id}", processId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
             body: new TerminateProcessRequest(expectedStartTime, elevated), ct: ct);
 
-    public async Task<(byte[] Data, string ContentType)?> GetProcessIconAsync(int processId, DateTimeOffset startTime, bool elevated = false, CancellationToken ct = default)
-    {
-        if (_processIcons.Count > 512) _processIcons.Clear();
-        var key = (_session.ServiceId, _session.CurrentSession?.Id, processId, startTime.UtcTicks, elevated);
-        var pending = _processIcons.GetOrAdd(key, _ => new Lazy<Task<(byte[] Data, string ContentType)?>>(() => FetchProcessIconAsync(processId, startTime, elevated, ct),
-            LazyThreadSafetyMode.ExecutionAndPublication));
-        try
-        {
-            var icon = await pending.Value;
-            if (icon is null) _processIcons.TryRemove(new KeyValuePair<(string? Service, Guid? Session, int ProcessId, long StartTicks, bool Elevated), Lazy<Task<(byte[] Data, string ContentType)?>>>(key, pending));
-            return icon;
-        }
-        catch { _processIcons.TryRemove(new KeyValuePair<(string? Service, Guid? Session, int ProcessId, long StartTicks, bool Elevated), Lazy<Task<(byte[] Data, string ContentType)?>>>(key, pending)); throw; }
-    }
-
-    private async Task<(byte[] Data, string ContentType)?> FetchProcessIconAsync(int processId, DateTimeOffset startTime, bool elevated, CancellationToken ct)
+    public Task<(byte[] Data, string ContentType)?> GetProcessIconAsync(int processId, DateTimeOffset startTime, bool elevated = false, CancellationToken ct = default)
     {
         var route = SystemMonitorApiRoutes.ProcessIcon.Replace("{id}", processId.ToString(System.Globalization.CultureInfo.InvariantCulture))
             + "?startTime=" + Uri.EscapeDataString(startTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture))
             + "&elevated=" + (elevated ? "true" : "false");
-        using var response = await SendRawAsync(HttpMethod.Get, route, ct: ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-        if (!response.IsSuccessStatusCode) await EnsureSuccessAsync(response, ct);
-        var mediaType = response.Content.Headers.ContentType?.MediaType;
-        if (mediaType is not ("image/png" or "image/svg+xml")) return null;
-        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
-        return bytes.Length is > 0 and <= 262_144 ? (bytes, mediaType) : null;
+        // Reauthorize every request. A prior privileged image cannot stand in for a live grant.
+        return new WorkspaceRequest.Window(_session).SendOnceAsync<(byte[] Data, string ContentType)?>(
+            _http, HttpMethod.Get, route, null, null, ct, "task_manager.error.not_signed_in", async (response, token) =>
+            {
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+                await EnsureSuccessAsync(response, token);
+                var mediaType = response.Content.Headers.ContentType?.MediaType;
+                if (mediaType is not ("image/png" or "image/svg+xml")) return null;
+                var bytes = await response.Content.ReadAsByteArrayAsync(token);
+                return bytes.Length is > 0 and <= 262_144 ? (bytes, mediaType) : null;
+            }, requireControl: elevated);
     }
 
-    // ---- helpers（与 BrowserClient 同模式）----
-
-    private async Task<T> SendAsync<T>(HttpMethod method, string route,
-        (string Key, string? Value)? query = null, object? body = null, CancellationToken ct = default)
-    {
-        using var resp = await SendRawAsync(method, route, query, body, ct);
-        return await ReadAsync<T>(resp, ct);
-    }
-
-    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string route,
-        (string Key, string? Value)? query = null, object? body = null, CancellationToken ct = default)
-    {
-        var serverUrl = RequireSession();
-        using var req = new HttpRequestMessage(method, BuildUri(serverUrl, route, query));
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _session.Tokens!.AccessToken);
-        if (body is not null)
-            req.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
-        return await _http.SendAsync(req, ct);
-    }
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body = null, CancellationToken ct = default,
+        bool control = false) =>
+        new WorkspaceRequest.Window(_session).SendOnceAsync(_http, method, route, body, null, ct,
+            "task_manager.error.not_signed_in", ReadAsync<T>, requireControl: control);
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage resp, CancellationToken ct)
     {
         if (!resp.IsSuccessStatusCode) await EnsureSuccessAsync(resp, ct);
         return await resp.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct)
             ?? throw new RelaxKonOsAuthException(NoBodyProblem());
-    }
-
-    private string RequireSession()
-    {
-        if (_session.State != AuthSessionState.Authenticated || _session.Tokens is null || _session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException(LocalizedText.Get("task_manager.error.not_signed_in"));
-        return _session.EffectiveBaseUrl;
-    }
-
-    private static Uri BuildUri(string serverUrl, string route, (string Key, string? Value)? query = null)
-    {
-        var baseUri = new Uri(serverUrl, UriKind.Absolute);
-        var uri = new Uri(baseUri, route.TrimStart('/'));
-        if (query is null || string.IsNullOrEmpty(query.Value.Value)) return uri;
-        var qb = Uri.EscapeDataString(query.Value.Key) + "=" + Uri.EscapeDataString(query.Value.Value!);
-        return new UriBuilder(uri) { Query = qb }.Uri;
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage resp, CancellationToken ct)

@@ -13,6 +13,7 @@ using System.Reflection;
 using desktopclient::RelaxKonOS.Client.Apps.Certificates;
 using desktopclient::RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Identity;
+using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.ProxyServer;
 using RelaxKonOS.Server.Endpoints;
@@ -302,8 +303,16 @@ internal static class CertificateBindingChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
+        var admitted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var revoked = false;
         builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration
-            .AddWorkspacePolicies(options, (_, _) => true));
+            .AddWorkspacePolicies(options, (user, control) =>
+            {
+                if (!control || user.FindFirst(ClaimTypes.NameIdentifier)?.Value != "progress-test") return true;
+                var allowed = !Volatile.Read(ref revoked);
+                admitted.TrySetResult();
+                return allowed;
+            }));
         builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
         builder.Services.AddSingleton<ICertificateManager>(manager);
@@ -329,7 +338,7 @@ internal static class CertificateBindingChecks
         {
             if (!context.Request.Headers.ContainsKey("X-Anonymous")
                 && (context.Request.Method != "GET" || context.Request.Path != CertificateApiRoutes.Certificates
-                    || context.Request.Headers.Authorization == "Bearer fixture-certificate-access"))
+                    || context.Request.Headers.Authorization == "Bearer fixture-desktop-access"))
                 context.User = principal;
             if (context.Request.Headers.ContainsKey("X-Hold-Order") && orderFixture is { } current)
             {
@@ -362,8 +371,49 @@ internal static class CertificateBindingChecks
         using var http = new HttpClient { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single()) };
         using (var anonymousList = await http.GetAsync(CertificateApiRoutes.Certificates))
             TestAssert.Assert(anonymousList.StatusCode == HttpStatusCode.Unauthorized, "Certificate metadata was exposed without authentication.");
-        var auth = DispatchProxy.Create<IAuthSession, CertificateReadSession>();
-        ((CertificateReadSession)(object)auth).BaseUrl = http.BaseAddress.AbsoluteUri;
+        var auth = DispatchProxy.Create<IAuthSession, LoopbackDesktopSession>();
+        ((LoopbackDesktopSession)(object)auth).BaseUrl = http.BaseAddress.AbsoluteUri;
+        using (var observer = new HttpClient { BaseAddress = http.BaseAddress })
+        {
+            observer.DefaultRequestHeaders.Add("X-Anonymous", "1");
+            observer.DefaultRequestHeaders.Add("X-Test-Role", "observer");
+            using var allowed = await observer.GetAsync(CertificateApiRoutes.Certificates);
+            TestAssert.Assert(allowed.IsSuccessStatusCode, "Certificate summary must remain readable.");
+            foreach (var path in new[] { CertificateApiRoutes.CancelOperation.Replace("{operationId}", Guid.NewGuid().ToString("N")),
+                CertificateApiRoutes.SelfSigned, CertificateApiRoutes.Preflight, CertificateApiRoutes.UninstallReview(id) })
+            {
+                using var denied = await observer.PostAsync(path, null);
+                TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden, "Certificate observer reached management route " + path);
+            }
+            Console.WriteLine("PASS certificate Kestrel observer read allowed, cancellation, self-signed, preflight and uninstall denied before binding.");
+        }
+        // Hold the actual ledger lock while another controller passes the HTTP policy.
+        var releaseLedger = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var holding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocker = ledger.CancelAsync(Guid.Empty, () =>
+        {
+            holding.TrySetResult();
+            return releaseLedger.Task.WaitAsync(deadline.Token);
+        }, deadline.Token);
+        try
+        {
+            await holding.Task.WaitAsync(deadline.Token);
+            using var controller = new HttpClient { BaseAddress = http.BaseAddress };
+            controller.DefaultRequestHeaders.Add("X-Anonymous", "1");
+            controller.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+            var pending = controller.PostAsync(CertificateApiRoutes.CancelOperation.Replace("{operationId}", Guid.NewGuid().ToString("N")), null, deadline.Token);
+            await admitted.Task.WaitAsync(deadline.Token);
+            Volatile.Write(ref revoked, true);
+            releaseLedger.TrySetResult(true);
+            using var response = await pending;
+            TestAssert.Assert(response.StatusCode == HttpStatusCode.Forbidden, "Revoked cancellation disclosed operation existence.");
+            Console.WriteLine("PASS certificate HTTP controller lost authority after admission, ledger check returned 403 before lookup.");
+        }
+        finally
+        {
+            releaseLedger.TrySetResult(true);
+            await blocker;
+        }
         var client = new RemoteCertificateClient(http, auth, null!);
         var list = await client.ListAsync();
         TestAssert.Assert(list.Any(item => item.Id == id && item.PrimaryDomain == "one.example.test")
@@ -571,19 +621,6 @@ internal static class CertificateBindingChecks
             fixture.Cleaning.TrySetResult();
             await fixture.ReleaseCleanup.Task;
         }
-    }
-
-    public class CertificateReadSession : DispatchProxy
-    {
-        public string BaseUrl { get; set; } = "";
-
-        protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
-        {
-            "get_State" => AuthSessionState.Authenticated,
-            "get_EffectiveBaseUrl" => BaseUrl,
-            "get_Tokens" => new AuthTokens("fixture-certificate-access", "fixture-refresh", DateTimeOffset.MaxValue, DateTimeOffset.MaxValue),
-            _ => throw new NotSupportedException(method?.Name),
-        };
     }
 
     private sealed class UnprivilegedBindingPrivileges : IHostPrivilegeService { public bool IsAdministrator => false; }

@@ -448,13 +448,14 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         finally { _gate.Release(); }
     }
 
-    public async Task<CertificateOperationDto?> CancelAsync(Guid id, CancellationToken cancellationToken)
+    public async Task<CertificateOperationDto?> CancelAsync(Guid id, Func<Task<bool>> canCancel, CancellationToken cancellationToken)
     {
         CancellationTokenSource? source = null;
         CertificateOperationDto? result;
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            if (!await canCancel()) throw new UnauthorizedAccessException();
             RequireReady();
             if (!_operations.TryGetValue(id, out var operation)) return null;
             if (operation.ProblemCode == ChallengeOwnershipProblem || operation.Revocation is not null) return operation.ToDto();

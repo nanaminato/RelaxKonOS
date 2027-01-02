@@ -333,7 +333,7 @@ internal fun ProcessesContent(
                     modifier = Modifier.weight(1f).padding(horizontal = Spacing.sm),
                 )
             } else androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            if (singleDetail) refresh() else TextButton(onClick = { viewModel.toggleProcessMode() }, enabled = !viewModel.processesLoading) {
+            if (singleDetail) refresh() else TextButton(onClick = { viewModel.toggleProcessMode() }, enabled = viewModel.canManageProcesses && !viewModel.processesLoading) {
                 Text(stringResource(if (viewModel.processAdministratorMode) R.string.taskmanager_normal_mode else R.string.taskmanager_administrator_mode))
             }
         }
@@ -515,7 +515,7 @@ private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modif
                 }
             }
             item {
-                Button(onClick = { model.requestKill(process) }, enabled = process.startTime != null && !model.processesLoading && model.processReadIssue == null,
+                Button(onClick = { model.requestKill(process) }, enabled = model.canManageProcesses && process.startTime != null && !model.processesLoading && model.processReadIssue == null,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.manage_processes_kill)) }
                 if (process.startTime == null) Text(stringResource(R.string.manage_processes_instance_unavailable))
             }

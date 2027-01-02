@@ -29,6 +29,7 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.data.PendingCertificateRequest
+import app.relaxkonos.mobile.data.canManageCertificates
 import app.relaxkonos.mobile.ui.common.*
 import app.relaxkonos.mobile.ui.theme.Spacing
 import java.text.DateFormat
@@ -56,7 +57,7 @@ internal fun CertificatesContent(model: CertificatesViewModel, owner: SessionSta
     if (active && state.draft == null) CertificateFeedback(state)
     LaunchedEffect(initialOperationId) { if (initialOperationId != null) section = "operations" }
     val available = owner?.capabilities?.contains(ServerCapabilities.CERTIFICATES) == true
-    val canManage = available && owner?.privilegedOperations == true
+    val canManage = available && owner?.canManageCertificates == true
     var confirm by remember(owner, epoch, section, state.busy, state.detail, state.operation, state.operationVerified) { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
     val cancellation = model.cancellation?.takeIf { it.owner === owner }
     WithdrawCertificateConfirmationOnPause(active) { confirm = null; model.dismissCancellation(); model.dismissOrderEvidence(); model.dismissUninstall() }

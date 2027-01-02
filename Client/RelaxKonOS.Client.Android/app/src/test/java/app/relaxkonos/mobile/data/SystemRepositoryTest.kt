@@ -39,10 +39,26 @@ class SystemRepositoryTest {
     private val gateway = FakeGateway(); private val session = AuthSession(gateway)
     private val repository = SystemRepository(gateway, session)
     private val time = "2026-10-01T00:00:00.1234567Z"
-    private suspend fun login(): SessionState.Active {
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession()) }
+    private suspend fun login(controller: Boolean = true): SessionState.Active {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().copy(controller = controller)) }
         session.login(ServerConnectionIdentityRules.direct("https://host"), "nana", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
+    }
+    @Test fun `observer reads processes but cannot elevate or terminate`() = runTest {
+        val owner = login(controller = false)
+        var reads = 0
+        gateway.onProcesses = { _, _, _, _, _, _, _ -> reads++; ApiResult.Success(ProcessPage(emptyList(), 0, time)) }
+        assertTrue(repository.processes(owner, 1, 50, null, ProcessSort.Cpu, true) is ApiResult.Success)
+        assertEquals(403, (repository.processes(owner, 1, 50, null, ProcessSort.Cpu, true, true) as ApiResult.Problem).status)
+        assertEquals(403, (repository.killProcess(owner, 42, time) as ApiResult.Problem).status)
+        assertEquals(1, reads)
+        assertTrue(gateway.killCalls.isEmpty())
+    }
+    @Test fun `expired termination bearer never triggers a second DELETE`() = runTest {
+        val owner = login()
+        gateway.onKill = { _, _, _, _ -> ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }
+        assertEquals(401, (repository.killProcess(owner, 42, time) as ApiResult.Problem).status)
+        assertEquals(listOf(42 to time), gateway.killCalls)
     }
     @Test fun `failed receipt and unknown transport never replay a process operation`() = runTest {
         val owner = login(); gateway.onKill = { _, _, _, _ -> ApiResult.Success(ProcessKillResult(false, true, "process.permission_denied", null)) }

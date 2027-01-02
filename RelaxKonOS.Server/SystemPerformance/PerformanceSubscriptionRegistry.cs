@@ -11,7 +11,8 @@ namespace RelaxKonOS.Server.SystemPerformance;
 public sealed class PerformanceSubscriptionRegistry
 {
     private readonly object _gate = new();
-    private readonly HashSet<string> _connections = new(StringComparer.Ordinal);
+    private sealed record Subscriber(Func<Task<bool>> Current, Action Close);
+    private readonly Dictionary<string, Subscriber> _connections = new(StringComparer.Ordinal);
     private int _demands;
     private long _revision;
 
@@ -27,13 +28,41 @@ public sealed class PerformanceSubscriptionRegistry
     /// <summary>需求从无到有或从有到无时触发一次；参数为触发之后的状态。</summary>
     public event Action<bool>? CollectionNeededChanged;
 
-    public void Subscribe(string connectionId)
+    // Never hold the sampling lock across a workspace lookup. Recheck membership by reference
+    // after all lookups so a replacement subscription cannot inherit an earlier authorization.
+    internal async Task<IReadOnlyList<string>> RecipientsAsync(CancellationToken ct)
+    {
+        KeyValuePair<string, Subscriber>[] candidates;
+        lock (_gate) candidates = _connections.ToArray();
+        var approved = new List<KeyValuePair<string, Subscriber>>(candidates.Length);
+        foreach (var entry in candidates)
+        {
+            ct.ThrowIfCancellationRequested();
+            bool current;
+            try { current = await entry.Value.Current(); }
+            catch (Exception) when (!ct.IsCancellationRequested) { current = false; }
+            if (current) approved.Add(entry);
+            else
+            {
+                lock (_gate)
+                {
+                    if (!ReferenceEquals(_connections.GetValueOrDefault(entry.Key), entry.Value)) continue;
+                }
+                entry.Value.Close();
+            }
+        }
+        lock (_gate)
+            return approved.Where(pair => ReferenceEquals(_connections.GetValueOrDefault(pair.Key), pair.Value))
+                .Select(pair => pair.Key).ToArray();
+    }
+
+    internal void Subscribe(string connectionId, Func<Task<bool>> current, Action close)
     {
         bool becameNeeded;
         lock (_gate)
         {
             var needed = NeedsCollectionLocked();
-            becameNeeded = _connections.Add(connectionId) && !needed;
+            becameNeeded = _connections.TryAdd(connectionId, new(current, close)) && !needed;
             if (becameNeeded) _revision++;
         }
         if (becameNeeded) CollectionNeededChanged?.Invoke(true);

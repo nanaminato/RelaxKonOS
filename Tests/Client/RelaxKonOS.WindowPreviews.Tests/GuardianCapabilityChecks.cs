@@ -240,6 +240,7 @@ internal static class GuardianCapabilityChecks
                 attempts++;
                 if (attempts == 1) throw new IOException("private transport detail");
                 if (attempts == 2) throw new UnauthorizedAccessException();
+                if (attempts == 4) throw new OperationCanceledException();
                 await gate.Task;
                 yield return [new(DateTimeOffset.UtcNow, "stderr", "Error 4"), new(DateTimeOffset.UtcNow, "stdout", "ignored")];
             }
@@ -260,9 +261,12 @@ internal static class GuardianCapabilityChecks
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             if (!pending.IsCompletedSuccessfully || !model.Lines.Single().Contains("Error 4") || filter.Text != "error")
                 throw new InvalidOperationException("Reconnect did not restore filtered output.");
+            ClickPause();
+            if (attempts != 4 || model.Lines.Count != 0 || model.NoMatches || model.StatusText != Label("guardian.logs.disconnected"))
+                throw new InvalidOperationException("Session cancellation retained the previous log snapshot.");
             model.DisposeAsync().AsTask().GetAwaiter().GetResult();
             model.StartAsync().GetAwaiter().GetResult();
-            if (attempts != 3 || model.CanReconnect) throw new InvalidOperationException("Closed logs reconnected.");
+            if (attempts != 4 || model.CanReconnect) throw new InvalidOperationException("Closed logs reconnected.");
         }
         finally
         {
@@ -470,6 +474,13 @@ internal static class GuardianCapabilityChecks
         var receipt = new TaskCompletionSource<GuardianRestoreReceipt>(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationToken restoreToken = default;
         delayed.Restore = token => { restoreToken = token; return receipt.Task; };
+        delayed.Backup = _ =>
+        {
+            grants.Revision++;
+            return Task.FromResult(new GuardianBackup(DefinitionEnvelopeFixture.Guardian));
+        };
+        await RejectAsync<UnauthorizedAccessException>(() => transfer.BackupAsync("worker"));
+        Console.WriteLine("PASS Guardian rejects a backup completed across an app grant revision.");
         var restore = transfer.RestoreAsync(new(DefinitionEnvelopeFixture.Guardian));
         var account = role.UserId;
         role.NotifyStateChanged();
@@ -489,6 +500,14 @@ internal static class GuardianCapabilityChecks
         };
         var pendingBackup = transfer.BackupAsync("worker");
 
+        await using (var idle = guardian.WatchLogsAsync("worker").GetAsyncEnumerator())
+        {
+            if (!await idle.MoveNextAsync()) throw new InvalidOperationException("Missing initial idle log snapshot.");
+            var pending = idle.MoveNextAsync().AsTask();
+            grants.Revision++;
+            await RejectAsync<UnauthorizedAccessException>(() => pending.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        Console.WriteLine("PASS Guardian withdrew an idle log stream after grant revision changed without a push.");
         await using var logs = guardian.WatchLogsAsync("worker").GetAsyncEnumerator();
         if (!await logs.MoveNextAsync() || logs.Current.Count != 0)
             throw new InvalidOperationException("Guardian did not forward the log snapshot.");

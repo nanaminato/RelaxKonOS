@@ -935,6 +935,11 @@ if (args is ["--task-manager-package-http", var taskManagerDesktop, var taskMana
     finally { taskManagerRoot.Delete(recursive: true); }
     return;
 }
+if (args is ["--performance-handoff-only"])
+{
+    await PerformanceHttpResidencyChecks.VerifyHandoffAsync();
+    return;
+}
 if (args.Contains("--performance-only"))
 {
     await ProcessPrivilegedIconBudgetChecks.RunAsync();

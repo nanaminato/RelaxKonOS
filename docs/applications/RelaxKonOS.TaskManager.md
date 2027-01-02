@@ -34,7 +34,9 @@ HTTP 响应后续：已授权结果的实际 JSON 序列化、图标写入等执
 
 ## 当前 REST 与 Hub
 
-所有端点需要 JWT，路由来自 `SystemMonitorApiRoutes`。
+所有端点需要 JWT，路由来自 `SystemMonitorApiRoutes`。性能模块的 REST 与 Hub 使用 `SystemPerformanceRead` 校验实时工作区访问。管理员查询、管理员图标及所有终止操作另查 `SystemProcessesManage`，必须持有控制权。提权验证独立生效。普通进程与性能读取允许观察者访问。网络地址路由由 Core 独立提供。
+
+REST 在派发和响应租约获取后复查授权。终止已执行后失权会阻止返回回执，客户端不得据此推断进程仍在运行。性能推送在每份样本发送前按订阅连接复查原身份，查询出错或失权时关闭对应连接。同一连接重新订阅不能取得旧订阅尚在审核的样本。见[任务管理器实测](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#performance-access-1140)。
 
 | 方法 | 路由 | 输入/输出 |
 | --- | --- | --- |
@@ -76,7 +78,7 @@ Content-Type: application/json
 {"expectedStartTime":"2026-10-01T00:00:00.1234567Z","elevated":false}
 ```
 
-客户端保留查询提供的完整时间精度。不存在旧 force 参数、正常/强制两种模式或 PID-only 终止。缺失/默认启动时间被拒绝；同 PID 的另一实例返回 `process.instance_changed`。
+客户端保留查询提供的完整时间精度。请求正文必须同时提供 `expectedStartTime` 和 `elevated`，不接受附加字段或查询参数。不存在旧 force 参数、正常/强制两种模式或 PID-only 终止。缺失/默认启动时间被拒绝；同 PID 的另一实例返回 `process.instance_changed`。
 
 Server 通过 `ProcessInstanceTermination` 校验并终止单个实例。Windows 创建时间读取、终止与退出等待使用同一内核进程句柄；管理员模式将这个固定操作交给权限助手执行。Linux x64/arm64 必须先取得 pidfd，再核对启动时间，通过该描述符发送 SIGKILL 并观察退出；不支持 pidfd 的宿主返回 `process.platform_unsupported`，不回退到 PID kill。只终止目标实例，不递归终止子进程。
 
@@ -87,6 +89,8 @@ Server 通过 `ProcessInstanceTermination` 校验并终止单个实例。Windows
 原生语义依据：[Windows GetProcessTimes](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesstimes)、[Linux pidfd_open](https://www.man7.org/linux/man-pages/man2/pidfd_open.2.html)、[pidfd_send_signal](https://www.man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)。
 
 ## 客户端与维护约束
+
+桌面窗口固定登录和服务地址。性能读取、进程操作和管理员确认在授权修订变化后失效。进程终止在确认返回后再次检查控制权和实例。HTTP 401 不触发自动重发。桌面不在共享 HTTP 客户端缓存图标，每次索取均经过服务端当前授权和实例检查。移动端见[任务管理与监控](../../Client/RelaxKonOS.Client.Android/docs/features/TaskManager.md)。
 
 桌面按 Ctrl+F 或 ⌘F 切换到进程页并选中现有筛选词。筛选词非空时，在进程列表中输入或粘贴会追加到末尾，按退格键可继续编辑。多个关键词用空格分隔，可分别匹配名称、PID 和用户。所有词都须命中同一进程，筛选栏显示匹配数与进程总数。匹配数包含折叠的匹配项，不包括仅用于展示层级的父行。在筛选框按 ↓ 定位到首个可见匹配项。筛选栏和进程列表支持 F3 和 Shift+F3，按当前排序循环查找，跳过仅用于展示层级的父行及折叠的子进程。多个匹配项可见时，筛选框旁显示上一个和下一个按钮。按钮因结果减少而隐藏时，焦点回到筛选框。无匹配时继续编辑。按 Esc 清空筛选。
 

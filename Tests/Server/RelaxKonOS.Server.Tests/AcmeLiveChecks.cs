@@ -127,7 +127,7 @@ internal static class AcmeLiveChecks
             try
             {
                 await entered.Task.WaitAsync(Budget);
-                await store.CancelAsync(operationId, default);
+                await store.CancelAsync(operationId, () => Task.FromResult(true), default);
                 await closing.Task.WaitAsync(Budget);
                 TestAssert.Assert(leases.Active == 1 && (await store.GetAsync(operationId, default))?.State == CertificateOperationState.Running,
                     "Actual CA response cleanup must retain the original operation and lease.");

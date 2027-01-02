@@ -79,15 +79,15 @@ internal static class PerformanceHubBudgetChecks
         // Retained unknown cleanup is intentionally not recovered. Counting leases avoid a real shutdown drain timeout.
         var leases = new TestSystemPerformanceWorkLeases(); var registry = new PerformanceSubscriptionRegistry();
         var owner = new PerformanceHubConnections(leases, registry); var groups = new Groups();
-        await Task.WhenAll(Enumerable.Range(0, capacity).Select(i => owner.ConnectAsync("fault-" + i, groups, () => { }, default)));
+        await Task.WhenAll(Enumerable.Range(0, capacity).Select(i => owner.ConnectAsync("fault-" + i, groups, () => { }, () => Task.FromResult(true), default)));
         await owner.SubscribeAsync("fault-0"); groups.FailedId = "fault-0";
         await RejectAsync<IOException>(() => owner.DisconnectAsync("fault-0"));
         var before = leases.Acquired;
-        await RejectAsync<HubException>(() => owner.ConnectAsync("fault-overflow", groups, () => { }, default));
+        await RejectAsync<HubException>(() => owner.ConnectAsync("fault-overflow", groups, () => { }, () => Task.FromResult(true), default));
         Check(leases.Active == capacity && leases.Acquired == before && groups.Removes == 1 && !registry.NeedsCollection,
             "Unknown cleanup retains its capacity slot and lease rather than admitting an extra connection or replaying Remove");
         await owner.DisconnectAsync("fault-1");
-        await owner.ConnectAsync("fault-replacement", groups, () => { }, default);
+        await owner.ConnectAsync("fault-replacement", groups, () => { }, () => Task.FromResult(true), default);
         Check(leases.Active == capacity, "Healthy cleanup still returns its own slot while a different fault remains owned");
         await RejectAsync<IOException>(() => owner.StopAsync(default));
         Check(leases.Active == 1 && groups.Removes == 1,
@@ -152,7 +152,7 @@ internal static class PerformanceHubBudgetChecks
             builder.Services.AddSingleton<ISystemPerformanceWorkLeaseSource>(services => new Source(new SystemPerformanceWorkLeaseSource(services.GetRequiredService<ModuleResidencyCoordinator>())));
             _app = builder.Build();
         }
-        internal Task Connect(string id, CancellationToken ct = default) => Owner.ConnectAsync(id, Groups, () => { }, ct);
+        internal Task Connect(string id, CancellationToken ct = default) => Owner.ConnectAsync(id, Groups, () => { }, () => Task.FromResult(true), ct);
         public async ValueTask DisposeAsync()
         {
             var stop = Owner.StopAsync(default); Source.Complete();

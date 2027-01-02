@@ -31,11 +31,21 @@ class CertificateRepositoryTest {
     private val repository = CertificateRepository(gateway, session, index, journal, ElevationRepository(gateway, session, app.relaxkonos.mobile.security.CredentialVault(app.relaxkonos.mobile.security.InMemoryVaultStorage(), app.relaxkonos.mobile.security.FakeVaultCrypto()), app.relaxkonos.mobile.data.UsageMemoryStore(app.relaxkonos.mobile.data.InMemoryUsageMemoryStorage())))
     private val operation = CertificateWire.operation(CERTIFICATE_OPERATION_JSON)
     private val request = SelfSignedCertificateRequest(listOf("private.example.test"), CertificateKey.EcdsaP256, 365).body()
-    private suspend fun signIn(): SessionState.Active {
-        val login = loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.CERTIFICATES), privilegedOperations = true)) }
+    private suspend fun signIn(controller: Boolean = true): SessionState.Active {
+        val login = loginSession().let { it.copy(controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.CERTIFICATES), privilegedOperations = true)) }
         gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
+    }
+    @Test fun `observer on privileged host cannot preflight submit or cancel`() = runTest {
+        val owner = signIn(controller = false)
+        gateway.onCertificatePreflight = { _, _ -> error("observer preflight dispatched") }
+        gateway.onCertificateMutation = { _, _, _, _ -> error("observer write dispatched") }
+        gateway.onCertificateCancel = { error("observer cancellation dispatched") }
+        assertTrue(runCatching { repository.preflight(owner, listOf("one.example.test"), CertificateChallenge.DirectHttp01) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { repository.submit(owner, ElevationAnswerProvider.Declines, CertificateAction.SelfSigned, null, request) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(repository.cancel(owner, operation) is ApiResult.Transport)
+        assertTrue(journal.pending(owner).isEmpty())
     }
     @Test fun `self signed elevation retries the original request once`() = runTest {
         val owner = signIn(); val keys = mutableListOf<String>()

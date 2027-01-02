@@ -315,7 +315,7 @@ class OperationCenter(
     private fun fromCertificate(owner: SessionState.Active, operation: app.relaxkonos.mobile.core.net.CertificateOperation): ObservedOperation =
         verified(owner, OperationDomain.Certificate, requireNotNull(operation.certificateId), operation.operationId,
             requireNotNull(operation.certificateId), operation.state.wire, operation.stage, null,
-            operation.problemCode.takeIf(String::isNotBlank), operation.state.active).copy(certificate = operation)
+            operation.problemCode.takeIf(String::isNotBlank), owner.canManageCertificates && operation.state.active).copy(certificate = operation)
 
     private fun fromDeployment(owner: SessionState.Active, operation: DeploymentOperation, target: String): ObservedOperation =
         verified(owner, OperationDomain.Deployment, operation.applicationId, operation.operationId,

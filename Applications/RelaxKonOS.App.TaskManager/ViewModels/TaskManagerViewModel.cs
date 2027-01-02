@@ -118,10 +118,12 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         ? "task_manager.process.normal_mode" : "task_manager.process.administrator_mode");
     partial void OnIsAdministratorModeChanged(bool value) => OnPropertyChanged(nameof(ProcessModeLabel));
 
-    [RelayCommand(CanExecute = nameof(CanRefresh))]
+    private bool CanToggleMode => CanRefresh && (IsAdministratorMode || _connection.IsController);
+
+    [RelayCommand(CanExecute = nameof(CanToggleMode))]
     private async Task ToggleProcessModeAsync()
     {
-        if (!CanRefresh || KillProcessCommand.IsRunning) return;
+        if (!CanToggleMode || KillProcessCommand.IsRunning) return;
         var nextMode = !IsAdministratorMode;
         _switchingProcessMode = true;
         IsLoading = true;
@@ -129,7 +131,11 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         {
             if (!await EnsureProcessPermissionAsync(request: true)) return;
             if (nextMode)
+            {
+                if (!_connection.IsController) return;
                 await _processes.AuthorizeAdministratorAsync(_lifetime.Token);
+                if (!_connection.IsController) return;
+            }
             if (_disposed != 0 || !_connection.IsCurrent) return;
             IsAdministratorMode = nextMode;
             ClearProcesses();
@@ -268,7 +274,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         "process.termination_unverified" => "task_manager.termination.unverified",
         _ => "task_manager.termination.failed",
     });
-    private bool CanKill => CanRefresh && !_processListExpired
+    private bool CanKill => CanRefresh && _connection.IsController && !_processListExpired
         && SelectedProcess?.Process is { Id: > 0, StartTime: { } start } && start != default;
     partial void OnIsLoadingChanged(bool value) => NotifyActions();
     private void NotifyActions()
@@ -434,6 +440,11 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
     private async Task RefreshProcessesAsync(bool requestPermission = false)
     {
         if (_switchingProcessMode || _lifetime.IsCancellationRequested) return;
+        if (IsAdministratorMode && !_connection.IsController)
+        {
+            IsAdministratorMode = false;
+            ClearProcesses();
+        }
         if (Interlocked.CompareExchange(ref _refreshingProcesses, 1, 0) != 0) return;
         IsLoading = true;
         var generation = _processModeGeneration;

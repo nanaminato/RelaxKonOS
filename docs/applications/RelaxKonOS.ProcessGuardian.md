@@ -1,5 +1,7 @@
 # RelaxKonOS ProcessGuardian 设计
 
+桌面端提交与返回时复核应用权限版本。日志订阅在交付每一批内容前检查读取权限，空闲时每 500 毫秒检查一次。授权失效会取消底层订阅并清空暂停时的日志及筛选缓存。会话取消同样清空窗口，普通临时网络故障仍保留原内容供重连。[桌面撤权复验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#proxy-workspace-1133)
+
 [交接与独立监测核验](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#watch-handoff-1096) 事件队列、工作负载控制器、脚本队列的交接描述使用 Agent 当前令牌 SID 或 Linux 有效 UID，不依赖账号显示名称。任务自身的运行账号与授权仍由各自的执行器核对。
 
 Windows 系统版的标准 `RelaxKonOSGuardian` 在恢复工作负载和脚本后另开只出不进的 `relaxkonos-guardian-heartbeat` 管道。拒绝网络访问，SYSTEM 具有完全控制权，`RelaxKonOSTunnelWatch` 服务 SID 只有读取权。每个连接在工作负载控制锁内取一次 status，健康发送 1，异常发送 0。观察端在读取前后核对 SCM 中正在运行的独立服务进程号。超时、服务退出、身份不符或无有效响应均视为探测失败。停用 Core 时沿用[事件告警中心的连续采样与恢复规则](RelaxKonOS.EventAlertCenter.md)。保留 Agent 卸载平台后观察服务随平台移除，不需要撤销或重发管理密钥。

@@ -1,0 +1,331 @@
+certificate-control-1136
+Windows desktop, Kestrel and Linux offline runner. Selected output and local SHA256. No installed Server changed.
+Build Tests/Server/RelaxKonOS.Server.Tests Debug, Tests/Client/RelaxKonOS.WindowPreviews.Tests Release --no-restore -p:RunAnalyzers=false -v quiet. Rebuilt after fixing test call missing token.
+Run desktop with --<case>-only. Cases certificates, registry-capability, tailscale-scope, tunnels-scope, host-network, proxy, squid, git-capability.
+dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.Certificates --configuration Release --output artifacts/1136/relaxkonos.certificates.roapp. SHA256 sidecar then --official-roapp-only <absolute package>.
+Run dotnet RelaxKonOS.Server.Tests.dll --<case>-only on Windows and Linux. Cases certificate-binding, certificate-replay, certificate-renewal-records, module-background-ownership, acme-code.
+Linux docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <bin/Debug/net10.0>:/test:ro --entrypoint dotnet rk-stateless-local:1012-agent /test/RelaxKonOS.Server.Tests.dll --<case>-only.
+WSL preview disk missing. Tests/Server/run-acme-isolated-linux.ps1 checks both pinned local binaries and actual loopback-only namespace. Temporary CA and DNS. Count 7 orders and 4 finalize requests. Omit CA logs.
+Android Gradle offline :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin then with -PrelaxkonIsolatedReview=true :app:assembleDebug :app:assembleDebugAndroidTest. adb install -t -r both APKs. Read-only Medium_Tablet emulator, controlled gateway.
+tools/Run-Instrumentation.ps1 -Device emulator-5564 -IsolatedReview -Classes app.relaxkonos.mobile.ui.manage.certificates.CertificateCancellationFlowTest -ExpectedTests 27
+
+SHA256
+59539a4e6bf2cb3a3ac9e5d1d587f9e756a9067739557aeaeae85a2eca4149d8  RelaxKonOS.Server/Endpoints/CertificateEndpoints.cs
+c0ef8cf07c56ad3543023b1a02baccbeb85186c07d492d2bddba5e12de89cd7b  RelaxKonOS.Server/Startup/AuthenticationServiceRegistration.cs
+a608cb0bf83267014455766536087864dea12dfd9a50a387702e1702f4757033  RelaxKonOS.Server/Certificate/CertificateOperationStore.cs
+82b2fb022acd24fdca721cd4effe3bb3d0278fec651bd483ef67380802d0240f  Tests/Server/RelaxKonOS.Server.Tests/CertificateBindingChecks.cs
+dc8484b376baf4ad3270551b95349640f8cc122ba8eab394a63aed7b14e9dc1c  Tests/Server/RelaxKonOS.Server.Tests/CertificateOperationReplayChecks.cs
+ef881b279f919f0da70cd89f2a11c7f862a90f8905549d0af86827546f69bff2  Client/RelaxKonOS.Client/Services/AppPermissions/ServerCertificatesCapability.cs
+b8ab641954754abbd47e8e6ab0da1b2985adeed063003d863ed8e566f010c146  Tests/Client/RelaxKonOS.WindowPreviews.Tests/CertificateCapabilityChecks.cs
+11f91c6848147d07a6fa28e89e0b08e7bb39f5b03e02e433c33a35e2710b6abb  Client/RelaxKonOS.Client/Apps/Certificates/RemoteCertificateClient.cs
+3d8bbe8f7cdc9d23392644a9aa5b6b8fd906aaebf306e8e148512bd41390a688  Client/RelaxKonOS.Client/Services/Privileged/HostElevationBroker.cs
+f25a822cd79f820bcd91d9fa26892205338ece3a027a575b0a2f08a88a45b957  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+170d760c856ea4af80002ceeec05a1c2cab0de4a2acf19888a5cf7c5e2678824  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+5a03511d410da8c34e55ab320473ad841333f0ecb6791c2d7ae827f83c05ff74  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/CertificateRepository.kt
+d1f46dd0802c32c4f1ad7045c46861f53083c5c3ac1f76d436b82edb08e50ffb  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/certificates/CertificatesViewModel.kt
+a0541358b9d7d35ee667825e761de710d89d5791cd15994e858506e1fb9f9f2e  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/ui/manage/certificates/CertificatesScreen.kt
+c5b102d31656eac559e0cd218133f38b9be50ad61956b6f6a3d039ca7bb0c209  Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/data/OperationCenter.kt
+4cddcd500b8d8bef30ad910b1d2f199b59b5969eb1f498b549d38ab5ae3afd70  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/CertificateRepositoryTest.kt
+524791f65f4d413b940c5049cb788b9a229b99da2e7b694c153de41b61bab3ba  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/ui/manage/certificates/CertificatesViewModelTest.kt
+5e9eff55e3f524080771e8df6d7e621e3ebb33ee0eb707830b2f60ffa07c8cc2  Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/data/OperationCenterTest.kt
+d01153b3223184996d3d9fe9566aa8981cddb6f2d620f38575e320d945065735  Client/RelaxKonOS.Client.Android/app/src/androidTest/java/app/relaxkonos/mobile/ui/manage/certificates/CertificateCancellationFlowTest.kt
+711c236cd8a5669dd7f99a8df71db7faac9d22b774e0cba50d5d71dad848b772  Tests/Server/run-acme-isolated-linux.ps1
+2dd71ac1e31f934a5c9ca7c5863b267a7097d3bce31e1be13e627b18af652581  Tests/Server/RelaxKonOS.Server.Tests/run-acme-live.sh
+e22361c24cff365f05585e650a413650a4892cb0fe0494164d187ab4d3098932  Tests/Server/RelaxKonOS.Server.Tests/acme-response-loss-relay.py
+44adb112a5bfeb201a3c7b0cef71f87dc0d68638868475bf05842cd41d4606ae  Tests/Server/RelaxKonOS.Server.Tests/AcmeLiveChecks.cs
+80ec2e1a437a9bd04371e69fffc774452daad2c315304b01bb41691a24128c85  Tests/Server/RelaxKonOS.Server.Tests/AcmeExecutionChecks.cs
+39f5051346c1e2438fed7d345a3b980c9a680a59b38c0e4f0673526c56ae07eb  Tests/Server/RelaxKonOS.Server.Tests/ModuleBackgroundOwnershipChecks.cs
+7b2ca1b3400a9fb04d94f2ba2c1982b424652de284eb9931f42ea8bcf55868fc  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+df924cc1a1a7f50c7e43994084a270d76a81b40a684df3f3f61d6b8d9f178f5b  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+d771094ddc81df849050c22fc946d9dd820be7838f593fdcfdab98759fbe08a0  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+9950a6c6f9650af1637d9f319fc869722c1d89cbbadc42b1fc4ca605c165d48f  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+0d3d2369f08c82190a7db67b4514b1d6ba1b4cc92560018965c408cdeafcefbf  artifacts/1136/relaxkonos.certificates.roapp
+53ff399101dcaef292eee6ec9bb78d0b22a9cc491072d6a453a49308ccefb8b0  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/debug/app-debug.apk
+9db813357b81b34a1f9d1ec0e1da30302ad11ce6cb5c9e6e6f36fd537eed74d0  Client/RelaxKonOS.Client.Android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+15849ec95ff6dfff7f0dc95289f2c3a112516c74d35f06a2c7c5aa910d0ea800  artifacts/1136-android.log
+91c80cde09afbdd66beb2d7ed3a80c83f183bb10176f527dd533237941d1cd36  artifacts/1136-desktop-certificates.log
+af5f2f3a59eb68355f41e75c22893343196d7905875ae5292aede40895a2d15b  artifacts/1136-desktop-git-capability.log
+88f92b539636a785e90303ccfc6c0a239b238e0deceb46c362c184c506fc89ab  artifacts/1136-desktop-host-network.log
+1034966fe27afd5e2260532f829f9c63f38956d222c3fc458302ad9dcf1bc15d  artifacts/1136-desktop-proxy.log
+e97090634d9b96ba926a9e1294ad63f40f55a247f71444edbcda48b0772c8438  artifacts/1136-desktop-registry-capability.log
+aeb68715d60bf9bad9128cadabc41cd9fd93f94149a0798f62d360b5581806cf  artifacts/1136-desktop-squid.log
+88ddc2d75f6eb700103b99a59978799a93d33ec0daae4dd7d5eebf373c6ef373  artifacts/1136-desktop-tailscale-scope.log
+5ba6b2bb5c563091c21995ac7a1cdb178cc0f28f1258a79f4c5ab6c6fc7d0053  artifacts/1136-desktop-tunnels-scope.log
+d06fe7b4e143088ea7f410ec69daab05eb1d2c9ef95d5538951f6fc407ad4cf5  artifacts/1136-final-instrument.log
+bbd4801d6272d95ec7bc78c72fca9d7de41ab1c97dce63dd6226b2b25ce50ed3  artifacts/1136-isolated-apk.log
+cd91c5d50439fef7e19733b8815cb7ac4addb68582fc954bbf9b5d8b20439b0a  artifacts/1136-linux-acme-code.log
+a5c1c6d9dc613f518b36b1677ca5915a164fb27ab4fbe56e3973e84a785ccc2f  artifacts/1136-linux-certificate-binding.log
+43464498a60cb344187556963885c4f66c821c7ab3278f52189c065f0a39a422  artifacts/1136-linux-certificate-renewal-records.log
+a666ed56cce0e28149e288ab21a32cd9ff2de95317e5bb747b56ca9a5262c17a  artifacts/1136-linux-certificate-replay.log
+598d23fee400ff760f031e1d282abde435f35af8f1e79cf9880b00c289eca55f  artifacts/1136-linux-module-background-ownership.log
+4f5b0c3d8a7269f416f1147ffaeb825d265baf3b8cfe52434947e185f6b9f73d  artifacts/1136-linux-pebble.log
+ffc816ad790cab90c2b35347d4400523dbbbafa0f858539762e5db3e549d9143  artifacts/1136-live-Certificates.log
+2ebeb169850d3849c1d9869827f89b3454acc0b8797c6187600ef67d12a94ff6  artifacts/1136-pack-Certificates.log
+2a65fe2196da2f756ae24f361ebbdf184ccd9f62a2b001b5f84a1b30d287761a  artifacts/1136-release-build.log
+f8b52fe36f838789c25a0b43ccba9c9612e7e305f305cef86ee79a9e56047ada  artifacts/1136-server-build.log
+185b01a8b2d3b39cdccddbdd2755751a6e3413b9a1d207bc6af2f885ceebe967  artifacts/1136-unit.log
+4a47f136c1c661ac879ef023b489de3592ff058406325941a7dc044310591b8d  artifacts/1136-win-acme-code.log
+32009de68d969fa4fd474dedfb52746abbcaa3c041d7c3735bd8c09a844a7a4c  artifacts/1136-win-certificate-binding.log
+43464498a60cb344187556963885c4f66c821c7ab3278f52189c065f0a39a422  artifacts/1136-win-certificate-renewal-records.log
+a666ed56cce0e28149e288ab21a32cd9ff2de95317e5bb747b56ca9a5262c17a  artifacts/1136-win-certificate-replay.log
+598d23fee400ff760f031e1d282abde435f35af8f1e79cf9880b00c289eca55f  artifacts/1136-win-module-background-ownership.log
+
+1136-android.log 2027-01-02T09:57:37.439953+08:00
+BUILD SUCCESSFUL in 42s
+
+1136-desktop-certificates.log 2027-01-02T10:00:00.542278+08:00
+PASS desktop certificate ordered picker, cancel before elevation, lost last reply and independent revocation
+Certificate Manager resources resolved in all three languages.
+Certificate SDK read/manage grants and connection binding passed.
+PASS: Certificate access distinguishes sign-in, unsupported servers, stale connections and read-only resume.
+PASS certificate manager permissions, plan-specific elevation, revocation and receipt routes.
+PASS certificate renewal grant revoked while acquiring the elevation bearer, no grant or retry sent.
+PASS certificate observer denial, bearer-time revocation, foreign operation and plan receipts and single cancellation.
+Certificate SDK used the authenticated HTTP collection route and preserved structured errors.
+Settings HTTPS replacement uses the selected certificate and requires management permission.
+PASS desktop HTTPS deployment receipt and refresh guard for admission
+PASS desktop HTTPS deployment receipt and refresh guard for operation
+PASS desktop HTTPS deployment receipt and refresh guard for target
+PASS desktop HTTPS deployment receipt and refresh guard for action
+PASS desktop HTTPS deployment receipt and refresh guard for missing
+PASS desktop HTTPS deployment receipt and refresh guard for offline
+PASS desktop HTTPS deployment receipt and refresh guard for expired
+PASS desktop HTTPS deployment receipt and refresh guard for revoked
+PASS desktop HTTPS deployment receipt and refresh guard for success
+PASS desktop certificate manager and history closed together after account
+PASS desktop certificate manager and history closed together after connection
+PASS desktop certificate manager and history closed together after owner
+PASS desktop certificate receipt identity, transport loss, session switch and closed workspace
+Certificate editor checks passed.
+
+1136-desktop-git-capability.log 2027-01-02T10:00:20.164364+08:00
+PASS Git credential request suppressed diagnostic body and was sent once on 401.
+Git external activation opened the workspace, probed Git and loaded repositories through the SDK.
+
+1136-desktop-host-network.log 2027-01-02T10:00:06.579515+08:00
+PASS: Remote adapters, invalid input, authorization cancellation, confirmation, uncertain-write no replay and three-language network previews.
+
+1136-desktop-proxy.log 2027-01-02T10:00:16.370150+08:00
+PASS: credential owner isolation, expiry and grant validation.
+PASS: editor cancellation, discard, reverted edits, stale records and late confirmation.
+
+1136-desktop-registry-capability.log 2027-01-02T10:00:01.249158+08:00
+Registry read/write grants, owner scoping and connection isolation passed.
+PASS: Registry capability checks.
+
+1136-desktop-squid.log 2027-01-02T10:00:18.739374+08:00
+PASS Squid grant changed during token acquisition blocked dispatch and allowed a fresh request.
+Squid SDK grants, operation scope, and session lifetime checks passed.
+
+1136-desktop-tailscale-scope.log 2027-01-02T10:00:02.019161+08:00
+PASS Tailscale desktop observation privacy, matched revisions, action binding and late role loss.
+Tailscale scoped reads, peer authorization, challenge access, and grant-time host switching passed.
+
+1136-desktop-tunnels-scope.log 2027-01-02T10:00:04.909479+08:00
+PASS Tunnel uninstall transport protects all three POSTs and keeps revoke code in body only
+Tunnel SDK read, edit and lifecycle checks passed.
+
+1136-final-instrument.log 2027-01-02T09:59:43.819495+08:00
+INSTRUMENTATION_STATUS: test=pausedDeleteConfirmationIsWithdrawnAndFreshActionStillAvailable
+INSTRUMENTATION_STATUS: test=hiddenPageStopsObservationAndVisiblePageResumesOriginalOperation
+INSTRUMENTATION_STATUS: test=failedIndexedRestoreKeepsOriginalIdAndReadOnlyRetry
+INSTRUMENTATION_STATUS: test=issueFormShowsOnlyRelevantRequirementsAndResetsReachability
+INSTRUMENTATION_STATUS: test=failedRefreshWithdrawsOldDeleteActionAndActualRefreshRestoresIt
+INSTRUMENTATION_STATUS: test=cancelledSubmissionShowsUnknownAndPreservesLockedOriginalDraft
+INSTRUMENTATION_STATUS: test=refreshFailureKeepsOneCardAndRetriesOnlyTheDisplayedCertificateTask
+INSTRUMENTATION_STATUS: test=acceptedSubmissionClosesEditorAndRetainsReceiptWhenListRefreshThrows
+INSTRUMENTATION_STATUS: test=privilegedObserverReadsRunningOrderWithoutCancelOrCreate
+INSTRUMENTATION_STATUS: test=cancelConfirmationKeepsOriginalTargetWhenCurrentTaskChanges
+INSTRUMENTATION_STATUS: test=copyFullCertificateValuesWithoutLabelsAndIgnoreClosedDetail
+INSTRUMENTATION_STATUS: test=hiddenEditorWithdrawsConfirmationAndPreservesDraftWithoutMutation
+INSTRUMENTATION_STATUS: test=pausedSubmissionConfirmationPreservesDraftAndRequiresFreshConfirmation
+INSTRUMENTATION_STATUS: test=cancellationRequestRemainsActiveUntilTheServerConfirmsActualCompletion
+INSTRUMENTATION_STATUS: test=recoveryEditorCanCloseReopenAndQueryEnteredOperationWithKeyboard
+INSTRUMENTATION_STATUS: test=serverHttpsEmptyStateExplainsCertificateCreationAndWithdrawsHintOnReadFailure
+INSTRUMENTATION_STATUS: test=emptyCertificateListDoesNotAskForUnavailableSelectionAndRefreshDistinguishesFailure
+INSTRUMENTATION_STATUS: test=missingDeletionReviewWithholdsBothRemovalActions
+INSTRUMENTATION_STATUS: test=searchShowsMatchingAliasAndKeepsQueryAfterDetail
+INSTRUMENTATION_STATUS: test=cancellationPausesPollingAndBackgroundRevokesOriginalCallback
+INSTRUMENTATION_STATUS: test=newLoginDismissesOldConfirmationAndOnlyNewConfirmationCanSubmit
+INSTRUMENTATION_STATUS: test=pausedDiscardConfirmationPreservesDraftAndRequiresFreshConfirmation
+INSTRUMENTATION_STATUS: test=changedDraftWithdrawsSubmissionConfirmation
+INSTRUMENTATION_STATUS: test=selfSignedDetailOmitsAcmeChallengeAndRenewalWindows
+INSTRUMENTATION_STATUS: test=acmeDetailRetainsChallengeAndRenewalWindows
+INSTRUMENTATION_STATUS: test=identicalRunningResponsesReachTerminal
+INSTRUMENTATION_STATUS: test=repeatedImmediateListFailureReopensFeedback
+Time: 85.647
+OK (27 tests)
+INSTRUMENTATION_CODE: -1
+
+1136-isolated-apk.log 2027-01-02T09:58:07.975712+08:00
+BUILD SUCCESSFUL in 18s
+
+1136-linux-acme-code.log 2027-01-02T10:03:02.820210+08:00
+PASS missing ACME account denied before CA contact, no replacement key.
+PASS ACME COLLECTIBLE: five generations collected with retained observations and failures
+
+1136-linux-certificate-binding.log 2027-01-02T10:02:52.375798+08:00
+PASS files replacement during ARI lookup, stale admission, concurrent advice and configured fallback.
+PASS sqlite replacement during ARI lookup, stale admission, concurrent advice and configured fallback.
+PASS detached TLS binding preserved shared material, non-ACME and stale renewal denied.
+PASS certificate missing and malformed key, mismatched index, manual and automatic renewal denied.
+PASS certificate detail and inventory follow configured renewal bounds and omit unmanaged windows.
+PASS certificate Kestrel observer read allowed, cancellation, self-signed, preflight and uninstall denied before binding.
+PASS certificate HTTP controller lost authority after admission, ledger check returned 403 before lookup.
+PASS CERTIFICATE HTTP RECEIPT DRAIN: operation=791690db-87e6-4683-b28c-5dc3de5ae2ea
+PASS CERTIFICATE ORDER OBSERVATION DRAIN: original 0d1139ad-8b47-4bc2-9dea-e7879651fa35, one lease through task, response and cleanup
+PASS independent SQLite reader observed original version before and after failed publication
+PASS SQLite certificate duplicate refused before disk, unregistered indexes ignored after reopen and empty ledger, failed write rolled back
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS blank storage provider uses SQLite for certificate registration, deployments and Nginx bindings
+PASS certificate unknown entries, hard link, Nginx key and chain drift retained Kestrel and material
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
+Certificate binding, live facts, and deployment replay checks passed.
+
+1136-linux-certificate-renewal-records.log 2027-01-02T10:02:57.119288+08:00
+PASS blank storage provider retains SQLite renewal and journal replay
+certificate.renewal_handoff_offline
+certificate.renewal_handoff_core
+PASS certificate scan bidirectional handoff, missing evidence, queued work and stale owner rejection
+PASS certificate cancellation denied under ledger lock, original running order unchanged.
+Certificate renewal record checks passed.
+
+1136-linux-certificate-replay.log 2027-01-02T10:02:54.764145+08:00
+PASS blank storage provider retains SQLite renewal and journal replay
+certificate.renewal_handoff_offline
+certificate.renewal_handoff_core
+PASS certificate scan bidirectional handoff, missing evidence, queued work and stale owner rejection
+PASS certificate cancellation denied under ledger lock, original running order unchanged.
+Certificate creation replay checks passed.
+
+1136-linux-module-background-ownership.log 2027-01-02T10:03:00.063416+08:00
+PASS MB05 OWNER 1: Certificate construction and disabled inspection do not perform startup recovery or rewrite the pending ledger
+PASS MB05 OWNER 2: Explicit certificate startup recovery runs under one real admission and preserves the original interrupted outcome
+PASS MB05 OWNER 3: Automatic renewal with a new daily key returns the original interrupted receipt without new work
+PASS MB05 OWNER 4: An explicitly authorized renewal can establish a new known outcome
+PASS MB05 OWNER 5: Automatic renewal can resume after a subsequent successful renewal
+PASS MB05 OWNER 6: Unknown certificate startup recovery is quarantined without replacing or clearing its unreadable ledger
+PASS MB05 OWNER 7: Certificate Hosted startup returns with a quarantined module instead of failing the unrelated host lifecycle
+PASS MB05 OWNER 8: Website startup isolates an unavailable certificate dependency and refuses publication before invoking its application port
+PASS MB05 OWNER 9: Pre-cancelled certificate admission creates neither a queued record nor a work owner
+PASS MB05 OWNER 10: Certificate action owns a real resident work lease after returning its queued receipt
+PASS MB05 OWNER 11: Disconnecting the admission caller cannot cancel an already accepted certificate action
+PASS MB05 OWNER 12: Certificate creation replay returns the original operation without executing or retaining a second action
+PASS MB05 OWNER 13: Certificate cancellation requests cancellation without declaring an unfinished action terminal
+PASS MB05 OWNER 14: Certificate Stop timeout retains real action responsibility
+PASS MB05 OWNER 15: Only actual action completion persists terminal cancellation and returns its lease
+PASS MB05 OWNER 16: Certificate disable inspection reads final persisted state without rewriting recovery records
+PASS MB05 OWNER 17: Coordinator stop cannot detach an ACME call that does not support cancellation
+PASS MB05 OWNER 18: ACME task lifetime propagates cancellation after its actual Task completes
+PASS MB05 OWNER 19: One hundred synchronously completed tasks leave no registered work or retained lease
+Module background ownership checks passed: 59
+
+1136-linux-pebble.log 2027-01-02T10:03:15.605344+08:00
+pebble: OK
+pebble-challtestsrv: OK
+PASS ACME NATIVE ISSUANCE COLLECTION: original 474b762e-479f-4ce0-a2d5-72f7853ea3ed
+PASS ACME LIVE ISSUANCE: operation=474b762e-479f-4ce0-a2d5-72f7853ea3ed; signed certificate persisted and chain verified
+PASS ACME LIVE CANCEL: operation=41d1d9c9-5d4a-4a63-a78d-7254de5833ec; CA response drained and original receipt recovered
+PASS ACME LIVE CRASH: operation=273c6629-1f1a-4176-97ea-d3caf756c725; listener released, original interrupted receipt recovered
+PASS ACME LIVE RESPONSE LOSS: operation=0ce9c621-0a04-40cb-bb0f-0a185d9f1a86; listener released, original interrupted receipt recovered
+PASS ACME SCHEDULE RECOVERY: run=68ebf215-8cf6-43bc-8f87-3eb10af22a7b; original operation=b5753863-2cc8-49af-a813-ccdcbd6a71c7; next scan persisted
+PASS ACME LIVE RENEWAL ACROSS DAILY KEYS: operation=b5753863-2cc8-49af-a813-ccdcbd6a71c7; listener released, original interrupted receipt recovered
+PASS ACME LIVE TRANSPORT LOSS: response=order; operation=9b2fb0dd-1e50-427b-a110-88d2ad193714; observed=identity-unavailable; original interrupted receipt retained
+PASS ACME NATIVE SDK COLLECTION: original b9f930f2-a12d-480c-b1a2-5076221cbc13, retained completed observation
+PASS ACME LIVE TRANSPORT LOSS: response=certificate; operation=b9f930f2-a12d-480c-b1a2-5076221cbc13; observed=valid; original interrupted receipt retained
+Pebble orders recorded: 7
+Pebble finalizations recorded: 4
+
+1136-live-Certificates.log 2027-01-02T10:00:42.774928+08:00
+Installed relaxkonos.certificates invalidated on logout.
+relaxkonos.certificates: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1136-pack-Certificates.log 2027-01-02T10:00:34.666785+08:00
+relaxkonos.certificates.roapp
+
+1136-release-build.log 2027-01-02T09:59:42.221589+08:00
+    81 个警告
+    0 个错误
+
+1136-server-build.log 2027-01-02T10:02:45.537803+08:00
+    15 个警告
+    0 个错误
+
+1136-unit.log 2027-01-02T10:03:28.205596+08:00
+273 suites, 2220 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.CertificateHttpTest 6 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.CertificateUsageTest 4 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.CertificateWireTest 8 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.ServerCertificateConfirmationTest 6 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.core.net.ServerCertificateTrustTest 1 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.data.CertificateRepositoryTest 19 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.data.CertificateRequestJournalTest 2 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.data.OperationCenterTest 9 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.connect.CertificateConsentWaiterTest 2 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.manage.certificates.CertificateBindingTest 3 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.manage.certificates.CertificateDraftTest 5 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.manage.certificates.CertificateFailureTest 3 tests, 0 skipped, 0 errors, 0 failures
+app.relaxkonos.mobile.ui.manage.certificates.CertificatesViewModelTest 33 tests, 0 skipped, 0 errors, 0 failures
+
+1136-win-acme-code.log 2027-01-02T10:03:01.526659+08:00
+PASS missing ACME account denied before CA contact, no replacement key.
+PASS ACME COLLECTIBLE: five generations collected with retained observations and failures
+
+1136-win-certificate-binding.log 2027-01-02T10:02:50.430911+08:00
+PASS files replacement during ARI lookup, stale admission, concurrent advice and configured fallback.
+PASS sqlite replacement during ARI lookup, stale admission, concurrent advice and configured fallback.
+PASS detached TLS binding preserved shared material, non-ACME and stale renewal denied.
+PASS certificate missing and malformed key, mismatched index, manual and automatic renewal denied.
+PASS certificate detail and inventory follow configured renewal bounds and omit unmanaged windows.
+PASS certificate Kestrel observer read allowed, cancellation, self-signed, preflight and uninstall denied before binding.
+PASS certificate HTTP controller lost authority after admission, ledger check returned 403 before lookup.
+PASS CERTIFICATE HTTP RECEIPT DRAIN: operation=0fd681b1-40a0-4be9-8ebe-2ab609b2bff1
+PASS CERTIFICATE ORDER OBSERVATION DRAIN: original 4f9002cd-fe67-4a65-ba30-4f7cc21bda84, one lease through task, response and cleanup
+PASS independent SQLite reader observed original version before and after failed publication
+PASS SQLite certificate duplicate refused before disk, unregistered indexes ignored after reopen and empty ledger, failed write rolled back
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS SQLite certificate version, metadata, Nginx binding, retention and exact multi-version removal
+PASS blank storage provider uses SQLite for certificate registration, deployments and Nginx bindings
+PASS certificate unknown entries, hard link, Nginx key and chain drift retained Kestrel and material
+PASS certificate removal retained draft, live, rollback and pending inbound dependencies.
+Certificate binding, live facts, and deployment replay checks passed.
+
+1136-win-certificate-renewal-records.log 2027-01-02T10:02:56.234122+08:00
+PASS blank storage provider retains SQLite renewal and journal replay
+certificate.renewal_handoff_offline
+certificate.renewal_handoff_core
+PASS certificate scan bidirectional handoff, missing evidence, queued work and stale owner rejection
+PASS certificate cancellation denied under ledger lock, original running order unchanged.
+Certificate renewal record checks passed.
+
+1136-win-certificate-replay.log 2027-01-02T10:02:53.906044+08:00
+PASS blank storage provider retains SQLite renewal and journal replay
+certificate.renewal_handoff_offline
+certificate.renewal_handoff_core
+PASS certificate scan bidirectional handoff, missing evidence, queued work and stale owner rejection
+PASS certificate cancellation denied under ledger lock, original running order unchanged.
+Certificate creation replay checks passed.
+
+1136-win-module-background-ownership.log 2027-01-02T10:02:58.688794+08:00
+PASS MB05 OWNER 1: Certificate construction and disabled inspection do not perform startup recovery or rewrite the pending ledger
+PASS MB05 OWNER 2: Explicit certificate startup recovery runs under one real admission and preserves the original interrupted outcome
+PASS MB05 OWNER 3: Automatic renewal with a new daily key returns the original interrupted receipt without new work
+PASS MB05 OWNER 4: An explicitly authorized renewal can establish a new known outcome
+PASS MB05 OWNER 5: Automatic renewal can resume after a subsequent successful renewal
+PASS MB05 OWNER 6: Unknown certificate startup recovery is quarantined without replacing or clearing its unreadable ledger
+PASS MB05 OWNER 7: Certificate Hosted startup returns with a quarantined module instead of failing the unrelated host lifecycle
+PASS MB05 OWNER 8: Website startup isolates an unavailable certificate dependency and refuses publication before invoking its application port
+PASS MB05 OWNER 9: Pre-cancelled certificate admission creates neither a queued record nor a work owner
+PASS MB05 OWNER 10: Certificate action owns a real resident work lease after returning its queued receipt
+PASS MB05 OWNER 11: Disconnecting the admission caller cannot cancel an already accepted certificate action
+PASS MB05 OWNER 12: Certificate creation replay returns the original operation without executing or retaining a second action
+PASS MB05 OWNER 13: Certificate cancellation requests cancellation without declaring an unfinished action terminal
+PASS MB05 OWNER 14: Certificate Stop timeout retains real action responsibility
+PASS MB05 OWNER 15: Only actual action completion persists terminal cancellation and returns its lease
+PASS MB05 OWNER 16: Certificate disable inspection reads final persisted state without rewriting recovery records
+PASS MB05 OWNER 17: Coordinator stop cannot detach an ACME call that does not support cancellation
+PASS MB05 OWNER 18: ACME task lifetime propagates cancellation after its actual Task completes
+PASS MB05 OWNER 19: One hundred synchronously completed tasks leave no registered work or retained lease
+Module background ownership checks passed: 59

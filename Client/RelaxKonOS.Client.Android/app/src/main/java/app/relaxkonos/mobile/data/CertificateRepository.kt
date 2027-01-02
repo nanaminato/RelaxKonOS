@@ -7,6 +7,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal val SessionState.Active.canManageCertificates: Boolean
+    get() = controller && privilegedOperations && ServerCapabilities.CERTIFICATES in capabilities
+
 class CertificateRepository(private val gateway: RelaxKonGateway, private val session: AuthSession,
     private val index: OperationIndex, private val journal: CertificateRequestJournal, private val elevations: ElevationRepository) {
     private val mutations = Mutex()
@@ -21,18 +24,21 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
             if (result is ApiResult.Success && result.value.certificateId != InstallationRoutes.canonicalId(id)) ApiResult.Transport(null) else result
         }
     suspend fun preflight(owner: SessionState.Active, domains: List<String>, challenge: CertificateChallenge) =
-        read(owner) { url, token -> gateway.certificatePreflight(url, token, domains, challenge) }
+        read(owner) { url, token ->
+            require(owner.canManageCertificates)
+            gateway.certificatePreflight(url, token, domains, challenge)
+        }
 
     suspend fun reviewUninstall(owner: SessionState.Active, certificate: ManagedCertificate) =
         read(owner) { url, token ->
-            require(owner.privilegedOperations && certificate.deletionReview != null)
+            require(owner.canManageCertificates && certificate.deletionReview != null)
             gateway.reviewCertificateUninstall(url, token, certificate)
         }
 
     suspend fun authorizeUninstall(owner: SessionState.Active, provider: ElevationAnswerProvider,
         review: CertificateUninstallReview, current: () -> Boolean): ApiResult<CertificateUninstallGrant> = mutations.withLock {
         verify(owner)
-        require(owner.privilegedOperations && ServerCapabilities.CERTIFICATES in owner.capabilities)
+        require(owner.canManageCertificates)
         val id = InstallationRoutes.canonicalId(review.certificate.id)
         val revision = requireNotNull(review.certificate.deletionReview).revision
         val target = "certificates/$id/uninstall/${review.plan}/$revision"
@@ -45,7 +51,10 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
     }
 
     suspend fun revokeUninstall(owner: SessionState.Active, grant: CertificateUninstallGrant) =
-        read(owner) { url, token -> gateway.revokeCertificateUninstall(url, token, grant) }
+        read(owner) { url, token ->
+            require(owner.canManageCertificates)
+            gateway.revokeCertificateUninstall(url, token, grant)
+        }
 
     suspend fun submit(owner: SessionState.Active, provider: ElevationAnswerProvider, action: CertificateAction,
         target: String?, body: JsonBody): ApiResult<CertificateOperation> {
@@ -64,7 +73,7 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
 
     private suspend fun send(owner: SessionState.Active, provider: ElevationAnswerProvider, action: CertificateAction,
         target: String?, body: JsonBody, digest: String): ApiResult<CertificateOperation> = mutations.withLock {
-        verify(owner); require(owner.privilegedOperations && ServerCapabilities.CERTIFICATES in owner.capabilities)
+        verify(owner); require(owner.canManageCertificates)
         val id = target?.let(InstallationRoutes::canonicalId)
         require((id == null) == (action in setOf(CertificateAction.Issue, CertificateAction.SelfSigned)))
         val pending = try { journal.begin(owner, id, action, digest) }
@@ -128,7 +137,7 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
     private suspend fun withRecoveryElevation(owner: SessionState.Active, original: CertificateOperation,
         provider: ElevationAnswerProvider, call: suspend (String, String) -> ApiResult<CertificateRecoveryEvidence>): ApiResult<CertificateRecoveryEvidence> {
         verify(owner)
-        require(owner.privilegedOperations && ServerCapabilities.CERTIFICATES in owner.capabilities)
+        require(owner.canManageCertificates)
         val target = "certificates/${requireNotNull(original.certificateId)}/server-https"
         return elevations.withElevation("certificateReplaceServerHttps", target, provider) { url, token ->
             verify(owner)
@@ -191,7 +200,7 @@ class CertificateRepository(private val gateway: RelaxKonGateway, private val se
 
     suspend fun cancel(owner: SessionState.Active, original: CertificateOperation): ApiResult<CertificateOperation> = mutations.withLock {
         verify(owner)
-        if (!original.state.active || original.certificateId == null || !matchesIndex(owner, original))
+        if (!owner.canManageCertificates || !original.state.active || original.certificateId == null || !matchesIndex(owner, original))
             return@withLock ApiResult.Transport(null)
         val result = read(owner) { url, token -> gateway.cancelCertificateOperation(url, token, original.operationId) }
         if (result is ApiResult.Success) {

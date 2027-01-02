@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.HostMode;
@@ -10,12 +11,14 @@ namespace RelaxKonOS.Server.Endpoints;
 
 public static partial class CertificateEndpoints
 {
+    internal const string ManagePolicy = "CertificatesManage";
     internal const string ReadPolicy = "CertificatesRead";
 
     public static IEndpointRouteBuilder MapCertificateEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(CertificateApiRoutes.Certificates).RequireAuthorization(ReadPolicy).WithTags("Certificates").RequireHostFeature(ServerHostFeature.Certificates);
-        MapCertificateUninstall(group);
+        var manage = group.MapGroup("").RequireAuthorization(ManagePolicy);
+        MapCertificateUninstall(manage);
         group.MapGet(CertificateApiRoutes.RenewalRunsPattern, async (CertificateRenewalRunRepository runs,
             CertificateOperationStore operations, CancellationToken ct) =>
         {
@@ -33,10 +36,10 @@ public static partial class CertificateEndpoints
             context.Response.Headers.CacheControl = "no-store";
             return await manager.GetAsync(id, ct) is { } certificate ? Results.Ok(certificate) : Results.NotFound();
         });
-        group.MapPost(CertificateApiRoutes.PreflightPattern, (CertificatePreflightRequest request, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) => manager.PreflightAsync(request, ct));
-        group.MapPost(CertificateApiRoutes.CollectionPattern, async (RequestCertificateRequest request, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
+        manage.MapPost(CertificateApiRoutes.PreflightPattern, (CertificatePreflightRequest request, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) => manager.PreflightAsync(request, ct));
+        manage.MapPost(CertificateApiRoutes.CollectionPattern, async (RequestCertificateRequest request, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
             await StartAuthorizedAsync(context, elevations, HostElevationCapability.CertificateIssue, "certificates/issue", key => manager.RequestAsync(key, request, Actor(context), ct)));
-        group.MapPost(CertificateApiRoutes.SelfSignedPattern, async (CreateSelfSignedCertificateRequest request, HttpContext context,
+        manage.MapPost(CertificateApiRoutes.SelfSignedPattern, async (CreateSelfSignedCertificateRequest request, HttpContext context,
             IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
         {
             if (!elevations.IsGranted(context.User, HostElevationCapability.CertificateCreateSelfSigned, "certificates/self-signed"))
@@ -47,7 +50,7 @@ public static partial class CertificateEndpoints
         });
         group.MapGet(CertificateApiRoutes.DeployPattern, (Guid id, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
             manager.GetKestrelDeploymentAsync(id, ct));
-        group.MapPost(CertificateApiRoutes.DeployPattern, async (Guid id, HttpContext context, IHostElevationSessionStore elevations,
+        manage.MapPost(CertificateApiRoutes.DeployPattern, async (Guid id, HttpContext context, IHostElevationSessionStore elevations,
             RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
         {
             if (!elevations.IsGranted(context.User, HostElevationCapability.CertificateReplaceServerHttps, $"certificates/{id:D}/server-https"))
@@ -56,16 +59,16 @@ public static partial class CertificateEndpoints
                     extensions: new Dictionary<string, object?> { ["problemCode"] = "elevation-required" });
             return await StartAsync(context, key => manager.DeployKestrelAsync(id, key, Actor(context), ct));
         });
-        group.MapPost(CertificateApiRoutes.RenewPattern, async (Guid id, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
+        manage.MapPost(CertificateApiRoutes.RenewPattern, async (Guid id, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
             await StartAuthorizedAsync(context, elevations, HostElevationCapability.CertificateRenew, $"certificates/{id:D}/renew", key => manager.RenewAsync(id, key, Actor(context), ct)));
-        group.MapDelete(CertificateApiRoutes.DeletePattern, async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] DeleteCertificateRequest request, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
+        manage.MapDelete(CertificateApiRoutes.DeletePattern, async (Guid id, [Microsoft.AspNetCore.Mvc.FromBody] DeleteCertificateRequest request, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
         {
             var target = request.ElevationTarget(id);
             if (!DeleteCertificateRequest.ValidElevationTarget(target)) return Results.BadRequest(new { problemCode = "certificate.removal_changed" });
             return await StartAuthorizedAsync(context, elevations, HostElevationCapability.CertificateDelete, target,
                 key => manager.DeleteAsync(id, key, request, Actor(context), ct));
         });
-        group.MapPost(CertificateApiRoutes.RevokePattern, async (Guid id, RevokeCertificateRequest request, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
+        manage.MapPost(CertificateApiRoutes.RevokePattern, async (Guid id, RevokeCertificateRequest request, HttpContext context, IHostElevationSessionStore elevations, RelaxKonOS.Server.Certificate.ICertificateManager manager, CancellationToken ct) =>
             await StartAuthorizedAsync(context, elevations, HostElevationCapability.CertificateRevoke, $"certificates/{id:D}/revoke", key => manager.RevokeAsync(id, key, request, Actor(context), ct)));
         group.MapGet(CertificateApiRoutes.OperationsPattern, async (Guid operationId, RelaxKonOS.Server.Certificate.CertificateOperationStore operations, CancellationToken ct) =>
             await operations.GetAsync(operationId, ct) is { } operation ? Results.Ok(operation) : Results.NotFound());
@@ -83,7 +86,7 @@ public static partial class CertificateEndpoints
                 return await operations.VerifyOrderCertificateUnderLeaseAsync(operationId, services.GetRequiredService<IAcmeService>, ct) is { } proof
                     ? Results.Ok(proof) : Results.NotFound();
             }));
-        group.MapGet(CertificateApiRoutes.PlanKestrelRecoveryPattern, (Guid operationId, CertificateOperationStore operations,
+        manage.MapGet(CertificateApiRoutes.PlanKestrelRecoveryPattern, (Guid operationId, CertificateOperationStore operations,
             HttpContext context, IHostElevationSessionStore elevations) =>
             ResidentScopedResponse.ExecuteAsync(context, operations.AdmitOrderObservationAsync, async (services, ct) =>
             {
@@ -99,7 +102,7 @@ public static partial class CertificateEndpoints
                 return await operations.PlanKestrelRecoveryUnderLeaseAsync(operationId, subject,
                     services.GetRequiredService<IAcmeService>, ct) is { } plan ? Results.Ok(plan) : Results.NotFound();
             }));
-        group.MapPost(CertificateApiRoutes.ApplyKestrelRecoveryPattern, (Guid operationId, ApplyCertificateOrderRecoveryRequest request,
+        manage.MapPost(CertificateApiRoutes.ApplyKestrelRecoveryPattern, (Guid operationId, ApplyCertificateOrderRecoveryRequest request,
             CertificateOperationStore operations, HttpContext context, IHostElevationSessionStore elevations) =>
             ResidentScopedResponse.ExecuteAsync(context, operations.AdmitOrderObservationAsync, async (services, ct) =>
             {
@@ -117,8 +120,16 @@ public static partial class CertificateEndpoints
                     services.GetRequiredService<IAcmeService>, ct);
                 return result is null ? Results.NotFound() : result.Status == "applied" ? Results.Ok(result) : Results.Conflict(result);
             }));
-        group.MapPost(CertificateApiRoutes.CancelOperationPattern, async (Guid operationId, RelaxKonOS.Server.Certificate.CertificateOperationStore operations, CancellationToken ct) =>
-            await operations.CancelAsync(operationId, ct) is { } operation ? Results.Ok(operation) : Results.NotFound());
+        manage.MapPost(CertificateApiRoutes.CancelOperationPattern, async (Guid operationId, CertificateOperationStore operations,
+            HttpContext context, IAuthorizationService authorization, CancellationToken ct) =>
+        {
+            async Task<bool> CanCancel() => (await authorization.AuthorizeAsync(context.User, context, ManagePolicy)).Succeeded;
+            try
+            {
+                return await operations.CancelAsync(operationId, CanCancel, ct) is { } operation ? Results.Ok(operation) : Results.NotFound();
+            }
+            catch (UnauthorizedAccessException) { return Results.Forbid(); }
+        });
         return app;
     }
 

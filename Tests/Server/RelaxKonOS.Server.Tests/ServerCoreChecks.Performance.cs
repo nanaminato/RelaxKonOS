@@ -30,7 +30,7 @@ internal static async Task VerifyPerformanceSamplerAsync()
     {
         await Task.Delay(TimeSpan.FromMilliseconds(100));
         TestAssert.Assert(source.SampleCount == 0, "Performance sampler read system data without a subscriber.");
-        subscriptions.Subscribe("test-connection");
+        subscriptions.Subscribe("test-connection", () => Task.FromResult(true), () => { });
         await Task.Delay(TimeSpan.FromMilliseconds(1200));
         var latest = await sampler.GetLatestAsync() ?? throw new InvalidOperationException("Performance sampler did not publish its second sample.");
         TestAssert.Assert(latest.Sequence == 1, "Performance sampler did not begin its sequence at the first valid sample.");

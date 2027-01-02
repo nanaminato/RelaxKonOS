@@ -185,7 +185,7 @@ internal static class CertificateOperationReplayChecks
                     _ => throw new InvalidOperationException("Unknown challenge ownership admitted a new operation."), default, default);
                 TestAssert.Assert(blockedReceipt is { State: CertificateOperationState.Running, Stage: "challenge-cleanup-required", CompletedAt: null }
                     && blockedReceipt.OperationId == issue.OperationId && replayBlocked == blockedReceipt
-                    && await blocked.CancelAsync(issue.OperationId, default) == blockedReceipt
+                    && await blocked.CancelAsync(issue.OperationId, () => Task.FromResult(true), default) == blockedReceipt
                     && rejected.OperationId == Guid.Empty && rejected.ProblemCode == "certificate.challenge_ownership_unconfirmed"
                     && CertificateOperationStore.ReadPending(environment).SequenceEqual([issue.OperationId])
                     && await File.ReadAllTextAsync(challengePath) == "replacement-authorization",
@@ -223,7 +223,17 @@ internal static class CertificateOperationReplayChecks
         try
         {
             await recorded.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            TestAssert.Assert(await store.CancelAsync(cancellation.OperationId, default) is
+            var beforeDenied = await store.GetAsync(cancellation.OperationId, default);
+            try
+            {
+                await store.CancelAsync(cancellation.OperationId, () => Task.FromResult(false), default);
+                throw new InvalidOperationException("A revoked cancellation was admitted.");
+            }
+            catch (UnauthorizedAccessException) { }
+            TestAssert.Assert(await store.GetAsync(cancellation.OperationId, default) == beforeDenied,
+                "Revoked cancellation changed an active order.");
+            Console.WriteLine("PASS certificate cancellation denied under ledger lock, original running order unchanged.");
+            TestAssert.Assert(await store.CancelAsync(cancellation.OperationId, () => Task.FromResult(true), default) is
                 { State: CertificateOperationState.Running, Stage: "cancel-requested" }, "The order remains running before its response completes.");
         }
         finally { deliver.TrySetResult(""); }

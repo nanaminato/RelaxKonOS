@@ -45,12 +45,56 @@ internal sealed class ServerGuardianCapability(AppId appId, IAppPermissionManage
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+        var revision = Revision(false);
         CheckAccess(manage: false, linked.Token);
         using var observation = connection.ObserveInvalidation(linked.Cancel);
-        await foreach (var snapshot in Client.WatchLogsAsync(id, linked.Token).WithCancellation(linked.Token))
+        // No snapshots may arrive while a workload is idle. End the underlying subscription even then.
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+        var monitor = MonitorAsync();
+        try
         {
-            CheckAccess(manage: false, linked.Token);
-            yield return snapshot;
+            await using var stream = Client.WatchLogsAsync(id, linked.Token).GetAsyncEnumerator(linked.Token);
+            while (await MoveNextAsync())
+            {
+                CheckAccess(manage: false, linked.Token);
+                if (!Granted()) throw new UnauthorizedAccessException();
+                yield return stream.Current;
+            }
+            linked.Token.ThrowIfCancellationRequested();
+
+            async ValueTask<bool> MoveNextAsync()
+            {
+                try
+                {
+                    var next = await stream.MoveNextAsync();
+                    if (!Granted()) throw new UnauthorizedAccessException();
+                    return next;
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested &&
+                    !lifetime.IsCancellationRequested && !Granted())
+                {
+                    throw new UnauthorizedAccessException();
+                }
+            }
+        }
+        finally
+        {
+            timer.Dispose();
+            await monitor;
+        }
+
+        bool Granted() => permissions.IsGranted(appId, CoreAppPermissions.ServerGuardianRead) &&
+            Revision(false) == revision;
+
+        async Task MonitorAsync()
+        {
+            while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
+            {
+                if (linked.IsCancellationRequested) return;
+                if (Granted()) continue;
+                await linked.CancelAsync().ConfigureAwait(false);
+                return;
+            }
         }
     }
 
@@ -58,13 +102,19 @@ internal sealed class ServerGuardianCapability(AppId appId, IAppPermissionManage
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         var token = linked.Token;
+        var revision = Revision(manage);
         CheckAccess(manage, token);
         using var observation = connection.ObserveInvalidation(linked.Cancel);
-        token.ThrowIfCancellationRequested();
-        var result = await operation(token);
-        CheckAccess(manage, token);
-        return result;
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(() =>
+        {
+            CheckAccess(manage, token);
+            if (revision != Revision(manage)) throw new UnauthorizedAccessException();
+        }, () => operation(token));
     }
+
+    private (long, long) Revision(bool manage) =>
+        (permissions.GetRevision(appId, CoreAppPermissions.ServerGuardianRead),
+            manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerGuardianManage) : 0);
 
     private void CheckAccess(bool manage, CancellationToken token)
     {

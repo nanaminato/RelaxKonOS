@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.SignalR.Client;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Hubs;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.ServerModule.Abstractions;
 using System.Security.Claims;
@@ -26,10 +29,18 @@ internal static class PerformanceHttpResidencyChecks
     internal static async Task RunDesktopAsync(string root, string desktop, string archive)
     {
         TestAssert.Assert(Path.GetFileName(archive) == "relaxkonos.taskmanager.roapp", "Supply the official Task Manager archive.");
+        await using var app = CreateLiveHost(root, _ => true);
+        await app.StartAsync();
+        await EventAlertChecks.RunDesktopPackageAsync(desktop, archive, "RK_TEST_PERFORMANCE_PORT", new Uri(app.Urls.Single()).Port);
+        await app.StopAsync();
+    }
+
+    private static WebApplication CreateLiveHost(string root, Func<ClaimsPrincipal, bool> current)
+    {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = root, Args = [] });
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (user, _) => current(user)));
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
         builder.Services.AddSignalR();
         var mode = new ProgressTestMode();
@@ -40,11 +51,69 @@ internal static class PerformanceHttpResidencyChecks
         var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.SystemPerformanceId });
         var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
         modules.ConfigureServices(builder, context);
-        await using var app = builder.Build();
+        var app = builder.Build();
+        // The desktop hub creates its own HTTP client. Bind only the known test bearer to the observer fixture.
+        app.Use((http, next) =>
+        {
+            if (http.Request.Headers.Authorization.ToString() == "Bearer fixture-token")
+                http.Request.Headers["X-Test-Role"] = "observer";
+            return next(http);
+        });
+        app.UseAuthentication();
+        app.UseAuthorization();
         modules.MapEndpoints(app, context);
-        await app.StartAsync();
-        await EventAlertChecks.RunDesktopPackageAsync(desktop, archive, "RK_TEST_PERFORMANCE_PORT", new Uri(app.Urls.Single()).Port);
-        await app.StopAsync();
+        return app;
+    }
+
+    internal static async Task VerifyHandoffAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("rk-performance-live-");
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            var ct = timeout.Token;
+            var revoke = 0;
+            await using var app = CreateLiveHost(root.FullName, user =>
+                !user.IsInRole("observer") || Volatile.Read(ref revoke) == 0);
+            await app.StartAsync(ct);
+            var endpoint = app.Urls.Single() + RelaxKonOsEndpoints.PerformanceHubPath;
+            HubConnection Connect(string role) => new HubConnectionBuilder().WithUrl(endpoint,
+                options => options.Headers.Add("X-Test-Role", role)).Build();
+            await using var viewer = Connect("observer");
+            await using var other = Connect("controller");
+            var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            viewer.Closed += _ => { stopped.TrySetResult(); return Task.CompletedTask; };
+            long seen = 0, retained = 0;
+            viewer.On<PerformanceRealtimeSnapshotDto>(PerformanceHubEvents.OnPerformanceSnapshot,
+                sample => { Interlocked.Exchange(ref seen, sample.Sequence); });
+            other.On<PerformanceRealtimeSnapshotDto>(PerformanceHubEvents.OnPerformanceSnapshot,
+                sample => { Interlocked.Exchange(ref retained, sample.Sequence); });
+            await Task.WhenAll(viewer.StartAsync(ct), other.StartAsync(ct));
+            await Task.WhenAll(viewer.InvokeAsync(PerformanceHubMethods.Subscribe, ct),
+                other.InvokeAsync(PerformanceHubMethods.Subscribe, ct));
+            while (Volatile.Read(ref seen) == 0 || Volatile.Read(ref retained) == 0) await Task.Delay(25, ct);
+            Interlocked.Exchange(ref revoke, 1);
+            await stopped.Task.WaitAsync(ct);
+            var last = Volatile.Read(ref seen);
+            var baseline = Volatile.Read(ref retained);
+            while (Volatile.Read(ref retained) <= baseline) await Task.Delay(25, ct);
+            TestAssert.Assert(viewer.State == HubConnectionState.Disconnected && other.State == HubConnectionState.Connected
+                && last == Volatile.Read(ref seen) && last < Volatile.Read(ref retained),
+                "Revoked viewer remained subscribed or interrupted another connection.");
+            try
+            {
+                await viewer.StartAsync(ct);
+                throw new Exception("Revoked observer reopened the performance hub.");
+            }
+            catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.Forbidden) { }
+            await other.InvokeAsync(PerformanceHubMethods.Unsubscribe, ct);
+            await other.StopAsync(ct);
+            var subscriptions = app.Services.GetRequiredService<PerformanceSubscriptionRegistry>();
+            TestAssert.Assert(!subscriptions.NeedsCollection, "Demand survived the final unsubscribe.");
+            Console.WriteLine("PASS two live SignalR connections, revoked observer disconnected, reconnect 403, peer advanced and last unsubscribe removed sample demand.");
+            await app.StopAsync(ct);
+        }
+        finally { root.Delete(true); }
     }
 
     internal static async Task RunAsync()
@@ -176,6 +245,7 @@ internal static class PerformanceHttpResidencyChecks
             builder.Services.RemoveAll<ISystemPerformanceWorkLeaseSource>();
             builder.Services.AddSingleton<ISystemPerformanceWorkLeaseSource>(sp => new Source(new SystemPerformanceWorkLeaseSource(sp.GetRequiredService<ModuleResidencyCoordinator>())));
             builder.Services.AddSingleton<IProcessService>(Processes); builder.Services.AddSingleton<IHostElevationSessionStore, Grants>();
+            builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
             _app = builder.Build(); _app.MapSystemMonitorEndpoints();
             KillEndpoint = ((IEndpointRouteBuilder)_app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
                 .Single(endpoint => endpoint.RoutePattern.RawText == SystemMonitorApiRoutes.ProcessKill);
@@ -187,7 +257,9 @@ internal static class PerformanceHttpResidencyChecks
         }
         internal DefaultHttpContext KillContext(bool elevated)
         {
-            var context = Context(); context.Request.Method = "DELETE"; context.Request.RouteValues["id"] = "42";
+            var context = Context();
+            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("role", "controller")], "test"));
+            context.Request.Method = "DELETE"; context.Request.RouteValues["id"] = "42";
             var body = Encoding.UTF8.GetBytes("{\"expectedStartTime\":\"2026-10-01T00:00:00Z\",\"elevated\":" + (elevated ? "true" : "false") + "}");
             context.Request.ContentType = "application/json"; context.Request.ContentLength = body.Length;
             context.Request.Body = new MemoryStream(body); context.Features.Set<IHttpRequestBodyDetectionFeature>(new BodyDetection());

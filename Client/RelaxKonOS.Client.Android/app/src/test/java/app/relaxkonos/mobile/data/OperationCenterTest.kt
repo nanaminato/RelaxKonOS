@@ -42,9 +42,9 @@ class OperationCenterTest {
         DockerControlRepository(gateway, session, dockerJournal, testDockerGate(dockerJournal)),
         DockerResourceRepository(gateway, session, dockerResources, testDockerGate(dockerJournal, dockerResources)))
     private val id = "11111111-1111-1111-1111-111111111111"
-    private suspend fun signIn(vararg capabilities: String): SessionState.Active {
+    private suspend fun signIn(vararg capabilities: String, controller: Boolean = false): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
-            it.copy(server = it.server.copy(capabilities = capabilities.toSet(), privilegedOperations = false))
+            it.copy(controller = controller, server = it.server.copy(capabilities = capabilities.toSet(), privilegedOperations = ServerCapabilities.CERTIFICATES in capabilities))
         }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), "alice", "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
@@ -76,8 +76,20 @@ class OperationCenterTest {
         assertTrue(center.cancel(owner, item) is ApiResult.Success)
     }
 
-    @Test fun `certificate cancellation requires the same verified reference and receipt`() = runTest {
+    @Test fun `observer sees a certificate operation without cancellation`() = runTest {
         val owner = signIn(ServerCapabilities.CERTIFICATES)
+        val original = CertificateWire.operation(CERTIFICATE_OPERATION_JSON)
+        index.record(owner, OperationDomain.Certificate, requireNotNull(original.certificateId), original.operationId)
+        gateway.onCertificateOperation = { ApiResult.Success(original) }
+        gateway.onCertificateCancel = { error("observer cancellation dispatched") }
+        val item = center.refresh(owner).items.single()
+        assertEquals(original, item.certificate)
+        assertFalse(item.cancellable)
+        assertTrue(center.cancel(owner, item.copy(cancellable = true)) is ApiResult.Transport)
+    }
+
+    @Test fun `certificate cancellation requires the same verified reference and receipt`() = runTest {
+        val owner = signIn(ServerCapabilities.CERTIFICATES, controller = true)
         val original = CertificateWire.operation(CERTIFICATE_OPERATION_JSON)
         index.record(owner, OperationDomain.Certificate, requireNotNull(original.certificateId), original.operationId)
         gateway.onCertificateOperation = { ApiResult.Success(original) }

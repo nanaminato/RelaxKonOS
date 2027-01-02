@@ -105,11 +105,11 @@ internal static class SessionValidChecks
         policies.AddScoped<ObservationScopeFactory>();
         using var auth = policies.BuildServiceProvider();
         var authorize = auth.GetRequiredService<IAuthorizationService>();
-        string[] reads = [ObservationPolicy.Docker.ReadPolicy, ObservationPolicy.Firewall.ReadPolicy,
+        string[] reads = [SystemMonitorEndpoints.ReadPolicy, ObservationPolicy.Docker.ReadPolicy, ObservationPolicy.Firewall.ReadPolicy,
             ObservationPolicy.Tailscale.ReadPolicy, ObservationPolicy.Tunnels.ReadPolicy, ObservationPolicy.Databases.ReadPolicy,
             ObservationPolicy.Smb.ReadPolicy, ObservationPolicy.Squid.ReadPolicy, RuntimeCatalogEndpoints.ReadPolicy,
             CertificateEndpoints.ReadPolicy, ApplicationDeploymentEndpoints.ReadPolicy, ProcessGuardianEndpoints.ReadPolicy, WebServerEndpoints.ReadPolicy, "EventsRead"];
-        string[] writes = [DockerInventoryEndpoints.ManagePolicy, FirewallObservationEndpoints.ManagePolicy,
+        string[] writes = [SystemMonitorEndpoints.ManagePolicy, DockerInventoryEndpoints.ManagePolicy, FirewallObservationEndpoints.ManagePolicy,
             TailscaleObservationEndpoints.ManagePolicy, "TunnelsManage", "DatabasesManage", "FileServicesManage", "ProxyManage",
             "ProxyDangerous", "ProxyServerExport", RuntimeCatalogEndpoints.ManagePolicy, ApplicationDeploymentEndpoints.ManagePolicy,
             ProcessGuardianEndpoints.ManagePolicy, WebServerEndpoints.ManagePolicy, "EventsManage"];

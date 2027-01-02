@@ -46,13 +46,13 @@ internal sealed class PerformanceStream(IAuthSession session, Func<AppCapability
         });
         connection.Reconnected += async _ =>
         {
-            if (!IsCurrent()) return;
+            if (!IsCurrent() || !ReferenceEquals(_connection, connection)) return;
             await SubscribeAsync(connection, CancellationToken.None);
-            if (IsCurrent()) Reconnected?.Invoke();
+            if (IsCurrent() && ReferenceEquals(_connection, connection)) Reconnected?.Invoke();
         };
         connection.Closed += _ =>
         {
-            Disconnected?.Invoke();
+            if (ReferenceEquals(_connection, connection)) Disconnected?.Invoke();
             return Task.CompletedTask;
         };
 
@@ -60,8 +60,9 @@ internal sealed class PerformanceStream(IAuthSession session, Func<AppCapability
         try
         {
             await connection.StartAsync(cancellationToken);
-            if (IsCurrent()) await SubscribeAsync(connection, cancellationToken);
-            if (IsCurrent()) return AppCapabilityResult.Succeeded;
+            if (IsCurrent() && ReferenceEquals(_connection, connection))
+                await SubscribeAsync(connection, cancellationToken);
+            if (IsCurrent() && ReferenceEquals(_connection, connection)) return AppCapabilityResult.Succeeded;
             await DisposeAsync();
             return readiness() == AppCapabilityResult.PermissionDenied
                 ? AppCapabilityResult.PermissionDenied : AppCapabilityResult.Unavailable;

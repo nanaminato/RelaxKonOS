@@ -54,12 +54,12 @@ class ProcessFeedbackFlowTest {
     private val queries = mutableListOf<String?>()
     private var kills = 0
     private fun text(id: Int) = InstrumentationRegistry.getInstrumentation().targetContext.getString(id)
-    private fun show(compact: Boolean = false, wide: Boolean = false, onBack: (() -> Unit)? = null) {
+    private fun show(compact: Boolean = false, wide: Boolean = false, controller: Boolean = true, onBack: (() -> Unit)? = null) {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.PROCESSES)),
-                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111"))
+                    AuthTokens("test-access", "test-refresh", null, null), userId = "22222222-2222-2222-2222-222222222222", workspaceId = "11111111-1111-1111-1111-111111111111", controller = controller))
             override suspend fun queryProcesses(serverUrl: String, accessToken: String, page: Int, pageSize: Int,
                 filter: String?, sort: ProcessSort, descending: Boolean, elevated: Boolean): ApiResult<ProcessPage> {
                 pages.add(page)
@@ -705,6 +705,18 @@ class ProcessFeedbackFlowTest {
         rule.runOnIdle { assertEquals(1, exits); assertEquals(43, model.processSelected?.pid); assertEquals(0, kills) }
     }
 
+    @Test fun observerCanInspectButCannotEnableAdministratorOrTerminate() {
+        failFirstRead = false
+        show(wide = true, controller = false)
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
+        rule.onNodeWithText(text(R.string.taskmanager_administrator_mode)).assertIsNotEnabled()
+        rule.onNodeWithText(process.name).performClick()
+        val kill = hasClickAction() and hasText(text(R.string.manage_processes_kill))
+        rule.onNodeWithTag("process-details").performScrollToNode(kill)
+        rule.onNode(kill).assertIsDisplayed().assertIsNotEnabled()
+        rule.runOnIdle { assertNull(model.killTarget); assertEquals(0, kills) }
+    }
     @Test fun listOpensDetailsAndCancellingTerminationReturnsWithoutWriting() {
         checkListDetailsAndCancel(compact = false)
     }
@@ -713,7 +725,7 @@ class ProcessFeedbackFlowTest {
     }
     private fun checkListDetailsAndCancel(compact: Boolean) {
         failFirstRead = false
-        show(compact)
+        show(compact, wide = !compact)
         rule.runOnIdle { model.startProcessObserving() }
         rule.waitUntil(5_000) { model.processItems.isNotEmpty() }
         rule.onNodeWithText(process.name).performClick()
@@ -724,8 +736,11 @@ class ProcessFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.waitUntil(5_000) { model.killTarget == null }
         rule.onNodeWithTag("process-identity").assertIsDisplayed().assertTextContains("42", substring = true)
-        rule.onNodeWithContentDescription(text(R.string.taskmanager_close_details)).assertDoesNotExist()
-        rule.onNodeWithContentDescription(text(R.string.common_back)).assertIsDisplayed().performClick()
+        val close = rule.onNodeWithContentDescription(text(R.string.taskmanager_close_details))
+        if (compact) {
+            close.assertDoesNotExist()
+            rule.onNodeWithContentDescription(text(R.string.common_back)).assertIsDisplayed().performClick()
+        } else close.assertIsDisplayed().performClick()
         rule.runOnIdle { assertNull(model.processSelected); assertEquals(0, kills) }
         rule.onNodeWithText(process.name).assertIsDisplayed()
     }

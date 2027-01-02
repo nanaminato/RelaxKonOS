@@ -54,7 +54,7 @@ public static class ProcessTerminationChecks
         try { ProcessInstanceTermination.Terminate(Environment.ProcessId, DateTimeOffset.UtcNow, canceled.Token); }
         catch (OperationCanceledException) { canceledBeforeAction = true; }
         Check(canceledBeforeAction, "Cancellation rejected before opening or terminating a process");
-        var request = new TerminateProcessRequest(DateTimeOffset.Parse("2026-10-01T00:00:00.1234567Z"));
+        var request = new TerminateProcessRequest(DateTimeOffset.Parse("2026-10-01T00:00:00.1234567Z"), false);
         var json = JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default);
         Check(JsonSerializer.Deserialize<TerminateProcessRequest>(json, RelaxKonOsJsonOptions.Default) == request && json.Contains("1234567"), "Current request retains all timestamp ticks");
         var receipt = new KillProcessResultDto(false, true, "process.permission_denied", null);
@@ -155,7 +155,8 @@ public static class ProcessTerminationChecks
         var sampler = new RelaxKonOS.Server.SystemPerformance.ProcessSampler(new OrdinaryControl(), mode, transport, new TestSystemPerformanceWorkLeases());
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders(); builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+        builder.Services.AddSingleton<RelaxKonOS.Server.SystemPerformance.ISystemPerformanceWorkLeaseSource, TestSystemPerformanceWorkLeases>();
         builder.Services.AddSingleton<RelaxKonOS.PrivilegedHelper.IProcessService>(sampler);
         builder.Services.AddSingleton<RelaxKonOS.Server.SystemPerformance.IPerformanceSampler>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IServerModeResolver>(mode);
@@ -165,7 +166,7 @@ public static class ProcessTerminationChecks
         await using var app = builder.Build();
         app.Use((context, next) =>
         {
-            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "process-http-user"),
+            context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("role", "controller"), new Claim("sub", "process-http-user"),
                 new Claim("jti", "process-http-token"), new Claim("amr", "system")], "test"));
             return next(context);
         });

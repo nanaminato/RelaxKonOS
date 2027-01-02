@@ -25,7 +25,7 @@ internal static class ServerMonitorCapabilityChecks
     public static void CheckWorkspaceLayout(bool measureIntervals)
     {
         var monitor = DispatchProxy.Create<IServerMonitor, MonitorSampleFixture>();
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = WorkspaceRecoveryChecks.Login();
         var session = (EventAlertsAuthFixture)(object)auth;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "monitor-ui-memory.json"));
         var connection = new ExternalServerConnection(memory.Capture(auth));
@@ -1147,7 +1147,7 @@ internal static class ServerMonitorCapabilityChecks
 
     public static async Task RunAsync()
     {
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = WorkspaceRecoveryChecks.Login();
         var session = (EventAlertsAuthFixture)(object)auth;
         var client = DispatchProxy.Create<ITaskManagerClient, PerformanceHistoryFixture>();
         var transport = (PerformanceHistoryFixture)(object)client;
@@ -1216,11 +1216,87 @@ internal static class ServerMonitorCapabilityChecks
             "A stream created for the former server must not open the replacement connection.");
         Console.WriteLine("Server monitoring permission, sampling bounds and connection isolation passed.");
         await RunProcessesAsync(memory);
+        await VerifyBoundDispatchAsync(memory);
+    }
+
+    private static async Task VerifyBoundDispatchAsync(UsageMemoryStore memory)
+    {
+        var auth = WorkspaceRecoveryChecks.Login();
+        var login = (WorkspaceLoginFixture)(object)auth;
+        var wire = new ProcessWire();
+        using var http = new HttpClient(new AuthenticatedHttpHandler(auth) { InnerHandler = wire });
+        var api = new TaskManagerClient(http, auth);
+        var connection = new ExternalServerConnection(memory.Capture(auth));
+        var app = new AppId("relaxkonos.taskmanager");
+        var access = new Permission(AppPermissions.ServerProcessesManage) { Granted = true };
+        var metrics = new Permission(AppPermissions.ServerMetricsRead) { Granted = true };
+        var monitor = new ServerMonitorCapability(app, metrics, connection, api);
+        var broker = new ProcessBroker();
+        IServerProcesses commands = new ServerProcessesCapability(app, access, connection, api, broker);
+        var start = DateTimeOffset.UtcNow;
+        login.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Observer;
+        await commands.QueryAsync();
+        await RejectAsync<UnauthorizedAccessException>(() => commands.TerminateAsync(42, start));
+        await RejectAsync<UnauthorizedAccessException>(() => commands.AuthorizeAdministratorAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => commands.GetIconAsync(42, start, true));
+        Check(wire.Calls == 1 && broker.Requests == 0, "Observer crossed process control boundary.");
+        await using var stream = monitor.CreatePerformanceStream();
+        login.OnToken = () => metrics.Revision++;
+        Check(await monitor.GetPerformanceHistoryAsync() is { Status: AppCapabilityResult.PermissionDenied, Data: null }
+            && await stream.StartAsync() == AppCapabilityResult.PermissionDenied && wire.Calls == 1,
+            "Regrant revived old performance history or stream.");
+        login.Role = RelaxKonOS.Protocol.Workspace.DeviceRole.Controller;
+        broker.BeforeOperation = () => access.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => commands.TerminateAsync(42, start, true));
+        broker.BeforeOperation = null;
+        login.OnToken = () => access.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => commands.TerminateAsync(42, start));
+        Check(wire.Calls == 1, "Old process authorization survived grant revision.");
+        await commands.GetIconAsync(42, start, true);
+        wire.Deny = true;
+        await RejectAsync<RelaxKonOsAuthException>(() => commands.GetIconAsync(42, start, true));
+        await RejectAsync<RelaxKonOsAuthException>(() => commands.TerminateAsync(42, start));
+        Check(wire.Calls == 4 && wire.Deletes == 1 && broker.Requests == 1, "Cached administrator icon or automatic termination retry.");
+        wire.Deny = false;
+        wire.OnRead = () => metrics.Revision++;
+        Check(await monitor.GetPerformanceHistoryAsync() is { Status: AppCapabilityResult.PermissionDenied, Data: null },
+            "Late sample from earlier grant escaped.");
+        login.Login = login.Login! with { };
+        await RejectAsync<InvalidOperationException>(() => commands.QueryAsync());
+        Check(wire.Calls == 5, "Replaced login reached HTTP.");
+        Console.WriteLine("PASS Task Manager observer read, controller-only termination, revision at elevation, bearer and reply, stream retirement, icon recheck and 401 single DELETE.");
+    }
+
+    private sealed class ProcessWire : HttpMessageHandler
+    {
+        public int Calls, Deletes;
+        public bool Deny;
+        public Action? OnRead;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Check(request.Headers.Authorization?.Parameter == "fixture-token" &&
+                request.Options.TryGetValue(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture,
+                    out var skip) && skip, "Unprotected task request.");
+            if (request.Method == HttpMethod.Delete) Deletes++;
+            if (Deny) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized));
+            OnRead?.Invoke();
+            var response = new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+            if (request.RequestUri!.AbsolutePath.EndsWith("/icon"))
+            {
+                response.Content = new ByteArrayContent([1]);
+                response.Content.Headers.ContentType = new("image/png");
+            }
+            else if (request.RequestUri.AbsolutePath.EndsWith("/history"))
+                response.Content = System.Net.Http.Json.JsonContent.Create(Array.Empty<PerformanceRealtimeSnapshotDto>());
+            else response.Content = System.Net.Http.Json.JsonContent.Create(new ProcessPageDto([], 0, DateTimeOffset.UtcNow));
+            return Task.FromResult(response);
+        }
     }
 
     private static async Task RunProcessesAsync(UsageMemoryStore memory)
     {
-        var auth = DispatchProxy.Create<IAuthSession, EventAlertsAuthFixture>();
+        var auth = WorkspaceRecoveryChecks.Login();
         var session = (EventAlertsAuthFixture)(object)auth;
         var client = DispatchProxy.Create<ITaskManagerClient, ProcessTransportFixture>();
         var transport = (ProcessTransportFixture)(object)client;
@@ -1277,7 +1353,8 @@ internal static class ServerMonitorCapabilityChecks
         public bool Granted { get; set; }
         public bool IsGranted(AppId id, string permission) =>
             Granted && id.Value == "relaxkonos.taskmanager" && permission == permitted;
-        public long GetRevision(AppId id, string permission) => 0;
+        public long Revision;
+        public long GetRevision(AppId id, string permission) => Revision;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;

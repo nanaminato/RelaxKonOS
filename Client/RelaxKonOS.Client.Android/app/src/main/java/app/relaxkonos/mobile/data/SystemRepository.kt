@@ -31,23 +31,32 @@ class SystemRepository(
         owned(owner) { url, token -> gateway.networkAddresses(url, token) }
 
     suspend fun processes(owner: SessionState.Active, page: Int, pageSize: Int, filter: String?, sort: ProcessSort, descending: Boolean, elevated: Boolean = false): ApiResult<ProcessPage> =
-        owned(owner) { serverUrl, accessToken ->
+        owned(owner, control = elevated) { serverUrl, accessToken ->
             gateway.queryProcesses(serverUrl, accessToken, page, pageSize, filter, sort, descending, elevated)
         }
 
     /** Administrator mode uses the exact ProcessManage host grant. */
     suspend fun killProcess(owner: SessionState.Active, pid: Int, expectedStartTime: String, elevated: Boolean = false): ApiResult<ProcessKillResult> {
-        return owned(owner) { url, token -> gateway.killProcess(url, token, pid, expectedStartTime, elevated) }
+        return owned(owner, control = true, singleAttempt = true) { url, token -> gateway.killProcess(url, token, pid, expectedStartTime, elevated) }
     }
     private suspend fun <T> owned(call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
         val owner = session.state.value as? SessionState.Active ?: return ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null)
-        return owned(owner, call)
+        return owned(owner, call = call)
     }
-    private suspend fun <T> owned(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
+    private suspend fun <T> owned(owner: SessionState.Active, control: Boolean = false, singleAttempt: Boolean = false, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
         fun guard() { if (session.state.value !== owner) throw CancellationException("System observer owner changed") }
         guard()
+        if (control && !owner.controller) return ApiResult.Problem(403, "forbidden", null)
         return try {
-            session.authenticated { url, token -> guard(); call(url, token).also { guard() } }.also { guard() }
+            if (singleAttempt) {
+                val token = session.connectionToken()
+                guard()
+                when (token) {
+                    is ApiResult.Problem -> token
+                    is ApiResult.Transport -> token
+                    is ApiResult.Success -> call(owner.effectiveBaseUrl, token.value).also { guard() }
+                }
+            } else session.authenticated { url, token -> guard(); call(url, token).also { guard() } }.also { guard() }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) {
             guard()

@@ -66,17 +66,22 @@ internal sealed class ServerCertificatesCapability(AppId appId, IAppPermissionMa
 
     private async Task<T> RunAsync<T>(Func<Task<T>> operation, bool manage, CancellationToken token)
     {
-        CheckAccess(manage, token);
-        var result = await operation();
-        CheckAccess(manage, token);
-        return result;
+        var read = permissions.GetRevision(appId, CoreAppPermissions.ServerCertificatesRead);
+        var write = manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerCertificatesManage) : 0;
+        return await Auth.WorkspaceRequest.WithAccessCheckAsync(() =>
+        {
+            CheckAccess(manage, token);
+            if (read != permissions.GetRevision(appId, CoreAppPermissions.ServerCertificatesRead) ||
+                manage && write != permissions.GetRevision(appId, CoreAppPermissions.ServerCertificatesManage))
+                throw new UnauthorizedAccessException();
+        }, operation);
     }
 
     private void CheckAccess(bool manage, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (!permissions.IsGranted(appId, CoreAppPermissions.ServerCertificatesRead)
-            || manage && !permissions.IsGranted(appId, CoreAppPermissions.ServerCertificatesManage))
+            || manage && (!connection.IsController || !permissions.IsGranted(appId, CoreAppPermissions.ServerCertificatesManage)))
             throw new UnauthorizedAccessException();
         if (!connection.IsCurrent)
             throw new InvalidOperationException("The application's certificate context has changed.");

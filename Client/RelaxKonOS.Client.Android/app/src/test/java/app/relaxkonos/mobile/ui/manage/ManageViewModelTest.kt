@@ -32,9 +32,18 @@ class ManageViewModelTest {
         gateway.onProcesses = { _, _, _, _, _, _, _ -> ApiResult.Success(ProcessPage(listOf(process), 1, process.startTime!!)) }
     }
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
-    private suspend fun login() {
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.PROCESSES))) }) }
+    private suspend fun login(controller: Boolean = true) {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.PROCESSES))) }) }
         session.login(ServerConnectionIdentityRules.direct("https://process-model-review.invalid"), "review", "test".toCharArray()) {}
+    }
+    @Test fun `observer cannot open a kill dialog or enter administrator mode`() = runTest {
+        login(controller = false); runCurrent(); model.startProcessObserving(); runCurrent()
+        assertFalse(model.canManageProcesses)
+        model.requestKill(model.processItems.single())
+        model.toggleProcessMode(); runCurrent()
+        assertNull(model.killTarget)
+        assertFalse(model.processAdministratorMode)
+        assertTrue(gateway.killCalls.isEmpty())
     }
     @Test fun `read exception ends busy and explicit read recovers without writes`() = runTest {
         login(); runCurrent()

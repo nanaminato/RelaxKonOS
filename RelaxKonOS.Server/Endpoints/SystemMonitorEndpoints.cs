@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.SystemMonitor;
 using RelaxKonOS.Server.SystemPerformance;
@@ -12,6 +13,9 @@ namespace RelaxKonOS.Server.Endpoints;
 /// 这些路由归 <c>relaxkonos.system-performance</c> 模块所有；宿主网络地址属于 Core，见 <see cref="HostNetworkEndpoints"/>。</summary>
 public static class SystemMonitorEndpoints
 {
+    internal const string ReadPolicy = "SystemPerformanceRead";
+    internal const string ManagePolicy = "SystemProcessesManage";
+
     private const string ProblemBase = "https://relaxkonos.app/problems/";
 
     /// <summary>
@@ -25,7 +29,8 @@ public static class SystemMonitorEndpoints
         // 新性能链路：静态信息、有效快照和 60 秒内存历史分离；客户端通过 PerformanceHub 获取实时更新。
         app.MapGet(SystemMonitorApiRoutes.PerformanceInfo,
             async (IPerformanceSampler sampler, CancellationToken ct) => Protect(Results.Ok(await sampler.GetInfoAsync(ct))))
-           .RequireAuthorization()
+           .RequireAuthorization(ReadPolicy)
+           .AddEndpointFilterFactory(Guard)
            .Produces<PerformanceInfoDto>()
            .WithTags("System Performance");
 
@@ -36,12 +41,14 @@ public static class SystemMonitorEndpoints
                     ? Protect(Results.Ok(snapshot))
                     : Protect(Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
                         title: "Performance sample is not ready.", type: ProblemBase + "performance-not-ready")))
-           .RequireAuthorization()
+           .RequireAuthorization(ReadPolicy)
+           .AddEndpointFilterFactory(Guard)
            .WithTags("System Performance");
 
         app.MapGet(SystemMonitorApiRoutes.PerformanceHistory,
             async (int? seconds, IPerformanceSampler sampler, CancellationToken ct) => Protect(Results.Ok(await sampler.GetHistoryAsync(seconds ?? 60, ct))))
-           .RequireAuthorization()
+           .RequireAuthorization(ReadPolicy)
+           .AddEndpointFilterFactory(Guard)
            .Produces<IReadOnlyList<PerformanceRealtimeSnapshotDto>>()
            .WithTags("System Performance");
 
@@ -63,7 +70,8 @@ public static class SystemMonitorEndpoints
                         type: ProblemBase + "process-snapshot-unavailable"));
                 }
             })
-           .RequireAuthorization()
+           .RequireAuthorization(ReadPolicy)
+           .AddEndpointFilterFactory(Guard)
            .WithTags("System Performance");
 
         app.MapGet(SystemMonitorApiRoutes.ProcessIcon,
@@ -75,7 +83,8 @@ public static class SystemMonitorEndpoints
                 return await processes.GetIconAsync(id, startTime, elevated == true, ct) is { Data.Length: > 0 } icon
                     ? Protect(Results.File(icon.Data, icon.ContentType)) : Protect(Results.NotFound());
             })
-           .RequireAuthorization()
+           .RequireAuthorization(ReadPolicy)
+           .AddEndpointFilterFactory(Guard)
            .WithTags("System Performance");
 
         // DELETE system/processes/{id} with required expectedStartTime — terminate the confirmed instance.
@@ -83,17 +92,41 @@ public static class SystemMonitorEndpoints
             async (int id, [Microsoft.AspNetCore.Mvc.FromBody] TerminateProcessRequest request, HttpContext http,
                 IHostElevationSessionStore grants, IProcessService processes, CancellationToken ct) =>
             {
+                if (id <= 0 || request.ExpectedStartTime == default || http.Request.QueryString.HasValue)
+                    return Results.BadRequest();
                 if (request.Elevated && !grants.IsGranted(http.User, HostElevationCapability.ProcessManage, "host/processes"))
                     return ElevationRequired();
                 return Protect(Results.Ok(await processes.KillAsync(id, request.ExpectedStartTime, request.Elevated, ct)));
             })
-           .RequireAuthorization()
+           .RequireAuthorization(ReadPolicy)
+           .AddEndpointFilterFactory(Guard)
            .WithTags("System");
 
         return app;
     }
 
     private static IResult Protect(IResult result) => new SystemPerformanceResult(result);
+
+    private static EndpointFilterDelegate Guard(EndpointFilterFactoryContext factory, EndpointFilterDelegate next)
+    {
+        // Use the bound elevated flag, including its normal ASP.NET validation and casing rules.
+        var elevated = Array.FindIndex(factory.MethodInfo.GetParameters(), p => p.Name == "elevated");
+        return async invocation =>
+        {
+            var http = invocation.HttpContext;
+            var user = http.User;
+            var control = !HttpMethods.IsGet(http.Request.Method) ||
+                (elevated >= 0 && invocation.Arguments[elevated] is true);
+            var policy = control ? ManagePolicy : ReadPolicy;
+            var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+            async Task<bool> CurrentAsync() => ReferenceEquals(http.User, user) &&
+                (await authorization.AuthorizeAsync(user, http, policy)).Succeeded && ReferenceEquals(http.User, user);
+
+            if (!await CurrentAsync()) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            var result = await next(invocation);
+            return result is SystemPerformanceResult response ? response.WithAccess(CurrentAsync) : result;
+        };
+    }
 
     private static IResult ElevationRequired() => Results.Problem(statusCode: StatusCodes.Status403Forbidden,
         title: "Process administrator mode requires elevation.", type: ProblemBase + "elevation-required",

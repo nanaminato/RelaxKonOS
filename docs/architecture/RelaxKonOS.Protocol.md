@@ -280,12 +280,14 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 
 | 方法     | 路径                                              | 请求                                  | 响应                                           | 认证  |
 | ------ | ----------------------------------------------- | ----------------------------------- | -------------------------------------------- | --- |
-| GET    | `/api/v1.0/system/performance/info`               | —                                   | `PerformanceInfoDto`                         | JWT |
-| GET    | `/api/v1.0/system/performance/snapshot`           | —                                   | `PerformanceRealtimeSnapshotDto` / 503（等待窗口内仍无有效样本） | JWT |
-| GET    | `/api/v1.0/system/performance/history?seconds=60` | query: `seconds`（1–60）              | `PerformanceRealtimeSnapshotDto[]`           | JWT |
-| GET    | `/api/v1.0/system/processes/query`                | page/pageSize/filter/sort/direction | `ProcessPageDto`                             | JWT |
-| GET    | `/api/v1.0/system/processes/{id}/icon?startTime=...` | process instance start time | PNG/SVG icon or 404 when unavailable | JWT |
-| DELETE | `/api/v1.0/system/processes/{id}`          | JSON: `TerminateProcessRequest`（必需 expectedStartTime）                  | `KillProcessResultDto`                       | JWT |
+| GET    | `/api/v1.0/system/performance/info`               | —                                   | `PerformanceInfoDto`                         | JWT + 工作区读取 |
+| GET    | `/api/v1.0/system/performance/snapshot`           | —                                   | `PerformanceRealtimeSnapshotDto` / 503（等待窗口内仍无有效样本） | JWT + 工作区读取 |
+| GET    | `/api/v1.0/system/performance/history?seconds=60` | query: `seconds`（1–60）              | `PerformanceRealtimeSnapshotDto[]`           | JWT + 工作区读取 |
+| GET    | `/api/v1.0/system/processes/query`                | page/pageSize/filter/sort/direction/elevated | `ProcessPageDto`                             | JWT + 工作区读取 |
+| GET    | `/api/v1.0/system/processes/{id}/icon?startTime=...` | process instance start time, elevated | PNG/SVG icon or 404 when unavailable | JWT + 工作区读取 |
+| DELETE | `/api/v1.0/system/processes/{id}`          | JSON: `TerminateProcessRequest`（必需 expectedStartTime、elevated，拒绝附加字段或查询参数）                  | `KillProcessResultDto`                       | JWT + 工作区控制权 |
+
+管理员进程查询、管理员图标读取及管理员终止另需工作区控制权和 `ProcessManage` 对 `host/processes` 的提权授权。性能 Hub 在协商与逐次推送时核对工作区读取权限。
 
 `GET /system/performance/snapshot` 是首进、重连与没有实时订阅的客户端的降级路径，因此**读取本身构成 demand**：当前无人需要采集时，服务端为该请求申请一段有界采样窗口（窗口需覆盖建立差分基线所需的两个采样周期），窗口内取到有效样本即返回，仍取不到才返回 `503` + `type: .../performance-not-ready`。客户端必须按问题码渲染该状态，不得当作连接失败。demand 一释放采样立即回到空闲，`订阅期间才采集`的成本规则不变。
 
@@ -454,7 +456,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 
 | 方法 | 路径 | 请求 / 响应 | 策略 |
 | --- | --- | --- | --- |
-| GET | `/api/v1.0/tunnels/profiles` | `TunnelServerProfileDto[]` ，控制会话可读已存 Token，观察会话仅有 `tokenConfigured` | TunnelsRead |
+| GET | `/api/v1.0/tunnels/profiles` | `TunnelServerProfileDto[]`，所有会话仅有 `tokenConfigured`，不解密 Token | TunnelsRead |
 | GET | `/api/v1.0/tunnels/profiles/{profileId}` | `TunnelServerProfileDto`，可返回所存 Token | TunnelsManage |
 | POST / PUT | `/api/v1.0/tunnels/profiles` / `/api/v1.0/tunnels/profiles/{profileId}` | `UpsertTunnelServerProfileRequest` → profile；创建 201，更新 200，`expectedRevision` 冲突 409 | TunnelsManage |
 | PUT | `/api/v1.0/tunnels/profiles/{profileId}/secret` | JSON `SetTunnelProfileTokenRequest` 要求 `token` 和当前档案 `expectedRevision`，成功返回 204 并将档案修订加一，无响应正文。缺字段或多余字段 400，修订冲突 409（`tunnel.revision_conflict`）。响应丢失时重新读取后再决策 | TunnelsManage |
@@ -484,7 +486,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 
 独立实例使用 `POST /api/v1.0/tunnels/publications/preview`，携带 `instanceRef`、`revision`、`bindingId`、`profileRevision`。评审绑定本次会话、配置指纹、受保护令牌版本和目标代次，两分钟有效。向同组 `apply` 提交完整 `review` 和 `confirmed: true`，用 `GET /api/v1.0/tunnels/publications/{operationId}` 回查。仅 `verified` 表示切换后验证通过，`compensated` 表示恢复并验证原配置，`reconcile` 表示需核对。实例重启后需重新枚举并使用新引用。应用断开后不要重复发起发布。
 
-Profile Token 通过配置 GET 返回，编辑器直接回填显示，没有 Token DELETE、multipart 秘密或配置下载接口。旧配置档的应用、停止与配置变更是同步 API，没有领域 operation ID、PID 响应、`Idempotency-Key` 或取消接口。Windows 受管 profile 生命周期另需 `FrpLifecycle + profileId` 授权。客户端未知结果需读取当前事实，不能把请求重发或当前资源存在当作原动作已成功。
+Profile Token 通过单项配置 GET 返回，编辑器直接回填显示，没有 Token DELETE、multipart 秘密或配置下载接口。旧配置档的应用、停止与配置变更是同步 API，没有领域 operation ID、PID 响应、`Idempotency-Key` 或取消接口。Windows 受管 profile 生命周期另需 `FrpLifecycle + profileId` 授权。客户端未知结果需读取当前事实，不能把请求重发或当前资源存在当作原动作已成功。
 
 Provider 以应用时 profile revision、隧道 ID/revision 集合和受保护 Token 的内存指纹区分运行配置与当前期望状态：运行中发生修改投影 `savedNotApplied`；缺少应用身份为 `unknown`；禁用项不显示连接。指纹不进入 DTO，重启后没有凭据证明便不推断当前配置已应用。`connected` 只证明 frpc 的服务器登录，不证明每个 proxy 注册或公网访问。
 
@@ -504,7 +506,7 @@ Install 的包来源通过 `/installations/Frp/file-reference` 或 `/package` �
 
 | 方法 | 路径 | 请求 / 响应 | 策略 |
 | --- | --- | --- | --- |
-| GET | `/api/v1.0/tunnels/frps` | `ManagedFrpsConfigurationDto`，含保存的 Token 和 Dashboard 密码 | TunnelsRead |
+| GET | `/api/v1.0/tunnels/frps` | `ManagedFrpsConfigurationDto`，仅显示凭据配置标志，不解密 Token 或 Dashboard 密码 | TunnelsRead |
 | GET | `/api/v1.0/tunnels/frps/editor` | 编辑 DTO，含当前 Token 和 Dashboard 密码；成功读取有审计 | TunnelsManage |
 | PUT | `/api/v1.0/tunnels/frps` | `UpdateManagedFrpsConfigurationRequest` → 含保存凭据的 DTO；要求 confirmed 与必需 expectedRevision（首次 0，冲突 409） | TunnelsManage |
 | POST | `/api/v1.0/tunnels/frps/start`、`/stop` | 同步 `TunnelOperationResultDto`，无 PID/operation ID | TunnelsManage |
@@ -596,11 +598,13 @@ Linux 系统版的默认受管目录及 Windows 两种模式下要求 `WebServer
 
 **Certificates（当前路由见 CertificateApiRoutes）**
 
+证书端点统一要求 `CertificatesRead` 和证书宿主能力。所有 POST、DELETE、Kestrel 恢复计划 GET 及卸载回执 GET 额外要求 `CertificatesManage`，必须仍持有工作区控制权。表中精确宿主授权、原登录和幂等键要求继续生效。
+
 | 方法 | 路径 | 请求 | 响应 | 认证 |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1.0/certificates` | — | CertificateDto[]，只含元数据 | JWT + Certificates 宿主能力 |
 | GET | `/api/v1.0/certificates/{id}` | — | CertificateDto，含可空的 `deletionReview` | JWT + Certificates 宿主能力，禁止缓存。见[单张删除评审](../applications/RelaxKonOS.CertificateManager.md#在线删除单张证书) |
-| POST | `/api/v1.0/certificates/preflight` | CertificatePreflightRequest：domains、challengeType | CertificatePreflightResultDto | JWT + Certificates 宿主能力；无幂等键 |
+| POST | `/api/v1.0/certificates/preflight` | CertificatePreflightRequest：domains、challengeType | CertificatePreflightResultDto | CertificatesManage，无幂等键 |
 | POST | `/api/v1.0/certificates` | RequestCertificateRequest：域名、挑战、邮箱、条款、密钥与公网确认 | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
 | POST | `/api/v1.0/certificates/self-signed` | CreateSelfSignedCertificateRequest：SAN、密钥、有效天数 | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
 | POST | `/api/v1.0/certificates/{id}/renew` | — | CertificateOperationDto | JWT + Idempotency-Key；宿主管理员 |
@@ -613,7 +617,7 @@ Linux 系统版的默认受管目录及 Windows 两种模式下要求 `WebServer
 | GET | `/api/v1.0/certificates/uninstall/receipts/{planId}` | 无 | CertificateUninstallReceipt | 原账号和工作区控制端 |
 | DELETE | `/api/v1.0/certificates/{id}` | DeleteCertificateRequest，须提供 `confirmed=true` 与取自详情 `deletionReview.revision` 的 `expectedRevision` | CertificateOperationDto | JWT + Idempotency-Key，`CertificateDelete` 精确授权目标 `certificates/{id:D}/delete/{expectedRevision}` |
 | GET | `/api/v1.0/certificates/operations/{operationId}` | — | CertificateOperationDto | JWT + Certificates 宿主能力 |
-| POST | `/api/v1.0/certificates/operations/{operationId}/cancel` | — | CertificateOperationDto | JWT + Certificates 宿主能力；无幂等键 |
+| POST | `/api/v1.0/certificates/operations/{operationId}/cancel` | — | CertificateOperationDto | CertificatesManage，取得任务锁后复核，无幂等键 |
 
 当前没有操作集合或按请求键查询接口。DNS-01 返回不可用；Direct/Webroot HTTP-01 预检不证明公网可达。私钥/PEM 不进入 DTO；自签名支持私有 IP/DNS SAN，但不提供 ACME 续期或撤销。幂等身份、恢复限制和宿主权限见 [证书管理](../applications/RelaxKonOS.CertificateManager.md#354-protocol-与操作模型)。
 

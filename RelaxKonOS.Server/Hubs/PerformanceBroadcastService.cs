@@ -12,7 +12,7 @@ namespace RelaxKonOS.Server.Hubs;
 public sealed class PerformanceBroadcastService(
     IPerformanceSampler sampler,
     IHubContext<PerformanceHub, IPerformanceHubClient> hub,
-    ISystemPerformanceWorkLeaseSource workLeases) : BackgroundService
+    ISystemPerformanceWorkLeaseSource workLeases, PerformanceSubscriptionRegistry subscriptions) : BackgroundService
 {
     private int _accepting = 1;
     private readonly Channel<PerformanceRealtimeSnapshotDto> _queue = Channel.CreateBounded<PerformanceRealtimeSnapshotDto>(
@@ -33,7 +33,9 @@ public sealed class PerformanceBroadcastService(
                 stoppingToken.ThrowIfCancellationRequested();
                 if (work.Stopping.IsCancellationRequested) return;
                 // Typed SignalR sends have no cancellation argument: retain ownership until the actual Task ends.
-                await hub.Clients.Group(PerformanceHub.GroupName).OnPerformanceSnapshot(snapshot);
+                var recipients = await subscriptions.RecipientsAsync(stoppingToken);
+                if (work.Stopping.IsCancellationRequested || stoppingToken.IsCancellationRequested) return;
+                if (recipients.Count > 0) await hub.Clients.Clients(recipients).OnPerformanceSnapshot(snapshot);
                 if (work.Stopping.IsCancellationRequested) return;
             }
         }

@@ -59,7 +59,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     fun reviewUninstall(expectedOwner: SessionState.Active, certificate: ManagedCertificate, selection: List<String>) {
         val ids = selection.toList()
         val inventory = (state.list as? ApiResult.Success)?.value
-        fun selected() = owner === expectedOwner && activeSession === expectedOwner && expectedOwner.privilegedOperations &&
+        fun selected() = owner === expectedOwner && activeSession === expectedOwner && expectedOwner.canManageCertificates &&
             state.selectedId == certificate.id && (state.detail as? ApiResult.Success)?.value == certificate &&
             (state.list as? ApiResult.Success)?.value === inventory
         if (!selected() || state.busy || handoff != null || certificate.deletionReview == null ||
@@ -139,7 +139,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     var cancellation by mutableStateOf<CertificateCancellation?>(null); private set
     fun dismissCancellation() { cancellation = null }
     fun requestCancellation(active: SessionState.Active, operation: CertificateOperation) {
-        if (owner === active && activeSession === active && active.privilegedOperations && !state.busy &&
+        if (owner === active && activeSession === active && active.canManageCertificates && !state.busy &&
             state.operationVerified && !state.uncertain && state.operation == operation && operation.state.active)
             cancellation = CertificateCancellation(active, operation)
     }
@@ -206,7 +206,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         state = state.copy(deployments = state.deployments + (id to result))
     }
     fun create(selfSigned: Boolean) {
-        if (state.busy) return
+        if (state.busy || activeSession?.canManageCertificates != true) return
         dismissCancellation()
         val draft = CertificateDraft(selfSigned)
         state = state.copy(draft = draft, initialDraft = draft, draftLocked = false, preflight = null, preflightAtMillis = null, problemCode = null, uncertain = false)
@@ -218,6 +218,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     }
     fun closeDraft() { if (!state.busy) state = state.copy(draft = null, initialDraft = null, draftLocked = false, preflight = null, preflightAtMillis = null) }
     fun preflight() = work { active ->
+        if (!active.canManageCertificates) return@work
         val draft = state.draft ?: return@work
         val domains = draft.domains() ?: return@work
         state = state.copy(preflight = null, preflightAtMillis = null)
@@ -225,7 +226,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         state = state.copy(preflight = result, preflightAtMillis = System.currentTimeMillis()); failure(result)
     }
     fun submitDraft(expectedOwner: SessionState.Active, expectedDraft: CertificateDraft) {
-        if (owner !== expectedOwner || activeSession !== expectedOwner || state.draft != expectedDraft) return
+        if (owner !== expectedOwner || activeSession !== expectedOwner || !expectedOwner.canManageCertificates || state.draft != expectedDraft) return
         work { active ->
             val draft = state.draft ?: return@work
             val body = draft.body() ?: return@work
@@ -241,7 +242,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     }
     private fun closeAfterSubmit() { state = state.copy(draft = null, initialDraft = null, draftLocked = false, preflight = null, preflightAtMillis = null) }
     fun action(expectedOwner: SessionState.Active, certificate: ManagedCertificate, action: CertificateAction) {
-        if (owner !== expectedOwner || activeSession !== expectedOwner || state.selectedId != certificate.id ||
+        if (owner !== expectedOwner || activeSession !== expectedOwner || !expectedOwner.canManageCertificates || state.selectedId != certificate.id ||
             (state.detail as? ApiResult.Success)?.value != certificate) return
         work { active ->
             if (action == CertificateAction.DeployKestrel) {
@@ -292,6 +293,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
         if (owner !== expectedOwner || activeSession !== expectedOwner || pending !in state.pending ||
             pending !in repository.pending(expectedOwner)) return
         if (pending.operationId != null) { recover(pending.operationId, pending); return }
+        if (!expectedOwner.canManageCertificates) return
         val id = pending.target ?: return
         work { active ->
             writing = true
@@ -314,7 +316,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     fun readOrder(expectedOwner: SessionState.Active, original: CertificateOperation, action: CertificateRecoveryRead) {
         if (owner !== expectedOwner || activeSession !== expectedOwner || !state.operationVerified ||
             state.operation != original || original.state.active || original.kind !in setOf(CertificateAction.Issue, CertificateAction.Renew) ||
-            (action == CertificateRecoveryRead.Plan && (!expectedOwner.privilegedOperations || original.certificateId == null ||
+            (action == CertificateRecoveryRead.Plan && (!expectedOwner.canManageCertificates || original.certificateId == null ||
                 original.kind != CertificateAction.Renew || original.problemCode != "certificate.operation_interrupted"))) return
         dismissOrderEvidence()
         val generation = orderReadGeneration
@@ -329,7 +331,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     }
 
     fun applyOrderRecovery(expectedOwner: SessionState.Active, plan: CertificateRecoveryEvidence) {
-        if (owner !== expectedOwner || activeSession !== expectedOwner || !expectedOwner.privilegedOperations ||
+        if (owner !== expectedOwner || activeSession !== expectedOwner || !expectedOwner.canManageCertificates ||
             !state.operationVerified || state.operation != orderOriginal || orderEvidence !== plan ||
             plan.status != "ready" || plan.target != "kestrel" || plan.planToken.isNullOrBlank() || state.busy) return
         dismissOrderEvidence()
@@ -358,7 +360,7 @@ internal class CertificatesViewModel(private val session: AuthSession, private v
     fun cancel(review: CertificateCancellation) {
         if (cancellation !== review) return
         dismissCancellation()
-        if (owner !== review.owner || activeSession !== review.owner || !state.operationVerified || state.uncertain || state.operation != review.operation) return
+        if (owner !== review.owner || activeSession !== review.owner || !review.owner.canManageCertificates || !state.operationVerified || state.uncertain || state.operation != review.operation) return
         work { active ->
             state = state.copy(operationVerified = false)
             writing = true
