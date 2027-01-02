@@ -28,6 +28,15 @@ internal static class GitWorktreeEndpoints
         }
     }
 
+    internal static async Task RequireCurrentAsync(HttpContext? context, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var guard = context?.Features.Get<RequestGuard>();
+        if (guard is null ? context?.GetEndpoint() is not null : !await guard.IsCurrentAsync())
+            throw new DispatchDeniedException();
+        ct.ThrowIfCancellationRequested();
+    }
+
     internal static RouteGroupBuilder MapGitScope(this IEndpointRouteBuilder routes, bool search = false) =>
         GuardWorktree(routes, null, search);
 
@@ -39,14 +48,18 @@ internal static class GitWorktreeEndpoints
         {
             var http = invocation.HttpContext;
             http.Response.Headers.CacheControl = "no-store";
+            var principal = http.User;
             var auth = http.RequestServices.GetRequiredService<GitWorktreeAuthorization>();
             var ct = http.RequestAborted;
             Task<Observations.ObservationScope?> CaptureAsync() =>
                 search ? auth.CaptureSearchAsync(http.User, ct) : auth.CaptureAsync(http.User, ct);
             var scope = await CaptureAsync();
-            async Task<bool> AllowedAsync() => writePolicy is null ||
-                (await http.RequestServices.GetRequiredService<IAuthorizationService>()
-                    .AuthorizeAsync(http.User, null, writePolicy)).Succeeded;
+            var policies = http.RequestServices.GetRequiredService<IAuthorizationService>();
+            var workspace = writePolicy is null ? WorkspaceEndpoints.ReadPolicy : WorkspaceEndpoints.ManagePolicy;
+            async Task<bool> AllowedAsync() => ReferenceEquals(principal, http.User)
+                && (writePolicy is null || (await policies.AuthorizeAsync(principal, null, writePolicy)).Succeeded)
+                && (await policies.AuthorizeAsync(principal, null, workspace)).Succeeded
+                && ReferenceEquals(principal, http.User);
             async Task<bool> CurrentAsync() => await AllowedAsync() && await CaptureAsync() == scope;
             if (scope is null || !await AllowedAsync()) return Results.StatusCode(StatusCodes.Status403Forbidden);
             http.Features.Set(new GitConsoleScope(Convert.ToHexStringLower(

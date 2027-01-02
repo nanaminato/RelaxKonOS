@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Protocol.Workspace;
 
@@ -8,10 +10,22 @@ internal sealed class WorkspaceSessionException(string message) : InvalidOperati
 /// <summary>Bind requests to the current workspace. Management reads also require control.</summary>
 internal static class WorkspaceRequest
 {
+    public static Task<T> SendJsonAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
+        object? body, Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct,
+        bool requireControl = false, bool idempotent = false) =>
+        SendAsync(http, session, method, route, (request, _) =>
+        {
+            var tokens = session.Tokens ?? throw new WorkspaceSessionException(LocalizedText.Get("common.workspace_session_changed"));
+            request.Headers.Authorization = new("Bearer", tokens.AccessToken);
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+            if (idempotent) request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            else if (method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
+        }, read, ct, "common.workspace_session_changed", "common.workspace_control_required", requireControl);
+
     public static Task<T> SendSettingsAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
         string serverUrl, Guid workspaceId, string accessToken, Action<HttpRequestMessage>? configure,
         Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct) =>
-        SendAsync(http, session, method, route, request =>
+        SendAsync(http, session, method, route, (request, _) =>
         {
             // Validate the caller's original destination before the handler obtains a token.
             // Once bound to this login a normal token refresh remains valid.
@@ -22,10 +36,10 @@ internal static class WorkspaceRequest
         }, read, ct, "common.app_settings_session_changed", "common.app_settings_control_required");
 
     public static async Task<T> SendAsync<T>(HttpClient http, IAuthSession session, HttpMethod method, string route,
-        Action<HttpRequestMessage>? configure, Func<HttpResponseMessage, CancellationToken, Task<T>> read,
-        CancellationToken ct, string sessionError, string controlError, bool requireControl = false)
+        Action<HttpRequestMessage, Action>? configure, Func<HttpResponseMessage, CancellationToken, Task<T>> read,
+        CancellationToken ct, string sessionError, string controlError, bool requireControl = false, bool readOnlyPost = false)
     {
-        requireControl |= method != HttpMethod.Get;
+        requireControl |= method != HttpMethod.Get && !(readOnlyPost && method == HttpMethod.Post);
         var login = session.CurrentSession;
         var service = session.ServiceId;
         var origin = session.EffectiveBaseUrl;
@@ -49,7 +63,7 @@ internal static class WorkspaceRequest
             throw new WorkspaceSessionException(LocalizedText.Get(sessionError));
         using var request = new HttpRequestMessage(method, new Uri(new Uri(origin, UriKind.Absolute), route.TrimStart('/')));
         AuthenticatedHttpHandler.BindLogin(request, session, Current);
-        configure?.Invoke(request);
+        configure?.Invoke(request, Check);
         Check();
         using var response = await http.SendAsync(request, ct);
         Check();

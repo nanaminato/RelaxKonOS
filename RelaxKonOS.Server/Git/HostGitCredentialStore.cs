@@ -7,7 +7,7 @@ using RelaxKonOS.ServerModule.Git.Contracts;
 namespace RelaxKonOS.Server.Git;
 
 /// <summary>Persistence port. Every normal read/write closes its context before executing Git.</summary>
-public sealed class HostGitCredentialStore(IDbContextFactory<RelaxKonOsDbContext> factory) : IGitCredentialStore
+public sealed class HostGitCredentialStore(IDbContextFactory<RelaxKonOsDbContext> factory, IHttpContextAccessor http) : IGitCredentialStore
 {
     private const string CredentialAppId = "relaxkonos.git.internal";
     // Edits do no network/CLI work. One fixed gate preserves cross-instance serialization without
@@ -41,7 +41,7 @@ public sealed class HostGitCredentialStore(IDbContextFactory<RelaxKonOsDbContext
             var query = CredentialSettings(db, userId);
             if (key is not null) query = query.Where(value => value.Key == key);
             var entries = await query.ToListAsync(cancellationToken);
-            return new CredentialUpdate(db, userId, entries);
+            return new CredentialUpdate(db, userId, entries, http.HttpContext);
         }
         catch
         {
@@ -51,7 +51,7 @@ public sealed class HostGitCredentialStore(IDbContextFactory<RelaxKonOsDbContext
         }
     }
 
-    private sealed class CredentialUpdate(RelaxKonOsDbContext db, Guid userId, List<AppSetting> entries) : IGitCredentialUpdate
+    private sealed class CredentialUpdate(RelaxKonOsDbContext db, Guid userId, List<AppSetting> entries, HttpContext? request) : IGitCredentialUpdate
     {
         private RelaxKonOsDbContext? _db = db;
         public IReadOnlyList<GitCredentialSetting> Settings { get; private set; } = entries.Select(value => new GitCredentialSetting(value.Key, value.ValueJson)).ToArray();
@@ -73,7 +73,10 @@ public sealed class HostGitCredentialStore(IDbContextFactory<RelaxKonOsDbContext
                 context.Add(value); entries.Add(value);
             }
             else { value.ValueJson = valueJson; value.SchemaVersion = 2; value.Revision++; value.UpdatedAt = DateTimeOffset.UtcNow; }
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
+            await Endpoints.GitWorktreeEndpoints.RequireCurrentAsync(request, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             Settings = entries.Select(value => new GitCredentialSetting(value.Key, value.ValueJson)).ToArray();
         }
 

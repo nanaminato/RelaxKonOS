@@ -33,14 +33,14 @@ public static class GitEndpoints
         scoped.MapGet("/engine/status", (IGitRepositoryService service, CancellationToken ct) =>
             service.GetEngineStatusAsync(ct));
 
-        scoped.MapGet("/credential-accounts", (ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapGet("/credential-accounts", (ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
             service.ListCredentialAccountsAsync(GetUserId(principal), ct));
-        scoped.MapPut("/credential-accounts", async (GitCredentialAccountRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapPut("/credential-accounts", async (GitCredentialAccountRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {
             try { return Results.Ok(await service.SaveCredentialAccountAsync(GetUserId(principal), request, ct)); }
             catch (ArgumentException ex) { return Results.Problem(detail: ex.Message, statusCode: 400, title: "Invalid Git account"); }
         });
-        scoped.MapDelete("/credential-accounts/{accountId}", async (string accountId, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
+        writes.MapDelete("/credential-accounts/{accountId}", async (string accountId, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
             await service.DeleteCredentialAccountAsync(GetUserId(principal), accountId, ct) ? Results.NoContent() : Results.NotFound());
 
         // ── Real-time git operations ──

@@ -1,0 +1,180 @@
+workspace-recovery-1129
+Windows x64. Temporary directories, loopback HTTP, test sessions. No SCM service or registered personal install.
+Build Tests/Client/RelaxKonOS.WindowPreviews.Tests with dotnet build --no-restore -p:RunAnalyzers=false -v quiet in Debug and Release.
+Debug --browser-capability-only, --guardian-capability-only, --proxy-only (repeat runs all exit 0). First Browser run failed on HTTP 401 with empty JSON object reporting status 0.
+For ProcessGuardian, Browser, ProxyManager: dotnet run --project Tools/RelaxKonOS.DevCli --no-restore -- pack Applications/RelaxKonOS.App.<app> --configuration Release --output artifacts/1129-<manifest.id>.roapp
+Store uppercase SHA256 ASCII sidecar .roapp.sha256. Initial Debug runner rejected by Release guard. First Release pass rejected two prefixed names. Proxy package was still building.
+Copy both files to artifacts/1129/<manifest.id>.roapp[.sha256]. Verify digests. Use absolute paths. runner = Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe
+Server = Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.exe
+Server --guardian-agent-live RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe <runner> <guardian.roapp> (exit 0)
+runner --official-roapp-only <browser.roapp | proxy.roapp> (both exit 0)
+Server --browser-desktop-sync <runner> (exit 0). actual logs are final. Proxy package used simulated backend.
+
+SHA256
+6d2b38dea21cc68420e785a08ecc9b606873e4c72066ba2ad101397b8b78ec23  Client/RelaxKonOS.Client/Services/Auth/AuthenticatedHttpHandler.cs
+b5e3715459f5c86e73718cde02375100a7ef706a7ddbd1191e1bb319f9e9e360  Client/RelaxKonOS.Client/Services/Auth/WorkspaceRequest.cs
+4e5b4b9ba2d894eb33c7d4953dbeeef82d629d4d9bf310041fde60ae5a49f3f7  Client/RelaxKonOS.Client/Apps/Browser/BrowserClient.cs
+5323bb56176631d3db87cf43b6797a4c8eb6ebb4a9c507e4d65ec2d22c1dceeb  Client/RelaxKonOS.Client/Apps/ProcessGuardian/ProcessGuardianClient.cs
+ab4d3ee7917689d910a0cf320abaac3d906dd6d32941e431a68c8c35683e3d26  Client/RelaxKonOS.Client/Apps/Proxy/RemoteProxyRepository.cs
+d9705f75cb3353b1215da2027ee7a5b8a2dbbcfd0e0dcffed5da38b0331728e1  Client/RelaxKonOS.Client/Localization/zh-CN/common.json
+fa2cd82fcd4c1a85f80a941ceb1317ce6f32b6b60c7d59efb586d74cb73fe58f  Client/RelaxKonOS.Client/Localization/en-US/common.json
+23878b6b941c563f4a7ec3a16a81d8c4c721fcb4a440d2cfe65bab5c5b28e76c  Client/RelaxKonOS.Client/Localization/ja-JP/common.json
+5f4f169543720fb39d9c6f722e7ea7e248022cf7702e357c6275e6275bce6efc  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyScopeChecks.cs
+63e524cd048bdd9844c2e914af636851ba661f3b9d05ff64d01c003d574c475e  Tests/Client/RelaxKonOS.WindowPreviews.Tests/BrowserCapabilityChecks.cs
+6d6b915e5dba6cb26bbd000d2028227f792e7fc6c4fe0036d11cfc49294fb090  Tests/Client/RelaxKonOS.WindowPreviews.Tests/WorkspaceRecoveryChecks.cs
+66cab5018069640400618b8ab4ce19b2857754ce0bbd91c3914a74a778650218  Tests/Client/RelaxKonOS.WindowPreviews.Tests/OfficialRoappChecks.cs
+9d6b1c44042967a795a8aba1bf9e72ca38082ce31692e1442cc5941eb5c4ea48  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+798b655479a97fa47d1bc961d8159928cc8f577a87a7542a4ebf18943a1e2d92  Tests/Server/RelaxKonOS.Server.Tests/GuardianReadChecks.cs
+5db35e815959977d84194e3426d04df07040306a22798c912e3b93bf130b445b  Tests/Server/RelaxKonOS.Server.Tests/BrowserDesktopSyncChecks.cs
+7e352f7a5068633aa6422780b4e3b616a8e5f6e972cc9d05d905b55b1e3c1645  Tests/Client/RelaxKonOS.WindowPreviews.Tests/BrowserSyncPeer.cs
+5a3b4c08e03509169d45d136032a39b29012efad42a3a7e90c405bb99e8109d3  artifacts/1129/relaxkonos.browser.roapp
+77accbd586e96c3625d1204eafae357f233cc6b62b551a1402e010fe13e65a82  artifacts/1129/relaxkonos.processguardian.roapp
+c90b233ce3cab5ccfc256739a2356a7b581262f5184cb4236aa4d59db9a13d7b  artifacts/1129/relaxkonos.proxy.roapp
+c9f4d899a08094c84b3a9b49b19c9fb51ad8ba7fde4f225975eea10fb0e842e8  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+7eac82e09aa4e666bdbd01b9f861c7b892edbc8339861c914e43a98b415bdb08  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Debug/net10.0/RelaxKonOS.Client.dll
+5a70fca2467195397de3303dd9fb68cabe7c2d0864664a4d6dc0c2d03176628c  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.dll
+b123c0be946da8c7f81dcd1b4eb473816550a8429633df609cd08a5763ef45a1  Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.Client.dll
+31fe8221d290f784699c55a8538f444ae805d51971da4a37495236f917b83e93  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+28fb77c7e0b7b823a54ac382e32d3e70ed7a5b00eeda9ba22004869912a3c3eb  RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.dll
+6c1223461d520e3b4db143c60c7dd75c03b3fcbabb471bf6c76e09cfeb43dceb  artifacts/1129-actual-Browser.log
+7c1bf7500ca83a283529550f47d54af919efda47177cd7eaa8a13221692d2dac  artifacts/1129-actual-ProcessGuardian.log
+ef9b04ecbf869e4f8b98812377050290183e7250d0672c7f78e8d019373fa50a  artifacts/1129-actual-ProxyManager.log
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/1129-actual-sync.log
+67af5bb46f4361a0971a4f3500cc8e43093e949c387aae69bd4d6c11f1795ed4  artifacts/1129-browser-capability.log
+438b9b162eae69338e9f6a3270f6c98b7cfe2307e98dcc539a048a566c4aa79b  artifacts/1129-final-build.log
+3fab5023966fe612c5a1aa8b3d6a35e2acebc6ddf3eaac7423de6fca520a9585  artifacts/1129-live-Browser.log
+02401297e7e12928a216a291e02fe1337bbde6a602c8901ce6c0b698cc1f56e7  artifacts/1129-live-ProcessGuardian.log
+3fab5023966fe612c5a1aa8b3d6a35e2acebc6ddf3eaac7423de6fca520a9585  artifacts/1129-live-ProxyManager.log
+114a827fcb4f98d470f4a79b1dade722e6c8509d90a987906c4620cb2cd9c044  artifacts/1129-live-sync.log
+ea3fdf71e20c5a4521e0182fe31d5b4037e014537887bf95da5e783d6191815a  artifacts/1129-pack-Browser.log
+5c8419d34068c5d6bf6fe18843516ca01434458e066481ceb4bf6a60eaad6931  artifacts/1129-pack-ProcessGuardian.log
+ae7a46e693851af298074d2765659211fb3b9d0375f04ec24a4bd1275942048b  artifacts/1129-pack-ProxyManager.log
+96ed1bee6f16f68d5499282ec60970404bc26b59c3433e328a1e9f551a9811f1  artifacts/1129-release-Browser.log
+60c583f2bd32bb6902e0b3a3c524ac933e95cdae44e6f09e446dc2b51d360f3a  artifacts/1129-release-build.log
+98f2cc21a935455ad5fa9588873bf566306fca32d0514c606fe4c7f32719ae21  artifacts/1129-release-ProcessGuardian.log
+bba0c9e17bf2dece0d6837213ab5a3eda80f6b11577d94ad6240d8879456983c  artifacts/1129-repeat-browser-capability.log
+20e43ce79be4850802709104dad68be6e39a3be7492495dea3e7ae13ec1aa458  artifacts/1129-repeat-final-build.log
+980a20ccf4dff8c9ec6937e696dc16bc092683f31574a4990c34db41cd332c6e  artifacts/1129-repeat-guardian-capability.log
+163b8081fd131e4e182cbe8d67ee66c7a0f402a956689d661ce2dba58a24e311  artifacts/1129-repeat-proxy.log
+
+1129-actual-Browser.log 2027-01-02T08:30:06.865893+08:00
+Installed Browser settings restored the toolbar menu focus.
+Installed Browser closed on session invalidation.
+relaxkonos.browser: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1129-actual-ProcessGuardian.log 2027-01-02T08:29:58.717021+08:00
+PASS Guardian missing claim ledger with empty history stayed missing and blocked keep/remove.
+PASS Guardian --check-uninstall keep/remove: empty 0/0, hard exit during script 66/66, empty history and same-boot Agent takeover 66/66.
+PASS: Guardian health requires the selected endpoint and authenticated response.
+PASS: Guardian continued serving 64 overlapping status reads after an abandoned connection.
+PASS: Guardian Agent 0.1.0 returned live status, workload and audit reads through Core IPC.
+relaxkonos.processguardian: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+PASS: Live Guardian recorded one failed workload, replayed it and processed acknowledgement.
+PASS logs timeline: anonymous requests cannot reach any source
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: live Guardian HTTP query returned original and post-handoff process output via authenticated IPC
+PASS logs timeline: timeline response disables caching
+PASS logs timeline: expired live Guardian reader cannot retrieve the same history
+PASS controller hard exit, stable PID and creation time, continuous output, idempotent start and verified delete.
+PASS Guardian script receipt across Agent replacement, reordered environment, owner and intent conflicts.
+PASS consumed authorization reverted to pending blocks Agent boot launches and writes, preserving both runs and original controller.
+PASS malformed snapshots, duplicate and equivalent workload IDs block boot and writes, preserving definitions and script receipts.
+PASS missing script ledger blocks old and new submissions without replacing state or disabling workload reads.
+
+1129-actual-ProxyManager.log 2027-01-02T08:30:15.258484+08:00
+relaxkonos.proxy: Official Release .roapp source, integrity, update, failed install, restart and uninstall passed.
+
+1129-actual-sync.log 2027-01-02T08:30:18.606942+08:00
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+1129-browser-capability.log 2027-01-02T08:26:52.540511+08:00
+RelaxKonOS.Client.Services.Auth.RelaxKonOsAuthException: Exception of type 'RelaxKonOS.Client.Services.Auth.RelaxKonOsAuthException' was thrown.
+
+1129-final-build.log 2027-01-02T08:26:50.152678+08:00
+    90 个警告
+    0 个错误
+
+已用时间 00:00:10.75
+
+1129-live-Browser.log 2027-01-02T08:29:00.678427+08:00
+System.InvalidOperationException: Build this check in Release.
+
+1129-live-ProcessGuardian.log 2027-01-02T08:28:39.038687+08:00
+System.InvalidOperationException: Build this check in Release.
+
+1129-live-ProxyManager.log 2027-01-02T08:29:24.251785+08:00
+System.InvalidOperationException: Build this check in Release.
+
+1129-live-sync.log 2027-01-02T08:29:27.597808+08:00
+PASS Browser SQLite staged preferences, insert, edit, delete and encrypted restore rolled back on controller transfer, changed recovery key refused.
+PASS Browser two desktop processes observed restored bookmark, history and settings through loopback HTTP.
+PASS Browser observer refused delete, new controller deleted both rows, previous controller received 403 and refreshed.
+
+1129-pack-Browser.log 2027-01-02T08:28:59.870816+08:00
+Built D:\RelaxKon\RelaxKonOS\artifacts\1129-relaxkonos.browser.roapp
+
+1129-pack-ProcessGuardian.log 2027-01-02T08:28:34.961746+08:00
+Built D:\RelaxKon\RelaxKonOS\artifacts\1129-relaxkonos.processguardian.roapp
+
+1129-pack-ProxyManager.log 2027-01-02T08:29:23.367709+08:00
+Built D:\RelaxKon\RelaxKonOS\artifacts\1129-relaxkonos.proxy.roapp
+
+1129-release-Browser.log 2027-01-02T08:29:18.657718+08:00
+System.InvalidOperationException: The relaxkonos.* application id range requires the preconfigured OfficialApps source.
+
+1129-release-build.log 2027-01-02T08:29:11.117200+08:00
+    135 个警告
+    0 个错误
+
+已用时间 00:00:13.78
+
+1129-release-ProcessGuardian.log 2027-01-02T08:29:17.061404+08:00
+System.InvalidOperationException: The relaxkonos.* application id range requires the preconfigured OfficialApps source.
+
+1129-repeat-browser-capability.log 2027-01-02T08:27:25.128937+08:00
+Browser SDK rejects stale reads and writes after a server change.
+PASS Browser uninstall scoped POST revocation in body only, observer and missing policy rejected.
+Browser HTTP verified scoped receipt GET, rejected observer access, endpoint drift and stale responses.
+PASS Browser, Guardian and subscription restores, restart and close sent once. Reads and keyed refresh retried.
+PASS Guardian and proxy observer reads, privileged reads blocked, changed device, role and endpoint rejected.
+
+1129-repeat-final-build.log 2027-01-02T08:27:22.920434+08:00
+    90 个警告
+    0 个错误
+
+已用时间 00:00:09.87
+
+1129-repeat-guardian-capability.log 2027-01-02T08:27:27.769200+08:00
+Guardian application workspace and editor checks passed.
+PASS Guardian administrator approval dismissed after switching away and back.
+PASS Guardian workspace and log windows closed and late picker result discarded after account switch.
+Guardian host interaction access checks passed.
+PASS Guardian account switch discarded a late restore receipt and server switch cancelled backup and log streaming.
+PASS Guardian rejects mixed domains and nonzero watermarks before confirmation.
+Guardian SDK permission and lifetime checks passed.
+
+1129-repeat-proxy.log 2027-01-02T08:27:38.260756+08:00
+PASS proxy uninstall selection, permission loss, malformed batch, hidden codes, detach and revocation.
+PASS proxy uninstall picker zh-CN-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-light, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker zh-CN-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker en-US-dark, no defaults, sixteen item limit and explicit order.
+PASS proxy uninstall picker ja-JP-dark, no defaults, sixteen item limit and explicit order.
+Proxy workspace checks passed; screenshots in D:\RelaxKon\RelaxKonOS\Tests\Client\RelaxKonOS.WindowPreviews.Tests\bin\Debug\net10.0\preview-qa\proxy-manager.
+PASS proxy uninstall typed HTTP reviews, exact confirmations and both revocations.
+Proxy SDK read, management, TUN, operation scope, and session cancellation passed.
+PASS inbound credential HTTPS routing, cancellation, late selection, hidden grant and revoke.
+PASS principal HTTPS routing, account binding, cancellation, selection loss and revoke.
+PASS subscription HTTPS routing, credential binding, cancellation, selection loss and revoke.
+PASS draft HTTPS routing, configuration revision binding, cancellation, selection loss and revoke.
+PASS desktop retirement checks cancellation, drift, revoked access and lost response recovery without resubmission.
+PASS desktop stage six empty ledger handoff checks plan binding, cancellation, drift, access loss and close revocation.
+Proxy Server typed routes, idempotency, and endpoint binding passed.
+Proxy Server rejected a redirect, a foreign export response and a replaced login endpoint.
+Proxy Server SDK read, management, export, and session scope passed.
+Proxy Server workspace and shared labels resolved in all three languages.
+PASS: credential owner isolation, expiry and grant validation.
+PASS: editor cancellation, discard, reverted edits, stale records and late confirmation.

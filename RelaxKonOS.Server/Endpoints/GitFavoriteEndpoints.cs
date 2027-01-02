@@ -11,8 +11,9 @@ internal static class GitFavoriteEndpoints
     {
         var scoped = app.MapGitScope();
         scoped.MapGet(GitApiRoutes.Favorites, ListAsync).RequireAuthorization().WithTags("Git");
-        scoped.MapPost(GitApiRoutes.Favorites, AddAsync).RequireAuthorization().WithTags("Git");
-        scoped.MapDelete(GitApiRoutes.Favorite, RemoveAsync).RequireAuthorization().WithTags("Git");
+        var writes = app.MapWorktreeWrites();
+        writes.MapPost(GitApiRoutes.Favorites, AddAsync).RequireAuthorization().WithTags("Git");
+        writes.MapDelete(GitApiRoutes.Favorite, RemoveAsync).RequireAuthorization().WithTags("Git");
     }
 
     internal static async Task<IResult> ListAsync(ClaimsPrincipal principal, [FromServices] GitWorktreeAuthorization auth,

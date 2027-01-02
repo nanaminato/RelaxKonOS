@@ -15,16 +15,8 @@ namespace RelaxKonOS.Server.Git;
 public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserExecutionTransport transport,
     IServerModeResolver mode, UserExecutionBackendSelection backend, IHttpContextAccessor http) : IGitRepositoryHost
 {
-    public async Task RequireCurrentAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var context = http.HttpContext;
-        var guard = context?.Features.Get<Endpoints.GitWorktreeEndpoints.RequestGuard>();
-        // Direct in-process module calls have no HTTP endpoint. A routed request always needs a captured scope.
-        if (guard is null ? context?.GetEndpoint() is not null : !await guard.IsCurrentAsync())
-            throw new Endpoints.GitWorktreeEndpoints.DispatchDeniedException();
-        cancellationToken.ThrowIfCancellationRequested();
-    }
+    public Task RequireCurrentAsync(CancellationToken cancellationToken) =>
+        Endpoints.GitWorktreeEndpoints.RequireCurrentAsync(http.HttpContext, cancellationToken);
 
     public bool UsesHelper => mode.Mode == ServerMode.System && backend.Backend == UserExecutionBackend.Helper;
     public GitConsoleScope? ConsoleScope => http.HttpContext?.Features.Get<GitConsoleScope>();

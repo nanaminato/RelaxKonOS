@@ -45,7 +45,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         => SendReviewedAsync(GitApiRoutes.RemoveWorktree, id, request, cancellationToken);
 
     public Task<GitPatchDto> ExportPatchAsync(string id, GitPatchRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitPatchDto>(HttpMethod.Post, GitApiRoutes.ExportPatch.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendAsync<GitPatchDto>(HttpMethod.Post, GitApiRoutes.ExportPatch.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken, readOnlyPost: true);
 
     public Task<GitOperationResult> ApplyPatchAsync(string id, GitPatchApplyRequest request, string expectedRevision, CancellationToken cancellationToken = default)
         => SendWorkspaceAsync(expectedRevision, HttpMethod.Post, GitApiRoutes.ApplyPatch.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
@@ -54,7 +54,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         => SendAsync<GitCloneResult>(HttpMethod.Post, GitApiRoutes.Clone, request, cancellationToken);
 
     public Task<IReadOnlyList<GitBuildCredentialDto>> ListBuildCredentialsAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<IReadOnlyList<GitBuildCredentialDto>>(HttpMethod.Get, GitApiRoutes.BuildCredentials, null, cancellationToken);
+        SendAsync<IReadOnlyList<GitBuildCredentialDto>>(HttpMethod.Get, GitApiRoutes.BuildCredentials, null, cancellationToken, requireControl: true);
 
     public Task<GitBuildUninstallReview> ReviewBuildUninstallAsync(GitBuildUninstallTarget target, CancellationToken cancellationToken = default) =>
         SendAsync<GitBuildUninstallReview>(HttpMethod.Post, GitApiRoutes.BuildUninstallReview, target, cancellationToken);
@@ -65,10 +65,8 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public async Task RevokeBuildUninstallAsync(string authorizationId, CancellationToken cancellationToken = default)
     {
         if (!GitApiRoutes.IsBuildAuthorization(authorizationId)) throw new ArgumentException("Invalid Git authorization.");
-        using var response = await SendRawAsync(HttpMethod.Post, GitApiRoutes.BuildUninstallRevoke,
+        await ConfirmAsync(HttpMethod.Post, GitApiRoutes.BuildUninstallRevoke,
             new GitBuildUninstallRevoke(authorizationId), cancellationToken);
-        if (response.StatusCode != System.Net.HttpStatusCode.NoContent)
-            throw new InvalidOperationException("Git revocation was not confirmed.");
     }
 
     public Task<GitCredentialRemovalReview> ReviewBuildCredentialRemovalAsync(Guid credentialId, CancellationToken cancellationToken = default) =>
@@ -83,7 +81,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
             : throw new ArgumentException("Invalid removal plan.", nameof(planId));
 
     public Task<IReadOnlyList<GitBuildOperationDto>> ListBuildHistoryAsync(CancellationToken cancellationToken = default) =>
-        SendAsync<IReadOnlyList<GitBuildOperationDto>>(HttpMethod.Get, GitApiRoutes.Builds, null, cancellationToken);
+        SendAsync<IReadOnlyList<GitBuildOperationDto>>(HttpMethod.Get, GitApiRoutes.Builds, null, cancellationToken, requireControl: true);
 
     public Task<GitBuildOperationDto?> GetBuildOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
         TrySendAsync<GitBuildOperationDto>(GitApiRoutes.BuildOperation.Replace("{id:guid}", operationId.ToString("D")), cancellationToken);
@@ -100,14 +98,12 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
             : throw new ArgumentException("Invalid removal plan.", nameof(planId));
 
     public Task<IReadOnlyList<GitCredentialAccountDto>> ListCredentialAccountsAsync(CancellationToken cancellationToken = default)
-        => SendAsync<IReadOnlyList<GitCredentialAccountDto>>(HttpMethod.Get, GitApiRoutes.CredentialAccounts, null, cancellationToken);
+        => SendAsync<IReadOnlyList<GitCredentialAccountDto>>(HttpMethod.Get, GitApiRoutes.CredentialAccounts, null, cancellationToken, requireControl: true);
     public Task<GitCredentialAccountDto> SaveCredentialAccountAsync(GitCredentialAccountRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitCredentialAccountDto>(HttpMethod.Put, GitApiRoutes.CredentialAccounts, request, cancellationToken);
     public async Task<bool> DeleteCredentialAccountAsync(string accountId, CancellationToken cancellationToken = default)
     {
-        using var response = await SendRawAsync(HttpMethod.Delete, GitApiRoutes.CredentialAccount.Replace("{accountId}", Uri.EscapeDataString(accountId)), null, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        return true;
+        return await ConfirmAsync(HttpMethod.Delete, GitApiRoutes.CredentialAccount.Replace("{accountId}", Uri.EscapeDataString(accountId)), null, cancellationToken);
     }
 
     // ── Host Git engine probe & install ──
@@ -124,8 +120,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     {
         var route = GitApiRoutes.Favorite.Replace("{favoriteId}", Uri.EscapeDataString(favoriteId))
             + "?revision=" + Uri.EscapeDataString(revision);
-        using var response = await SendRawAsync(HttpMethod.Delete, route, null, cancellationToken);
-        await ThrowIfFailedAsync(response, cancellationToken);
+        await ConfirmAsync(HttpMethod.Delete, route, null, cancellationToken);
     }
 
     public Task<GitStatusDto> GetStatusAsync(string id, CancellationToken cancellationToken = default)
@@ -273,10 +268,10 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     }
 
     public Task<GitDiscoveryPage> DiscoverWorktreesAsync(GitDiscoverRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitDiscoveryPage>(HttpMethod.Post, GitApiRoutes.DiscoverWorktrees, request, cancellationToken);
+        => SendAsync<GitDiscoveryPage>(HttpMethod.Post, GitApiRoutes.DiscoverWorktrees, request, cancellationToken, readOnlyPost: true);
 
     public Task<GitResolveResult> ResolveWorktreeAsync(GitResolveWorktreeRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitResolveResult>(HttpMethod.Post, GitApiRoutes.ResolveWorktree, request, cancellationToken);
+        => SendAsync<GitResolveResult>(HttpMethod.Post, GitApiRoutes.ResolveWorktree, request, cancellationToken, readOnlyPost: true);
 
     public Task<GitWorktreeSnapshot> GetWorktreeAsync(string worktreeRef, CancellationToken cancellationToken = default)
         => SendAsync<GitWorktreeSnapshot>(HttpMethod.Get,
@@ -313,27 +308,43 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         }
     }
 
-    // ── HTTP helpers (same pattern as RemoteDockerClient / RemoteFirewallClient) ──
+    private Task<T?> TrySendAsync<T>(string route, CancellationToken ct) where T : class =>
+        RequestAsync<T?>(HttpMethod.Get, route, null, async (response, token) =>
+        {
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            await ThrowIfFailedAsync(response, token);
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token);
+        }, ct, requireControl: true);
 
-    private async Task<T?> TrySendAsync<T>(string route, CancellationToken cancellationToken) where T : class
-    {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        using var response = await http.SendAsync(request, cancellationToken);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
-        await ThrowIfFailedAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken);
-    }
+    private Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken ct,
+        bool requireControl = false, bool readOnlyPost = false) =>
+        RequestAsync(method, route, body, async (response, token) =>
+        {
+            await ThrowIfFailedAsync(response, token);
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token)
+                ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
+        }, ct, requireControl, readOnlyPost);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
-    {
-        using var response = await SendRawAsync(method, route, body, cancellationToken);
-        await ThrowIfFailedAsync(response, cancellationToken);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
-            ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
-    }
+    private Task<bool> ConfirmAsync(HttpMethod method, string route, object? body, CancellationToken ct) =>
+        RequestAsync(method, route, body, async (response, token) =>
+        {
+            await ThrowIfFailedAsync(response, token);
+            if (response.StatusCode != System.Net.HttpStatusCode.NoContent)
+                throw new InvalidOperationException("Git operation was not confirmed.");
+            return true;
+        }, ct, requireControl: true);
+
+    private Task<T> RequestAsync<T>(HttpMethod method, string route, object? body,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct,
+        bool requireControl, bool readOnlyPost = false) =>
+        WorkspaceRequest.SendAsync(http, session, method, route, (request, _) =>
+        {
+            var tokens = session.Tokens ?? throw new InvalidOperationException("Missing Git session.");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            request.Options.Set(Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+            if (method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
+        }, read, ct, "common.workspace_session_changed", "common.workspace_control_required", requireControl, readOnlyPost);
 
     /// <summary>Every Git failure is reported to the user through the exception message, so a bare
     /// status code is not an answer. The server already explains itself in a ProblemDetails body
@@ -352,22 +363,10 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         {
             // A proxy page or an empty body: fall back to the status code below.
         }
-        throw problem is null
+        throw problem?.Status != (int)response.StatusCode
             ? new RelaxKonOsAuthException(new ProblemDetails(
                 "https://relaxkonos.app/problems/http-error", $"HTTP {(int)response.StatusCode}",
                 (int)response.StatusCode, response.ReasonPhrase, null))
             : new RelaxKonOsAuthException(problem);
-    }
-
-    private async Task<HttpResponseMessage> SendRawAsync(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
-        {
-            Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default),
-        };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        return await http.SendAsync(request, cancellationToken);
     }
 }

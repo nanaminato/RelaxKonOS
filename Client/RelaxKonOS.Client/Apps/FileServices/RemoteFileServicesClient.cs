@@ -19,9 +19,9 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
     public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default) =>
         Send<ShareChangeResult>(HttpMethod.Post, FileServiceApiRoutes.ShareApply, ct, request);
     public Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct = default) =>
-        Send<IReadOnlyList<Guid>>(HttpMethod.Get, FileServiceApiRoutes.PendingOperations(after), ct);
+        Send<IReadOnlyList<Guid>>(HttpMethod.Get, FileServiceApiRoutes.PendingOperations(after), ct, requireControl: true);
     public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default) =>
-        Send<ShareChangeResult>(HttpMethod.Get, FileServiceApiRoutes.Operation(operationId), ct);
+        Send<ShareChangeResult>(HttpMethod.Get, FileServiceApiRoutes.Operation(operationId), ct, requireControl: true);
     public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>
         Send<ShareChangePreview>(HttpMethod.Post, FileServiceApiRoutes.SharePreview, ct, intent);
     public Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct = default) =>
@@ -43,26 +43,26 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
     public async Task<bool> ElevateAsync(HostAdministratorCredentials credentials, CancellationToken ct = default)
     {
         var usageMemory = memory.Capture(session);
-        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(session.EffectiveBaseUrl), PrivilegedApiRoutes.Elevation.TrimStart('/')))
-        { Content = JsonContent.Create(new HostElevationRequest(HostElevationCapability.SmbManage, "smb:managed", credentials.Password, credentials.Username), options: RelaxKonOsJsonOptions.Default) };
-        AuthenticatedHttpHandler.BindLogin(request, session);
-        using var response = await http.SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode) throw await CreateApiExceptionAsync(response, ct);
-        var elevated = (await response.Content.ReadFromJsonAsync<HostElevationResult>(RelaxKonOsJsonOptions.Default, ct))?.Elevated == true;
-        if (elevated) usageMemory.RememberAdministrator(credentials.Username);
-        return elevated;
+        var result = await Send<HostElevationResult>(HttpMethod.Post, PrivilegedApiRoutes.Elevation, ct,
+            new HostElevationRequest(HostElevationCapability.SmbManage, "smb:managed", credentials.Password, credentials.Username));
+        if (result.Elevated) usageMemory.RememberAdministrator(credentials.Username);
+        return result.Elevated;
     }
-    private async Task<T> Send<T>(HttpMethod method, string route, CancellationToken ct, object? body = null)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null) throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), route.TrimStart('/')))
-        { Content = body is null ? null : JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
-        AuthenticatedHttpHandler.BindLogin(request, session);
-        using var response = await http.SendAsync(request, ct);
-        if (!response.IsSuccessStatusCode) throw await CreateApiExceptionAsync(response, ct);
-        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, ct) ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
-    }
+
+    private Task<T> Send<T>(HttpMethod method, string route, CancellationToken ct, object? body = null,
+        bool requireControl = false) =>
+        WorkspaceRequest.SendAsync(http, session, method, route, (request, _) =>
+        {
+            if (method != HttpMethod.Get) AuthenticatedHttpHandler.PreventReplay(request);
+            if (body is HostElevationRequest or SetSambaPasswordRequest)
+                request.Options.Set(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture, true);
+            if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+        }, async (response, token) =>
+        {
+            if (!response.IsSuccessStatusCode) throw await CreateApiExceptionAsync(response, token);
+            return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, token)
+                ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");
+        }, ct, "common.workspace_session_changed", "common.workspace_control_required", requireControl);
 
     private static async Task<HttpRequestException> CreateApiExceptionAsync(HttpResponseMessage response, CancellationToken ct)
     {

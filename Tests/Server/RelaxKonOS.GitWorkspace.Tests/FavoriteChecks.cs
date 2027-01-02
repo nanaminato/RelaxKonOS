@@ -25,14 +25,14 @@ internal static class FavoriteChecks
             }
             else await db.Database.EnsureCreatedAsync();
 
-            var store = new GitFavoriteStore(factory);
+            var store = new GitFavoriteStore(factory, new Microsoft.AspNetCore.Http.HttpContextAccessor());
             check((await store.ListAsync(user, default)).Count == 0, "No automatic favorites from registrations");
             var first = await store.AddAsync(user, main, "  项目 'A'  ", default);
-            var retry = await new GitFavoriteStore(factory).AddAsync(user, main, "retry", default);
+            var retry = await new GitFavoriteStore(factory, new Microsoft.AspNetCore.Http.HttpContextAccessor()).AddAsync(user, main, "retry", default);
             check(first == retry && first.DisplayName == "项目 'A'" && first.FavoriteId.StartsWith("fav_", StringComparison.Ordinal)
                 && first.PathHint == main.Target.Root, "Repeated add retains the original name, revision and canonical root");
             var attempts = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
-                new GitFavoriteStore(factory).AddAsync(user, linked, "linked", default))));
+                new GitFavoriteStore(factory, new Microsoft.AspNetCore.Http.HttpContextAccessor()).AddAsync(user, linked, "linked", default))));
             var second = attempts[0];
             check(attempts.All(x => x == second), "Concurrent add returns one consistent preference");
             check(first.FavoriteId != second.FavoriteId && (await store.ListAsync(user, default)).Count == 2,

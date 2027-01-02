@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Workspace;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -22,12 +23,12 @@ internal static class GitCapabilityChecks
 {
     public static async Task RunAsync(ShellSettings settings, ISystemLanguage language)
     {
-        var auth = DispatchProxy.Create<IAuthSession, DesktopDistributionAuth>();
-        var session = (DesktopDistributionAuth)(object)auth;
+        var auth = WorkspaceRecoveryChecks.Login();
+        var session = (WorkspaceLoginFixture)(object)auth;
         var permissions = new CertificateCapabilityChecks.Permission("relaxkonos.git");
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "git-memory.json"));
         var transport = new GitTransport();
-        using var http = new HttpClient(transport);
+        using var http = new HttpClient(new AuthenticatedHttpHandler(auth) { InnerHandler = transport });
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         windows.Attach(new Canvas { Width = 1280, Height = 900 });
         var navigation = new PackageNavigationProbe(permissions);
@@ -50,6 +51,7 @@ internal static class GitCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => git.ResolveWorktreeAsync(new("/private/project")));
         await RejectAsync<UnauthorizedAccessException>(() => git.ListFavoritesAsync());
         permissions.Granted.Add(AppPermissions.ServerGitRead);
+        session.Role = DeviceRole.Observer;
         var resolution = await git.ResolveWorktreeAsync(new("/private/project"));
         if (resolution.Worktree is not { HeadKind: GitHeadKind.Unborn } tree ||
             (await git.GetWorktreeAsync(tree.WorktreeRef)).Revision != tree.Revision)
@@ -76,6 +78,14 @@ internal static class GitCapabilityChecks
         var reviewed = new GitUnstageRequest(new string('a', 64), ["selected"]);
         await RejectAsync<UnauthorizedAccessException>(() => git.UnstageAsync(tree.WorktreeRef, reviewed));
         permissions.Granted.Add(AppPermissions.ServerGitManage);
+        await RejectAsync<UnauthorizedAccessException>(() => git.ListCredentialAccountsAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => git.AddFavoriteAsync(new("wt_test", "blocked")));
+        session.Role = DeviceRole.Controller;
+        session.OnToken = () => session.Role = DeviceRole.Observer;
+        await RejectAsync<InvalidOperationException>(() => git.DeleteCredentialAccountAsync("account"));
+        session.OnToken = null;
+        session.Role = DeviceRole.Controller;
+        Console.WriteLine("PASS Git observer resolution, controller grant and token-time control loss.");
         if (await git.UnstageAsync(tree.WorktreeRef, reviewed) is not { Success: false, Operation: "status_changed" })
             throw new InvalidOperationException("An index conflict must reach the picker without a retry.");
         if ((await git.ListFavoritesAsync()).Count != 0) throw new InvalidOperationException("Expected empty favorites.");
@@ -85,6 +95,10 @@ internal static class GitCapabilityChecks
         await BuildCredentialsAsync(git, transport);
         await BuildHistoryAsync(git, transport);
         await BuildUninstallAsync(git, transport);
+        transport.BeforeResponse = () => permissions.Revision++;
+        await RejectAsync<UnauthorizedAccessException>(() => git.ListFavoritesAsync());
+        transport.BeforeResponse = null;
+        Console.WriteLine("PASS Git SDK discards a result after grant revision changes.");
         transport.DuringRead = token =>
         {
             session.State = AuthSessionState.Unauthenticated;
@@ -102,7 +116,7 @@ internal static class GitCapabilityChecks
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => git.ListFavoritesAsync());
-        if (transport.Calls != 12) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
+        if (transport.Calls != 13) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
         Console.WriteLine("Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.");
 
         transport.BeforeResponse = null;
@@ -184,6 +198,11 @@ internal static class GitCapabilityChecks
             || transport.Calls != callsBeforeActivation + 2)
             throw new InvalidOperationException("The Git SDK entry did not open its workspace and load repositories.");
         windows.ForceClose(window);
+        var before = transport.Calls;
+        await RejectAsync<RelaxKonOsAuthException>(() => new RemoteGitClient(http, auth)
+            .SaveCredentialAccountAsync(new("example.invalid", "fixture", "fixture")));
+        if (transport.Calls != before + 1) throw new InvalidOperationException("Git credential request replayed.");
+        Console.WriteLine("PASS Git credential request suppressed diagnostic body and was sent once on 401.");
         Console.WriteLine("Git external activation opened the workspace, probed Git and loaded repositories through the SDK.");
     }
 
@@ -426,6 +445,13 @@ internal static class GitCapabilityChecks
                 throw new InvalidOperationException("The Git SDK used an unexpected authenticated connection.");
 
             var path = request.RequestUri.AbsolutePath;
+            if (path == GitApiRoutes.CredentialAccounts && request.Method == HttpMethod.Put)
+            {
+                if (!request.Options.TryGetValue(RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsHandler.SkipRequestBodyCapture,
+                    out var skip) || !skip) throw new InvalidOperationException("Git credentials exposed to diagnostics.");
+                Calls++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+            }
             if (BuildRoute is not null && path.StartsWith(GitApiRoutes.Builds, StringComparison.Ordinal))
                 return BuildRoute(request);
             var snapshot = new GitWorktreeSnapshot("wt_" + new string('a', 48), "/private/project", "project",

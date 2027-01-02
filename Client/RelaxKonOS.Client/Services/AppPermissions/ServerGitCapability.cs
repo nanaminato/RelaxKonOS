@@ -221,6 +221,9 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         var token = linked.Token;
+        var revision = Revisions();
+        (long, long) Revisions() => (permissions.GetRevision(appId, CoreAppPermissions.ServerGitRead),
+            manage ? permissions.GetRevision(appId, CoreAppPermissions.ServerGitManage) : 0);
         CheckAccess(manage, token);
         // A connection can disappear and return to the same address before a slow read completes.
         // Cancel observations immediately. Writes retain their existing receipt/cancellation semantics.
@@ -232,12 +235,14 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
         token.ThrowIfCancellationRequested();
         var result = await operation(token);
         CheckAccess(manage, token);
+        if (Revisions() != revision) throw new UnauthorizedAccessException();
         return result;
     }
 
     private void CheckAccess(bool manage, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (manage && !connection.IsController) throw new UnauthorizedAccessException();
         if (!permissions.IsGranted(appId, CoreAppPermissions.ServerGitRead)
             || manage && !permissions.IsGranted(appId, CoreAppPermissions.ServerGitManage))
             throw new UnauthorizedAccessException();

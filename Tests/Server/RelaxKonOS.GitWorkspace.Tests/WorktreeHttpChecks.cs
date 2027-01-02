@@ -30,8 +30,10 @@ internal static class WorktreeHttpChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddHttpContextAccessor();
+        var control = true;
         builder.Services.AddAuthorization(o =>
         {
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(o, (_, manage) => !manage || control);
             o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireClaim("write"));
             o.AddPolicy(FileAuthorizationPolicies.Manage, p => p.RequireAuthenticatedUser());
         });
@@ -59,6 +61,8 @@ internal static class WorktreeHttpChecks
         var json = RelaxKonOsJsonOptions.Default;
         var list = new Claim("list", "true");
         var identity = (ClaimsIdentity)principal.Identity!;
+        var controller = new Claim("role", "controller");
+        identity.AddClaim(controller);
         identity.AddClaim(list);
         identity.AddClaim(new Claim("write", "true"));
         async Task<GitDiscoveryPage> DiscoverAsync(GitDiscoverRequest query, int status = 200)
@@ -74,6 +78,8 @@ internal static class WorktreeHttpChecks
         finally { identity.AddClaim(list); }
         check(dispatch.BeforeSearch == null && dispatch.CompletedSearches == 0,
             "HTTP loss of list permission after root identity prevents native directory enumeration");
+        using var retired = await client.PostAsync(GitApiRoutes.Favorites.Replace("/favorites", "/engine/install"), null);
+        check(retired.StatusCode == HttpStatusCode.NotFound, "HTTP retired engine install route is absent");
         var exact = await DiscoverAsync(new([root], 0));
         check(exact.Observation.Items.Count == 1 && exact.NextCursor == null, "HTTP marker check at depth limit");
         var searchTree = Directory.CreateTempSubdirectory("git-search-");
@@ -406,6 +412,24 @@ internal static class WorktreeHttpChecks
         var tagPath = Path.Combine(root, ".git", "refs", "tags", "test-review");
         Task<HttpResponseMessage> TagAsync() => client.PostAsJsonAsync(tags + "?expectedRevision=" + tagReview.WorkspaceRevision,
             new GitTagCreateRequest("test-review"), json);
+        identity.RemoveClaim(identity.FindFirst("role")!);
+        var observer = new Claim("role", "observer");
+        identity.AddClaim(observer);
+        await DiscoverAsync(new([root], 0), 403);
+        identity.AddClaim(list);
+        await DiscoverAsync(new([root], 0));
+        identity.RemoveClaim(identity.FindFirst("list")!);
+        using var observerStatus = await client.GetAsync(Route(GitApiRoutes.Status));
+        using var rejectedTag = await TagAsync();
+        using var rejectedAccount = await client.GetAsync(GitApiRoutes.CredentialAccounts);
+        using var rejectedFavorite = await client.PostAsJsonAsync(GitApiRoutes.Favorites,
+            new AddGitFavoriteRequest(tree.WorktreeRef, "observer"), json);
+        check(observerStatus.IsSuccessStatusCode && rejectedTag.StatusCode == HttpStatusCode.Forbidden
+            && rejectedAccount.StatusCode == HttpStatusCode.Forbidden && rejectedFavorite.StatusCode == HttpStatusCode.Forbidden
+            && probe.TagCalls == priorCalls && !File.Exists(tagPath),
+            "HTTP workspace observer can discover and inspect but cannot tag, save favorites or list credentials with file write");
+        identity.RemoveClaim(identity.FindFirst("role")!);
+        identity.AddClaim(controller);
         identity.RemoveClaim(write);
         using var readOnly = await TagAsync();
         check(readOnly.StatusCode == HttpStatusCode.Forbidden && probe.TagCalls == priorCalls && !File.Exists(tagPath),
@@ -417,11 +441,11 @@ internal static class WorktreeHttpChecks
             "HTTP write revoked before native lock prevents tag creation");
         probe.BeforeTag = null;
         identity.AddClaim(write);
-        dispatch.AfterLock = () => identity.RemoveClaim(write);
-        dispatch.AfterCheck = () => identity.AddClaim(write);
+        dispatch.AfterLock = () => control = false;
+        dispatch.AfterCheck = () => control = true;
         using var lostUnderLock = await TagAsync();
         check(dispatch.Triggered && lostUnderLock.StatusCode == HttpStatusCode.Forbidden &&
-            identity.HasClaim("write", "true") && !File.Exists(tagPath) && lostUnderLock.Headers.CacheControl?.NoStore == true,
+            control && identity.HasClaim("write", "true") && !File.Exists(tagPath) && lostUnderLock.Headers.CacheControl?.NoStore == true,
             "HTTP temporary revocation before native Git dispatch under lease latches denial and leaves tag absent");
         priorCalls++;
         probe.AfterOperation = () => identity.RemoveClaim(write);

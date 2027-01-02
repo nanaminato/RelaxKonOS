@@ -17,7 +17,7 @@ internal interface IGitFavoriteStore
     Task<bool> RemoveAsync(Guid user, string favoriteId, string revision, CancellationToken ct);
 }
 
-internal sealed class GitFavoriteStore(IDbContextFactory<RelaxKonOsDbContext> factory) : IGitFavoriteStore
+internal sealed class GitFavoriteStore(IDbContextFactory<RelaxKonOsDbContext> factory, IHttpContextAccessor http) : IGitFavoriteStore
 {
     internal static void EnsureSchema(RelaxKonOsDbContext db) => db.Database.ExecuteSqlRaw("""
         CREATE TABLE IF NOT EXISTS "git_favorites" (
@@ -62,6 +62,7 @@ internal sealed class GitFavoriteStore(IDbContextFactory<RelaxKonOsDbContext> fa
             """, ct);
         var result = (await db.Set<GitFavorite>().AsNoTracking()
             .SingleAsync(x => x.UserId == user && x.PathKey == key, ct)).ToDto();
+        await Endpoints.GitWorktreeEndpoints.RequireCurrentAsync(http.HttpContext, ct);
         await transaction.CommitAsync(ct);
         return result;
     }
@@ -71,8 +72,12 @@ internal sealed class GitFavoriteStore(IDbContextFactory<RelaxKonOsDbContext> fa
         if (user == Guid.Empty) throw new UnauthorizedAccessException();
         if (string.IsNullOrWhiteSpace(revision)) throw new ArgumentException("Missing revision.", nameof(revision));
         await using var db = await factory.CreateDbContextAsync(ct);
-        return await db.Set<GitFavorite>()
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var removed = await db.Set<GitFavorite>()
             .Where(x => x.UserId == user && x.FavoriteId == favoriteId && x.Revision == revision)
             .ExecuteDeleteAsync(ct) == 1;
+        await Endpoints.GitWorktreeEndpoints.RequireCurrentAsync(http.HttpContext, ct);
+        await transaction.CommitAsync(ct);
+        return removed;
     }
 }

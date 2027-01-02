@@ -48,7 +48,7 @@ public sealed class AppSettingsClient(HttpClient http, IAuthSession session) : I
 
     private Task<T> SendAsync<T>(HttpMethod method, string route, Action<HttpRequestMessage>? configure,
         Func<HttpResponseMessage, CancellationToken, Task<T>> read, CancellationToken ct) =>
-        WorkspaceRequest.SendAsync(http, session, method, route, configure, read, ct,
+        WorkspaceRequest.SendAsync(http, session, method, route, (request, _) => configure?.Invoke(request), read, ct,
             "common.app_settings_session_changed", "common.app_settings_control_required");
 
     private static async Task<AppSettingsDocumentDto> ReadAsync(HttpResponseMessage response, CancellationToken ct)

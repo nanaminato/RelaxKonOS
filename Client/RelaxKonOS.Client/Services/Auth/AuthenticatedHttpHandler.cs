@@ -5,13 +5,17 @@ namespace RelaxKonOS.Client.Services.Auth;
 
 /// <summary>
 /// Adds the current bearer token to protected API requests, refreshes near-expiry tokens, and
-/// retries a server-rejected request once after a coordinated refresh. It deliberately does not
+/// retries eligible requests once after a coordinated refresh. It deliberately does not
 /// retry transport failures, because a non-idempotent operation may already have reached server code.
 /// </summary>
 public sealed class AuthenticatedHttpHandler(IAuthSession session) : DelegatingHandler
 {
     private static readonly TimeSpan RenewBefore = TimeSpan.FromMinutes(1);
     private static readonly HttpRequestOptionsKey<Func<bool>> LoginGuard = new("RelaxKonOS.LoginGuard");
+
+    private static readonly HttpRequestOptionsKey<bool> SingleSend = new("RelaxKonOS.SingleSend");
+
+    internal static void PreventReplay(HttpRequestMessage request) => request.Options.Set(SingleSend, true);
 
     public static void BindLogin(HttpRequestMessage request, IAuthSession session, Func<bool>? isCurrent = null)
     {
@@ -47,7 +51,8 @@ public sealed class AuthenticatedHttpHandler(IAuthSession session) : DelegatingH
         // Buffer once before the initial send. Cloning a StreamContent directly advances its
         // underlying stream; without replacing the source content too, multipart uploads such
         // as custom wallpapers arrive at the server as an empty file on their first attempt.
-        using var retry = await CloneAsync(request, cancellationToken).ConfigureAwait(false);
+        using var retry = request.Options.TryGetValue(SingleSend, out var once) && once
+            ? null : await CloneAsync(request, cancellationToken).ConfigureAwait(false);
         EnsureSameLogin();
         SetAuthorization(request, accessToken);
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -63,7 +68,7 @@ public sealed class AuthenticatedHttpHandler(IAuthSession session) : DelegatingH
             EnsureSameLogin();
         }
         catch { response.Dispose(); throw; }
-        if (refreshedToken is null)
+        if (refreshedToken is null || retry is null)
             return response;
 
         response.Dispose();

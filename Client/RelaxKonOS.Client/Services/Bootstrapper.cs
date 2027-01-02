@@ -216,8 +216,10 @@ public static class Bootstrapper
             .AddHttpMessageHandler<AcceptLanguageHandler>();
         services.AddTransient<RelaxKonOS.AppSDK.IServerWebServers>(sp => sp.GetRequiredService<RelaxKonOS.Client.Apps.WebServers.IHostWebServers>());
         services.AddHttpClient<RelaxKonOS.Client.Apps.WebServers.IHostWebServers, RelaxKonOS.Client.Apps.WebServers.RemoteWebServerClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "webservers"))
-            .AddHttpMessageHandler<AcceptLanguageHandler>();
+            .AddHttpMessageHandler<AcceptLanguageHandler>()
+            .AddRelaxKonOsAuthentication();
         // 组件中心对该组件只读观测：Nginx 的安装仍由 Web 服务器管理器拥有，
         // 且 Linux（发行版包 + 系统服务）与 Windows（受管归档 + 自有服务）来源不同。
         services.AddTransient<RelaxKonOS.Client.Apps.ComponentCenter.IComponentHostObserver,
@@ -239,6 +241,7 @@ public static class Bootstrapper
         services.AddHttpClient("InstallationHostDownload", http => http.Timeout = TimeSpan.FromMinutes(15))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerFileServices, RelaxKonOS.Client.Apps.FileServices.RemoteFileServicesClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "file-services"))
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
@@ -253,16 +256,17 @@ public static class Bootstrapper
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerGit, RelaxKonOS.Client.Apps.Git.RemoteGitClient>()
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "git"))
-            .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
 
         // ApplicationDeployments（容器化应用部署）：typed HttpClient（JWT from IAuthSession，与 Certificates 同模式）。
-        // 每次变更调用携带 Idempotency-Key，长操作返回持久化 operation 后由客户端轮询；归档以引用传递、密钥以值传递一次。
+        // 有幂等键的变更可按原键重试，归档上传和未带键的变更只发送一次。
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerApplicationDeployments, RelaxKonOS.Client.Apps.ApplicationDeployments.RemoteApplicationDeploymentClient>(http => http.Timeout = Timeout.InfiniteTimeSpan)
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "application-deployments"))
-            .AddHttpMessageHandler<AcceptLanguageHandler>();
+            .AddHttpMessageHandler<AcceptLanguageHandler>()
+            .AddRelaxKonOsAuthentication();
 
         // Settings（设置中心）：typed HttpClient（JWT from IAuthSession，与 Browser/Explorer 同模式）。
         // 偏好持久化到服务端 Workspace（/workspaces/{id}/preferences），多设备共享。

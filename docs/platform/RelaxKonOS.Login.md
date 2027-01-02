@@ -50,7 +50,7 @@ RelaxKonOS 登录模块参考 Windows Server 远程桌面连接工具 **mstsc** 
 
 **已实现**：
 
-- 客户端：`LoginWindow` + `LoginView` + `LoginViewModel` + `IRelaxKonOsClient`（typed HttpClient）+ `IAuthSession`（可选记住设备）+ 统一 bearer 自动刷新/401 单次重试 + 启动分叉
+- 客户端：`LoginWindow` + `LoginView` + `LoginViewModel` + `IRelaxKonOsClient`（typed HttpClient）+ `IAuthSession`（可选记住设备）+ 统一 bearer 自动刷新及可重试请求的 401 单次重试 + 启动分叉
 - 服务端：`/api/v1.0/auth/login|refresh|logout|me` 端点 + JWT 签发 + `IIdentityProvider` 抽象 + `WindowsLogonProvider`（LogonUser）+ `LinuxPamProvider`（PAM 认证与账户检查、NSS 用户信息）+ 登录端点限流、账号/IP/账号+IP 递增冷却，以及 SQLite 持久化仓储
 - 协议：`LoginRequest`、`LoginResponse`、`AuthTokens`、`AuthApiRoutes` 与 `ProblemDetails`
 
@@ -297,7 +297,7 @@ root、UID < 1000 的系统账户、nobody、家目录无法验证的账户、�
 ```text
 登录 → AccessToken(15min) + RefreshToken(7d idle / 30d absolute)
           |
-          每个受保护 API 请求 → 到期前自动 RefreshAsync；收到 401 时刷新并单次重试
+          每个受保护 API 请求 → 到期前自动 RefreshAsync；收到 401 时刷新，仅对允许重发的请求单次重试
           |
           AccessToken 过期 → 新 AccessToken + 新 RefreshToken（旧 refresh 原子消费）
           |
@@ -311,6 +311,7 @@ root、UID < 1000 的系统账户、nobody、家目录无法验证的账户、�
 - AccessToken TTL：15 分钟（`Jwt:AccessTokenTtl`）。
 - RefreshToken idle TTL：7 天（`Jwt:RefreshTokenTtl`）；绝对会话上限：30 天（`Jwt:RefreshTokenMaximumLifetime`）。每次刷新延长 idle TTL，但不会超过绝对上限。
 - refresh token 不写入本地凭据库，故它只服务于持续运行的客户端会话；客户端退出或服务端重启后，用户可用已选择保存的系统密码再次登录。
+- 桌面端的 Guardian、代理管理器、应用部署、浏览器、文件服务与 Web 服务器管理器对未带幂等键的非 GET 请求调用 `PreventReplay`。首次请求收到 401 后仍可刷新令牌，原请求不再发送。应先核对业务状态再决定是否再次操作。带幂等键的代理刷新和部署定义恢复重试沿用原键及原请求内容。流式归档不为重试预读。见[应用部署复验](RelaxKonOS.StatelessApplications.Acceptance.md#deployment-transport-1130)。见[验收记录](RelaxKonOS.StatelessApplications.Acceptance.md#workspace-recovery-1129)。
 - 只有 refresh 明确返回 401（过期/吊销/服务端重启）才会 `AuthSession.Reset()` 并回到登录窗；网络故障不会错误清空会话。
 - **桌面外壳衔接**：登录后 `MainWindow` 的 mstsc 连接栏"关闭连接"与标题栏"关闭"均触发 `IAuthSession.LogoutAsync()` 后 `MainWindow.Close()`（当前阶段断开即退出进程，不回登录窗），详见 [`RelaxKonOS.Desktop.md`](../desktop/RelaxKonOS.Desktop.md) §2.4。
 
@@ -327,7 +328,7 @@ root、UID < 1000 的系统账户、nobody、家目录无法验证的账户、�
 | 自动登录凭据 | Windows DPAPI / macOS Keychain / Linux Secret Service（勾选后启用） | Linux 桌面密钥环不可用时仅密码不保存；服务器/用户名列表仍持久化，可正常手动登录 |
 | 持久化仓储 | SQLite + EF Core（User/Workspace/Device/Bookmark/HistoryEntry），Session/刷新令牌内存 | 全量持久化按需扩展 |
 | 多设备控制权竞争 | 单设备 = Controller | Observer/Request Control 弹窗（Workspace.md §21） |
-| Token 自动刷新拦截 | 统一 `AuthenticatedHttpHandler` | 到期前刷新 + 401 后单次刷新并重试；并发请求共用一次 refresh |
+| Token 自动刷新拦截 | 统一 `AuthenticatedHttpHandler` | 到期前刷新，401 后协调刷新，允许重发时最多重试一次。并发请求共用一次 refresh |
 
 Linux 服务端部署要求系统提供 PAM 运行库（Ubuntu 的 `libpam0g`，通常由基础系统预装）以及可用的 `login` PAM service。RelaxKonOS 不读取 `/etc/shadow`，也不保存或记录登录请求中的密码；PAM conversation 仅在同步认证调用期间持有凭据。账户信息通过 NSS 查询，因此系统配置的 SSSD/LDAP 用户同样可被解析。
 

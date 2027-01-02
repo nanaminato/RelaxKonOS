@@ -42,7 +42,7 @@ def request(path, method="GET", body=None, expected=200, headers=None, raw=False
         content = response.read(4194304)
         if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
-        if path.startswith(("/api/v1.0/databases/", "/api/v1.0/git/worktrees/", "/api/v1.0/git/credential-accounts", "/api/v1.0/git/engine/status")) and 200 <= response.status < 300:
+        if path.startswith(("/api/v1.0/databases/", "/api/v1.0/git/worktrees/", "/api/v1.0/git/favorites", "/api/v1.0/git/credential-accounts", "/api/v1.0/git/engine/status")) and 200 <= response.status < 300:
             assert "no-store" in response.getheader("Cache-Control", "").lower().split(",")
         if (path.startswith("/api/v1.0/event-alerts/") or "/uninstall/" in path or "/browser/history/removal/" in path or
                 "/git/builds/" in path and "/removal/" in path) and 200 <= response.status < 300:
@@ -865,6 +865,7 @@ if restoring:
     first_token = token
     first_route = "git/worktrees/" + fresh["worktreeRef"]
     api("git/repositories", expected=404)
+    api("git/engine/install", "POST", expected=404)
     api("git/worktrees/" + str(uuid.uuid4()) + "/status", expected=404)
     assert api("git/engine/status")["isAvailable"]
     assert api("git/credential-accounts") == []
@@ -887,6 +888,22 @@ if restoring:
     assert peer_route != first_route and api(peer_route)["rootPath"] == str(folder)
     assert not any(tag in entry["command"] for entry in api(peer_route + "/console"))
     assert any(row["name"] == tag for row in api(peer_route + "/tags"))
+    favorite = api("git/favorites", "POST", dict(worktreeRef=peer["worktreeRef"], displayName="acceptance"))
+    favorite_route = "git/favorites/" + favorite["favoriteId"] + "?revision=" + favorite["revision"]
+    token = first_token
+    assert favorite in api("git/favorites")
+    api(favorite_route, "DELETE", expected=403)
+    api("git/favorites", "POST", dict(worktreeRef=fresh["worktreeRef"], displayName="blocked"), 403)
+    api("git/credential-accounts", expected=403)
+    api("git/credential-accounts", "PUT", dict(host="example.invalid", username="fixture", password=uuid.uuid4().hex), 403)
+    current = api(first_route + "/status")["workspaceRevision"]
+    api(first_route + "/tags?expectedRevision=" + current, "POST", dict(name=tag + "-blocked"), 403)
+    token = second["tokens"]["accessToken"]
+    assert not any(row["name"] == tag + "-blocked" for row in api(peer_route + "/tags"))
+    assert not api("git/credential-accounts") and favorite in api("git/favorites")
+    api(favorite_route, "DELETE", expected=204)
+    assert favorite not in api("git/favorites") and api(peer_route)["rootPath"] == str(folder)
+    print("PASS Git former controller lost tag, credential and favorite management, peer verified native state and removed only preference", flush=True)
     print("PASS second login observes the native tag without inheriting command history", flush=True)
     browser_path = r"Workspace\Browser"
     browser_values = registry + "?" + urllib.parse.urlencode(dict(scope="workspace", path=browser_path))

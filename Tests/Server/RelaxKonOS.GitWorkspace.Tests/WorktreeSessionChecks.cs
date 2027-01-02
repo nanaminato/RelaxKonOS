@@ -118,7 +118,7 @@ internal static class WorktreeSessionChecks
         var factory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
             .UseSqlite($"Data Source={preferencePath};Pooling=False").Options);
         await using (var db = factory.CreateDbContext()) GitFavoriteStore.EnsureSchema(db);
-        var store = new GitFavoriteStore(factory);
+        var store = new GitFavoriteStore(factory, http);
         var otherLogin = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user,
             AuthenticationMethod = "system", Status = SessionStatus.Active });
         var credentialFactory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
@@ -126,8 +126,32 @@ internal static class WorktreeSessionChecks
         await using (var db = credentialFactory.CreateDbContext()) await db.Database.EnsureCreatedAsync();
         var observedHost = DispatchProxy.Create<IGitRepositoryHost, GitDispatchProbe>();
         ((GitDispatchProbe)observedHost).Host = host;
-        using var httpGit = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(credentialFactory)),
+        using var httpGit = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(credentialFactory, http)),
             new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance, observedHost);
+        async Task RejectCommitAsync(Func<Task> mutate)
+        {
+            http.HttpContext!.Features.Set(new GitWorktreeEndpoints.RequestGuard(() => Task.FromResult(false)));
+            try
+            {
+                await mutate();
+                throw new InvalidOperationException("Revoked transaction committed.");
+            }
+            catch (GitWorktreeEndpoints.DispatchDeniedException) { }
+            finally { http.HttpContext.Features.Set<GitWorktreeEndpoints.RequestGuard>(null); }
+        }
+        await RejectCommitAsync(() => store.AddAsync(user, main, "denied", default));
+        await RejectCommitAsync(() => httpGit.SaveCredentialAccountAsync(user, new("example.invalid", "fixture", "fixture")));
+        check((await store.ListAsync(user, default)).Count == 0 && (await httpGit.ListCredentialAccountsAsync(user)).Count == 0,
+            "SQLite favorite and protected credential inserts roll back at revoked commit");
+        var temporary = await store.AddAsync(user, main, "temporary", default);
+        var account = await httpGit.SaveCredentialAccountAsync(user, new("example.invalid", "fixture", "fixture"));
+        await RejectCommitAsync(() => store.RemoveAsync(user, temporary.FavoriteId, temporary.Revision, default));
+        await RejectCommitAsync(() => httpGit.DeleteCredentialAccountAsync(user, account.Id));
+        check((await store.ListAsync(user, default)).Single() == temporary
+            && (await httpGit.ListCredentialAccountsAsync(user)).Single().Id == account.Id
+            && await store.RemoveAsync(user, temporary.FavoriteId, temporary.Revision, default)
+            && await httpGit.DeleteCredentialAccountAsync(user, account.Id),
+            "SQLite favorite and protected credential deletes roll back at revoked commit");
         await WorktreeHttpChecks.RunAsync(root, sub, principal, httpGit, observedHost, resolver, auth, store,
             otherLogin.Id, validity.ExpireSession, check);
         var saved = await GitFavoriteEndpoints.AddAsync(new(main.Reference, "main"), principal, resolver, auth, store, default);

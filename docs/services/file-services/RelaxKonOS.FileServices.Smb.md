@@ -1,5 +1,7 @@
 # RelaxKonOS SMB 文件服务
 
+桌面端通过工作区请求边界复核原登录、设备、工作区及服务地址。未决操作列表、操作回执和所有管理动作要求控制权。认证刷新后不重发 POST 或 PUT。提权和设置密码请求禁止诊断正文采集。核对提交结果时，先查询原操作或重新观察共享。见[桌面与 Windows Helper 验收](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#native-collection-1131)。
+
 > Linux Samba 与 Windows Server SMB 的控制面代码及自动化检查已有实现；隔离 VM 的真实共享访问、授权和恢复仍需验收。本文定义当前 SMB 范围；其他协议的长期设计见 [File Services 规格](RelaxKonOS.FileServices.Specification.md)。
 >
 > 操作流程见 [SMB 运维](RelaxKonOS.FileServices.Smb.Operations.md)，宿主管理员与共享根规则见 [SMB 管理员指南](RelaxKonOS.FileServices.Smb.Administrator.md)。
