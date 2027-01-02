@@ -6,6 +6,14 @@
 
 ## 生产接入状态
 
+[卸载授权交接 1151](RelaxKonOS.StatelessApplications.Acceptance.md#uninstall-handoff-1151) 创建授权前核验原始登录身份。停机时先完成资源检查与证书提权复核，再逐项确认控制权和授权有效期。Windows 临时台账已覆盖默认及自定义证书目录。
+
+[Docker 服务顺序 1150](RelaxKonOS.StatelessApplications.Acceptance.md#docker-service-order-1150) Core 与停服监测器共用 SQLite 事务拒绝同一启动和单元范围内迟到的停机或恢复。两平台双进程已验模拟 systemd 样本和中断回滚，原生 systemd 停服交接待复验。
+
+[浏览器星标 1149](RelaxKonOS.StatelessApplications.Acceptance.md#browser-lookup-1149) 观察端通过只读 POST 按网址查询。已移除列表网址参数，统一校验书签、历史和主页。Windows 双进程验证加密恢复及删除后刷新，四种正式安装待验。
+
+[Git 构建控制权 1148](RelaxKonOS.StatelessApplications.Acceptance.md#git-build-access-1148) 构建台账、凭据、远端引用、启动及取消统一复核当前控制登录。执行模块在准入检查和刷盘后复查，已受理任务由工作租约保护。已验双平台签名 HTTP 与临时台账，真实构建器和四种安装模式待联测。
+
 [Compose 卸载复查 1147](RelaxKonOS.StatelessApplications.Acceptance.md#compose-recheck-1147) 离线整批检查后再次核对引擎、项目文件、台账和授权。两平台漂移回归通过，Windows 真实管道未通过清单核验。
 
 [Docker 清单分项交接 1146](RelaxKonOS.StatelessApplications.Acceptance.md#docker-list-handoff-1146) 交互清单和目录读取与独立监测共用四类列表告警。两平台验证双进程交接和部分结果拒绝恢复，实读 Windows Desktop 管道未解除原生服务告警。正式服务停服交接待验。

@@ -16,6 +16,67 @@ Windows 构建 7 条警告，0 错误。沿用 1087 引擎和缓存镜像。四�
 | --- | --- | --- |
 | deployment-compensation-1092.log | `f83bc0073a81ca763b8716d47c1decb3defb738a23e98e5180644ff92af6c9f3` | [原始输出](evidence/deployment-compensation-1092.txt) |
 
+<a id="uninstall-handoff-1151"></a>
+## 2027-01-02 停机交接前复核卸载授权 1151
+
+Windows 本地使用临时台账，运行 `dotnet build Tests/Server/RelaxKonOS.Server.Tests -c Release --no-restore -p:RunAnalyzers=false` 后执行测试程序集的 `--p5-uninstall-only`。构建成功，测试退出码为 0，输出 41 行 PASS。
+
+默认和自定义证书目录均验证了三种情况。文件能力令牌和未认证身份无法创建证书卸载授权。证书复核期间注销会使同一登录的书签和证书授权同时失效，书签保持原样。仅证书提权失效时，独立的书签授权仍可交接。本次复跑未卸载实际安装的服务。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| 1151-checkpoint-p5.log | `5bf851f4f4f086fa28395c5d6297c47e411b5b002218ff806f20cd2c0911638a` | [原始输出](evidence/uninstall-handoff-1151.txt) |
+
+<a id="docker-service-order-1150"></a>
+## 2027-01-02 Docker 服务告警与停服交接 1150
+
+| 应用 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+|---|---|---|---|---|
+| Docker 管理 | 未发现原生 docker 服务 | 个人版 Helper 运行中，未接入本轮测试 | 缺隔离 systemd 主机，未做真实停机 | 非 root 容器清单回归通过，未验安装 |
+| 事件告警中心 | SCM 模拟样本通过，未验正式服务 | 本机双进程 SQLite 通过，未验正式安装 | 模拟 systemd 样本通过，未验正式服务 | 离线容器双进程通过，未验正式安装 |
+
+- P3 原生读取回归核对清单、卷消费者和端点变化。P4 使用两个真实测试进程与同一临时数据库，子进程报告两次模拟停机，父进程拒绝旧运行样本后登记新启动，子进程拒绝前一轮停机。最终四条事件，无重复。另测事务中断后可重交原样本、相同启动内暂停及恢复、新启动时间戳较小时的范围切换。未验证物理重启或跨机恢复。
+- [实机脚本](../../Tests/Server/docker-alert-systemd-live.py) 增加 systemd 时间戳与 SQLite 对照。Windows 临时库首次使用本地路径 URI 打开失败，改用标准文件 URI 后发现连接占用，显式关闭后通过独立断言。完整脚本只做语法检查。本机运行 Docker Desktop，缺少约定远端配置，未操作现有引擎或替换正式安装。P1、P2、P5 无新增验收结论。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| docker-service-order-1150.log | `51346c8ab102553aa22580718cb9deada31bac81efb2dd32e2adcded1ebf0fa0` | [原始输出](evidence/docker-service-order-1150.txt) |
+
+<a id="browser-lookup-1149"></a>
+## 2027-01-02 浏览器星标查询与地址边界 1149
+
+| 应用 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+|---|---|---|---|---|
+| 浏览器服务 | 未验服务账户 | 临时宿主 HTTP 通过 | 未验 systemd | 非 root 离线容器 HTTP 通过 |
+| 浏览器桌面 | 未连系统版 | 本机双进程和 24 种布局通过 | 未连系统版 | 未验 Linux 桌面 |
+
+- P1、P2 观察端可在首屏外按请求体网址查询，其他账号查不到原书签。旧 GET 网址参数返回 400。SDK 拒收错配结果，带账户信息的地址在发出请求前被拒。两平台对查询、历史和主页验证非法地址。
+- P3 本次未覆盖独立后台任务。P4、P5 在临时 SQLite 和回环 HTTP 下验证密文恢复、接管时回滚、观察端读取、前控制端删除被拒及刷新后查询为空。桌面卸载撤销和离线提示仅作回归，未执行平台卸载。
+- 四种正式安装均未通过验收。Windows 仅运行 Release 测试宿主，未替换已安装服务。未找到约定的远端连接文件，Linux 容器结果不计作正式安装或跨机联测。下列记录含命令、断言摘要及完整本地日志哈希。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| browser-lookup-1149.log | `daa917c1e85f28674f321aab64b098a6e42307c356c8ca5b42725aeb06ca487b` | [原始输出](evidence/browser-lookup-1149.txt) |
+
+<a id="git-build-access-1148"></a>
+## 2027-01-02 Git 构建授权、排队提交与独立执行 1148
+
+| 应用 | WindowsSystem | WindowsUser | LinuxSystem | LinuxUser |
+|---|---|---|---|---|
+| Git 工作树 | 未验服务账户与 Helper | Windows 临时工作树实读 100 代 | 未验 systemd 与 Helper | 非 root 容器实读 100 代 |
+| Git 构建与凭据 | 未验正式安装 | 签名 HTTP、凭据和历史台账通过 | 未验真实 BuildKit | 隔离容器签名 HTTP、台账及受控构建任务通过 |
+| Git 桌面 | 未连接正式安装 | SDK 权限、回执重查和窗口回归通过 | 未连接正式安装 | 未验 Linux 桌面 |
+
+- P1、P2 在 Kestrel 临时宿主以签名 JWT 访问生产构建路由，使用实际 Git 模块和临时身份库。观察者与同设备旧控制端被拒，当前控制端取得不可缓存、无令牌的凭据列表。查询远端引用期间注销，响应被截断为 403，原令牌下次请求返回 401。两平台均在 100 代模块上重新打开同一工作树并运行真实 Git 状态命令。
+- P4 凭据刷盘后失权保留原台账，外部替换台账时返回存储错误。Linux 另验第二次构建器检查前失权不再派发、排队提交前失权不留回执或工作租约、旧控制端取消失败。模块任务独立于 HTTP 请求，宿主退出仍走中断及恢复流程。远端 Git 和构建器使用命令替身，没有连接外部仓库或执行真实镜像构建。
+- P5 在临时台账复验单独移除、回执重读及旧请求键拒绝。未执行整机卸载、实体跨端交接或正式服务更新。此次修改涉及 Core 和 Git 共享接口，部署时需配套更新。没有新增旧签名兼容入口。
+
+Windows 模块检查输出 261 行 PASS，Linux 输出 290 行 PASS。Linux 首次使用的镜像没有 Git，已保留失败摘要，改用本地含 Git 的镜像复测成功。模块和桌面构建分别有 31 和 137 条警告，均为 0 错误。
+
+| 本地记录 | SHA-256 | 仓库副本 |
+| --- | --- | --- |
+| git-build-access-1148.log | `de4ecce5c193d74609227604e9e109e8ad1b93c05fbd4c4d1abb8f939e6dbc28` | [原始输出](evidence/git-build-access-1148.txt) |
+
 <a id="compose-recheck-1147"></a>
 ## 2027-01-02 Compose 项目源文件移除前再次核对引擎 1147
 
