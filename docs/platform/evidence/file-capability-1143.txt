@@ -1,0 +1,247 @@
+file-capability-1143
+SHA256 and selected assertions. Final test binary for text-editor. Before/limit Linux editor logs show two initial failures. media-leases, observations, file-download, uploads ran with same production code before 100-continue test change. Remaining suites ran before streaming and native rename changes.
+Windows .NET 10: dotnet build Tests/<project> --no-restore -p:RunAnalyzers=false (Debug, desktop Release).
+win / linux: dotnet Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll --<case>-only
+Linux: docker run --rm --pull never --network none --user 1656:1656 --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,mode=1777 -e HOME=/tmp -v <absolute test output>:/test:ro --workdir /tmp --entrypoint dotnet relaxkonos-shell-x11:review /test/RelaxKonOS.Server.Tests.dll --<case>-only
+Linux alias: mount a random 32 ASCII hex digits file read-only at /etc/machine-id.
+Windows desktop: Tests/Client/RelaxKonOS.WindowPreviews.Tests/bin/Release/net10.0/RelaxKonOS.WindowPreviews.Tests.exe --<case>-only
+Windows: dotnet Tests/Tailscale/bin/Debug/net10.0/RelaxKonOS.Tailscale.Tests.dll
+Windows: dotnet Tests/ServerModules/bin/Debug/net10.0/RelaxKonOS.ServerModules.Tests.dll --module-residency-checks
+
+SHA256
+1c02646c0852aa3eb09471377e38b9341cd1f142d6b58e08bb0bf65ca69236fe  RelaxKonOS.Server/UserExecution/UserExecutionReadStream.cs
+ddad4fea4d2dfc0c82c91794228d58808857db640f797d3a0b93cd3aacd4daf2  Tests/Server/RelaxKonOS.Server.Tests/EditorHttpChecks.cs
+be990f0dc2d7ee84078a48ce18daeaa1a429384347f7bbc3d0fd104d35b0e922  RelaxKonOS.Server/Files/LocalFileService.cs
+d756a4d329cb190cf70416bc8561ea087b5cc4b1b57631befa8fbb6a7efe84a7  RelaxKonOS.Server/Files/FileOperationRename.cs
+d077bcb9be1809da832f8dad99ca26ca295fe8b6a2817a534bb0b652901e3f99  RelaxKonOS.Server/Identity/SessionValidityService.cs
+f7235a006ab8ef5c599d14e1203f05c4b605145c4666a1c38b4713ed3588a77e  RelaxKonOS.Server/Observations/ObservationScope.cs
+fbd854b2d32ee006873481b2651f184e97f17f9f9f4a9b7515e2f14f3529e8a3  RelaxKonOS.Server/Endpoints/FileEndpoints.cs
+5b0eb08d618b3c1968b8a3c66456d393ed7a7b285608637b23cd04ef31bd0dbc  RelaxKonOS.Server/Identity/JwtTokenService.cs
+4bae67a208623edacdde3c3a1a6467a35fac83ed59da2196acb01f028bb03eac  RelaxKonOS.Server/Endpoints/AppCapabilityEndpoints.cs
+8035219e257b9f6f69de3de98718fc4a1cd4e5a7332d62ba49137878fe713656  RelaxKonOS.Server/Files/MediaLeaseStore.cs
+ba9113cdc66978ff08d8bd9bfa3e3481db4f8a08ecf17afb38f95cc8103bc216  RelaxKonOS.Server/Startup/AuthenticationServiceRegistration.cs
+68e86c9e41e0b5eaaedf6c81bd52d945bc97f71da9734c44c241fb74023966ed  Tests/Server/RelaxKonOS.Server.Tests/FileCapabilityChecks.cs
+2eb513a57b2e0f3464fedf46b3f26cbefac10f3a4b759bcdb3591a19b704e9d5  Tests/Server/RelaxKonOS.Server.Tests/Program.cs
+2392351556d0c03303ea60360598d1aa07a29d184cda9e7b3d38bfc11547690d  Tests/Server/RelaxKonOS.Server.Tests/ObservationAuthorizationChecks.cs
+6e8eb1779e5f996eee717acb7cf6f5348afd625fe81b93981d372b106c579f4d  Tests/Server/RelaxKonOS.Server.Tests/MediaLeaseChecks.cs
+06e32efe2f156a41ce65f132d2c7bbb7ea458475f8cc7b8b022fc8f3fb92f111  Tests/Server/RelaxKonOS.Server.Tests/AliasLoginVerification.cs
+95f642d7d0305351eb7b5a1d1b56624ed1c07f9af6bc506e8b2cd639482401a6  Tests/Server/RelaxKonOS.Server.Tests/TailscaleObservationHttpChecks.cs
+cfb90e761a6c284010cb60eb4893eac630be3aa047eb8dcb468870f56cdb0f21  Tests/Tailscale/Program.cs
+2f527e45455608044a768b7affc96937679a439c1624ddfaf478a75feebe1318  Tests/ServerModules/JointDeploymentAcceptance.Fixtures.cs
+4097f84c5281b92313ecd8f8650c2525bb8272ac9274aa27b2e2bdf2d91c7216  Tests/ServerModules/ModuleManagementHttpChecks.cs
+d11426866f31520da1ca05a52aebaaa4db2ac5da3b07b78a71bfb8497d060a3a  Client/RelaxKonOS.Client/Services/AppPermissions/AppCapabilityClient.cs
+ee1151b7256ac98a7d1d30ff0972b7c793642078208be6c1473344dd61598aa9  Client/RelaxKonOS.Client/Services/AppPermissions/ExternalAppContextFactory.cs
+d13fb6c2b727285968225218b5d6a3175d9629f22058148380afbd81e31303f8  Client/RelaxKonOS.Client/Services/Bootstrapper.cs
+e9db207a2a89e38b31ef0058fab0274c939d98369b6526e5c5e418eb463f32f4  Client/RelaxKonOS.Client/Services/Diagnostics/NetworkDiagnosticsService.cs
+7be27c696a50738378db8cf1d0131ffe5858a3751bec26f25c6f70e85fed3ff5  Tests/Client/RelaxKonOS.WindowPreviews.Tests/FileCapabilitySessionChecks.cs
+5f58b821f93a7a82b51ff7c8d8e2d5c8f1f1cfbadac6299ccc4f3590549aa68f  Tests/Client/RelaxKonOS.WindowPreviews.Tests/Program.cs
+219cd393e5d852651db97021444b31184b733415612e820d3ee337176399b25a  Tests/Client/RelaxKonOS.WindowPreviews.Tests/NetworkInspectorChecks.cs
+89c03d2117be5ebca5926f4fba6e4b7f70577225118557785f300249696a5db6  Tests/Client/RelaxKonOS.WindowPreviews.Tests/ServerMonitorCapabilityChecks.cs
+62777ccd60576ea4d447ed23a54caef64b10cdb483ac3f19947bf57ccd298625  RelaxKonOS.Server/UserExecution/UserExecutionFileService.cs
+f3b27aa3dce45d805e9da70cc98db157a89c8dbbd6e55fd90022e1840810e5ca  Tests/Stateless/run_p1_offline.py
+1c20c65e23c51f2060fdf97c6aa5a0452407e4bfad5d9f892c4b0f2f27adac2c  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.dll
+61b4c533d5716eb827095ede251e9596a120956c3b28cd89dab20cbbb3d3ef81  Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll
+9a14cf8664e46b436a6c7bbe6a3fed2585b75e0aa11f4d4fdacf0bf78c57de5b  artifacts/1143-before-linux-text-editor.log
+20c2159d4f65d060bbc603368cd48f2f8fe806cbbf5fe15e68c78051291e2394  artifacts/1143-build-ServerModules.log
+a62f7d304cbc6e3f8b27dd7fea6ae9caaa5d3fd0303f18dc54347c48fc4d7757  artifacts/1143-build-Tailscale.log
+cafc9cfbb3e412a40b0d38d66895b0d77c9dbd3c886a1aab8a8ff52a146528b6  artifacts/1143-desktop-event-alerts-capability.log
+c29b08607c3bffaaa15c8de724a7e6106f93d15119d88e174339696a476cd3d6  artifacts/1143-desktop-file-capability.log
+51a1067714c7432af0bbd401f3d0254aa7b4d3b8efd275bb8aca548b7fcb5c0a  artifacts/1143-desktop-network-inspector.log
+129e2b0d200e9ad2af44ff53917766981fcde24b6d1e1a30b133a1b975c07467  artifacts/1143-desktop-server-monitor.log
+0a6a4fcc1097563ebe165a42d1c7f176962df7a2ea7c282805b421be3b7682f5  artifacts/1143-limit-linux-text-editor.log
+ae9953527d641b2803b453d530ecaa351e24fe1e911b048d8ff3ccf5a0d92763  artifacts/1143-linux-business-transfer.log
+9df6f742e1d1402f42f95c4655d78ce01925fc93b303bc7a7fad71801d1c3f27  artifacts/1143-linux-deployment-definition.log
+b38445665db19da663078381940aa24af634c6ccfe9ae578b516dd3e3e8bef7c  artifacts/1143-linux-docker-compose-code.log
+2c6df18be4c5124b5cb8e551482ec37541ddeeb5efb29a97d190bd0e2e4b4ceb  artifacts/1143-linux-docker-resources.log
+88aca07a0d4c89c0af800b4017f48bafb983563ffc02ea8b7fb095555bf4bce1  artifacts/1143-linux-file-download.log
+3d334fd60db37e265a7ac0a2a278c69cdd1123e061afd198144d4cdba98ae12d  artifacts/1143-linux-guardian-read.log
+382b19016e7be86e15588292889c4a170969bba60e2e27b57e71a499a4d0fc5b  artifacts/1143-linux-logs-timeline.log
+3aa5d7e7948fca3ae619197d88372765218add04cd1fd87d5c2e7561215c5e92  artifacts/1143-linux-media-leases.log
+d1fa41689fd4ac47c9c3692dd35ee56f2891736fce7111913688842101dff2ad  artifacts/1143-linux-nginx-native.log
+262f322b9a4dd28a6309282c44456431f6cfab775cab7a76b3ac5a24cc216dfb  artifacts/1143-linux-observations.log
+22b3e2e99ee900af247606484a9857628e0bc6b52d5eacac88ea44c4d2876c03  artifacts/1143-linux-p5-uninstall.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1143-linux-session-valid.log
+896811eec574cc47972c3e1d5f0f01a68879eb801e5f178dc886dce12753ede6  artifacts/1143-linux-text-editor.log
+381d8130b9f47efff17ea3769024726c39ef593281c5cfa816f9c50a32ddd97d  artifacts/1143-linux-uploads.log
+2961c7235c30f2319d83b6397a215bf9fcd8c1025abb17164b6e677ee7376dec  artifacts/1143-machine-linux-alias.log
+ce74834cd1a5f9469df8106a776b77a4e21214df5bb358cf8b616a3291dbe407  artifacts/1143-release-build.log
+7b75ad410fa06885c57ffdbd6b3dc0820121690b2964bdc73df19d2cb75e7d5d  artifacts/1143-server-build.log
+54ef26b5740d83784adba6edfbcd9af87ca9922df0acdb2acbd518f75d65c9fd  artifacts/1143-win-alias.log
+70b0617a3fd543eafe1a57e3fee43db0a651696fbe078288b04d5c0ec6bf5ebd  artifacts/1143-win-business-transfer.log
+7b82d76ec59bcf99d739b644469e8891a020761ed9dda98565aadf972fd05349  artifacts/1143-win-deployment-definition.log
+4b61255ac89d216586790afdf9215505095cb5375df20c50fbec3f73230a2538  artifacts/1143-win-docker-compose-code.log
+d8f1c999c21599286e0afca3c52ca603717ff4143b15a39abfb36bcfbfe9247e  artifacts/1143-win-docker-resources.log
+88aca07a0d4c89c0af800b4017f48bafb983563ffc02ea8b7fb095555bf4bce1  artifacts/1143-win-file-download.log
+eb8bc7c72680e6b73bca92aafdfabad3aef8dce894edf326b1122db05b242739  artifacts/1143-win-guardian-read.log
+382b19016e7be86e15588292889c4a170969bba60e2e27b57e71a499a4d0fc5b  artifacts/1143-win-logs-timeline.log
+3aa5d7e7948fca3ae619197d88372765218add04cd1fd87d5c2e7561215c5e92  artifacts/1143-win-media-leases.log
+076a0704e3ed5b73ab495d64fcce5d43cbc874054da9b77148ee0c88b7d4273b  artifacts/1143-win-nginx-native.log
+1b0e431d381dd504006e4091efebab4dd63aba31398244b0a2846d49cf15180a  artifacts/1143-win-observations.log
+dbeee1377552a4a423676f49cd81d94b7333dc06fcaaa750fac9485ec3157025  artifacts/1143-win-p5-uninstall.log
+6dc87c3bf4c75301482e6ea0ae3696aa832d932f8f45bd7502ce08df97f84706  artifacts/1143-win-ServerModules.log
+b5954a28a5a340ecab3d2943d03a44be490666605c79db3e1a1e6e5e42123bb9  artifacts/1143-win-session-valid.log
+304bcc8416aa7b51b2421347d00ebfd5a07e867c20d7553874a1a0009a0e9213  artifacts/1143-win-Tailscale.log
+896811eec574cc47972c3e1d5f0f01a68879eb801e5f178dc886dce12753ede6  artifacts/1143-win-text-editor.log
+381d8130b9f47efff17ea3769024726c39ef593281c5cfa816f9c50a32ddd97d  artifacts/1143-win-uploads.log
+
+1143-before-linux-text-editor.log 2027-01-02T11:44:41.789826+08:00
+Unhandled exception. System.InvalidOperationException: Sequence contains more than one matching element
+
+1143-build-ServerModules.log 2027-01-02T11:30:58.240345+08:00
+    15 个警告
+    0 个错误
+
+1143-build-Tailscale.log 2027-01-02T11:30:44.763775+08:00
+    0 个警告
+    0 个错误
+
+1143-desktop-event-alerts-capability.log 2027-01-02T11:34:29.737323+08:00
+Event Alerts SDK authentication, grant, revocation and connection switch passed.
+
+1143-desktop-file-capability.log 2027-01-02T11:34:23.555187+08:00
+PASS file SDK observer scope, permission revision before send and during response, changed host, 401 single send, expiration and login replacement.
+
+1143-desktop-network-inspector.log 2027-01-02T11:34:26.039103+08:00
+PASS: Media diagnostics omit the lease id and query.
+PASS: Never capture approval request or response bodies.
+PASS: rendered network-inspector-unavailable.png
+
+1143-desktop-server-monitor.log 2027-01-02T11:34:28.961792+08:00
+PASS Task Manager observer read, controller-only termination, revision at elevation, bearer and reply, stream retirement, icon recheck and 401 single DELETE.
+
+1143-limit-linux-text-editor.log 2027-01-02T11:45:32.860137+08:00
+PASS 32 concurrent create pairs, each with one committed receipt, one conflict and no staging file.
+Unhandled exception. System.Net.Http.HttpRequestException: Error while copying content to a stream.
+ ---> System.IO.IOException: Unable to write data to the transport connection: Broken pipe.
+
+1143-linux-business-transfer.log 2027-01-02T11:39:43.654574+08:00
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1143-linux-deployment-definition.log 2027-01-02T11:39:34.385814+08:00
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1143-linux-docker-compose-code.log 2027-01-02T11:39:48.166157+08:00
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1143-linux-docker-resources.log 2027-01-02T11:39:49.205841+08:00
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1143-linux-file-download.log 2027-01-02T11:45:25.288841+08:00
+Large file download, range, cancellation, and chunk-bound checks passed.
+
+1143-linux-guardian-read.log 2027-01-02T11:39:37.290268+08:00
+Guardian read and desktop definition checks passed: 20.
+
+1143-linux-logs-timeline.log 2027-01-02T11:39:38.199200+08:00
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+
+1143-linux-media-leases.log 2027-01-02T11:45:19.155714+08:00
+PASS signed list-only file JWT refused read, issuance and logout. Revocation blocked the first login only on the same user, device and workspace.
+PASS expiry during provider I/O withheld the response and rejected the next request before dispatch.
+PASS production list and download endpoints, no-store, late expiry suppressed the file and disposed the unexecuted stream.
+PASS UserExecutionFileService User mode LocalFileService temporary directory listing and exact bytes with signed user and file tokens, both withheld streams closed.
+PASS user and capability downloads aborted after headers, before consuming the first buffered MiB. New requests returned 401.
+PASS media lease session ownership, revocation, security version and lifetime
+PASS media HTTP: logout invalidates GET, HEAD and range reads
+
+1143-linux-nginx-native.log 2027-01-02T11:39:45.691141+08:00
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+1143-linux-observations.log 2027-01-02T11:45:23.651874+08:00
+PASS file capability requires the original active login, list only, revoked before dispatch.
+PASS 16 observation policies refused inactive logins before I/O and expiration during I/O.
+Component permissions, identity, busy and partial-source checks passed.
+
+1143-linux-p5-uninstall.log 2027-01-02T11:39:41.588614+08:00
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1143-linux-session-valid.log 2027-01-02T11:39:32.847260+08:00
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1143-linux-text-editor.log 2027-01-02T11:45:46.263587+08:00
+PASS 32 concurrent create pairs, each with one committed receipt, one conflict and no staging file.
+PASS editor user-mode loopback: permissions, create, replace, conflicts, 12 MiB, 422, 413, ordinary PUT boundary
+
+1143-linux-uploads.log 2027-01-02T11:45:25.965424+08:00
+File upload session checks passed.
+
+1143-machine-linux-alias.log 2027-01-02T11:40:26.827137+08:00
+Alias login verification: 84 checks passed. Native PAM, domain authentication and Windows Service remain separate integration checks.
+
+1143-release-build.log 2027-01-02T11:34:22.208051+08:00
+    89 个警告
+    0 个错误
+
+1143-server-build.log 2027-01-02T11:45:42.896432+08:00
+    7 个警告
+    0 个错误
+
+1143-win-alias.log 2027-01-02T11:39:55.831275+08:00
+Alias login verification: 86 checks passed. Native PAM, domain authentication and Windows Service remain separate integration checks.
+
+1143-win-business-transfer.log 2027-01-02T11:40:16.999150+08:00
+PASS separate Server send/receive processes for bookmarks, sender and recipient binding, key checks, limits and tamper refusal.
+PASS separate Server send/receive processes for inactive subscription intent.
+PASS subscription recovery: HTTP authorization, independent key and database, origin, no secret replay, inactive profile, conflict rollback.
+
+1143-win-deployment-definition.log 2027-01-02T11:39:58.307628+08:00
+BP16 definition contract, HTTP authorization, replay, conflict, exact fields, secret retention, and immutable revision checks passed.
+
+1143-win-docker-compose-code.log 2027-01-02T11:40:22.290617+08:00
+PASS DOCKER COMPOSE COLLECTIBLE: five idle generations collected with retained tasks, unknown cleanup pins its generation
+
+1143-win-docker-resources.log 2027-01-02T11:40:23.086730+08:00
+Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.
+
+1143-win-file-download.log 2027-01-02T11:45:12.236666+08:00
+Large file download, range, cancellation, and chunk-bound checks passed.
+
+1143-win-guardian-read.log 2027-01-02T11:40:05.311572+08:00
+Guardian read and desktop definition checks passed: 82.
+
+1143-win-logs-timeline.log 2027-01-02T11:40:05.794246+08:00
+PASS logs timeline: logout while reading Guardian denies all remaining sources
+
+1143-win-media-leases.log 2027-01-02T11:45:05.344384+08:00
+PASS signed list-only file JWT refused read, issuance and logout. Revocation blocked the first login only on the same user, device and workspace.
+PASS expiry during provider I/O withheld the response and rejected the next request before dispatch.
+PASS production list and download endpoints, no-store, late expiry suppressed the file and disposed the unexecuted stream.
+PASS UserExecutionFileService User mode LocalFileService temporary directory listing and exact bytes with signed user and file tokens, both withheld streams closed.
+PASS user and capability downloads aborted after headers, before consuming the first buffered MiB. New requests returned 401.
+PASS media lease session ownership, revocation, security version and lifetime
+PASS media HTTP: logout invalidates GET, HEAD and range reads
+
+1143-win-nginx-native.log 2027-01-02T11:40:19.830303+08:00
+Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.
+
+1143-win-observations.log 2027-01-02T11:45:10.871035+08:00
+PASS file capability requires the original active login, list only, revoked before dispatch.
+PASS 16 observation policies refused inactive logins before I/O and expiration during I/O.
+Component permissions, identity, busy and partial-source checks passed.
+
+1143-win-p5-uninstall.log 2027-01-02T11:40:14.815735+08:00
+PASS all four platform modes report uncertain recovery after approved data cleanup fails.
+PASS Linux Nginx package requests preserve explicit default or external storage scope without paths.
+
+1143-win-ServerModules.log 2027-01-02T11:32:13.446414+08:00
+PASS: the restored module reopens the user's actual worktree
+PASS: Git reopens running/unknown in two new processes without replay or changing its original receipt
+PASS: Git rejects duplicate retired build keys
+
+1143-win-session-valid.log 2027-01-02T11:39:56.433905+08:00
+Host elevation HTTP checks passed: administrator revalidation, alias challenge, exact grants and target ownership.
+
+1143-win-Tailscale.log 2027-01-02T11:30:49.383404+08:00
+PASS encrypted login journal reopened under the same protection provider, original challenge issued once and purge still blocked.
+79 Tailscale login coordinator checks passed.
+38 Tailscale HTTP authentication/control/recovery/login checks passed.
+
+1143-win-text-editor.log 2027-01-02T11:45:44.785316+08:00
+PASS 32 concurrent create pairs, each with one committed receipt, one conflict and no staging file.
+PASS editor user-mode loopback: permissions, create, replace, conflicts, 12 MiB, 422, 413, ordinary PUT boundary
+
+1143-win-uploads.log 2027-01-02T11:45:12.562478+08:00
+File upload session checks passed.

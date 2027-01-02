@@ -122,7 +122,7 @@ internal static class MediaLeaseChecks
             Id = Guid.NewGuid(), UserId = user.Id, WorkspaceId = Guid.NewGuid(), DeviceId = Guid.NewGuid(),
             AuthenticationMethod = "system", Status = SessionStatus.Active
         });
-        var owner = new MediaLeaseOwner(user.Id, session.WorkspaceId, session.DeviceId, session.Id,
+        var owner = new CapabilityOwner(user.Id, session.WorkspaceId, session.DeviceId, session.Id,
             session.AuthenticationMethod, user.SecurityVersion);
         using var services = new ServiceCollection().AddSingleton<IUserRepository>(users)
             .AddSingleton<ISessionRepository>(sessions).BuildServiceProvider();

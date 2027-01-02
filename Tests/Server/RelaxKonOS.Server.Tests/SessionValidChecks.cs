@@ -159,6 +159,30 @@ internal static class SessionValidChecks
             return new(copy);
         }
         var logController = Viewer(subject, "controller");
+        Verify(validity.IsLiveSession(logController), "matching login tuple is live");
+        var scopes = auth.GetRequiredService<ObservationScopeFactory>();
+        foreach (var type in new[] { "sub", ClaimTypes.NameIdentifier, "sid", "device_id", "workspace_id",
+            "amr", "auth_time", "security_version", ClaimTypes.Role, "app_id" })
+        {
+            var conflicting = new ClaimsIdentity(logController.Identity!);
+            if (type == "app_id") conflicting.AddClaim(new(type, "first"));
+            conflicting.AddClaim(new(type, type == ClaimTypes.Role ? "observer" : Guid.NewGuid().ToString()));
+            var ambiguous = new ClaimsPrincipal(conflicting);
+            Verify(!validity.IsLiveSession(ambiguous) && !validity.HasWorkspaceAccess(ambiguous, false)
+                && !validity.HasWorkspaceAccess(ambiguous, true)
+                && await scopes.CreateAsync(ambiguous, ObservationPolicy.Deployment, default) is null
+                && await scopes.CreateAsync(ambiguous, ObservationPolicy.Docker, default) is null
+                && !await alerts.SubscribeAsync(Guid.NewGuid().ToString(), ambiguous, default), $"ambiguous login refused for {type}");
+        }
+        foreach (var type in new[] { "device_id", "workspace_id" })
+        {
+            var swapped = new ClaimsIdentity(logController.Identity!);
+            swapped.RemoveClaim(swapped.FindFirst(type)!);
+            swapped.AddClaim(new(type, Guid.NewGuid().ToString()));
+            var changedLogin = new ClaimsPrincipal(swapped);
+            Verify(!validity.IsLiveSession(changedLogin) && !validity.HasWorkspaceAccess(changedLogin, false),
+                $"live session rejects mismatched {type}");
+        }
         var timestamp = DateTimeOffset.UtcNow;
         Task<IReadOnlyList<GuardianLogEntryDto>> Logs(string message) =>
             Task.FromResult<IReadOnlyList<GuardianLogEntryDto>>([new(timestamp, "out", message)]);
@@ -202,6 +226,7 @@ internal static class SessionValidChecks
         VerifyPolicies("role", "controller", true, false);
         Verify(!validity.HasWorkspaceAccess(controller, true), "expired workspace controller lease");
         // Real access tokens also carry their original authentication time.
+        principal = new ClaimsPrincipal(new ClaimsIdentity(subject));
         ((ClaimsIdentity)principal.Identity!).AddClaim(new("auth_time", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()));
         Configure(true);
         using var checkedState = new HostElevationSessionState(settings, validity);

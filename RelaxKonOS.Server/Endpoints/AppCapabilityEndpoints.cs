@@ -25,18 +25,25 @@ public static class AppCapabilityEndpoints
     {
         app.MapPost(AppCapabilityRoutes.FileToken, (
             IssueFileCapabilityRequest request,
-            ClaimsPrincipal principal,
-            JwtTokenService tokens) =>
+            HttpContext http,
+            JwtTokenService tokens, SessionValidityService validity) =>
         {
-            if (!TryGetOwner(principal, out var owner)
-                || string.IsNullOrWhiteSpace(request.AppId)
+            http.Response.Headers.CacheControl = "no-store";
+            var principal = http.User;
+            if (!TryGetOwner(principal, out var owner) || !validity.IsLiveSession(principal, requireActive: true))
+                return Results.Unauthorized();
+            if (string.IsNullOrWhiteSpace(request.AppId)
                 || request.Scopes is null
                 || request.Scopes.Count == 0
                 || request.Scopes.Any(scope => !FileScopes.Contains(scope)))
                 return Results.BadRequest();
 
-            return Results.Ok(tokens.IssueFileCapability(
-                owner.UserId, owner.WorkspaceId, owner.DeviceId, request.AppId, request.Scopes, long.Parse(principal.FindFirstValue("security_version")!)));
+            var write = request.Scopes.Any(scope => scope is FileCapabilityScopes.Manage or FileCapabilityScopes.Write);
+            if (write && !validity.HasFileControl(principal)) return Results.Forbid();
+            var token = tokens.IssueFileCapability(owner, request.AppId, request.Scopes);
+            if (!ReferenceEquals(principal, http.User) || !validity.IsLiveSession(principal, requireActive: true))
+                return Results.Unauthorized();
+            return write && !validity.HasFileControl(principal) ? Results.Forbid() : Results.Ok(token);
         })
         .RequireAuthorization()
         .WithTags("Application capabilities");
@@ -48,7 +55,7 @@ public static class AppCapabilityEndpoints
             IUserExecutionContextResolver executionContexts,
             MediaLeaseStore leases) =>
         {
-            if (!TryGetMediaOwner(principal, out var owner))
+            if (!TryGetOwner(principal, out var owner))
                 return Results.Problem(statusCode: StatusCodes.Status400BadRequest,
                     title: "Invalid media session", detail: "The access token is missing the workspace or device identity required for media playback.");
             if (string.IsNullOrWhiteSpace(request.AppId))
@@ -90,7 +97,7 @@ public static class AppCapabilityEndpoints
             ClaimsPrincipal principal,
             MediaLeaseStore leases) =>
         {
-            if (!TryGetMediaOwner(principal, out var owner))
+            if (!TryGetOwner(principal, out var owner))
                 return Results.Unauthorized();
             return leases.TryRenew(leaseId, owner, out var lease)
                 ? Results.Ok(new MediaLeaseDto(lease.Id, lease.ExpiresAt))
@@ -104,7 +111,7 @@ public static class AppCapabilityEndpoints
             ClaimsPrincipal principal,
             MediaLeaseStore leases) =>
         {
-            if (TryGetMediaOwner(principal, out var owner))
+            if (TryGetOwner(principal, out var owner))
                 leases.Revoke(leaseId, owner);
             return Results.NoContent();
         })
@@ -151,34 +158,17 @@ public static class AppCapabilityEndpoints
         return app;
     }
 
-    private static bool TryGetMediaOwner(ClaimsPrincipal principal, out MediaLeaseOwner owner)
-    {
-        owner = default!;
-        if (!TryGetOwner(principal, out var ids)
-            || !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId)
-            || !long.TryParse(principal.FindFirstValue("security_version"), out var version) || version < 0
-            || principal.FindFirstValue("amr") is not { } method) return false;
-        owner = new(ids.UserId, ids.WorkspaceId, ids.DeviceId, sessionId, method, version);
-        return true;
-    }
-
     private static bool TryGetOwner(ClaimsPrincipal principal, out CapabilityOwner owner)
     {
-        // JwtBearer maps the standard JWT "sub" claim to NameIdentifier by default.
-        // Accept both forms, matching the other authenticated endpoint handlers.
-        var subject = principal.FindFirstValue(JwtRegisteredClaimNames.Sub)
-            ?? principal.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (Guid.TryParse(subject, out var userId)
-            && Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspaceId)
-            && Guid.TryParse(principal.FindFirstValue("device_id"), out var deviceId))
-        {
-            owner = new CapabilityOwner(userId, workspaceId, deviceId);
-            return true;
-        }
-
         owner = default!;
-        return false;
+        if (!Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sub)
+                ?? principal.FindFirstValue(ClaimTypes.NameIdentifier), out var user)
+            || !Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace)
+            || !Guid.TryParse(principal.FindFirstValue("device_id"), out var device)
+            || !Guid.TryParse(principal.FindFirstValue("sid"), out var session)
+            || !long.TryParse(principal.FindFirstValue("security_version"), out var version) || version < 0
+            || principal.FindFirstValue("amr") is not { } method) return false;
+        owner = new(user, workspace, device, session, method, version);
+        return true;
     }
-
-    private sealed record CapabilityOwner(Guid UserId, Guid WorkspaceId, Guid DeviceId);
 }

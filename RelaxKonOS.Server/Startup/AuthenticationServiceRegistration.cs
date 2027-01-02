@@ -98,7 +98,7 @@ internal static class AuthenticationServiceRegistration
             throw new InvalidOperationException("Jwt:Secret must be at least 32 characters (HMACSHA256 needs 256 bits or more).");
         if (builder.Environment.IsProduction() && jwtCfg.Secret == JwtOptions.DefaultInsecureSecret)
             throw new InvalidOperationException("Production must replace the default Jwt:Secret.");
-        if (jwtCfg.AccessTokenTtl <= TimeSpan.Zero || jwtCfg.RefreshTokenTtl <= TimeSpan.Zero
+        if (jwtCfg.FileCapabilityTokenTtl <= TimeSpan.Zero || jwtCfg.AccessTokenTtl <= TimeSpan.Zero || jwtCfg.RefreshTokenTtl <= TimeSpan.Zero
             || jwtCfg.RefreshTokenMaximumLifetime <= TimeSpan.Zero)
             throw new InvalidOperationException("Jwt token lifetimes must be greater than zero.");
         if (jwtCfg.RefreshTokenMaximumLifetime < jwtCfg.AccessTokenTtl)

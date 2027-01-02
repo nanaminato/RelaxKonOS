@@ -58,7 +58,11 @@ internal static class NetworkInspectorChecks
         var sample = SampleEntries().First();
         Check(diagnostics.ShouldCapture(new Uri("https://inspector.test/api/v1.0/backup-recovery/availability")),
             "Ordinary backup traffic remains visible.");
-        foreach (var route in new[] { "backup-recovery/backups/example/uninstall/review",
+        Check(NetworkDiagnosticsService.SafeUrl(new Uri("https://inspector.test/api/v1.0/media/fixture?test=1"))
+            == "https://inspector.test/api/v1.0/media/[redacted]", "Media diagnostics omit the lease id and query.");
+        foreach (var route in new[] { "app-capabilities/files/token", "app-capabilities/media-leases",
+                     "app-capabilities/media-leases/example/renew",
+                     "backup-recovery/backups/example/uninstall/review",
                      "backup-recovery/backups/example/uninstall/authorize", "backup-recovery/uninstall/revoke",
                      "browser/bookmarks/uninstall/revoke", "proxy/uninstall/revoke", "tunnels/uninstall/revoke",
                      "application-deployments/applications/example/catalog-removal/uninstall/review",

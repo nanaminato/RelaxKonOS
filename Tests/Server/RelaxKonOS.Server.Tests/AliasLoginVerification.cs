@@ -338,7 +338,9 @@ internal static class AliasLoginVerification
             Check(user.SecurityVersion == 1, "security version persists after password change");
             var oldPrincipal = new ClaimsPrincipal(new ClaimsIdentity(parsed.Claims, "test"));
             Check(!new SessionValidityService(app.Services.GetRequiredService<IServiceScopeFactory>()).IsValid(oldPrincipal), "fresh validator rejects old JWT after restart");
-            var capability = app.Services.GetRequiredService<JwtTokenService>().IssueFileCapability(user.Id, system.Workspace.Id, system.Device.Id, "test.app", ["read"], user.SecurityVersion);
+            var capability = app.Services.GetRequiredService<JwtTokenService>().IssueFileCapability(
+                new(user.Id, system.Workspace.Id, system.Device.Id, system.Session.Id, "system", user.SecurityVersion),
+                "test.app", [RelaxKonOS.Protocol.Capabilities.FileCapabilityScopes.Read]);
             using var response = await Send(HttpMethod.Get, AuthApiRoutes.LoginAlias, token: capability.AccessToken);
             Check(response.StatusCode == HttpStatusCode.Unauthorized, "file capability cannot manage alias");
         }

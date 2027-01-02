@@ -8,6 +8,7 @@ using RelaxKonOS.Protocol.Capabilities;
 using RelaxKonOS.Protocol.Identity;
 using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Server.Domain;
+using RelaxKonOS.Server.Files;
 
 namespace RelaxKonOS.Server.Identity;
 
@@ -70,21 +71,19 @@ public sealed class JwtTokenService
     private static DateTimeOffset Min(DateTimeOffset left, DateTimeOffset right) => left <= right ? left : right;
 
     /// <summary>Issues a token restricted to the server file API for one external application.</summary>
-    public FileCapabilityTokenDto IssueFileCapability(
-        Guid userId,
-        Guid workspaceId,
-        Guid deviceId,
-        string appId,
-        IReadOnlyCollection<string> scopes, long securityVersion)
+    internal FileCapabilityTokenDto IssueFileCapability(
+        CapabilityOwner owner, string appId, IReadOnlyCollection<string> scopes)
     {
         var now = DateTimeOffset.UtcNow;
         var expiresAt = now.Add(_opt.FileCapabilityTokenTtl);
         var claims = new List<Claim>
         {
-            new("security_version", securityVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-            new(JwtRegisteredClaimNames.Sub, userId.ToString()),
-            new("workspace_id", workspaceId.ToString()),
-            new("device_id", deviceId.ToString()),
+            new("security_version", owner.SecurityVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            new(JwtRegisteredClaimNames.Sub, owner.UserId.ToString()),
+            new("workspace_id", owner.WorkspaceId.ToString()),
+            new("device_id", owner.DeviceId.ToString()),
+            new("sid", owner.SessionId.ToString("D")),
+            new("amr", owner.Method),
             new("app_id", appId),
             new(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),

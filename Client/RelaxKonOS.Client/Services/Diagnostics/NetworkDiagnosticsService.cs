@@ -158,6 +158,7 @@ public sealed class NetworkDiagnosticsService : IDisposable
 
     private static bool IsSensitiveRoute(string path) =>
         path.Contains("/auth/", StringComparison.OrdinalIgnoreCase) ||
+        path.Contains("/app-capabilities/", StringComparison.OrdinalIgnoreCase) ||
         path.Contains("/uninstall/", StringComparison.OrdinalIgnoreCase) ||
         path.Contains("/removal/", StringComparison.OrdinalIgnoreCase) ||
         path.Contains("/catalog-removal/", StringComparison.OrdinalIgnoreCase) ||

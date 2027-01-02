@@ -259,6 +259,8 @@ Workspace 保存：
 
 ## 7. Permission Model
 
+用户 JWT 和 Hub 的会话校验要求登录记录中的主体、工作区、设备和认证方式与请求一致。公共身份校验拒绝多个身份、相互矛盾的主体声明，以及重复的会话号、工作区、设备、安全版本、认证方式、认证时间、角色、应用或令牌类型。文件能力令牌不具备用户工作区权限。签发前后与使用时均须核验原活动登录，断开期间不可用。公共观察在供应方读取前后复核。见[文件能力复验](RelaxKonOS.StatelessApplications.Acceptance.md#file-capability-1143)。持久回执按应用的归属规则核验，切换设备后仍须使用本设备的有效登录。参见[跨工作区读取与恢复复验](RelaxKonOS.StatelessApplications.Acceptance.md#workspace-login-1142)。
+
 RelaxKonOS 不实现独立权限系统。所有实际权限由宿主 OS 管理。
 
 模型：

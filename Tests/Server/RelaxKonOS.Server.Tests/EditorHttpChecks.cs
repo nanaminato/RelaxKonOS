@@ -121,6 +121,12 @@ internal static class EditorHttpChecks
                     throw new InvalidOperationException("Missing winner, wrong bytes or abandoned staging file");
                 return GitTextFileWrite.Version([winner]);
             }
+            for (var round = 0; round < 32; round++)
+            {
+                await RacePair(1, 2, null);
+                File.Delete(path);
+            }
+            Console.WriteLine("PASS 32 concurrent create pairs, each with one committed receipt, one conflict and no staging file.");
             var created = await RacePair(1, 2, null);
             var replaced = await RacePair(3, 4, created);
             if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
@@ -161,7 +167,10 @@ internal static class EditorHttpChecks
             using var tooLarge = new ByteArrayContent(new byte[ConditionalFileWrite.MaximumRequestBytes + 1]);
             tooLarge.Headers.ContentType = new("application/json");
             tooLarge.Headers.ContentLength = ConditionalFileWrite.MaximumRequestBytes + 1;
-            using var oversized = await client.PutAsync(FileApiRoutes.ConditionalContent, tooLarge);
+            // Let Kestrel reject Content-Length before the client writes a body to a closed connection.
+            using var limitRequest = new HttpRequestMessage(HttpMethod.Put, FileApiRoutes.ConditionalContent) { Content = tooLarge };
+            limitRequest.Headers.ExpectContinue = true;
+            using var oversized = await client.SendAsync(limitRequest);
             if (oversized.StatusCode != HttpStatusCode.RequestEntityTooLarge)
                 throw new InvalidOperationException($"Expected request limit, got {oversized.StatusCode}");
             if (GitTextFileWrite.Version(await File.ReadAllBytesAsync(path)) != version || root.GetFiles().Length != 1)

@@ -33,16 +33,49 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
         }
         catch { return false; }
     }
+
+    // Claim lookup is case-insensitive and returns the first match. Do not allow
+    // two components to select different identities or roles for one request.
+    private static bool Consistent(ClaimsPrincipal principal, Guid subject)
+    {
+        if (subject == Guid.Empty || principal.Identities.Skip(1).Any()) return false;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var claim in principal.Claims)
+        {
+            var type = claim.Type;
+            if (type.Equals("sub", StringComparison.OrdinalIgnoreCase) ||
+                type.Equals(ClaimTypes.NameIdentifier, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Guid.TryParse(claim.Value, out var id) || id != subject) return false;
+                continue;
+            }
+            if (type.Equals(ClaimTypes.Role, StringComparison.OrdinalIgnoreCase)) type = "role";
+            if (LoginClaims.Contains(type) && !seen.Add(type)) return false;
+        }
+        return true;
+    }
+
+    private static readonly HashSet<string> LoginClaims = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "sid", "workspace_id", "device_id", "security_version", "amr", "auth_time", "role", "app_id",
+        RelaxKonOsAuthSchemes.TokenTypeClaim
+    };
+
     public bool IsValid(ClaimsPrincipal? principal)
     {
         if (principal?.Identity?.IsAuthenticated != true
             || !Guid.TryParse(principal.FindFirst("sub")?.Value ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var userId)
+            || !Consistent(principal, userId)
             || !long.TryParse(principal.FindFirst("security_version")?.Value, out var version) || version < 0)
             return false;
-        if (!principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
-            && (!Guid.TryParse(principal.FindFirst("sid")?.Value, out _)
-                || principal.FindFirst("amr")?.Value is not ("system" or "alias" or "owner-device-key")
-                || !long.TryParse(principal.FindFirst("auth_time")?.Value, out _))) return false;
+        if (!Guid.TryParse(principal.FindFirstValue("sid"), out var login) || login == Guid.Empty
+            || principal.FindFirstValue("amr") is not ("system" or "alias" or "owner-device-key")) return false;
+        if (principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType))
+            return !string.IsNullOrWhiteSpace(principal.FindFirstValue("app_id"))
+                && Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace)
+                && Guid.TryParse(principal.FindFirstValue("device_id"), out var device)
+                && IsActiveSession(userId, login, workspace, device, principal.FindFirstValue("amr")!, version);
+        if (!long.TryParse(principal.FindFirstValue("auth_time"), out _)) return false;
         if (principal.FindFirst("amr")?.Value == "owner-device-key"
             && (!Guid.TryParse(principal.FindFirst("device_id")?.Value, out var deviceId) || !IsOwnerDeviceValid(userId, deviceId)))
             return false;
@@ -50,17 +83,22 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
     }
 
     /// <summary>User access requires the original live login in this Server process.</summary>
-    public bool IsLiveSession(ClaimsPrincipal? principal)
+    public bool IsLiveSession(ClaimsPrincipal? principal, bool requireActive = false)
     {
         if (principal is null || !IsValid(principal)
+            || principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
+            || !Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace) || workspace == Guid.Empty
+            || !Guid.TryParse(principal.FindFirstValue("device_id"), out var device) || device == Guid.Empty
             || !Guid.TryParse(principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
-            || !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId)) return false;
+            || !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId) || sessionId == Guid.Empty) return false;
         try
         {
             using var scope = scopes.CreateScope();
             var session = scope.ServiceProvider.GetRequiredService<ISessionRepository>().FindById(sessionId);
             return session is not null && session.UserId == userId
-                && session.Status != RelaxKonOS.Protocol.Workspace.SessionStatus.Expired
+                && session.WorkspaceId == workspace && session.DeviceId == device
+                && (session.Status == RelaxKonOS.Protocol.Workspace.SessionStatus.Active ||
+                    !requireActive && session.Status == RelaxKonOS.Protocol.Workspace.SessionStatus.Disconnected)
                 && session.AuthenticationMethod == principal.FindFirstValue("amr");
         }
         catch { return false; }
@@ -68,9 +106,19 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
 
     // JWT role claims can outlive a controller handover. Use the persisted grant, including
     // its original login time so an old session on the same device cannot regain authority.
-    internal bool HasWorkspaceAccess(ClaimsPrincipal principal, bool control)
+    internal bool HasWorkspaceAccess(ClaimsPrincipal principal, bool control) =>
+        !principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType) &&
+        HasRegisteredGrant(principal, control);
+
+    // Only for file routes after their own operation-specific scope checks.
+    internal bool HasFileControl(ClaimsPrincipal principal) =>
+        IsValid(principal) && HasRegisteredGrant(principal, control: true);
+
+    private bool HasRegisteredGrant(ClaimsPrincipal principal, bool control)
     {
-        if (!Guid.TryParse(principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier), out var user)
+        if (principal.Identity?.IsAuthenticated != true
+            || !Guid.TryParse(principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier), out var user)
+            || !Consistent(principal, user)
             || !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId)
             || !Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspaceId)
             || !Guid.TryParse(principal.FindFirstValue("device_id"), out var device)

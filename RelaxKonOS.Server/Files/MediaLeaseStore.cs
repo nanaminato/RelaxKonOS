@@ -6,7 +6,7 @@ using RelaxKonOS.Server.Identity;
 
 namespace RelaxKonOS.Server.Files;
 
-internal sealed record MediaLeaseOwner(Guid UserId, Guid WorkspaceId, Guid DeviceId, Guid SessionId,
+internal sealed record CapabilityOwner(Guid UserId, Guid WorkspaceId, Guid DeviceId, Guid SessionId,
     string Method, long SecurityVersion);
 
 /// <summary>Only the issuing login may manage the bearer capability. No raw access token is retained.</summary>
@@ -17,10 +17,10 @@ public sealed class MediaLeaseStore(IOptions<JwtOptions> options, SessionValidit
     private readonly TimeSpan _ttl = options.Value.MediaLeaseTtl;
     private readonly TimeSpan _maximumLifetime = options.Value.MediaLeaseMaximumLifetime;
 
-    private bool IsCurrent(MediaLeaseOwner owner) => validity.IsActiveSession(owner.UserId, owner.SessionId,
+    private bool IsCurrent(CapabilityOwner owner) => validity.IsActiveSession(owner.UserId, owner.SessionId,
         owner.WorkspaceId, owner.DeviceId, owner.Method, owner.SecurityVersion);
 
-    internal MediaLease Create(MediaLeaseOwner owner, string appId, string path,
+    internal MediaLease Create(CapabilityOwner owner, string appId, string path,
         UserExecutionIdentity executionIdentity, DateTimeOffset? lastModified)
     {
         if (!IsCurrent(owner)) throw new UnauthorizedAccessException();
@@ -56,7 +56,7 @@ public sealed class MediaLeaseStore(IOptions<JwtOptions> options, SessionValidit
         return false;
     }
 
-    internal bool TryRenew(string leaseId, MediaLeaseOwner owner, out MediaLease lease)
+    internal bool TryRenew(string leaseId, CapabilityOwner owner, out MediaLease lease)
     {
         while (TryGetActive(leaseId, out var existing) && existing.Owner == owner)
         {
@@ -69,13 +69,13 @@ public sealed class MediaLeaseStore(IOptions<JwtOptions> options, SessionValidit
         return false;
     }
 
-    internal void Revoke(string leaseId, MediaLeaseOwner owner)
+    internal void Revoke(string leaseId, CapabilityOwner owner)
     {
         if (_leases.TryGetValue(leaseId, out var lease) && lease.Owner == owner)
             _leases.TryRemove(leaseId, out _);
     }
 }
 
-internal sealed record MediaLease(string Id, MediaLeaseOwner Owner, string AppId, string Path,
+internal sealed record MediaLease(string Id, CapabilityOwner Owner, string AppId, string Path,
     DateTimeOffset CreatedAt, DateTimeOffset ExpiresAt, DateTimeOffset MaximumExpiresAt,
     UserExecutionIdentity ExecutionIdentity, DateTimeOffset? LastModified);

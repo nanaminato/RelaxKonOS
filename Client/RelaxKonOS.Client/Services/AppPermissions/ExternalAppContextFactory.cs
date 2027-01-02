@@ -496,6 +496,48 @@ public sealed class ExternalAppContextFactory
     private sealed class ServerAlertsCapability(AppId appId, IAppPermissionManager permissions,
         IAuthSession session, UsageMemoryScope connection, IRemoteEventAlertClient alerts) : IServerAlerts
     {
+        private readonly WorkspaceRequest.Window _window = new(session);
+
+        private bool Granted(string permission, long revision) =>
+            permissions.IsGranted(appId, permission) && permissions.GetRevision(appId, permission) == revision;
+
+        private Task<T> ReadBoundAsync<T>(string permission, Func<Task<T>> read)
+        {
+            var revision = permissions.GetRevision(appId, permission);
+            return WorkspaceRequest.WithAccessCheckAsync(() =>
+            {
+                if (!Granted(permission, revision)) throw new UnauthorizedAccessException();
+                if (!IsConnected()) throw new InvalidOperationException("The alert connection changed.");
+            }, read);
+        }
+
+        public async Task WatchAsync(Action invalidate, CancellationToken cancellationToken)
+        {
+            const string permission = CoreAppPermissions.ServerEventAlertsRead;
+            var revision = permissions.GetRevision(appId, permission);
+            bool Current() => IsConnected() && Granted(permission, revision);
+            if (!Current()) { invalidate(); return; }
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var watch = alerts.WatchAsync(Current, invalidate, lifetime.Token);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            try
+            {
+                // Revocation must clear an idle window even while negotiation or reconnect is blocked.
+                while (!watch.IsCompleted && Current())
+                {
+                    var tick = timer.WaitForNextTickAsync().AsTask();
+                    if (await Task.WhenAny(watch, tick) == watch) break;
+                }
+                if (!cancellationToken.IsCancellationRequested && !Current()) invalidate();
+            }
+            finally
+            {
+                lifetime.Cancel();
+                try { await watch; }
+                catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            }
+        }
+
         public async Task<LogsTimelineResult> QueryTimelineAsync(RelaxKonOS.Protocol.Observability.LogsTimelineQuery query,
             CancellationToken cancellationToken)
         {
@@ -505,11 +547,12 @@ public sealed class ExternalAppContextFactory
             if (!IsConnected()) return new LogsTimelineResult(AppCapabilityResult.Unavailable);
             try
             {
-                var page = await alerts.QueryTimelineAsync(connection, query, cancellationToken);
+                var page = await ReadBoundAsync(CoreAppPermissions.ServerLogsTimelineRead, () => alerts.QueryTimelineAsync(connection, query, cancellationToken));
                 if (!IsConnected()) return new LogsTimelineResult(AppCapabilityResult.Unavailable);
                 return permissions.IsGranted(appId, CoreAppPermissions.ServerLogsTimelineRead)
                     ? new LogsTimelineResult(AppCapabilityResult.Succeeded, page) : new LogsTimelineResult(AppCapabilityResult.PermissionDenied);
             }
+            catch (UnauthorizedAccessException) { return new LogsTimelineResult(AppCapabilityResult.PermissionDenied); }
             catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.BadRequest)
             {
                 return new LogsTimelineResult(AppCapabilityResult.Unavailable, InvalidQuery: true);
@@ -535,7 +578,7 @@ public sealed class ExternalAppContextFactory
 
             try
             {
-                var page = await alerts.ListAlertsAsync(connection, cancellationToken);
+                var page = await ReadBoundAsync(CoreAppPermissions.ServerEventAlertsRead, () => alerts.ListAlertsAsync(connection, cancellationToken));
                 if (!IsConnected())
                     return new ServerAlertsResult(AppCapabilityResult.Unavailable);
                 if (!permissions.IsGranted(appId, CoreAppPermissions.ServerEventAlertsRead))
@@ -547,6 +590,9 @@ public sealed class ExternalAppContextFactory
                         page.Items.Select(alert => new ServerAlert(alert.AlertId, alert.Severity.ToString(), alert.Type, alert.ProblemCode,
                             alert.Status.ToString(), alert.OccurrenceCount, alert.LastOccurredAt)).ToArray()));
             }
+            catch (UnauthorizedAccessException) { return new ServerAlertsResult(AppCapabilityResult.PermissionDenied); }
+            catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Forbidden)
+            { return new ServerAlertsResult(AppCapabilityResult.PermissionDenied); }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested
                 && error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)
             {
@@ -554,7 +600,7 @@ public sealed class ExternalAppContextFactory
             }
         }
 
-        private bool IsConnected() => connection.IsCurrent && session.State == AuthSessionState.Authenticated;
+        private bool IsConnected() => connection.IsCurrent && _window.Current(false);
     }
 
     private sealed class EditorEncodingPreferences(TextEditorEncodingSettings settings, UsageMemoryScope session, bool codeEditor) : IExternalTextEditorPreferences
@@ -759,35 +805,60 @@ public sealed class ExternalAppContextFactory
         }
     }
 
-    private sealed class ExternalFileApiAccess(
+    internal sealed class ExternalFileApiAccess(
         AppId appId,
         IAppPermissionManager permissions,
         IAuthSession session,
         IAppCapabilityClient capabilities) : IExternalFileApiAccess
     {
+        private readonly WorkspaceRequest.Window _window = new(session);
+
         public async Task<FileApiAccessResult> GetAccessAsync(CancellationToken cancellationToken = default)
         {
             var scopes = new List<string>();
-            if (permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
+            var grants = new Dictionary<string, long>();
+            bool Include(string permission)
+            {
+                var revision = permissions.GetRevision(appId, permission);
+                if (!permissions.IsGranted(appId, permission)) return false;
+                grants.Add(permission, revision);
+                return true;
+            }
+            void Check()
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (!_window.Current(scopes.Contains(FileCapabilityScopes.Write))) throw new InvalidOperationException("The file login changed.");
+                foreach (var (permission, revision) in grants)
+                    if (!permissions.IsGranted(appId, permission) || permissions.GetRevision(appId, permission) != revision)
+                        throw new UnauthorizedAccessException();
+            }
+            if (Include(CoreAppPermissions.ServerFilesRead))
             {
                 scopes.Add(FileCapabilityScopes.List);
                 scopes.Add(FileCapabilityScopes.Read);
             }
-            if (permissions.IsGranted(appId, CoreAppPermissions.ServerFilesWrite))
+            if (_window.Current(true) && Include(CoreAppPermissions.ServerFilesWrite))
             {
                 scopes.Add(FileCapabilityScopes.Write);
                 scopes.Add(FileCapabilityScopes.Manage);
             }
             if (scopes.Count == 0)
                 return new FileApiAccessResult(AppCapabilityResult.PermissionDenied, null, null, null);
-            if (session.EffectiveBaseUrl is null)
+            if (!_window.Current(false))
                 return new FileApiAccessResult(AppCapabilityResult.Unavailable, null, null, null);
 
             try
             {
-                var token = await capabilities.IssueFileTokenAsync(appId.Value, scopes, cancellationToken);
+                var token = await WorkspaceRequest.WithAccessCheckAsync(Check, () =>
+                    capabilities.IssueFileTokenAsync(appId.Value, scopes, cancellationToken));
+                if (string.IsNullOrWhiteSpace(token.AccessToken) || token.ExpiresAt <= DateTimeOffset.UtcNow)
+                    return new FileApiAccessResult(AppCapabilityResult.Unavailable, null, null, null);
                 return new FileApiAccessResult(AppCapabilityResult.Succeeded,
-                    new Uri(session.EffectiveBaseUrl, UriKind.Absolute), token.AccessToken, token.ExpiresAt);
+                    new Uri(_window.Origin!, UriKind.Absolute), token.AccessToken, token.ExpiresAt);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return new FileApiAccessResult(AppCapabilityResult.PermissionDenied, null, null, null);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -808,7 +879,10 @@ public sealed class ExternalAppContextFactory
     {
         public async Task<ExternalMediaLeaseResult> OpenPlaybackAsync(string path, CancellationToken cancellationToken = default)
         {
-            if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
+            var revision = permissions.GetRevision(appId, CoreAppPermissions.ServerFilesRead);
+            bool Granted() => permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead) &&
+                permissions.GetRevision(appId, CoreAppPermissions.ServerFilesRead) == revision;
+            if (!Granted())
                 return new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null);
             if (string.IsNullOrWhiteSpace(path))
                 return new ExternalMediaLeaseResult(AppCapabilityResult.InvalidArgument, null);
@@ -820,7 +894,7 @@ public sealed class ExternalAppContextFactory
                 var created = await capabilities.CreateMediaLeaseAsync(appId.Value, path, cancellationToken);
                 if (!connection.IsCurrent)
                     return new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null);
-                if (cancellationToken.IsCancellationRequested || !permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
+                if (cancellationToken.IsCancellationRequested || !Granted())
                 {
                     try { await capabilities.RevokeMediaLeaseAsync(created.LeaseId, CancellationToken.None); }
                     catch { /* A lost revocation must never publish the URL. */ }
@@ -830,8 +904,7 @@ public sealed class ExternalAppContextFactory
                 var playbackUri = new Uri(new Uri(baseUrl, UriKind.Absolute),
                     AppCapabilityRoutes.MediaStream(created.LeaseId).TrimStart('/'));
                 return new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded,
-                    new HostMediaLease(playbackUri, created, capabilities, connection,
-                        () => permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead)));
+                    new HostMediaLease(playbackUri, created, capabilities, connection, Granted));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
